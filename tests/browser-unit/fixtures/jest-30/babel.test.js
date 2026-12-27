@@ -24,6 +24,7 @@ test('functions of the global: replaced by the fake clock, called on `global`', 
   jest.useRealTimers();
   expect(global.atob(global.btoa('text'))).toBe('text');
   expect(global.structuredClone({ a: [1] })).toEqual({ a: [1] });
+  expect(require('node:buffer').atob).toBe(atob);
 });
 test('the module itself', () => {
   const { later: real } = jest.requireActual('./clock');

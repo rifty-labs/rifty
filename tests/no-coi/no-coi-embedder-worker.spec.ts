@@ -92,6 +92,7 @@ globalThis.HostClass = class {};
 globalThis.hostValue = { version: 1 };
 globalThis.hostPost = self.postMessage; // the browser's function, a name of the embedder's
 globalThis.max = Math.max;
+globalThis.webkitBridge = {};
 globalThis.HostProxy = new Proxy(function HostProxy() {}, {});
 Object.defineProperty(globalThis, 'hostGetter', { get: () => 'read', configurable: true });
 const post = self.postMessage.bind(self);
@@ -119,7 +120,7 @@ await import('/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker
       const project = sandbox.project({ root: '/app' });
       await project.fs.writeFile(
         'names.cjs',
-        `console.log(hostCall('called'), typeof HostClass, hostValue.version, typeof hostPost, hostGetter, typeof max, typeof HostProxy);
+        `console.log(hostCall('called'), typeof HostClass, hostValue.version, typeof hostPost, hostGetter, typeof max, typeof HostProxy, typeof webkitBridge);
 console.log(...['postMessage', 'onmessageerror', 'OffscreenCanvas', 'XMLHttpRequest', 'location', 'self',
   'webkitRequestFileSystem', 'WorkerGlobalScope']
   .filter((name) => name in globalThis));`,
@@ -130,7 +131,7 @@ console.log(...['postMessage', 'onmessageerror', 'OffscreenCanvas', 'XMLHttpRequ
     }
   }, root);
   expect(outcome.stdout, outcome.stderr || JSON.stringify(outcome)).toBe(
-    'host called function 1 function read function function\n\n',
+    'host called function 1 function read function function object\n\n',
   );
 });
 

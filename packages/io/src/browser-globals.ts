@@ -24,7 +24,8 @@ export function isWorker(): boolean {
 }
 
 /** A dedicated Worker's own members an assignment replaces: nothing tells it from a new name. */
-const REPLACED = /^(?:name|postMessage|close|(?:request|cancel)AnimationFrame|webkit.*)$/u;
+const REPLACED =
+  /^(?:name|postMessage|close|(?:request|cancel)AnimationFrame|webkitRequestFileSystem(?:Sync)?|webkitResolveLocalFileSystem(?:Sync)?URL)$/u;
 const sourceOf = Function.prototype.toString;
 
 /**
@@ -34,9 +35,10 @@ const sourceOf = Function.prototype.toString;
 function isAssigned(realm: object, name: string, property: PropertyDescriptor): boolean {
   if (REPLACED.test(name) || name in Object.getPrototypeOf(realm)) return false;
   const accessor = property.get ?? property.set;
-  return accessor === undefined
-    ? !!property.enumerable
-    : !/\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(accessor));
+  if (accessor === undefined) return !!property.enumerable;
+  const own = Object.getOwnPropertyDescriptor(accessor, 'name')?.value;
+  const native = /\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(accessor));
+  return !(native && (own === `get ${name}` || own === `set ${name}`));
 }
 
 /**

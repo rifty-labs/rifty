@@ -48,7 +48,13 @@ Object.assign(globalThis, {
   HostProxy: new Proxy(function HostProxy() {}, {}),
   max: Math.max,
   hostValue: 1,
+  webkitBridge: 1,
 });
+const read = () => 1;
+Object.defineProperty(globalThis, 'hostGetter', { get: read.bind(null), enumerable: true, configurable: true });
+const get = Object.getOwnPropertyDescriptor(class { static get onmessage() {} }, 'onmessage').get.bind(null);
+Object.defineProperty(get, 'name', { value: 'get onmessage' }); // native by its source and its name
+Object.defineProperty(globalThis, 'onmessage', { get, enumerable: true, configurable: true });
 const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
 installGuestRealm(true);
 if (({ atob: globalThis.atob }).atob('dGV4dA==') !== 'text' || globalThis.atob.name !== 'atob') throw new Error('atob');
@@ -64,6 +70,8 @@ console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) 
     'HostProxy',
     'max',
     'hostValue',
+    'webkitBridge',
+    'hostGetter',
     'ª',
     'atob',
   ]);

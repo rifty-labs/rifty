@@ -49,10 +49,20 @@ const nodeBuffer = {
   isAscii,
   kMaxLength,
   kStringMaxLength,
-  // Browser-native re-exports (present in both the Worker realm and Node ≥18).
-  btoa: g.btoa,
-  atob: g.atob,
 } as Record<string, unknown>;
+
+// The global's own functions, taken at the first read: hiding the browser's names binds them (ADR-0703).
+for (const name of ['btoa', 'atob'] as const) {
+  const shape = { enumerable: true, configurable: true };
+  const set = (value: unknown): void => {
+    Object.defineProperty(nodeBuffer, name, { ...shape, value, writable: true });
+  };
+  const get = (): unknown => {
+    set(g[name]);
+    return g[name];
+  };
+  Object.defineProperty(nodeBuffer, name, { ...shape, get, set });
+}
 
 Object.defineProperties(nodeBuffer, {
   constants: { value: bufferConstants(), writable: false, enumerable: true, configurable: false },
