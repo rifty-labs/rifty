@@ -77,8 +77,8 @@ test('dd-trace starts and tells a client from its proxies as in native Node; `ne
       line,
       { exitCode: 0, stdout: DD_TRACE_RUNS[i]?.[1], stderr: '' },
     ]);
-    // `import.mjs` reads none. Playwright shows a worker's requests on Chromium only.
-    expect([line, requests.length]).toEqual([line, i === 0 || browserName !== 'chromium' ? 0 : 1]);
+    // Each program after `import.mjs` reads it once. Playwright shows a worker's requests on Chromium only.
+    expect([line, requests.length]).toEqual([line, browserName === 'chromium' ? i : 0]);
   }
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
 });
