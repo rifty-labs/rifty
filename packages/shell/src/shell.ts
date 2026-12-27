@@ -684,6 +684,8 @@ export class Shell {
         // Validate rich exits while command errors still use the shell's clean
         // diagnostic path rather than leaking a host stack.
         shellCommandExitCode(raced);
+        // An output hook can abort synchronously, before the race starts.
+        closed = signal.aborted;
         return raced;
       }
       // abortRace already observes a detached handler's eventual rejection.
@@ -694,6 +696,8 @@ export class Shell {
       const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
       throw new Interrupted(died ? undefined : settled);
     } catch (err) {
+      // A normal return can leave a background report pending (npm install durability).
+      closed = true;
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();
@@ -702,8 +706,6 @@ export class Shell {
       // message ("Not implemented: shell.X.flag (…)") is the right altitude.
       stderr.write(`${cmd}: ${(err as Error).message}\n`);
       return 1;
-    } finally {
-      closed = true;
     }
   }
 

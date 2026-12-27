@@ -216,3 +216,51 @@ it.each(['pgrep', 'timeout bad-duration echo unused'])(
     expect(await run).toMatchObject({ exitCode: 130, stdout: '', stderr: '' });
   },
 );
+
+it('keeps background reports from a completed command when the next one is interrupted', async () => {
+  const sh = shell();
+  const stop = new AbortController();
+  const started = gate();
+  const chunks: string[] = [];
+  let report!: () => void;
+  sh.registerCommand('install', async (_, { stderr }) => {
+    // As npm's durability warning, issued after the install returns.
+    report = () => stderr.write('not saved');
+    return 0;
+  });
+  sh.registerCommand('hold', () => {
+    started.open();
+    return new Promise<number>(() => {});
+  });
+  const run = sh.run('install && hold', {
+    signal: stop.signal,
+    onChunk: (text) => chunks.push(text),
+  });
+  await started.ready;
+  stop.abort();
+  expect((await run).exitCode).toBe(130);
+  report();
+  expect(chunks).toEqual(['not saved']);
+});
+
+it('an abort inside onChunk also retires a handler that returns in the same turn', async () => {
+  const sh = shell();
+  const stop = new AbortController();
+  const chunks: string[] = [];
+  let write!: () => void;
+  sh.registerCommand('ready', async (_, { stdout, stderr, signal }) => {
+    stdout.write('ready');
+    write = () => stderr.write('stale');
+    return signal?.aborted ? 130 : 0;
+  });
+  const run = await sh.run('ready', {
+    signal: stop.signal,
+    onChunk: (text) => {
+      chunks.push(text);
+      stop.abort();
+    },
+  });
+  expect(run.exitCode).toBe(130);
+  write();
+  expect(chunks).toEqual(['ready']);
+});
