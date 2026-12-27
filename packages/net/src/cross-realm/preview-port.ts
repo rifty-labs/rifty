@@ -79,11 +79,10 @@ export function bridgeCrossRealmPreview(
       );
       const type = mediaType(response.headers);
       // The page's own `httpGet` decodes for itself, as in Node.
-      if (toWorker || type === 'text/html') response = withoutCoding(response);
-      const navigates = browser?.mode === 'navigate';
-      // A file is saved without the script.
-      if (!response.body || (navigates && browser.destination === '')) return response;
-      return withPageScript(response, type, navigates, port, prefix);
+      if (toWorker) response = withoutCoding(response);
+      // A page or a frame has the script. A program that asks, and a file that is saved, have the answer as it is.
+      if (!response.body || browser?.mode !== 'navigate' || !browser.destination) return response;
+      return withPageScript(response, type, port, prefix);
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});

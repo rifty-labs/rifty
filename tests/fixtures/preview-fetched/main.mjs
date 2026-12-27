@@ -1,0 +1,79 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { deflateSync, gzipSync } from 'node:zlib';
+
+const port = Number(process.argv[2]);
+const ITEM = '<li>é one</li>';
+/** Of one length at any port. */
+const spaces = ' '.repeat(5 - String(port).length);
+/** Tells who shows it what its WebSocket says. */
+const child = `<!doctype html><html lang="en"><head><title>child</title></head><body><script>
+{
+  const say = (what) => {
+    const page = window.opener ?? parent;
+    if (page === window) new BroadcastChannel('child').postMessage(what);
+    else page.postMessage(what, '*');
+  };
+  const socket = new WebSocket('ws://localhost:${port}/ws'${spaces});
+  socket.onmessage = ({ data }) => say(data + ' ' + document.compatMode + ' ' + document.documentElement.lang + ' ' + document.body.querySelectorAll('script').length);
+  socket.onerror = () => say('error ' + WebSocket.name);
+}
+</script></body></html>`;
+
+const HTML = 'text/html; charset=utf-8';
+const answers = {
+  html: [HTML, ITEM],
+  'html in latin1': ['text/html; charset=latin1', Buffer.from(ITEM, 'latin1')],
+  'html document': [HTML, `<!doctype html><html><head></head><body>${ITEM}</body></html>`],
+  'html, nothing in it': [HTML, ''],
+  'html, not found': [HTML, ITEM, {}, 404],
+  'html in gzip': [HTML, gzipSync(ITEM), { 'content-encoding': 'gzip' }],
+  'html in deflate': [HTML, deflateSync(ITEM), { 'content-encoding': 'deflate' }],
+  'json in gzip': ['application/json', gzipSync('{"a":1}'), { 'content-encoding': 'gzip' }],
+};
+
+const rest = Promise.withResolvers();
+http
+  .createServer((req, res) => {
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    const send = (type, body, headers = {}, status = 200) => {
+      const length = Buffer.byteLength(body);
+      res.writeHead(status, {
+        'content-type': type,
+        'content-length': length,
+        etag: '"e1"',
+        ...headers,
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    if (pathname === '/') send('text/html', readFileSync('page.html'));
+    else if (pathname === '/names') send('application/json', JSON.stringify(Object.keys(answers)));
+    else if (pathname === '/answer') send(...answers[searchParams.get('name')]);
+    else if (pathname === '/plain') send('application/json', JSON.stringify(child));
+    else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
+    else if (pathname === '/child') {
+      const fresh = searchParams.has('fresh');
+      const caching = { 'cache-control': fresh ? 'max-age=600' : 'no-cache' };
+      if (!fresh && req.headers['if-none-match'] === '"e1"')
+        res.writeHead(304, { ...caching, etag: '"e1"' }).end();
+      else send(HTML, child, caching);
+    } else if (pathname === '/parts') {
+      res.writeHead(200, { 'content-type': HTML });
+      res.write('<li>one</li>');
+      rest.promise.then(() => res.end('<li>two</li>'));
+    } else if (pathname === '/rest') {
+      rest.resolve();
+      res.end();
+    } else res.writeHead(404).end();
+  })
+  .on('upgrade', (req, socket) => {
+    const accept = createHash('sha1')
+      .update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    socket.write(Buffer.concat([Buffer.from([0x81, 2]), Buffer.from('hi')]));
+  })
+  .listen(port, () => console.log('up'));

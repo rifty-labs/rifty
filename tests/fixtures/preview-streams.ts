@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { readFileSync, readdirSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { type Browser, expect } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 
 const dirOf = (name: string) => new URL(`./${name}/`, import.meta.url);
 const filesOf = (name: string): Readonly<Record<string, string>> =>
@@ -27,12 +27,53 @@ export const previewSocketFiles = filesOf('preview-sockets');
 /** Bodies in every `content-encoding`, asked for by nobody. */
 export const previewCodedFiles = filesOf('preview-coded');
 
+/** HTML that a page fetches: what it gets, and the documents it makes of it. */
+export const previewFetchedFiles = filesOf('preview-fetched');
+
 export const previewStreamsInNode = (browser: Browser, query: string) =>
   inNode(browser, 'preview-streams', query);
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
+/** The next page of a tab, which Chromium loaded ahead by the tab's rules: how it came, what its WebSocket says. */
+export async function prefetchedByRules(page: Page, url: string): Promise<unknown> {
+  const tab = await page.context().newPage();
+  await tab.goto(new URL('empty', url).href);
+  await tab.evaluate(() => {
+    const rules = document.createElement('script');
+    rules.type = 'speculationrules';
+    rules.text = JSON.stringify({ prefetch: [{ urls: ['child'], eagerness: 'immediate' }] });
+    document.head.append(rules);
+  });
+  // Of the rules nothing tells.
+  await tab.waitForTimeout(1_000);
+  await tab.evaluate(() => {
+    location.href = 'child';
+  });
+  await tab.waitForURL('**/child');
+  const seen = await tab.evaluate(async () => {
+    const [navigation] = performance.getEntriesByType('navigation');
+    const socket = new WebSocket(`ws://${location.host}/ws`);
+    const said = await new Promise((resolve) => {
+      socket.onmessage = ({ data }) => resolve(data);
+      socket.onerror = () => resolve('error');
+    });
+    return [(navigation as { deliveryType?: string } | undefined)?.deliveryType, said];
+  });
+  await tab.close();
+  return seen;
+}
+
+/** Node's, but for the documents the preview's script does not get into in time (compat). */
+export const previewFetchedExpected = async (browser: Browser) => {
+  const node = (await inNode(browser, 'preview-fetched', '')) as { fetched: object };
+  const rules = await inNode(browser, 'preview-fetched', '', (page) =>
+    prefetchedByRules(page, page.url()),
+  );
+  const fetched = { ...node.fetched, 'srcdoc in a shadow root': 'error WebSocket' };
+  return { page: { ...node, fetched, alone: 'error WebSocket' }, rules };
+};
 export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
-/** Node's, but for a page without an origin (a sandboxed frame): the preview refuses it (compat). */
+/** Node's, but for a page without an origin (sandboxed): the preview refuses it (compat). */
 export const previewSocketsInPreview = (node: unknown) => {
   const { whom, ...rest } = node as { whom: Record<string, string[]> };
   return { ...rest, whom: { ...whom, opaque: whom.opaque?.map(() => 'error 1006') } };
@@ -58,14 +99,19 @@ export async function previewCodedExpected(browser: Browser): Promise<unknown> {
     differs(name, [200, node.answers[name]?.get[1], 'TypeError']);
   // So Chromium tells of a service worker's answer that broke, coded or not.
   for (const name of ['text said to be gzip', 'cut', 'cut, not coded']) node.xhr[name] = 'abort';
-  // The script goes into fetched HTML too (`tests/browser-unit/preview-documents.spec.ts`).
-  for (const name of ['html', 'document in gzip', 'document in both'])
-    differs(name, expect.anything());
   return node;
 }
 
 /** The same page of a real Node server in the same browser. */
-async function inNode(browser: Browser, name: string, query: string): Promise<unknown> {
+async function inNode(
+  browser: Browser,
+  name: string,
+  query: string,
+  see = async (page: Page): Promise<unknown> => {
+    await page.waitForFunction('globalThis.result !== undefined', undefined, { timeout: 60_000 });
+    return page.evaluate('result');
+  },
+): Promise<unknown> {
   const probe = createServer().listen(0);
   await once(probe, 'listening');
   const { port } = probe.address() as AddressInfo;
@@ -80,8 +126,7 @@ async function inNode(browser: Browser, name: string, query: string): Promise<un
     await once(server.stdout, 'data');
     const page = await context.newPage();
     await page.goto(`http://localhost:${port}/?${query}`);
-    await page.waitForFunction('globalThis.result !== undefined', undefined, { timeout: 60_000 });
-    return await page.evaluate('result');
+    return await see(page);
   } finally {
     await context.close();
     process.kill(-(server.pid as number), 'SIGKILL');

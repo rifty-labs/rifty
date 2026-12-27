@@ -17,7 +17,9 @@ const server = http.createServer((req, res) => {
   if (req.url === '/end') return res.end('bye', () => setTimeout(() => process.exit(3), 100));
   res.setHeader('content-type', 'text/html');
   if (req.url === '/part') return res.end('<!doctype html><title>part</title>');
-  if (req.url === '/leaf') return res.end(readFileSync('leaf.html'));
+  // A page without an origin.
+  if (req.url === '/boxed') res.setHeader('content-security-policy', 'sandbox allow-scripts');
+  if (req.url === '/leaf' || req.url === '/boxed') return res.end(readFileSync('leaf.html'));
   const policy = /^\/policy\?(.+)/.exec(req.url);
   if (policy) {
     res.setHeader('content-security-policy', decodeURIComponent(policy[1]));

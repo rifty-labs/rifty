@@ -92,15 +92,10 @@ const SAVED = /^\s*(?!inline\s*(?:;|$))[\w-]+\s*(?:;|$)/i;
  * (`type`) only a navigation shows it, and the start of its body tells what it is, as in the browser.
  * The head goes at once, HTML at its end, all else as it comes: the page can leave it before.
  */
-export function withPageScript(
-  response: Response,
-  type: string,
-  navigates: boolean,
-  ...script: PageScript
-): Response {
+export function withPageScript(response: Response, type: string, ...script: PageScript): Response {
   const { status, statusText } = response;
   const headers = new Headers(response.headers);
-  let untyped = navigates && UNTYPED.test(type);
+  let untyped = UNTYPED.test(type);
   let asItComes = false;
   if (type !== 'text/html' && !untyped) return response;
   // A file is saved without the script.

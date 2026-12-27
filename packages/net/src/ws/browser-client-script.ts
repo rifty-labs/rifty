@@ -52,8 +52,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   function page() {
     return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
   }
-  if (scope.__riftyWebSocketBridgeInstalled) return;
-  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: true });
+  // Chromium keeps a frame's first window for its next document: that one is only watched.
+  if (scope.__riftyWebSocketBridgeInstalled) return scope.__riftyWebSocketBridgeInstalled();
+  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: watch });
   var NativeWebSocket = scope.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
@@ -597,6 +598,60 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         return Reflect.construct(target, args, newTarget);
       }
     });
+  });
+  // A document the page makes itself ('about:blank', 'srcdoc', 'blob:', 'document.write') comes from no
+  // server: its parent or opener puts this script in, before any of its own.
+  var listen = EventTarget.prototype.addEventListener;
+  var observer;
+  function enter(win) {
+    // What cannot be read is another site's.
+    try {
+      var doc = win.document;
+      listen.call(win, 'pagehide', left);
+      if (!/^(about|blob):$/.test(win.location.protocol)) return;
+      if (win.__riftyWebSocketBridgeInstalled) return win.__riftyWebSocketBridgeInstalled();
+      var box = win.frameElement && win.frameElement.getAttribute('sandbox');
+      // Runs no script, and says so in the console.
+      if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;
+      var script = doc.createElementNS('http://www.w3.org/1999/xhtml', 'script');
+      script.textContent = '(' + install + ')();';
+      (doc.head || doc.documentElement || doc).append(script);
+      script.remove();
+    } catch (_) {}
+  }
+  // The next document is there one task later, and none of its scripts has run.
+  function left(event) {
+    var win = event.currentTarget;
+    var next = new MessageChannel();
+    next.port1.onmessage = function () {
+      next.port1.close();
+      enter(win);
+    };
+    next.port2.postMessage(0);
+  }
+  // An empty frame's comes at once, while the page still adds it.
+  function loaded(event) {
+    if (event.target.contentWindow) enter(event.target.contentWindow);
+  }
+  function look() {
+    // By index: a page may have a 'length' of its own, and its nodes are many.
+    for (var i = 0; scope[i]; i++) enter(scope[i]);
+  }
+  // Again for a window's next document, and after 'document.open()', which takes the listener off.
+  function watch() {
+    if (!scope.document) return;
+    listen.call(scope.document, 'load', loaded, true);
+    observer = observer || new MutationObserver(look);
+    observer.observe(scope.document, { childList: true, subtree: true });
+    look();
+  }
+  watch();
+  if (scope.document) scope.open = new Proxy(scope.open, {
+    apply: function (target, self, args) {
+      var win = Reflect.apply(target, self, args);
+      if (win) enter(win);
+      return win;
+    }
   });
 })();`;
 }

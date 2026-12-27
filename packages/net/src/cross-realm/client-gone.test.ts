@@ -77,7 +77,8 @@ describe('a client of another realm that leaves ends its connection', () => {
     });
     const port = await listen(server);
     const preview = bridgeCrossRealmPreview(port);
-    expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
+    const asked = { url: `http://localhost:${port}/`, method: 'GET', headers: {}, body: null };
+    expect((await preview.dispatchStruct(asked)).status).toBe(502);
     await closed(server);
   });
 
