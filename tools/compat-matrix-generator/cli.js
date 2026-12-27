@@ -177,7 +177,7 @@ const matrices = [
       [
         'Brotli',
         '⚠️',
-        'Node’s bytes and errors on every host, from `brotli.wasm`, a file the first stream reads (ADR-0691). A process holds 125 open compressing streams at the default quality and window (Node: no limit); the next one’s write fails with `ERR_BROTLI_COMPRESSION_FAILED`, where Node out of memory ends the process. Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made; it decompresses. `brotliCompress` and `brotliDecompress` calls end in the order they were made, where Node’s pool lets small ones overtake. Parity `zlib/brotli`.',
+        'Node’s bytes and errors on every host, from `brotli.wasm`, a file the first stream reads (ADR-0692). A process holds 125 open compressing streams at the default quality and window (Node: no limit); the next one’s write fails with `ERR_BROTLI_COMPRESSION_FAILED`, where Node out of memory ends the process. Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made; it decompresses. `brotliCompress` and `brotliDecompress` calls end in the order they were made, where Node’s pool lets small ones overtake. Parity `zlib/brotli`.',
       ],
       [
         'zstd',

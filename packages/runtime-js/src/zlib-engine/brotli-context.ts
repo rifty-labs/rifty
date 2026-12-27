@@ -1,6 +1,6 @@
 /**
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
- * (generated/LICENSE): BrotliEncoderContext and BrotliDecoderContext over brotli.wasm (ADR-0691).
+ * (generated/LICENSE): BrotliEncoderContext and BrotliDecoderContext over brotli.wasm (ADR-0692).
  */
 import { NotImplementedError } from '@riftydev/io/errors';
 import { byteLengthOf } from '@riftydev/io/internal';

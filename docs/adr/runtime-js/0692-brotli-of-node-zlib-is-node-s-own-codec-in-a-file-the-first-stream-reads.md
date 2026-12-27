@@ -1,4 +1,4 @@
-# ADR 0691: Brotli of node:zlib is Node's own codec, in a file the first stream reads
+# ADR 0692: Brotli of node:zlib is Node's own codec, in a file the first stream reads
 
 Status: Accepted (manager's decision, by the user's delegation)
 Date: 2026-12-27

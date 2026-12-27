@@ -1,4 +1,4 @@
-# zlib-engine (ADR-0573, ADR-0691)
+# zlib-engine (ADR-0573, ADR-0692)
 
 Node v24.16.0's `deps/zlib` as `zlib.wasm`, its `deps/brotli` as `brotli.wasm`, and a port of Node's native zlib handles over them.
 Browser `builtins/zlib.ts` (`from-file.ts`) and isolate `node-streams.ts` bind it to each process’s stream core.

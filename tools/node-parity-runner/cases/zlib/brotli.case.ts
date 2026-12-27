@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-/** Bytes, chunks and errors of `node:zlib`'s Brotli (ADR-0691). */
+/** Bytes, chunks and errors of `node:zlib`'s Brotli (ADR-0692). */
 const c: ParityCase = {
   code: `
     const zlib = require('node:zlib');

@@ -3,7 +3,7 @@
  * Build the guest bundle `dist/guest.js` (ADR-0558): one IIFE — Web shim +
  * rifty runtime from workspace source + guest entry — that an embedder
  * evaluates as a classic script inside its V8 isolate. Beside it `dist/brotli.wasm`, which the bridge
- * (`dist/index.js`) serves the guest (ADR-0691).
+ * (`dist/index.js`) serves the guest (ADR-0692).
  */
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative } from 'node:path';

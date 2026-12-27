@@ -219,5 +219,5 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
 - 2026-12-23 — §2 «Inline bytes (base64)»: the isolate guest only. On browser hosts and the Node-hosted
   runtime `zlib.wasm` is a file the first operation reads (ADR-0640); the lazy point, one compiled
   module per realm and one instance per process stay.
-- 2026-12-27 — §7: Brotli is no longer loud; it runs on every host over `brotli.wasm` (ADR-0691). zstd
+- 2026-12-27 — §7: Brotli is no longer loud; it runs on every host over `brotli.wasm` (ADR-0692). zstd
   stays, `runtime-js/zlib-zstd`.

@@ -288,7 +288,7 @@ describe('the README embedder ends each call (ADR-0558 §2, §3)', () => {
   );
 });
 
-describe('the README embedder compresses with Brotli (ADR-0691)', () => {
+describe('the README embedder compresses with Brotli (ADR-0692)', () => {
   // brotli.wasm comes from the installed package; the embedder writes nothing for it.
   carrier(
     'the bytes are Node’s',

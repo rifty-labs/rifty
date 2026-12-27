@@ -1,5 +1,5 @@
 /**
- * Brotli of node:zlib over the product engine (ADR-0691): bytes and errors against this Node's, what
+ * Brotli of node:zlib over the product engine (ADR-0692): bytes and errors against this Node's, what
  * a stream holds in the wasm memory and when it gives it back, and the turns of one-shot calls.
  */
 import { readFileSync } from 'node:fs';

@@ -1,5 +1,5 @@
 // ADR-0573: Node v24.16.0 deps/zlib (Chromium fork) → zlib.wasm and deps/brotli → brotli.wasm
-// (ADR-0691) by a pinned wasi-sdk → runtime-js `zlib-engine/generated/`, plus the Node test inputs the engine's tests read. Pins (URL + sha256)
+// (ADR-0692) by a pinned wasi-sdk → runtime-js `zlib-engine/generated/`, plus the Node test inputs the engine's tests read. Pins (URL + sha256)
 // live in generated/sources.json; every download is checked before it is unpacked.
 //   --write    fetch, build, write generated/ + the test fixtures
 //   --check    no toolchain: committed module, licence and fixtures match sources.json

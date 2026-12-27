@@ -1,7 +1,7 @@
 /**
  * ADR-0573: Node's `internalBinding('zlib')` deflate family over the committed `zlib.wasm`, which
  * compiles on the first operation that needs it (a write, `params`, `reset`, `crc32`), never at load,
- * and Brotli over `brotli.wasm`, whose bytes the caller reads at the first Brotli stream (ADR-0691).
+ * and Brotli over `brotli.wasm`, whose bytes the caller reads at the first Brotli stream (ADR-0692).
  * Importers: the isolate stream core and its URL engine (ADR-0590).
  */
 import { BrotliEngine, ZlibEngine } from './engine';

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 /**
- * `zlib.wasm`, and `brotli.wasm` likewise (ADR-0691), is read by the first operation that needs it (ADR-0640): on the headerless host, in a
+ * `zlib.wasm`, and `brotli.wasm` likewise (ADR-0692), is read by the first operation that needs it (ADR-0640): on the headerless host, in a
  * program and in a child process, as real Node (`worker_threads`: `e2e/compressed-server.spec.ts`); a program that only loads the
  * module reads nothing; a file that does not come fails that call by name, whatever kept it.
  */

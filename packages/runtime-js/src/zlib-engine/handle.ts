@@ -26,7 +26,7 @@ import {
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
  * (generated/LICENSE). CompressionStream over a context: Node's `binding.Zlib`, `BrotliEncoder` and
  * `BrotliDecoder` handles (`init`/`write`/`writeSync`/`params`/`reset`/`close`, the `_writeState`
- * array, `onerror`) and `binding.crc32`, over zlib.wasm (ADR-0573) and brotli.wasm (ADR-0691). The
+ * array, `onerror`) and `binding.crc32`, over zlib.wasm (ADR-0573) and brotli.wasm (ADR-0692). The
  * handle owns its codec state in wasm memory; a write copies its input in and its output out (C points
  * into the JS buffers instead). Node's `CHECK`s and `UNREACHABLE`s abort the process; here they throw.
  */
@@ -127,7 +127,7 @@ interface Waiting {
 
 /**
  * One-shot Brotli calls (`brotliCompress`, `brotliDecompress`) work one at a time, in their order: each
- * takes up to 33 MiB of one wasm memory that never shrinks, where Node's pool runs four (ADR-0691). The
+ * takes up to 33 MiB of one wasm memory that never shrinks, where Node's pool runs four (ADR-0692). The
  * line orders writes and is held between none: a call's next write goes first, and one that never comes
  * delays nobody. A stream does not enter it.
  */

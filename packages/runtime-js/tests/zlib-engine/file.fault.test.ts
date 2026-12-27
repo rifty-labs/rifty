@@ -1,6 +1,6 @@
 /**
  * `zlib.wasm` as a file (ADR-0640): what reads it, what a missing or broken one says in each form
- * of the API, and that the next call reads again; `brotli.wasm` the same (ADR-0691). Oracle for the
+ * of the API, and that the next call reads again; `brotli.wasm` the same (ADR-0692). Oracle for the
  * bytes: node:zlib.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

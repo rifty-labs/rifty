@@ -41,7 +41,7 @@ export interface HostFunctions {
   memoryUsage?(): Float64Array | undefined;
   /**
    * A fresh copy of one of rifty's own files (`GUEST_ASSETS`), read at the guest's first use of it
-   * (ADR-0691); any other name is refused. Undefined: the embedder serves none, and what needs the
+   * (ADR-0692); any other name is refused. Undefined: the embedder serves none, and what needs the
    * file throws `NotImplementedError`.
    */
   asset?(name: string): Uint8Array;

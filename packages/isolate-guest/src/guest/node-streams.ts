@@ -81,7 +81,7 @@ export interface ZlibTurns {
 }
 
 /**
- * Node's `internalBinding('zlib')` (ADR-0573, ADR-0691): the deflate family, `crc32` and Brotli on the
+ * Node's `internalBinding('zlib')` (ADR-0573, ADR-0692): the deflate family, `crc32` and Brotli on the
  * engines; `brotli.wasm` comes over the bridge at the first Brotli stream. An async
  * write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip): its work in an immediate,
  * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). zstd: no
@@ -101,7 +101,7 @@ function zlibBinding(turns: ZlibTurns, ownerSymbol: symbol): object {
     if (bridge.asset === undefined)
       throw notImplemented(
         'isolate-host.zlib.Brotli',
-        "the embedder's bridge has no asset(name): brotli.wasm, ADR-0691",
+        "the embedder's bridge has no asset(name): brotli.wasm, ADR-0692",
       );
     return bridge.asset('brotli.wasm');
   };
