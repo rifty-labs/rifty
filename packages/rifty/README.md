@@ -49,6 +49,11 @@ CPU, memory, spawn, or egress quotas. See the
 [trust model](https://github.com/rifty-labs/rifty/blob/main/docs/public/trust-model.md)
 for the current boundary.
 
+**A site with a login opens rifty on a separate origin.** Guest code runs on the
+page's origin. Its `WebSocket`, and without COI its `XMLHttpRequest` and
+`EventSource`, reach that origin with the cookies of the page's user, `HttpOnly`
+too. `fetch`, `node:http` and `node:net` send none.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
