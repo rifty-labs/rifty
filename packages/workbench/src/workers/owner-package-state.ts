@@ -478,7 +478,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
         try {
           if (request.type === 'terminal-install' && execution.priorSessionSlug === slug)
-            await restore.retryStorage(root);
+            restore.retryStorage(root);
           const installed = await executeNpmInstallOperation(
             parsed.request,
             context,
@@ -486,7 +486,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             execution,
           );
           failedOver.delete(root);
-          if (request.type === 'terminal-install') restore.repairLock(root);
+          if (request.type === 'terminal-install') restore.repairSavedLock(root);
           if (!('status' in installed) || installed.packageJsonText !== null) {
             await finalizePackageInstallFiles({
               root: request.project.root,
