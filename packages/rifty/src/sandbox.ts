@@ -686,15 +686,18 @@ async function bootToolchainSandbox(
             unflushedMarker = true;
         },
         async replace(target) {
-          if (disposed || restarting) {
-            letGo(target);
-            await disposal; // at a disposed sandbox the command ends with its Worker (Stop's promise)
-            return 'terminated';
+          if (!disposed && !restarting) {
+            if (target !== current) return 'replaced';
+            unflushedMarker = true;
+            // A dispose() cutting this restart: the disposal still owns the Worker's end.
+            await replaceWorker({ restart: { preview: { src: '' } } }).catch((error) => {
+              if (!disposed) throw error;
+            });
+            if (!disposed) return 'replaced';
           }
-          if (target !== current) return 'replaced';
-          unflushedMarker = true;
-          await replaceWorker({ restart: { preview: { src: '' } } });
-          return 'replaced';
+          letGo(target);
+          await disposal; // at a disposed sandbox the command ends with its Worker (Stop's promise)
+          return 'terminated';
         },
       });
     },
