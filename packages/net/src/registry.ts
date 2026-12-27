@@ -14,7 +14,6 @@
  * upstream form import from there, not from this file.
  */
 
-import { Response } from '@riftydev/io/internal';
 import { serveSiblingRealms } from './cross-realm/loopback.ts';
 import { markPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
