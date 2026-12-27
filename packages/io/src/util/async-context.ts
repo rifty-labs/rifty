@@ -41,6 +41,8 @@ export interface AsyncContextCell {
   active: boolean;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
+  /** The frame of the callback that threw last, until the next one or the next job (`runInFrame`). */
+  thrown?: object | null;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
   n: 0 | undefined;
   /** What rewritten code uses; a class's instance holds its value under `ª`. */
@@ -391,27 +393,49 @@ export function enterFrame(frame: object | null): void {
 
 type Callback = (...args: unknown[]) => unknown;
 
+/** `called`: from code that may catch the throw, as Node's `runInAsyncScope`: its caller's, not told here. */
 export function runInFrame(
   frame: object | null,
   fn: (...args: never[]) => unknown,
   self: unknown,
   args: unknown[],
+  called = false,
 ): unknown {
   if (cell.domains) return cell.domains.run(frame, fn, self, args);
   const previous = cell.c;
   cell.c = frame;
+  cell.thrown = undefined;
+  let returned = false;
   try {
-    return apply(fn, self, args);
+    const result = apply(fn, self, args);
+    returned = true;
+    return result;
   } finally {
+    // No `catch`: the browser would tell the error of the line that throws it again.
+    // The innermost is the program's, those around it rifty's.
+    if (!returned && !called && cell.thrown === undefined) {
+      cell.thrown = cell.c;
+      enqueueMicrotask(forget);
+    }
     cell.c = previous;
   }
 }
 
-/** `fn` run in the frame current now. */
-export function bindFrame<F extends (...args: never[]) => unknown>(fn: F): F {
+const forget = (): void => {
+  cell.thrown = undefined;
+};
+
+/** `run` tells an uncaught error, in the frame of the callback that threw it, as in Node. */
+export function runReport<T>(run: () => T): T {
+  const frame = cell.thrown;
+  return frame === undefined ? run() : (runInFrame(frame, run, undefined, []) as T);
+}
+
+/** `fn` run in the frame current now. `called`: as `runInFrame`'s. */
+export function bindFrame<F extends (...args: never[]) => unknown>(fn: F, called = false): F {
   const frame = cell.c;
   return function bound(this: unknown, ...args: unknown[]) {
-    return runInFrame(frame, fn, this, args);
+    return runInFrame(frame, fn, this, args, called);
   } as unknown as F;
 }
 

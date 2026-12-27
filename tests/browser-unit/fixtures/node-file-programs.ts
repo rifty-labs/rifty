@@ -94,6 +94,7 @@ import {
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
+import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -835,6 +836,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
   ...fatalReportPrograms,
+  ...uncaughtContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
