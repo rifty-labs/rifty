@@ -21,6 +21,8 @@ const filesOf = (name: string): Readonly<Record<string, string>> =>
 export const previewStreamFiles = filesOf('preview-streams');
 /** The same of whole documents: their charsets, their codings and what is wrong with those. */
 export const previewDocumentFiles = filesOf('preview-documents');
+/** WebSockets of a page and of its Workers, and a server whose process ends and starts again. */
+export const previewSocketFiles = filesOf('preview-sockets');
 
 /** Bodies in every `content-encoding`, asked for by nobody. */
 export const previewCodedFiles = filesOf('preview-coded');
@@ -29,6 +31,7 @@ export const previewStreamsInNode = (browser: Browser, query: string) =>
   inNode(browser, 'preview-streams', query);
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
+export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
 
 type Seen = [status: number, headers: string, body: string | null] | string;
 /** What Node gives, and where the preview differs from it. */
