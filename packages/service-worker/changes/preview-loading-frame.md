@@ -1,0 +1,1 @@
+- A preview asks only the frames at the address a request came from whose it is, so a blank frame keeps the `controller` its page will need.
