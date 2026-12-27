@@ -66,3 +66,66 @@ test('a port tried and given up is not announced, one that changes its server st
     await closeOwner(page);
   }
 });
+
+/** The turn after the port is given up is long: whatever told of it is in the page before the next. */
+const NODE_SERVER = `import http from 'node:http';
+import net from 'node:net';
+setTimeout(() => {
+  const search = net.createServer();
+  search.listen(4394, () => {
+    search.close();
+    setImmediate(() => {
+      const until = performance.now() + 500;
+      while (performance.now() < until);
+    });
+    setTimeout(() => {
+      console.log('opens');
+      http.createServer((req, res) => res.end('served')).listen(4394);
+    }, 700);
+  });
+}, 150);
+`;
+
+test('the port a node-server project tried and gave up is not announced', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-announced-node-server',
+    persistence: 'ephemeral',
+    plan: {
+      kind: 'node-server',
+      id: 'scratch',
+      starterId: 'announced',
+      templateId: 'browser-unit:announced-node-server',
+      files: {
+        '/package.json': '{"private":true,"type":"module","scripts":{"dev":"node server.js"}}',
+        '/server.js': NODE_SERVER,
+      },
+      firstMaterialization: { kind: 'install' },
+      entryPath: '/server.js',
+      port: 4394,
+    },
+  });
+  try {
+    const seen = await page.evaluate(async (fixtureUrl) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      const events: string[] = [];
+      const run = fixture.currentProject().run();
+      run.terminal.attach((chunk: string) => {
+        if (chunk.includes('opens')) events.push('opens');
+      });
+      const announced = new Promise<void>((resolve) =>
+        fixture.currentSessionTools().previews.subscribe((entries: { port: number }[]) => {
+          if (entries.length === 0) return;
+          events.push(`${entries[0]?.port}`);
+          resolve();
+        }),
+      );
+      await announced;
+      events.push(await (await fetch('/preview/4394/')).text());
+      return events;
+    }, sealedWorkbenchFixtureUrl);
+    expect(seen).toEqual(['opens', '4394', 'served']);
+  } finally {
+    await closeOwner(page);
+  }
+});
