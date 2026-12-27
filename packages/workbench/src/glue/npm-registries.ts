@@ -3,7 +3,7 @@
  * carries (npm-registry-fetch `auth.js`, Arborist `#registryResolved`, 11.21.3). What the registry
  * proxy serves goes through it and carries no key; any other registry is asked from here.
  */
-import { fetchHost } from '@riftydev/io/internal/primitives';
+import { browserGlobals, fetchHost } from '@riftydev/io/internal/primitives';
 import { KeyNotSentError, type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
@@ -43,7 +43,7 @@ export function projectRegistry(
 
   const served = [NPM_REGISTRY, home].map((address) => new URL(address).host);
   // The embedder may give a path of the page; a package names the proxy by its whole address.
-  const page = globalThis.location?.href;
+  const page = browserGlobals().location?.href;
   const proxy = page
     ? new URL(connected.baseUrl, page).href.replace(/\/+$/, '')
     : connected.baseUrl;
