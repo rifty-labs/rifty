@@ -57,14 +57,13 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
-- under a `load` hook: `require('./c.cjs')` ran, then `import` of a file that re-exports `./c.cjs` asks the hook for it
-  again; Node does not. The values are the same (PR #1718).
 - after a failed link (`import { nope } from './b.cjs'`), a file that never ran keeps the names read for it until its own
   text changes. Node keeps them in `require.cache`, so `delete require.cache[…]` drops them: once a file `./b.cjs`
   re-exports is edited and both entries are deleted, `import('./b.cjs?2')` has the old names here and the new ones in Node;
   under a hook also when `./b.cjs` itself is edited. The reverse with `require.extensions['.x']` registered between two
-  imports. Main before PR #1718 answered as Node in 5 of 6 000 random module graphs without hooks and 14 of 6 000 under
-  one where the loader now does not (both points together), and the other way round in 1 372 and 2 137.
+  imports. Under a hook, after such an error or in a `require` cycle, a re-export may ask `load` once more. Main before
+  PR #1718 answered as Node in 5 of 6 000 random module graphs without hooks and 7 of 6 000 under one where the loader
+  now does not, and the other way round in 1 372 and 2 414.
 
 Loud (throws where Node loads, or Node's error under another text):
 

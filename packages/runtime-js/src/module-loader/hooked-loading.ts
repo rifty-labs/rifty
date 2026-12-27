@@ -15,7 +15,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { CJS_CACHE_MISS } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import type { Reexport } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -616,8 +616,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const script = registeredExtension(id, seams.deps()) === '.js';
       if (format !== 'commonjs' && (isLoaderBuiltin(id) || !script)) return null;
       const read = (): ResolvedModule => {
-        const state = readState({ url, format }, id);
-        readAhead.set(id, state);
+        // Node keeps the text a module ran with, and reads its names from that.
+        const shown = visibleModule(seams.deps().cjsCache, id);
+        const ran = shown && states.get(shown);
+        const state = ran?.source === undefined ? readState({ url, format }, id) : ran;
+        if (state !== ran) readAhead.set(id, state);
         const kind = state.format === 'module' ? 'esm' : 'cjs';
         return { id, kind, source: state.source as string, packageRoot: null, hooked: false };
       };

@@ -30,13 +30,13 @@ const c: ParityCase = {
     for (const file of ['a', 'b', 'c']) delete cache[resolve('./again-' + file + '.cjs')];
     await import('./again.mjs').catch((error) => console.log(error.name));
     let edits = 0;
-    let evicted = false;
+    let changed = 'none';
     registerHooks({
       load(url, context, nextLoad) {
-        if (evicted && url.endsWith('/evicted.cjs'))
+        if (url.endsWith(changed))
           return { format: 'commonjs', source: 'exports.fresh = 2;', shortCircuit: true };
         if (url.endsWith('/refused.cjs')) throw new Error('hook');
-        if (/(once|shared)\\.cjs$/.test(url)) console.log(url.split('/').pop(), context.conditions.includes('import'));
+        if (/(once|shared|ran)\\.cjs$/.test(url)) console.log(url.split('/').pop(), context.conditions.includes('import'));
         if (url.endsWith('/edited.cjs')) {
           edits += 1;
           return { format: 'commonjs', source: 'exports.edit' + edits + ' = 1;', shortCircuit: true };
@@ -49,9 +49,12 @@ const c: ParityCase = {
     for (const file of ['once', 'shared', 'texts']) await import('./' + file + '.mjs');
     await import('./evicted-by.cjs');
     delete cache[resolve('./evicted.cjs')];
-    evicted = true;
+    changed = '/evicted.cjs';
     console.log(createRequire(import.meta.url)('./evicted.cjs').fresh);
     await import('./evicted.mjs').catch((error) => console.log(error.name));
+    createRequire(import.meta.url)('./ran.cjs');
+    changed = '/ran.cjs';
+    console.log((await import('./ran-by.cjs')).old);
     for (const turn of [1, 2, 3]) {
       console.log(Object.keys(await import('./edited' + turn + '.cjs')).sort().join());
       delete cache[resolve('./edited.cjs')];
@@ -95,6 +98,8 @@ const c: ParityCase = {
       'evicted.cjs': 'exports.old = 1;',
       'evicted-by.cjs': 'module.exports = require("./evicted.cjs");',
       'evicted.mjs': 'import { fresh } from "./evicted.cjs"; console.log(fresh);',
+      'ran.cjs': 'exports.old = 1;',
+      'ran-by.cjs': 'module.exports = require("./ran.cjs");',
       'leaf.foo': 'exports.before = 1;',
       'suffix.cjs': 'module.exports = require("./leaf.foo");',
       'late.cjs':

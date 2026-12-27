@@ -12,7 +12,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { CJS_CACHE_MISS } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { hookedLoadingOver } from './hooked-loading-from-file.ts';
@@ -43,6 +43,7 @@ const host = () => ({
   URLConstructor,
   fileURLFromResolvedPath,
   CJS_CACHE_MISS,
+  visibleModule,
   compileCjsSource,
   registeredExtension,
   ModuleLoadError,

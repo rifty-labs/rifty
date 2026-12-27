@@ -14,7 +14,7 @@ const HOST = {
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError'],
   '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath'],
-  './cjs-cache.ts': ['CJS_CACHE_MISS'],
+  './cjs-cache.ts': ['CJS_CACHE_MISS', 'visibleModule'],
   './cjs.ts': ['compileCjsSource', 'registeredExtension'],
   './errors.ts': ['ModuleLoadError'],
   './import-format-gap.ts': ['refuseImportFormat'],
