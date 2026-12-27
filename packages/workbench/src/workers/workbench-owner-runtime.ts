@@ -48,6 +48,7 @@ import type { PlaygroundCatalogSnapshot } from '../workbench/playground.ts';
 import { projectStorageSegment } from '../workbench/project-definition.ts';
 import {
   type ProjectMaterializer,
+  corePackageStatus,
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
@@ -370,7 +371,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
-  let packagesRestored = (): void => {};
+  let emitPackages: ((output: WorkbenchOwnerProjectRuntimeOutput) => void) | undefined;
   // Packages and the manifest they come from are read through the user's links.
   const packageFs = followingOwnerAuthority(authority, ownerLinks);
   const packageState = createOwnerPackageState({
@@ -387,7 +388,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         ),
       }),
     ...(config.playgroundUrlContext === undefined
-      ? {}
+      ? {
+          onPackagesRestored: () => emitPackages?.({ type: 'packages-restored' }),
+          onInstallPending: (pending) => emitPackages?.({ type: 'install-pending', pending }),
+        }
       : {
           // While another git writes, the baseline stays without the lockfile, for good: a wait here
           // would hold the queue that git's own writes go through.
@@ -399,7 +403,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             ),
           ),
         }),
-    onPackagesRestored: () => packagesRestored(),
     nodeWorkerRuntimeEnv,
     log: (line) => globalThis.process.stdout.write(line),
     ...(acquisition.mode === 'snapshot-only'
@@ -430,8 +433,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             request.projectRoot,
             packageFs,
           );
-          // Original npm installs in the terminal at run time, as in the companion.
-          return originalNpm
+          // The opt-in leaves saved projects on ADR-0635's protected restore path.
+          const defer =
+            !request.saved && acquisition.mode === 'registry' && acquisition.installOnRun;
+          return originalNpm || defer
             ? packageState.activateAndEnsure({
                 ...project,
                 firstMaterialization: { kind: 'install' },
@@ -564,7 +569,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }
       const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       activeProjectRoot = projectRoot;
-      packagesRestored = () => input.emit({ type: 'packages-restored' });
+      emitPackages = input.emit;
       const recordMutationNow = input.recordMutationNow;
       const recordMutation =
         recordMutationNow &&
@@ -603,6 +608,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               authority,
               npm,
               packageState,
+              installOnRun:
+                config.playgroundUrlContext === undefined &&
+                !originalNpm &&
+                corePackageStatus(input.materialized.acquisition).installPending === true,
               nodeEntryWorkerUrl: config.deployment.workers.node,
               devServerWorkerUrl: config.deployment.workers.devServer,
               previewPrefix: config.deployment.previewPrefix,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FsSync, OpenFile } from './fs-sync.ts';
+import { type FsSync, type OpenFile, retryReplicaFailures } from './fs-sync.ts';
 import type { OpfsFsSync } from './opfs-sync.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import { countMount, countWrites, setWriteCount, writeCount } from './write-count.ts';
@@ -54,6 +54,8 @@ const STORE = {
   isPersistenceClean: 'read',
   closeAll: 'read',
   persistMutation: 'read',
+  // OPFS: saves again what the tree already shows.
+  [retryReplicaFailures]: 'read',
   // OPFS: takes over what another realm wrote; no product code calls them.
   preloadContent: 'read',
   refreshIndex: 'read',

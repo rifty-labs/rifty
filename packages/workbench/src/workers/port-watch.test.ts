@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { watchPorts } from './port-watch.ts';
+import { watchOpenPorts, watchPorts } from './port-watch.ts';
 
 function fakeRegistry(initial: number[] = []) {
   const ports = new Set<number>(initial);
@@ -32,5 +32,25 @@ describe('watchPorts', () => {
     unsubscribe();
     listen(4000);
     expect(posts).toEqual([[3000], [3000, 3001], [3000], []]);
+  });
+});
+
+describe('watchOpenPorts', () => {
+  it('tells a changed set once per turn, a port closed as it opened never', async () => {
+    const { listPorts, subscribe, listen, close } = fakeRegistry();
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const posts: (readonly number[])[] = [];
+    watchOpenPorts({ listPorts, subscribe, post: (ports) => posts.push(ports) });
+    listen(3000);
+    close(3000);
+    await turn();
+    expect(posts).toEqual([]);
+    listen(3000);
+    listen(3001);
+    await turn();
+    close(3000);
+    close(3001);
+    await turn();
+    expect(posts).toEqual([[3000, 3001], []]);
   });
 });

@@ -18,7 +18,7 @@ export function requiredTypeScript(
   deps: CjsLoaderDeps,
 ): ResolvedModule {
   // Its text may be an ES module to `import`, which strips it itself.
-  return hasGuestHook(found.id, deps)
+  return found.refused || hasGuestHook(found.id, deps)
     ? { ...found, kind: 'cjs', besideImport: true }
     : { ...found, kind: sources.read(found, 'require').kind };
 }

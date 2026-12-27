@@ -59,7 +59,7 @@ export {
   type TemplateEntry,
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
-export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
+export { assertReadRange, assertWriteRange, replicaRetry, type ReplicaRetry } from '../fs-sync.ts';
 export {
   type AskedPath,
   absoluteWalkPath,
