@@ -14,6 +14,9 @@ Date: 2026-05
 > throw directed `NotImplementedError`s; HTTP and WebSocket use their own real
 > browser transports. M12 still owns cross-realm HTTP response streaming and
 > WebSocket transport hardening.
+>
+> Correction 2026-12-27: `net.Socket` is no longer an alias of `HttpFramedSocket`: it connects and carries
+> HTTP/1.1 (ADR-0689). Other protocols still throw.
 
 **Decision (2026-05-26, corrected 2026-06-18):** A-022 (chunked transfer + streaming response) is deferred to **M12 (target = end of August 2026)** for true end-to-end cross-realm streaming. A-024 raw TCP is closed as unsupported in browser runtimes with loud `NotImplementedError`s. A-025's original reachability gap is superseded by ADR-0147; M12's remaining WebSocket scope is transport hardening. M12 rewrite scope:
 

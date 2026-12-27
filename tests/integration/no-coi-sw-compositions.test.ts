@@ -23,6 +23,7 @@ const PREVIEW_ROUTING = [
   sw('owner-resolver'),
   sw('preview-bridge'),
   sw('preview-configuration'),
+  sw('preview-frames'),
   sw('ready-clients'),
   sw('route-preview'),
 ];

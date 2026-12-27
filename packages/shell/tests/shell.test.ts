@@ -517,6 +517,25 @@ describe('Shell — env expansion in run()', () => {
     expect(sh.envSnapshot().NEXT).toBe('one');
   });
 
+  it.each([
+    ['cd /prev', '/project'],
+    ['export NEXT=one; cd /prev', '/project'],
+    ['cd /prev; cd -; export OLDPWD', '/prev'],
+    ['export OLDPWD=/prev', '/prev'],
+  ])('a terminal opened again after `%s`: `cd -` goes to %s', async (line, previous) => {
+    const fileSystem = new MemoryFsSync();
+    for (const dir of ['/prev', '/project']) fileSystem.mkdirSync(dir, { recursive: true });
+    const before = new Shell({ fileSystem, cwd: '/project' });
+    await before.run(line);
+    const again = new Shell({ fileSystem, cwd: before.cwd, env: before.envSnapshot() });
+    expect(await again.run('cd -')).toMatchObject({ stdout: `${previous}\n`, exitCode: 0 });
+  });
+
+  it('a terminal opened with a state saved without OLDPWD: `cd -` says so', async () => {
+    const again = new Shell({ cwd: '/', env: { NEXT: 'one' }, fileSystem: new MemoryFsSync() });
+    expect(await again.run('cd -')).toMatchObject({ stderr: 'cd: OLDPWD not set\n', exitCode: 1 });
+  });
+
   it('$VAR in arguments expands from the shell env', async () => {
     const sh = new Shell({ env: { GREETING: 'hello there' } });
     const r = await sh.run('echo "$GREETING"');

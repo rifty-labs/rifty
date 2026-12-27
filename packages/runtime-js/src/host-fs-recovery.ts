@@ -1,12 +1,20 @@
 import { dirname } from '@riftydev/vfs/internal/pure';
-import type { FsChange, FsOperation, ToolchainActivationState } from './protocol.ts';
+import {
+  type FsChange,
+  type FsOperation,
+  PROGRAM_DIRS,
+  type ToolchainActivationState,
+} from './protocol.ts';
 
 const contains = (parent: string, path: string): boolean =>
   parent === '/' || parent === path || path.startsWith(`${parent}/`);
 
-/** Memory starts empty: what the host writes before a first install or command is known too. */
+/** Memory starts with the boot's directories: what the host writes before a first install or command
+ * is known too. */
 export function recoveryStart(backend: 'opfs' | 'memory' | null): ToolchainActivationState | null {
-  return backend === 'memory' ? { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' } : null;
+  return backend === 'memory'
+    ? { cwd: '/', bindings: [], files: [], directories: PROGRAM_DIRS, vfsBackend: 'memory' }
+    : null;
 }
 
 /**

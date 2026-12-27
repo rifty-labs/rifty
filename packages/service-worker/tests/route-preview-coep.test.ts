@@ -1,3 +1,7 @@
+import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPreviewInterceptor } from '../src/preview-bridge.ts';
+import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
 /**
  * Phase 1 of cross-tab-preview-routing: every preview ERROR response (503/502)
  * must carry CORP+COEP just like the success path, or a foreign tab embedding
@@ -8,10 +12,7 @@
  * → route-preview 503s on the handshake timeout. The error response must expose
  * the same Cross-Origin-Embedder-Policy + Cross-Origin-Resource-Policy headers.
  */
-import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPreviewInterceptor } from '../src/preview-bridge.ts';
-import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockClient {
   id: string;
@@ -43,6 +44,7 @@ function dispatchFetchEvent(
     request,
     clientId: clientId ?? '',
     resultingClientId: '',
+    waitUntil: () => {},
     respondWith(p: Promise<Response>): void {
       response = p;
     },
@@ -54,6 +56,7 @@ function dispatchFetchEvent(
 function makeMockScope(clients: MockClient[]): MockScope {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   return {
+    caches: memoryCaches(),
     clients: {
       matchAll: vi.fn(async () => clients),
       get: vi.fn(async (id: string) => clients.find((c) => c.id === id)),
@@ -78,7 +81,7 @@ function makeMockScope(clients: MockClient[]): MockScope {
     },
     postMessage(data, source): void {
       const messageListeners = listeners.message ?? [];
-      const event = { data, source };
+      const event = { data, source, waitUntil: () => {} };
       for (const fn of messageListeners) fn(event);
     },
   };

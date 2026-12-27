@@ -1,27 +1,28 @@
 ---
 area: net
 status: draft
-title: "npm `undici` makes no request, and `fetch` rejects once it is loaded"
+title: "npm `undici`: a proxy, an upgrade and HTTP/2 are refused"
 created: 2026-12-25
-why: "jsdom 30+ sends through it, so no test under jsdom makes a real request (`fetch`, `XMLHttpRequest`, so axios; `JSDOM.fromURL`; `resources: 'usable'`); `undici.request()` is common in servers and SDKs; here it rejects (`http.Agent.highWaterMark` to a project server, `net.connect` outside), and `require('undici')` alone makes the global `fetch` reject `fetch.dispatcher`"
-sources: ["PR #1029, 2026-12-25"]
-code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/src/builtins/fetch/dispatcher.ts]
+why: "`ProxyAgent`, undici's `WebSocket`, `connect()`/`upgrade()` and `allowH2` need bytes no page can send"
+sources: ["PR #1029, 2026-12-25", docs/adr/net/0689-a-net-socket-carries-http-1-1-and-reads-the-bytes-a-program-writes-as-requests.md]
+code: [packages/net/src/http/wire.ts, packages/net/src/http/socket.ts]
 ---
 
 ## Context
 
-At load npm `undici` 7 puts its own `Agent` into `Symbol.for('undici.globalDispatcher.1')` if the slot is empty.
-An `Agent` dials with `net.connect` and options of its own: rifty refuses the first of them to a project's port
-(`http.Agent.highWaterMark`) and TCP to the outside (`net.connect`); Node's global `fetch` reads the same slot, and rifty's
-refuses a dispatcher it cannot follow.
+`request`, `stream`, `fetch`, `Agent`, `MockAgent` of 6, 7 and 8 work over `net.connect`/`tls.connect` (ADR-0689).
+Refused by name: `pipelining` above 1 (`net/http-pipelining-on-a-socket`), `net.Socket.write.CONNECT` (`ProxyAgent`, `connect()`), `net.Socket.write.upgrade` (`upgrade()`, its
+`WebSocket`). undici 8's `Agent` in Node's own `fetch` fails in Node 24.16.0 too (`invalid onRequestStart method`).
 
-A dispatcher of rifty's in the slot makes `request`, `stream` and `fetch` of 7 and 8 work, on the project's servers and
-outside (written and reviewed in PR #1029, taken out of it). Open there, each with a cell in the review's matrix:
+jsdom 30 and later sends through undici: `fetch`, `XMLHttpRequest`, `JSDOM.fromURL` and a page's scripts equal Node on
+servers of the project (`tests/browser-unit/jsdom.spec.ts`). Its `XMLHttpRequest` to a host outside ends with status 0
+unless the host names `Access-Control-Allow-Origin` in `Access-Control-Expose-Headers`: the browser hides that header,
+and jsdom checks it.
 
-- outside, an aborted upload does not run the `finally` of its generator, whose timer then holds the process;
-- `close()`/`destroy()` do not see the global `fetch`'s requests to the outside: `destroy()` resolves, the request lives on;
-- a caller's header equal to undici's default (`user-agent: undici`, `sec-fetch-mode: cors`) is dropped outside
-  without a word;
-- `compose()` and the dispatcher's events are missing.
+The other way, a dispatcher of rifty's in `Symbol.for('undici.globalDispatcher.1')` (branch `t3/undici-dispatcher`,
+taken out of PR #1029), is given up: it served one package, never an `Agent` the program makes itself, and had to copy
+the pool, `close()`/`destroy()`, `compose()` and the events of each major.
 
-Common rule: who starts an exchange ends it once and lets its producer go, whichever way the bytes travel.
+## Next
+
+`connect()` and `upgrade()` to a server of the project: it has both ends already (`upgrade-socket.ts`).

@@ -37,6 +37,7 @@ import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { createLoaderHooks } from './hooked-loading-file.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
+import { parseJsonModule } from './json-module.ts';
 import type {
   ModuleLoader,
   ModuleLoaderCore,
@@ -92,7 +93,6 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const objectHasOwnPrimordial = Object.hasOwn;
-const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 
 export { projectNodeEvalError };
@@ -334,6 +334,7 @@ function createModuleLoaderCore(
       return;
     }
     const resolved = consumePendingResolved(filename);
+    if (resolved.refused) throw resolved.refused;
     // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
     if (resolved.kind === 'esm' && registry.get(filename) === module && module !== markedMain) {
       throw requireCycleError(filename);
@@ -356,7 +357,7 @@ function createModuleLoaderCore(
     const text = hooks.active
       ? hooks.loading.loadSource(module, filename, true).source
       : consumePendingResolved(filename).source;
-    module.exports = jsonParsePrimordial(text) as Record<string, unknown>;
+    module.exports = parseJsonModule(text, filename) as Record<string, unknown>;
   };
   cjsExtensions['.js'] = defaultJsExtension;
   cjsExtensions['.json'] = defaultJsonExtension;
@@ -398,7 +399,7 @@ function createModuleLoaderCore(
   const importedRun = (resolved: ResolvedModule) => (): unknown =>
     // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
     resolved.kind === 'json' && resolved.suffix !== undefined
-      ? jsonParsePrimordial(resolved.source)
+      ? parseJsonModule(resolved.source, resolved.id)
       : executeCjs(resolved, importedCjsDeps(resolved));
   const importedCjsDeps = (resolved: ResolvedModule) => {
     // The ES module another URL made of the file keeps its record.

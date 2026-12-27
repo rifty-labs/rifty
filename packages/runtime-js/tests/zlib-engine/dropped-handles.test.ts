@@ -9,6 +9,7 @@ import '../../src/zlib-engine/engine';
 import '../../src/zlib-engine/handle';
 import '../../src/zlib-engine/wasm-bytes';
 import './dropped-handles.mjs?raw';
+import './finished-one-shot.mjs?raw';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -29,6 +30,25 @@ describe('zlib-engine frees dropped handles (FinalizationRegistry)', () => {
       expect(sizes).toHaveLength(5);
       // Kept: every round's memory is the first round's; dropped kept: ×5 by the last round.
       expect(sizes.every((s) => s === sizes[0])).toBe(true);
+    },
+  );
+});
+
+describe('zlib-engine lets a finished one-shot Brotli call go', () => {
+  it(
+    'its handle and its output are collected (finished-one-shot.mjs)',
+    { timeout: 120_000 },
+    () => {
+      const script = fileURLToPath(new URL('./finished-one-shot.mjs', import.meta.url));
+      const kept = execFileSync(process.execPath, ['--expose-gc', '--import', 'tsx', script], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      // [handle, output] of a call alone, and of the last of three.
+      expect(JSON.parse(kept)).toEqual([
+        [false, false],
+        [false, false],
+      ]);
     },
   );
 });

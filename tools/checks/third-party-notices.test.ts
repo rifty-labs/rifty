@@ -789,12 +789,14 @@ describe('repo manifest', () => {
       'dist/x.js': [
         'packages/runtime-js/src/builtins/url-legacy/generated/legacy.js',
         'packages/runtime-js/src/zlib-engine/generated/zlib.wasm',
+        'packages/runtime-js/src/zlib-engine/generated/brotli.wasm',
       ],
     });
     expect(violations).toEqual([]);
     const text = render('@riftydev/runtime-js', entries);
     expect(text).toContain('Copyright Node.js contributors. All rights reserved.');
     expect(text).toContain('Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler');
+    expect(text).toContain('Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.');
   });
 
   it('publishes amaro’s and swc’s licenses with amaro.wasm', () => {
