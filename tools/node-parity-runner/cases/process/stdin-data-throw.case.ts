@@ -2,22 +2,30 @@ import type { ParityCase } from '../../src/types.ts';
 
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 4,
+  expectedPhysicalWorkers: 5,
   cwd: '/project',
   setup: {
     files: {
       'project/child.js': `
         const mode = process.argv[2];
         const input = process.stdin;
-        if (mode !== 'fatal') process.on('uncaughtException', e => console.log(e.message));
+        if (mode !== 'fatal') process.on('uncaughtException', e => {
+          console.log(e.message);
+          // Node polls the closed pipe on: it would not end by itself.
+          if (mode === 'closed') process.exit();
+        });
         if (mode === 'pause') input.setEncoding('utf8');
-        input.on('data', chunk => {
+        const listen = () => input.on('data', chunk => {
           if (mode === 'pause') {
             input.pause();
             setTimeout(() => { console.log('resume'); input.resume(); }, 10);
           }
+          if (mode === 'closed') require('node:fs').closeSync(0);
           throw new Error(typeof chunk + ':' + chunk);
         });
+        // Late, the listener finds the byte and the end there: no later notice restarts the reads.
+        if (mode === 'once') setTimeout(listen, 300);
+        else listen();
         input.on('end', () => {
           if (mode === 'multi') throw new Error('end throw');
           console.log('end');
@@ -48,7 +56,7 @@ export default {
       else child.stdin.end('a');
     });
     (async () => {
-      for (const mode of ['once', 'multi', 'pause', 'fatal']) await run(mode);
+      for (const mode of ['once', 'multi', 'pause', 'closed', 'fatal']) await run(mode);
     })();
   `,
   // The parity Worker's error event carries Error.message alone (ADR-0571,
@@ -61,6 +69,7 @@ export default {
     'once 0 null object:a|end -',
     'multi 0 null object:a|object:b|end throw -',
     'pause 0 null string:a|resume|string:€|resume|end -',
+    'closed 0 null object:a -',
     'fatal 1 null - object:a',
   ].join('\n'),
 } satisfies ParityCase;

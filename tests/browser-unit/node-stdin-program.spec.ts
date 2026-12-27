@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  COI_STDIN_LINES,
   STDIN_PROGRAM_FILES,
   STDIN_PROGRAM_LINES,
   nodeStdinProgramResults,
@@ -17,7 +18,8 @@ import {
 // COI Workbench terminal: `node` with no file runs the program a pipe or `<` delivers.
 test('node runs the program on stdin as Node does on a terminal line', async ({ page }) => {
   test.setTimeout(180_000);
-  const expected = nodeStdinProgramResults({ terminal: true });
+  const lines = [...STDIN_PROGRAM_LINES, ...COI_STDIN_LINES];
+  const expected = nodeStdinProgramResults({ terminal: true, lines });
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'node-stdin-program',
@@ -27,7 +29,7 @@ test('node runs the program on stdin as Node does on a terminal line', async ({ 
   try {
     for (const [name, text] of Object.entries(STDIN_PROGRAM_FILES))
       await writeOwnerFile(page, `/scratch/${name}`, text);
-    for (const [index, line] of STDIN_PROGRAM_LINES.entries()) {
+    for (const [index, line] of lines.entries()) {
       const { exit, out } = await execLine(page, line);
       expect.soft(stdinProgramResult(line, exit, out)).toEqual(expected[index]);
     }

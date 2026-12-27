@@ -218,13 +218,13 @@ export function makeStdinReader(
     if (count < bytes.length) pending.unshift(bytes.subarray(count));
     return new Uint8Array(bytes.subarray(0, count));
   }
+  const isFile = (): boolean => (command?.isFile?.() || input?.file()) === true;
   function deliver(chunk: string | Uint8Array | null): void {
     try {
       handle.sink!(chunk);
     } catch (error) {
       // A file needs another explicit read after a throw. Pipes and terminals keep flowing.
-      if (!closed && (command?.isFile?.() || ready(Number.POSITIVE_INFINITY) === 'file'))
-        handle.readStop();
+      if (!closed && isFile()) handle.readStop();
       throw error;
     } finally {
       schedule();
@@ -277,7 +277,7 @@ export function makeStdinReader(
     pulling = true;
     syncKeepalive();
     try {
-      const bytes = await source.read(MAX_PULL);
+      const bytes = await source.read(reads[0]?.length ?? MAX_PULL);
       if (closed) return;
       if (bytes === null) end();
       else pending.push(bytes);
@@ -408,7 +408,7 @@ export function makeStdinReader(
         pump();
       }),
     // Closed: the child's input ends (declared, ADR-0619).
-    ready: () => (closed ? 'end' : ready()),
+    ready: () => (closed ? 'end' : isFile() ? 'file' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
