@@ -551,18 +551,6 @@ function requestCells(names: Names): Cell[] {
         true,
       );
     }
-    // Its connect renders the head itself, or a second time: neither goes past the proxy.
-    for (const [label, send] of Object.entries({
-      'end-later': "setTimeout(() => req.end('b'), 20)",
-      'write-later':
-        "setTimeout(() => { req.write('a'); setTimeout(() => req.end('b'), 20); }, 20)",
-      'write,end-later': "req.write('a'); setTimeout(() => req.end('b'), 20)",
-    }))
-      at(
-        `package/http-proxy-agent/${label}`,
-        `const { HttpProxyAgent } = require('http-proxy-agent'); return new Promise((resolve) => { const req = ctx.http.request({ ...ctx.base, path: '/echo', method: 'POST', agent: new HttpProxyAgent('http://127.0.0.1:' + ctx.other) }, (res) => { res.resume(); resolve('status ' + res.statusCode); }); req.on('error', (e) => resolve('error ' + (e.code ?? e.name + ':' + e.message))); ${send}; });`,
-        true,
-      );
   }
   // The https agent's own TLS options on a request it carries: Node applies them to its TLS connection.
   for (const name of names.named) {

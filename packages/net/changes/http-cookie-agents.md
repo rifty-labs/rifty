@@ -1,1 +1,2 @@
-- `http.request` calls an `_implicitHeader` its agent put in place of its own, as in Node: the cookies of `http-cookie-agent` (`axios-cookiejar-support`) reach the server. They were lost without a word.
+- `http.request` calls an `_implicitHeader` its agent put in place of its own, as in Node: the cookies of `axios-cookiejar-support` 7 (`http-cookie-agent` 9) reach the server. They were lost without a word.
+- A request whose headers were given as an array goes out with its first `write`, `end` or `flushHeaders`, as in Node. It went out at once, without the body of a later `end`.

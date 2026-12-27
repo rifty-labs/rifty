@@ -191,6 +191,7 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  #sent = false;
   #dispatchStarted = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   readonly #frame = asyncContext.c;
@@ -445,6 +446,7 @@ export class ClientRequest extends EventEmitter {
   flushHeaders(): void {
     this.#renderHeaders();
     if (!BODYLESS_BY_DEFAULT.has(this.method)) this.#ensureBody();
+    this.#sent = true;
     this.#startDispatch();
   }
 
@@ -527,6 +529,7 @@ export class ClientRequest extends EventEmitter {
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
   #send(callback: ((err?: Error) => void) | undefined): void {
+    this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
@@ -708,10 +711,10 @@ export class ClientRequest extends EventEmitter {
     }
   }
 
-  /** The exchange starts once the socket is assigned and the head is rendered. */
+  /** The exchange starts once the socket is assigned and the program sends: a rendered head waits. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
+    if (this.#dispatchStarted || socket === null || !this.#sent) return;
     this.#dispatchStarted = true;
     void this.#dispatch(socket);
   }

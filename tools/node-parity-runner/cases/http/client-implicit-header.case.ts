@@ -16,7 +16,9 @@ export default {
         super.addRequest(req, options);
       }
     }
+    let arrived = 0;
     const server = http.createServer((req, res) => {
+      arrived++;
       let body = '';
       req.on('data', (part) => { body += part; }).on('end', () => res.end([req.method, req.headers.cookie, req.headers['x-a'], body].join()));
     });
@@ -36,6 +38,32 @@ export default {
           send(req);
           console.log('sent', req.headersSent, req.getHeader('cookie'));
         });
+      arrived = 0;
+      // A rendered head goes nowhere by itself: \`write\`, \`end\` and \`flushHeaders\` send it.
+      const later = (run) => new Promise((resolve) => setTimeout(() => resolve(run()), 30));
+      for (const [name, prepare, send] of [
+        ['end later', (req) => req._implicitHeader(), (req) => req.end('late')],
+        ['raw headers, end later', () => {}, (req) => req.end('late')],
+        ['flush later', (req) => req._implicitHeader(), (req) => { req.flushHeaders(); req.end('late'); }],
+        ['destroyed', (req) => req._implicitHeader(), (req) => { req.destroy(); }],
+        ['raw headers, destroyed', () => {}, (req) => { req.destroy(); }],
+        ['throws after', (req) => {
+          const render = req._implicitHeader.bind(req);
+          req._implicitHeader = () => { render(); throw new Error('no'); };
+        }, (req) => { try { req.end('never'); } catch (error) { console.log(error.message); req.destroy(); } }],
+      ]) {
+        const headers = name.startsWith('raw') ? ['Host', 'localhost', 'Connection', 'close'] : {};
+        await new Promise((resolve) => {
+          const req = http.request({ port, method: 'POST', headers }, (res) => {
+            res.setEncoding('utf8').on('data', (text) => console.log(name, text));
+          });
+          req.on('error', (error) => console.log(name, error.code)).on('close', resolve);
+          prepare(req);
+          later(() => send(req));
+        });
+        await later(() => console.log(name, 'arrived', arrived));
+        arrived = 0;
+      }
       server.close();
     });
   `,
