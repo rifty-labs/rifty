@@ -247,6 +247,16 @@ describe('linker — node_modules/.bin links', () => {
     expect(await vfs.readdir('/proj/node_modules/.bin')).toEqual([]);
   });
 
+  // npm 11.21.3: `bin: { d: 'sub' }` over a directory installs, `.bin/d -> ../w/sub`.
+  it('links a command whose target is a directory, as npm does', async () => {
+    const { vfs } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const files = { 'sub/x.js': '', 'cli.js': '' };
+    await link(vfs, '/proj', [pkg('w', files, undefined, { d: 'sub', w: 'cli.js' })]);
+    expect(await vfs.readlink('/proj/node_modules/.bin/d')).toBe('../w/sub');
+    expect(await vfs.readlink('/proj/node_modules/.bin/w')).toBe('../w/cli.js');
+  });
+
   it('[fault: torn-state] does not link a bin after cancellation while its target is made executable', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });

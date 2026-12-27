@@ -268,9 +268,10 @@ export async function linkInstallPackageBins(
       await vfs.chmod(targetPath, EXEC_MODE);
       await dropHashbangCr(vfs, targetPath);
     } catch (error) {
-      // As npm: a command whose file the tarball lacks is no command.
-      if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
-      continue;
+      const { code } = error as { code?: unknown };
+      // As npm: a command whose file the tarball lacks is no command; a directory is linked.
+      if (code === 'ENOENT') continue;
+      if (code !== 'EISDIR') throw error;
     } finally {
       await checkpoint();
     }

@@ -1,7 +1,7 @@
 import { Buffer as NativeBuffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -57,7 +57,8 @@ function assertNativeFacade(fsSync: ReturnType<typeof createMemoryFs>['fsSync'])
         if (entry.isDirectory) copy(from, to);
         else {
           mkdirSync(dirname(to), { recursive: true });
-          writeFileSync(to, fsSync.readFileBytesSync(from));
+          if (entry.isSymbolicLink) symlinkSync(fsSync.readlinkSync(from), to);
+          else writeFileSync(to, fsSync.readFileBytesSync(from));
         }
       }
     };

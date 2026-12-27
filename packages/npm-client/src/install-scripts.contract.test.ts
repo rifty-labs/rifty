@@ -249,8 +249,8 @@ describe('install scripts of packages', () => {
   // npm 11.21.3: `binsExist` follows the link.
   it.each([
     ['../gone', ''],
-    ['/gone', ''],
     ['../inner/x.js', 'patched'],
+    [`${CWD}/node_modules/inner/x.js`, 'patched'],
   ])('a command linked to %s: its package is placed anew if nothing is there', async (to, text) => {
     const p = await project({ dependencies: { plain: '1.0.0', inner: '1.0.0' } });
     await p.run();
