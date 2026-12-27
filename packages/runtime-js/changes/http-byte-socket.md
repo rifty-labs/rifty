@@ -1,0 +1,1 @@
+- `fetch` takes a dispatcher of the program's own, given with the call or set for all of them: loading npm `undici` no longer breaks it. It rejected `fetch.dispatcher`.

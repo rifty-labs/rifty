@@ -1,7 +1,8 @@
-/** I5 Contract+RED. Native query/restart oracle: PR316 configuration probe. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as serviceWorker from '../src/index.ts';
 import { SW_FRAME_VERSION, SW_PING, SW_ROUTING_VERSION } from '../src/protocol.ts';
+/** I5 Contract+RED. Native query/restart oracle: PR316 configuration probe. */
+import { memoryCaches } from './memory-caches.ts';
 
 interface ConfigurationApi {
   configurePreviewServiceWorkerUrl?(url: string, previewPrefix?: string): string;
@@ -19,6 +20,7 @@ async function loadStaticEntry(scriptUrl: string) {
   const scope = {
     location: new URL(scriptUrl),
     registration: { scope: `${origin}/sandbox/` },
+    caches: memoryCaches(),
     clients: { matchAll: async () => [], get: async () => null, claim: async () => {} },
     skipWaiting: async () => {},
     addEventListener(type: string, listener: Listener) {
@@ -47,6 +49,7 @@ async function loadStaticEntry(scriptUrl: string) {
             routingVersion: SW_ROUTING_VERSION,
           },
           ports: [channel.port2],
+          waitUntil: () => {},
           source: { id: 'host-client' },
         };
         for (const listener of listeners.get('message') ?? []) listener(event);
@@ -64,6 +67,7 @@ async function loadStaticEntry(scriptUrl: string) {
         }),
         clientId: '',
         resultingClientId: '',
+        waitUntil: () => {},
         respondWith(response: Promise<Response>) {
           routed = response;
         },
@@ -155,6 +159,6 @@ describe('I5 immutable static Service Worker configuration', () => {
 
   it('keeps additive frame compatibility and increments addressing compatibility', () => {
     expect(SW_FRAME_VERSION).toBe('1');
-    expect(SW_ROUTING_VERSION).toBe('8');
+    expect(SW_ROUTING_VERSION).toBe('9');
   });
 });

@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { TARBALL_CACHE_ROOT, serializePackageJson } from '@riftydev/npm-client';
-import type { CommandContext } from '@riftydev/shell';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { produceDependencySnapshot } from '../glue/dep-snapshot-producer.ts';
-import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { readInstall } from '../glue/npm-shell-command.test-fixture.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { applyNoCoiSnapshot } from './no-coi-snapshot-application.ts';
 import { installToolchainPackages } from './no-coi-toolchain-install.ts';
@@ -142,17 +141,6 @@ async function applied(profile: 'replay' | 'frozen') {
   return { fs, vfs, requests: network.requests, missingOnce: network.missingOnce };
 }
 
-function npmInstall(...specs: string[]) {
-  const parsed = parseNpmInstallRequest(specs, 'install');
-  if (parsed.status !== 'ready') throw new Error(parsed.message);
-  const context = {
-    cwd: '/project',
-    stdout: { write: () => {} },
-    stderr: { write: () => {} },
-  } as unknown as CommandContext;
-  return { request: parsed.request, context };
-}
-
 /** Same cold-cache text as the Vite carrier, for the LightningCSS pin, when the registry cannot serve it. */
 const refusal =
   /^EBROKENLOCK: package-lock\.json installs lightningcss@\S+ from its substitute lightningcss-wasm@\S+ \(shadow recipe \S+\), but the tarball cache holds no intact copy of it\. Downloading it from \S+ failed \(Failed to fetch tarball \S+: 404\)\. The lockfile is unchanged: run install again once that URL serves the tarball\. If it no longer will, delete package-lock\.json and run install again: it re-resolves through the registry, and installed versions may change\.$/;
@@ -181,7 +169,11 @@ describe('explicit install after a prepared snapshot (ADR-0547 install semantics
 
   it('frozen: adding an unrelated package installs; the lock-replayed pin comes from its recorded tarball', async () => {
     const { vfs, requests } = await applied('frozen');
-    await installToolchainPackages({ cwd: '/project', registryUrl }, vfs, npmInstall('ms@2.0.0'));
+    await installToolchainPackages(
+      { cwd: '/project', registryUrl },
+      vfs,
+      await readInstall(vfs, '/project', ['ms@2.0.0']),
+    );
     expect(
       requests.filter((url) => url.includes('lightningcss')),
       'no metadata for the replayed pin',
@@ -193,7 +185,7 @@ describe('explicit install after a prepared snapshot (ADR-0547 install semantics
     const result = await installToolchainPackages(
       { cwd: '/project', registryUrl },
       vfs,
-      npmInstall('lightningcss'),
+      await readInstall(vfs, '/project', ['lightningcss']),
     );
     expect(result.packages).toBeGreaterThan(0);
     expect(requests).toContain(tarballUrl);

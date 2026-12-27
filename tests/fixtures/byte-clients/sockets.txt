@@ -1,0 +1,9 @@
+connected at once
+answer
+uncaught from a listener
+answer
+held 0 "answer\n" 
+let go 0 "" 
+first answer on one connection
+second answer on one connection
+the end of its server

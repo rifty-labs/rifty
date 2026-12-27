@@ -167,11 +167,13 @@ If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
 `NotImplementedError`, with the same output). A bin that lives on without the port rejects after
-10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+30 s, or `startBin({ …, startupTimeoutMs })`, with the same `stdout` and `stderr` and the ports it does listen on
+(`next dev` needs 4–9 s on two to eight cores of a desktop, 11 s on one). The port may be opened by a process the bin
+started (`next dev`). A start that fails once
 the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
 them within 10 s. Fix the files in
 `sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
-bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
 A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
@@ -191,14 +193,14 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Eight files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
+Nine files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression), `brotli.wasm` (165 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
 `path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
 gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
@@ -217,6 +219,11 @@ if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+
+A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
+starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
+stays too: opening says so on stderr, and programs lack that directory until you move the file and
+make it.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root

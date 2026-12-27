@@ -14,6 +14,7 @@ const LINES = [
   // A file at a time: a second slow load gets advice, which is timing.
   'npx vitest run page',
   'npx vitest run note',
+  'npx vitest run requests',
   'cat __snapshots__/page.test.js.snap',
 ];
 const FILES = {
@@ -23,6 +24,7 @@ const FILES = {
   'vitest.config.js': 'tests/no-coi/fixtures/shared-memory/vitest.config.js',
   'page.js': 'tests/browser-unit/fixtures/jsdom/page.js',
   'page.test.js': 'tests/browser-unit/fixtures/jsdom/page.test.js',
+  'requests.test.js': 'tests/browser-unit/fixtures/jsdom/requests.test.js',
 };
 
 test('SharedArrayBuffer and vitest with jsdom 31 are as in Node', async ({ page, baseURL }) => {
@@ -33,6 +35,7 @@ test('SharedArrayBuffer and vitest with jsdom 31 are as in Node', async ({ page,
   const native = await runsInNode(files, LINES, baseURL);
   expect(native[2]?.out).toContain('Tests  4 passed (4)');
   expect(native[3]?.out).toContain('Tests  1 failed (1)');
+  expect(native[4]?.out).toContain('Tests  6 passed (6)');
 
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(
