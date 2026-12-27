@@ -317,6 +317,35 @@ describe('PreviewOwnerBinding parity', () => {
         env.subscription.teardown();
       });
 
+      it('tells the ports of one project from those of another by the token', async () => {
+        const scope = makeMockScope([]);
+        const env = fixture.build(scope);
+        for (const [ownerToken, port] of [
+          ['left', 5173],
+          ['left', 3000],
+          ['right', 4000],
+        ])
+          scope.postMessage(
+            {
+              type: SW_PREVIEW_READY,
+              frameVersion: SW_FRAME_VERSION,
+              routingVersion: SW_ROUTING_VERSION,
+              ports: [port],
+              ownerToken,
+            },
+            env.owner,
+          );
+        const together = (other: number) =>
+          env.binding.ownsTogether?.(
+            scope as unknown as ServiceWorkerGlobalScope,
+            env.ownerId,
+            5173,
+            other,
+          );
+        expect(await Promise.all([3000, 4000, 3999].map(together))).toEqual([true, false, false]);
+        env.subscription.teardown();
+      });
+
       it('returns null from resolveOwner when no owner is registered', async () => {
         const scope = makeMockScope([]);
         const env = fixture.build(scope);

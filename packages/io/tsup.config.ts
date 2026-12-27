@@ -11,6 +11,7 @@ export default defineConfig({
     'internal/zlib': 'src/streams/zlib.ts',
     'internal/primitives': 'src/primitives.ts',
     'internal/web-streams': 'src/streams/web-streams.ts',
+    'internal/web-classes': 'src/util/realm-web-classes.ts',
     'stream-host': 'src/streams/host.ts',
   },
   format: ['esm'],

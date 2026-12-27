@@ -126,6 +126,8 @@ export interface ToolchainRunBinRequest {
 
 export interface ToolchainStartBinRequest extends ToolchainRunBinRequest {
   readonly port: number;
+  /** How long the bin has to listen on `port`; default 30000. */
+  readonly startupTimeoutMs?: number;
 }
 
 export interface ToolchainRuntimeBinding {

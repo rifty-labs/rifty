@@ -1,0 +1,1 @@
+- A redirect with an absolute localhost address (`Location: http://localhost:3000/login`: Next's `NextResponse.redirect`, sign-in flows) works in the preview, also to another port the project listens on. The page was sent to the user's own machine.

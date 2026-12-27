@@ -67,7 +67,16 @@ describe('generate-node-internals', () => {
   });
 
   it('reads no `process`: whose it is asks nobody', () => {
-    for (const { id, text } of modules) expect(text, id).not.toMatch(/\bprocess\b(?!\/)/);
+    // Names, not the text of a message.
+    const names = (text: string) =>
+      [...acorn.tokenizer(text, { ecmaVersion: 'latest' })]
+        .map((token) => token as unknown as { value?: unknown; type: { label: string } })
+        .filter(({ type }) => type.label === 'name');
+    for (const { id, text } of modules)
+      expect(
+        names(text).filter(({ value }) => value === 'process'),
+        id,
+      ).toEqual([]);
   });
 
   it('every listed code is registered', () => {
