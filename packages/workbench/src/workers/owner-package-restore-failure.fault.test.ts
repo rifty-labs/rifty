@@ -65,6 +65,7 @@ async function savedProject({
   runsScripts = false,
   defer = false,
   holdSave = Promise.resolve(),
+  settleNested = false,
 } = {}) {
   const pair = createMemoryFs();
   const { authority, installStampClaims, appliedMutations } = createOwnerVfsAuthorityComposition(
@@ -157,7 +158,19 @@ async function savedProject({
     state.createNpmCommand(
       async (_, line) => {
         await state.quiesce();
-        return (await new Shell({ cwd: ROOT }).run(line)).exitCode;
+        const nested = new Shell({ cwd: ROOT });
+        nested.registerCommand(
+          'npm',
+          state.createNpmCommand(
+            async () => {
+              throw new Error('nested install must use --ignore-scripts');
+            },
+            { insideInstallScript: true },
+          ),
+        );
+        const result = await nested.run(line);
+        if (settleNested) await state.quiesce();
+        return result.exitCode;
       },
       {
         // With it an install writes npm's record of the tree.
@@ -307,6 +320,69 @@ it('a refusal before root scripts finish keeps the install pending', async () =>
   expect(project.onInstallPending).not.toHaveBeenCalled();
   project.faults.fullAt = '';
   expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+for (const when of ['before', 'after']) {
+  it.each(['package-lock.json', 'node_modules/ms/index.js'])(
+    `a nested install's refused %s ${when} postinstall exits leaves Run pending until a healthy retry`,
+    async (path) => {
+      let release!: () => void;
+      const holdSave = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (when === 'before') release();
+      const project = await savedProject({
+        defer: true,
+        runsScripts: true,
+        holdSave,
+        settleNested: when === 'before',
+      });
+      const { faults, shell, state, claims, onInstallPending } = project;
+      project.write(
+        '/package.json',
+        JSON.stringify({
+          dependencies: { kleur: '4.1.5' },
+          scripts: { postinstall: 'npm i --ignore-scripts ms@2.0.0' },
+        }),
+      );
+      faults.fullAt = `${ROOT}/${path}`;
+      try {
+        const first = await shell.run('npm install');
+        expect(first.exitCode, first.stderr + first.stdout).toBe(0);
+        expect(onInstallPending.mock.calls).toEqual(when === 'before' ? [] : [[false]]);
+      } finally {
+        release();
+      }
+      await state.quiesce();
+      const pending = when === 'before' ? [] : [[false], [true]];
+      expect(onInstallPending.mock.calls).toEqual(pending);
+      expect(JSON.parse(decode(claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
+
+      faults.fullAt = '';
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      expect(onInstallPending.mock.calls).toEqual([...pending, [false]]);
+      expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    },
+  );
+}
+
+it('a later manual storage refusal cannot rearm a completed first install', async () => {
+  const project = await savedProject({ defer: true, runsScripts: true });
+  project.write(
+    '/package.json',
+    JSON.stringify({
+      dependencies: { ms: '2.0.0' },
+      scripts: { postinstall: 'echo done' },
+    }),
+  );
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  project.faults.fullAt = `${ROOT}/node_modules/ms/index.js`;
+  expect((await project.shell.run('npm install kleur@4.1.5')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(JSON.parse(decode(project.claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
   expect(project.onInstallPending.mock.calls).toEqual([[false]]);
 });
 

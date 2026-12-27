@@ -517,11 +517,16 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
-          if ('status' in installed) return installed;
-          return {
-            ...installed,
-            shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
-          };
+          const result =
+            'status' in installed
+              ? installed
+              : {
+                  ...installed,
+                  shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
+                };
+          if (request.type === 'terminal-install' && result.packageJsonText !== null)
+            restore.placed(root);
+          return result;
         } catch (error) {
           if (execution.priorSlug !== undefined) failedOver.set(root, execution.priorSlug);
           if (consumesFirstMaterialization) {
@@ -751,13 +756,12 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     ) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
-        const invocation = restore.invocation();
         const command = createNpmShellCommand({
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
-          ...(insideInstallScript ? {} : { onProjectInstalled: invocation.installed }),
-          onInstallSettled: invocation.settled,
+          ...(insideInstallScript ? {} : { onProjectInstalled: restore.installed }),
+          onInstallSettled: restore.settled,
           ...npm,
           ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),
           observeInitialInstall: (finalized) => {

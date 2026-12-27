@@ -7,7 +7,10 @@ import type { OwnerPackageStateOptions } from './owner-package-types.ts';
 /** A saved restore issue clears on storage proof (ADR-0635). A deferred install
  * needs npm's own success, including root scripts outside the FIFO (ADR-0649). */
 export function createPackageRestore(options: OwnerPackageStateOptions) {
-  const missing = new Map<string, 'failed' | 'deferred' | 'lock-refused'>();
+  // The FIFO orders placement and promotion per root. A root script can replace
+  // the tree before npm exits. Only the latest placement's promotion counts.
+  type State = 'failed' | 'deferred' | 'lock-refused' | 'saving' | 'kept' | 'exited';
+  const missing = new Map<string, State>();
 
   function noteDamage(root: string, report?: PersistFailureReport) {
     if (report && reportHasFailure(report, (path) => path === lockfilePath(root)))
@@ -24,7 +27,11 @@ export function createPackageRestore(options: OwnerPackageStateOptions) {
     },
     async checkInterruptedLock(root: string) {
       // Aborted after writing the lock but before promotion: read its ledger on retry.
-      if (missing.get(root) === 'deferred' && options.fsSync.existsSync(lockfilePath(root)))
+      const state = missing.get(root);
+      if (
+        (state === 'deferred' || state === 'kept') &&
+        options.fsSync.existsSync(lockfilePath(root))
+      )
         noteDamage(root, await options.flush());
     },
     repairLock(root: string) {
@@ -36,31 +43,30 @@ export function createPackageRestore(options: OwnerPackageStateOptions) {
       if (lock !== null) options.fsSync.writeFileSync(path, lock);
       if (reason === 'lock-refused') missing.set(root, 'deferred');
     },
-    invocation() {
-      let kept: boolean | undefined;
-      let succeeded = false;
-      return {
-        installed(root: string) {
-          const reason = missing.get(root);
-          if (!reason || reason === 'failed' || kept === false) return;
-          succeeded = true;
-          if (kept) missing.delete(root);
-          options.onInstallPending?.(false);
-        },
-        settled(root: string, result: InstallStampPromotionResult) {
-          const reason = missing.get(root);
-          if (!reason) return;
-          kept = result.status === 'trusted';
-          if (reason === 'failed') {
-            if (kept && missing.delete(root)) options.onPackagesRestored?.();
-          } else if (kept) {
-            if (succeeded) missing.delete(root);
-          } else {
-            if (result.status === 'refused') noteDamage(root, result.report);
-            if (succeeded) options.onInstallPending?.(true);
-          }
-        },
-      };
+    placed(root: string) {
+      const state = missing.get(root);
+      if (state && state !== 'failed') missing.set(root, 'saving');
+    },
+    installed(root: string) {
+      const state = missing.get(root);
+      if (state === 'kept') missing.delete(root);
+      else if (state === 'saving') missing.set(root, 'exited');
+      else return;
+      options.onInstallPending?.(false);
+    },
+    settled(root: string, result: InstallStampPromotionResult) {
+      const state = missing.get(root);
+      if (!state) return;
+      if (state === 'failed') {
+        if (result.status === 'trusted' && missing.delete(root)) options.onPackagesRestored?.();
+      } else if (result.status === 'trusted') {
+        if (state === 'exited') missing.delete(root);
+        else missing.set(root, 'kept');
+      } else {
+        missing.set(root, 'deferred');
+        if (result.status === 'refused') noteDamage(root, result.report);
+        if (state === 'exited') options.onInstallPending?.(true);
+      }
     },
   };
 }
