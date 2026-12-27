@@ -57,13 +57,11 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
-
-- under a `load` hook, after a failed import: other order and number of `load` calls. `import('./bad.cjs')` throws as it
-  runs, then `import('./a.cjs')` re-exports `./bad.cjs`: rifty has its names and asks no hook, Node loads it again (16 of
-  5 500 random graphs main had as Node, PR #1718).
+- under a `load` hook: `require('./c.cjs')` ran, then `import` of a file that re-exports `./c.cjs` asks the hook for it
+  again; Node does not. The values are the same (5 of 3 000 random module graphs; PR #1718).
 - without hooks, a failed link and `delete require.cache`: `import { nope } from './b.cjs'` fails, `require('./b.cjs')` runs
   and registers `require.extensions['.x']`, its entry is deleted, `import('./b.cjs')`: no names of its re-export `./c.x`;
-  Node keeps those of the first link (3 of 5 500, one of them a `require` cycle with another error code; PR #1718).
+  Node keeps those of the first link (0 of 3 000; PR #1718).
 
 Loud (throws where Node loads, or Node's error under another text):
 
