@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,10 +12,15 @@ import { inWorkbench } from './fixtures/npm-express/workbench.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
-const inspect = readFileSync(
-  new URL('./fixtures/pnpm-express/inspect.cjs', import.meta.url),
-  'utf8',
-);
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/pnpm-express/${name}`, import.meta.url), 'utf8');
+const inspect = fixture('inspect.cjs');
+// `--require ../links.cjs` logs every `link` call of pnpm and its workers; `links-taken.cjs` reads them.
+const counter = {
+  'links.cjs': fixture('links.cjs'),
+  'links-taken.cjs': fixture('links-taken.cjs'),
+};
+const counted = ['--require', '../links.cjs'];
 type Run = (args: string[], expectedExit?: number) => Promise<{ stdout: string; stderr: string }>;
 
 // Load decides pnpm's slow-request warning (over 10 s, npm-resolver lib/fetch.js)
@@ -74,13 +80,21 @@ function output(stdout: string, phase: string) {
   });
 }
 
-async function sequence(dir: string, node: Run, cli: string, takeRequests: () => string[]) {
+async function sequence(
+  dir: string,
+  node: Run,
+  cli: string,
+  takeRequests: () => string[],
+  pre: string[] = [],
+) {
   async function install(phase: string, args: string[]) {
-    const result = await test.step(phase, () => node([cli, ...args], phase === 'stale' ? 1 : 0));
+    const result = await test.step(phase, () =>
+      node([...pre, cli, ...args], phase === 'stale' ? 1 : 0));
     expect(result.stderr).toBe('');
     if (phase === 'stale') expect(result.stdout).toContain('[ERR_PNPM_OUTDATED_LOCKFILE]');
     else expect(result.stdout).toContain('using pnpm v11.5.2\n');
     const requests = takeRequests();
+    const links = pre.length ? JSON.parse((await node(['../links-taken.cjs'])).stdout) : undefined;
     return test.step(`inspect ${phase}`, async () => {
       const { stdout, stderr } = await node(['../inspect.cjs', phase]);
       expect(stderr).toBe('');
@@ -88,6 +102,7 @@ async function sequence(dir: string, node: Run, cli: string, takeRequests: () =>
       return {
         project,
         linked,
+        links,
         index: storeIndex(dir, index),
         requests,
         stdout: output(result.stdout, phase),
@@ -149,6 +164,40 @@ test('only one conditional refetch of shared pnpm metadata may vary between host
   }
 });
 
+/** Native pnpm in `dir` (project `dir/app`), its env given, through {@link sequence}. */
+async function native(
+  dir: string,
+  env: NodeJS.ProcessEnv,
+  registry: Awaited<ReturnType<typeof replay>>,
+  pre: string[] = [],
+) {
+  // Keep optional modules from resolving through the repository's node_modules.
+  const root = join(dir, 'package');
+  await test.step('stage Node pnpm', async () =>
+    cpSync(resolve('tests/node_modules/pnpm'), root, { recursive: true, dereference: true }));
+  const cwd = join(dir, 'app');
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, 'package.json'), manifest);
+  writeFileSync(join(cwd, 'serve.cjs'), serve);
+  writeFileSync(join(cwd, 'pnpm-workspace.yaml'), workspace);
+  writeFileSync(join(dir, 'inspect.cjs'), inspect);
+  for (const [name, text] of Object.entries(counter)) writeFileSync(join(dir, name), text);
+  const run: Run = (args, expectedExit = 0) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        process.execPath,
+        args,
+        { cwd, env, timeout: 60_000, maxBuffer: 2 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          if (error ? error.code !== expectedExit : expectedExit !== 0)
+            reject(error ?? new Error(`Unexpected success: ${stdout}`));
+          else resolve({ stdout, stderr });
+        },
+      );
+    });
+  return sequence(dir, run, join(root, 'bin/pnpm.mjs'), registry.takeRequests, pre);
+}
+
 test('original pnpm installs Express, repeats, restores frozen and serves in Workbench', async ({
   page,
 }) => {
@@ -156,39 +205,20 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
   expect(process.version).toBe('v24.16.0');
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-express-'));
   const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
+  const shmDir = mkdtempSync(join(tmpdir(), 'pnpm-express-shm-'));
+  const home = `/dev/shm/rifty-pnpm-express-${randomUUID()}`;
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   try {
-    // Keep optional modules from resolving through the repository's node_modules.
-    const root = join(dir, 'package');
-    await test.step('stage Node pnpm', async () =>
-      cpSync(resolve('tests/node_modules/pnpm'), root, { recursive: true, dereference: true }));
-    const cwd = join(dir, 'app');
-    mkdirSync(cwd);
-    writeFileSync(join(cwd, 'package.json'), manifest);
-    writeFileSync(join(cwd, 'serve.cjs'), serve);
-    writeFileSync(join(cwd, 'pnpm-workspace.yaml'), workspace);
-    writeFileSync(join(dir, 'inspect.cjs'), inspect);
-    const native: Run = (args, expectedExit = 0) =>
-      new Promise((resolve, reject) => {
-        execFile(
-          process.execPath,
-          args,
-          {
-            cwd,
-            env: registry.env,
-            timeout: 60_000,
-            maxBuffer: 2 * 1024 * 1024,
-          },
-          (error, stdout, stderr) => {
-            if (error ? error.code !== expectedExit : expectedExit !== 0)
-              reject(error ?? new Error(`Unexpected success: ${stdout}`));
-            else resolve({ stdout, stderr });
-          },
-        );
-      });
-    const expected = await test.step('Node', () =>
-      sequence(dir, native, join(root, 'bin/pnpm.mjs'), registry.takeRequests));
+    const expected = await test.step('Node', () => native(dir, registry.env, registry));
+    // The same on two devices, where native pnpm copies as in rifty: rifty's project is the root of
+    // its own mount (pnpm keeps the store in HOME); native needs the explicit dir to stay on `/dev/shm`.
+    const twoDevices = await test.step('Node, store on another device', async () => {
+      mkdirSync(home);
+      const store = join(home, '.local/share/pnpm/store');
+      const env = { ...registry.env, HOME: home, pnpm_config_store_dir: store };
+      return native(shmDir, env, registry, counted);
+    });
     expect(registry.takeRequests()).toEqual([]);
     expect(expected.answer).toEqual({ stdout: '200 hello express\n', stderr: '' });
     expect(expected.cold.requests).toEqual([...registry.entries.keys()].sort());
@@ -201,7 +231,8 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
         page,
         {
           ...input,
-          unpack: `${input.unpack}fs.writeFileSync('app/pnpm-workspace.yaml',${JSON.stringify(workspace)});\n`,
+          unpack: `${input.unpack}fs.writeFileSync('app/pnpm-workspace.yaml',${JSON.stringify(workspace)});
+for(const [n,t] of Object.entries(${JSON.stringify(counter)}))fs.writeFileSync(n,t);\n`,
           registryUrl: registry.registryUrl,
           workerAssets: await assets(outdir),
         },
@@ -211,26 +242,49 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
             (args, exit) => node(args.join(' '), exit),
             '/tmp/npm/bin/pnpm.mjs',
             registry.takeRequests,
+            counted,
           ),
       ));
     expect(external).toEqual([]);
     expect(registry.takeRequests()).toEqual([]);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     expect(actual.answer).toEqual(expected.answer);
-    for (const phase of ['cold', 'repeat', 'stale', 'frozen'] as const) {
-      const { linked, ...guest } = actual[phase];
+    const phases = ['cold', 'repeat', 'stale', 'frozen'] as const;
+    for (const phase of phases) {
+      const [guest, node] = [actual[phase].links, twoDevices[phase].links];
+      console.log(
+        `link calls, ${phase}: Workbench ${JSON.stringify(guest)}, Node ${JSON.stringify(node)}`,
+      );
+    }
+    for (const phase of phases) {
+      const { linked, links, ...guest } = actual[phase];
       const { linked: nativeLinks, ...oracle } = expected[phase];
+      const { linked: copied, links: nativeCalls, ...twoDevice } = twoDevices[phase];
       if (phase !== 'cold') expect(oracle.requests).toEqual([]);
       expect(oracle.project.contentFiles).toBe(526);
       expect(guest, phase).toEqual(oracle);
-      // Memory VFS copies store content (backlog/runtime-js/fs-hard-links.md).
+      expect(twoDevice, phase).toEqual(oracle);
+      // Memory VFS copies store content (backlog/runtime-js/fs-hard-links.md), as Node on two devices.
       expect(nativeLinks).toBe(phase === 'stale' ? 0 : 563);
-      expect(linked).toBe(0);
+      expect([linked, copied]).toEqual([0, 0]);
+      // Each worker that imports: its first link answers EXDEV, it copies the rest (as Node there);
+      // how many workers import is the machine's (pnpm: CPUs - 1).
+      expect(Object.keys(links.workers), phase).toEqual(Object.keys(nativeCalls.workers));
+      // pnpm's store-path probes (Node: none, its store dir is explicit): HOME, then each directory
+      // from `/` down to the project's, each refused.
+      const probes = ['/home/rifty', '/', '/home', '/home/project', '/home/project/app'];
+      expect(links.main.length, phase).toBeLessThanOrEqual(probes.length);
+      expect(
+        links.main.filter((call: string) => call.endsWith(' ok')),
+        phase,
+      ).toEqual([]);
     }
   } finally {
     process.umask(mask);
     registry.close();
     rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
+    rmSync(shmDir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   }
 });

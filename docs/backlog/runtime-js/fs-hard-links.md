@@ -1,18 +1,20 @@
 ---
 area: runtime-js
 status: draft
-title: The VFS has no hard links (`fs.link*`, WASI `path_link` answer EPERM)
+title: The VFS has no hard links (`fs.link*`, WASI `path_link` answer EPERM on one mount)
 created: 2026-12-09
-why: The VFS has no hard links (ADR-0596 §6); a program with no copy fallback fails with `EPERM` where Linux links
+why: The VFS has no hard links (ADR-0596 §6); on one mount a program with no copy fallback fails with `EPERM` where Linux links
 sources: [ADR-0596, docs/public/compat/fs.md, docs/public/compat/isolate-host.md, tests/browser-unit/pnpm-express.spec.ts]
-code: [packages/vfs/src/hard-link.ts, packages/runtime-js/src/builtins/fs-links.ts, packages/runtime-wasi/src/syscalls/path.ts]
+code: [packages/vfs/src/hard-link.ts, packages/runtime-js/src/builtins/fs-links.ts, packages/runtime-wasi/src/syscalls/path.ts, packages/workbench/src/workers/project-terminal-namespace.ts]
 ---
 
 ## Context
 
 `fs.link`/`linkSync`/`promises.link` and WASI `path_link` answer `EPERM`, as Linux on a
 filesystem without hard links (vfs `hard-link.ts`; compat fs.md, isolate-host.md,
-wasi.md ⚠️). Root: the OPFS index keys a file by its path, so one file under two names has no
+wasi.md ⚠️). Across two Workbench guest mounts they answer `EXDEV` (a read-only twin `EROFS`)
+as Linux across two filesystems (ADR-0596 Correction 2026-12-27) — not a gap: no link is
+possible there on Linux either. The gap is one mount. Root: the OPFS index keys a file by its path, so one file under two names has no
 store. Symbolic links are real (ADR-0596).
 
 2026-12-17 — pnpm 11.5.2 `add express`, repeat, then `install --frozen-lockfile`
@@ -27,6 +29,15 @@ persistent reopen. Owner VFS. Trigger met for store import.
 2026-12-23 — with no copy path (PR #1211 review; Node with `link` answering `EPERM` does the same):
 `fs-extra` 11 `ensureLink` fails with `EPERM`; `tar` 7 `x()` of an archive with a hard-link entry
 succeeds without that file, a `TAR_ENTRY_ERROR` warning its only sign (`strict`: rejects).
+
+2026-12-27 — pnpm 11.5.2, Node 24.16.0 on Linux, `add express`: one disk, hard links (563); HOME on
+another disk, project not a mount root: pnpm moves its store beside the project
+(`<mount>/.pnpm-store`) and hard-links (563); store kept on the other disk (explicit store dir):
+each worker's first two links `EXDEV`, then copies (2 per worker, 0 hard links). Workbench's
+store (`/home/rifty`) and project are two mounts, so now the last: link calls per install 11 cold,
+9 frozen, 5 repeat/stale (pnpm's store-path probes: HOME and each directory down to the project),
+was 574, 574, 5, 5 (every file `EPERM`, copied after). Tree, store and output unchanged.
+What stays: on one mount (a project's own files, the no-COI SDK, the isolate) no hard links.
 
 ## Challenge
 
