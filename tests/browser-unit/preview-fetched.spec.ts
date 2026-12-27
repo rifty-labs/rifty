@@ -19,7 +19,7 @@ test('a page gets the HTML it fetches as Node sends it, and a document made of i
   browser,
 }) => {
   test.setTimeout(90_000);
-  const node = await previewFetchedExpected(browser, true);
+  const node = await previewFetchedExpected(browser);
   const refused: string[] = [];
   page.on('console', (message) => {
     const text = message.text();
