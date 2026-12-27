@@ -44,6 +44,7 @@ export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {
   const reset = words.length === 1 || (/^\d+$/u.test(first) && dashSignal(first) !== undefined);
   const action = reset || first === '-' ? undefined : first;
   const names = show || reset ? words : words.slice(1);
+  if (!show) state.inheritedTraps = undefined;
   let status = 0;
   for (const word of show && !names.length ? ['EXIT', 'INT'] : names) {
     const number = trapSignal(word, bash);
@@ -63,7 +64,8 @@ export const trap: Builtin = ({ args, state, fds, report }, { bash }) => {
     const exit = number === 0;
     if (!exit && number !== 2) throw new NotImplementedError('shell.trap.signal', word);
     if (show) {
-      const text = exit ? state.onExit : state.onInt;
+      const listed = (bash && state.inheritedTraps) || state;
+      const text = exit ? listed.onExit : listed.onInt;
       const sig = exit ? 'EXIT' : bash ? 'SIGINT' : 'INT';
       if (text !== undefined)
         writerOf(fds, 1).write(`trap -- '${text.replaceAll("'", "'\\''")}' ${sig}\n`);
@@ -106,14 +108,15 @@ export async function finish(
     end = error;
   }
   const text = state.onExit;
-  if (text) {
+  // A bash substitution inside EXIT is still in that action. It cannot re-enter EXIT.
+  if (text && !(bash && state.exitTrap?.active)) {
     // bash still lists the active action. Neither shell runs it a second time.
     if (!bash) state.onExit = undefined;
-    state.exitTrapStatus = state.status;
+    state.exitTrap = { status: state.status, active: true };
     try {
       await action(state, text, evaluate);
     } finally {
-      state.exitTrapStatus = undefined;
+      state.exitTrap = undefined;
       state.onExit = undefined;
     }
   }

@@ -33,6 +33,10 @@ for (const program of ['/bin/dash', '/bin/bash']) {
     "trap 'true; exit' EXIT; false",
     "trap 'false; exit' EXIT; exit 0",
     "(trap 'true; exit' EXIT; exit 7); echo sub:$?",
+    "s=$(trap 'echo inner; exit 12' EXIT; exit 3); echo outer:$?/$s",
+    "trap 'echo main' EXIT; trap 'echo got' INT; (trap; :); s=$(trap; :); echo \"$s\"",
+    "trap 'echo main' EXIT; (true; trap; trap - INT; trap); ( ( trap ) )",
+    "trap '' INT; trap '' EXIT; (trap; trap - INT; trap)",
   ])(`${program}: %s`, async (line) => {
     const oracle = spawnSync(program, ['-c', line], {
       encoding: 'utf8',
@@ -152,6 +156,34 @@ it.each([
   expect(await shell.run(line)).toMatchObject({ stdout, stderr: '', exitCode });
 });
 
+// Bash 5.3.9 on a PTY. 5.2 stops on a non-number, even inside EXIT.
+it.each([
+  ['exit x; echo after:$?', 'x', 'after:2\n', 7],
+  ['exit -- --; echo after:$?', '--', 'after:2\n', 7],
+  ['exit x; exit 9', 'x', '', 9],
+  ['exit x; echo after:$?; exit', 'x', 'after:2\n', 7],
+  ['f() { exit x; echo after:$?; }; f', 'x', 'after:2\n', 7],
+  ['(exit x; echo after:$?); echo outer:$?', 'x', 'after:2\nouter:0\n', 7],
+  ['s=$(exit x; echo after:$?); echo sub:$?:$s', 'x', 'sub:0:after:2\n', 7],
+  ['set -e; exit x; echo after:$?', 'x', '', 2],
+] as const)('bash 5.3 invalid EXIT status: %s', async (action, word, stdout, exitCode) => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  expect(await shell.run(`trap '${action}' EXIT; exit 7`)).toMatchObject({
+    stdout,
+    stderr: `bash: exit: ${word}: numeric argument required\n`,
+    exitCode,
+  });
+});
+
+it('bash on a PTY keeps the subshell status when its own EXIT aborts', async () => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  expect(await shell.run("(trap 'exit 1 2; echo bad' EXIT; exit 3); echo sub:$?")).toMatchObject({
+    stdout: 'sub:3\n',
+    stderr: 'bash: exit: too many arguments\n',
+    exitCode: 0,
+  });
+});
+
 for (const bash of [true, false]) {
   const program = bash ? '/bin/bash' : '/bin/dash';
   it.each([
@@ -162,6 +194,17 @@ for (const bash of [true, false]) {
     'true; exit 0',
     'echo ok; exit 3',
     bash ? 'echo ok; exit -- 3' : 'echo ok; exit --',
+    'exit 1 2; echo after:$?',
+    'f() { exit 1 2; echo after:$?; }; f; echo outer',
+    '(exit 1 2; echo after:$?); echo outer:$?',
+    's=$(exit 1 2); echo sub:$?',
+    '(trap "echo inner; exit 12" EXIT; exit 3); echo outer:$?',
+    's=$(trap "echo inner; exit 12" EXIT; exit 3); echo outer:$?/$s; exit',
+    's=$(trap "echo inner; exit 12" EXIT; echo main); echo outer:$?/$s; exit',
+    '(s=$(trap "echo inner; exit 12" EXIT; exit 3); echo outer:$?/$s); exit',
+    ...(bash
+      ? ['(trap -p EXIT); s=$(true; trap -p EXIT); echo "$s"']
+      : ['exit x; echo after:$?', 'exit x; exit 9', 'exit -- --; echo after:$?']),
     'trap -p EXIT',
     'trap',
     'trap - EXIT; trap; false; exit',
@@ -184,7 +227,7 @@ for (const bash of [true, false]) {
     const shell = new Shell({ fileSystem: new MemoryFsSync(), ...(!bash && { shName: 'sh' }) });
     expect(await shell.run(line)).toMatchObject({
       stdout: oracle.stdout,
-      stderr: oracle.stderr.replace(/^bash: line \d+: /gmu, 'bash: '),
+      stderr: oracle.stderr.replace(/^(?:bash|environment): line \d+: /gmu, 'bash: '),
       exitCode: oracle.status,
     });
   });

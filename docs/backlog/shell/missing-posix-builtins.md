@@ -19,6 +19,12 @@ Line builtins run before command lookup, so `hasCommand('[')`/`commandNames()` d
 
 Remaining for `trap`: signals beyond INT and EXIT, full option handling.
 
+Builtin help on a typed line (2026-12-27). `exit --help; echo after:$?` on GNU bash 5.3.9
+prints help beginning with `exit: exit [n]`, then `after:2`, and ends with 0. In rifty's
+`Shell.run`, `exit` in `line-builtins.ts` diagnoses `--help: numeric argument required` and
+ends the line with 2. Outside EXIT, `exit x; echo after:$?` also ends the line with 2
+where bash 5.3.9 diagnoses `x`, prints `after:2` and ends with 0.
+
 Counted 2026-12-24 (uses of a construct, one per line):
 
 | | npm scripts of 337 repositories (10 767) | agents' commands (10 098) | `.sh` files of those repositories (303) |

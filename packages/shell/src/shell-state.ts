@@ -66,8 +66,10 @@ export class State {
   pid: () => number = () => 1;
   owner: State = this;
   onExit: string | undefined;
-  /** The default for bare exit during EXIT. $? still tracks each command. */
-  exitTrapStatus: number | undefined;
+  /** A bash subshell can list its parent's traps until it changes one. */
+  inheritedTraps: Pick<State, 'onInt' | 'onExit'> | undefined;
+  /** In ( ) bash keeps the enclosing EXIT's status for errors, but bare exit reads $?. */
+  exitTrap: { status: number; active: boolean } | undefined;
   onInt: string | undefined;
   pendingInt = false;
   interrupt: (() => void) | undefined;
@@ -379,7 +381,11 @@ export class State {
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
     own.owner = this.owner;
     if (here || this.onInt === '') own.onInt = this.onInt;
-    if (here) own.onExit = this.onExit;
+    if (here || this.onExit === '') own.onExit = this.onExit;
+    own.inheritedTraps = this.inheritedTraps;
+    if (!here && !own.inheritedTraps && (this.onExit || this.onInt))
+      own.inheritedTraps = { onExit: this.onExit, onInt: this.onInt };
+    if (this.exitTrap) own.exitTrap = here ? this.exitTrap : { ...this.exitTrap, active: false };
     own.computed = this.computed;
     own.numbers = here ? this.numbers : this.numbers?.fork();
     own.readonly = this.readonly;

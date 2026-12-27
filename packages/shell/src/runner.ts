@@ -241,7 +241,7 @@ export class Runner {
     const own = state.clone();
     if (!this.bash) {
       own.jobs.clear();
-      own.exitTrapStatus = state.exitTrapStatus;
+      own.exitTrap = state.exitTrap;
     }
     try {
       await this.finish(() => run(own), own, fds, false);
@@ -605,8 +605,7 @@ export class Runner {
       const value = (each: string) => this.expansion.value(each, { state, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
-      const named =
-        this.source.file !== undefined || (this.bash && state.exitTrapStatus !== undefined);
+      const named = this.source.file !== undefined || (this.bash && state.exitTrap !== undefined);
       const where = named ? this.where(this.line(at)) : '';
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
@@ -763,7 +762,7 @@ export class Runner {
       // bash starts it without `set -e`; dash without the test around it.
       if (this.bash) {
         own.errexit = false;
-        own.exitTrapStatus = state.exitTrapStatus;
+        own.exitTrap = state.exitTrap;
       } else own.tested = false;
       own.level++;
       if (body.length === 0) own.status = 0;

@@ -162,7 +162,7 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
 };
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
-  const last = state.exitTrapStatus ?? state.status;
+  const last = state.exitTrap?.active ? state.exitTrap.status : state.status;
   if (!bash) {
     const status = exitStatus(args, last);
     if (typeof status === 'number') throw new Exit(status);
@@ -172,13 +172,17 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
   if (word === undefined) throw new Exit(last);
   const n = bashNumber(word);
-  if (n === undefined || more !== undefined)
-    report(
-      `exit: ${n === undefined ? `${word}: numeric argument required` : 'too many arguments'}`,
-    );
-  // 5.3 goes on after a wrong number; 5.2 and dash end, as the line asks.
-  if (n === undefined) throw new Exit(2);
-  throw more === undefined ? new Exit(Number(BigInt.asUintN(8, n))) : new Exit(1, false);
+  if (n === undefined) {
+    report(`exit: ${word}: numeric argument required`);
+    // Bash 5.3 lets the action handle status 2. Outside EXIT the terminal ends the line.
+    if (state.exitTrap) return 2;
+    throw new Exit(2);
+  }
+  if (more !== undefined) {
+    report('exit: too many arguments');
+    throw state.exitTrap ? new Exit(state.exitTrap.status) : new Exit(1, false);
+  }
+  throw new Exit(Number(BigInt.asUintN(8, n)));
 };
 
 /** The one number `return` and `shift` take; none: `otherwise`. */
