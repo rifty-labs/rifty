@@ -88,12 +88,9 @@ export function projectNodeEvalError(
   if (above.some((line) => elsewhere.test(line))) return error;
   const made = sourceOffset(source, +(frame[1] as string), +(frame[2] as string) - 1);
   if (made === null) return error;
-  const frames = [...stack.matchAll(/\[(?:eval|stdin)\]:(\d+):(\d+)/gu)].map(
-    ([, line, column]) => sourceOffset(source, +(line as string), +(column as string) - 1) ?? -1,
-  );
   let at: number | undefined;
   try {
-    at = origin === 'unhandled' ? made : throwOffset(source, made, error, frames);
+    at = origin === 'unhandled' ? made : throwOffset(source, made, error);
   } catch {
     // Not acorn's JavaScript.
   }

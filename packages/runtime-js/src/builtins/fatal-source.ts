@@ -5,7 +5,7 @@
 import { primordials } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { type AnyNode, type Expression, type Program, parse } from 'acorn';
-import { firstReadOf, modulePlace, moduleText } from '../internal/error-stack-hook.ts';
+import { modulePlace, moduleText } from '../internal/error-stack-hook.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { placeOf } from '../internal/throw-place.ts';
 import { mappedErrorSource } from '../source-maps/index.ts';
@@ -75,6 +75,8 @@ const makesNative = (node: Expression): boolean =>
   (node.type === 'NewExpression' || node.type === 'CallExpression') &&
   node.callee.type === 'Identifier' &&
   NATIVE_ERROR.test(node.callee.name);
+const makesOther = (node: Expression): boolean =>
+  (node.type === 'NewExpression' || node.type === 'CallExpression') && !makesNative(node);
 
 const { DOMException, WebAssembly } = globalThis;
 /** The classes of what the engine throws itself. */
@@ -94,16 +96,11 @@ const ENGINE = new Set<unknown>(
 
 /**
  * Blink gives an error made in the script that threw it the place where it was made, or its stack taken.
- * The `throw` it left by is known when no other could have thrown it: the one that makes it (`frames`:
- * where the callers of its constructor stand), or the only one of a value from before; the engine's
- * own left by none. Else `undefined`.
+ * The `throw` it left by is known when one alone could have thrown it: a `throw` of a value from before
+ * (`throw e`) always could, one that makes its value if it stands there. The engine's own error left by
+ * none, if the script has no `throw` of a value from before. Else `undefined`.
  */
-export function throwOffset(
-  text: string,
-  made: number,
-  error: object,
-  frames: readonly number[] | undefined,
-): number | undefined {
+export function throwOffset(text: string, made: number, error: object): number | undefined {
   const message = messageOf(error);
   const throws: { readonly at: number; readonly maker: Expression | undefined }[] = [];
   let engine = ENGINE.has(primordials.ObjectGetPrototypeOf(error));
@@ -141,22 +138,16 @@ export function throwOffset(
   visit(programOf(text));
   if (throws.some(({ at }) => at === made)) return made;
   if (!known) return undefined;
-  const makes = (place: number) => throws.find(({ maker }) => maker?.start === place);
-  const own = makes(made);
+  const own = throws.find(({ maker }) => maker?.start === made)?.maker;
   // `new x.Missing()` made no error of its own.
-  if (own?.maker !== undefined)
-    return NOT_A.test(message) && !makesNative(own.maker) ? undefined : own.at;
-  const stale = throws.filter(({ maker }) => maker === undefined);
-  if (engine) return stale.length === 0 ? made : undefined;
-  for (const place of frames ?? []) {
-    const outer = makes(place);
-    if (outer !== undefined) return outer.at;
-  }
-  const left =
-    frames === undefined
-      ? throws.filter(({ maker }) => maker === undefined || !makesNative(maker))
-      : stale;
-  return left.length === 1 ? left[0]?.at : undefined;
+  if (own !== undefined && NOT_A.test(message) && !makesNative(own)) return undefined;
+  const could = throws.filter(({ maker }) => {
+    if (maker === undefined || maker === own) return true;
+    // Made in a constructor: of any class of the program's.
+    return own === undefined && !engine && makesOther(maker);
+  });
+  if (engine && own === undefined) return could.length === 0 ? made : undefined;
+  return could.length === 1 ? could[0]?.at : undefined;
 }
 
 /** Of an error made in another script Blink tells the `throw`. */
@@ -178,21 +169,6 @@ export function fatalSource(error: unknown): string {
   }
 }
 
-/** Where the frames of `error` stand in the script `url`; none once a program read its stack. */
-function framesIn(
-  url: string,
-  error: object,
-  offsetOf: (line: number, column: number) => number,
-): number[] | undefined {
-  const sites = firstReadOf(error) as readonly NodeJS.CallSite[] | undefined;
-  return sites?.flatMap((site) => {
-    if (site.getScriptNameOrSourceURL() !== url) return [];
-    const line = site.getLineNumber() ?? 0;
-    const place = modulePlace(url, line, site.getColumnNumber() ?? 0);
-    return place === undefined ? [] : [offsetOf(line, place.column)];
-  });
-}
-
 function sourceAbove(error: unknown): string {
   const place = placeOf(error);
   const own = place === null ? undefined : modulePlace(place.url, place.line, place.column);
@@ -212,7 +188,7 @@ function sourceAbove(error: unknown): string {
     // V8 has no place of its own for it.
     if (messageOf(error) === 'Maximum call stack size exceeded') return '';
     let at: number | undefined;
-    if (!place.made) at = throwOffset(text, from, error, framesIn(place.url, error, offsetOf));
+    if (!place.made) at = throwOffset(text, from, error);
     else if (isNativeError(error)) at = madeOffset(text, from);
     if (at === undefined) return '';
     line = starts.filter((start) => start <= at).length;

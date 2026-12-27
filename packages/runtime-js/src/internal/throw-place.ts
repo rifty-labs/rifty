@@ -112,6 +112,19 @@ export function hearThrows(heard: boolean): void {
  * Past this many the place is not told: the program's own dispatches need the rest.
  */
 const NESTED = 24;
+const events: Event[] = [];
+
+const notes = (): boolean => throws.heard && listener !== undefined && throws.depth < NESTED;
+
+/**
+ * No `callNoting` for what runs now: it would tell no place, and its frame a `require` takes from the
+ * program's stack. The last place is forgotten: it may be of the error thrown next.
+ */
+export function callPlainly(): boolean {
+  if (notes()) return false;
+  throws.last = null;
+  return true;
+}
 
 /**
  * `run.apply(self, args)`; what it throws is thrown on, its place kept (`placeOf`). Two frames, one
@@ -122,7 +135,7 @@ export function callNoting<A extends unknown[], T>(
   self?: unknown,
   ...args: A
 ): T {
-  if (!throws.heard || listener === undefined || throws.depth >= NESTED) {
+  if (!notes()) {
     let done = false;
     try {
       const value = ReflectApply(run, self, args) as T;
@@ -133,7 +146,10 @@ export function callNoting<A extends unknown[], T>(
     }
   }
   call = [run as unknown as Run, self, args];
-  ReflectApply(dispatchEvent, listener, [new HostEvent('call')]);
+  // One a depth: a new one costs more than its dispatch.
+  const { depth } = throws;
+  events[depth] ??= new HostEvent('call');
+  ReflectApply(dispatchEvent, listener as EventTarget, [events[depth] as Event]);
   const value = result as T;
   result = undefined;
   if (returned) return value;

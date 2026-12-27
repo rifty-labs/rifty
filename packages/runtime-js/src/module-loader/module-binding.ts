@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
@@ -10,7 +10,7 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
-import { callNoting } from '../internal/throw-place.ts';
+import { callNoting, callPlainly } from '../internal/throw-place.ts';
 import { CJS_CACHE_MISS, runningEsmText, tryLoadCachedCjs } from './cjs-cache.ts';
 import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -25,6 +25,8 @@ import {
 } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
+
+const { ReflectApply } = primordials;
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
@@ -124,7 +126,8 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         return undefined;
       }
       const script = text.replace(/^#!.*/, '');
-      return callNoting(...compiledCjs(this as CjsModule, script, filename, seams.deps()));
+      const [run, self, ...args] = compiledCjs(this as CjsModule, script, filename, seams.deps());
+      return callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

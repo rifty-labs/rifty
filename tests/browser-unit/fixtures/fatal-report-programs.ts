@@ -223,6 +223,29 @@ setTimeout(() => {
 throw new Error('told');
 `,
   ),
+  row(
+    'thrown-on-in-its-file',
+    `function read() {
+  throw new Error('bad');
+}
+try {
+  read();
+} catch (e) {
+  console.log('cleanup');
+  throw e;
+}
+`,
+  ),
+  row(
+    'engine-error-thrown-on',
+    `const o = {};
+try {
+  o.a.b;
+} catch (e) {
+  throw e;
+}
+`,
+  ),
   // Classes of the program's own.
   row(
     'class-captures-stack',
