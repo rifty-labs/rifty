@@ -69,7 +69,7 @@ function replicaDisk() {
   const commits: string[][] = [];
   /** Each commit's segment header paths. */
   const heads: string[][] = [];
-  /** `performance.now()` at each commit's admission. */
+  /** `performance.now()` at each commit: on the real clock later than the drain's admission. */
   const admitted: number[] = [];
   const sink: ReplicaPersistence = {
     assertWritable: () => {},
@@ -557,12 +557,16 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
     const { admitted, commits, gates, fs } = replica();
     fs.writeFileSync('/a', new Uint8Array([1]));
     fs.syncFile('/a');
+    expect(commits).toHaveLength(0);
+    // Not `admitted[0]`: the sink sees a batch after the drain has stamped its admission.
+    const beforeAdmission = performance.now();
     expect(await within(() => commits.length === 1)).toBe(true);
     gates[0]?.open();
     fs.writeFileSync('/b', new Uint8Array([2]));
     fs.syncFile('/b');
     expect(await within(() => commits.length === 2)).toBe(true);
-    expect((admitted[1] ?? 0) - (admitted[0] ?? 0)).toBeGreaterThanOrEqual(REPLICA_GATHER_MS - 1);
+    const elapsedMs = (admitted[1] ?? 0) - beforeAdmission;
+    expect(elapsedMs).toBeGreaterThanOrEqual(REPLICA_GATHER_MS);
     gates[1]?.open();
     const release = fs.holdSaving();
     fs.writeFileSync('/c', new Uint8Array([3]));
