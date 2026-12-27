@@ -10,3 +10,4 @@ export { assertGuestAlive, atGuestDeath, isGuestDead } from '../shared-globals.t
 export { borrowWorkerInput } from '../worker-stdin-rpc.ts';
 export { inheritVfsMirrors } from '../spawn-worker.ts';
 export { KERNEL_LAST_WORKER_END_KEY, lastWorkerEnd, noteWorkerEnd } from '../shared-globals.ts';
+export { setProcessTitle } from '../process-snapshot.ts';

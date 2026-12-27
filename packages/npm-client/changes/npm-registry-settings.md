@@ -1,0 +1,1 @@
+- `install()`'s `registry` is a `PackageRegistry` (`getPackument`, `getTarball`): any object that has both, `RegistryClient` as before. `getTarball` gets the package's name, `packageName`; of an alias, the alias's own. `RegistryKeyRefusal`, thrown by a `PackageRegistry`: the install stops, also for an optional package. A refused request's error has `code` `E<status>`.

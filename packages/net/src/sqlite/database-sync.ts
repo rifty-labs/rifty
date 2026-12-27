@@ -15,6 +15,7 @@
  * `node:sqlite` from better-sqlite3 by `createSession` (`docs/backlog/net/sqlite-unwired-members.md`).
  */
 import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { isNodeUrl } from '@riftydev/io/internal';
 import type { Database } from 'sql.js';
 import type { CustomFunctions } from './custom-functions.ts';
 import { customFunctions, hasSqliteFiles, openSqliteDatabase } from './engine.ts';
@@ -76,7 +77,7 @@ export class DatabaseSync {
    *   half of the engine-bridge (ADR-0065 D1).
    */
   constructor(filename: string | URL | Uint8Array, options?: DatabaseSyncOptions) {
-    if (filename instanceof URL && filename.protocol !== 'file:')
+    if (isNodeUrl(filename) && filename.protocol !== 'file:')
       throw Object.assign(new TypeError('The URL must be of scheme file:'), {
         code: 'ERR_INVALID_URL_SCHEME',
       });
@@ -85,12 +86,11 @@ export class DatabaseSync {
         code: 'ERR_INVALID_ARG_TYPE',
       });
     this.#readOnly = options?.readOnly ?? false;
-    this.#filename =
-      filename instanceof URL
-        ? filename.href
-        : filename instanceof Uint8Array
-          ? bytesToString(filename, 'utf8')
-          : filename;
+    this.#filename = isNodeUrl(filename)
+      ? filename.href
+      : filename instanceof Uint8Array
+        ? bytesToString(filename, 'utf8')
+        : filename;
     this.#timeout = options?.timeout === undefined ? 0 : options.timeout;
     this.#enableForeignKeyConstraints = options?.enableForeignKeyConstraints ?? true;
     if (options?.open ?? true) {

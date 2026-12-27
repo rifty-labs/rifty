@@ -63,6 +63,8 @@ export interface OwnerPackageStateOptions {
   readonly primeInitialPrefetch?: boolean;
   readonly vfs: Vfs;
   readonly fsSync: OwnerVfsAuthority;
+  /** Where a project's programs see it (ADR-0531). */
+  readonly publicRoot?: string;
   readonly installStampClaims: InstallStampClaimIo;
   readonly flush: () => Promise<PersistFailureReport | undefined>;
   readonly nodeWorkerRuntimeEnv: Readonly<Record<string, string>>;

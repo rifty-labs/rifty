@@ -59,7 +59,7 @@ They also require `internal/util/inspect`, `timers`, `task_queues`, `internal/en
 4. Install (`entry.ts` `setUp`): after the runtime loaded and the ceilings are installed, before
    guest code — `Blob`/`File` as data globals (`w1e0c1`, as Node's), and the runtime's `buffer`
    module object's `Blob`/`File` set to the same classes. Browser hosts are untouched (native
-   classes). rifty's `stream/consumers.blob` and `fs.openAsBlob` read the global at call time.
+   classes). rifty's `stream/consumers.blob` and `fs.openAsBlob` build `node:buffer`'s (2026-12-27; before, the global read at call time).
 5. Not Node (declared, compat `isolate-host.md`): `stream()`; blob URLs (`URL.createObjectURL`
    stays the `URL` ceiling's static-member gap, `buffer.resolveObjectURL` stays rifty's
    `NotImplementedError`); `structuredClone` of a `Blob`; rifty's `fs.openAsBlob` reads eagerly
@@ -67,7 +67,6 @@ They also require `internal/util/inspect`, `timers`, `task_queues`, `internal/en
    `runtime-js/fs-open-as-blob-eager-read`); `util.inspect(blob)` follows rifty's inspect, which
    reads no `inspect.custom` hook (compat `util.inspect.custom` row), and error messages quote a
    value through it (a string over ~120 characters cut earlier, a lone surrogate unescaped);
-   `stream/consumers.blob` builds the guest's global `Blob` at call time (Node: its own);
    `String(Blob)` is the generated text; the handle class (reachable through the `kHandle` symbol)
    is rifty's.
 
