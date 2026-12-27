@@ -289,6 +289,38 @@ it.each([
   expect(await press(line, 'terminal', false, 20, true)).toEqual(last);
 });
 
+/** The words of what runs a list, `for`, a call, `{ } >`: the action comes before the first command. */
+const LIST = '$(echo a b; echo READY >&2; sleep .3)';
+const DIES = "echo SAFE > a; trap 'cat a; exit 5' INT; ";
+const BODIES: readonly (readonly [string, string, string, number])[] = [
+  [`${DIES}for f in ${LIST}; do rm $f; done`, 'SAFE\n', 'SAFE\n', 5],
+  [`${DIES}f() { rm $1; }; f ${LIST}`, 'SAFE\n', 'SAFE\n', 5],
+  [`${DIES}f() { rm a; }; X=${LIST} f`, 'SAFE\n', 'SAFE\n', 5],
+  [`${DIES}case ${LIST} in *) rm a ;; esac`, 'SAFE\n', 'SAFE\n', 5],
+  [`${DIES}eval "rm ${LIST}"`, 'SAFE\n', 'SAFE\n', 5],
+  [`${DIES}{ rm a; cat f; } > "${WORDS}f"; echo no`, '', '', 5],
+  // Once, with the status of the words in bash; an action that returns gives back the one before it.
+  [`${GOT}for f in ${LIST}; do echo $f:$?; done`, 'got:130\na:130\nb:0\n', 'got:0\na:0\nb:0\n', 0],
+  [
+    `${GOT}for f in ${LIST}; do false && echo no; echo $f:$?; done`,
+    'got:130\na:1\nb:1\n',
+    'got:0\na:1\nb:1\n',
+    0,
+  ],
+  [
+    `${GOT}for f in ${LIST}; do true || echo no; echo $f:$?; done`,
+    'got:130\na:0\nb:0\n',
+    'got:0\na:0\nb:0\n',
+    0,
+  ],
+];
+it.each(BODIES)('a key in the words around a list: %s', async (line, bash, dash, end) => {
+  expect(await press(line, 'terminal', false)).toEqual([`READY\n${bash}`, end]);
+  expect(await press(line, 'terminal', false, 20, true)).toEqual([`READY\n${bash}`, end]);
+  for (const by of ['terminal', 'process'] as const)
+    expect(await press(line, by, true)).toEqual([`READY\n${dash}`, end]);
+});
+
 it('a key between two commands of a nested sh', async () => {
   const line = `sh -c 'trap "echo in; exit 6" INT; (echo READY; sleep .3)'; echo no`;
   expect(await press(line, 'terminal', true, 0)).toEqual(['READY\nin\n', 'SIGINT']);

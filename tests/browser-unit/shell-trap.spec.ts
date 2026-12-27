@@ -260,6 +260,25 @@ console.error('READY'); setInterval(() => {}, 1000)`,
         ),
       )
       .toEqual(['after:130\nSAFE\n', 0]);
+    // The action comes before what the words are for.
+    await writeOwnerFile(
+      page,
+      '/scratch/ls.cjs',
+      "console.log('kept'); console.error('READY'); setInterval(() => {}, 1000)",
+    );
+    for (const body of [
+      'for f in $(node ls.cjs); do rm $f; done',
+      'f() { rm $1; }; f $(node ls.cjs)',
+      '{ rm kept; } > "$(node ls.cjs)f"',
+    ])
+      expect
+        .soft(
+          await interrupt(
+            `sh -c 'echo SAFE > kept; trap "echo got >&2; exit 5" INT; ${body}'; echo $?; cat kept`,
+          ),
+          body,
+        )
+        .toEqual(['got\n5\nSAFE\n', 0]);
     // The ( ) goes on where its program handled the key.
     for (const code of [0, 3])
       expect

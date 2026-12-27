@@ -147,7 +147,10 @@ export class Runner {
 
   /** `main`: the program's own shell, not a subshell of it. */
   async list(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
+    const act = (text: string): Promise<void> => this.evaluate({ text }, state, fds, 0, main);
     for (const [index, { join, stages, negate }] of program.entries()) {
+      // A key in the words of what runs this list, a `for`'s or a call's: the action comes first.
+      if (state.pendingInt) await afterCommand(state, this.bash, state.exit, act);
       if ((join === '&&' && state.status !== 0) || (join === '||' && state.status === 0)) continue;
       this.host.checkpoint?.();
       const next = program[index + 1]?.join ?? ';';
@@ -157,10 +160,7 @@ export class Runner {
           ? this.command(stages[0]!, state, fds, main)
           : this.pipeline(stages, state, fds));
         if (stages[1] || stages[0]!.kind === 'subshell') state.waited(state.exit);
-        if (state.pendingInt || state.exit.signal)
-          await afterCommand(state, this.bash, exit, (text) =>
-            this.evaluate({ text }, state, fds, 0, main),
-          );
+        if (state.pendingInt || state.exit.signal) await afterCommand(state, this.bash, exit, act);
       };
       if (negate || next !== ';') {
         try {

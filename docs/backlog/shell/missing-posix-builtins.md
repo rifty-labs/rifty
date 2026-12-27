@@ -35,8 +35,16 @@ Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
   (`shell.background`).
 - A typed `( )` whose pipeline ends of the key in its last stage alone (`node server.cjs | cat`):
   bash goes on in it, rifty ends the line.
-- `trap 'x' INT; { a; b; } > "$(sleep 5)name"`, Ctrl-C: bash and dash run the action before `a`,
-  rifty after it.
+- `spawn('sh', ['-c', 'kill -INT $$'])` in a Node program: `close` gets `(null, 'SIGINT')` in Node,
+  `(130, null)` in rifty; `exec` and `spawnSync` the same. `kill -TERM $$` is right, and `sh file`
+  ends a child by the signal (`runShFile`): `child_process-commands.ts` turns the shell's INT into 130.
+- dash runs the last command of `$( )` or `( )` in place of that shell: after a key its program
+  handled, `x=$(node a.cjs)` has the program's status in `$?`, in rifty 130.
+- A typed builtin, `{ }` or `exec` with `> "$(sleep 5)name"` and no INT action: bash empties the file,
+  then ends the line; rifty leaves it.
+- Rare, seen in review (2026-12-27): SIGINT from `child.kill` cuts a builtin `sleep` of a `sh` with an
+  action; `process.ppid` of a `node` in `( )` is `$$`; `xargs sh -c` with a key ends with 125, live
+  130; typed `set -e`, `trap - INT $(…)`, `exec no$(…)` and `break $(…)` with a key.
 - A typed `echo a | echo b > "$(trap 'x' EXIT; sleep 5)name"`: bash runs that EXIT, rifty does not.
 - A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
 - `break` in an INT action leaves the loop's status 0, dash 130.
