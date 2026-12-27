@@ -123,19 +123,13 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
     expect(new URL(String(fetchSpy.mock.calls[0]![0])).protocol).toBe('https:');
   });
 
-  it('streams a POST body over https fetch and signals backpressure with drain', async () => {
+  it('sends a POST body over https fetch and signals backpressure with drain', async () => {
     const drains: string[] = [];
     let received = '';
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const body = (init as RequestInit | undefined)?.body;
-      if (body instanceof ReadableStream) {
-        const reader = body.getReader();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) received += decoder.decode(value);
-        }
-      }
+      // Chromium sends no stream to an HTTP/1.1 host.
+      expect(init?.body).not.toBeInstanceOf(ReadableStream);
+      received += await new Response(init?.body).text();
       return new Response('server-ok', { status: 200 });
     });
 
@@ -161,6 +155,34 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
     expect(statusCode).toBe(200);
     expect(received).toBe(`a${'b'.repeat(64 * 1024)}`);
     expect(drains).toEqual(['drain']);
+  });
+
+  it('sends nothing when its Content-Length is not the length of the body', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    for (const length of [4, 6]) {
+      const req = https.request('https://api.example.com/', {
+        method: 'POST',
+        headers: { 'content-length': length },
+      });
+      const failed = errorOf(req);
+      req.end('hello');
+      expect(await failed).toMatchObject({ feature: 'http.request.content-length' });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when destroyed before its end, however much it wrote', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    const req = https.request('https://api.example.com/', { method: 'POST' });
+    const failed = errorOf(req);
+    const closed = new Promise<void>((resolve) => req.once('close', () => resolve()));
+    for (let written = 0; written < 4; written++)
+      if (!req.write('a'.repeat(64 * 1024)))
+        await new Promise<void>((resolve) => req.once('drain', () => resolve()));
+    req.destroy();
+    expect(await failed).toMatchObject({ code: 'ECONNRESET' });
+    await closed;
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('delivers a 204 null-body response without emitting invalid data', async () => {

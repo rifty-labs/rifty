@@ -1,0 +1,1 @@
+- `http.request`/`https.request` with a body reach HTTP/1.1 hosts outside: the body goes once the program ended it (`fetch failed` before). A `Content-Length` other than the body's is refused by name.

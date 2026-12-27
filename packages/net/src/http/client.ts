@@ -9,7 +9,7 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { NotImplementedError, hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -26,7 +26,7 @@ import {
   openWebSocketClientUpgrade,
 } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress } from './exchange.ts';
+import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress, wholeBody } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
@@ -172,18 +172,21 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     return { response: await exchangeWithPort(route.port, address, out) };
   }
-  const init: RequestInit & { duplex?: 'half' } = {
-    method: out.method,
-    headers: out.headers as [string, string][],
-    signal: out.signal,
-  };
-  if (out.body !== null) {
-    init.body = out.body as unknown as BodyInit;
-    init.duplex = 'half';
-  }
+  const body = out.body && (await wholeBody(out.body, out.signal));
+  const told = headers['transfer-encoding'] ? undefined : headers['content-length'];
+  if (body && told !== undefined && Number(told) !== body.byteLength)
+    throw new NotImplementedError(
+      'http.request.content-length',
+      `fetch sends the body's own length: ${body.byteLength} bytes were written, the header says ${told}`,
+    );
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
-  const response = await fetchHttp(out.url, init);
+  const response = await fetchHttp(out.url, {
+    method: out.method,
+    headers: out.headers as [string, string][],
+    ...(body && { body }),
+    signal: out.signal,
+  });
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -193,8 +196,8 @@ function unbracket(host: string): string {
 
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
- * 3-arg form). Outgoing bodies stream, so `req.write()` chunk boundaries reach
- * a local server's `IncomingMessage`.
+ * 3-arg form). A body streams to a local server, chunk boundaries kept; outside it
+ * goes once the program ended it.
  */
 export function request(
   urlOrOpts: RequestUrlInput | RequestOptions,
