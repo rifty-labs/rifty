@@ -17,13 +17,17 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 1. **Told of**, once per name and program, `RIFTY_FETCH_HEADER`: every header lost whose loss a server can answer to. The
    text says what the browser sends instead, for `cookie` and `expect` also what follows from it.
 2. **A `Host` other than the address** too, with both: a virtual host cannot be chosen by a header. A refusal broke Vite
-   `{ target }`, whose `Host` is the dev server's. Replaces ADR-0689 §4 there.
-3. **Silent**: headers every client sets and no answer depends on (`connection`, `accept-encoding`, …), and `sec-*`.
+   `{ target }`, whose `Host` is the dev server's. Corrects ADR-0689 §4.
+3. **Silent**: headers every client sets and no answer depends on (`connection`, `accept-encoding`, …), and `sec-*`
+   but `sec-fetch-site`, by which a server refuses another site's POST. An empty value.
 4. **Refused** (`http.request.headers`): `trailer`, `upgrade` on an ordinary request, a `transfer-encoding` other than
-   `chunked`, a wrong `content-length`: the server would read another message.
-5. Once per name whoever sent it first: after `http.request` told of `cookie`, a `net.Socket` of the same program does
+   `chunked`; a wrong `content-length` (`http.request.content-length`): the server would read another message. A
+   `net.Socket` has its own names (`net.Socket.write.<feature>`).
+5. **A WebSocket upgrade** goes over the host's `WebSocket`, which takes subprotocols alone: every other header is
+   told of, `authorization` too.
+6. Once per name whoever sent it first: after `http.request` told of `cookie`, a `net.Socket` of the same program does
    not. `fetch` counts apart. A program is known by its fds: in no-COI all commands of a project share one process
-   object, and a program may replace `process.stderr`.
+   object, and a program may replace `process.stderr`. A worker thread has its own.
 
 ## Consequences
 

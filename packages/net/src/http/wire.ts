@@ -23,7 +23,7 @@ export interface Line {
   readonly socket: Duplex;
   /** `registry`: the mapped npm registry, with rules of its own. */
   readonly kind: SocketPeer;
-  /** Of the peer; outside the only `Host` a request may name. */
+  /** Of the peer. */
   readonly authority: URL;
   readonly send: (request: WireRequest) => Promise<Response>;
   /** The connection was lost: with its error, or as the server's FIN without one. */

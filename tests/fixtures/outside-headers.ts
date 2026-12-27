@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { registryLockFile } from '../registry-locks/locks.ts';
@@ -5,8 +6,8 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 /** Each program, and the headers it is told of. */
 const PROGRAMS = {
-  proxies: ['cookie', 'host', 'origin', 'referer', 'user-agent'],
-  clients: ['cookie', 'expect', 'host', 'user-agent'],
+  proxies: ['cookie', 'host', 'origin', 'referer', 'sec-fetch-site', 'user-agent'],
+  clients: ['authorization', 'cookie', 'expect', 'host', 'user-agent'],
   jsdom: ['referer', 'user-agent'],
 };
 type Program = keyof typeof PROGRAMS;
@@ -58,6 +59,16 @@ export function headersServer() {
     }
     const body = Buffer.concat(parts);
     res.end(`${method} ${body.length > 99 ? body.length : body}`);
+  });
+  server.on('upgrade', ({ headers }, socket) => {
+    hosts.add(headers.host);
+    const accept = createHash('sha1')
+      .update(`${headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.on('error', () => {}).on('data', () => socket.destroy());
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
   });
   return { server, hosts };
 }

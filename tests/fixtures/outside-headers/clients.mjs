@@ -4,6 +4,7 @@ import axios from 'axios';
 import { wrapper } from 'axios-cookiejar-support';
 import { CookieJar } from 'tough-cookie';
 import { request, fetch as undiciFetch } from 'undici';
+import WebSocket from 'ws';
 
 const [target] = process.argv.slice(2);
 
@@ -22,6 +23,13 @@ console.log('undici.fetch', await answer.text());
 // A virtual host cannot be chosen: the URL's answers.
 const virtual = await request(`${target}/x`, { headers: { host: 'other.example' } });
 console.log('undici, another host', await virtual.body.text());
+
+const ws = new WebSocket(target.replace('http', 'ws'), {
+  headers: { Authorization: 'Bearer key' },
+});
+await new Promise((resolve, reject) => ws.on('open', resolve).on('error', reject));
+console.log('ws open');
+ws.terminate();
 
 const s3 = new S3Client({
   endpoint: target,

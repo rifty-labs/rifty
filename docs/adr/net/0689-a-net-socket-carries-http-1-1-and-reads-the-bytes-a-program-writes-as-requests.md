@@ -26,7 +26,7 @@ alias (ADR-0017). A browser opens no TCP: bytes a server does not read as HTTP c
    wait, or nothing. Every short order of events is compared with Node (parity `http/socket-order`).
 4. **Refused by name**, and the socket closes: bytes that are no HTTP/1.1 request (`net.Socket.write`), a second
    request before the first is answered (`pipelining`: no client's default, and it took a write queue of its own), CONNECT,
-   upgrade, HTTP/2, `Expect`, trailers, a body on GET (`net.Socket.write.<feature>`; outside another `Host` is told of, ADR-0704), certificates and other TLS choices
+   upgrade, HTTP/2, `Expect`, trailers, a body on GET, outside another `Host` (`net.Socket.write.<feature>`), certificates and other TLS choices
    (`tls.connect.<option>`): the browser verifies TLS and tells nobody how.
 5. **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s
    (`net.Socket.read`). Not where HTTP is known: an `http.Server` of the same process, the default port outside
@@ -47,3 +47,7 @@ package, copied its pool's rules, and was wrong where they differ between majors
 - Response names come in lower case and `1xx` heads are not seen: both already so in `node:http` here.
 - `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
 - Raw TCP between two programs of the project stays open: `net/raw-tcp-between-processes`.
+
+## Corrections
+
+- 2026-12-27 (ADR-0704): §4, outside, a `Host` other than the address is no refusal: the request goes out, stderr says so.

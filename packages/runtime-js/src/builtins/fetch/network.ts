@@ -16,7 +16,7 @@ import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
 import type { Dispatcher, FetchAlgorithm } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
-import { outsideHeaders, warnOnce } from './outside-headers.ts';
+import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
@@ -460,6 +460,7 @@ export function createNodeNetworkFetch(
       lifetime,
     );
   return Object.assign(transport, {
+    upgradeHeaders,
     loop: {
       ref,
       unref,

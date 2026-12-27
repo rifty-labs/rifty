@@ -5,7 +5,7 @@ import { PROCESS_FDS } from '../stdio-fd-source.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 /** The browser puts its own in place of the program's. */
-const REPLACED = new Set(['origin', 'referer', 'user-agent']);
+const REPLACED = new Set(['origin', 'referer', 'sec-fetch-site', 'user-agent']);
 /** The browser sends none. */
 const DROPPED = new Set([
   'accept-charset',
@@ -47,10 +47,10 @@ export function warnOnce(key: string, message: string): void {
 }
 
 /**
- * A header the browser takes from the program is told of once per name and process: a dev server's
+ * A header the browser takes from the program is told of once per name, process and thread: a dev server's
  * proxy passes on all a page sent, and its answer is still the one asked for. No word of what every
  * client sets and no answer depends on (`connection`, `accept-encoding`, …) or a browser alone does
- * (`sec-*`): the browser drops these itself. Refused: with what a server would read another message.
+ * (other `sec-*`): the browser drops these itself. Refused: with what a server would read another message.
  */
 export function outsideHeaders(
   caller: 'http.request' | 'net.Socket',
@@ -64,21 +64,39 @@ export function outsideHeaders(
     const lost = (what: string): void =>
       warnOnce(name, `${caller}: the '${name}' header is not sent outside the sandbox: ${what}`);
     if (name === 'host') {
-      const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-      if (![url.host, `${url.hostname}:${port}`].includes(value.toLowerCase()))
+      if (!ownHost(url, value))
         lost(`asked for '${value}', the browser sends '${url.host}', the URL's`);
     } else if (REPLACED.has(name)) lost('the browser sets its own');
     else if (DROPPED.has(name) || name.startsWith('proxy-') || overridesMethod(name, value))
       lost(`the browser sends none${MEANING.get(name) ?? ''}`);
     else if (
-      name === 'trailer' ||
-      name === 'upgrade' ||
-      (name === 'transfer-encoding' && !/^chunked$/i.test(value))
+      value &&
+      (name === 'trailer' ||
+        name === 'upgrade' ||
+        (name === 'transfer-encoding' && !/^chunked$/i.test(value)))
     )
       throw new NotImplementedError('http.request.headers', `${name}: ${value}`);
     else sent.push([originalName, sentValue]);
   }
   return sent;
+}
+
+/** An upgrade goes over the host's `WebSocket`: of the program's headers it takes the subprotocols. */
+export function upgradeHeaders(url: string, headers: Readonly<Record<string, string>>): void {
+  for (const [name, value] of Object.entries(headers))
+    if (
+      !/^(connection|upgrade|sec-websocket-.*)$/.test(name) &&
+      !(name === 'host' && ownHost(new URL(url), value))
+    )
+      warnOnce(
+        `upgrade ${name}`,
+        `http.request: the '${name}' header is not sent outside the sandbox: a WebSocket takes none`,
+      );
+}
+
+function ownHost(url: URL, value: string): boolean {
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  return [url.host, `${url.hostname}:${port}`].includes(value.toLowerCase());
 }
 
 /** The browser drops it for these methods alone. */

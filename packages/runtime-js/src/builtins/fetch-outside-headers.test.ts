@@ -31,6 +31,7 @@ describe('headers of http.request outside the page', () => {
     ['accept-encoding', 'gzip'],
     ['sec-fetch-mode', 'cors'],
     ['Transfer-Encoding', ' Chunked '],
+    ['Transfer-Encoding', ''],
     ['x-http-method-override', 'PATCH'],
     ['x-http-method-override', 'TRACE-EVENT'],
     ['x-own', '1'],

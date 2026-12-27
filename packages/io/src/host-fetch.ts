@@ -103,6 +103,8 @@ export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
 export interface NodeNetworkFetch {
   (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  /** Tells the program which headers of its WebSocket upgrade stay behind. */
+  readonly upgradeHeaders?: (url: string, headers: Readonly<Record<string, string>>) => void;
   readonly loop?: {
     ref(): void;
     unref(): void;
@@ -174,15 +176,13 @@ export function fetchNodeNetwork(
   init: RequestInit,
   lifetime?: 'socket',
 ): Promise<Response> {
-  const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
-    NODE_NETWORK_FETCH
-  ];
+  const transport = nodeNetwork();
   return transport === undefined
     ? uploadingFetch(globalThis.fetch)(url, init)
     : transport(url, init, lifetime);
 }
 
-/** A socket can hold the guest loop between requests, or unref even during fetch. */
-export function nodeNetworkLoop() {
-  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
+/** The realm's own; its `loop`: a socket can hold the guest loop between requests, or unref even during fetch. */
+export function nodeNetwork(): NodeNetworkFetch | undefined {
+  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH];
 }
