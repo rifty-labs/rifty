@@ -856,6 +856,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'http-upload-outlives-client',
+    files: {
+      'main.js': readFileSync(new URL('upload-outlives-client.cjs', import.meta.url), 'utf8'),
+    },
+    argv: ['main.js'],
+  },
+  {
     // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-other-process',
     files: { 'main.js': cpOtherProcess },

@@ -36,6 +36,11 @@ server.listen(0, '127.0.0.1', async () => {
   server.closeAllConnections();
   await wait(100);
   console.log('left the agent', sockets());
+  http.get(to).on('error', () => {}).destroy();
+  await wait(20);
+  server.closeAllConnections();
+  await wait(100);
+  console.log('destroyed at once', sockets());
   const timer = setTimeout(() => {}, 1e4);
   const timers = [];
   const seen = () => timers.push(count('Timeout'));

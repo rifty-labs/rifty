@@ -25,7 +25,11 @@ const server = http.createServer((req, res) => {
 });
 // The limit: this and keepAliveTimeoutBuffer, 1 s.
 server.keepAliveTimeout = 1000;
-process.on('message', () => { server.close(); process.disconnect(); });
+process.on('message', (word) => {
+  if (word === 'held') return void process.send({ held: process.getActiveResourcesInfo().join() });
+  server.close();
+  process.disconnect();
+});
 server.listen(0, () => process.send({ port: server.address().port }));
 `;
 
@@ -52,29 +56,43 @@ const c: ParityCase = {
     const server = fork('server.cjs');
     const lines = [];
     let slowIsRead;
-    let hung;
     const slow = new Promise((resolve) => { slowIsRead = resolve; });
-    server.on('message', ({ port, path, line, step }) => {
-      if (step) return void hung?.refresh();
+    // 6 s with no step: a slow machine is not a hang. Says who is still there, and what holds the server.
+    let client;
+    const hung = setTimeout(() => {
+      const there = () => 'server ' + server.exitCode + ', client ' + client?.exitCode + ', read ' + lines.join();
+      const give = (held) => {
+        clearTimeout(silent);
+        clearTimeout(hung);
+        console.log('hung: ' + there() + '; the server holds ' + held);
+        server.kill('SIGKILL');
+        client?.kill('SIGKILL');
+      };
+      server.on('message', ({ held }) => { if (held !== undefined) give(held); });
+      server.send('held');
+      const silent = setTimeout(give, 1000, 'its thread');
+    }, 6000);
+    server.on('message', ({ port, path, line, step, held }) => {
+      hung.refresh();
+      if (step || held !== undefined) return;
       if (line) {
         lines.push(line);
         if (path === '/slow') slowIsRead();
         return;
       }
       const run = (path) => new Promise((resolve) => {
-        const client = fork('client.cjs', [String(port), path], { silent: true });
+        client = fork('client.cjs', [String(port), path], { silent: true });
         let output = '';
         client.stdout.on('data', (chunk) => { output += chunk; });
         client.stderr.on('data', (chunk) => { output += chunk; });
-        // 6 s with no step: a slow machine is not a hang. No server hears of a client killed after its answer.
-        hung = setTimeout(() => { output += 'hung '; client.kill('SIGKILL'); slowIsRead(); }, 6000);
-        client.on('close', (code) => { clearTimeout(hung); hung = undefined; resolve(path + ' ' + output + 'exit ' + code); });
+        client.on('close', (code) => { hung.refresh(); resolve(path + ' ' + output + 'exit ' + code); });
       });
       (async () => {
         console.log(await run('/paused'));
         console.log(await run('/slow'));
         // The client may leave before the server has read the last of it.
         await slow;
+        clearTimeout(hung);
         console.log(lines.join());
         server.send('stop');
       })();
