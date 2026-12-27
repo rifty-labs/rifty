@@ -41,6 +41,7 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const open = () =>
         createSandbox({
+          storage: { persistence: 'ephemeral' }, // two sandboxes, and OPFS has one writer
           requireCrossOriginIsolation: false,
           skipServiceWorker: true,
           toolchain: {
