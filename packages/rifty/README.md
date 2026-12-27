@@ -183,7 +183,8 @@ sandbox.runtime.on((event) => {
 ```
 
 `exitCode` is Node's: 0 after `server.close()` with nothing left, 1 after an uncaught error (its report is on
-`stderr`). `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
+`stderr`); a bin that kills itself by a signal has the shell's 128+n. A `runtime.eval()` beside the server is part of its
+process: its `process.exit()` or a rejection nobody handles ends both. `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
 Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
 to the next one: a bin that ended is started by `restart()` alone. Files the bin wrote are kept on OPFS if storage takes
 them within 10 s, else `stderr` tells; in memory storage they go with it.
