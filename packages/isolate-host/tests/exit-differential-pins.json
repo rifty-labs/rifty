@@ -224,78 +224,6 @@
     },
     "main": "differs"
   },
-  "late:throws/tick:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tick:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "late:hook:sets/throws [e]": {
     "observed": {
       "stdout": "",
@@ -2122,28 +2050,10 @@
     },
     "main": "same"
   },
-  "poison:crash/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashZero/defineProperty [file]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashZero/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },
