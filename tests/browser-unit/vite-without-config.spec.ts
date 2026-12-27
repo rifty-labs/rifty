@@ -97,7 +97,7 @@ test('a React project without a Vite config renders in the preview, and HMR upda
       expectedVersion: version,
     });
   });
-  const frame = page.frames().find((candidate) => candidate.url().includes('/preview/')) as Frame;
+  const frame = (await (await page.$('#preview'))?.contentFrame()) as Frame;
   await expect.poll(() => frame.title(), { timeout: 30_000 }).toBe('live-2-hot');
   // The state survives: a hot update, not a reload.
   await expect(button).toHaveText('clicked 1');
