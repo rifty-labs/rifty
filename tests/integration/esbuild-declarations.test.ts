@@ -243,6 +243,7 @@ async function snapshot(
 ): Promise<Record<string, Uint8Array>> {
   const files: Record<string, Uint8Array> = {};
   for (const entry of await vfs.readdir(directory)) {
+    if (entry.name === '.bin') continue;
     const path = `${directory}/${entry.name}`;
     if (entry.isDirectory) Object.assign(files, await snapshot(vfs, path));
     else files[path.slice(root.length + 1)] = await vfs.readFile(path);
