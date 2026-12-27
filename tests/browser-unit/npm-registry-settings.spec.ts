@@ -114,9 +114,8 @@ test('pgrep of a running npm of the image has no key of its command line', async
       await running;
     }
     const listed = (await lines(['pgrep -af plain']))[0]!.out;
-    expect(listed).not.toContain(TOKEN);
-    expect(listed).toContain(' npm view plain version --//npm.acme.test/:_authToken=***\n');
-    expect(listed).toContain(' npm view plain version --//npm.acme.test/:_authToken ***\n');
+    // npm's own title (`npm-process-title.parity.test.ts`).
+    expect(listed).toMatch(/^\d+ npm view plain version\n\d+ npm view plain version\n$/);
   } finally {
     answer.resolve();
   }
