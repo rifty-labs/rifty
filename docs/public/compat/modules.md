@@ -112,7 +112,7 @@ call is a `TypeError`. A named import links. Checked: `packages/workbench/src/no
 | `crypto` | `argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate X509Certificate secureHeapUsed` |
 | `dns` | `lookupService Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse` |
 | `dns/promises` | `lookupService Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse` |
-| `http` | `_connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
+| `http` | `_connectionListener setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
 | `module` | `_pathCache globalPaths _debug _findPath _resolveLookupPaths _initPaths findPackageJSON` |
 | `net` | `_createServerHandle _normalizeArgs Stream` |
 | `path` | `_makeLong` |

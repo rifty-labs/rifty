@@ -24,6 +24,7 @@ registerBuiltins([netBuiltins, sqliteBuiltins]);
 
 /** The module itself is the file. */
 const WHOLE: Record<string, string> = {
+  _http_common: 'http-parser.wasm',
   assert: 'node-assert.js',
   domain: 'node-domain.js',
 };
