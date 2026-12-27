@@ -8,6 +8,7 @@ import {
   hasPortTable,
   isLoopbackUrl,
 } from '@riftydev/io';
+import { wholeBody } from '@riftydev/io/internal/primitives';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
@@ -60,18 +61,6 @@ export async function portAnswers(port: number): Promise<number> {
     if (holder || hasPortTable() || Date.now() > until) return holder;
     await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
   }
-}
-
-/** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
-export async function wholeBody(
-  body: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    new Response(body).arrayBuffer().then(resolve, reject);
-  });
 }
 
 export const exchangeHttp: HttpExchange = async (request) => {

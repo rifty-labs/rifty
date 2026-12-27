@@ -18,6 +18,7 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
+import { wholeBody } from '@riftydev/io/internal/primitives';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
@@ -49,7 +50,6 @@ import {
   loopbackAddress,
   portAnswers,
   requestOf,
-  wholeBody,
 } from './exchange.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
