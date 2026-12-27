@@ -46,8 +46,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    6,
-    'The guest’s own `queueMicrotask`, wrapped to keep its frame; the capture rifty’s own calls use, and the end of a frame set in a run nothing carries',
+    7,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame, and its slot’s name; the capture rifty’s own calls use, and the end of a frame set in a run nothing carries',
   ],
   [
     'packages/io/src/events/bindings.ts',
@@ -132,7 +132,6 @@ export const ALLOWED = [
     2,
     'the tick queue’s drain; `nextTick` refuses before it',
   ],
-  ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
   [
     'packages/workbench/src/workers/maybe-sync.ts',
     1,
