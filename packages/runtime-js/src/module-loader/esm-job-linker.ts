@@ -6,7 +6,7 @@ import {
   type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
-import { moduleKey } from './resolved-module-read.ts';
+import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
   const linked = job.prepared?.transformed.linkedExports;
@@ -39,20 +39,23 @@ function preparedDependency(job: EsmJob, specifier: string): PreparedDependency 
   return job.prepared?.dependencies.find((candidate) => candidate.specifier === specifier);
 }
 
+/** The graph in source order; `onCjs` gets each CommonJS file as the walk meets it. */
 export function collectLinkedJobs(
   job: EsmJob,
   deps: EsmLoaderDeps,
   seen: Set<EsmJob>,
   out: EsmJob[],
+  onCjs?: (file: ResolvedModule) => void,
 ): void {
   if (seen.has(job)) return;
   seen.add(job);
   out.push(job);
   for (const dependency of job.prepared?.dependencies ?? []) {
+    if (dependency.resolved.kind === 'cjs') onCjs?.(dependency.resolved);
     if (dependency.resolved.kind !== 'esm') continue;
     const record = deps.registry.get(moduleKey(dependency.resolved));
     const child = record ? currentJob(record, deps) : undefined;
-    if (child) collectLinkedJobs(child, deps, seen, out);
+    if (child) collectLinkedJobs(child, deps, seen, out, onCjs);
   }
 }
 
@@ -180,7 +183,8 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
 /** Resolve and publish the complete export-name graph before any body executes. */
 export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   const jobs: EsmJob[] = [];
-  collectLinkedJobs(root, deps, new Set(), jobs);
+  // As Node's link: names in a cycle of re-exports depend on the file read first.
+  collectLinkedJobs(root, deps, new Set(), jobs, deps.staticImportNames);
   const candidates = linkedExportCandidates(jobs, deps);
 
   for (const job of jobs) predeclareLinkedExports(job);

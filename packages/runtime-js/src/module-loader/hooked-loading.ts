@@ -16,6 +16,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS } from './cjs-cache.ts';
+import type { Reexport } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -153,7 +154,7 @@ export interface HookedLoading {
   /** How the CommonJS or data module a load hook answered to `import` runs. */
   importedExtensions(resolved: ResolvedModule): CjsExtensions;
   /** The module a CommonJS module loaded under hooks re-exports; null where Node reads no names. */
-  reexport(specifier: string, from: ResolvedModule): ResolvedModule | null;
+  reexport(specifier: string, from: ResolvedModule): Reexport | null;
   invalidate(id?: string): void;
 }
 
@@ -264,7 +265,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const urls = new Map<string, string>();
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
-  const reexports = new Map<string, ResolvedModule | null>();
+  const reexports = new Map<string, Reexport | null>();
 
   const typeOf = (path: string): string | undefined =>
     isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
@@ -630,25 +631,31 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const key = `${from.id}\0${specifier}`;
       const known = reexports.get(key);
       if (known !== undefined) return known;
-      let found: ResolvedModule | null = null;
+      let found: Reexport | null = null;
       let target: HookResolveResult | undefined;
       try {
         const parent = { path: '', filename: from.id } as CjsModule;
         target = resolveCjs(specifier, parent, locateFrom(from.id), true);
-      } catch {
+      } catch (error) {
         // Node skips a re-export it cannot resolve; a failed load is the import's error.
+        if (error instanceof NotImplementedError) throw error;
       }
       if (target !== undefined) {
         const { url, format } = target;
-        const filename = urlToFilename(url);
-        const named = format ?? requireFormatByName(filename, typeOf(filename));
-        const script = registeredExtension(filename, seams.deps()) === '.js';
-        if (named === 'commonjs' || (!isLoaderBuiltin(filename) && script)) {
-          const state = readState({ url, format }, filename);
-          readAhead.set(filename, state);
-          const kind = state.format === 'module' ? 'esm' : 'cjs';
-          const source = state.source as string;
-          found = { id: filename, kind, source, packageRoot: null, hooked: false };
+        const id = urlToFilename(url);
+        const named = format ?? requireFormatByName(id, typeOf(id));
+        const script = registeredExtension(id, seams.deps()) === '.js';
+        if (named === 'commonjs' || (!isLoaderBuiltin(id) && script)) {
+          let module: ResolvedModule | undefined;
+          const read = (): ResolvedModule => {
+            if (module !== undefined) return module;
+            const state = readState({ url, format }, id);
+            readAhead.set(id, state);
+            const kind = state.format === 'module' ? 'esm' : 'cjs';
+            module = { id, kind, source: state.source as string, packageRoot: null, hooked: false };
+            return module;
+          };
+          found = { id, read };
         }
       }
       reexports.set(key, found);

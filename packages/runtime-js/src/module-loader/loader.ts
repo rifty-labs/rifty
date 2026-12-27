@@ -26,6 +26,7 @@ import {
   executeCjs,
   hasGuestHook,
   initialiseDetachedCjsRecord,
+  registeredExtension,
   rewriteCjsSource,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -171,6 +172,7 @@ function createModuleLoaderCore(
     },
     resolver,
     loadBuiltin: loadBuiltinForLoader,
+    runsAsJs: (path) => registeredExtension(path, deps) === '.js',
     reexport: (specifier, from) =>
       from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),
   });

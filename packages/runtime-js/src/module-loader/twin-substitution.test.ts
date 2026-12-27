@@ -359,22 +359,33 @@ describe('generic load-time twin substitution hook', () => {
     }
   });
 
-  it('refuses it as an import reads the names of a file that re-exports it', async () => {
-    const { vfs, twinRootFor } = createTrees('npm', '1.1.9');
-    vfs.loadFixture({
-      '/project/optional.cjs':
-        "try { module.exports = require('pkg-native'); } catch { exports.fallback = 1; }",
-      '/project/static.mjs': "import value from './optional.cjs'; export { value };",
-    });
-    const loader = createModuleLoader(vfs, {
-      cwd: '/project',
-      twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
-    });
-    for (const file of ['static.mjs', 'static.mjs', 'optional.cjs', 'optional.cjs'])
-      await expect(loader.import(`./${file}`, '/project/entry.mjs')).rejects.toMatchObject({
-        feature: 'twin-catalogue.pkg-native@1.1.9.range',
+  it.each([
+    ['', ''],
+    [
+      ' under a load hook',
+      "require('node:module').registerHooks({ load: (url, context, next) => next(url, context) });",
+    ],
+  ])(
+    'refuses it as an import reads the names of a file that re-exports it%s',
+    async (_name, hook) => {
+      const { vfs, twinRootFor } = createTrees('npm', '1.1.9');
+      vfs.loadFixture({
+        '/project/optional.cjs':
+          "try { module.exports = require('pkg-native'); } catch { exports.fallback = 1; }",
+        '/project/hook.cjs': hook,
+        '/project/static.mjs': "import value from './optional.cjs'; export { value };",
       });
-  });
+      const loader = createModuleLoader(vfs, {
+        cwd: '/project',
+        twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
+      });
+      loader.require('./hook.cjs', '/project/entry.cjs');
+      for (const file of ['static.mjs', 'static.mjs', 'optional.cjs', 'optional.cjs'])
+        await expect(loader.import(`./${file}`, '/project/entry.mjs')).rejects.toMatchObject({
+          feature: 'twin-catalogue.pkg-native@1.1.9.range',
+        });
+    },
+  );
 
   it('refuses absent twin loudly with missing-twin', () => {
     const { vfs } = createTrees('npm', '1.5.0');

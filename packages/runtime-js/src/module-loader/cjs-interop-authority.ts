@@ -28,6 +28,12 @@ interface FileNamespace {
   loaded?: Record<string, unknown>;
 }
 
+/** A re-exported file. Its `load` hooks run on `read`: a file whose names are known is not loaded. */
+export interface Reexport {
+  readonly id: string;
+  readonly read: () => ResolvedModule;
+}
+
 export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   importJob(id: string): Promise<NamespaceBox> | undefined;
@@ -54,11 +60,10 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
-  /** A re-exported module's text under hooks; null for one Node reads no names of. */
-  readonly reexport?: (
-    specifier: string,
-    from: ResolvedModule,
-  ) => ResolvedModule | null | undefined;
+  /** Whether `require` hands the file to the `.js` handler: the re-exports Node reads names of. */
+  readonly runsAsJs: (path: string) => boolean;
+  /** A re-export under hooks; null for one Node reads no names of. */
+  readonly reexport?: (specifier: string, from: ResolvedModule) => Reexport | null | undefined;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
   const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
@@ -82,8 +87,7 @@ export function createCjsInteropAuthority(options: {
     fileNames.set(resolved.id, { written, names });
     try {
       for (const specifier of lexed.reexports) {
-        const child = reexported(specifier, resolved);
-        if (child !== null) for (const name of namesInFile(child)) names.add(name);
+        for (const name of namesReexported(specifier, resolved)) names.add(name);
       }
     } catch (error) {
       // As Node, the next import finds the names so far; a gap of rifty's is found again.
@@ -93,19 +97,18 @@ export function createCjsInteropAuthority(options: {
     return names;
   }
 
-  /** What Node's lexer reads for a re-export: any file `require` runs as JavaScript. */
-  function reexported(specifier: string, from: ResolvedModule): ResolvedModule | null {
+  function namesReexported(specifier: string, from: ResolvedModule): Iterable<string> {
     const hooked = options.reexport?.(specifier, from);
-    if (hooked !== undefined) return hooked;
+    if (hooked === null) return [];
+    if (hooked !== undefined) return fileNames.get(hooked.id)?.names ?? namesInFile(hooked.read());
     let target: ResolvedPath;
     try {
       target = resolver.resolvePath(specifier, { fromFile: from.id, esm: false });
     } catch {
-      return null; // Node skips one it cannot resolve; a failed read is the import's error.
+      return []; // Node skips one it cannot resolve; a failed read is the import's error.
     }
-    if (target.kind === 'builtin') return null;
-    const child = resolver.readResolved(target.path);
-    return child.kind === 'json' ? null : child;
+    if (target.kind === 'builtin' || !options.runsAsJs(target.path)) return [];
+    return namesInFile(resolver.readResolved(target.path));
   }
 
   function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> {
