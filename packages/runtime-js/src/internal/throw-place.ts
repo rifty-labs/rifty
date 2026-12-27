@@ -32,6 +32,8 @@ interface Throws {
   by: 'listener' | null;
   /** `callNoting`s running. */
   depth: number;
+  /** An event listener let out the error the trap answers now: who dispatched goes on after. */
+  dispatched: boolean;
   last: { readonly error: unknown; readonly place: ThrowPlace; readonly message: string } | null;
   /** See `ownErrors`. */
   ask?: (error: unknown) => boolean;
@@ -40,7 +42,14 @@ interface Throws {
 const KEY = Symbol.for('rifty.runtime-js.throw-place.v1');
 const realm = realmRecord as { [KEY]?: Throws };
 // Realm-wide: the loader and the trap can come from different bundle copies.
-const throws: Throws = realm[KEY] ?? { heard: false, ours: false, by: null, depth: 0, last: null };
+const throws: Throws = realm[KEY] ?? {
+  heard: false,
+  ours: false,
+  by: null,
+  depth: 0,
+  dispatched: false,
+  last: null,
+};
 realm[KEY] = throws;
 
 /** The script of rifty's own rethrow: by its name the event tells it from any other throw of rifty's. */
@@ -102,6 +111,7 @@ export const tellsPlaces = (): boolean => throws.ask !== undefined && reportErro
 export function hearThrows(heard: boolean): void {
   // Node, a test's host, tells a listener's throw another way.
   throws.heard = heard && reportError !== undefined;
+  if (heard) throws.dispatched = false;
 }
 
 /**
@@ -175,13 +185,17 @@ export function noteThrow(event: ErrorEventLike): boolean {
     };
   if (!ours) {
     // An event listener's: Node throws it on from its own source.
-    if (throws.depth > 0 || by === 'listener') throws.last = null;
+    throws.dispatched = throws.depth > 0 || by === 'listener';
+    if (throws.dispatched) throws.last = null;
     return false;
   }
   event.preventDefault?.();
   event.stopImmediatePropagation?.();
   return true;
 }
+
+/** Program code may be under the error reported now, and in Node runs on: a `dispatchEvent` of its. */
+export const underDispatch = (): boolean => throws.dispatched;
 
 /** Where the realm tells no place (the isolate): the top frame, unless the program read the stack before. */
 function noteFirstFrame(error: unknown): void {

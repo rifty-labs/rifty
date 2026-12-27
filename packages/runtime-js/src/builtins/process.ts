@@ -30,6 +30,7 @@ import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { underDispatch } from '../internal/throw-place.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
@@ -242,7 +243,9 @@ export class NodeProcess extends EventEmitter {
       }
     },
     requestExit: (signal, explicit, fatal) => {
-      const park = explicit || fatal ? this.#awaitTermination : null;
+      // A thread's parent hears its `'error'` once the thread itself ended.
+      const ends = explicit || (fatal && !this.#workerThread && !underDispatch());
+      const park = ends ? this.#awaitTermination : null;
       const last = explicit || park !== null;
       const request = (): void => {
         this.#requestSelfExit(signal.exitCode, last);
