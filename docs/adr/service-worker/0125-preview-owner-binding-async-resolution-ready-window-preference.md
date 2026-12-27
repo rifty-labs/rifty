@@ -9,6 +9,10 @@ Date: 2026-06-12
 > `SW_ROUTING_VERSION` `'3'` rules that had none: ready-window preference for
 > no-clientId fallback, and the clientId sentinel trichotomy (`id` / `''` / `null`).
 
+> Correction 2026-12-27 (ADR-0123 note): the Worker binding and the port-aware default are removed.
+> `null` (§3) goes straight to the windows; `'gone'` comes only from a host's own binding;
+> `ReadinessSignal.ownerToken` is gone. The rest of the contract stands.
+
 ## Context
 
 ADR-0046's "Microtask-timing invariant" required `FirstWindowOwnerBinding.resolveOwner` and `waitForReady` to return inner promises directly (methods NOT `async`), claiming handshake tests gate on a fixed microtask budget. Shipped code contradicts it: `packages/service-worker/src/owner-binding-window.ts` `resolveOwner` is `async`, multi-await — resolver await plus a conditional `clients.matchAll` ready-window scan. Active ADRs are immutable, so the contradiction ends here: 0046 removed, load-bearing context grafted below.

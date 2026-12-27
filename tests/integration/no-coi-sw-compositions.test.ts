@@ -18,9 +18,7 @@ const SYNC_FS = [sw('sync-fs-bridge')];
 const PREVIEW_ROUTING = [
   'packages/io/src/loopback.ts',
   'packages/io/src/preview-protocol.ts',
-  sw('owner-binding-port-aware'),
   sw('owner-binding-window'),
-  sw('owner-binding-worker'),
   sw('owner-resolver'),
   sw('preview-bridge'),
   sw('preview-configuration'),

@@ -8,7 +8,12 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { setColumnShifts } from '../../internal/error-stack-hook.ts';
+import {
+  installStackProjection,
+  ownScriptURL,
+  setColumnShifts,
+  setEndlessText,
+} from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
@@ -20,8 +25,8 @@ import {
   type CompiledScript,
   type ContextCodeGeneration,
   type ContextObject,
-  VM_CONTEXT,
   isVmContext,
+  vmContexts,
 } from './types.ts';
 
 /** The engine of a run in a context; one that is not Node's in every way leaves a telemetry hit. */
@@ -207,9 +212,14 @@ function runScriptInThisContext(
   lineOffset: number,
   columnOffset: number,
 ): unknown {
-  const sourceURL = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
+  const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
+  const sourceURL = named && ownScriptURL(named, code);
+  if (sourceURL !== named) installStackProjection();
   const { source, shifts } = rewriteScript(code);
-  if (sourceURL) setColumnShifts(sourceURL, shifts);
+  if (sourceURL) {
+    setColumnShifts(sourceURL, shifts);
+    setEndlessText(sourceURL, code);
+  }
   return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);
 }
 
@@ -231,22 +241,19 @@ export function createContext<T extends Record<string, unknown> = Record<string,
   options?: CreateContextOptions,
 ): T {
   if (isVmContext(contextObject)) return contextObject as T;
+  const ordinary = contextObject === DONT_CONTEXTIFY;
+  if (!ordinary && contextObject !== undefined) assertObject(contextObject);
   const codeGeneration = normalizeContextCodeGeneration(options);
-  if (contextObject === DONT_CONTEXTIFY) {
+  const engine = selectEngine();
+  if (ordinary && !engine.createGlobal)
     throw new NotImplementedError(
       'vm.createContext.DONT_CONTEXTIFY',
-      "the vm engines contextify a given object only; handing out a fresh realm's own global is not supported",
+      'the quickjs engine contextifies a given object only',
     );
-  }
-  if (contextObject !== undefined) assertObject(contextObject);
-  const engine = selectEngine();
-  const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
-  Object.defineProperty(context, VM_CONTEXT, {
-    configurable: false,
-    enumerable: false,
-    value: true,
-  });
-  engine.initContext(context, codeGeneration);
+  const context = (ordinary ? engine.createGlobal?.(codeGeneration) : (contextObject ?? {})) as T &
+    ContextObject;
+  if (!ordinary) engine.initContext(context, codeGeneration);
+  vmContexts.add(context);
   return context;
 }
 

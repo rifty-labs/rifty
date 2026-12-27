@@ -36,7 +36,7 @@ export interface Calls {
 export interface WorkerWatch {
   /** Calls of `names` in scripts whose URL has `urlPart`, since the last read; counters reset. */
   calls(names: readonly string[], urlPart: string): Promise<Calls>;
-  /** `expression`'s awaited value in each live Worker (`undefined` where it threw or ended). */
+  /** `expression`'s awaited value in each live Worker (`undefined` where it ended); rejects where it threw. */
   evaluate(expression: string): Promise<unknown[]>;
   close(): void;
 }
@@ -154,9 +154,14 @@ export async function watchWorkers(
         const params = { expression, awaitPromise: true, returnByValue: true };
         const reply = await ask('Runtime.evaluate', sessionId, params);
         const result = reply.result as
-          | { result?: { value?: unknown }; exceptionDetails?: unknown }
+          | {
+              result?: { value?: unknown };
+              exceptionDetails?: { text: string; exception?: { description?: string } };
+            }
           | undefined;
-        out.push(result?.exceptionDetails === undefined ? result?.result?.value : undefined);
+        const threw = result?.exceptionDetails;
+        if (threw) throw new Error(`in a Worker: ${threw.exception?.description ?? threw.text}`);
+        out.push(result?.result?.value);
       }
       return out;
     },

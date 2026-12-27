@@ -87,6 +87,9 @@ export async function downloadsOf(
   for (const file of ['plain', ...named, 'html', 'untyped', 'empty'])
     for (const name of ['a.txt', 'report', ''])
       await row(`${file} as "${name}"`, () => link(`/${file}?q=1#hash`, name, 'attached'));
+  for (const file of ['coded', 'sized', 'codedhtml', 'archive'])
+    for (const name of ['a.txt', 'a.csv.gz', ''])
+      await row(`${file} as "${name}"`, () => link(`/${file}`, name, 'attached'));
   // The last is a name cut in the middle of an emoji.
   for (const name of ['../b/c.txt', '..', 'a"b;%41 #1? ф.txt', "it's (1)*.txt", 'cut\ud83d.txt'])
     await row(`plain as "${name}"`, () => link('/plain', name, 'attached'));

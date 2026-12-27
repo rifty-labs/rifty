@@ -9,6 +9,8 @@ import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
 const fixtures = join(process.cwd(), 'tests/no-coi/fixtures/jest');
+// `node:assert`'s own failures: jest quotes the program's line, no frame of rifty's.
+const asserts = join(process.cwd(), 'tests/fixtures/assert-report/equal.test.js');
 const manifest = join(process.cwd(), 'tests/registry-locks/nocoi-jest/package.json');
 const commands = ['npx jest', 'npx jest --runInBand'];
 
@@ -54,6 +56,8 @@ test('jest 29.7 reports as native Node: node, jsdom and happy-dom environments',
   for (const file of await readdir(fixtures))
     files[file] = await readFile(join(fixtures, file), 'utf8');
 
+  files['equal.test.js'] = await readFile(asserts, 'utf8');
+
   const native: Run[] = [];
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-jest-'));
   try {
@@ -65,7 +69,7 @@ test('jest 29.7 reports as native Node: node, jsdom and happy-dom environments',
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
-  expect(native[0]?.stderr).toContain('Tests:       2 failed, 10 passed, 12 total');
+  expect(native[0]?.stderr).toContain('Tests:       12 failed, 11 passed, 23 total');
 
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(

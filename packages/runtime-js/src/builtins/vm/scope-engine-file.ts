@@ -9,6 +9,7 @@ import { parse } from 'acorn';
 import {
   addMessageRewrite,
   restoreMessage,
+  setScriptText,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
@@ -27,7 +28,7 @@ import { sourceColumn } from './callsite-projection.ts';
 import { vmEngineOver } from './engine-from-file.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
-import type { HostVmEngine } from './types.ts';
+import { type HostVmEngine, isVmContext } from './types.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = {
@@ -39,6 +40,7 @@ const host = {
   addMessageRewrite,
   restoreMessage,
   setSourceColumn,
+  setScriptText,
   nodeError,
   ERR_INVALID_ARG_TYPE,
   validators,
@@ -61,6 +63,7 @@ const host = {
   realmMembers,
   hostScriptSourceURL,
   sourceColumn,
+  isVmContext,
 };
 
 let loaded: HostVmEngine | undefined;
@@ -74,6 +77,7 @@ export const scopeEngine: HostVmEngine = {
   name: 'host',
   checkSyntax: (script) => engine().checkSyntax?.(script),
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
+  createGlobal: (codeGeneration) => engine().createGlobal(codeGeneration),
   run: (script, context) => engine().run(script, context),
   compileFunction: (...args) => engine().compileFunction(...args),
   disposeContext: (context) => loaded?.disposeContext(context),

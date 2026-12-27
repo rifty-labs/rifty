@@ -64,7 +64,7 @@ import {
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
 import type { ResolvedProject } from './project-tree.ts';
-import type { Packument, RegistryClient } from './registry.ts';
+import type { PackageRegistry, Packument } from './registry.ts';
 import { isPatched, reportInternalsShims, shimFilesOf } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
@@ -89,7 +89,7 @@ export interface InstallOptions {
   vfs: Vfs;
   cwd: string;
   /** Absent capability permits local replay; required network misses fail (ADR-0398). */
-  registry?: RegistryClient;
+  registry?: PackageRegistry;
   /** Caller-owned lifecycle cancellation, forwarded through every network wait. */
   signal?: AbortSignal;
   /** Named root requests to refresh; omitted keeps ordinary lockfile replay. */
@@ -182,7 +182,8 @@ export interface InstallOptions {
    * Default: `console.warn` — a substitution is never silent.
    */
   onSubstitution?: (line: string) => void;
-  /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines. */
+  /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines; and an
+   * optional package left out by a {@link KeyNotSentError}. */
   onWarning?: (line: string) => void;
   /**
    * Pinned closure hash: try the cacheable `GET <base>/bundle/<hash>` first
@@ -325,16 +326,14 @@ export async function install(
   const tarballCache: TarballCache = opts.tarballCache ?? new VfsTarballCache(opts.vfs);
   const fetchCtx: FetchAndUnpackCtx = {
     cache: tarballCache,
-    getTarball: (url) => {
+    getTarball: (url, packageName) => {
       if (opts.registry === undefined)
         throw new NotImplementedError(
           'npm-client.registry.tarball',
           'registry unavailable; required tarball is not cached',
         );
-      return opts.registry.getTarball(
-        url,
-        opts.signal === undefined ? {} : { signal: opts.signal },
-      );
+      const { signal } = opts;
+      return opts.registry.getTarball(url, { packageName, ...(signal && { signal }) });
     },
     ...(opts.registry === undefined ? { registryUnavailable: true as const } : {}),
     ...(opts.signal === undefined ? {} : { signal: opts.signal }),

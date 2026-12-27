@@ -75,12 +75,14 @@ async function inNode(browser: Browser): Promise<Shown> {
   }
 }
 
-/** The preview has no decoder for these: it says so, where Chromium saves what a service worker left coded. */
+/** The preview has no decoder for these, and says so. */
 const REFUSED = Object.fromEntries(
-  ['html, br', 'json, br', 'html, zstd', 'json, zstd'].map((name) => [
-    name,
-    expect.stringMatching(/^text\/plain UTF-8 .*an answer without a content-type with/),
-  ]),
+  ['br', 'zstd'].flatMap((coding) =>
+    ['html', 'json'].map((kind) => [
+      `${kind}, ${coding}`,
+      expect.stringMatching(new RegExp(`^text/plain UTF-8 .*content-encoding "${coding}"`)),
+    ]),
+  ),
 );
 
 /**

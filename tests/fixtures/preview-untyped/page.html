@@ -49,7 +49,7 @@ const seen = {
   bodies: ofBodies,
   cases: ofCases,
   // The page's own requests get what the server sent.
-  fetched: await all(['html', 'html, nosniff', 'text/html to save', 'no content', 'not modified'].flatMap((name) => [`GET ${name}`, `HEAD ${name}`]), async (name) => {
+  fetched: await all(['html', 'html, nosniff', 'text/html to save', 'text/html to save, gzip', 'no content', 'not modified'].flatMap((name) => [`GET ${name}`, `HEAD ${name}`]), async (name) => {
     const [method] = name.split(' ', 1);
     const answer = await fetch(at(name.slice(method.length + 1)), { method });
     return [answer.status, answer.headers.get('content-type'), answer.headers.get('content-length'), await answer.text()];

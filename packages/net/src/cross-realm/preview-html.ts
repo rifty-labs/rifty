@@ -1,5 +1,4 @@
 /** An HTML answer on its way to the preview's page: the page's script (ADR-0189, ADR-0690) goes into it. */
-import { NotImplementedError } from '@riftydev/io';
 import {
   bridgeScriptPlace,
   bridgeScriptTag,
@@ -34,60 +33,10 @@ function warnOfCsp(headers: Headers): void {
 }
 
 /**
- * Body decode plan for the html injection: `null` — identity, inject as-is;
- * `'gzip' | 'deflate'` — decompress then inject; `undefined` — undecodable
- * (br/zstd/multi-coding), the caller refuses loud.
- */
-function htmlDecodeFormat(headers: Headers): 'gzip' | 'deflate' | null | undefined {
-  const encoding = headers.get('content-encoding');
-  if (encoding === null) return null;
-  const token = encoding.trim().toLowerCase();
-  if (token === '' || token === 'identity') return null;
-  if (token === 'gzip' || token === 'x-gzip') return 'gzip';
-  if (token === 'deflate') return 'deflate';
-  return undefined;
-}
-
-/**
  * From what a page has of a broken document to the break: Chromium shows nothing of a service worker's
  * answer that fails right behind it (measured: 0 ms nothing, 50 ms all), and tells nobody when it has.
  */
 const SHOWN_MS = 300;
-
-type Reader = Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel'>;
-
-/**
- * Decodes as Chromium does a body cut short: what there is of it. `DecompressionStream` fails there and
- * drops what nobody took yet, so its end waits, behind an empty part, until all is taken.
- */
-function decoded(body: Reader, format: 'gzip' | 'deflate'): Reader {
-  let whole = false;
-  const source = new ReadableStream<Uint8Array>(
-    {
-      async pull(controller) {
-        const { done, value } = await body.read();
-        if (!done) controller.enqueue(value);
-        else if (whole) controller.close();
-        else {
-          whole = true;
-          controller.enqueue(new Uint8Array());
-        }
-      },
-      cancel: (reason) => body.cancel(reason),
-    },
-    // Asked for more, the decoder has taken all before.
-    { highWaterMark: 0 },
-  );
-  const out = source.pipeThrough<Uint8Array>(new DecompressionStream(format) as never).getReader();
-  return {
-    read: () =>
-      out.read().catch((err: unknown) => {
-        if (!whole) throw err;
-        return { done: true, value: undefined };
-      }),
-    cancel: (reason) => out.cancel(reason),
-  };
-}
 
 type PageScript = readonly [port: number, prefix: string];
 
@@ -154,31 +103,19 @@ export function withPageScript(
   let untyped = navigates && UNTYPED.test(type);
   let asItComes = false;
   if (type !== 'text/html' && !untyped) return response;
-  // A file is saved as it was sent.
+  // A file is saved without the script.
   if (SAVED.test(headers.get('content-disposition') ?? '')) return response;
   if (untyped && /^nosniff$/i.test(headers.get('x-content-type-options') ?? '')) {
     // Chromium shows it as text from the network, and saves it from a service worker.
     headers.set('content-type', 'text/plain');
     asItComes = true;
   }
-  // A page's accept-encoding was dropped: a coded html body is an unconditional compressor's.
-  const format = htmlDecodeFormat(headers);
-  if (format === undefined) {
-    // Without the script its loopback WebSocket would strand, and Chromium saves what it cannot read.
-    const feature = 'net.preview.ws-bridge-content-encoding';
-    console.error('[rifty/net] preview cannot decode an answer', { feature });
-    throw new NotImplementedError(
-      feature,
-      `${type || 'an answer without a content-type'} with content-encoding "${headers.get('content-encoding')}": the preview decodes only gzip and deflate`,
-    );
-  }
+  // Taken off, `withoutCoding`; the length is not known before the end.
   headers.delete('content-encoding');
-  // Not known before the end.
   headers.delete('content-length');
   const charset =
     /;\s*charset=["']?([^;"'\s]+)/i.exec(headers.get('content-type') ?? '')?.[1] ?? 'utf-8';
-  const sent = (response.body as ReadableStream<Uint8Array>).getReader();
-  const reader = format === null ? sent : decoded(sent, format);
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let broken: { readonly err: unknown } | undefined;
   let start = '';

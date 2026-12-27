@@ -130,6 +130,14 @@ const cases = {
   'html to save': sent(saved('untyped.html'), HTML),
   'html to save, nosniff': sent({ ...saved('nosniff.html'), ...nosniff }, HTML),
   'text/html to save': sent({ ...saved('typed.html'), 'content-type': 'text/html' }, HTML),
+  'html to save, gzip': sent(
+    { ...saved('untyped-gzip.html'), 'content-encoding': 'gzip' },
+    gzipSync(HTML),
+  ),
+  'text/html to save, gzip': sent(
+    { ...saved('typed-gzip.html'), 'content-type': 'text/html', 'content-encoding': 'gzip' },
+    gzipSync(HTML),
+  ),
   'html, disposition of no known kind': sent({ 'content-disposition': 'x; filename=x.html' }, HTML),
   'html inline': sent({ 'content-disposition': 'Inline; filename=a.html' }, HTML),
   'html, disposition without a kind': sent({ 'content-disposition': 'filename=a.html' }, HTML),
