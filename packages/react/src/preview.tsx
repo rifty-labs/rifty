@@ -1,5 +1,11 @@
 import type { CSSProperties } from 'react';
 import { useProject } from './provider.tsx';
+import { themeRef } from './theme.ts';
+
+const theme = {
+  border: 'var(--rifty-preview-border, revert-layer)',
+  background: 'var(--rifty-preview-background, revert-layer)',
+};
 
 export interface RiftyPreviewProps {
   title?: string;
@@ -15,11 +21,8 @@ export function RiftyPreview({ title = 'Project preview', className, style }: Ri
       src={preview.url}
       title={title}
       className={className}
-      style={{
-        border: 'var(--rifty-preview-border, revert-layer)',
-        background: 'var(--rifty-preview-background, revert-layer)',
-        ...style,
-      }}
+      style={style}
+      ref={themeRef(theme, style)}
     />
   );
 }
