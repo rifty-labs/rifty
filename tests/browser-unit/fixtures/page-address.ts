@@ -298,7 +298,7 @@ export async function proveReturn(page: Page, url: string): Promise<void> {
       expect(await frameOf(page, 'program').evaluate(() => history.state)).toEqual({ mine: 1 });
   }
   await act(frameOf(page, 'program'), `location.href = '${elsewhere}none'`);
-  await page.waitForTimeout(500);
+  await expect.poll(program).toMatchObject({ at: `${new URL(url, page.url()).pathname}y` });
   await expect.poll(program, { timeout: 15_000 }).toEqual({ seen: '5173 GET /y', at: '/y' });
   await page.unroute(`${elsewhere}*`);
 }

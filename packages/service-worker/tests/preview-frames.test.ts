@@ -236,10 +236,12 @@ describe('a client the SW does not know (it restarted)', () => {
     const taken = vi.fn();
     const second = { ...host(), id: 'second', postMessage: taken };
     const sw = install([second, shell, page('guest', 'http://x/preview/5173/')]);
+    vi.useFakeTimers();
     const answer = sw.fetchEvent('/api/x', { clientId: 'guest', referrer: 'http://x/' });
-    await sw.idle();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(900);
     sw.ready(shell, [5173]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    vi.useRealTimers();
     expect(await (await answer)?.text()).toBe('5173 /api/x');
     expect(taken).not.toHaveBeenCalled();
   });
