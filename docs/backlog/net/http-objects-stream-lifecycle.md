@@ -22,6 +22,7 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
 | upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
+| `res.write(big, () => res.destroy())`; the client reads nothing and destroys the response 50 ms later (PR #1782, 2026-12-27) | client: `'aborted'`, `'close'`; at 100 KB `'error'` `ECONNRESET` between them, from 1 MB none. Server's callback: no error up to 3 MB, `ECANCELED` at 8 MB | client: that `'error'` at every size; callback: never an error |
 | class chain | `ClientRequest` is an `OutgoingMessage`, a client's response an `IncomingMessage` | the server's as Node (its own code, `t3/http-classes-callable`); the client's `instanceof http.OutgoingMessage`/`IncomingMessage` is `false` |
 
 Other hosts: the rows' pins in unit 8b (isolate: `http` is loud, ADR-0557).
