@@ -5,24 +5,36 @@ import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Browser } from '@playwright/test';
 
-const dir = new URL('./preview-streams/', import.meta.url);
+const dirOf = (name: string) => new URL(`./${name}/`, import.meta.url);
+const filesOf = (name: string): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    readdirSync(dirOf(name)).map((file) => [
+      file,
+      readFileSync(new URL(file, dirOf(name)), 'utf8'),
+    ]),
+  );
 
 /**
  * A page and its server: bodies that come in parts, clients that leave, a slow reader, a server whose
  * process ends. The page leaves `globalThis.result`, and `never`: a request that has no answer yet.
  */
-export const previewStreamFiles: Readonly<Record<string, string>> = Object.fromEntries(
-  readdirSync(dir).map((name) => [name, readFileSync(new URL(name, dir), 'utf8')]),
-);
+export const previewStreamFiles = filesOf('preview-streams');
+/** The same of whole documents: their charsets, their codings and what is wrong with those. */
+export const previewDocumentFiles = filesOf('preview-documents');
+
+export const previewStreamsInNode = (browser: Browser, query: string) =>
+  inNode(browser, 'preview-streams', query);
+export const previewDocumentsInNode = (browser: Browser) =>
+  inNode(browser, 'preview-documents', '');
 
 /** The same page of a real Node server in the same browser. */
-export async function previewStreamsInNode(browser: Browser, query: string): Promise<unknown> {
+async function inNode(browser: Browser, name: string, query: string): Promise<unknown> {
   const probe = createServer().listen(0);
   await once(probe, 'listening');
   const { port } = probe.address() as AddressInfo;
   await once(probe.close(), 'close');
   const server = spawn(process.execPath, ['main.mjs', String(port)], {
-    cwd: fileURLToPath(dir),
+    cwd: fileURLToPath(dirOf(name)),
     detached: true,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
