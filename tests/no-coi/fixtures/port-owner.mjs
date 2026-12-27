@@ -64,7 +64,8 @@ if (role === 'server') {
       compute(1000);
     }
     if (message === 'close and listen') server.close().listen(port);
-    if (message === 'try') process.send(await listenOn(port));
+    if (message === 'try and tell') process.send('told');
+    if (message.startsWith('try')) process.send(await listenOn(port));
   });
   process.send('up');
 } else {
@@ -184,14 +185,18 @@ if (role === 'server') {
   ];
   for (const [i, end] of ends.entries()) {
     const child = await start(port + 1 + i);
+    const next = await start(port + 1 + i);
     await tell(child, 'listen');
     if (i >= 2) await tell(child, 'compute long');
     const gone = once(child, 'exit');
     child.kill(end.split(' ')[0]);
     await gone;
-    const next = listenOn(port + 1 + i);
+    await tell(next, 'try and tell');
+    const tried = said(next);
     if (i === 3) compute(3000);
-    console.log(`after ${end}:`, await next);
+    console.log(`after ${end}:`, await tried);
+    next.kill();
+    await once(next, 'exit');
   }
   const gone = [a, b].map((child) => once(child, 'exit'));
   a.kill();
