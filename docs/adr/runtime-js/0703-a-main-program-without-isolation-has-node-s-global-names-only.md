@@ -32,6 +32,9 @@ of its own (`Illegal invocation`).
    `atob`, `btoa`, `crypto`, `navigator`) becomes the global's own, enumerable, run on the global whatever its `this`:
    jest's environments and fake timers read own names only. So the first `AsyncLocalStorage` of a no-COI program (ADR-0636
    §5) wraps an own `queueMicrotask`, which can be put back after it: the Worker stays, before it was replaced.
+5. rifty's own code reads such a name through `browserGlobals()`. A read off the global is a silent `undefined`: one made
+   the registry proxy a foreign host and sent it a key of `.npmrc`. `check:browser-names` refuses it in every source of the
+   Worker graphs, by `KEPT`; what a page or a starting Worker reads is named there.
 
 ## Consequences
 
