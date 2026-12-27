@@ -32,24 +32,14 @@
 
 ## Open questions
 
-- Settled (goal amend 2026-11-23, user: «ок, не выглядит серьезным, если не
-  так, поправь», then «оставить в backlog»; was item 5d): on the browser hosts
-  every fatal path prints as main — `runtime-js/browser-host-realm-uncaught-fatal-report`,
-  `distribution/no-coi-command-unhandled-rejection-exit`.
-
-- Settled (goal amend 2026-11-23, user: «давай положим в бэклог на всякий»):
-  no Node-format header on any path and a syntax error as main's
-  `ModuleLoadError` — deferred to `runtime-js/sync-uncaught-header-throw-site-source`
-  and `runtime-js/module-compile-error-node-syntax-error`.
+- Settled 2026-12-26 (manager, ADR-0445): Node's report with its place on every host; was deferred twice
+  (goal amends 2026-11-23). Left: the isolate's place (`runtime-js/isolate-fatal-report-header`), a syntax
+  error's class, message and place (`runtime-js/module-compile-error-node-syntax-error`).
 
 - Settled (probe 2026-11-23): in the isolate every `require()` of an ES module
   fails `TypeError: URLConstructor is not a constructor` before the module runs
   — compat isolate-host.md ❌; since PR #440 Node's `--no-require-module` `ERR_REQUIRE_ESM`
   (compat isolate-host.md "`require()` of an ES module"); deferred (below).
-
-Settled (ledger 2026-11-22): the frame budget (rifty frames count against
-`Error.stackTraceLimit`) and the header rules are declared compat rows; the
-COI timer fatal prints main's kernel report again (item 5d, rollback 2026-11-23).
 
 ## Out of scope
 
@@ -61,17 +51,12 @@ COI timer fatal prints main's kernel report again (item 5d, rollback 2026-11-23)
   (landed 2026-12-26, ADR-0683); the isolate `require(esm)`
   `URLConstructor` failure (since PR #440 `ERR_REQUIRE_ESM`, compat isolate-host.md).
 
-- Deferred by the user (goal amend 2026-11-23): Node's `<file>:<line>` header
-  on every path (`runtime-js/sync-uncaught-header-throw-site-source`) and the
-  syntax-error report's class, message and place
-  (`runtime-js/module-compile-error-node-syntax-error`); the rows stay named
-  compat rows.
+- Deferred (goal amend 2026-11-23): the syntax-error report's class, message and place
+  (`runtime-js/module-compile-error-node-syntax-error`); the rows stay named compat rows.
 
 - Outside the report's frame contract by the manager's reading (2026-11-23,
   not the user's words; ADR-0571 §Not the user's words, accepted by the
-  independent CLOSE review of PR #425): the `[eval]` frame Node's
-  `stackTraceLimit` cuts (`runtime-js/fatal-report-eval-frame-beyond-node-limit`);
-  the `eval at …` origin of string-compiled code — direct and indirect `eval`
+  independent CLOSE review of PR #425): the `eval at …` origin of string-compiled code — direct and indirect `eval`
   (`runtime-js/fatal-report-direct-eval-call-position`), `new Function`
   (rifty's Function routing, `runtime-js/new-function-eval-origin`).
 - Node's `node:internal` frames, `--trace-uncaught`, `--enable-source-maps`.

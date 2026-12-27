@@ -2,8 +2,8 @@ import { createSandbox } from '@riftydev/sdk';
 
 /**
  * Reads the copied `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-glob.js`, `node-assert.js`,
- * `node-domain.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, deflated and Brotli
- * bytes, stripped types, a glob match, an assertion's message, a domain, a registration, a mapped line and a copied
+ * `node-comparisons.js`, `node-domain.js`, `node-sockets.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, deflated and Brotli
+ * bytes, stripped types, a glob match, an assertion's message, a deep comparison, a domain, an address, a registration, a mapped line and a copied
  * tree, their values from Node 24.16.0.
  */
 export const packedFiles = `
@@ -17,7 +17,9 @@ process.emitWarning = () => {}
 console.log('packed-types-' + require('node:module').stripTypeScriptTypes('const a: 1 = 1') + ';')
 console.log('packed-glob-' + require('node:path').matchesGlob('src/a.ts', '**/*.{js,ts}'))
 try { require('node:assert').equal(1, 2) } catch (e) { console.log('packed-assert-' + e.message) }
+console.log('packed-deep-' + require('node:util').isDeepStrictEqual(new Map([[{ a: 1 }, 2]]), new Map([[{ a: 1 }, 2]])))
 console.log('packed-domain-' + require('node:domain').create().run(() => 1))
+console.log('packed-address-' + require('node:net').SocketAddress.parse('[::1]:81').port)
 console.log('packed-hooks-' + typeof require('node:module').registerHooks({ load: (u, c, next) => next(u, c) }).deregister)
 const { SourceMap } = require('node:module')
 const map = new SourceMap({ version: 3, sources: ['a.ts'], names: [], mappings: 'AAEA' })
@@ -29,7 +31,7 @@ fs.cpSync('packed-tree', 'packed-copy', { recursive: true })
 console.log('packed-copy-' + fs.readFileSync('packed-copy/in/a.txt', 'utf8'))
 `;
 export const PACKED_FILES =
-  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-brotli-1b3e00f8053c64a93e574352c43d9140b9bc06\npacked-types-const a    = 1;\npacked-glob-true\npacked-assert-1 == 2\npacked-domain-1\npacked-hooks-function\npacked-line-3\npacked-copy-a';
+  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-brotli-1b3e00f8053c64a93e574352c43d9140b9bc06\npacked-types-const a    = 1;\npacked-glob-true\npacked-assert-1 == 2\npacked-deep-true\npacked-domain-1\npacked-address-81\npacked-hooks-function\npacked-line-3\npacked-copy-a';
 
 export async function proveCopiedToolchain(workerUrl: string): Promise<void> {
   const sandbox = await createSandbox({

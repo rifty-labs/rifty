@@ -996,6 +996,21 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
+test('the end of a node leaves no name of the browser’s on the next one’s global', async ({
+  page,
+}) => {
+  const step = evalStep(
+    '-p',
+    "['onerror', 'onunhandledrejection'].map((name) => typeof globalThis[name] + (name in globalThis))",
+  );
+  const [node] = await nativeOracle([step]);
+  const runs = await runRifty(page, [step, step]);
+  const label = JSON.stringify({ node, runs });
+  expect(node!.code, label).toBe(0);
+  expectSameRealm(runs, label);
+  for (const run of runs) expect(run.stdout, label).toBe(node!.stdout);
+});
+
 test('an AsyncLocalStorage a program left entered, or changed, is not the next command’s', async ({
   page,
 }) => {

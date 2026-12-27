@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/readline.js, lib/readline/promises.js, lib/internal/{readline/*,repl/history}.js whole; lib/internal/{util,util/inspect}.js statements read; sources sha256 471a2098308a87990e44b509f6ccfc3f834f0a6118b001ff7cec0a15f0c08f43; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["ArrayFrom", "ArrayPrototypeFilter", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypeReverse", "ArrayPrototypeShift", "ArrayPrototypeSplice", "ArrayPrototypeToSorted", "ArrayPrototypeUnshift", "Boolean", "DateNow", "FunctionPrototypeBind", "FunctionPrototypeCall", "MathCeil", "MathFloor", "MathMax", "MathMaxApply", "NumberIsFinite", "NumberIsNaN", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectGetOwnPropertyDescriptors", "ObjectGetPrototypeOf", "ObjectSetPrototypeOf", "ObjectValues", "Promise", "PromiseReject", "ReflectApply", "RegExpPrototypeExec", "RegExpPrototypeSymbolSplit", "SafeStringIterator", "StringFromCharCode", "StringPrototypeCharCodeAt", "StringPrototypeCodePointAt", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeRepeat", "StringPrototypeReplaceAll", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeStartsWith", "StringPrototypeToLowerCase", "StringPrototypeTrim", "Symbol", "SymbolAsyncIterator", "SymbolDispose", "SymbolFor", "SymbolPrototypeGetDescription"];
 const BINDINGS = ["events", "fs", "internal/assert", "internal/errors", "internal/events/abort_listener", "internal/events/symbols", "internal/process/permission", "internal/streams/utils", "internal/util/debuglog", "internal/util/inspect", "internal/validators", "os", "path", "string_decoder", "timers"];
 const INTERNAL_BINDINGS = ["types"];
 function createNodeReadline(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-readline: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "internal/readline/callbacks": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -3078,6 +3075,5 @@ ${kMultilinePrompt.description}`
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeReadline as default
 };

@@ -20,8 +20,6 @@ export interface DomainCallbacks {
 export interface DomainHook extends DomainCallbacks {
   /** Always `true`: a hook listens. */
   on(): boolean;
-  /** A new async id. */
-  id(): number;
   /** `destroy(asyncId)` once `resource` is collected. */
   register(resource: object, asyncId: number): void;
 }
@@ -43,6 +41,8 @@ export interface AsyncContextCell {
   evals: boolean;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
+  /** The last async id given: `AsyncResource`s only. 1 is the main script's. */
+  id: number;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
   n: 0 | undefined;
   /** What rewritten code uses; a class's instance holds its value under `ª`. */
@@ -312,6 +312,7 @@ if (holder.ª === undefined) {
     c: null,
     active: false,
     evals: false,
+    id: 1,
     n: 0,
     s: State,
     g: GeneratorState,

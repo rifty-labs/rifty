@@ -54,6 +54,8 @@ export interface ModuleBinding {
   /** `Module._extensions` (`require.extensions`); absent outside a loader. */
   readonly extensions?: object;
   createRequire(from: string): RequireFn;
+  /** Holds Node's `requireDepth`. */
+  readonly stats?: { depth: number };
   /** `_resolveFilename` past the builtin check. */
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
   /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
@@ -220,7 +222,13 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   const requireDefault = function (this: ModuleInstance, id: string): unknown {
     validators.validateString(id, 'id');
     if (id === '') throw invalidArgValue('id', id, 'must be a non-empty string');
-    return (M._load as typeof loadDefault)(id, this, false);
+    const { stats } = binding;
+    if (stats) stats.depth++;
+    try {
+      return (M._load as typeof loadDefault)(id, this, false);
+    } finally {
+      if (stats) stats.depth--;
+    }
   };
   // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const loadDefault = function (

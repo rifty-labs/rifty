@@ -1,0 +1,1 @@
+- `node:http` has `WebSocket`, `CloseEvent` and `MessageEvent`: the global classes, as Node.
