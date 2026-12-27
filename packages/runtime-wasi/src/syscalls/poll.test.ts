@@ -170,7 +170,7 @@ describe.each(['relative', 'monotonic', 'realtime'])(
     });
 
     it.each(['clock', 'stdin'] as const)(
-      'only a relative 0 comes before ready stdin, as Node (%s first)',
+      'of due clocks only a relative 0 comes before ready stdin (%s first)',
       (first) => {
         const event = kind === 'relative' ? 0 : 1;
         expect(besideStdin(first, 0, 'data')).toEqual({ asked: [0], event });
@@ -180,38 +180,38 @@ describe.each(['relative', 'monotonic', 'realtime'])(
 );
 
 describe.each([
-  ['realtime', CLOCKID_REALTIME, () => Date.now()],
-  ['monotonic', CLOCKID_MONOTONIC, () => performance.now()],
-] as const)('poll_oneoff: %s deadline beside stdin, real clocks', (_kind, id, now) => {
-  function besideStdin(until: number, wait: (ms: number) => 'data' | 'none') {
+  ['relative', CLOCKID_MONOTONIC, 0, () => performance.now()],
+  ['realtime', CLOCKID_REALTIME, 1, () => Date.now()],
+  ['monotonic', CLOCKID_MONOTONIC, 1, () => performance.now()],
+] as const)('poll_oneoff: %s clock beside stdin, real clocks', (_kind, id, absolute, now) => {
+  /** Asking stdin takes `query` ms the first time, then the wait it is given. */
+  function besideStdin(ms: number, query: number, state: 'data' | 'none') {
+    const asked: number[] = [];
+    const wait = (timeout: number) => {
+      sleepSync(asked.push(timeout) === 1 ? query : timeout);
+      return state;
+    };
     const { ctx, memory } = setupFdCtx({ stdio: { wait } });
     const view = new DataView(memory.buffer);
+    const until = now() + ms;
     view.setUint8(8, 1);
     view.setUint32(48 + 16, id, true);
-    view.setBigUint64(48 + 24, ns(until), true);
-    view.setUint16(48 + 40, 1, true);
+    view.setBigUint64(48 + 24, ns(absolute ? until : ms), true);
+    view.setUint16(48 + 40, absolute, true);
     expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
-    return view.getUint8(4096 + 10);
+    return { asked, event: view.getUint8(4096 + 10), late: now() - until };
   }
 
-  it('does not wake before the time when asking stdin was slow', () => {
-    const until = now() + 200;
-    let asked = 0;
-    const event = besideStdin(until, (ms) => {
-      sleepSync(asked++ === 0 ? 100 : ms);
-      return 'none';
-    });
-    expect(now()).toBeGreaterThanOrEqual(until - 1);
+  it('counts stdin query time once', () => {
+    const { asked, event, late } = besideStdin(200, 150, 'none');
+    expect(late).toBeGreaterThanOrEqual(-1);
+    expect(asked[1] ?? 0).toBeLessThan(100); // 50 left
     expect(event).toBe(0);
   });
 
-  it('keeps ready stdin when the time passes while it is asked', () => {
-    const until = now() + 50;
-    const event = besideStdin(until, () => {
-      while (now() <= until) sleepSync(5);
-      return 'data';
-    });
-    expect(event).toBe(1);
+  it('asks once when the time passes meanwhile, and keeps ready stdin', () => {
+    expect(besideStdin(50, 60, 'data')).toMatchObject({ asked: [0], event: 1 });
+    expect(besideStdin(50, 60, 'none')).toMatchObject({ asked: [0], event: 0 });
   });
 });
 

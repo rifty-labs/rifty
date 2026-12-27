@@ -1,8 +1,9 @@
 /**
  * `poll_oneoff`: wait for clocks and fds. Oracle: Node's `node:wasi` (uvwasi), parity
  * `wasi/poll-*`: every ready fd is reported, in subscription order; with none ready, only the
- * earliest clock; a relative 0 is reported alone, a past absolute deadline yields to ready fds; a
- * regular file is `EPERM` (epoll refuses it), a directory `ENOTCAPABLE`; `nbytes` is 0.
+ * earliest clock; a relative 0 is reported alone (uvwasi: any clock with under 1 ms left), a past
+ * absolute deadline yields to ready fds; a regular file is `EPERM` (epoll refuses it), a directory
+ * `ENOTCAPABLE`; `nbytes` is 0.
  *
  * preview1 where Node 24.16.0 has no usable answer: absolute deadlines use the selected clock
  * (uvwasi waits on REALTIME even for MONOTONIC and hangs on past deadlines when no fd is ready), an unknown fd
