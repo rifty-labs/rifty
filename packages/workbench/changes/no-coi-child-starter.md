@@ -1,0 +1,1 @@
+- The stock no-COI child entry (`no-coi-child-entry.ts`) is its composition handed to the child starter (`installNoCoiChildWorker`, ADR-0622); a set's child module calls the same starter with its own list. Same requests and files per stage.
