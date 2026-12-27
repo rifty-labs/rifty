@@ -111,27 +111,57 @@ describe('poll_oneoff: fds', () => {
   });
 });
 
-describe('poll_oneoff: a clock beside stdin', () => {
-  afterEach(() => vi.useRealTimers());
+describe.each(['relative', 'monotonic', 'realtime'])(
+  'poll_oneoff: %s clock beside stdin',
+  (kind) => {
+    afterEach(() => vi.useRealTimers());
 
-  it.each(['relative', 'monotonic', 'realtime'])('counts stdin query time once (%s)', (kind) => {
-    vi.useFakeTimers({ toFake: ['performance', 'Date'], now: 1000 });
-    const asked: number[] = [];
-    const wait = (ms: number) => {
-      asked.push(ms);
-      vi.advanceTimersByTime(30);
-      return 'none' as const;
-    };
-    const { ctx, memory } = setupFdCtx({ stdio: { wait } });
-    const view = new DataView(memory.buffer);
-    view.setUint8(8, 1);
-    view.setUint32(48 + 16, kind === 'monotonic' ? CLOCKID_MONOTONIC : CLOCKID_REALTIME, true);
-    view.setBigUint64(48 + 24, ns(kind === 'realtime' ? Date.now() + 100 : 100), true);
-    view.setUint16(48 + 40, kind === 'relative' ? 0 : 1, true);
-    expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
-    expect(asked).toEqual([0, 70]);
-  });
-});
+    function besideStdin(first: 'clock' | 'stdin', ms: number, state: 'data' | 'none') {
+      vi.useFakeTimers({ toFake: ['performance', 'Date'], now: 1000 });
+      vi.advanceTimersByTime(50);
+      const asked: number[] = [];
+      const wait = (timeout: number) => {
+        asked.push(timeout);
+        vi.advanceTimersByTime(30);
+        return state;
+      };
+      const { ctx, memory } = setupFdCtx({ stdio: { wait } });
+      const view = new DataView(memory.buffer);
+      const at = first === 'clock' ? 0 : 48;
+      const start = kind === 'relative' ? 0 : kind === 'realtime' ? Date.now() : performance.now();
+      view.setUint32(at + 16, kind === 'monotonic' ? CLOCKID_MONOTONIC : CLOCKID_REALTIME, true);
+      view.setBigUint64(at + 24, ns(start + ms), true);
+      view.setUint16(at + 40, kind === 'relative' ? 0 : 1, true);
+      view.setUint8((first === 'stdin' ? 0 : 48) + 8, 1);
+      expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
+      expect(view.getUint32(8192, true)).toBe(1);
+      return { asked, event: view.getUint8(4096 + 10) };
+    }
+
+    it('counts stdin query time once', () => {
+      expect(besideStdin('stdin', 100, 'none')).toEqual({ asked: [0, 70], event: 0 });
+    });
+
+    it('keeps ready stdin when the clock expires during the query', () => {
+      expect(besideStdin('clock', 5, 'data')).toEqual({ asked: [0], event: 1 });
+    });
+
+    it('reports expiry without waiting again on idle stdin', () => {
+      expect(besideStdin('clock', 5, 'none')).toEqual({ asked: [0], event: 0 });
+    });
+
+    it('reports an already due clock alone', () => {
+      expect(besideStdin('clock', 0, 'data')).toEqual({ asked: [0], event: 0 });
+    });
+
+    it('checks whether the deadline is due when reading the subscription after stdin', () => {
+      expect(besideStdin('stdin', 5, 'data')).toEqual({
+        asked: [0],
+        event: kind === 'relative' ? 1 : 0,
+      });
+    });
+  },
+);
 
 // Every Go wasip1 program sets it on fd 0-2 at start, tsc 7 too (`syscall/fs_wasip1.go`). As Node, yes;
 // a read still waits (compat: Polling stdin).

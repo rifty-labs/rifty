@@ -71,7 +71,9 @@ export function pollOneoff(
   const stdinReads: PollEvent[] = [];
   let stdin: FileDescriptor | undefined;
   let realtimeOffset: bigint | undefined;
-  let clock: { readonly event: PollEvent; readonly deadline: bigint } | undefined;
+  let clock:
+    | { readonly event: PollEvent; readonly deadline: bigint; readonly due: boolean }
+    | undefined;
   for (let i = 0; i < count; i++) {
     const at = subscriptions + i * SUBSCRIPTION_SIZE;
     const type = input.getUint8(at + 8);
@@ -79,14 +81,18 @@ export function pollOneoff(
     if (type === EVENTTYPE_CLOCK) {
       // Compare monotonic deadlines. Only relative timers start at poll entry.
       let deadline = input.getBigUint64(at + 24, true);
+      let due = deadline === 0n;
       if (input.getUint16(at + 40, true) & SUBCLOCKFLAGS_ABSTIME) {
         const id = input.getUint32(at + 16, true);
+        const now = clockNow(id);
+        if (now === null) return E_INVAL;
+        due = deadline <= now;
         if (id === CLOCKID_REALTIME) {
-          realtimeOffset ??= clockNow(CLOCKID_REALTIME)! - clockNow(CLOCKID_MONOTONIC)!;
+          realtimeOffset ??= now - clockNow(CLOCKID_MONOTONIC)!;
           deadline -= realtimeOffset;
-        } else if (id !== CLOCKID_MONOTONIC) return E_INVAL;
+        }
       } else deadline += started;
-      if (!clock || deadline < clock.deadline) clock = { event, deadline };
+      if (!clock || deadline < clock.deadline) clock = { event, deadline, due };
       continue;
     }
     if (type !== EVENTTYPE_FD_READ && type !== EVENTTYPE_FD_WRITE) return E_INVAL;
@@ -106,11 +112,11 @@ export function pollOneoff(
   }
 
   let result = ready.filter((event) => event !== undefined);
-  // Asking stdin's holder above can take time: the clock ran.
+  // Only a clock already due when read displaces ready fds. Asking stdin can take time.
   const timeout = clock
     ? Number(clock.deadline - clockNow(CLOCKID_MONOTONIC)!) / 1e6
     : Number.POSITIVE_INFINITY;
-  if (clock && timeout <= 0) result = [clock.event];
+  if (clock && (clock.due || (result.length === 0 && timeout <= 0))) result = [clock.event];
   else if (result.length === 0) {
     if (stdin) {
       const state = waitStdin(ctx, stdin, timeout);
