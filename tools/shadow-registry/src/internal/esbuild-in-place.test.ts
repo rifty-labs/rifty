@@ -114,7 +114,8 @@ describe("esbuild's synchronous calls without cross-origin isolation", () => {
   it('hold no instance of a finished call, in one turn', () => {
     const own = project().load('esbuild');
     for (let i = 0; i < 60; i++) own.transformSync(`let a${i}: number`, { loader: 'ts' });
-    // 42 MB each.
+    // Kept, they are 42 MB each.
+    // physical: observed 47 MB, margin 21× (linux-x64, Node v24.16.0, 2026-12-27)
     expect(process.memoryUsage().external).toBeLessThan(1e9);
   }, 30_000);
 

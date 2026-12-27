@@ -36,6 +36,11 @@ function buildEsbuildMatrix(verified) {
         '⚠️',
         'Transform/build and fresh invocation parity are browser-proven at 0.28.0. Ranges admitting 0.28.0 install that version. Requests not admitting 0.28.0, and rifty-written COI locks pinning another version, fail by name with no-COI. An npm-written lock pinning another version in range is installed as 0.28.0: the substitution line is printed and the rewritten lock pins 0.28.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`). The generated client and its former D4 gates are absent from this execution path.',
       ],
+      [
+        'No-COI Sync family',
+        '⚠️',
+        'Run in place of the process upstream starts for them, with its answers (ADR-0539; `esbuild-in-place.test.ts`: errors, minify, source maps, over 1 MB): `transformSync`, `formatMessagesSync`, `analyzeMetafileSync`. `ESBUILD_WORKER_THREADS=1` asks for the upstream Worker: `worker_threads.Worker` refuses. The package `esbuild-wasm` required by its own name has no such route. ❌ `buildSync` (`child_process.execFileSync`).',
+      ],
     ],
     tests: [
       '`tests/integration/esbuild-declarations.test.ts`',
@@ -44,6 +49,8 @@ function buildEsbuildMatrix(verified) {
       '`tests/browser-unit/esbuild-upstream-host.spec.ts`',
       '`tests/browser-unit/esbuild-vite-contract.spec.ts`',
       '`tests/no-coi/no-coi-esbuild-retirement.spec.ts`',
+      '`tests/no-coi/no-coi-import-tools.spec.ts`',
+      '`tools/shadow-registry/src/internal/esbuild-in-place.test.ts`',
       '`tests/no-coi/no-coi-sandbox-build-loop.spec.ts`',
       '`tests/integration/no-coi-esbuild-graph-proof.mjs`',
     ],
