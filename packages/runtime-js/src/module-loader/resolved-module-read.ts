@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
@@ -7,6 +8,7 @@ import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 import { tscTwinSource } from './typescript-twin.ts';
 
+const { RegExpPrototypeExec: exec } = primordials;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
@@ -152,8 +154,8 @@ export interface PackageScopeRecord {
 /** Node reads the nearest package.json for the format of a file at `path`. */
 export function readsPackageType(path: string, route: ModuleRoute): boolean {
   const typescript = isTypeScriptFile(path);
-  if (route === 'main') return !(typescript ? /\.[cm]ts$/ : /\.(?:[cm]js|wasm)$/).test(path);
-  if (typescript || /\.js$/.test(path)) return !/\.[cm]ts$/.test(path);
+  if (route === 'main') return !exec(typescript ? /\.[cm]ts$/ : /\.(?:[cm]js|wasm)$/, path);
+  if (typescript || exec(/\.js$/, path)) return !exec(/\.[cm]ts$/, path);
   return route === 'import' && nodeExtname(path) === '';
 }
 
@@ -165,7 +167,7 @@ export function packageTypeOf(
 ): string | undefined {
   if (scope && readsPackageType(path, route)) {
     if (scope.broken) throw scope.broken;
-    if (route === 'import' && /\.[jt]s$/.test(path)) readWhole(scope.pkg);
+    if (route === 'import' && exec(/\.[jt]s$/, path)) readWhole(scope.pkg);
   }
   return scope?.pkg.type;
 }

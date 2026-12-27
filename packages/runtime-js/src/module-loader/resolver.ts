@@ -1,4 +1,9 @@
-import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
+import {
+  type SafeMapLike,
+  isBuiltinSpecifier,
+  isNodeBuiltinSpecifier,
+  primordials,
+} from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
@@ -39,6 +44,7 @@ import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
+const { SafeMap } = primordials;
 const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -124,7 +130,7 @@ export interface Resolver {
 }
 
 /** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
-type PkgCache = Map<string, PackageJson>;
+type PkgCache = SafeMapLike<string, PackageJson>;
 
 export function createResolver(
   store: FsSync,
@@ -141,17 +147,18 @@ export function createResolver(
   // Cleared whole in `loader.invalidate()` (both arms) — `load-fixture` reload
   // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
   // would silently flip ESM/CJS classification.
-  const pkgCache: PkgCache = new Map();
+  // Node's own maps: a guest's `Map.prototype.get` run mid-lookup could move the file about to be read.
+  const pkgCache = new SafeMap<string, PackageJson>();
   // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
   // file-id. NEVER caches not-found (guest writes / npm install create files
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
   // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
-  const resolveCache = new Map<string, string>();
+  const resolveCache = new SafeMap<string, string>();
   // Directories `require` asked from whose package.json is whole: kept as the parse is.
-  const askedFrom = new Set<string>();
+  const askedFrom = new SafeMap<string, true>();
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
-  const nearestTsconfigCache = new Map<string, string | null>();
-  const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
+  const nearestTsconfigCache = new SafeMap<string, string | null>();
+  const tsconfigResolutionCache = new SafeMap<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
@@ -260,7 +267,7 @@ export function createResolver(
       const asking = findScope(joinPath(fromDir, 'package.json'));
       if (asking?.broken) throw asking.broken;
       void asking?.pkg.exports;
-      askedFrom.add(fromDir);
+      askedFrom.set(fromDir, true);
     }
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
