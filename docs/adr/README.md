@@ -203,6 +203,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 | 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
+| 0702 | A preview page lives on localhost, at its program's port |
 
 ### service-worker
 
@@ -685,6 +686,8 @@ superseded.
 | 0006 debug-disable-flag clause | note 2026-08-23 | withdrawn: substituted packages are native — behavioral comparison lives in Node parity oracles; per-package override stays |
 | 0349 webpack default-host clause | 0355 / note 2026-08-11 | deployed starter visibly allow-lists only the exact browser page hostname; generic plan/runtime stays zero-field |
 | 0354 no-allow-list consequence | 0355 / note 2026-08-11 | truthful Origin plus an exact singleton project allow-list preserves hosted WDS security; rewrites and unbounded allow-lists remain forbidden |
+| 0354 §1 (the site's Origin), 0355 §1, §2, §4 (exact hostname in the starter) | 0702 / note 2026-12-27 | a preview page's Origin is `http://localhost:<its port>`; the starter has no `allowedHosts` |
+| 0189 §2 (any loopback socket goes to the page's port) | 0702 / note 2026-12-27 | another port is that port's server |
 | 0158 public-Body-only consumption proof | 0158 / note 2026-08-11 | WebAssembly streaming is an unconditional whole-realm loud gap; public Body consumers remain counted |
 | 0352 engine code loading | 0352 / note 2026-12-17 | QuickJS code is fetched lazily, together with its WASM; the loaded engine is in the realm table |
 | 0352 dynamic host bootstrap / publish-before-import proof | 0352 / note 2026-08-11 | static sealed entry admits one-shot init only after listener install and host URL publication |

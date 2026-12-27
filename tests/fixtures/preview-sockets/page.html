@@ -189,6 +189,25 @@
     cut.ws.close(1000.9);
     return [...seen, (await cut.closed).at(-1)];
   }
+  // Which server a socket reaches and the Host and Origin it is told: the page's port, another, nobody's.
+  async function whom() {
+    const [other, nobody] = await (await fetch('/other')).json();
+    const ask = `(url) => new Promise((resolve) => {
+      const ws = new WebSocket(url);
+      const told = [];
+      ws.onmessage = ({ data }) => { told.push(data); ws.close(); };
+      ws.onerror = () => told.push('error');
+      ws.onclose = ({ code }) => resolve([...told, code].join(' '));
+    })`;
+    const secure = location.protocol === 'https:' ? 'wss' : 'ws';
+    const at = [`${secure}://${location.host}/who`, new URL('/who', location.href).href, `ws://localhost:${other}/who`, `${secure}://${location.hostname}:${other}/who`, `${secure}://${location.host}/own`, `ws://localhost:${other}/own`, `ws://localhost:${nobody}/who`, ...(secure === 'ws' ? [`wss://localhost:${other}/who`, `wss://${location.host}/who`] : [])];
+    const seen = {};
+    const run = (0, eval)(ask);
+    seen.page = await Promise.all(at.map(run));
+    const worker = new Worker(URL.createObjectURL(new Blob([`Promise.all(${JSON.stringify(at)}.map(${ask})).then((told) => postMessage(told)); // WebSocket`])));
+    seen.worker = await new Promise((resolve) => { worker.onmessage = ({ data }) => resolve(data); });
+    return seen;
+  }
   const four = (target) => {
     const got = [];
     let ready;
@@ -213,6 +232,7 @@
     const slow = socket(`${url}slow-close`);
     slow.said.then(() => slow.ws.close(4003, 'slow'));
     result['slow close'] = await slow.closed;
+    result.whom = await whom();
     result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
     result.policies = await policies();
     result.about = await about();

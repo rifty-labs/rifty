@@ -10,12 +10,11 @@ export interface WebSocketBridgeInstrumentation {
 export interface WebSocketBridgeClientScriptOptions {
   readonly bridgeHosts?: readonly string[];
   /**
-   * ADR-0189 preview remap: the port of the program whose page this is. Keys the bridge discovery
-   * channel by IT for any `ws:`/`wss:` URL whose hostname is loopback (`localhost`, `127.0.0.1`) or
-   * the page's own hostname — regardless of the URL's port (a stock dev client aims at
-   * `location.host`, the host page origin). The original URL still travels in the `open` frame; the
-   * guest server validates path/protocols. Non-matching hosts keep the native WebSocket. Given, not
-   * read from the page's address: a preview page takes the prefix off it (ADR-0690).
+   * The port of the program whose page this is: the page is on `http://localhost:<previewPort>`
+   * (ADR-0702). A URL with the site's own host (`location.host`) is that address; one with a loopback
+   * name or the site's hostname and another port is that port's server. The server is told `Host` and
+   * `Origin` as there. Other hosts keep the native WebSocket. Given, not read from the page's address:
+   * a preview page takes the prefix off it (ADR-0690).
    */
   readonly previewPort?: number;
   /** HTTP preview pathname prefix; defaults to `/preview/` (ADR-0409). */
@@ -117,13 +116,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     }
     return /^127(\\.\\d{1,3}){3}$/.test(lower);
   }
+  // The page lives on http://localhost:<its port>, whatever site shows it (ADR-0702).
   function remapPort(url) {
     if (previewPort === null) return null;
-    var hostname = url.hostname;
-    if (!isLoopbackHostname(hostname)) {
-      if (page().hostname !== hostname) return null;
-    }
-    return previewPort;
+    if (url.host === page().host) return previewPort;
+    if (!isLoopbackHostname(url.hostname) && page().hostname !== url.hostname) return null;
+    return Number(url.port) || (url.protocol === 'wss:' ? 443 : 80);
   }
   function shouldBridge(url) {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return false;
@@ -131,14 +129,23 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return remapPort(url) !== null;
   }
   function guestFrameUrl(url) {
+    var port = remapPort(url);
+    if (port === null) return url.href;
+    var clone = new URL(url.href);
+    clone.protocol = 'ws:';
+    clone.port = String(port);
+    if (url.hostname === page().hostname) clone.hostname = 'localhost';
     // A page that keeps the prefix resolves a document-relative 'ws' against it — a path the guest
     // never serves. Strip it, exactly as the SW does for HTTP. Loopback URLs address the guest
     // directly; their path is literal.
-    if (previewPort === null || url.host !== page().host) return url.href;
-    if (!(url.pathname + '/').startsWith(previewPath + '/')) return url.href;
-    var clone = new URL(url.href);
-    clone.pathname = url.pathname.slice(previewPath.length) || '/';
+    if (url.host === page().host && (url.pathname + '/').startsWith(previewPath + '/'))
+      clone.pathname = url.pathname.slice(previewPath.length) || '/';
     return clone.href;
+  }
+  function pageOrigin() {
+    var own = page().origin;
+    if (scope.origin === 'null' || own === 'null') return 'null';
+    return previewPort === null ? own : 'http://localhost:' + previewPort;
   }
   function makeCloseEvent(code, reason, wasClean) {
     try {
@@ -298,9 +305,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       this.url = target.href;
       // .url reports the browser-resolved URL (native parity); the OPEN frame
-      // carries the guest-visible one (configured preview prefix stripped).
+      // carries the one the page has on localhost.
       this.__frameUrl = guestFrameUrl(target);
-      this.__frameOrigin = page().origin;
+      this.__frameOrigin = pageOrigin();
       this.protocol = '';
       this.extensions = '';
       this.binaryType = 'blob';
@@ -322,9 +329,16 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__sendQueue = [];
       this.__sendPumping = false;
       this.__onMessage = (e) => this.__handleMessage(e);
+      this.__over = new AbortController();
+      this.__opening = true;
+      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the site's own
+      // address, which a program copies.
+      if (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:') {
+        setTimeout(() => this.__lost());
+        return;
+      }
       // Explicit bridgeHosts keep the legacy host+path / URL-port discovery
-      // pair; the ADR-0189 preview remap keys discovery by the GUEST port from
-      // the preview prefix (the URL port is the host page's origin).
+      // pair; a preview page's sockets go by the port they have on localhost.
       var names;
       if (bridgeHosts.indexOf(target.hostname) !== -1) {
         names = [channelNameFor(target), portChannelNameFor(target)];
@@ -349,8 +363,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
           });
         }
       });
-      this.__over = new AbortController();
-      this.__opening = true;
       this.__ask(names[names.length - 1]);
     }
     // The lock tells whether a server is there, not the clock: one that computes is waited for.
