@@ -111,6 +111,7 @@ export function handoffUpgrade(
     return;
   }
   socket.emit('agentRemove');
+  socket.idle();
   req.emit('upgrade', response, upgraded, head);
   finish();
 }

@@ -1,7 +1,7 @@
 import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
 import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
-import { late } from './node-members/index.ts';
+import { lateMembers } from './node-members/index.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
@@ -119,11 +119,9 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     'internal/event_target': isolateEvents ?? hostEvents,
     'internal/perf/utils': { now, getTimeOriginTimestamp: () => clock.timeOrigin },
     'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
-    'internal/perf/event_loop_utilization': {
-      eventLoopUtilization: isolateEvents
-        ? () => engineGap('eventLoopUtilization')
-        : late('perf_hooks', 'eventLoopUtilization'),
-    },
+    'internal/perf/event_loop_utilization': isolateEvents
+      ? { eventLoopUtilization: () => engineGap('eventLoopUtilization') }
+      : lateMembers('perf_hooks', 'eventLoopUtilization'),
     'internal/perf/timerify': () => engineGap('timerify'),
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
     'internal/webidl': {

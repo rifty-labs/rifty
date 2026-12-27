@@ -129,7 +129,8 @@ export function ref(kind?: string): void {
 /** One more, or less, of `kind`, which something else holds the loop for. */
 export function name(kind: string, by: 1 | -1): void {
   const { holds } = keepaliveState();
-  holds[kind] = Math.max((holds[kind] ?? 0) + by, 0);
+  const held = (holds[kind] ?? 0) + by; // no `Math.max`: every timer comes here, and a program may replace it
+  holds[kind] = held < 0 ? 0 : held;
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */

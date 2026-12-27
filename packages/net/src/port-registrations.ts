@@ -87,6 +87,18 @@ export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
 /** The program's own from here on. */
 export function startProgram(before: ReadonlySet<unknown>): void {
   earlier = before;
+  turns = new Set();
+}
+
+/** Timers that stand for a turn of Node's loop, which `process.getActiveResourcesInfo()` does not name. */
+let turns = new Set<unknown>();
+export function loopTurn(run: () => void): void {
+  const mine = turns;
+  mine.add(run);
+  setTimeout(() => {
+    mine.delete(run);
+    run();
+  }, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */
@@ -94,7 +106,7 @@ export const clientConnections = new Set<{ readonly timed: boolean }>();
 
 /**
  * What holds the loop now, as `process.getActiveResourcesInfo()` names it. A `-Timeout` takes away
- * the timer that stands for a connection.
+ * a timer the program did not make: a connection's, a turn's.
  */
 export function handleNames(): string[] {
   const names: string[] = [];
@@ -105,6 +117,7 @@ export function handleNames(): string[] {
     names.push('TCPSocketWrap');
     if (timed) names.push('-Timeout');
   }
+  for (let i = 0; i < turns.size; i++) names.push('-Timeout');
   for (const { handler, holdsLoop } of registrations.values())
     if (!earlier?.has(handler) && (holdsLoop?.() ?? true)) names.push('TCPServerWrap');
   return names;

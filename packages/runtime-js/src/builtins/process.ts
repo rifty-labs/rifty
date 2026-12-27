@@ -45,7 +45,7 @@ import {
   readNodeEntryBootstrapIfPresent,
   snapshotNodeEntryTerminalBootstrap,
 } from './node-entry-runtime-config.ts';
-import { late } from './node-members/index.ts';
+import { lateMembers } from './node-members/index.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   readActiveNodeProcessBootstrap,
@@ -190,8 +190,10 @@ function emptyEnv(): Record<string, string | undefined> {
   return Object.create(prototype) as Record<string, string | undefined>;
 }
 
-const binding = late('process', 'binding');
-const getActiveResourcesInfo = late('process', 'getActiveResourcesInfo');
+const { binding, getActiveResourcesInfo } = lateMembers(
+  'process',
+  'binding getActiveResourcesInfo',
+);
 /** Node's answer where nothing limits the process: no page can read a limit. */
 const constrainedMemory = (): number => 2 ** 64;
 

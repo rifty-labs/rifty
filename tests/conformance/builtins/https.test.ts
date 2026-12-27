@@ -77,6 +77,22 @@ describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-
     }
   });
 
+  it("node:crypto's default ciphers are node:tls's, loaded or not", async () => {
+    vi.resetModules();
+    const { loadBuiltin: load } = await import(
+      '../../../packages/runtime-js/src/builtins/index.ts'
+    );
+    const { constants } = load('crypto') as { constants: { defaultCipherList: string } };
+    const { request } = (await import('@riftydev/net/https')).default;
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('fetched')));
+    const refusal = await new Promise<Error>((resolve) =>
+      request('https://example.com/', { ciphers: constants.defaultCipherList })
+        .once('error', resolve)
+        .end(),
+    );
+    expect(refusal.message).toContain('fetched');
+  });
+
   it('a TLS control option (rejectUnauthorized:false) is a loud request error, never silently ignored', async () => {
     // Refused where Node connects (ADR-0600): the request's error, not a synchronous throw.
     const err = await new Promise<Error>((resolve) =>

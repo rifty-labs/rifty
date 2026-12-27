@@ -358,6 +358,7 @@ function defineAgent(): AgentConstructor {
       throw outOfRange('maxTotalSockets', '>= 1', this.maxTotalSockets);
 
     this.on('free', ((socket: AgentSocket, options: Options) => {
+      if (socket instanceof ClientSocket) socket.idle();
       const name = this.getName(options);
       if (!socket.writable) {
         socket.destroy();
@@ -383,7 +384,6 @@ function defineAgent(): AgentConstructor {
       // rifty: no pool to keep it in (`keepSocketAlive` not asked): it leaves the books;
       // the transport keeps its own connection.
       socket.emit('agentRemove');
-      if (socket instanceof ClientSocket) socket.idle();
     }) as never);
     this.on('newListener', maybeEnableKeylog);
     return undefined;

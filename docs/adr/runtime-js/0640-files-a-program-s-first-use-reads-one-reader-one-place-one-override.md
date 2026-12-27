@@ -78,7 +78,7 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   `vm-engine.js` are built by one script, `generate-host-script.mjs`.
 - 2026-12-27 — `node-members.js` (40 KB, 14 KB gzipped): functions of `util`, `dns`, `tls`, `cluster`, `perf_hooks` and
   `process` few programs call, with Node's `internal/mime`, `internal/util/diff` and `checkServerIdentity`. The module holds
-  a stand-in for each (`node-members/index.ts` `late`) that opens the file at the first use of any kind, so `name`, `length`
-  and the prototype read as Node's; constants stay in the bundle but
+  a stand-in for each (`node-members/index.ts` `lateMembers`) that opens the file at the first use of any kind, so `name`,
+  `length` and what a class has read as Node's; constants stay in the bundle but
   `http2.constants` (2.6 KB gzipped), read as `node:http2` is made. Rejected: getters on the module, which a namespace import
   or a `{ ...util }` opens all at once.

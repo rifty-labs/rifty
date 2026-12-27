@@ -17,7 +17,12 @@ import {
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
-import { type PortRegistration, clientConnections, registrations } from '../port-registrations.ts';
+import {
+  type PortRegistration,
+  clientConnections,
+  loopTurn,
+  registrations,
+} from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { ConnectRefusal } from './connect-options.ts';
 
@@ -97,7 +102,7 @@ export function peerEOF(socket: Duplex): void {
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  setTimeout(() => deferTask(run), 0);
+  loopTurn(() => deferTask(run));
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
@@ -249,7 +254,7 @@ export class ClientSocket extends HttpSocketStream {
     clientConnections.add(this.#open);
   }
 
-  /** Its request is over and an agent keeps it alive: as Node's in the pool, it holds nothing. */
+  /** Its request is over: Node's goes to the next request, to the pool, where it holds nothing, or to an upgrade. */
   idle(): void {
     clientConnections.delete(this.#open);
   }

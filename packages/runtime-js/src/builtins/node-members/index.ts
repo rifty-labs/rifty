@@ -28,45 +28,42 @@ export const host: Record<string, unknown> = {
 type Members = typeof contents;
 type AnyFunction = (...args: unknown[]) => unknown;
 let file: Members | undefined;
-/** What fills the stands whose module nobody used yet. */
-const waiting: { [M in keyof Members]?: (() => void)[] } = {};
 function members(): Members {
   file ??= nodeMembersOver(host);
   return file;
 }
 
-/** Of one program: the realm may run another after it. */
-const clusters = new WeakMap<object, object>();
-export function cluster(): object {
-  const program = nodeStartupOptions();
-  const made = clusters.get(program) ?? members().cluster.cluster();
-  clusters.set(program, made);
-  return made;
-}
+/** A new one for each program of a realm: `installNodeStartupOptions` has the registry forget it. */
+export const cluster = (): object => members().cluster.cluster();
 export const http2Constants = (): object => members().http2.constants;
 
-/** `name` of `module`: the function itself for all a program sees; whatever it does with it opens the file. */
-export function late<M extends keyof Members, N extends keyof Members[M]>(
+/**
+ * `names` of `module`, functions one factory call hands out: each the function itself for all a program
+ * sees; whatever it does with one opens the file, for all of them (an instance of one class leads to
+ * another: `mime.params.constructor`).
+ */
+export function lateMembers<M extends keyof Members>(
   module: M,
-  name: N,
-): Members[M][N] {
+  names: string,
+): Record<string, unknown> {
+  const fills: ((from: Members[M]) => void)[] = [];
+  const open = (): void => {
+    const from = members()[module]; // a file that did not come leaves them waiting: the next use asks again
+    for (const fill of fills.splice(0)) fill(from);
+  };
+  return Object.fromEntries(names.split(' ').map((name) => [name, late(name, fills, open)]));
+}
+
+function late<From>(name: string, fills: ((from: From) => void)[], open: () => void): AnyFunction {
   let real: AnyFunction | undefined;
   function stand(): void {}
-  const fill = (): void => {
-    const found = members()[module][name] as AnyFunction;
+  fills.push((from) => {
+    const found = from[name as keyof From] as AnyFunction;
     (found.prototype ?? stand.prototype).constructor = member;
     Object.setPrototypeOf(stand, Object.getPrototypeOf(found));
     Object.defineProperties(stand, Object.getOwnPropertyDescriptors(found));
     real = found;
-  };
-  waiting[module] = [...(waiting[module] ?? []), fill];
-  // All of the module: an instance of one class leads to another (`mime.params.constructor`).
-  const open = (): AnyFunction => {
-    const fills = waiting[module] as (() => void)[];
-    delete waiting[module];
-    for (const each of fills ?? []) each();
-    return real as AnyFunction;
-  };
+  });
   const steps = Reflect as unknown as Record<string, AnyFunction>;
   const member = runtimeProxy(
     stand,
@@ -76,20 +73,11 @@ export function late<M extends keyof Members, N extends keyof Members[M]>(
         get:
           (_, step: string) =>
           (_stand: unknown, ...args: unknown[]) => {
-            const found = open();
-            return steps[step]?.(step === 'apply' || step === 'construct' ? found : stand, ...args);
+            open();
+            return steps[step]?.(step === 'apply' || step === 'construct' ? real : stand, ...args);
           },
       },
     ),
   );
-  return member as Members[M][N];
+  return member as AnyFunction;
 }
-
-/** `late` of each name. */
-export const lateMembers = <M extends keyof Members>(
-  module: M,
-  names: string,
-): Record<string, unknown> =>
-  Object.fromEntries(
-    names.split(' ').map((name) => [name, late(module, name as keyof Members[M])]),
-  );

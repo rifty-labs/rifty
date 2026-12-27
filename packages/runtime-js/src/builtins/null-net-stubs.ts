@@ -105,10 +105,11 @@ export const dns = {
   },
 };
 
+// `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
+tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
+
 export const createTls = (): Record<string, unknown> => {
   const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
-  const DEFAULT_CIPHERS = cryptoConstants.defaultCipherList;
-  tlsDefaults.ciphers = DEFAULT_CIPHERS;
   tlsDefaults.checkServerIdentity = late.checkServerIdentity;
   return {
     createServer: notImpl('tls.createServer'),
@@ -119,7 +120,7 @@ export const createTls = (): Record<string, unknown> => {
     ...late,
     CLIENT_RENEG_LIMIT: 3,
     CLIENT_RENEG_WINDOW: 600,
-    DEFAULT_CIPHERS,
+    DEFAULT_CIPHERS: tlsDefaults.ciphers,
     DEFAULT_ECDH_CURVE: 'auto',
     DEFAULT_MIN_VERSION: 'TLSv1.2',
     DEFAULT_MAX_VERSION: 'TLSv1.3',
