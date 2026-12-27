@@ -346,6 +346,19 @@ als.run('A', () => setImmediate(() => {
 }));
 `,
   ),
+  // A Worker that never ran tells its `'exit'` inside `terminate()` (Node: later, uncaught).
+  row(
+    'of-a-worker-terminated',
+    `process.on('uncaughtException', (e) => at(e.message));
+const { Worker } = require('worker_threads');
+const worker = als.run('B', () => new Worker(new URL('data:text/javascript,0')));
+worker.on('error', () => {}).on('exit', () => { throw new Error('exit'); });
+als.run('A', () => process.nextTick(() => {
+  try { worker.terminate(); } catch { at('caught'); }
+  throw new Error('x');
+}));
+`,
+  ),
   ...['', 'r.destroy(); '].map((destroys) =>
     row(
       `of-http-data${destroys && '-destroyed'}`,

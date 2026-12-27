@@ -59,7 +59,9 @@ interface ErrorTarget {
  * else the report and the end, here and now (ADR-0445).
  * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
  */
-export const endByUncaughtError: typeof endBy = (...args) => runReport(() => endBy(...args));
+// No spread: it reads the program's `Array.prototype[Symbol.iterator]`.
+export const endByUncaughtError: typeof endBy = (error, target, guestValue) =>
+  runReport(() => endBy(error, target, guestValue));
 
 function endBy(
   error: unknown,

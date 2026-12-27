@@ -22,7 +22,8 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 - `uncaughtException` handlers of a program that made a domain (`carryDomains` runs callbacks its own
   way: node-file row `uncaught-store-with-a-domain`), and after a throw in a `'beforeExit'` listener, in
   `execFile`'s callback, in a child's `'exit'`, in its `'close'` when the pipes were over before it (rows
-  `uncaught-store-of-*`, `uncaught-store-child-exit`): those run with no frame of the call that made them;
+  `uncaught-store-of-*`, `uncaught-store-child-exit`), in `'readable'` at the end of a killed child's
+  output (the kernel collects the throw and tells it later): those run with no frame of the call that made them;
 - `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
   for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
   took) the waiting write's, and so do callbacks of later writes;

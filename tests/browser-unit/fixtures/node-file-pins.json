@@ -890,6 +890,11 @@
       "exitCode": 0
     },
     "uncaught-store-of-a-freed-socket": "node",
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "uncaught-store-of-http-data": "node",
     "uncaught-store-of-http-data-destroyed": "node"
   },
@@ -1901,6 +1906,11 @@
       "exitCode": 0
     },
     "uncaught-store-of-a-freed-socket": "node",
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "caught A\nx A\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "uncaught-store-of-http-data": "node",
     "uncaught-store-of-http-data-destroyed": "node"
   },
@@ -2811,6 +2821,11 @@
     },
     "uncaught-store-of-a-freed-socket": {
       "stdout": "Not implemented: isolate-host.http.request (no network in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557) undefined\n",
       "stderr": "",
       "exitCode": 0
     },
