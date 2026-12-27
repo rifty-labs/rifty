@@ -1,0 +1,2 @@
+- no-COI: a second `listen(port)` no longer succeeds beside an owner that computes, and a client told of a port right after `listen` is answered, not refused: a listening process holds its port's Web Lock (ADR-0705). `listen` on a free port takes 1 ms, not 100. `EADDRINUSE` beside an owner that computes comes after at most 2.3 s; the port of a process killed as it computed is had after 2 s.
+- **Breaking:** `getDefaultClaimWindowMs` and `setDefaultClaimWindowMs` are removed: `listen` has no window to wait.

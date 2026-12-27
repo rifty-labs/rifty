@@ -168,7 +168,7 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
     const port = await getEphemeralPort();
     const hmrHttpServer = createHttpServer();
     hmrHttpServer.listen({ port });
-    // 'listening' is gated on the async cross-realm bind-claim (ADR-0186) —
+    // 'listening' is gated on the async cross-realm bind-claim (ADR-0705) —
     // the upgrade channel subscribes only after it.
     await new Promise<void>((resolve) => hmrHttpServer.on('listening', () => resolve()));
     const seen: HmrPayload[] = [];

@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: During the OPFS flush wait of restart(), stopResident() and dispose() the guest's servers still answer the origin's other realms
 created: 2026-12-27
-why: The page stops sending at the call, but the old Worker's servers keep answering other sandboxes and tabs of the origin and hold their ports until terminate (usually ms, up to 30 s); after the call a disposed or stopped resident still serves, a rebind gets EADDRINUSE (unless the claim's denial misses its deadline, backlog listen-claim-window-busy-owner), and a served request's write may be lost while unflushedWrites says false
+why: The page stops sending at the call, but the old Worker's servers keep answering other sandboxes and tabs of the origin and hold their ports until terminate (usually ms, up to 30 s); after the call a disposed or stopped resident still serves, a rebind gets EADDRINUSE, and a served request's write may be lost while unflushedWrites says false
 sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, packages/rifty/README.md, tests/no-coi/sdk-dispose-flush.fault.spec.ts]
 code: [packages/rifty/src/sandbox-restart.ts, packages/net/src/registry.ts, packages/net/src/cross-realm/loopback.ts, packages/net/src/cross-realm/port-claim.ts, packages/net/src/cross-realm/realm-life.ts, packages/workbench/src/workers/no-coi-owner-core.ts]
 ---
@@ -18,9 +18,8 @@ closed then (preview torn, `ToolchainRuntimeController.close()` refuses every ne
 `restart()`/`stopResident()` wait the preview is still mounted (torn after the flush). Either way a
 guest server keeps answering other realms of the origin: `registerPort`
 (`packages/net/src/registry.ts`) opens `serveSiblingRealms` (`cross-realm/loopback.ts`) — a
-BroadcastChannel per port plus `holdPort` — and the bind-claim answerer
-(`cross-realm/port-claim.ts`, see backlog `listen-claim-window-busy-owner`) refuses the port to
-other realms; only `unregisterPort` or the realm's termination closes them. `restart()` and
+BroadcastChannel per port, where it also refuses the port to other realms — and holds the port's
+Web Lock (ADR-0705); only `unregisterPort` or the realm's termination closes them. `restart()` and
 `stopResident()` on main have the same window (`replaceWorker` awaits `flushBeforeRestart(current)`
 before `current.dispose()`).
 

@@ -360,17 +360,56 @@ class RealmExchange {
   };
 }
 
+/** The kernel's backlog: what other realms send to a port from its `listen` until it is served. */
+interface Backlog {
+  readonly channel: BroadcastChannel;
+  readonly frames: MessageEvent[];
+}
+const backlogs = new Map<number, Backlog>();
+
+/** `answered`: another realm serves `port` already. It is asked as often as `ask` is called. */
+export function openBacklog(
+  port: number,
+  answered: () => void,
+): { readonly ask: () => void; readonly settled: () => void } {
+  const probe = randomId();
+  const channel = openHostBroadcastChannel(portName(port));
+  const frames: MessageEvent[] = [];
+  channel.onmessage = (event) => void frames.push(event);
+  backlogs.set(port, { channel, frames });
+  const answers = openHostBroadcastChannel(exchangeName(probe));
+  answers.onmessage = answered;
+  return {
+    ask: () => channel.postMessage({ probe, sent: 0 } satisfies ProbeFrame),
+    settled: () => answers.close(),
+  };
+}
+
+/** The port is not served after all. */
+export function dropBacklog(port: number): void {
+  backlogs.get(port)?.channel.close();
+  backlogs.delete(port);
+}
+
 /** A bound port answers the other realms until the returned teardown. */
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
-  const channel = openHostBroadcastChannel(portName(port));
-  channel.onmessage = ({ data }: MessageEvent<OpenFrame | ProbeFrame>) => {
+  const { channel, frames } = backlogs.get(port) ?? {
+    channel: openHostBroadcastChannel(portName(port)),
+    frames: [],
+  };
+  backlogs.delete(port);
+  const hear = ({ data }: MessageEvent<OpenFrame | ProbeFrame>): void => {
     // The thread of an ended process may run on: the port is another's.
     if (!ownsPort(port)) return;
     if ('probe' in data) void unseen(data);
     else void answer(data, handler);
   };
+  channel.onmessage = hear;
+  // After 'listening', and in a task of its own (`answer`).
+  const waiting = frames.length > 0 ? setTimeout(() => frames.forEach(hear)) : undefined;
   const release = holdPort(port);
   return () => {
+    clearTimeout(waiting);
     channel.close();
     release();
   };

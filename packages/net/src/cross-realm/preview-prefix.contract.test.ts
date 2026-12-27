@@ -273,27 +273,26 @@ describe('configured preview prefix — HTML injection and real preview transpor
       const port = entrypoint === 'Request' ? 19310 : 19311;
       const previewPrefix = '/sandbox/p/';
       const requests: { url: string; headers: Record<string, string>; body: string }[] = [];
-      cleanups.push(
-        serveSiblingRealms(port, async (request) => {
-          requests.push({
-            url: request.url,
-            headers: Object.fromEntries(request.headers),
-            body: await request.text(),
-          });
-          const compressed = await new Response(
-            new Blob([html]).stream().pipeThrough(new CompressionStream('gzip')),
-          ).arrayBuffer();
-          return new Response(compressed, {
-            status: 201,
-            headers: {
-              'content-type': 'text/html; charset=utf-8',
-              'content-encoding': 'gzip',
-              'content-length': String(compressed.byteLength),
-              'x-guest-response': 'preserved',
-            },
-          });
-        }),
-      );
+      const close = serveSiblingRealms(port, async (request) => {
+        requests.push({
+          url: request.url,
+          headers: Object.fromEntries(request.headers),
+          body: await request.text(),
+        });
+        const compressed = await new Response(
+          new Blob([html]).stream().pipeThrough(new CompressionStream('gzip')),
+        ).arrayBuffer();
+        return new Response(compressed, {
+          status: 201,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'content-encoding': 'gzip',
+            'content-length': String(compressed.byteLength),
+            'x-guest-response': 'preserved',
+          },
+        });
+      });
+      cleanups.push(close);
       const frames = observe(portName(port), 'method');
       const bridge = bridgeCrossRealmPreview(port, { previewPrefix });
       cleanups.push(bridge.dispose);
@@ -314,6 +313,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
       expect(injectPreviewWebSocketBridge(body, port, previewPrefix)).toBe(body);
       await vi.waitFor(() => expect(frames).toHaveLength(1));
       expect(frames[0]).toMatchObject({ url, headers: Object.entries(headers) });
+      close(); // The page's socket asks a server of its own on this port.
       await assertGuestSocket({
         script: injectedScript(body),
         page: `http://preview.local:8080${previewPrefix}${port}/`,

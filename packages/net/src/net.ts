@@ -207,7 +207,7 @@ function closeOnAbort(server: Server, signal: AbortSignal | undefined): void {
   server.once('close', () => signal.removeEventListener('abort', onAborted));
 }
 
-/** Bind in the realm's port registry; another realm's owner of the port wins (ADR-0186). */
+/** Bind in the realm's port registry; another realm's owner of the port wins (ADR-0705). */
 function bind(server: Server, requested: number): void {
   const refuse = (): void =>
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
@@ -273,7 +273,7 @@ function bind(server: Server, requested: number): void {
     }
   };
   // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested, { handler: serve }).then((won) => deferTick(() => claimed(won)));
+  void claimPort(requested, serve).then((won) => deferTick(() => claimed(won)));
 }
 
 /** `net.js` `server._listen2` of a pipe: bound inside `listen()`, its outcome a tick later. */
@@ -466,7 +466,7 @@ function defineServer(): ServerConstructor {
     return this;
   } as Server['listen'];
 
-  /** Node reads it from the handle; a port still being claimed (ADR-0186) is not listening yet. */
+  /** Node reads it from the handle; a port still being claimed (ADR-0705) is not listening yet. */
   Object.defineProperty(proto, 'listening', {
     configurable: true,
     enumerable: true,
@@ -499,7 +499,7 @@ function defineServer(): ServerConstructor {
     if (handle && !handle.bound) abandonClaim(handle.port);
     if (handle?.pipe) handle.pipe();
     else if (handle?.bound) {
-      releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
+      releasePort(handle.port);
       unregisterPort(handle.port);
     }
     // Node tells it as the last open connection closes, never in the closer's store: here in none.

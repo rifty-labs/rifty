@@ -1,73 +1,81 @@
-/**
- * Cross-realm bind-claim (ADR-0186) — in-process proof over real
- * `BroadcastChannel`. Two channel instances with the same name deliver to each
- * other (but never to self), so a single process can simulate two realms: a
- * second `claimPort` for the same port is denied by the first's owner-answerer,
- * and a crafted competing `claim` frame exercises the deterministic tie-break.
- * The REAL two-realm (two supervised children) hop is the browser e2e.
- */
+/** `listen`'s claim of a port (ADR-0705). Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`. */
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import { portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
+import { claimPort, dropClaims, isPortClaimed, releasePort } from './port-claim.ts';
+import { PORT_LOCK_WAIT_MS, holdPort } from './realm-life.ts';
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { channelNameFor } from '../ws/channel.ts';
-import { __resetPortClaims, claimPort, releasePort } from './port-claim.ts';
+const PORT = 7301;
+afterEach(() => releasePort(PORT));
 
-afterEach(() => {
-  __resetPortClaims();
+/** The claim's clock stands still until a test moves it. */
+const stopClock = (): void => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => void vi.useRealTimers());
+};
+
+it('a free port is had without a wait, and again once it is given up', async () => {
+  stopClock();
+  for (let i = 0; i < 3; i++) {
+    expect(await claimPort(PORT)).toBe(true);
+    releasePort(PORT);
+  }
 });
 
-describe('claimPort (ADR-0186 cross-realm bind-claim)', () => {
-  it('wins a free port (no owner replies within the window)', async () => {
-    const won = await claimPort(7301, { windowMs: 40 });
-    expect(won).toBe(true);
-  });
+it('a port of an owner that answers is refused without the wait for a dead one', async () => {
+  stopClock();
+  onTestFinished(serveSiblingRealms(PORT, () => new Response()));
+  expect(await claimPort(PORT)).toBe(false);
+});
 
-  it('loses to an existing owner (second claim for a held port is denied)', async () => {
-    const first = await claimPort(7302, { windowMs: 40 });
-    expect(first).toBe(true); // becomes the owner, now answers claims
-    const second = await claimPort(7302, { windowMs: 80 });
-    expect(second).toBe(false); // owner-answerer denied it
-  });
+it('a port of an owner that computes is refused, not before a dead one would have let go', async () => {
+  stopClock();
+  onTestFinished(holdPort(PORT));
+  const claim = claimPort(PORT);
+  vi.advanceTimersByTime(2_000);
+  expect(isPortClaimed(PORT)).toBe(true);
+  vi.advanceTimersByTime(PORT_LOCK_WAIT_MS - 2_000);
+  expect(await claim).toBe(false);
+});
 
-  it('a released port can be claimed again (owner gone → no denier)', async () => {
-    expect(await claimPort(7303, { windowMs: 40 })).toBe(true);
-    releasePort(7303);
-    expect(await claimPort(7303, { windowMs: 40 })).toBe(true);
-  });
+it('a port is had as its silent owner lets go of it', async () => {
+  stopClock();
+  const letGo = holdPort(PORT);
+  const claim = claimPort(PORT);
+  vi.advanceTimersByTime(2_000);
+  letGo();
+  expect(await claim).toBe(true);
+});
 
-  it('a different port is never denied by an owner of another port', async () => {
-    expect(await claimPort(7304, { windowMs: 40 })).toBe(true);
-    expect(await claimPort(7305, { windowMs: 40 })).toBe(true);
+it('what reached the port since the claim is served once it is bound', async () => {
+  const letGo = holdPort(PORT);
+  const claim = claimPort(PORT);
+  const heard = new BroadcastChannel(portName(PORT));
+  onTestFinished(() => heard.close());
+  const asked = new Promise<void>((resolve) => {
+    heard.onmessage = ({ data }) => 'requestId' in data && resolve();
   });
+  const answer = requestSiblingRealm(
+    PORT,
+    {
+      url: `http://localhost:${PORT}/`,
+      method: 'GET',
+      headers: [],
+      body: null,
+      signal: new AbortController().signal,
+    },
+    60_000, // It never asks again.
+    new Error('refused'),
+  );
+  await asked;
+  letGo();
+  expect(await claim).toBe(true);
+  onTestFinished(serveSiblingRealms(PORT, () => new Response('served')));
+  expect(await (await answer).text()).toBe('served');
+});
 
-  it('tie-break: loses to a concurrent claim with a LOWER id', async () => {
-    const channel = new BroadcastChannel(
-      channelNameFor('ws://port-claim.local:7306/__rifty_claim'),
-    );
-    const p = claimPort(7306, { windowMs: 120 });
-    // A competing claim whose id sorts below any counter-prefixed id (which
-    // starts at base36 '1') → this realm must lose.
-    channel.postMessage({
-      type: 'claim',
-      port: 7306,
-      id: '0-rival',
-    });
-    expect(await p).toBe(false);
-    channel.close();
-  });
-
-  it('tie-break: wins over a concurrent claim with a HIGHER id', async () => {
-    const channel = new BroadcastChannel(
-      channelNameFor('ws://port-claim.local:7307/__rifty_claim'),
-    );
-    const p = claimPort(7307, { windowMs: 120 });
-    // A competing claim whose id sorts above any base36 id ('z' is the max
-    // digit) → this realm keeps the port.
-    channel.postMessage({
-      type: 'claim',
-      port: 7307,
-      id: '~-rival',
-    });
-    expect(await p).toBe(true);
-    channel.close();
-  });
+it('a claim of an ended program lets the port go, granted or not', async () => {
+  void claimPort(PORT);
+  dropClaims(new Set());
+  expect(isPortClaimed(PORT)).toBe(false);
+  expect(await claimPort(PORT)).toBe(true);
 });
