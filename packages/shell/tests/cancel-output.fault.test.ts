@@ -28,14 +28,17 @@ it.each(['pgrep', 'timeout bad-duration echo unused'])(
   },
 );
 
-it('does not start a command after cancellation during redirect setup', async () => {
-  const sh = shell();
-  const stop = new AbortController();
-  const run = sh.run('touch stale >log', { signal: stop.signal });
-  stop.abort();
-  expect((await run).exitCode).toBe(130);
-  expect((await sh.run('test -e stale')).exitCode).toBe(1);
-});
+it.each(['touch stale >log', 'touch stale <<<text', 'x=$(:) touch stale'])(
+  '%s: does not start after a cancel during its setup',
+  async (line) => {
+    const sh = shell();
+    const stop = new AbortController();
+    const run = sh.run(line, { signal: stop.signal });
+    stop.abort();
+    expect((await run).exitCode).toBe(130);
+    expect((await sh.run('test -e stale')).exitCode).toBe(1);
+  },
+);
 
 // Only Shell's private job table. Wait through import even for the cancelled invocation.
 it.each(['pkill -x sleep', 'env kill $!'])('cancels %s while it loads', async (line) => {
@@ -285,6 +288,36 @@ it('keeps background reports from a completed command when the next one is inter
   report();
   expect(chunks).toEqual(['not saved']);
 });
+
+it.each(['at once', 'later'])(
+  'a supervised command cancelled %s still reports in the background once it returned',
+  async (when) => {
+    const sh = shell();
+    const stop = new AbortController();
+    const chunks: string[] = [];
+    let report!: () => void;
+    // npm past its last look at the signal: installed, not saved.
+    sh.registerCommand('install', async (_, { stdout, stderr }) => {
+      report = () => stderr.write('not saved');
+      stdout.write('installed');
+      if (when === 'later') {
+        await Promise.resolve();
+        stop.abort();
+      }
+      return 0;
+    });
+    await sh.run('install', {
+      signal: stop.signal,
+      awaitAbortSettlement: true,
+      onChunk: (text) => {
+        chunks.push(text);
+        if (when === 'at once') stop.abort();
+      },
+    });
+    report();
+    expect(chunks).toEqual(['installed', 'not saved']);
+  },
+);
 
 it('an abort inside onChunk also retires a handler that returns in the same turn', async () => {
   const sh = shell();

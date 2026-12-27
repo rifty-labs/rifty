@@ -687,7 +687,7 @@ export class Shell {
         // diagnostic path rather than leaking a host stack.
         shellCommandExitCode(raced);
         // An output hook can abort synchronously, before the race starts.
-        closed = signal.aborted;
+        closed = signal.aborted && !options.awaitAbortSettlement;
         return raced;
       }
       // abortRace already observes a detached handler's eventual rejection.
@@ -698,8 +698,8 @@ export class Shell {
       const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
       throw new Interrupted(died ? undefined : settled);
     } catch (err) {
-      // A normal return can leave a background report pending (npm install durability).
-      closed = true;
+      // A return, a supervised one after the abort too, can leave a report pending (npm durability).
+      closed = !(err instanceof Interrupted && options.awaitAbortSettlement);
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && (err === signal.reason || options.detached?.()))

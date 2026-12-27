@@ -79,7 +79,7 @@ export interface CommandContext {
   env: Record<string, string>;
   /** File namespace owned by this shell invocation. */
   readonly fileSystem?: FsSync;
-  /** Interrupted or throwing handlers lose both writers. Normal returns allow background reports. */
+  /** Lost by a handler that threw or was left behind; one that returned may still report. */
   stdout: Writer;
   stderr: Writer;
   /** Present when input is connected (pipe RHS, `<` redirect, interactive). */
