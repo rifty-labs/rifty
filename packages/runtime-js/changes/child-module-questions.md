@@ -1,1 +1,0 @@
-- A file system failure (`EIO`) while a `package.json` is read fails the load of any file of its package, `.cjs` and `.json` too: before, those loaded as if there were none.

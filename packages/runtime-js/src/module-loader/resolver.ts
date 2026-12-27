@@ -922,7 +922,7 @@ function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null
   return null;
 }
 
-/** Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one (`EIO`: whoever asks). `keep`: see `absent`. */
+/** Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one. `keep`: see `absent`. */
 export function findPackageScope(
   vfs: FsSync,
   pkgCache: PkgCache,
@@ -938,7 +938,6 @@ export function findPackageScope(
         try {
           return { dir, pkg: readPackageJson(vfs, pkgCache, candidate), broken: undefined };
         } catch (broken) {
-          if ((broken as { code?: unknown }).code === 'EIO') throw broken;
           return { dir, pkg: {}, broken };
         }
       }

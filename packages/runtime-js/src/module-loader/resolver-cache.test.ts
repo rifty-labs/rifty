@@ -94,27 +94,6 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(reads.get('/pkg/package.json')).toBe(1);
   });
 
-  it('a store failure while a package.json is read is no answer, for a file of a fixed format either', () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({
-      '/pkg/package.json': '{}',
-      '/pkg/a.js': '',
-      '/pkg/a.cjs': '',
-      '/pkg/a.json': '1',
-    });
-    const failed = Object.assign(new Error('/pkg/package.json'), { code: 'EIO' });
-    const read = fs.readFileBytesSync.bind(fs);
-    fs.readFileBytesSync = (path) => {
-      if (path.endsWith('/package.json')) throw failed;
-      return read(path);
-    };
-    const { resolver } = createModuleLoader(fs);
-    expect(() => resolver.scopeOf('/pkg/a.js')).toThrow(failed);
-    for (const file of ['/pkg/a.js', '/pkg/a.cjs', '/pkg/a.json']) {
-      expect(() => resolver.readResolved(file)).toThrow(failed);
-    }
-  });
-
   it('edit package.json -> invalidate() -> next read returns the FRESH value (THE gate)', () => {
     const { fs } = countingFs();
     fs.loadFixture({
