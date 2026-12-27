@@ -71,9 +71,13 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   not named yet is waited for, two rounds at most and only if
   the last run served pages; it got a 503 at once before.
 - **A redirect** (`service-worker/src/preview-redirect.ts`): `Location` with a loopback address and a port
-  that the owner who answered serves leads to that port's address in the preview; without the prefix
-  if the request came without it and the port is the same. Any other port or host is left as sent. In
-  the SW, on the way to the browser: a client inside the project reads the server's own header.
+  that the owner who answered named under the same token leads to that port's address in the preview.
+  So another project of the page is not reached, and another tab on that port does not send the page to
+  the user's machine (it gets the 503 of a port with two owners). Any other port or host is left as
+  sent. The own port gets no prefix if the request had none or is a navigation: a tab, or a page whose
+  CSP blocks the script, could not take it off. A relative `Location` gets the prefix only where the
+  browser would lose it: a host's `fetch` of a preview address, a narrow scope. In the SW, on the way
+  to the browser: a client inside the project reads the server's own header.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected

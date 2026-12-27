@@ -144,6 +144,17 @@ export interface PreviewOwnerBinding {
   ): Promise<Client | null>;
 
   /**
+   * Does the project that `ownerId` answers for on `port` listen on `other` too? By what the owner
+   * named itself, so another tab on `other` changes nothing. A binding without it: `port` alone.
+   */
+  ownsTogether?(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean>;
+
+  /**
    * Attach the binding's readiness listeners to `scope` and return a live
    * {@link ReadinessSignal} the route-preview pipeline gates on. Multiple
    * subscriptions per scope are supported (tests); each carries its own state.

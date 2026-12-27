@@ -268,6 +268,16 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
     await lands('by the page');
   }
 
+  // No script takes the prefix off these: a CSP blocks it, a tab of its own has none.
+  for (const target of ['/csp', `${own}/csp`]) {
+    const blocked = await openFrame(page, `${url}${to(302, target)}`, 'program');
+    expect(await seen(blocked), target).toEqual({ seen: '5173 GET /csp', at: '/csp' });
+    const tab = await page.context().newPage();
+    await tab.goto(new URL(`${url}${to(302, target)}`, page.url()).href);
+    expect(await seen(tab), target).toEqual({ seen: '5173 GET /csp', at: '/csp' });
+    await tab.close();
+  }
+
   const frame = await openFrame(page, `${url}a`, 'program');
   const send = (from: Frame | Page, path: string, init: RequestInit = {}) =>
     from.evaluate(

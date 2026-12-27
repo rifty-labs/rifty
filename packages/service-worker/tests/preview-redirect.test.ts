@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { redirectIntoPreview } from '../src/preview-redirect.ts';
 
 /** The page of 5173 shows no prefix; the project listens on 3000 and 80 too. */
@@ -16,6 +16,9 @@ describe('where a redirect of the project leads in the preview', () => {
   it.each([
     ['http://localhost:5173/x?y=1#z', 'http://x/x?y=1#z'],
     ['http://LOCALHOST:5173', 'http://x/'],
+    // An empty hash is not the hash of the page before.
+    ['http://localhost:5173/x?#', 'http://x/x?#'],
+    ['http://user:word@localhost:3000/x', 'http://x/preview/3000/x'],
     ['http://127.0.0.1:5173/x', 'http://x/x'],
     ['http://[::1]:3000/x', 'http://x/preview/3000/x'],
     ['http://localhost/x', 'http://x/preview/80/x'],
@@ -50,5 +53,20 @@ describe('where a redirect of the project leads in the preview', () => {
       expect(await location('/x', status)).toBe('http://x/x');
     for (const status of [201, 300, 304, 305])
       expect(await location('http://localhost:3000/x', status)).toBe('http://localhost:3000/x');
+  });
+
+  it('without `URL.canParse` (Chromium 108)', async () => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override canParse = undefined as never;
+      },
+    );
+    try {
+      expect(await location('/x')).toBe('http://x/x');
+      expect(await location('http://localhost:99999/x')).toBe('http://localhost:99999/x');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -252,6 +252,8 @@ export function createPreviewInterceptor(
     if (url.origin !== scopeOrigin) return;
     const direct = matchPreviewUrl(url.pathname, previewPrefix);
     const navigates = request.mode === 'navigate';
+    // Under a narrower scope a page without its prefix leaves the SW with its first navigation.
+    const wholeOrigin = scope.registration?.scope === `${scopeOrigin}/`;
     const route = (
       match: { port: number; path: string },
       ownerClientId: () => string | null,
@@ -266,12 +268,16 @@ export function createPreviewInterceptor(
           ownerClientId(),
           binding,
           transportErrorToken,
-          // A page without its prefix stays without it.
-          (port) =>
-            scopeOrigin +
-            (port === match.port && !direct
-              ? ''
-              : buildPreviewPath(port, previewPrefix).slice(0, -1)),
+          (port, path, relative) => {
+            const names = matchPreviewUrl(path, previewPrefix) !== null;
+            if (direct && relative && (names || (navigates && wholeOrigin))) return null;
+            // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
+            const bare =
+              port === match.port &&
+              (relative || !names) &&
+              (!direct || (navigates && wholeOrigin));
+            return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
+          },
         ).then((response) => forEventSource(request, response, transportErrorToken));
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
@@ -295,11 +301,7 @@ export function createPreviewInterceptor(
         if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
         return isPreviewFrameRequest(request) ? null : frameClientId || null;
       });
-      // Out of the scope a page without its prefix would leave the SW with its first navigation.
-      const takesOff =
-        navigates &&
-        request.destination !== 'document' &&
-        scope.registration?.scope === `${scopeOrigin}/`;
+      const takesOff = navigates && request.destination !== 'document' && wholeOrigin;
       event.respondWith(takesOff ? answer.then(markPreviewAddress) : answer);
       return;
     }

@@ -19,7 +19,7 @@
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
-import { redirectIntoPreview } from './preview-redirect.ts';
+import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -87,7 +87,7 @@ export async function routePreview(
   clientId: string | null,
   binding: PreviewOwnerBinding,
   transportErrorToken: string,
-  addressOf: (port: number) => string,
+  addressOf: PreviewAddressOf,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -220,7 +220,7 @@ export async function routePreview(
     serialised.url,
     async (port) =>
       port === match.port ||
-      (await binding.resolveOwner(scope, request, clientId, port))?.id === client.id,
+      ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
     addressOf,
   );
 }
