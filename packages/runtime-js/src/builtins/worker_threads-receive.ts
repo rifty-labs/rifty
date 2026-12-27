@@ -8,7 +8,7 @@ import { messagePortSync } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
-import { Deserializer, Serializer } from './v8-serdes/classes.ts';
+import { Deserializer, Serializer, codec as openBytes } from './v8-serdes/classes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { readPostTransferList } from './worker_threads-transfer-list.ts';
 
@@ -36,7 +36,11 @@ function encodeMessage(clone: unknown): Uint8Array | null {
 
 const codec: PortMessageCodec = {
   encode: encodeMessage,
-  transferList: (argument, port) => readPostTransferList(argument, 'MessagePort.postMessage', port),
+  transferList(argument, port) {
+    const list = readPostTransferList(argument, 'MessagePort.postMessage', port);
+    openBytes(); // a read that fails detaches nothing
+    return list;
+  },
   refusal: (error) => nodeCloneError(error, 'MessagePort.postMessage'),
 };
 
@@ -65,6 +69,7 @@ export function receiveMessageOnPort(
     );
   const sync = messagePortSync();
   if (sync === undefined) throw new NotImplementedError('worker_threads.receiveMessageOnPort');
+  openBytes(); // a read that fails takes no message
   const read = sync.receive(port);
   if (read === null) return undefined;
   return { message: 'bytes' in read ? decodeMessage(read.bytes) : read.value };

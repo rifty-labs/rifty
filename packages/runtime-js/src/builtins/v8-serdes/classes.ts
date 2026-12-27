@@ -3,14 +3,22 @@
  * `v8-serdes.js` (`codec.ts`, by `tools/publishing/generate-v8-serdes.mjs`), at the first one made.
  */
 import { Buffer, primordials } from '@riftydev/io';
+import { setModuleFrames } from '../../internal/error-stack-hook.ts';
 import { withCode } from '../../internal/primordial-error.ts';
 import { types } from '../util-types.ts';
 import type { codec as Codec } from './codec.ts';
 import { serdesCodecOver } from './from-file.ts';
 
+/** The file's `sourceURL`. */
+const NODE_FILE = 'node:internal/v8/serdes';
+
 let opened: typeof Codec | undefined;
-const codec = (): typeof Codec => {
-  opened ??= serdesCodecOver({ Buffer, primordials, types, withCode });
+/** Reads the file, once; for who must not fail halfway, before it starts. */
+export const codec = (): typeof Codec => {
+  if (opened === undefined) {
+    opened = serdesCodecOver({ Buffer, primordials, types, withCode });
+    setModuleFrames(NODE_FILE, NODE_FILE, '', 0, []);
+  }
   return opened;
 };
 
@@ -24,7 +32,7 @@ function nativeMethods(
   for (const name of names) {
     const { [name]: value } = {
       [name](this: object, ...args: unknown[]): unknown {
-        const target = codecOf(this) as Methods | undefined;
+        const target = codecOf(Object(this)) as Methods | undefined;
         if (target === undefined) throw new TypeError('Illegal invocation');
         return (target[name] as Methods[string])(...args);
       },

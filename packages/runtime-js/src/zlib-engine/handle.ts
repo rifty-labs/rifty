@@ -355,14 +355,13 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
         const result = nodeBytes(writeResult).bytes;
         check(byteLengthOf(result) >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
         check(typeof writeCallback === 'function', 'writeCallback');
-        const start = checked(args[kind.resultAt + 2], this.#mode);
+        this.#start = checked(args[kind.resultAt + 2], this.#mode);
         // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
         this.#writeResult = new Uint32Array(bufferOf(result), 0, 2);
         this.#writeCallback = writeCallback as () => void;
-        this.#start = start;
         // A second init() re-reads the options into the same context: the zlib stream continues.
         if (this.#ctx === null && !kind.startsAtInit) return;
-        const err = this.#ctx === null ? this.#make() : start(this.#ctx);
+        const err = this.#ctx === null ? this.#make() : this.#begin(this.#ctx);
         if (!err) return;
         this.#emitError(err);
         this.close(); // no stream comes of it
@@ -400,7 +399,14 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
         const ctx = kind.context(this.#mode);
         this.#ctx = ctx;
         apply(register, dropped, [this, ctx.memory, this]);
-        return this.#start(ctx);
+        return this.#begin(ctx);
+      }
+
+      /** Once: `#start` holds the program's dictionary. */
+      #begin(ctx: C): CompressionError | null {
+        const start = this.#start as (ctx: C) => CompressionError | null;
+        this.#start = nothing;
+        return start(ctx);
       }
 
       #startWrite(async: boolean, args: WriteArgs): void {

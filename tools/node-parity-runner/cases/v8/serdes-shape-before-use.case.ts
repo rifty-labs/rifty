@@ -24,6 +24,8 @@ for (const call of [
   () => v8.Serializer.prototype.writeHeader.call({}),
   () => v8.Deserializer.prototype.readHeader.call(v8.Serializer.prototype),
   () => v8.Serializer(),
+  () => { const { writeHeader } = v8.Serializer.prototype; writeHeader(); },
+  () => v8.Deserializer.prototype.readHeader.call(5),
 ]) try { call(); } catch (e) { console.log(e.name, e.message); }
 
 class Own extends v8.Serializer { constructor() { super(); this.mine = 1; } writeValue(v) { console.log('own', v); return super.writeValue(v); } }
@@ -35,6 +37,8 @@ console.log(from instanceof v8.Deserializer, shape(from, 'buffer'), from.readHea
 const refusing = new v8.Serializer();
 refusing._getDataCloneError = class Mine extends Error {};
 try { refusing.writeValue(() => {}); } catch (e) { console.log(e.constructor.name, e.message); }
+Error.prepareStackTrace = (error, sites) => sites.map((site) => typeof site.getFileName());
+try { v8.serialize(() => {}); } catch (e) { console.log(new Set(e.stack)); }
 `,
 };
 export default c;

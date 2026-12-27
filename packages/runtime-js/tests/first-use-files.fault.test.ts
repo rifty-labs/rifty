@@ -35,7 +35,11 @@ const broken = (text: string) =>
     ['an HTML fallback page', '<!doctype html>', 'Unexpected token'],
     ['a cut file', 'var engine=(()=>{', ''],
     ['another script', '1;', 'not the file'],
-    ['the file cut in its last statement', text.slice(0, text.lastIndexOf('engine.') + 6), ''],
+    [
+      'the file cut in its last statement',
+      text.slice(0, text.lastIndexOf('module.exports') + 16),
+      'Unexpected end of input',
+    ],
   ] as const;
 
 describe('fs-cp.js', () => {
