@@ -69,10 +69,11 @@ function resolveNonEsmExport(
 ): LinkedExportResolution {
   const dependency = preparedDependency(job, specifier);
   if (!dependency || dependency.resolved.kind === 'esm') return null;
-  if (name === '*') return `namespace:${dependency.resolved.id}`;
-  if (name === 'default') return `non-esm:${dependency.resolved.id}:default`;
+  const key = moduleKey(dependency.resolved);
+  if (name === '*') return `namespace:${key}`;
+  if (name === 'default') return `non-esm:${key}:default`;
   const names = deps.staticImportNames(dependency.resolved);
-  return names.has(name) ? `non-esm:${dependency.resolved.id}:${name}` : null;
+  return names.has(name) ? `non-esm:${key}:${name}` : null;
 }
 
 function primeNonEsmNamespace(

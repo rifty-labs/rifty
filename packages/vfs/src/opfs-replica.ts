@@ -5,7 +5,7 @@ import type { ReplicaAdmissionEvent } from './opfs-replica-types.ts';
 import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { chunkedFileStream } from './opfs.ts';
-import { normalizeAbsolute } from './path.ts';
+import { assertLinkTarget, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
 class ReplicaVfs implements Vfs {
@@ -76,6 +76,19 @@ class ReplicaVfs implements Vfs {
     return this.native(normalized, 'file', () =>
       this.sync().persistMutation(() => this.sync().utimes(normalized, atimeMs, mtimeMs)),
     );
+  }
+
+  async symlink(target: string, path: string): Promise<void> {
+    const normalized = normalizeAbsolute(path);
+    assertLinkTarget(target, normalized);
+    return this.native(normalized, 'file', () =>
+      this.sync().persistMutation(() => this.sync().symlinkSync(target, normalized)),
+    );
+  }
+
+  async readlink(path: string): Promise<string> {
+    const normalized = normalizeAbsolute(path);
+    return this.read(normalized, 'file', () => this.store.readlink(normalized));
   }
 
   async chmod(path: string, mode: number): Promise<void> {

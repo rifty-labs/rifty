@@ -163,6 +163,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0681 | process.cpuUsage() sums a program's running time |
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
+| 0686 | An ES module is one instance per URL; its path stays its file |
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 
 ### runtime-wasi
@@ -200,6 +201,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
+| 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 
 ### service-worker
 
@@ -592,6 +594,7 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
@@ -727,6 +730,9 @@ superseded.
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |
 | 0017 A-025 deferral clause | 0147 | cross-realm WebSocket reachability shipped; M12 still owns streaming/backpressure |
+| 0017 cross-realm HTTP response streaming deferral | 0688 | the preview streams over ADR-0676's exchange |
+| 0043 D2 preview frames; 0048; 0183 | 0688 | one exchange for the processes and the page; `ownsPort` in place of the scope |
+| 0671 §1 the owner Worker makes the table | 0688 | the page makes it, before it starts the owner |
 | 0017 A-024 raw TCP clause | 0017 note 2026-06-18 | raw OS TCP is a final browser ceiling; connect APIs throw directed `NotImplementedError`s |
 | 0015 preview1 redirect / `esbuildShimFiles` consolidation clauses | 0316 / note 2026-07-24 | registry remains the substitution owner; catalog-owned esbuild-wasm recipe replaces the legacy esbuild carriers |
 | 0027 third-shim promotion trigger | 0156 | Vite browser shims now use the typed `browserShimFileSets` registry |

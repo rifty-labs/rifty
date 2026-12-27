@@ -651,12 +651,7 @@ export function startBrowserWorkspaceOwner(
       subscribe: subscribeRawPreview,
       requestSnapshot: requestRawPreview,
       mountRoute: (entry) =>
-        dependencies.mountPreview(
-          entry.port,
-          entry.ownerToken,
-          entry.previewScope,
-          deployment.previewPrefix,
-        ),
+        dependencies.mountPreview(entry.port, entry.ownerToken, deployment.previewPrefix),
       proveServiceWorkerControl: provePreviewControl,
       onDegraded(error) {
         currentPreviewHealth = Object.freeze({

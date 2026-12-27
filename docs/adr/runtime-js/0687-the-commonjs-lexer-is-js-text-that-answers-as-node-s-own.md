@@ -52,9 +52,6 @@ hands the lexer a text without its hashbang line, so a regular expression first 
 Rejected: the wasm as latin1 text instead of base64 (−1.7 KB); an alias to `lexer.js` in each bundler's
 configuration (an embedder's bundler has none); merve compiled to wasm (what this removes).
 
-The WebSocket bridge's page script (`net/src/ws/browser-client-script.ts`) ships minified by the same
-need (−1.8 KB): a build plugin, `tools/publishing/minify-page-script.mjs`, so its source stays readable.
-
 ## Measured
 
 Against Node 24.16.0's lexer by its answer, no file run (2026-12-27):

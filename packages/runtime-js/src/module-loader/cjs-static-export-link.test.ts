@@ -393,6 +393,22 @@ describe('CJS static export link validation', () => {
     expect(Object.keys(await loader.import('./second.cjs', '/work/entry.mjs'))).toContain('fresh');
   });
 
+  it('reads a rewritten file anew once `require` has loaded it again', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "module.exports = require('./leaf.cjs');",
+      '/work/again.cjs':
+        "delete require.cache[require.resolve('./leaf.cjs')]; module.exports = require('./leaf.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./leaf.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 11;' });
+    loader.require('./again.cjs', '/work/entry.cjs');
+
+    expect(await loader.import('./value.cjs', '/work/entry.mjs')).toMatchObject({ fresh: 11 });
+  });
+
   it('goes by the suffix of the file a link names', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

@@ -15,7 +15,6 @@ export interface EsmLoaderDeps {
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
-  loadAsync(id: string): Promise<NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
@@ -89,8 +88,6 @@ export interface EsmJob {
   phase: EsmJobPhase;
   prepared?: PreparedEsm;
   error?: unknown;
-  requireResult?: unknown;
-  hasRequireResult: boolean;
   readonly promise: Promise<NamespaceBox>;
   readonly resolvePromise: (box: NamespaceBox) => void;
   readonly rejectPromise: (error: unknown) => void;

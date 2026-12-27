@@ -34,8 +34,9 @@ Separate, pre-existing (not touched by #1399): `runtime.isReady()` answers `true
 `stderr` or `exit` (`reason: 'error'`) listener on a crashed Worker — the `host.ts` crash handler
 emits before it sets `ready = false`. #1399 avoids it for `exit` (error) listeners only: the
 sandbox marks the crashed controller in its own `exit` listener, which runs before the caller's.
-A `restart()` called from the crash's `stderr` diagnostic (`[worker error] …`, emitted first) still
-probes the dead Worker and waits the 1 s liveness bound (report correct: `true`).
+A `restart()` or (since #1728) `stopResident()` called from the crash's `stderr` diagnostic
+(`[worker error] …`, emitted first) still probes the dead Worker and waits the 1 s liveness bound
+(report correct: `true`).
 
 ## Challenge
 

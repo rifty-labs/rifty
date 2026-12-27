@@ -1,1 +1,1 @@
-- The no-COI start set is smaller: the CommonJS lexer is JS (ADR-0687), the WebSocket bridge's page script is minified.
+- The no-COI start set is smaller: the CommonJS lexer is JS (ADR-0687).

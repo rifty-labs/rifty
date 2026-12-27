@@ -3,7 +3,7 @@
  * Supervised dev-server child entry (ADR-0150 P6b) — a kind:'url' worker the
  * OWNER spawns (serve:true) to run the dev server out of the owner thread. It
  * reads+writes the owner store over fs.* sync-RPC (RIFTY_REMOTE_FS=1, like
- * node-entry-bootstrap), owns listen() + serveCrossRealmPreview, and talks to
+ * node-entry-bootstrap), owns listen(), and talks to
  * the owner over fork-IPC (rifty:dev-ready/error/snapshot/ports from here).
  *
  * NOT here: initBackend()/OPFS (child reads via RPC — single-writer is the owner);
@@ -114,16 +114,8 @@ async function bootstrapDevServerChild(): Promise<void> {
   try {
     const { leaveRealm, onRegistryChange, listPorts } = await import('@riftydev/net');
     atGuestDeath(leaveRealm);
-    const { serveCurrentPorts, serveProgramPort, watchServedPorts } = await import(
-      './port-watch.ts'
-    );
-    const served = new Map<number, () => void>();
-    const servePreview = (port: number): (() => void) => serveProgramPort(port, c.previewScope);
-    // A port answers other processes at once: the entry may wait for a client of it. The owner
-    // hears of it below.
-    const stopServing = onRegistryChange(() =>
-      serveCurrentPorts({ listPorts, servePreview, served }),
-    );
+    const { givePortsUpAtDeath, watchPorts } = await import('./port-watch.ts');
+    givePortsUpAtDeath();
     await realmHeld();
     await bootDevServer({
       cfg: c.cfg,
@@ -137,19 +129,16 @@ async function bootstrapDevServerChild(): Promise<void> {
     });
     // Post-ready port tracking: the entry may `server.close()` / re-listen — repost the FULL set
     // on every net-registry change so the owner's pill follows reality.
-    watchServedPorts({
+    watchPorts({
       listPorts,
       subscribe: onRegistryChange,
-      servePreview,
       post: (ports) =>
         send({
           type: 'rifty:dev-ports',
           ports,
           ...(c.previewScope === undefined ? {} : { previewScope: c.previewScope }),
         }),
-      served,
     });
-    stopServing();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     proc.stderr.write(`${err instanceof Error && err.stack ? err.stack : message}\n`);
