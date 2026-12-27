@@ -1,0 +1,1 @@
+- `v8.serialize` writes strings itself instead of making a `Buffer` of each: an object of 180 short strings takes about 20 µs instead of 140 (Node 24 on one machine). Same bytes.

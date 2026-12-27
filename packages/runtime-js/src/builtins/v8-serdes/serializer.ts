@@ -19,6 +19,7 @@ const P = primordials as unknown as {
   BooleanPrototypeValueOf(value: object): boolean;
   NumberPrototypeValueOf(value: object): number;
   BigIntPrototypeValueOf(value: object): bigint;
+  StringPrototypeCharCodeAt(value: string, at: number): number;
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
@@ -68,6 +69,12 @@ function refusal(value: unknown): string | undefined {
     return (error as Error).message.replace(/^Failed to execute '[^']*' on '[^']*': /u, '');
   }
 }
+
+/** Past it the encoder is faster than character by character. */
+const LONG_STRING = 64;
+const encoder = new TextEncoder();
+const encodeInto = encoder.encodeInto.bind(encoder);
+const charCodeAt = P.StringPrototypeCharCodeAt;
 
 export class Serializer {
   #bytes = new Uint8Array(64);
@@ -134,17 +141,32 @@ export class Serializer {
   }
 
   #string(value: string): void {
-    const oneByte = !/[^\0-\xff]/.test(value);
-    const bytes = Buffer.from(value, oneByte ? 'latin1' : 'utf16le');
-    if (!oneByte) {
-      let varint = 1;
-      for (let rest = bytes.length; rest > 0x7f; rest >>>= 7) varint++;
-      // The characters start at an even offset.
-      if ((this.#size + 1 + varint) & 1) this.#byte(TAG.padding);
+    const { length } = value;
+    const start = this.#size;
+    this.#byte(TAG.oneByteString);
+    this.#varint(length);
+    let at = this.#reserve(length);
+    const bytes = this.#bytes;
+    // Only ASCII goes in whole.
+    if (length > LONG_STRING && encodeInto(value, bytes.subarray(at, at + length)).read === length)
+      return;
+    let written = 0;
+    for (; written < length; written++) {
+      const code = charCodeAt(value, written);
+      if (code > 0xff) break;
+      bytes[at + written] = code;
     }
-    this.#byte(oneByte ? TAG.oneByteString : TAG.twoByteString);
-    this.#varint(bytes.length);
-    this.#raw(bytes);
+    if (written === length) return;
+    this.#size = start;
+    let varint = 1;
+    for (let rest = length * 2; rest > 0x7f; rest >>>= 7) varint++;
+    // The characters start at an even offset.
+    if ((start + 1 + varint) & 1) this.#byte(TAG.padding);
+    this.#byte(TAG.twoByteString);
+    this.#varint(length * 2);
+    at = this.#reserve(length * 2);
+    const units = new Uint16Array(this.#bytes.buffer, at, length);
+    for (let i = 0; i < length; i++) units[i] = charCodeAt(value, i);
   }
 
   #refuse(message: string): never {
