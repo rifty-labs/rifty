@@ -146,6 +146,11 @@ export const httpMatrix = {
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
+      'Redirect to a localhost address in the preview',
+      '⚠️',
+      "`Location: http://localhost:<port>/…` (also `127.0.0.1`, `[::1]`, `//localhost:<port>`) of a server in the project leads the page, a form or a `fetch` to that port in the preview, its own or another one the project listens on; if another tab listens on that other port too, the page gets the 503 of a port with two owners; 307 and 308 keep the method and the body; `redirect: 'manual'` gives the browser's opaque answer (`tests/browser-unit/preview-page-address.spec.ts`). A port nobody in the project listens on, `https:` and foreign addresses are left as sent, and a client inside the project (`node:http`, `fetch`) reads the header as sent. Not as on localhost: every port has the host page's origin, so such a `fetch` needs no CORS headers and `response.url` names `/preview/<port>/…` for another port; a link, a form or `location.href` with `http://localhost:<port>` written by the page itself is not led anywhere (write a relative one); without cross-origin isolation only the previewed port is known.",
+    ],
+    [
       'Request headers / `rawHeaders`',
       '⚠️',
       'Shape-compatible request headers, but `rawHeaders` is derived from Fetch-normalized headers; raw casing/order/duplicates are not claimed',

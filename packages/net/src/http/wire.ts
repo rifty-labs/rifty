@@ -39,6 +39,8 @@ export interface Line {
 }
 
 export interface WireTools {
+  /** The realm's, whatever the program puts on the global. */
+  readonly AbortController: new () => AbortController;
   readonly systemError: (syscall: string, code: string, errno: number) => Error;
   readonly bytes: (text: string) => Buffer;
   readonly concat: (parts: Uint8Array[]) => Uint8Array;
@@ -264,15 +266,16 @@ class Decoder {
 }
 
 class Exchange {
-  readonly #abort = new AbortController();
+  readonly #abort: AbortController;
   readonly head: Head;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
   /** Whether the server answers is known: what it did not take of the upload is dropped. */
   #known = false;
 
-  constructor(head: Head) {
+  constructor(head: Head, abort: AbortController) {
     this.head = head;
+    this.#abort = abort;
   }
 
   get signal(): AbortSignal {
@@ -415,7 +418,10 @@ export class Wire {
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
-          due = this.#exchange = this.#uploading = new Exchange(part);
+          due =
+            this.#exchange =
+            this.#uploading =
+              new Exchange(part, new this.#tools.AbortController());
           this.#settle();
         }
       }

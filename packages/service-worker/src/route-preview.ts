@@ -19,6 +19,7 @@
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
+import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -75,6 +76,7 @@ export function forEventSource(request: Request, answer: Response, token: string
  * `binding.resolveOwner` handles window vs worker dispatch. `readiness` is the
  * live signal from `binding.subscribeReadiness(scope)` — owned by
  * `createPreviewInterceptor` and shared across every in-flight fetch it handles.
+ * `addressOf` is where a redirect to a port of the same owner leads.
  */
 export async function routePreview(
   scope: ServiceWorkerGlobalScope,
@@ -85,6 +87,7 @@ export async function routePreview(
   clientId: string | null,
   binding: PreviewOwnerBinding,
   transportErrorToken: string,
+  addressOf: PreviewAddressOf,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -143,7 +146,7 @@ export async function routePreview(
     body: bodyBytes,
   };
 
-  return new Promise<Response>((resolve) => {
+  const response = await new Promise<Response>((resolve) => {
     channel.port1.onmessage = (e): void => {
       const data = e.data as
         | SerializedResponse
@@ -212,4 +215,12 @@ export async function routePreview(
       [channel.port2],
     );
   });
+  return redirectIntoPreview(
+    response,
+    serialised.url,
+    async (port) =>
+      port === match.port ||
+      ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
+    addressOf,
+  );
 }

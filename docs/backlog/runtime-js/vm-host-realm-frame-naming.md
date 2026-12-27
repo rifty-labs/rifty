@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Host-realm `vm` script frames name the script as Node does (`evalmachine.<anonymous>`, any filename, non-eval CallSites)
 created: 2026-09-24
-why: rifty evaluates host-realm vm scripts as eval with an appended `sourceURL`, so frames are eval-shaped, a missing or non-`sourceURL` filename renders as a nested eval origin leaking rifty's `vm/index.ts` path, and eval origins show the encoded offset identity
+why: rifty evaluates host-realm vm scripts as eval with an appended `sourceURL`, so frames are eval-shaped, a missing filename renders as a nested eval origin leaking rifty's `vm/index.ts` path, and eval origins show the encoded offset identity
 sources: [docs/backlog/runtime-js/reference/vm-run-in-this-context-offsets-evidence.md, docs/adr/runtime-js/0450-project-vm-script-offsets-through-one-owned-stack-hook.md, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/vm/index.ts, packages/runtime-js/src/builtins/vm/script-offsets.ts]
 ---

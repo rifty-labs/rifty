@@ -302,6 +302,7 @@ export const STAGES = {
     'check:url-legacy-drift',
     'check:node-path-drift',
     'check:node-glob-drift',
+    'check:node-assert-drift',
     'check:node-domain-drift',
     'check:npm-arborist-drift',
     'check:npm-image-pin', // ADR-0684: the loader's analysis rides the image
@@ -387,6 +388,7 @@ export const PROCESS_BLIND = new Set([
   'check:url-legacy-drift',
   'check:node-path-drift',
   'check:node-glob-drift',
+  'check:node-assert-drift',
   'check:node-domain-drift',
   'check:npm-arborist-drift',
   'check:npm-image-pin',
