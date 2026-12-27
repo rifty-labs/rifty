@@ -1,9 +1,11 @@
 import { NotImplementedError } from '@riftydev/io';
 import { Wasi, type WasiOptions, type WasiStdio } from '@riftydev/runtime-wasi';
+import { VfsError } from '@riftydev/vfs/internal';
 import { invalidArgTypeMessage, outOfRange } from '../internal/node-received.ts';
 import { waitStdinSync } from './fs-stdio.ts';
-import { readSync, statSync, writeSync } from './fs.ts';
-import { resolve } from './path.ts';
+import { readSync, writeSync } from './fs.ts';
+import { physicalDirectory } from './process-chdir.ts';
+import { getProcessCwd } from './process.ts';
 
 type StdioName = 'stdin' | 'stdout' | 'stderr';
 type NodeWasiOptions = Omit<WasiOptions, StdioName | 'stdio'> & {
@@ -92,31 +94,28 @@ function processStdio(options: NodeWasiOptions): WasiStdio {
   };
 }
 
-/** `uvwasi_init` opens each directory of the process as the WASI is made; these are its errnos. */
-const UVWASI_ERRNO = { ENOENT: 44, ENOTDIR: 54 } as const;
-
-function openPreopen(host: string): string {
-  const path = resolve(host);
-  const stat = host === '' ? undefined : statSync(path, { throwIfNoEntry: false });
-  if (stat?.isDirectory()) return path;
-  const errno = stat ? 'ENOTDIR' : 'ENOENT';
-  const code = `UVWASI_${errno}`;
-  throw Object.assign(new Error(`${code}, uvwasi_init`), {
-    errno: UVWASI_ERRNO[errno],
-    code,
-    syscall: 'uvwasi_init',
-  });
-}
-
-function preopens(value: unknown): Record<string, string> {
-  if (value === undefined) return {};
+/** Node's `options.preopens` as text, in order: every name is read before a directory is opened. */
+function preopenNames(value: unknown): [guest: string, host: string][] {
+  if (value === undefined) return [];
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw Object.assign(new TypeError(invalidArgTypeMessage('options.preopens', 'object', value)), {
       code: 'ERR_INVALID_ARG_TYPE',
     });
-  return Object.fromEntries(
-    Object.entries(value).map(([guest, host]) => [guest, openPreopen(String(host))]),
-  );
+  return Object.entries(value).map(([guest, host]) => [guest, String(host)]);
+}
+
+const UVWASI_ERRNO: Partial<Record<string, number>> = { ELOOP: 32, ENOENT: 44, ENOTDIR: 54 };
+
+/** `uvwasi_init` opens the directory as the WASI is made: where it is then, links walked. */
+function openPreopen(host: string): string {
+  try {
+    return physicalDirectory(host, getProcessCwd());
+  } catch (error) {
+    const errno = error instanceof VfsError ? UVWASI_ERRNO[error.code] : undefined;
+    if (errno === undefined) throw error;
+    const code = `UVWASI_${(error as VfsError).code}`;
+    throw Object.assign(new Error(`${code}, uvwasi_init`), { errno, code, syscall: 'uvwasi_init' });
+  }
 }
 
 function invalidArgType(name: string, received: unknown): TypeError {
@@ -190,13 +189,15 @@ export class WASI extends Wasi {
     if (options.version !== 'preview1') {
       throw invalidArgValue(options.version);
     }
+    const names = preopenNames(options.preopens);
+    const stdio = processStdio(options);
     super({
       ...options,
-      preopens: preopens(options.preopens),
+      preopens: Object.fromEntries(names.map(([guest, host]) => [guest, openPreopen(host)])),
       stdin: undefined,
       stdout: undefined,
       stderr: undefined,
-      stdio: processStdio(options),
+      stdio,
     });
   }
 
