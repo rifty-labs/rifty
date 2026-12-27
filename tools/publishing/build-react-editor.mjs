@@ -8,10 +8,8 @@ import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.
 const root = fileURLToPath(new URL('../../packages/react/', import.meta.url));
 const { outputFiles, metafile } = await build({
   absWorkingDir: root,
-  stdin: {
-    resolveDir: root,
-    contents: "export { editor } from 'monaco-editor/esm/vs/editor/editor.api.js'",
-  },
+  entryPoints: ['monaco-editor/esm/vs/editor/editor.api.js'],
+  sourcemap: 'external',
   format: 'esm',
   bundle: true,
   target: 'es2022',
@@ -21,6 +19,9 @@ const { outputFiles, metafile } = await build({
   write: false,
 });
 const js = outputFiles.find((file) => file.path.endsWith('.js'));
+// The ES floor gate resolves Position.with calls to their original Monaco sites.
+const map = outputFiles.find((file) => file.path.endsWith('.js.map'));
+await writeFile(map.path, map.contents);
 const css = outputFiles.find((file) => file.path.endsWith('.css'));
 await writeFile(
   js.path,
