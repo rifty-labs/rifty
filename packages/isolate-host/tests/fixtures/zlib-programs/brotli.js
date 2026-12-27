@@ -20,15 +20,15 @@ const collect = (stream) =>
   new Promise((resolve) => {
     const out = [];
     stream.on('data', (b) => out.push(b));
-    stream.on('error', (e) => resolve(err(e) + ' after ' + show(Buffer.concat(out))));
-    stream.on('end', () => resolve(show(Buffer.concat(out)) + ' in ' + out.length));
+    stream.on('error', (e) => resolve(`${err(e)} after ${show(Buffer.concat(out))}`));
+    stream.on('end', () => resolve(`${show(Buffer.concat(out))} in ${out.length}`));
   });
 
 (async () => {
   const packed = zlib.brotliCompressSync(text);
   for (const quality of [0, 1, 4, 5, 9, 11])
     for (const input of [text, noise, Buffer.alloc(0)])
-      attempt('quality ' + quality, () =>
+      attempt(`quality ${quality}`, () =>
         zlib.brotliCompressSync(input, {
           params: { [c.BROTLI_PARAM_QUALITY]: quality, [c.BROTLI_PARAM_SIZE_HINT]: input.length },
         }),

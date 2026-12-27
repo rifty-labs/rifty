@@ -126,9 +126,10 @@ interface Waiting {
 }
 
 /**
- * One-shot Brotli calls (`brotliCompress`, `brotliDecompress`) work one at a time, in their order: each takes up to 33 MiB of one wasm memory that never shrinks, where Node's pool runs
- * four (ADR-0691). It orders writes and is held between none: an operation's next write goes first, and
- * one that never comes delays nobody. A stream does not enter it.
+ * One-shot Brotli calls (`brotliCompress`, `brotliDecompress`) work one at a time, in their order: each
+ * takes up to 33 MiB of one wasm memory that never shrinks, where Node's pool runs four (ADR-0691). The
+ * line orders writes and is held between none: a call's next write goes first, and one that never comes
+ * delays nobody. A stream does not enter it.
  */
 class Line {
   #first: Waiting | null = null;
