@@ -82,7 +82,7 @@ interface CjsLoadState {
   url?: string | undefined;
   format?: string | null | undefined;
   source?: string | undefined;
-  /** `load` hooks gave the source: only that one Node keeps with the module. */
+  /** Node keeps the source with the module: `load` hooks gave it, or it was read ahead. */
   kept?: boolean;
 }
 
@@ -338,10 +338,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   function readState(state: CjsLoadState, filename: string): CjsLoadState {
     if (state.source !== undefined) return state;
     state.url ??= filenameToUrl(filename);
+    state.kept = hooks.loads;
     const result = loadCjs(state.url, filename, state.format);
     if (result.format !== undefined) state.format = result.format;
     state.source = result.source as string;
-    state.kept = hooks.loads;
     return state;
   }
 
@@ -590,6 +590,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     importedExtensions(resolved) {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
+        readAhead.delete(filename);
         const deps = seams.deps();
         if (kind === 'json') module.exports = JSON.parse(source);
         else if (kind === 'text') module.exports = source as never;
@@ -622,7 +623,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         const shown = visibleModule(seams.deps().cjsCache, id);
         const ran = shown && states.get(shown);
         const state = ran?.kept ? ran : readState({ url, format }, id);
-        if (!shown) readAhead.set(id, state);
+        if (!shown) readAhead.set(id, { ...state, kept: true });
         const kind = state.format === 'module' ? 'esm' : 'cjs';
         return { id, kind, source: state.source as string, packageRoot: null, hooked: false };
       };

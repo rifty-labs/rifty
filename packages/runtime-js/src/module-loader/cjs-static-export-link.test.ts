@@ -412,6 +412,26 @@ describe('CJS static export link validation', () => {
     expect(await loader.import('./leaf.cjs', '/work/entry.mjs')).toMatchObject({ fresh: 2 });
   });
 
+  it('keeps the names of a module that a getter on `require.cache` gave', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/hide.cjs': `
+        require('./leaf.cjs');
+        const id = require.resolve('./leaf.cjs');
+        const held = require.cache[id];
+        Object.defineProperty(require.cache, id, { get: () => held, configurable: true });
+        exports.show = () => Object.defineProperty(require.cache, id, { value: held });`,
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    const { show } = loader.require('./hide.cjs', '/work/entry.cjs') as { show(): void };
+    await loader.import('./leaf.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 2;' });
+    show();
+
+    expect(await loader.import('./leaf.cjs?2', '/work/entry.mjs')).toMatchObject({ old: 1 });
+  });
+
   it('reads a rewritten file anew once `require` has loaded it again', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

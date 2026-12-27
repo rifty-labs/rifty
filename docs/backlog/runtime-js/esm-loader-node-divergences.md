@@ -64,8 +64,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   Root: Node puts a module in `require.cache` as it reads the names, before it runs, and keeps names and text on it; here
   such a file is not in `require.cache` and its names live beside it (`namesAhead`, `cjs-interop-authority.ts`; under
   hooks its text in `readAhead`, `hooked-loading.ts`). Until the module itself is there, more cases of this kind will turn
-  up; `pnpm test:cjs-graphs` finds them (PR #1718 against main before it: about 1 graph in 1 500 without hooks and 5 with
+  up; `pnpm test:cjs-graphs` finds them (PR #1718 against main before it: about 1 graph in 1 500 without hooks and 6 with
   them lost, 580 and 560 gained).
+- a CommonJS `.ts`/`.cts` with `export type` read ahead by a re-export not taken, `string` changed to `number` while `require`
+  runs it, then back: `import { old }` works; Node `SyntaxError` (review of PR #1718).
+- a guest's getter on `require.cache[id]` while an `import` reads a file that re-exports `id`, under a hook; then the getter is
+  gone, the file edited, evicted and loaded: the names of the old text; Node the new ones (review of PR #1718).
 
 Loud (throws where Node loads, or Node's error under another text):
 

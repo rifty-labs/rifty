@@ -129,8 +129,9 @@ captured); `Function.prototype.bind = function () { throw new Error('b') }; cons
 `bind-thrower-then-log`, `bind-thrower-then-timer`; through `console.log` Node prints nothing,
 its console dropping the line with `bind` replaced, while rifty's prints `1`); `setTimeout((a) => { process.stdout.write(String(a) + '\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}`
 → printed `undefined`, Node `arg`. PR #830: timer dispatch uses captured `Reflect.apply` and prints `arg`.
-The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node.
-That row and `poison:rejection/arrayIterator` in `-e` now exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
+The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node;
+so do `crashTimer`, `crashTimerZero` and `rejection` in `[file]` since PR #1718 (a file's export names are read before it runs).
+`poison:crashInTimer/arrayIterator` and `poison:rejection/arrayIterator` in `-e` exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
 shared with the browser realms. Parts of
 runtime-js already capture primordials (`reflectApplyPrimordial` in

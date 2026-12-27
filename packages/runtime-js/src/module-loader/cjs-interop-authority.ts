@@ -214,7 +214,8 @@ export function createCjsInteropAuthority(options: {
     names: ReadonlySet<string>,
   ) => {
     file.names = names;
-    // Left where the module came from a guest's getter on `require.cache`.
+    // Not there yet where a guest's getter on `require.cache` gave the module.
+    keptNames.set(record, names);
     namesAhead.delete(resolved.id);
     return cjsNamespaceFor(
       resolved.suffix === undefined

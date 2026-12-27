@@ -86,7 +86,7 @@ function esModule(i: number, count: number, files: readonly string[]): string {
 
 const url = (file: string): string => `./${file}${random(3) ? '' : `?${1 + random(2)}`}`;
 
-/** Text that differs by route and by turn, as a transform's; a refusal; a pass; `resolve` alone. */
+/** Text that differs by route and by turn, as a transform's; a refusal; a pass; one that takes hooks off; `resolve` alone. */
 const hook = (files: readonly string[]): string =>
   pick([
     `{ load(url, context, next) { const got = next(url, context); if (!/\\/f[02]\\./.test(url)) return got;
@@ -94,6 +94,8 @@ const hook = (files: readonly string[]): string =>
       return { ...got, source: got.source + ' exports.' + (context.conditions.includes('import') ? 'viaImport' : 'viaRequire') + ' = 1; exports.turn' + turn + ' = 1;' }; } }`,
     `{ load(url, context, next) { if (url.includes('/${pick(files)}') && turn === ${random(3)}) throw new Error('denied'); return next(url, context); } }`,
     '{ load: (url, context, next) => next(url, context) }',
+    `{ load(url, context, next) { if (/\\/f1\\./.test(url)) hooks.pop()?.deregister(); const got = next(url, context);
+      return /\\/f\\d\\./.test(url) ? { ...got, source: got.source + ' exports.given' + turn + ' = 1;' } : got; } }`,
     '{ resolve: (specifier, context, next) => next(specifier, context) }',
   ]);
 
