@@ -64,6 +64,7 @@ import {
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
+import { type StagedNames, blobPairs, diffPairs, stagedNames } from './staged-names.ts';
 import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -199,6 +200,11 @@ export interface Git {
   guessRemoteBranch(name: string, file?: string): Promise<string | undefined>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
+  stagedNames(
+    ref: string | undefined,
+    paths: string[] | undefined,
+    limit: number | false,
+  ): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
@@ -242,8 +248,10 @@ export function makeGit(opts: MakeGitOptions): Git {
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
     cache: {},
   };
+  const commandConfig = opts.commandConfig ?? '';
+  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig });
   return guardSurface(
-    (own) => gitOver(opts, bound, own),
+    (own) => gitOver(opts, bound, { fs: scoped(own.fs), statusFs: () => scoped(own.statusFs()) }),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
   );
 }
@@ -337,9 +345,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return { oid: match.oid, content: blob };
   };
 
-  const treeBlobsOrEmpty = async (ref: string): Promise<BlobRef[]> => {
+  const treeBlobsOrEmpty = async (ref: string, kinds?: string[]): Promise<BlobRef[]> => {
     try {
-      return await allTreeBlobs(await resolveRevision(ref));
+      return await allTreeBlobs(await resolveRevision(ref), kinds);
     } catch (e) {
       if (
         ref === 'HEAD' &&
@@ -352,28 +360,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     }
   };
 
-  const blobMapDiff = async (
-    oldBlobs: BlobRef[],
-    newBlobs: BlobRef[],
-    pathspecs: string[] = [],
-  ): Promise<DiffEntry[]> => {
-    const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b]));
-    const newMap = new Map(newBlobs.map((b) => [b.filepath, b]));
-    const side = async (blob?: BlobRef): Promise<DiffSide | undefined> =>
-      blob && {
-        mode: blob.mode,
-        bytes: (await git.readBlob({ fs, dir, cache: bound.cache, oid: blob.oid })).blob,
-      };
-    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort(byBytes);
-    const entries: DiffEntry[] = [];
-    for (const filepath of allPaths) {
-      if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) continue;
-      const [before, after] = [oldMap.get(filepath), newMap.get(filepath)];
-      if (before?.oid === after?.oid) continue;
-      entries.push(diffEntry(filepath, await side(before), await side(after)));
-    }
-    return entries;
-  };
+  const readBlob = async (oid: string) =>
+    (await git.readBlob({ fs, dir, cache: bound.cache, oid })).blob;
+  const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: string[]) =>
+    diffPairs(blobPairs(from, to, paths), readBlob);
 
   const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
     // As in status, abandoned siblings can issue reads after the next command starts.
@@ -652,6 +642,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         return switchRef({ fs: carrier.fs, statusFs, dir, resolveRevision, preflight }, input);
       }
       return restore(input);
+    },
+    async stagedNames(ref, paths, limit) {
+      const pairs = blobPairs(
+        await treeBlobsOrEmpty(ref ?? 'HEAD', ENTRIES),
+        await allStageBlobs(ENTRIES),
+        paths,
+      );
+      return stagedNames(pairs, readBlob, limit);
     },
     async diff(input = { kind: 'unstaged' }) {
       switch (input.kind) {

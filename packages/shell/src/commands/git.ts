@@ -65,14 +65,7 @@ import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
-import {
-  type ChangesPlan,
-  assertOneKind,
-  changesText,
-  listedFiles,
-  pageOf,
-  readChangesOption,
-} from './_git-stat.ts';
+import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
@@ -107,10 +100,15 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
+function makeShellGit(
+  dir: string,
+  ctx: CommandContext & { commandConfig?: string },
+  fs = gitFs(ctx),
+): ShellGit {
+  const commandConfig = ctx.commandConfig ?? '';
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
-    return { client: makeGit({ fs, dir }) };
+    return { client: makeGit({ fs, dir, commandConfig }) };
   }
 
   let accepted: Set<string> | undefined;
@@ -127,7 +125,7 @@ function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellG
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs, dir, assertPortablePaths }),
+    client: makeGit({ fs, dir, commandConfig, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -395,26 +393,11 @@ async function doDiff(
   const dashDash = rest.indexOf('--');
   const beforeDash = dashDash === -1 ? rest : rest.slice(0, dashDash);
   const afterDash = dashDash === -1 ? [] : rest.slice(dashDash + 1);
-  const positionals: string[] = [];
-  let staged = false;
-  const changes: ChangesPlan = {};
-  let listed = false;
   try {
-    for (let t = beforeDash.shift(); t !== undefined; t = beforeDash.shift()) {
-      const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
-      if (t === '--cached' || t === '--staged') staged = true;
-      else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
-      else if (t.startsWith('-')) throw new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`);
-      else positionals.push(t);
-    }
-    assertOneKind(changes);
-  } catch (error) {
-    return renderCheckoutOrFatal(error, ctx);
-  }
-  let refs = positionals;
-  let pathspecs = afterDash;
-  let implicitPathspecs = false;
-  try {
+    const { positionals, staged, changes, listed, z, filter } = diffOptions(beforeDash);
+    let refs = positionals;
+    let pathspecs = afterDash;
+    let implicitPathspecs = false;
     const range = await rangeOf(g, positionals[0]);
     if (range) {
       refs = [...range, ...(dashDash === -1 ? [] : positionals.slice(1))];
@@ -473,7 +456,11 @@ async function doDiff(
           : ref === 'HEAD'
             ? { kind: 'head-workdir', pathspecs }
             : { kind: 'ref-workdir', ref, pathspecs };
-    if (listed) {
+    if (input.kind === 'staged' && changes.names) {
+      ctx.stdout.write(await stagedText(g, input, changes.names, filter, z, ctx));
+    } else if (filter || z)
+      throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');
+    else if (listed) {
       const files = await listedFiles(g, input, changes);
       ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
     } else renderDiffEntries(await g.diff(input), ctx);
@@ -1873,7 +1860,7 @@ async function gitMutationPlan(
     let prepared: PreparedCheckoutPlan;
     let preparedInvocation: PreparedGitInvocation;
     try {
-      const g = makeGit({ fs: gitFs(ctx), dir: root });
+      const g = makeShellGit(root, ctx).client;
       prepared = await prepareCheckout(g, args, mapPathspec);
       preparedInvocation = { kind: 'checkout', plan: prepared };
     } catch (error) {
@@ -1905,7 +1892,7 @@ async function gitMutationPlan(
   if (sub === 'restore') {
     let prepared: PreparedRestorePlan;
     try {
-      prepared = await prepareRestore(makeGit({ fs: gitFs(ctx), dir: root }), args, mapPathspec);
+      prepared = await prepareRestore(makeShellGit(root, ctx).client, args, mapPathspec);
     } catch (error) {
       return {
         intents: [],
@@ -2002,6 +1989,8 @@ async function runGit(
   if (sub !== undefined && REPO_VERBS.has(sub)) {
     const root = await findRepoRoot(vfs, ctx.cwd);
     if (root === null) {
+      if (sub === 'config' && (args.length === 2 || (args[1] === '--get' && args.length === 3)))
+        return doConfig(makeShellGit(ctx.cwd, ctx).client, args, ctx);
       ctx.stderr.write('fatal: not a git repository (or any of the parent directories): .git\n');
       return 128;
     }
@@ -2127,15 +2116,16 @@ export async function git(
   programs?: EnvPrograms,
 ): Promise<number> {
   let args: string[];
-  let cwd: string;
+  let ctx: CommandContext & { commandConfig: string };
   try {
     // getcwd's: after `cd link` the repository is the one that holds the link's target.
     const start = physicalCwd(commandFileSystem(outer), outer.cwd);
-    ({ args, cwd } = globalOptions(line, start, commandFileSystem(outer)));
+    const parsed = globalOptions(line, start, commandFileSystem(outer), outer.env);
+    args = parsed.args;
+    ctx = { ...outer, cwd: parsed.cwd, env: parsed.env, commandConfig: parsed.commandConfig };
   } catch (error) {
     return renderCheckoutError(error, outer);
   }
-  const ctx = { ...outer, cwd };
   if (args[0] === 'version') {
     try {
       ctx.stdout.write(version(args.slice(1)));

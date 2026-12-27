@@ -212,7 +212,7 @@ async function summary(g: Git, oid: string, amend: boolean, high: boolean): Prom
   const root = parents.length === 0 && !amend ? ' (root-commit)' : '';
   const subject = message.split('\n\n', 1)[0]?.trimEnd().replaceAll('\n', ' ');
   return [
-    `[${branch}${root} ${oid.slice(0, 7)}] ${subject}\n`,
+    `[${branch}${root} ${(await g.shortIds())(oid)}] ${subject}\n`,
     ...(who(author) === who(committer) ? [] : [` Author: ${who(author)}\n`]),
     ...(amend ? [` Date: ${formatDate(author)}\n`] : []),
     ...(parents.length > 1

@@ -15,13 +15,16 @@ const SHORTEST = 4;
 export function abbrevOf(value: string | undefined): number | undefined {
   if (value === undefined || value.toLowerCase() === 'auto') return undefined;
   if (/^(no|off|false|)$/i.test(value)) return LONGEST;
-  const [, number, unit] = /^\s*([-+]?\d+)([kmg]?)$/i.exec(value) ?? [];
+  const [, sign, number, unit] =
+    /^\s*([-+]?)(0[0-7]*|0x[\da-f]+|[1-9]\d*)([kmg]?)$/i.exec(value) ?? [];
   if (number === undefined)
     throw new Error(
       `bad numeric config value '${value}' for 'core.abbrev' in file .git/config: invalid unit`,
     );
-  if (!unit && Number(number) < SHORTEST) throw new Error(`abbrev length out of range: ${number}`);
-  return unit ? LONGEST : Math.min(LONGEST, Number(number));
+  const n = /^0[0-7]/.test(number) ? Number.parseInt(number, 8) : Number(number);
+  const digits = (sign === '-' ? -n : n) * 1024 ** ' kmg'.indexOf(unit?.toLowerCase() || ' ');
+  if (digits < SHORTEST) throw new Error(`abbrev length out of range: ${digits}`);
+  return Math.min(LONGEST, digits);
 }
 
 /** The names in a pack index (gitformat-pack, version 2), sorted: 20 bytes each, after how many begin with each byte or a lower one. */

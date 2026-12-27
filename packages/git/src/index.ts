@@ -1,4 +1,5 @@
-export { configBoolean } from './config-text.ts';
+export { abbrevOf } from './short-ids.ts';
+export { configBoolean, headerText, keyName, settingText } from './config-text.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,

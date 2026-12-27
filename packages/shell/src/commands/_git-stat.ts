@@ -3,7 +3,7 @@
  * fitted to what git prints for names and counts of many lengths at many `--stat=<width>`.
  */
 
-import { type DiffInput, type makeGit, pathspecMatch } from '@riftydev/git';
+import { type DiffInput, configBoolean, type makeGit, pathspecMatch } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
@@ -60,10 +60,7 @@ export async function listedFiles(
     return g.changedFiles(from, to, pathspecs, names === undefined);
   }
   if (kind === 'staged' || kind === 'unstaged') {
-    const asked = (path: string): boolean =>
-      pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
-    const unmerged = (await g.unmergedPaths()).find(asked);
-    if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
+    await assertMergedPaths(g, pathspecs);
   }
   return g.diff(input);
 }
@@ -250,4 +247,89 @@ export function changesText(
     plan.stat ? statText(files, plan.stat, page) : '',
     plan.shortstat ? changedLine(files) : '',
   ].join('');
+}
+
+export function diffOptions(beforeDash: string[]) {
+  const positionals: string[] = [];
+  let staged = false;
+  const changes: ChangesPlan = {};
+  let listed = false;
+  let z = false;
+  let filter = '';
+  for (let t = beforeDash.shift(); t !== undefined; t = beforeDash.shift()) {
+    const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
+    if (t === '--cached' || t === '--staged') staged = true;
+    else if (t === '-z') z = true;
+    else if (name === 'diff-filter') {
+      const spec = value ?? beforeDash.shift();
+      if (spec === undefined) throw new GitUsageError("option `diff-filter' requires a value");
+      const invalid = /[^ACDMRTUXB*]/i.exec(spec)?.[0];
+      if (invalid)
+        throw new GitUsageError(`unknown change class '${invalid}' in --diff-filter=${spec}`);
+      filter += spec;
+    } else if (readChangesOption(changes, name, value, () => beforeDash.shift())) listed = true;
+    else if (t.startsWith('-')) throw new NotImplementedError(`git.diff.${t.replace(/^-+/, '')}`);
+    else positionals.push(t);
+  }
+  assertOneKind(changes);
+  return { positionals, staged, changes, listed, z, filter };
+}
+
+export async function stagedText(
+  g: Git,
+  input: Extract<DiffInput, { kind: 'staged' }>,
+  names: 'only' | 'status',
+  filter: string,
+  z: boolean,
+  ctx: CommandContext,
+) {
+  const page = await pageOf(g, ctx);
+  await assertMergedPaths(g, input.pathspecs ?? []);
+  const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
+  if (/^cop(y|ies)$/i.test(renames)) throw new NotImplementedError('git.diff.copies');
+  const detect = configBoolean(renames);
+  if (detect === undefined)
+    throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
+  const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
+  if (!/^[+-]?\d+$/.test(wanted))
+    throw new GitUsageError(
+      `bad numeric config value '${wanted}' for 'diff.renamelimit': invalid unit`,
+      128,
+    );
+  let { files, skipped } = await g.stagedNames(
+    input.ref,
+    input.pathspecs,
+    detect ? Math.max(0, Number(wanted)) : false,
+  );
+  if (skipped)
+    ctx.stderr.write(
+      `warning: exhaustive rename detection was skipped due to too many files.\nwarning: you may want to set your diff.renameLimit variable to at least ${skipped} and retry the command.\n`,
+    );
+  const positive = filter.replace(/[a-z]/g, '');
+  const negative = filter.replace(/[A-Z*]/g, '').toUpperCase();
+  const accepted = positive || 'ACDMRTUXB';
+  const selected = accepted
+    .split('')
+    .filter((c) => !negative.includes(c))
+    .join('');
+  if (selected || !positive) {
+    const matches = files.filter((f) => selected.includes(f.status[0]!));
+    files = positive.includes('*') && matches.length ? files : matches;
+  }
+  const name = (s: string) => (z ? s : page.quote(s));
+  const sep = z ? '\0' : '\t';
+  return files
+    .map(({ filepath, status, oldPath }) => {
+      const fields =
+        names === 'only' ? [] : [status, ...(oldPath === undefined ? [] : [name(oldPath)])];
+      return [...fields, name(filepath)].join(sep) + (z ? '\0' : '\n');
+    })
+    .join('');
+}
+
+async function assertMergedPaths(g: Git, pathspecs: string[]) {
+  const asked = (path: string): boolean =>
+    pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
+  const unmerged = (await g.unmergedPaths()).find(asked);
+  if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
 }

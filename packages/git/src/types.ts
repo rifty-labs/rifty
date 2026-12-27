@@ -90,6 +90,8 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
  *    mutation plan. It must throw before Git writes the first worktree byte.
  */
 export interface MakeGitOptions {
+  /** Appended to configuration reads only, never a source for writes. */
+  commandConfig?: string;
   fs: import('./fs-adapter.ts').GitFs;
   dir: string;
   http?: import('./http-plugin.ts').GitHttp;
