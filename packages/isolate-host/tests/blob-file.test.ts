@@ -28,8 +28,6 @@ const DECLARED: Readonly<Record<string, string>> = {
   // type is lower-cased and an overwrite does not make it unreadable.
   'fs.openAsBlob': '"true 3 text/x abc"',
   'fs.openAsBlob after an overwrite': '"abc"',
-  // rifty's `stream/consumers.blob` builds the guest's global `Blob` at call time (every host).
-  'stream/consumers.blob under a replaced global Blob': 'false',
   // rifty's `buffer.resolveObjectURL` as before this unit: no blob URL is ever minted here.
   'buffer.resolveObjectURL': 'throw NotImplementedError: Not implemented: buffer.resolveObjectURL',
 };

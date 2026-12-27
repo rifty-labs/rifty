@@ -310,15 +310,11 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       expect(result.output).not.toMatch(/Tests\s+2 passed/u);
     }
 
-    // Name bound to the throw's own line (serialize joins soft-wrapped rows).
-    await expectCeiling(
-      'vitest run --environment=jsdom',
-      /Not implemented: [^\n]*DONT_CONTEXTIFY/u,
-    );
-    // happy-dom's window holds the global `Function`: refused at load until ADR-0641.
-    const happyDom = await run(page, 'vitest run --environment=happy-dom', 180_000);
-    expect(happyDom.exitCode, happyDom.output).toBe(0);
-    expect(happyDom.output).toMatch(/Tests\s+2 passed/u);
+    for (const environment of ['jsdom', 'happy-dom']) {
+      const dom = await run(page, `vitest run --environment=${environment}`, 180_000);
+      expect(dom.exitCode, dom.output).toBe(0);
+      expect(dom.output).toMatch(/Tests\s+2 passed/u);
+    }
     await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
     await expectCeiling(
       'vitest run --pool=vmThreads',
