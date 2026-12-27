@@ -692,6 +692,23 @@ describe('dispose() storage wait (OPFS)', () => {
     expect(terminatedAtCompletion).toBe(true);
   });
 
+  it("a stuck command's replacement that fails, not disposed: the command ends 'terminated'", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('node spin.js');
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no command request');
+    worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    const completion = run.stop();
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS);
+    expect(worker(0).terminated).toBe(true);
+    // The replacement crashes while it boots: the restart rejects, not because of a disposal.
+    for (const listener of worker(1).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    await expect(completion).resolves.toMatchObject({ worker: 'terminated' });
+  });
+
   it("dispose() from the exit listener of a stuck command's replacement: the command ends at the termination", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const sandbox = await open();
@@ -1112,6 +1129,26 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     worker(1).answer('stat', { ok: true, value: DIR });
     await idle();
     worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it('a listener disposing mid-emit: the listeners after it get nothing more', async () => {
+    const sandbox = await open();
+    let disposing: Promise<DisposeReport> | undefined;
+    const later: string[] = [];
+    sandbox.runtime.on((event) => {
+      if (event.type === 'stdout') disposing ??= dispose(sandbox);
+    });
+    sandbox.runtime.on((event) => {
+      if (event.type === 'stdout') later.push(event.chunk);
+    });
+    worker(0).emit({ type: 'stdout', chunk: 'x' } as never);
+    expect(later).toEqual([]);
+    if (disposing === undefined) throw new Error('no dispose');
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
   });
 
