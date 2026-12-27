@@ -3,15 +3,20 @@ import { readFileSync } from 'node:fs';
 import {
   REACT_ROUTER,
   pageAddressFiles,
+  proveBlankClaimsNothing,
   proveBlockedScript,
+  proveFirstRequest,
   proveForgeryFails,
   proveFramesAndWorkers,
   proveFramework,
   proveHostKeepsItsOwn,
+  proveLinkMenu,
   proveNavigations,
+  proveNoReferrer,
   provePageStart,
   provePopups,
   proveRedirects,
+  proveReturn,
   proveRouters,
 } from '../browser-unit/fixtures/page-address.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
@@ -89,6 +94,11 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
+    await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('link menu', () => proveLinkMenu(page, url));
+    await test.step('return', () => proveReturn(page, url));
+    await test.step('blank', () => proveBlankClaimsNothing(page, url));
+    await test.step('first request', () => proveFirstRequest(page, url));
     await test.step('forgery', () => proveForgeryFails(page, url));
     await test.step('CSP', () => proveBlockedScript(page, url));
   } finally {

@@ -619,11 +619,12 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
-        const flushed = operation.flush ? flushBeforeRestart(current) : true;
-        if (flushed !== true && !(await flushed)) unflushedMarker = true;
-      } else {
-        residentRequest = null;
       }
+      // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
+      const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
+      if (flushed !== true && !(await flushed)) unflushedMarker = true;
+      // After the wait: a startBin answered during it is stopped too.
+      if ('stop' in operation) residentRequest = null;
 
       const currentActivation = current.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;

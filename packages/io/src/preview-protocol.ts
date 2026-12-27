@@ -148,7 +148,6 @@ export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */
   readonly navigation: {
     readonly url: string;
-    readonly referrer: string;
     readonly newWindow: boolean;
   } | null;
   /** The request came from an `about:` document: have yours claim themselves before you answer. */

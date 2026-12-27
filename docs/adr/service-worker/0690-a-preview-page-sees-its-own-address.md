@@ -44,14 +44,19 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   over from another; the first events wait for that read. That read also notes every
   other open page as the host's, so the host passes the SW by. Only a client the SW has neither served
   nor found then (an `about:` frame, a page loaded past the SW) has its first request go through
-  `fetch(request)`, and only while a program's page is open.
-- **A navigation without a client**, sent from this origin, is put to the pages. A page answers by
-  evidence: what it did in the last ten seconds that opens a window, its own navigation, a frame or a
-  window of its own that is still blank. Not by referrer alone: host and program can both be at `/`.
+  `fetch(request)`, and only while a program's page is open or the SW, just started, reads its record.
+- **A navigation without a client**, sent from this origin or without a referrer (`noreferrer`, or
+  typed), is put to the pages. A page answers by evidence: what it did in the last ten seconds that
+  opens a window (its link's menu too), its own navigation, a blank frame that names the address, a
+  blank frame or window of its own that fired `beforeunload`. The referrer is none: host, program and
+  another port can all be at `/`.
   The first yes wins; the port is of the page asked, never of the message.
 - **Limit 3 s** (`PREVIEW_OPENER_TIMEOUT_MS`), then the request is the host's, with `console.warn`. A
   page that missed it is not waited for again until it answers; one that never said it listens (JSON,
   blocked script) is not asked. A host page's own navigations and requests ask nobody.
+- **Leaving for another site** the page puts the prefix back: "back" is a navigation without a client,
+  and no page of the program is left to answer. In a task of its own (at once it would end the
+  navigation), and off again after ten seconds: no event tells that the link was a download.
 - **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
   parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
   creation URL and by the record too, so a SW restart no longer opens that door. The record is no
@@ -74,7 +79,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **307 to the prefixed address** for every document, so that the creation URL alone tells the port and
   nothing is stored. Built first; it costs the history state above.
 - **Putting the prefix back at `pagehide`.** The navigation has read the address by then.
-- **The referrer as the only evidence.** It takes the host's popups when both are at `/`.
+- **The referrer as evidence**, alone or with a blank frame somewhere in the page: it takes the host's
+  popups and frames when both are at `/`.
 
 ## Consequences
 
