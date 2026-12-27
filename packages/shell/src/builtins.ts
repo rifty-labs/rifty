@@ -21,7 +21,6 @@ import { dirname } from './commands/dirname.ts';
 import { echo } from './commands/echo.ts';
 import { grep } from './commands/grep.ts';
 import { head } from './commands/head.ts';
-import { help } from './commands/help.ts';
 import { ls } from './commands/ls.ts';
 import { mkdir } from './commands/mkdir.ts';
 import { mv } from './commands/mv.ts';
@@ -39,6 +38,7 @@ import { falseCmd, trueCmd } from './commands/true-false.ts';
 import { uname } from './commands/uname.ts';
 import { wc } from './commands/wc.ts';
 import { which } from './commands/which.ts';
+import { lazyCommand } from './interruptible.ts';
 import type { ShellCommand } from './types.ts';
 
 export function coreCommandNames(): string[] {
@@ -64,8 +64,12 @@ export function builtinCommands(
     clear,
     touch,
     head,
-    help: help(listRegisteredCommandNames),
+    help: lazyCommand(async () =>
+      (await import('./commands/help.ts')).help(listRegisteredCommandNames),
+    ),
     tail,
+    sort: lazyCommand(async () => (await import('./commands/sort.ts')).sort),
+    uniq: lazyCommand(async () => (await import('./commands/uniq.ts')).uniq),
     wc,
     basename,
     dirname,
