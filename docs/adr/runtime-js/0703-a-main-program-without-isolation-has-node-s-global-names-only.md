@@ -22,6 +22,7 @@ of its own (`Illegal invocation`).
    the embedder's do not. Its lines may run before rifty loads, so the property tells whose it is
    (`isAssigned`, `@riftydev/io`): the browser's names are on the prototypes, not enumerable (an interface, after an
    assignment to it too), or native by that very name. Of the global's own members an assignment replaces five are listed.
+   Measured in Chromium 148; where another engine's name has none of these signs it stays visible, as before.
 3. A child's global loses the embedder's names too, as before (ADR-0675 §5): a child is started with an `env`, where values
    go, and a Worker of its own; the main program shares the Worker the embedder set up, and has no other way to a function
    of its. Unchanged: a page, `createModuleLoader`, `runNodeEntry` and the plain runtime Worker (`spawnRuntime`) keep

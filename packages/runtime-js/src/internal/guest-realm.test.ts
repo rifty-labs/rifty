@@ -36,7 +36,7 @@ own('Request2D', class {}, false);
 own('join', Array.prototype.join, true);
 own('location', 2, true);
 own('postMessage', () => {}, true);
-Object.assign(globalThis, { hostCall() {}, hostJoin: Array.prototype.join, hostValue: 1 });
+Object.assign(globalThis, { hostCall() {}, HostClass: class { static name = 1; }, hostJoin: Array.prototype.join, hostValue: 1 });
 const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
 installGuestRealm(true);
 console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name))));`;
@@ -45,5 +45,5 @@ console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) 
     ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-'],
     { input: program, encoding: 'utf8' },
   );
-  expect(JSON.parse(out)).toEqual(['hostCall', 'hostJoin', 'hostValue', 'ª']);
+  expect(JSON.parse(out)).toEqual(['hostCall', 'HostClass', 'hostJoin', 'hostValue', 'ª']);
 });

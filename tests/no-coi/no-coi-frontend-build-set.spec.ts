@@ -242,12 +242,12 @@ async function buildSet(
     const ownerRealm = await workers[0]?.evaluate(() => {
       // The browser's names of the owner, after it ran a program (ADR-0703).
       const realm = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'));
-      const { WorkerGlobalScope, self } = realm.browserGlobals as typeof globalThis;
+      const { WorkerGlobalScope, name } = realm.browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
       const timeline = native?.get?.call(globalThis) as Performance;
       const entries = timeline.getEntriesByType('resource');
       return {
-        name: self.name,
+        name,
         requested: entries.map((entry) => entry.name),
         startTimes: entries.map((entry) => entry.startTime),
         // The worker's mark once the owner's static graph has loaded, before it starts.

@@ -193,7 +193,8 @@ const { location, XMLHttpRequest } = self;
 ```
 
 What your file puts on `globalThis` under a name of its own (`globalThis.hostCall = …`) the main program and
-`runtime.eval` see; a child process does not. A browser name stays hidden though your file set it.
+`runtime.eval` see; a child process does not. Assign it:
+a new name that `defineProperty` makes not enumerable is hidden. A browser name stays hidden though your file set it.
 A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use

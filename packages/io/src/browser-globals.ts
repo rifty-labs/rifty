@@ -34,7 +34,7 @@ const REPLACED = new Set([
 const sourceOf = Function.prototype.toString;
 const isNative = (value: unknown, name: string): boolean =>
   typeof value === 'function' &&
-  value.name.replace(/^[gs]et /u, '') === name &&
+  [name, `get ${name}`, `set ${name}`].includes(value.name) &&
   /\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(value));
 
 /**
