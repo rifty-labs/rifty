@@ -40,8 +40,10 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **The SW** (`service-worker/src/preview-frames.ts`): one map, client → page of a port, or host. An
   unknown client is looked up once by its creation URL. Only a frame's first document has the prefix
   there; the next are served at their own address. So the map outlives the SW in Cache Storage, one
-  record (`rifty-preview-frames`), written after a navigation, read when the SW starts; the first
-  events wait for that read. One request per host client goes through `fetch(request)`; the rest pass by.
+  record (`rifty-preview-frames`), written after a navigation, read when the SW starts and when it takes
+  over from another; the first events wait for that read. The host passes the SW by. Only while a
+  program's page is open does the first request of a client the SW has not seen go through
+  `fetch(request)`.
 - **A navigation without a client**, sent from this origin, is put to the pages. A page answers by
   evidence: what it did in the last ten seconds that opens a window, its own navigation, a frame or a
   window of its own that is still blank. Not by referrer alone: host and program can both be at `/`.

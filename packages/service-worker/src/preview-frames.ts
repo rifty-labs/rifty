@@ -59,9 +59,23 @@ export class PreviewFrames {
   constructor(scope: ServiceWorkerGlobalScope, previewPrefix: string) {
     this.#scope = scope;
     this.#previewPrefix = previewPrefix;
-    this.restoring = this.#restore().finally(() => {
-      this.restoring = undefined;
+    void this.restore();
+  }
+
+  /** Before any answer of this SW: as it starts, and as it takes the pages of the one before it over. */
+  restore(): Promise<void> {
+    const restoring = this.#restore().finally(() => {
+      if (this.restoring === restoring) this.restoring = undefined;
     });
+    this.restoring = restoring;
+    return restoring;
+  }
+
+  /** No page of a program is open: whoever asks is the host's. */
+  get none(): boolean {
+    if (this.restoring) return false;
+    for (const { kind } of this.#known.values()) if (kind !== 'host') return false;
+    return true;
   }
 
   get(clientId: string): PreviewFrame | 'host' | undefined {
@@ -102,10 +116,12 @@ export class PreviewFrames {
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
-    for (const { id, url } of await this.#scope.clients.matchAll({ type: 'all' })) {
-      const frame = pages.get(id);
-      if (frame && !this.#known.has(id)) this.set(id, frame);
-      if (frame || this.#portAt(url) !== undefined) this.restarted = true;
+    const clients = await this.#scope.clients.matchAll({ type: 'all', includeUncontrolled: true });
+    for (const client of clients) {
+      const frame = pages.get(client.id) ?? this.#frameOf(client);
+      if (!frame) continue;
+      this.restarted = true;
+      if (!this.#known.has(client.id)) this.set(client.id, frame);
     }
   }
 

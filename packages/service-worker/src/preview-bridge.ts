@@ -319,11 +319,14 @@ export function createPreviewInterceptor(
       event.respondWith(serve(frame));
       return;
     }
-    if (!clientId && !(navigates && request.referrer.startsWith(`${scopeOrigin}/`))) {
+    if (
+      frames.none ||
+      (!clientId && !(navigates && request.referrer.startsWith(`${scopeOrigin}/`)))
+    ) {
       frames.set(resultingClientId, 'host');
       return;
     }
-    // Once a client: the answer is kept, and the host's later requests pass by the SW.
+    // Once a client, and only while a program's page is open: the host's later requests pass by.
     event.respondWith(
       frames.identify(event).then((frame) => {
         if (frame) return serve(frame);
@@ -335,8 +338,11 @@ export function createPreviewInterceptor(
 
   scope.addEventListener('message', frames.onMessage);
   scope.addEventListener('fetch', fetchHandler);
+  const activate = (event: ExtendableEvent): void => event.waitUntil(frames.restore());
+  scope.addEventListener('activate', activate);
   return {
     teardown(): void {
+      scope.removeEventListener('activate', activate);
       scope.removeEventListener('fetch', fetchHandler);
       scope.removeEventListener('message', frames.onMessage);
       subscription.teardown();

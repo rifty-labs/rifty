@@ -53,9 +53,10 @@ A page in a preview frame takes `/preview/<port>` off its URL (ADR-0690). `previ
 knows each client as a page of a port or as the host's: by the document the SW served (one
 record in Cache Storage, `rifty-preview-frames`, keeps that over a SW restart), by the URL the
 client was created with, and for a navigation without a client (a new
-frame or window) by asking the pages, 3 s at most. The first request of a client it does not
-know goes through `respondWith(fetch(request))`; a `fetch` listener of your own in the same
-Service Worker goes before `createPreviewInterceptor`.
+frame or window) by asking the pages, 3 s at most. The host passes the SW by; only while a
+program's page is open does the first request of a client it does not know go through
+`respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
+before `createPreviewInterceptor`.
 
 ### Configured preview prefix
 

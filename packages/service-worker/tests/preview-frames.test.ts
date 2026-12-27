@@ -130,7 +130,11 @@ function install(
     for (const listener of listeners.fetch ?? []) listener(event);
     return response;
   };
-  return { send, ready, fetchEvent, interceptor, idle: () => Promise.all(work) };
+  const activate = async (): Promise<void> => {
+    for (const listener of listeners.activate ?? []) listener({ waitUntil });
+    await Promise.all(work);
+  };
+  return { send, ready, fetchEvent, activate, interceptor, idle: () => Promise.all(work) };
 }
 
 const yes: Asked = (_ask, port) => port.postMessage(true);
@@ -246,6 +250,39 @@ describe('a client the SW does not know (it restarted)', () => {
     });
     expect(await answer?.text()).toBe('network');
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('while no page of a program is open', () => {
+  it('the host’s requests pass the SW by, the first of each client too', async () => {
+    const shell = host();
+    const sw = install([shell]);
+    await sw.activate();
+    expect(sw.fetchEvent('/kernel-worker.js', { clientId: 'host' })).toBeUndefined();
+    expect(sw.fetchEvent('/embed', opened())).toBeUndefined();
+
+    sw.ready(shell, [5173]);
+    await sw.fetchEvent('/preview/5173/', { ...opened(), resultingClientId: 'guest' });
+    expect(await (await sw.fetchEvent('/x.js', { clientId: 'worker' }))?.text()).toBe('network');
+  });
+
+  it('is not said of a new SW whose pages the last one served', async () => {
+    const shell = host();
+    const profile = memoryCaches();
+    const clients = [shell, page('guest', 'http://x/preview/5173/', yes)];
+    const next = install(clients, undefined, undefined, profile);
+    await next.idle();
+    // The last SW still serves while the next one waits.
+    const last = install(clients, undefined, undefined, profile);
+    last.ready(shell, [5173]);
+    await last.fetchEvent('/inner', opened());
+    await last.idle();
+    clients.splice(1, 1, page('new', 'http://x/inner'));
+
+    await next.activate();
+    next.ready(shell, [5173]);
+    const answer = next.fetchEvent('/api/x', { clientId: 'new', referrer: 'http://x/inner' });
+    expect(await (await answer)?.text()).toBe('5173 /api/x');
   });
 });
 

@@ -1333,15 +1333,13 @@ describe('SW-side handshake state machine', () => {
     });
     expect((await imageResponse).status).toBe(200);
 
-    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('asset'));
-    const asset = await scope.fetch('http://x/assets/monaco.js', {
+    const dispatch = dispatchFetchEvent(scope, 'http://x/assets/monaco.js', {
       requestMode: 'cors',
       destination: 'script',
       clientId: 'page-client',
     });
-    expect(await asset.text()).toBe('asset');
+    expect(dispatch.responded).toBe(false);
     expect(pageClient.postMessage).toHaveBeenCalledTimes(1);
-    network.mockRestore();
     interceptor.teardown();
   });
 
