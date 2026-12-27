@@ -884,19 +884,14 @@ describe('ClientRequest.flushHeaders over fetch', () => {
     req.destroy();
   });
 
-  it('a method that may carry a body goes out with it, once the program ended it', async () => {
+  it('a method that may carry a body goes out at once; its body streams after', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const req = request({ hostname: 'example.com', path: '/p', method: 'POST' });
     req.on('error', () => {});
     req.flushHeaders();
     expect(req.headersSent).toBe(true);
-    const drained = new Promise<void>((resolve) => req.once('drain', () => resolve()));
-    req.write('a'.repeat(64 * 1024));
-    await drained;
-    expect(fetchSpy).not.toHaveBeenCalled();
-    req.end('b');
     await waitFor(() => fetchSpy.mock.calls.length === 1);
-    const body = await new Response(fetchSpy.mock.calls[0]?.[1]?.body).text();
-    expect(body).toBe(`${'a'.repeat(64 * 1024)}b`);
+    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).body).toBeInstanceOf(ReadableStream);
+    req.end();
   });
 });

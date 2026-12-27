@@ -32,7 +32,6 @@ import {
   transportExchange,
 } from './client-connection.ts';
 import {
-  BODYLESS_BY_DEFAULT,
   type OutgoingHeaderValue,
   OutgoingHeaders,
   invalidArgType,
@@ -83,6 +82,9 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
   if (chunk instanceof Uint8Array) return unpooledCopy(chunk);
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
+
+/** Node's `useChunkedEncodingByDefault === false` methods: no body unless written. */
+const BODYLESS_BY_DEFAULT = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
 export interface OutgoingRequest {
   readonly socket: ClientSocket;
@@ -690,6 +692,7 @@ export class ClientRequest extends EventEmitter {
   #closeBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
+    this.socket?.activity();
     this.#bodyController?.close();
   }
 

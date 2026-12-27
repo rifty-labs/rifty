@@ -9,19 +9,14 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { NotImplementedError, hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
-import {
-  BODYLESS_BY_DEFAULT,
-  type OutgoingHeaderValue,
-  invalidArgType,
-  nodeError,
-} from './client-headers.ts';
+import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { DirectSocket, socketRefusal } from './client-socket.ts';
 import {
@@ -31,7 +26,7 @@ import {
   openWebSocketClientUpgrade,
 } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress, wholeBody } from './exchange.ts';
+import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
@@ -177,30 +172,18 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     return { response: await exchangeWithPort(route.port, address, out) };
   }
-  const told = headers['transfer-encoding'] ? undefined : headers['content-length'];
-  const checkLength = (written: number): void => {
-    if (told !== undefined && Number(told) !== written)
-      throw new NotImplementedError(
-        'http.request.content-length',
-        `fetch sends the body's own length: ${written} bytes were written, the header says ${told}`,
-      );
-  };
-  const { body } = out;
-  if (!body && !BODYLESS_BY_DEFAULT.has(out.method)) checkLength(0);
-  const gather = async (body: ReadableStream<Uint8Array>): Promise<ArrayBuffer> => {
-    const whole = await wholeBody(body, out.signal);
-    checkLength(whole.byteLength);
-    out.socket.activity();
-    return whole;
-  };
-  // Sending the headers counts as activity on an idle-timed connection.
-  out.socket.activity();
-  const response = await fetchHttp(out.url, {
+  const init: RequestInit & { duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
-    body: body && (() => gather(body)),
     signal: out.signal,
-  });
+  };
+  if (out.body !== null) {
+    init.body = out.body as unknown as BodyInit;
+    init.duplex = 'half';
+  }
+  // Sending the headers counts as activity on an idle-timed connection.
+  out.socket.activity();
+  const response = await fetchHttp(out.url, init);
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -210,8 +193,8 @@ function unbracket(host: string): string {
 
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
- * 3-arg form). A body streams to a local server, chunk boundaries kept; outside it
- * goes once the program ended it.
+ * 3-arg form). A body streams, so `req.write()` chunk boundaries reach a local
+ * server's `IncomingMessage`; a browser sends it outside once the program ended it.
  */
 export function request(
   urlOrOpts: RequestUrlInput | RequestOptions,

@@ -3,7 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
-import { createHostResponse } from '@riftydev/io/internal/primitives';
+import { wholeBody } from '@riftydev/io/internal/primitives';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
@@ -39,18 +39,6 @@ export async function exchangeWithPort(
   }
   const refused = connRefusedError(address, port);
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
-}
-
-/** Chromium streams no upload over HTTP/1.1. An abort does not wait for the rest of it. */
-export async function wholeBody(
-  body: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    createHostResponse(body).arrayBuffer().then(resolve, reject);
-  });
 }
 
 export const exchangeHttp: HttpExchange = async (request) => {

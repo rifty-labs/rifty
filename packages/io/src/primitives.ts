@@ -63,6 +63,6 @@ export {
   fetchNodeNetwork,
   nodeNetworkLoop,
   type NodeNetworkFetch,
-  type NodeNetworkInit,
-  sendWhole,
+  uploadingFetch,
+  wholeBody,
 } from './host-fetch.ts';

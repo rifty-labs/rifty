@@ -6,16 +6,6 @@
  */
 import { loadBuiltin } from '@riftydev/io';
 
-/** Node's `useChunkedEncodingByDefault === false` methods: no body unless written. */
-export const BODYLESS_BY_DEFAULT = new Set([
-  'GET',
-  'HEAD',
-  'DELETE',
-  'OPTIONS',
-  'TRACE',
-  'CONNECT',
-]);
-
 export type OutgoingHeaderValue = string | number | readonly (string | number)[];
 
 // Node `checkIsHttpToken` / `checkInvalidHeaderChar` (`_http_common.js`).
