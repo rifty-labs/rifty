@@ -1,0 +1,1 @@
+- `fs.watch` delivers large directory event batches in linear time and keeps pending reports private when guest code wraps `Array.prototype.shift`.
