@@ -142,14 +142,14 @@ export function captureTrapListeners(): () => void {
   const outer = traps;
   const own: unknown[][] = [];
   traps = own;
-  const realm = browserGlobals() as typeof globalThis & Record<string, unknown>;
+  const realm = browserGlobals() as unknown as Record<string, unknown>;
   const before = TRAPS.map((key) => realm[key]);
   return () => {
     traps = outer;
     // Its options may have changed since.
     for (const [type, listener] of own)
       for (const capture of [false, true])
-        realm.removeEventListener(type as string, listener as EventListener, capture);
+        apply(realm.removeEventListener as NativeMethod, realm, [type, listener, capture]);
     TRAPS.forEach((key, index) => {
       realm[key] = before[index];
     });
