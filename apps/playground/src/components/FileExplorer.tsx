@@ -68,6 +68,7 @@ import {
   runUploadPlan,
 } from './file-explorer-core.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { keepTyping } from './keep-typing.ts';
 
 export type { FileExplorerMutations } from './file-explorer-core.ts';
 
@@ -136,6 +137,7 @@ export function FileExplorer(props: {
   const [edit, setEdit] = createSignal<ExplorerEditState | null>(null);
   const [editName, setEditName] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  const [submitted, setSubmitted] = createSignal<ExplorerEditState | null>(null);
   const [, setSelectedPath] = createSignal<string | null>(null);
   const [selectedPaths, setSelectedPaths] = createSignal<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = createSignal<FileManagerClipboard | null>(null);
@@ -249,6 +251,7 @@ export function FileExplorer(props: {
     }
     return out;
   });
+  const typing = keepTyping(() => editInputEl, rows);
 
   function currentSignature(): string {
     const out: Row[] = [];
@@ -386,6 +389,7 @@ export function FileExplorer(props: {
     const mutations = props.mutations;
     if (!state || !mutations || busy()) return;
     setBusy(true);
+    setSubmitted(state);
     try {
       // Both before the await: the rename closes the old model, and a later pick wins over `open`.
       const plan = planEditSubmit(state, editName(), props.activePath);
@@ -400,7 +404,7 @@ export function FileExplorer(props: {
         await mutations.renamePath(plan.from, plan.to);
         if (plan.reopenActive) open(plan.to);
       }
-      cancelEdit();
+      if (edit() === state) cancelEdit();
       refresh();
     } catch (err) {
       props.onNotify?.((err as Error).message, 'error');
@@ -641,10 +645,10 @@ export function FileExplorer(props: {
         }}
         class="rf-row__input"
         value={editName()}
-        disabled={busy()}
+        disabled={busy() && edit() === submitted()}
         aria-label="File name"
         onInput={(e) => setEditName(e.currentTarget.value)}
-        onBlur={() => void submitEdit()}
+        onBlur={() => typing.redrawing() || void submitEdit()}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -837,7 +841,7 @@ export function FileExplorer(props: {
         onDrop={(e) => void dropOnTarget(e, root())}
       >
         <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
-        <For each={rows()}>
+        <For each={typing.rows()}>
           {(row) => (
             <>
               <div

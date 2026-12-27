@@ -1,0 +1,1 @@
+- File explorer: a name being typed stays, with the focus and the caret, when the files change, when an earlier rename ends, and when the browser refuses the clipboard to "Copy Path". Before, the first and the last saved the half-typed name, and the second dropped it.
