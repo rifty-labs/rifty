@@ -5,13 +5,14 @@
  * process; here they throw.
  */
 import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
-import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
+import { CallerMemory, type CompressionContext } from './caller-memory';
+import { ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
 
 const { Error, Uint8Array, WeakRef } = globalThis;
 const { apply } = Reflect;
 const deref = WeakRef.prototype.deref;
-const { max, min } = Math;
-const { set, fill } = Uint8Array.prototype;
+const { max } = Math;
+const { fill } = Uint8Array.prototype;
 
 const Z_NO_FLUSH = 0;
 export const Z_FINISH = 4;
@@ -63,18 +64,6 @@ export const DETACHED_ERROR: CompressionError = {
   code: 'Z_STREAM_ERROR',
   err: -2,
 };
-
-/** Run `fn`; a WasmMemoryError becomes MEMORY_ERROR, anything else propagates. */
-export function guarded<T>(fn: () => T): T | CompressionError {
-  try {
-    return fn();
-  } catch (e) {
-    if (e instanceof WasmMemoryError) return MEMORY_ERROR;
-    throw e;
-  }
-}
-export const isError = (v: unknown): v is CompressionError =>
-  v === MEMORY_ERROR || v === DETACHED_ERROR;
 
 /** V8's Uint32Value / Int32Value: ToNumber (a BigInt or Symbol throws TypeError), then wrap. */
 export const u32 = (v: unknown): number => +(v as number) >>> 0;
@@ -158,7 +147,7 @@ export class Allocation {
   }
 }
 
-export class ZlibContext {
+export class ZlibContext extends CallerMemory implements CompressionContext {
   readonly memory = new Allocation();
   private err = 0;
   private flush = 0;
@@ -168,15 +157,25 @@ export class ZlibContext {
   private windowBits = 0;
   private gzipIdBytesRead = 0;
   private dictionary: Uint8Array = new Uint8Array(0);
-  // ADR-0573 §1. Only continuation writes reuse the unconsumed input snapshot.
-  private input = { buffer: null as ArrayBufferLike | null, start: 0, end: 0, next: -1 };
-  /** The caller's `out` of the last write and how much of it zlib filled (next_out, in JS). */
+  /** The caller's `out` of the last write. */
   private out?: WeakRef<ArrayBufferLike>;
-  private cursor = 0;
   constructor(
     private readonly engineOf: () => ZlibEngine,
     private mode: number,
-  ) {}
+  ) {
+    super();
+  }
+
+  protected memoryError(): CompressionError {
+    return MEMORY_ERROR;
+  }
+
+  protected override inputFreed(): void {
+    if (this.memory.strm === 0) return;
+    // zlib must never see a pointer into a freed snapshot (params' deflate(Z_BLOCK) reads it).
+    this.engine.setU32(this.memory.strm + ZS.nextIn, 0);
+    this.engine.setU32(this.memory.strm + ZS.availIn, 0);
+  }
 
   init(
     level: number,
@@ -212,23 +211,11 @@ export class ZlibContext {
     return this.memory.dict;
   }
 
-  private dropInput(): void {
-    if (this.memory.input === 0) return;
-    this.engine.free(this.memory.input);
-    this.memory.input = 0;
-    this.input.buffer = null;
-    if (this.memory.strm !== 0) {
-      // zlib must never see a pointer into a freed snapshot (params' deflate(Z_BLOCK) reads it).
-      this.engine.setU32(this.memory.strm + ZS.nextIn, 0);
-      this.engine.setU32(this.memory.strm + ZS.availIn, 0);
-    }
-  }
-
   close(): void {
     this.memory.release();
     this.mode = NONE;
     this.dictionary = new Uint8Array(0);
-    this.input.buffer = null;
+    this.forgetInput();
     this.out = undefined;
   }
 
@@ -247,42 +234,6 @@ export class ZlibContext {
     return this.memory.strm;
   }
 
-  /** Input address, or zero for a null pointer. May throw WasmMemoryError. */
-  snapshot(bytes: Uint8Array | null): number {
-    if (bytes === null || byteLengthOf(bytes) === 0) {
-      this.dropInput();
-      return 0;
-    }
-    const c = this.input;
-    const buffer = bufferOf(bytes);
-    const start = byteOffsetOf(bytes);
-    const end = start + byteLengthOf(bytes);
-    if (this.memory.input !== 0 && c.buffer === buffer && start === c.next && end === c.end)
-      return this.memory.input + (start - c.start);
-    const ptr = this.engine.copyIn(bytes);
-    this.dropInput();
-    this.memory.input = ptr;
-    this.input = { buffer, start, end, next: -1 };
-    return ptr;
-  }
-
-  /** zlib's bytes in [from, next_out) of a temporary out → the caller's `out` at its cursor. */
-  private copyOut(from: number, buffer?: ArrayBufferLike): void {
-    const to = this.engine.u32(this.memory.strm + ZS.nextOut);
-    if (!buffer || to <= from) return;
-    let view: Uint8Array;
-    try {
-      view = new Uint8Array(buffer);
-    } catch {
-      return; // transferred
-    }
-    // Shrunk since: C writes on past the new end, seen only if the buffer grows again (declared).
-    const visible = min(to - from, byteLengthOf(view) - this.cursor);
-    if (visible > 0)
-      apply(set, view, [this.engine.heap().subarray(from, from + visible), this.cursor]);
-    this.cursor += to - from;
-  }
-
   /** SetBuffers + SetFlush + DoThreadPoolWork. Free the temporary output before returning. */
   work(flush: number, inPtr: number, inLen: number, out: OutputMemory): CompressionError | null {
     this.stream();
@@ -297,7 +248,7 @@ export class ZlibContext {
       e.setU32(this.memory.strm + ZS.availOut, out.length);
       this.flush = flush;
       this.doThreadPoolWork();
-      this.copyOut(outPtr, out.buffer);
+      this.copyOut(outPtr, e.u32(this.memory.strm + ZS.nextOut), out.buffer);
       // Only a future deflateParams can write here. WeakRef pins its target
       // through the turn, so never create one for a finished stream.
       this.out =
@@ -310,10 +261,7 @@ export class ZlibContext {
       if (outPtr !== 0) e.free(outPtr);
       e.setU32(this.memory.strm + ZS.nextOut, 0); // the next zlib call that writes gets its own buffer
     }
-    const availIn = e.u32(this.memory.strm + ZS.availIn);
-    if (availIn === 0) this.dropInput();
-    else if (this.memory.input !== 0)
-      this.input.next = this.input.start + (inPtr - this.memory.input) + inLen - availIn;
+    this.keepRest(inPtr + inLen, e.u32(this.memory.strm + ZS.availIn));
     return this.getErrorInfo();
   }
 
@@ -452,7 +400,8 @@ export class ZlibContext {
       try {
         e.setU32(this.memory.strm + ZS.nextOut, room);
         this.err = e.x.deflateParams(this.memory.strm, level, strategy);
-        if (this.out) this.copyOut(room, apply(deref, this.out, []));
+        if (this.out)
+          this.copyOut(room, e.u32(this.memory.strm + ZS.nextOut), apply(deref, this.out, []));
       } finally {
         if (room !== 0) e.free(room);
         e.setU32(this.memory.strm + ZS.nextOut, 0);

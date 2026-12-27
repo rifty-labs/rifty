@@ -89,8 +89,8 @@ export function holdPort(port: number): () => void {
  * Who answers for `port`; 0: nobody. The table knows from the `listen` on, and which one. Without it
  * the lock says that there is one.
  */
-export async function portHolder(port: number): Promise<number> {
-  if (hasPortTable()) return portOwner(port);
+export async function portHolder(port: number, table: boolean): Promise<number> {
+  if (table) return portOwner(port);
   return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
 }
 
