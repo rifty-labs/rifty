@@ -103,6 +103,8 @@ export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
 export interface NodeNetworkFetch {
   (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  /** Tells the program which headers of its WebSocket upgrade stay behind. */
+  readonly upgradeHeaders?: (url: string, headers: Readonly<Record<string, string>>) => void;
   readonly loop?: {
     /** `kind`: as `process.getActiveResourcesInfo()` names it. */
     ref(kind: string): void;
@@ -136,12 +138,14 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
 
 /**
  * The realm's `fetch` as `node:http`'s transport. Chromium streams no upload over HTTP/1.1: in a browser
- * a streamed body goes once it ended, with the length it has.
+ * a streamed body goes once it ended, with the length it has, and no request takes the cookies of the page's
+ * user along or leaves one: `fetch` does both on the page's own origin unless told.
  */
 export function uploadingFetch(native: typeof fetch): typeof fetch {
   // Read once, before a program can define one.
   if (browserGlobals().location === undefined) return native;
-  return async (url, { duplex, ...init }: RequestInit & { duplex?: string } = {}) => {
+  return async (url, { duplex, ...asked }: RequestInit & { duplex?: string } = {}) => {
+    const init: RequestInit = { ...asked, credentials: 'omit' };
     const { body, headers, method = 'GET', signal } = init;
     const whole = duplex && body ? await wholeBody(body, signal) : undefined;
     const header = (name: string): string | undefined =>
@@ -175,15 +179,13 @@ export function fetchNodeNetwork(
   init: RequestInit,
   lifetime?: 'socket',
 ): Promise<Response> {
-  const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
-    NODE_NETWORK_FETCH
-  ];
+  const transport = nodeNetwork();
   return transport === undefined
     ? uploadingFetch(globalThis.fetch)(url, init)
     : transport(url, init, lifetime);
 }
 
-/** A socket can hold the guest loop between requests, or unref even during fetch. */
-export function nodeNetworkLoop() {
-  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
+/** The realm's own; its `loop`: a socket can hold the guest loop between requests, or unref even during fetch. */
+export function nodeNetwork(): NodeNetworkFetch | undefined {
+  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH];
 }

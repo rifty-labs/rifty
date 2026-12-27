@@ -1,0 +1,1 @@
+- `git commit` of what is staged runs the repository's `pre-commit`, `prepare-commit-msg`, `commit-msg` and `post-commit`, husky's too. They can reject the commit, stage fixes and edit the message. `-n` skips only `pre-commit` and `commit-msg`. With `-a`, `-i`, `-o` or paths the hooks still do not run, and the commit names them.

@@ -29,6 +29,7 @@ export {
   startCpuTime,
   tickQueued,
   turnEvents,
+  turnThrew,
   turnMustWait,
 } from './turn.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';

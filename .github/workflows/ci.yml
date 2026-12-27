@@ -315,11 +315,11 @@ jobs:
       # light parallelism for speed needs the owner to survive concurrent boots.
       - if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
-      # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
-      # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
+      # Packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
+      # bundle budgets, then the Workbench and React journeys. Each installs its own fixture from
       # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
-      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
-      # EPYC 7763 (~820 s).
+      # throwing still runs the rest. Shared timeout (before React, ~820 s on
+      # EPYC 7763).
       - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
         timeout-minutes: 28
@@ -461,13 +461,12 @@ jobs:
     # Sharded across machines, workers:1 inside (one owner boot per machine; concurrent
     # boots starve the owner on shared runners). tools/ci/run-shard.mjs plans by recorded
     # durations (LPT over spec files) — the node-streams carrier is one file among them.
-    # 6 shards, CI 2026-12-04..06: 55.4 test-min; the largest file (streams-scenario,
-    # 12.4) floors the longest shard, the other five ≈ 8.6 each — still under that floor
-    # on a ×1.45 slower runner (run 47594598259), where 5 shards would reach ≈ 15.7.
+    # 9 shards, median of 4 candidates 2026-12-27: 183.6 test-min (55.4 on 2026-12-04..06); the
+    # largest file (node-file-parity, 20.0) floors the longest shard, 9 plan it at 20.4 (6: 30.6).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
@@ -512,11 +511,12 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
-    # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
+    # Sharded as browser-unit-chromium: 78.3 test-min on 2026-12-27 → 4 × ≈ 19.6 (2: 39.2, the
+    # candidate's longest job).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model

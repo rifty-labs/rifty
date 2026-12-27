@@ -42,7 +42,13 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    `QueuedRequest`).
 5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
    async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
-   as in Node.
+   as in Node. Where programs run one after another in one realm (no-COI) the wrappers end with the program, and
+   these slots are again what they were at its start (`captureAsyncContext`; Corrections, 2026-12-27); after one
+   that is locked the Worker is replaced, and a wrapper locked in place serves the rest of the shell line. Two programs never overlap there: a pipeline's stages run one after another,
+   `&` is refused, `xargs` runs one, an npm script runs inside its line or in a child Worker. What an ended program
+   still has pending in the browser (`AbortSignal.timeout`) runs on beside the next
+   (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`). Code of `runtime.eval` lives
+   beside programs, so after an eval the wrappers stay on for the realm's life.
 6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's
    text in the generated `node:events` set (ADR-0580), over an `async_context_frame` binding that
    reads and writes the cell.
@@ -126,3 +132,11 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
 - Guard: parity `async_hooks/*`, `http/async-local-storage*`; unit `async-context-rewrite.test.ts`; opt-in
   `integration/async-context-rewrite` (random programs and test262, with and without the rewrite);
   Chromium `e2e/async-local-storage`, `no-coi/no-coi-async-local-storage`.
+
+## Corrections
+
+- 2026-12-27 — §5: before, the first `AsyncLocalStorage` of a no-COI program cost its Worker: the wrapper of
+  `queueMicrotask`, no own name of the global then, was a slot that could not go. Since ADR-0703 §4 it can, so the
+  Worker stays and the wrappers are taken off. Measured in Chromium 148, a program after one with a store against the same
+  in a realm without: left on, `then` +60 %, `for await` over an async generator +65 %, `await` +20–40 %; taken off, `then`
+  the same, `await` +7 %, the generator loop +24 % (13 ns a step). `no-coi-shared-realm.spec.ts`.

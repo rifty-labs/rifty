@@ -472,16 +472,46 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
           `EPERM: ${target.mount.guest} is a mount point`,
         );
       }
-      if (source.mount !== target.mount) {
-        throw new VfsError(
-          'EXDEV',
-          normalizePath(src),
-          `EXDEV: cross-device link not permitted, rename '${normalizePath(src)}' -> '${normalizePath(dst)}'`,
-        );
-      }
+      assertOneMount('rename', src, dst, source.mount, target.mount);
       this.inner.renameSync(source.owner, target.owner);
     });
   }
+
+  /**
+   * vfs `hardLink`: {@link assertOneMount}. A twin new name keeps `EPERM` (Linux `EROFS`; no CI
+   * row: `backlog/runtime-js/fs-link-onto-read-only-mount-erofs`).
+   */
+  assertLinkable(existing: string, newPath: string): void {
+    this.run(() => {
+      const target = this.mountOf(newPath);
+      if (target?.area === 'twin') return;
+      assertOneMount('link', existing, newPath, this.mountOf(existing), target);
+    });
+  }
+
+  /** The mount a name is on: a virtual ancestor's covering one; `null` outside every mount. */
+  private mountOf(path: string): GuestMount | null {
+    const resolved = this.resolve(path);
+    if (resolved.kind === 'virtual') return resolved.covering;
+    return resolved.kind === 'mount' ? resolved.mount : null;
+  }
+}
+
+/** `rename(2)`, `link(2)`: two names on different mounts are `EXDEV`. */
+function assertOneMount(
+  syscall: string,
+  src: string,
+  dst: string,
+  source: GuestMount | null,
+  target: GuestMount | null,
+): void {
+  if (source === target) return;
+  const [from, to] = [normalizePath(src), normalizePath(dst)];
+  throw new VfsError(
+    'EXDEV',
+    from,
+    `EXDEV: cross-device link not permitted, ${syscall} '${from}' -> '${to}'`,
+  );
 }
 
 const MOUNT_POINT = (guest: string, operation: string): VfsError =>

@@ -155,6 +155,20 @@ export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
 }
 
+/** `net.BlockList` and `net.SocketAddress`, and the check of an option that takes a list. */
+export interface NetAddresses {
+  readonly BlockList: object;
+  readonly SocketAddress: object;
+  checkBlockList(value: unknown): void;
+}
+/** Getters whose first read loads a file: `import` of the builtin leaves them unread, their value never changes. */
+export const fileGetters = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<object>();
+/** Set by runtime-js, which reads their file (ADR-0640); `net` asks at their first use. */
+export let netAddresses: (() => NetAddresses) | undefined;
+export function registerNetAddresses(read: NonNullable<typeof netAddresses>): void {
+  netAddresses = read;
+}
+
 /**
  * Base's `FileHandle.readLines` takes readline's internal `Interface` from here: the readline group
  * registers it, its absence a refusal naming the capability (ADR-0621).

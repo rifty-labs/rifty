@@ -42,8 +42,9 @@ What Next needs of them, taking one out at a time:
 
 ## Without COI
 
-2026-12-27: `startBin` serves the page of 16.5.3 (ADR-0693); the page after an edit, and `npm run dev` with its preview, are not shown yet
-(`distribution/no-coi-command-port-preview`).
+2026-12-27: `startBin` serves the page of 16.5.3 (ADR-0693); `npm run dev` has its preview by the `ports` event, an edit is
+a hot update (ADR-0706).
+On a site of any name, without `allowedDevOrigins` (ADR-0702).
 
 ## Acceptance
 

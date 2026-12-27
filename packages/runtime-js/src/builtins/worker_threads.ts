@@ -34,6 +34,7 @@ import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { letsOut } from '../internal/throw-place.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
@@ -433,9 +434,14 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.process ?? null,
       this.ownerBootstrap?.federated ?? false,
     );
+    let returned = false;
     try {
-      return runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
+      const heard = runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
+      returned = true;
+      return heard;
     } finally {
+      // Node's port hands the others on: thrown on from its own source.
+      if (!returned && event !== 'exit') letsOut('listener');
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
         previousBootstrap?.federated ?? false,
@@ -610,9 +616,13 @@ function environment(): Map<unknown, unknown> {
   return data;
 }
 
+/** Its `constructor` is the realm's wrapper once there is one, whatever the program puts on the global. */
+const BroadcastChannelPrototype = globalThis.BroadcastChannel?.prototype;
+
 export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown> {
   const worker_threads: Record<string, unknown> = {
     Worker: ctor,
+    MessagePort: globalThis.MessagePort,
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
@@ -625,22 +635,24 @@ export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown
       kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
-  Object.defineProperties(worker_threads, {
-    // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
-    // Assignment still works as on Node's writable data property.
-    MessageChannel: {
-      enumerable: true,
-      configurable: true,
-      get: nodeMessageChannel,
-      set(value: unknown) {
-        Object.defineProperty(worker_threads, 'MessageChannel', {
-          value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        });
-      },
+  // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
+  // Assignment still works as on Node's writable data property.
+  const late = (name: string, get: () => unknown): PropertyDescriptor => ({
+    enumerable: true,
+    configurable: true,
+    get,
+    set(value: unknown) {
+      Object.defineProperty(worker_threads, name, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     },
+  });
+  Object.defineProperties(worker_threads, {
+    MessageChannel: late('MessageChannel', nodeMessageChannel),
+    BroadcastChannel: late('BroadcastChannel', () => BroadcastChannelPrototype?.constructor),
     isMainThread: {
       enumerable: true,
       get: () => activeWorkerContext() === null,

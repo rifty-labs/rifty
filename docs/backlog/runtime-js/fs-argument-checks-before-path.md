@@ -5,7 +5,7 @@ title: A `node:fs` member checks its own arguments before the path is read
 created: 2026-12-10
 why: "Node validates every argument (options, data, mode, flags, dest) before it touches the path; rifty's members read the path first, so a bad option meets the path's error (`ENOENT`, `EINVAL`, `EISDIR`) or none at all: a program relying on Node's `ERR_INVALID_ARG_*` sees another error"
 sources: [PR-757]
-code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-members.ts, packages/runtime-js/src/builtins/fs-arguments.ts, packages/runtime-js/src/builtins/fs-cp.ts, packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/builtins/fs-entry-ops.ts]
+code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-members.ts, packages/runtime-js/src/builtins/fs-arguments.ts, packages/runtime-js/src/builtins/fs-cp/copy-paths.ts, packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/builtins/fs-entry-ops.ts]
 ---
 
 ## Context

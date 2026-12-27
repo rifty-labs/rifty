@@ -114,6 +114,95 @@ export const roundFourCases: readonly ProcessLifecycleCase[] = [
   ),
 ];
 
+/** A body the reader takes later: its writer's throw is the process's, a reader that keeps nothing ends it. */
+const PIPED =
+  "require('node:stream').Readable.from(Array.from({ length: 80 }, () => Buffer.alloc(1e5))).pipe(res);";
+const httpProgram = (
+  name: string,
+  serve: string,
+  extra = '',
+  fatal?: string,
+  read = 'setTimeout(() => res.resume(), 50);',
+) =>
+  program(
+    name,
+    `${EXIT_ROW}
+const http = require('node:http');
+${extra}
+const server = http.createServer((req, res) => {
+  ${serve}
+});
+server.listen(0, () => http.get({ port: server.address().port, agent: false }, (res) => {
+  ${read}
+  res.on('end', () => { console.log('L|end'); server.close(); });
+}));`,
+    fatal === undefined ? {} : { fatal },
+  );
+export const httpBodyCases: readonly ProcessLifecycleCase[] = [
+  httpProgram(
+    'http-write-callback-handler',
+    "res.write(Buffer.alloc(8e6), () => { res.end(); process.nextTick(() => console.log('L|tick')); throw new Error('of-write'); });",
+    "process.on('uncaughtException', (e, o) => console.log('L|caught', e.message, o));",
+  ),
+  httpProgram(
+    'http-write-callback-fatal',
+    "res.write(Buffer.alloc(8e6), () => { res.end(); process.nextTick(() => process.exit(0)); throw new Error('FATAL-WRITE'); });",
+    '',
+    'FATAL-WRITE',
+  ),
+  httpProgram(
+    'http-drain-fatal',
+    "res.write(Buffer.alloc(8e6)); res.once('drain', () => { res.end(); throw new Error('FATAL-DRAIN'); });",
+    '',
+    'FATAL-DRAIN',
+  ),
+  httpProgram('http-pipe-discarded', PIPED),
+  httpProgram(
+    'http-pipe-readable',
+    PIPED,
+    '',
+    undefined,
+    "let n = 0; res.on('readable', () => { for (let d; (d = res.read()) !== null; ) n += d.length; }).on('end', () => console.log('L|read', n));",
+  ),
+  // An upload, read so too, and one whose client leaves while it is read.
+  ...['req.resume();', "req.on('readable', () => { while (req.read() !== null); });"].map(
+    (read, i) =>
+      program(
+        `http-upload-${['discarded', 'readable'][i]}`,
+        `${EXIT_ROW}
+const http = require('node:http');
+const server = http.createServer((req, res) => {
+  ${read}
+  req.on('end', () => { console.log('L|end'); res.end(); server.close(); });
+});
+server.listen(0, () => {
+  const req = http.request({ port: server.address().port, agent: false, method: 'POST' }, (res) => res.resume());
+  let left = 20;
+  const go = () => {
+    while (left-- > 0) if (!req.write(Buffer.alloc(1e5))) return void req.once('drain', go);
+    req.end();
+  };
+  go();
+});`,
+      ),
+  ),
+  program(
+    'http-upload-client-leaves',
+    `${EXIT_ROW}
+const http = require('node:http');
+let client;
+const server = http.createServer((req) => {
+  req.once('readable', () => client.destroy());
+  req.on('aborted', () => console.log('L|aborted')).on('close', () => console.log('L|closed'));
+});
+server.listen(0, () => {
+  client = http.request({ port: server.address().port, agent: false, method: 'POST' });
+  client.on('error', () => {}).on('close', () => server.close());
+  client.end('x');
+});`,
+  ),
+];
+
 export const poolExitCases = exitRoutes.map((route) =>
   program(`pool-exit-${route}`, exitProgram(route)),
 );
@@ -122,6 +211,7 @@ export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,
   ...fatalStatusCases,
   ...roundFourCases,
+  ...httpBodyCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',
@@ -419,6 +509,42 @@ catch { console.log('L|exec-failed'); }`,
 setTimeout(() => process.exit(0), 1);`,
     },
     nodeArgv: ['xs-fatal-parent.cjs'],
+  },
+  // Nothing a fatal error left queued runs; what was written before arrives whole. The parent is busy
+  // from the child's first output on, so a child that only unwinds prints its queue before it is ended.
+  {
+    name: 'fatal-ends-the-queue',
+    files: {
+      'fatal-parent.cjs': `const { spawn } = require('node:child_process');
+const run = (route) => new Promise((resolve) => {
+  const child = spawn('node', ['fatal-child.cjs', route], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  child.stdout.once('data', () => { const end = Date.now() + 200; while (Date.now() < end); });
+  child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+  child.stderr.setEncoding('utf8').on('data', (d) => { err += d; });
+  child.on('close', (code) => {
+    console.log(['L|' + route, code, out.length, out.trim().split('\\n').slice(1).join(), err.split('Error: failed').length - 1].join(' '));
+    resolve();
+  });
+});
+(async () => { for (const route of ['entry', 'timer', 'tick', 'listener', 'exit listener', 'rejection', 'promise']) await run(route); })();`,
+      'fatal-child.cjs': `const route = process.argv[2];
+const queue = () => {
+  process.nextTick(() => console.log('tick'));
+  queueMicrotask(() => console.log('microtask'));
+  setImmediate(() => console.log('immediate'));
+};
+const fail = () => { queue(); throw new Error('failed'); };
+process.on('exit', (code) => { console.log('exit ' + code); if (route === 'exit listener') queue(); });
+console.log('x'.repeat(40_000));
+if (route === 'timer') setTimeout(fail, 1);
+else if (route === 'tick') process.nextTick(fail);
+else if (route === 'listener') { process.on('uncaughtException', fail); throw new Error('first'); }
+else if (route === 'rejection') { process.on('unhandledRejection', fail); Promise.reject(1); }
+else if (route === 'promise') Promise.reject(new Error('failed'));
+else fail();`,
+    },
+    nodeArgv: ['fatal-parent.cjs'],
   },
   {
     name: 'exec-sync-child',

@@ -13,6 +13,7 @@ import {
   tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
+import { checkBlockList } from '../address-classes.ts';
 import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
@@ -379,8 +380,8 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   // net.js:494, :499: read only with a handle
   row('pauseOnCreate', 'net'),
   row('manualStart', 'net'),
-  // net.js:515: rifty has no net.BlockList, so no value is one
-  row('blockList', 'net', truthy, (v) => v && type('options.blockList', 'an net.BlockList', v)),
+  // net.js:515: no address is known here to check
+  row('blockList', 'net', truthy, (v) => v && checkBlockList(v)),
   // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
   row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
   row('session', 'tls', truthy, (v) => {

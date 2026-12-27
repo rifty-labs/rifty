@@ -97,10 +97,12 @@ export {
   admitPool,
   admitTask,
   admitTick,
+  callProgram,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
+  setCallbackRunner,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {
@@ -114,6 +116,10 @@ export {
   tlsDefaults,
   forgetBuiltin,
   connectHttpTls,
+  registerNetAddresses,
+  netAddresses,
+  fileGetters,
+  type NetAddresses,
   registerReadLines,
   readLinesInterface,
   registerWebStreams,

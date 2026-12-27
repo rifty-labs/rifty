@@ -58,6 +58,7 @@ import {
   decodeSignal,
   firstPidAt,
   pidAfter,
+  signalBit,
 } from './process-signals.ts';
 import { decodeProcessSnapshot, rpcString, tableLine } from './process-snapshot.ts';
 import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
@@ -349,10 +350,11 @@ export class ProcessManager {
         parentToChild.on('message', h);
         return () => parentToChild.off('message', h);
       },
-      onSignal(catchSignal) {
+      onSignal(catchSignal, only) {
         if (!manager.isLive(record)) return;
         record.catchSignal = catchSignal;
-        federation?.caughtSignals(ALL_SIGNALS); // It answers when asked.
+        record.caughtSignals = !catchSignal ? 0 : only ? signalBit(only) : ALL_SIGNALS;
+        federation?.caughtSignals(record.caughtSignals); // It answers when asked.
       },
       signal: abortController.signal,
     };

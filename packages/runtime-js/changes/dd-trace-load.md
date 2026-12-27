@@ -1,0 +1,3 @@
+- `net.BlockList` and `net.SocketAddress`: Node v24.16.0's own classes over a port of its native address code.
+- `process.config` is there, frozen as in Node, with empty `variables` and `target_defaults`: `require('dd-trace')` threw without it.
+- `@riftydev/runtime-js/node-sockets.js`: a file the first `net.BlockList` or `net.SocketAddress` reads (ADR-0640).

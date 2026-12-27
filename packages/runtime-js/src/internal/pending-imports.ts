@@ -3,9 +3,8 @@
  * keeps `main`'s outcome, they hold the loop exactly as each import job did before ADR-0594:
  * from the import's start until its promise settles. Elsewhere the count holds nothing.
  * - Shared realm (no-COI toolchain): it outlives its runs, so no run may end before its code does.
- * - Uncounted source: the program made a `MessageChannel` or a `Worker` (a child process too:
- *   rifty's spawn makes a channel); Node refs a port while it has a `'message'` listener, rifty
- *   cannot count that (ADR-0447 gap).
+ * - Uncounted source: the program made a `MessageChannel` or a `Worker`; Node refs a port while it
+ *   has a `'message'` listener, rifty cannot count that of a pair split between threads (ADR-0447 gap).
  */
 import { realmRecord } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';

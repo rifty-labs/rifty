@@ -34,9 +34,6 @@ Workbench (dev server, kernel child), no-COI SDK (dev server):
 - Loss against main: `emit('error', 'str')` printed its text in the log and the fatal print there; so did
   `addAbortListener(null, f)` (isolate): `.stack`, `inspect`, fatal print `TypeError: The "signal" argument
   must be an instance of AbortSignal. Received null` on main, bare `TypeError` here (`String(err)` is Node's).
-- Workbench/SDK print no `{ code }` in the fatal print with a function in the slot either (pin
-  `error-with-props`, `tests/browser-unit/fixtures/node-file-pins.json`; owner
-  `runtime-js/fatal-report-node-shape`): not part of this loss.
 - Not run: production builds; in-process; `console.log` of the first two errors on Workbench/SDK;
   the three codes no probe threw (`ERR_INTERNAL_ASSERTION`, `ERR_INVALID_ARG_VALUE`,
   `ERR_SOCKET_BAD_PORT`); the other ways to empty the slot
@@ -44,8 +41,7 @@ Workbench (dev server, kernel child), no-COI SDK (dev server):
 
 Exposure: the stream core (`runtime-js/stream-core-node-sources`, 8c) throws from these codes.
 
-Dedup: `node-error-code-label` (rifty's hand-built errors), `fatal-report-node-shape` (report shape),
-none holds this state.
+Dedup: `node-error-code-label` (rifty's hand-built errors): it does not hold this state.
 
 ## Question
 

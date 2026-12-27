@@ -388,12 +388,16 @@ class Timeout {
           if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
-          if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
-            timer._idleTimeout = repeat;
-            timer.#arm(trunc(repeat), start);
-          } else if (timer.#raw === undefined) destroy(timer);
-          closeTurn(turn, returned);
-          dueReads.ran();
+          try {
+            if (repeat && timer._idleTimeout !== -1 && !dying(timer)) {
+              timer._idleTimeout = repeat;
+              timer.#arm(trunc(repeat), start);
+            } else if (timer.#raw === undefined) destroy(timer);
+          } finally {
+            // Whatever a program made of `_repeat`: the realm runs on.
+            closeTurn(turn, returned);
+            dueReads.ran();
+          }
         }
       };
     }
@@ -665,7 +669,6 @@ export const timers = {
   clearInterval,
   setImmediate,
   clearImmediate,
-  queueMicrotask: globalThis.queueMicrotask,
   get promises() {
     return timersPromises;
   },

@@ -203,6 +203,16 @@ console.log(text);`,
     argv: ['main.mjs'],
   },
   {
+    // The ports rifty runs a child over are not the program's (ADR-0594 §6).
+    name: 'tla-unsettled-after-child',
+    files: {
+      'main.mjs': `import { execFile } from 'node:child_process';
+execFile(process.execPath, ['-p', '1'], (error, stdout) => console.log(error, stdout.trim()));
+await new Promise(() => {});`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
     name: 'tla-before-exit',
     files: {
       'main.mjs': `let r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');`,
@@ -223,5 +233,6 @@ export const noCoiNeverEnding: ReadonlySet<string> = new Set([
   'tla-exit-listener',
   'tla-cjs-import-never-settles',
   'tla-unsettled-shell-line',
+  'tla-unsettled-after-child',
   'tla-before-exit',
 ]);

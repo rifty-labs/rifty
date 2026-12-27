@@ -207,6 +207,72 @@ test('no registry is a valid connection state; per-call host install does not si
   expect(value.notes.join('\n')).toMatch(/no registry.*connected/i);
 });
 
+test("the page's writes amid an install stay, and the tree is whole, as with npm", async ({
+  page,
+}) => {
+  const meanwhile = { ...initialManifest, description: 'edited meanwhile' };
+  const reference = await registry.native(['ms'], {}, [], meanwhile);
+  let entered!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  registry.hold(async (path) => {
+    if (path !== '/ms') return;
+    entered();
+    await held;
+  });
+  await page.goto('/no-coi-harness.html');
+  try {
+    const ended = page.evaluate(
+      async ({ root, registryUrl, initialManifest }) => {
+        const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await sdk.createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            registryUrl,
+          },
+        });
+        const project = sandbox.project({ root: '/project' });
+        Object.assign(globalThis, { amid: { sandbox, project } });
+        await project.fs.writeFile('package.json', JSON.stringify(initialManifest));
+        const { exitCode, stderr } = await project.run('npm install ms').completion;
+        const pkg = JSON.parse(await project.fs.readFile('package.json', 'utf8'));
+        const own = await project.fs.readFile('node_modules/own/index.js', 'utf8');
+        const used = await project.run("node -p \"require('ms')('2 days')\"").completion;
+        const again = await project.run('npm install').completion;
+        sandbox.dispose();
+        return { exitCode, stderr, pkg, own, used: used.stdout, again: again.exitCode };
+      },
+      { root, registryUrl: registry.origin, initialManifest },
+    );
+    await Promise.race([requested, ended]);
+    await page.evaluate(async (manifest) => {
+      const { sandbox, project } = Reflect.get(globalThis, 'amid');
+      await sandbox.fs.writeFile('/project/package.json', manifest);
+      await project.fs.writeFile('node_modules/own/index.js', 'own');
+      await project.fs.writeFile('node_modules/ms/index.js', 'not a package yet');
+    }, JSON.stringify(meanwhile));
+    release();
+    expect(await ended).toMatchObject({
+      exitCode: 0,
+      pkg: reference.pkg,
+      own: 'own',
+      used: '172800000\n',
+      again: 0,
+    });
+  } finally {
+    release();
+    registry.hold();
+  }
+});
+
 test('install shares busy admission and Stop settles the real held registry request', async ({
   page,
 }) => {
@@ -263,7 +329,7 @@ test('install shares busy admission and Stop settles the real held registry requ
         const project = sandbox.project({ root: '/project' });
         const run = await project.run('echo forbidden').completion;
         const file = await project.fs
-          .writeFile('forbidden.txt', 'bad')
+          .writeFile('beside.txt', 'kept')
           .then(() => 'written', sdk.sandboxErrorKind);
         const install = await sandbox.toolchain
           .install({ cwd: '/project', registryUrl })
@@ -277,7 +343,7 @@ test('install shares busy admission and Stop settles the real held registry requ
     );
     expect(observed).toMatchObject({
       run: 'busy',
-      file: 'busy',
+      file: 'written',
       install: 'busy',
       stopped: { status: 'cancelled', worker: 'retained' },
       manifest: '{"name":"held","version":"1.0.0"}',

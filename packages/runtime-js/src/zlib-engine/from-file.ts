@@ -1,10 +1,12 @@
 /**
- * The browser's `internalBinding('zlib')`: `zlib.wasm` and `brotli.wasm` are files, each read by the
- * first operation that needs it (ADR-0640). The isolate guest, which has no file to read, takes
- * `index.ts`.
+ * The browser's `internalBinding('zlib')`: `zlib.wasm` and `brotli.wasm`, each a module and the JS that
+ * drives it, are files read by the first operation that needs them (ADR-0640). The isolate guest, which
+ * has no file to read, takes `index.ts`.
  */
-import { type AssetFile, loadAsset } from '../internal/asset-file.ts';
-import { BrotliEngine, ZlibEngine } from './engine';
+import { NotImplementedError } from '@riftydev/io/errors';
+import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
+import { type AssetFile, atLoad, loadAsset, runScript } from '../internal/asset-file.ts';
+import type { BrotliEngine } from './brotli';
 import { brotliAssetUrl, zlibAssetUrl } from './generated/asset-url.ts';
 import {
   type BrotliBinding,
@@ -13,38 +15,50 @@ import {
   createBrotliBinding,
   createZlibBinding,
 } from './handle';
+import { realm } from './realm';
+import type { ZlibEngine } from './zlib';
 
 export type { ScheduleWork } from './handle';
 
 const { Module } = WebAssembly;
+const { customSections } = Module;
 const enqueue = queueMicrotask;
 const neededBy = 'node:zlib';
+const host = {
+  NotImplementedError,
+  bufferOf,
+  byteLengthOf,
+  byteOffsetOf,
+  nativeViewBytes,
+  realm,
+};
 
-/** The file's module is one per realm, kept once an engine ran from it. */
-function engineLoader<E>(
-  file: AssetFile,
-  engineOf: (module: () => WebAssembly.Module) => E,
-): () => E {
-  let compiled: WebAssembly.Module | undefined;
+/** The file's module and JS are one per realm, kept once an engine ran from them. */
+function engineLoader<E>(file: AssetFile, section: string): () => E {
+  let makeEngine: (() => E) | undefined;
   return () => {
-    const known = compiled;
-    if (known !== undefined) return engineOf(() => known);
+    if (makeEngine !== undefined) return makeEngine();
     return loadAsset(file, (bytes) => {
       const module = new Module(bytes);
-      const engine = engineOf(() => module);
-      compiled = module;
+      const lib = customSections(module, section)[0];
+      if (lib === undefined)
+        throw new Error(`no ${section} in it: another file, or another release's`);
+      const Engine = runScript<new (source: () => WebAssembly.Module) => E>(lib, host);
+      const make = () => new Engine(() => module);
+      const engine = make();
+      makeEngine = make;
       return engine;
     });
   };
 }
 
-const loadZlib = engineLoader(
-  { name: 'zlib.wasm', neededBy, sibling: zlibAssetUrl },
-  (module) => new ZlibEngine(module),
+const loadZlib = engineLoader<ZlibEngine>(
+  { name: 'zlib.wasm', neededBy, sibling: atLoad(zlibAssetUrl) },
+  'rifty:zlib',
 );
-const loadBrotli = engineLoader(
-  { name: 'brotli.wasm', neededBy, sibling: brotliAssetUrl },
-  (module) => new BrotliEngine(module),
+const loadBrotli = engineLoader<BrotliEngine>(
+  { name: 'brotli.wasm', neededBy, sibling: atLoad(brotliAssetUrl) },
+  'rifty:brotli',
 );
 
 /** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */

@@ -12,7 +12,7 @@ import {
   hasPortTable,
   isLoopbackHost,
   loadBuiltin,
-  nodeNetworkLoop,
+  nodeNetwork,
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
@@ -20,6 +20,7 @@ import {
 import { bindFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { AbortController } from '@riftydev/io/internal/web-classes';
+import { checkBlockList } from '../address-classes.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
@@ -171,7 +172,7 @@ export class Socket extends ClientSocket {
   #preAborted = false;
   #processEnd: AbortSignal | undefined;
   readonly #retire = (): void => void this.destroy();
-  readonly #loop = nodeNetworkLoop();
+  readonly #loop = nodeNetwork()?.loop;
   /** Behind the TLS handshake, as a write from a `'connect'` listener. */
   #secured: (() => void) | undefined;
   declare secureConnecting?: boolean;
@@ -180,6 +181,11 @@ export class Socket extends ClientSocket {
     for (const key of NO_HANDLE)
       if ((options as Options | null)?.[key] != null)
         throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
+    const { blockList } = (options as Options | null) ?? {};
+    if (blockList) {
+      checkBlockList(blockList);
+      throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
+    }
     const { allowHalfOpen = false, highWaterMark, readable, writable, signal } = options ?? {};
     super(undefined, { allowHalfOpen, highWaterMark, readable, writable });
     if (signal) this.#listen(signal);

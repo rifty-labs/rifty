@@ -8,6 +8,7 @@
 import {
   Buffer,
   NotImplementedError,
+  boundToGlobal,
   bufferConstants,
   getInspectMaxBytes,
   isAscii,
@@ -49,9 +50,10 @@ const nodeBuffer = {
   isAscii,
   kMaxLength,
   kStringMaxLength,
-  // Browser-native re-exports (present in both the Worker realm and Node ≥18).
-  btoa: g.btoa,
-  atob: g.atob,
+  // The browser's take no other `this` than the global; where that is the program's, `installGuestRealm`
+  // puts the global's own two here.
+  btoa: boundToGlobal(g.btoa),
+  atob: boundToGlobal(g.atob),
 } as Record<string, unknown>;
 
 Object.defineProperties(nodeBuffer, {

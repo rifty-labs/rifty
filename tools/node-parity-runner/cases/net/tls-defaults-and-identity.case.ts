@@ -36,5 +36,7 @@ for (const [host, cert] of [
   ['a.com', {}],
 ])
   console.log(host, check(host, cert));
+globalThis.URL = { createObjectURL() {} }; // as tests stub it
+console.log(check('::1', { subject: {}, subjectaltname: 'IP Address:0:0:0:0:0:0:0:1' }));
 `,
 } satisfies ParityCase;

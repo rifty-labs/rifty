@@ -305,6 +305,7 @@ export const STAGES = {
     'check:node-assert-drift',
     'check:node-domain-drift',
     'check:node-members-drift',
+    'check:node-sockets-drift',
     'check:npm-arborist-drift',
     'check:npm-image-pin', // ADR-0684: the loader's analysis rides the image
     'check:zlib-wasm-drift',
@@ -313,6 +314,7 @@ export const STAGES = {
     'check:node-crypto-drift',
     'check:vm-engine-drift',
     'check:module-hooks-drift',
+    'check:fs-cp-drift',
     'check:cjs-lexer-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
@@ -346,6 +348,7 @@ export const STAGES = {
     'check:maybe-sync', // ADR-0667
     'check:runtime-adapter-boundary', // ADR-0308
     'check:no-coi-start-io', // ADR-0620: sources only, in memory
+    'check:browser-names', // ADR-0703: the same graphs
     // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
     'check:third-party-manifest',
     'refs:check',
@@ -392,6 +395,7 @@ export const PROCESS_BLIND = new Set([
   'check:node-assert-drift',
   'check:node-domain-drift',
   'check:node-members-drift',
+  'check:node-sockets-drift',
   'check:npm-arborist-drift',
   'check:npm-image-pin',
   'check:zlib-wasm-drift',
@@ -400,6 +404,7 @@ export const PROCESS_BLIND = new Set([
   'check:node-crypto-drift',
   'check:vm-engine-drift',
   'check:module-hooks-drift',
+  'check:fs-cp-drift',
   'check:cjs-lexer-drift',
   'check:node-encoding-drift',
   'check:node-blob-drift',
@@ -433,6 +438,7 @@ export const PROCESS_BLIND = new Set([
   'check:maybe-sync',
   'check:runtime-adapter-boundary',
   'check:no-coi-start-io',
+  'check:browser-names',
   'build:libs',
   'build:playground',
   'check:es-floor',

@@ -47,3 +47,7 @@ package, copied its pool's rules, and was wrong where they differ between majors
 - Response names come in lower case and `1xx` heads are not seen: both already so in `node:http` here.
 - `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
 - Raw TCP between two programs of the project stays open: `net/raw-tcp-between-processes`.
+
+## Corrections
+
+- 2026-12-27 (ADR-0704): §4, outside, a `Host` other than the address is no refusal: the request goes out, stderr says so.

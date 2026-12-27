@@ -91,7 +91,9 @@ function canonicalizeIP(given: string): string | undefined {
   const text = given.replace(/%.*$/s, ''); // the zone, as inet_pton
   const kind = (loadBuiltin('net') as { isIP(value: string): number }).isIP(text);
   if (kind !== 6) return kind === 4 ? text : undefined;
-  const host = new globalThis.URL(`http://[${text}]`).hostname.slice(1, -1);
+  // Not the global one: a program may stub it.
+  const { URL } = loadBuiltin('url') as { URL: typeof globalThis.URL };
+  const host = new URL(`http://[${text}]`).hostname.slice(1, -1);
   return host.replace(/^::ffff:(\w+):(\w+)$/, (_, high: string, low: string) => {
     const bits = (Number.parseInt(high, 16) * 65536 + Number.parseInt(low, 16)) >>> 0;
     return `::ffff:${[24, 16, 8, 0].map((shift) => (bits >>> shift) & 255).join('.')}`;

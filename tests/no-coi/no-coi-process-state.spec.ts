@@ -325,6 +325,99 @@ for (const row of rows) {
   }
 }
 
+test('a file one runtime.eval writes or removes is so for the next', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const said = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/own/x.js', 'module.exports = "own"');
+        for (const code of [
+          `own('./x.js')`,
+          `(require('node:fs').writeFileSync('/own/package.json', '{"name":"me","exports":"./x.js"}'), 'written')`,
+          `own('me')`,
+        ]) {
+          const ran = await sandbox.runtime.eval(
+            `{ const own = require('node:module').createRequire('/own/a.js'); require('node:fs').appendFileSync('/said', ${code} + ' '); }`,
+          );
+          if (!ran.ok) return ran.error.message;
+        }
+        // A module that throws while it loads leaves Node's cache of found files on.
+        await sandbox.fs.writeFile('/own/part.js', '');
+        await sandbox.fs.writeFile('/own/part.json', '"json"');
+        await sandbox.fs.writeFile(
+          '/own/throws.cjs',
+          `require('./part'); require('node:fs').rmSync('/own/part.js'); throw require.resolve('../own/part');`,
+        );
+        for (const code of [
+          `__riftyImport('/own/throws.cjs').catch(said)`,
+          `said(require('node:module').createRequire('/own/a.js')('../own/./part'))`,
+        ]) {
+          const ran = await sandbox.runtime.eval(
+            `{ const said = (text) => require('node:fs').appendFileSync('/said', text + ' '); ${code}; }`,
+          );
+          if (!ran.ok) return ran.error.message;
+        }
+        return await sandbox.fs.readFile('/said', 'utf8');
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(said).toBe('own written own /own/part.js json ');
+});
+
+test('a file one command found and removed is looked for by the next', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const ran = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/app' });
+        for (const [path, text] of Object.entries({
+          'part.js': '',
+          'part.json': '"json"',
+          // A module that throws while it loads leaves Node's cache of found files on.
+          'throws.cjs': `require('./part'); require('node:fs').rmSync('part.js'); throw require.resolve('../app/part');`,
+          'swap.mjs': `await import('./throws.cjs').catch(console.log);`,
+          'late.mjs': `import { createRequire } from 'node:module';
+console.log(createRequire(import.meta.url)('./part'));`,
+        }))
+          await project.fs.writeFile(path, text);
+        const results = [];
+        for (const line of ['node swap.mjs', 'node late.mjs']) {
+          const { stdout, stderr, worker } = await project.run(line).completion;
+          results.push([stdout + stderr, worker]);
+        }
+        return results;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  // One realm runs both; Node, a process each, says the same.
+  expect(ran).toEqual([
+    ['/app/part.js\n', 'retained'],
+    ['json\n', 'retained'],
+  ]);
+});
+
 test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) => {
   test.setTimeout(120_000);
   const row = rows[0]!;

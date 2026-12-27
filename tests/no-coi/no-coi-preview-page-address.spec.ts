@@ -11,6 +11,7 @@ import {
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
+  proveLoadingFrames,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
@@ -95,6 +96,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('loading frames', () => proveLoadingFrames(page, url));
     await test.step('link menu', () => proveLinkMenu(page, url));
     await test.step('return', () => proveReturn(page, url));
     await test.step('blank', () => proveBlankClaimsNothing(page, url));
@@ -119,11 +121,13 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
   }
 });
 
+// Not `react-router dev`: it serves from a child process, whose module loading takes up to 30 s on a
+// CI runner (#1816). Its Vite plugin under `vite` itself.
 test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    await proveFramework(page, await project.serve('react-router', ['dev'], 5173), REACT_ROUTER);
+    await proveFramework(page, await project.serve('vite', [], 5173), REACT_ROUTER);
   } finally {
     await project.dispose();
   }

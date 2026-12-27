@@ -17,6 +17,7 @@ import {
   setLetters,
 } from './builtin-options.ts';
 import { type Builtin, parse } from './builtin.ts';
+import type { Call } from './builtin.ts';
 import { isLineBuiltin } from './command-names.ts';
 import { encodeText } from './commands/_line-text.ts';
 import { resolve, strerror } from './commands/_shared.ts';
@@ -25,9 +26,9 @@ import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
-import type { Call } from './runner.ts';
 import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
+import { readByShell, trap } from './traps.ts';
 
 export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
   if (!bash && name === 'echo') return dashEcho;
@@ -161,22 +162,27 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
 };
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
+  const last = state.exitTrap?.active ? state.exitTrap.status : state.status;
   if (!bash) {
-    const status = exitStatus(args, state.status);
+    const status = exitStatus(args, last);
     if (typeof status === 'number') throw new Exit(status);
     report(`exit: Illegal number: ${status.illegal}`);
     throw new Exit(2, false);
   }
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
-  if (word === undefined) throw new Exit(state.status);
+  if (word === undefined) throw new Exit(last, true, undefined, true);
   const n = bashNumber(word);
-  if (n === undefined || more !== undefined)
-    report(
-      `exit: ${n === undefined ? `${word}: numeric argument required` : 'too many arguments'}`,
-    );
-  // 5.3 goes on after a wrong number; 5.2 and dash end, as the line asks.
-  if (n === undefined) throw new Exit(2);
-  throw more === undefined ? new Exit(Number(BigInt.asUintN(8, n))) : new Exit(1, false);
+  if (n === undefined) {
+    report(`exit: ${word}: numeric argument required`);
+    // Bash 5.3 lets the action handle status 2. Outside EXIT the terminal ends the line.
+    if (state.exitTrap) return 2;
+    throw new Exit(2);
+  }
+  if (more !== undefined) {
+    report('exit: too many arguments');
+    throw state.exitTrap ? new Exit(state.exitTrap.status) : new Exit(1, false);
+  }
+  throw new Exit(Number(BigInt.asUintN(8, n)), true, undefined, true);
 };
 
 /** The one number `return` and `shift` take; none: `otherwise`. */
@@ -278,7 +284,7 @@ const evaluate: Builtin = async (call, { bash }) => {
 };
 
 /** `.`, bash's `source`. */
-const source: Builtin = async (call, { bash, fs, signal, wait }) => {
+const source: Builtin = async (call, { bash, fs, signal }) => {
   const { name, state, fds, search, report } = call;
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
@@ -311,7 +317,8 @@ const source: Builtin = async (call, { bash, fs, signal, wait }) => {
   try {
     const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    const next = async () => reader && wait(reader.read(signal));
+    const act = bash ? (text: string) => call.evaluate({ text }) : undefined;
+    const next = async () => reader && readByShell(reader, state, signal, act);
     for (let chunk = await next(); chunk; chunk = await next())
       text += decoder.decode(chunk, { stream: true });
     text += decoder.decode();
@@ -427,7 +434,7 @@ const command: Builtin = async (call, { bash, run, find }) => {
   return found ? 0 : bash ? 1 : 127;
 };
 
-const exec: Builtin = async (call, { bash, exec: start }) => {
+const exec: Builtin = async (call, { bash, notices, exec: start }) => {
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
   const [name, ...args] = parsed.rest;
@@ -435,8 +442,24 @@ const exec: Builtin = async (call, { bash, exec: start }) => {
     call.keep();
     return 0;
   }
-  const result = await start({ ...call, name, args });
-  throw new Exit(shellCommandExitCode(result), true, exactExit(result));
+  const { state } = call;
+  const { onInt } = state;
+  // The program does not have the shell's actions; a shell that finds none keeps them.
+  if (onInt) state.setTrap('onInt', undefined);
+  let result: Awaited<ReturnType<typeof start>>;
+  try {
+    result = await start({ ...call, name, args });
+  } catch (error) {
+    if (!(error instanceof Exit)) throw error;
+    if (onInt) state.setTrap('onInt', onInt);
+    // A typed line goes on.
+    if (notices) return error.code;
+    // bash has given its actions up when execve fails: no EXIT.
+    if (bash && name.includes('/')) throw new Exit(error.code, true, error.exit);
+    throw error;
+  }
+  // Not the shell's own death of INT, even where a key ended the program: no EXIT.
+  throw new Exit(shellCommandExitCode(result), true, { ...exactExit(result) });
 };
 
 const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, program }) => {
@@ -463,6 +486,7 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   eval: evaluate,
   exec,
   exit,
+  trap,
   export: exportCommand,
   jobs,
   kill,

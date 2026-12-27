@@ -2,6 +2,7 @@ import {
   type BuiltinGroup,
   bindNodeInternalsUtil,
   registerBuiltin,
+  registerNetAddresses,
   setEncodingNameFormat,
   setReceivedInspect,
 } from '@riftydev/io';
@@ -28,6 +29,7 @@ import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
+import { netAddressClasses } from '../node-sockets/index.ts';
 import { dgram, dns, createHttp2, createTls } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
@@ -138,6 +140,7 @@ export const baseBuiltins: BuiltinGroup = {
     // Of the cwd, an absolute path: no guest-replaceable `path.resolve` step.
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
+    registerNetAddresses(netAddressClasses);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

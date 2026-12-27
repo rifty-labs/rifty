@@ -394,8 +394,7 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
       microtask: (f: Fn) => f,
       hook: {
         on: () => true,
-        id: () => 7,
-        register: (_resource: object, id: number) => void seen.push(`register ${id}`),
+        register: (_resource: object, id: number) => void seen.push(`register ${typeof id}`),
         init: told('init'),
         before: told('before'),
         after: told('after'),
@@ -539,7 +538,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame':
     'enabled true; no throw; seen a; destroy true',
   'AsyncResource: the one hook, of node:domain, hears each of its events (ADR-0672)':
-    'init number; register 7; before number; run; after number; destroy number',
+    'init number; register number; before number; run; after number; destroy number',
   'internal/process/warning: emitWarningSync refuses':
     'throws Not implemented: process.emitWarningSync',
   "registry: a system error's path is a realm Buffer, its code the realm util's":
