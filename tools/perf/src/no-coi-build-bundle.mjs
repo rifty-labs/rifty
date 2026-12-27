@@ -126,6 +126,7 @@ const SCRIPTS = [
   'node-assert.js',
   'node-domain.js',
   'node-glob.js',
+  'node-sockets.js',
   'vm-engine.js',
   'module-hooks.js',
   'node-source-map.js',

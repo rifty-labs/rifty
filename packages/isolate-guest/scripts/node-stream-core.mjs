@@ -2,7 +2,7 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js` and `node-assert.js` (ADR-0640), `node-domain.js` (ADR-0672), `vm-engine.js` (ADR-0654), `module-hooks.js`
+ * `node-glob.js` and `node-assert.js` (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js`
  * (ADR-0652), `node-source-map.js` (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an
  * anchor it did not find exactly once fails the build.
  */
@@ -25,6 +25,8 @@ const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
 const DOMAIN = `${ROOT}packages/runtime-js/src/builtins/node-domain/from-file.ts`;
 const DOMAIN_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-domain/generated/node-domain.js`;
+const SOCKETS = `${ROOT}packages/runtime-js/src/builtins/node-sockets/from-file.ts`;
+const SOCKETS_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-sockets/generated/node-sockets.js`;
 const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
 const GLOB_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-glob/generated/node-glob.js`;
 const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.ts`;
@@ -97,6 +99,7 @@ const LOADS = {
   }),
   [ASSERT]: heldScript('nodeAssertOver', ASSERT_TEXT),
   [DOMAIN]: heldScript('nodeDomainOver', DOMAIN_TEXT),
+  [SOCKETS]: heldScript('nodeSocketsOver', SOCKETS_TEXT),
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
   [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),

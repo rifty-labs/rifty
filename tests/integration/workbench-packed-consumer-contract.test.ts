@@ -54,6 +54,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './amaro.wasm',
   './node-assert.js',
   './node-domain.js',
+  './node-sockets.js',
   './node-glob.js',
   './vm-engine.js',
   './module-hooks.js',

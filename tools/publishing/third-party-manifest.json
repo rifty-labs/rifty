@@ -103,6 +103,15 @@
       "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/node-sockets/generated": {
+      "files": ["node-sockets.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-sockets/generated/node.LICENSE"],
+      "changes": "lib/internal/blocklist.js and lib/internal/socketaddress.js unedited in Node's builtin wrapper over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first use of net.BlockList or net.SocketAddress, tools/publishing/generate-node-sockets.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/node-glob/generated": {
       "files": ["node-glob.js", "LICENSE"],
       "name": "node/glob",
@@ -383,6 +392,9 @@
     "packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-assert/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-sockets/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-sockets/generated/lib-sockets.d.ts",
+    "packages/runtime-js/src/builtins/node-sockets/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",

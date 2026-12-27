@@ -46,6 +46,7 @@ for (const name of [
   'amaro.wasm',
   'node-assert.js',
   'node-domain.js',
+  'node-sockets.js',
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',

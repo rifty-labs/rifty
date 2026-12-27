@@ -50,6 +50,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
   'node-assert.js': requireRuntime.resolve('@riftydev/runtime-js/node-assert.js'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
+  'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),

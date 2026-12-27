@@ -17,6 +17,7 @@ const SCRIPTS = [
   'node-assert',
   'node-domain',
   'node-glob',
+  'node-sockets',
   'node-source-map',
   'vm-engine',
 ];
@@ -33,6 +34,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-crypto.wasm',
       '/worker/node-domain.js',
       '/worker/node-glob.js',
+      '/worker/node-sockets.js',
       '/worker/node-source-map.js',
       '/worker/vm-engine.js',
       '/worker/zlib.wasm',
