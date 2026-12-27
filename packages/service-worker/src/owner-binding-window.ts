@@ -54,6 +54,11 @@ export interface FirstWindowOwnerBindingOptions {
   readonly resolver?: PreviewOwnerResolver;
   readonly logger?: ReadyClientsLogger;
   readonly isUntrustedSource?: (id: string, url?: string) => boolean | Promise<boolean>;
+  /**
+   * The SW has just restarted. A window has a bridge per port and each names its own once a second:
+   * a port not named yet is not one nobody serves.
+   */
+  readonly isSettling?: () => boolean;
 }
 
 export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
@@ -62,6 +67,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   readonly #isUntrustedSource:
     | ((id: string, url?: string) => boolean | Promise<boolean>)
     | undefined;
+  readonly #isSettling: (() => boolean) | undefined;
   readonly #readiness = new WeakMap<ServiceWorkerGlobalScope, ReadinessSignal>();
   readonly #registries = new WeakMap<ServiceWorkerGlobalScope, ReadyClientsRegistry>();
 
@@ -69,9 +75,23 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     this.#resolver = opts.resolver ?? new FirstWindowOwnerResolver();
     this.#logger = opts.logger;
     this.#isUntrustedSource = opts.isUntrustedSource;
+    this.#isSettling = opts.isSettling;
   }
 
   async resolveOwner(
+    scope: ServiceWorkerGlobalScope,
+    request: Request,
+    clientId: string | null,
+    port: number,
+  ): Promise<Client | null> {
+    for (;;) {
+      const owner = await this.#resolveNow(scope, request, clientId, port);
+      if (owner || !this.#isSettling?.()) return owner;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async #resolveNow(
     scope: ServiceWorkerGlobalScope,
     request: Request,
     clientId: string | null,

@@ -64,7 +64,7 @@ async function openProject(page: Page, files: Record<string, string>, packages =
     serve: (name: string, args: string[], port: number): Promise<string> =>
       sandbox.evaluate(
         async (sandbox, input) => (await sandbox.toolchain.startBin(input)).previewUrl,
-        { cwd: '/app', binPath: bin(name), args, port, timeoutMs: 60_000 },
+        { cwd: '/app', binPath: bin(name), args, port },
       ),
     dispose: () => sandbox.evaluate((sandbox) => sandbox.dispose()),
   };
@@ -107,11 +107,13 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
   }
 });
 
+// `react-router dev` serves from a child, whose port `startBin` does not preview
+// (backlog/distribution/no-coi-command-port-preview.md): its Vite plugin under `vite` itself.
 test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    await proveFramework(page, await project.serve('react-router', ['dev'], 5173), REACT_ROUTER);
+    await proveFramework(page, await project.serve('vite', [], 5173), REACT_ROUTER);
   } finally {
     await project.dispose();
   }
@@ -122,7 +124,13 @@ test('a React Router framework app hydrates at it, built', async ({ page }) => {
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
     await project.run('react-router', ['build']);
-    const url = await project.serve('react-router-serve', ['./build/server/index.js'], 3000);
+    // `PORT=3000 react-router-serve`: without it the program tries the port first, and `startBin`
+    // takes that for the server.
+    await project.write(
+      '/node_modules/.bin/serve-3000',
+      "#!/usr/bin/env node\nprocess.env.PORT = '3000';\nimport('../@react-router/serve/dist/cli.js');\n",
+    );
+    const url = await project.serve('serve-3000', ['./build/server/index.js'], 3000);
     await proveFramework(page, url, REACT_ROUTER);
   } finally {
     await project.dispose();

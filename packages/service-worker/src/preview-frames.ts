@@ -51,6 +51,8 @@ export class PreviewFrames {
   /** The page asked under a token: a child's claim names the token, never a port. */
   readonly #asked = new Map<string, PreviewFrame>();
   #pruning = false;
+  /** Pages of the SW's previous run live on, so the host's bridges are about to announce themselves. */
+  restarted = false;
   /** Until the pages of the SW's previous run are known again. */
   restoring: Promise<void> | undefined;
 
@@ -95,8 +97,14 @@ export class PreviewFrames {
   async #restore(): Promise<void> {
     try {
       const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
-      for (const [id, frame] of ((await record?.json()) ?? []) as [string, PreviewFrame][])
+      if (!record) return;
+      const pages = (await record.json()) as [string, PreviewFrame][];
+      const live = new Set((await this.#scope.clients.matchAll({ type: 'all' })).map((c) => c.id));
+      for (const [id, frame] of pages) {
+        if (!live.has(id)) continue;
+        this.restarted = true;
         if (!this.#known.has(id)) this.set(id, frame);
+      }
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }

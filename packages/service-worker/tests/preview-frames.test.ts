@@ -209,6 +209,31 @@ describe('a client the SW does not know (it restarted)', () => {
     expect(taken).not.toHaveBeenCalled();
   });
 
+  it('has its port waited for while the host names its ports again, one by one', async () => {
+    const shell = host();
+    const guest = page('guest', 'http://x/preview/5173/');
+    const profile = memoryCaches();
+    const before = install([shell, guest], undefined, undefined, profile);
+    before.ready(shell, [3000, 5173]);
+    await before.fetchEvent('/x', { ...opened(), clientId: 'guest', resultingClientId: 'guest' });
+    await before.idle();
+
+    vi.useFakeTimers();
+    const after = install([shell, guest], undefined, undefined, profile);
+    after.ready(shell, [3000]);
+    const answer = after.fetchEvent('/api/x', { clientId: 'guest', referrer: 'http://x/' });
+    await vi.advanceTimersByTimeAsync(900);
+    after.ready(shell, [5173]);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.useRealTimers();
+    expect(await (await answer)?.text()).toBe('5173 /api/x');
+
+    vi.useFakeTimers();
+    const gone = after.fetchEvent('/preview/4000/', { mode: 'navigate', destination: 'iframe' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await gone)?.status).toBe(503);
+  });
+
   it('is the host’s, and says so, when the browser refuses the storage', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refused = { open: () => Promise.reject(new Error('quota')) } as unknown as CacheStorage;

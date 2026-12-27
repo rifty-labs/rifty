@@ -53,6 +53,12 @@ const frameOf = (page: Page, name: string): Frame => {
   return frame;
 };
 
+/** {@link seen} of a frame that may not be there yet, or be on its way elsewhere. */
+const shown = async (page: Page, name: string) => {
+  const frame = page.frame({ name });
+  return frame && seen(frame).catch(() => null);
+};
+
 /** Runs `source` in the page after this call returns: it may leave the document. */
 const act = (target: Frame | Page, source: string): Promise<void> =>
   target.evaluate((text) => {
@@ -91,7 +97,7 @@ export async function proveNavigations(page: Page, url: string): Promise<void> {
       if (restarted) await stopServiceWorker(page);
       await act(frameOf(page, 'program'), source);
       await expect
-        .poll(() => seen(frameOf(page, 'program')).catch(() => null), {
+        .poll(() => shown(page, 'program'), {
           message: `${source}${restarted ? ' after a SW restart' : ''}`,
           timeout: 15_000,
         })
@@ -136,7 +142,7 @@ export async function proveFramesAndWorkers(
     target.evaluate(async (path) => (await fetch(path)).text(), path);
   const other = otherUrl === undefined ? null : await openFrame(page, otherUrl, 'other');
   const frame = await openFrame(page, `${url}frames`, 'program');
-  const inner = () => seen(frameOf(page, 'inner')).catch(() => null);
+  const inner = () => shown(page, 'inner');
   await expect.poll(inner).toEqual({ seen: '5173 GET /inner', at: '/inner' });
   await expect(
     page.frameLocator('[name=program]').frameLocator('[name=srcdoc]').locator('body'),
@@ -180,9 +186,7 @@ export async function proveFramesAndWorkers(
       document.body.append(late);
       (late.contentWindow as Window).location.href = '/late';
     });
-    await expect
-      .poll(() => seen(frameOf(page, 'late')).catch(() => null))
-      .toEqual({ seen: '5173 GET /late', at: '/late' });
+    await expect.poll(() => shown(page, 'late')).toEqual({ seen: '5173 GET /late', at: '/late' });
   }
 }
 
@@ -227,21 +231,22 @@ export async function proveHostKeepsItsOwn(page: Page, url: string): Promise<voi
   const isHost = (target: Frame | Page) =>
     target.evaluate(() => document.querySelector('script[src*="harness"]') !== null);
   const frame = await openFrame(page, url, 'program');
-  // The program stands at the host's address, links there and shows a frame of the same URL.
+  // The program shows a frame of the host's URL, stands there and links there. In this order: Chromium
+  // loads no frame whose URL two of its ancestors have.
+  await frame.evaluate((host) => {
+    const same = document.createElement('iframe');
+    same.name = 'same';
+    same.src = host;
+    document.body.append(same);
+  }, host);
+  await expect.poll(() => shown(page, 'same')).toEqual({ seen: `5173 GET ${host}`, at: host });
   await frame.evaluate((host) => {
     history.pushState(null, '', host);
     const link = Object.assign(document.createElement('a'), { href: host });
     link.addEventListener('click', (event) => event.preventDefault());
     document.body.append(link);
     link.click();
-    const same = document.createElement('iframe');
-    same.name = 'same';
-    same.src = host;
-    document.body.append(same);
   }, host);
-  await expect
-    .poll(() => seen(frameOf(page, 'same')).catch(() => null))
-    .toEqual({ seen: `5173 GET ${host}`, at: host });
   expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
   const opened = page.context().waitForEvent('page');
   await page.evaluate((host) => void window.open(host), host);
@@ -296,7 +301,7 @@ export async function proveBlockedScript(page: Page, url: string): Promise<void>
   expect(await frame.evaluate(async () => (await fetch('/api/x')).text())).toBe('5173 GET /api/x');
   await act(frame, "document.querySelector('#absolute').click()");
   await expect
-    .poll(() => seen(frameOf(page, 'program')).catch(() => null))
+    .poll(() => shown(page, 'program'))
     .toEqual({ seen: '5173 GET /about/?x=1', at: '/about/?x=1#top' });
 }
 
