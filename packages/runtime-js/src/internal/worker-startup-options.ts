@@ -14,6 +14,12 @@ export interface RuntimeStartupOptions {
   readonly maxCpus?: number;
 }
 
+export function validateStartupTimeoutMs(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2_147_483_647)
+    throw new RangeError('startupTimeoutMs must be an integer from 1 through 2147483647');
+  return value;
+}
+
 /** Capture once before effects; restart uses this same configuration. */
 export function captureRuntimeStartupOptions(
   options: RuntimeStartupOptions,
@@ -21,15 +27,9 @@ export function captureRuntimeStartupOptions(
   const vmEngine = options.vmEngine;
   vmEngineWorkerName(vmEngine);
   const storage = captureVfsStorageOptions(options.storage);
-  const startupTimeoutMs =
-    options.startupTimeoutMs === undefined ? DEFAULT_STARTUP_TIMEOUT_MS : options.startupTimeoutMs;
-  if (
-    typeof startupTimeoutMs !== 'number' ||
-    !Number.isInteger(startupTimeoutMs) ||
-    startupTimeoutMs < 1 ||
-    startupTimeoutMs > 2_147_483_647
-  )
-    throw new RangeError('startupTimeoutMs must be an integer from 1 through 2147483647');
+  const startupTimeoutMs = validateStartupTimeoutMs(
+    options.startupTimeoutMs === undefined ? DEFAULT_STARTUP_TIMEOUT_MS : options.startupTimeoutMs,
+  );
   const maxCpus =
     options.maxCpus === undefined ? undefined : validateGuestMaxCpus(options.maxCpus, 'maxCpus');
   return Object.freeze({

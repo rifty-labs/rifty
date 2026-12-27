@@ -101,6 +101,32 @@ describe('a window that wasm32 memory cannot hold', () => {
       );
   });
 
+  // Its ring buffer is a little over 2 GiB in one piece from the second block on.
+  it.each([3, 5, 9])('2^30 at quality %i, in a new process', { timeout: 60_000 }, (quality) => {
+    const params = { [LARGE]: 1, [LGWIN]: 30, [QUALITY]: quality };
+    const input = text(3_000_000);
+    const right = digest(native.brotliCompressSync(input, { params }));
+    expect(digest(zlib.brotliCompressSync(input, { params }))).toBe(right);
+    expect(digest(zlib.brotliCompressSync(input, { params }))).toBe(right);
+  });
+
+  it('2^30 after a 2^29 stream that ended below one still open', { timeout: 60_000 }, async () => {
+    const input = Buffer.alloc(3_000_000, 'hello world ');
+    const params = (window: number) => ({ [LARGE]: 1, [LGWIN]: window, [QUALITY]: 5 });
+    const written = async (window: number) => {
+      const stream = zlib.createBrotliCompress({ params: params(window) }).resume();
+      await new Promise<void>((resolve) => stream.write(input, () => stream.flush(resolve)));
+      return stream;
+    };
+    const below = await written(29);
+    const open = await written(22);
+    await new Promise<void>((resolve) => below.close(resolve));
+    expect(digest(zlib.brotliCompressSync(input, { params: params(30) }))).toBe(
+      digest(native.brotliCompressSync(input, { params: params(30) })),
+    );
+    open.close();
+  });
+
   it('is decompressed', { timeout: 60_000 }, () => {
     const input = text(20_000);
     const large = { params: { [C.BROTLI_DECODER_PARAM_LARGE_WINDOW]: 1 } };
@@ -344,12 +370,15 @@ describe('an allocation that fails inside the codec', () => {
     },
   );
 
-  it('a window of 2^30 at quality 9 that does not fit fails the call', { timeout: 60_000 }, () => {
-    const params = { [LARGE]: 1, [LGWIN]: 30, [QUALITY]: 9 };
-    const input = Buffer.alloc(20_000_000, 'hello world ');
-    expect(() => zlib.brotliCompressSync(input, { params })).toThrow(
-      expect.objectContaining({ code: 'ERR_BROTLI_COMPRESSION_FAILED' }),
-    );
+  it('a window of 2^30 takes half the memory: a second stream at once fails', async () => {
+    const params = { [LARGE]: 1, [LGWIN]: 30, [QUALITY]: 5 };
+    const wrote = () =>
+      new Promise((resolve) => {
+        const stream = zlib.createBrotliCompress({ params }).on('error', resolve);
+        stream.resume().write(text(3_000_000), () => stream.flush(() => resolve('written')));
+      });
+    expect(await wrote()).toBe('written');
+    expect(await wrote()).toMatchObject({ code: 'ERR_BROTLI_COMPRESSION_FAILED' });
   });
 });
 

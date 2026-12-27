@@ -11,7 +11,14 @@
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
-import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import {
+  type FsSync,
+  type OpenFile,
+  type ReplicaRetry,
+  assertWriteRange,
+  retryReplicaFailures,
+  sliceReadRange,
+} from './fs-sync.ts';
 import { openEntry, unlinkEntry } from './open-file/opfs.ts';
 import {
   type DrainTimers,
@@ -35,12 +42,11 @@ import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
-import {
-  type FlushOptions,
-  PERSIST_REPORT_SAMPLE,
-  type PairedAsyncSurface,
-  type PersistFailure,
-  type PersistFailureReport,
+import type {
+  FlushOptions,
+  PairedAsyncSurface,
+  PersistFailure,
+  PersistFailureReport,
 } from './opfs-sync-types.ts';
 export type {
   FlushOptions,
@@ -63,6 +69,7 @@ import type { VfsDirent } from './types.ts';
 declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirectoryHandle> } };
 
 export class OpfsFsSync implements FsSync {
+  readonly [retryReplicaFailures]?: ReplicaRetry;
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
   private readonly ledger = new PersistLedger();
   private readonly index = new Map<string, IndexEntry>();
@@ -147,6 +154,12 @@ export class OpfsFsSync implements FsSync {
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
       options.timers,
     );
+    const replica = this.replica;
+    if (replica)
+      this[retryReplicaFailures] = (matches) => {
+        replica.assertWritable();
+        this.ledger.retryReplica(matches, this.index, this.scheduler);
+      };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
     for (const entry of options.initialImage ?? []) {
@@ -685,23 +698,7 @@ export class OpfsFsSync implements FsSync {
     const onProgress = options?.onProgress;
     if (onProgress !== undefined) this.scheduler.observeFlushProgress(onProgress);
     await this.scheduler.reportingBarrier();
-    const failures: PersistFailure[] = [];
-    for (const tracked of this.ledger.failures.values()) {
-      if (failures.length >= PERSIST_REPORT_SAMPLE) break;
-      failures.push(tracked.failure);
-    }
-    // `anyFailure` scans the WHOLE ledger (not the sample) so a durability gate
-    // never misses a torn-tree path beyond the first PERSIST_REPORT_SAMPLE.
-    return {
-      failures,
-      total: this.ledger.failures.size,
-      anyFailure: (predicate) => {
-        for (const path of this.ledger.failures.keys()) {
-          if (predicate(path)) return true;
-        }
-        return false;
-      },
-    };
+    return this.ledger.report();
   }
 
   /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
