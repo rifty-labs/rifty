@@ -46,6 +46,15 @@ const AXIOS_IN_NODE = `http
 [ 'POST', '/p', '{"a":1}', 'axios/1.16.0' ]
 ERR_BAD_REQUEST 404
 `;
+/** A request by these classes carries the page's cookies: no text a program runs finds them. */
+const credentialed = `{
+  const read = 'typeof globalThis.XMLHttpRequest + typeof globalThis.EventSource + typeof XMLHttpRequest + typeof EventSource';
+  const vm = require('node:vm');
+  console.log(typeof globalThis.XMLHttpRequest, typeof globalThis.EventSource);
+  for (const run of [new Function('return ' + read), () => (0, eval)(read), () => vm.runInThisContext(read), () => new vm.Script(read).runInThisContext()])
+    console.log(run());
+}
+`;
 const files: Readonly<Record<string, string>> = {
   'axios.cjs': `const { createServer } = require('node:http');
 const axios = require('axios');
@@ -55,6 +64,7 @@ ${serve}})();
   'axios.mjs': `import { createServer } from 'node:http';
 import axios from 'axios';
 ${serve}`,
+  'credentialed.cjs': credentialed,
   // It takes the name from no module after it.
   'delete.cjs': `if (typeof XMLHttpRequest === 'undefined') console.log(delete XMLHttpRequest);
 ${detect}`,
@@ -89,7 +99,7 @@ test("a program without isolation has no XMLHttpRequest; axios reaches the proje
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
-    async ({ root, files, programs }) => {
+    async ({ root, files, programs, credentialed }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -119,6 +129,7 @@ test("a program without isolation has no XMLHttpRequest; axios reaches the proje
             ),
           );
         const before = await host();
+        const names = await printed(sandbox.runtime.eval(`${credentialed}; void 0`));
         const evaluated = await printed(
           sandbox.runtime.eval("await require('/app/axios.cjs'); void 0"),
         );
@@ -133,7 +144,7 @@ test("a program without isolation has no XMLHttpRequest; axios reaches the proje
           const done = await project.run(`node ${name}`).completion;
           commands.push(done.stdout + done.stderr);
         }
-        return { before: before.text, after, evaluated, bin, commands };
+        return { before: before.text, after, names: names.text, evaluated, bin, commands };
       } finally {
         sandbox.dispose();
       }
@@ -146,6 +157,7 @@ test("a program without isolation has no XMLHttpRequest; axios reaches the proje
         ...registryLockFile('package-lock.json', 'nocoi-axios'),
       },
       programs,
+      credentialed,
     },
   );
 
@@ -172,6 +184,7 @@ test("a program without isolation has no XMLHttpRequest; axios reaches the proje
     commands: [AXIOS_IN_NODE, AXIOS_IN_NODE],
   });
   expect(commands).toEqual(native);
+  expect(seen.names).toBe(native[programs.indexOf('credentialed.cjs')]);
   expect([seen.before, seen.after]).toEqual(Array(2).fill('undefined undefined undefined\n'));
 });
 
