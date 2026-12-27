@@ -29,8 +29,12 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
    not. `fetch` counts apart. A program is known by its fds: in no-COI all commands of a project share one process
    object, and a program may replace `process.stderr`. A worker thread has its own.
 
+7. **No cookies of the page's user**, `credentials: 'omit'`: by default `fetch` adds them on the page's own origin and
+   keeps a `Set-Cookie`. A program is not that user, and Node has no cookies of its own.
+
 ## Consequences
 
+- A `WebSocket` to the page's own origin sends them still: the browser has no switch.
 - axios prints one line per program: it sets `user-agent`.
 - `'continue'` never comes and is not invented: the head goes out at once, as Node's, the AWS SDK waits its 6 s before a
   large upload, and a client that waits without a limit has read on stderr why.

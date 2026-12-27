@@ -137,12 +137,14 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
 
 /**
  * The realm's `fetch` as `node:http`'s transport. Chromium streams no upload over HTTP/1.1: in a browser
- * a streamed body goes once it ended, with the length it has.
+ * a streamed body goes once it ended, with the length it has, and no request takes the cookies of the page's
+ * user along or leaves one: `fetch` does both on the page's own origin unless told.
  */
 export function uploadingFetch(native: typeof fetch): typeof fetch {
   // Read once, before a program can define one.
   if (browserGlobals().location === undefined) return native;
-  return async (url, { duplex, ...init }: RequestInit & { duplex?: string } = {}) => {
+  return async (url, { duplex, ...asked }: RequestInit & { duplex?: string } = {}) => {
+    const init: RequestInit = { ...asked, credentials: 'omit' };
     const { body, headers, method = 'GET', signal } = init;
     const whole = duplex && body ? await wholeBody(body, signal) : undefined;
     const header = (name: string): string | undefined =>
