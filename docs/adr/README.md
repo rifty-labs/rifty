@@ -166,6 +166,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0686 | An ES module is one instance per URL; its path stays its file |
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
+| 0701 | A poll of fs.watch asks how often the store was written |
 
 ### runtime-wasi
 
@@ -528,6 +529,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 | 0693 | A port of a startBin program is one its own processes have open |
+| 0694 | A program without isolation has SharedArrayBuffer for one thread |
 
 ## Superseded (removed)
 

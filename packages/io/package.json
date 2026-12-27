@@ -26,7 +26,8 @@
     "./streams/node": "./src/streams/node/index.ts",
     "./internal/zlib": "./src/streams/zlib.ts",
     "./internal/primitives": "./src/primitives.ts",
-    "./internal/web-streams": "./src/streams/web-streams.ts"
+    "./internal/web-streams": "./src/streams/web-streams.ts",
+    "./internal/web-classes": "./src/util/realm-web-classes.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -58,6 +59,10 @@
       "./internal/web-streams": {
         "types": "./dist/internal/web-streams.d.ts",
         "import": "./dist/internal/web-streams.js"
+      },
+      "./internal/web-classes": {
+        "types": "./dist/internal/web-classes.d.ts",
+        "import": "./dist/internal/web-classes.js"
       }
     }
   },

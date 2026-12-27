@@ -273,6 +273,7 @@ export class OpfsDrainScheduler {
    * excluded — '/' can never be re-created). Feeds the create-chain fence
    * (lanes) and a replica read's direct-child check (batch). */
   private readonly lastChildIn = new Map<string, ScheduledOp>();
+  private isAwaited = false;
   /** Ready (all deps settled), awaiting a lane — FIFO admission. */
   private readonly ready: ScheduledOp[] = [];
   /** ACTIVE ops past their report bound — still holding lanes (the browser op
@@ -417,6 +418,12 @@ export class OpfsDrainScheduler {
     return false;
   }
 
+  /** Replica: a batch to come has an op directly inside `path`; it writes the directory's image too.
+   * {@link afterMutations} needs an op to wait for. */
+  willSaveDirectory(path: string): boolean {
+    return !this.isAwaited && this.lastChildIn.get(path)?.phase === 'queued';
+  }
+
   /** Until the returned call no batch starts by itself, so what is written in pieces, the thread
    * given up in between, is saved as one: then at once. A barrier does not wait for it; a
    * {@link requestSync} lets the ops before it go at the spacing. */
@@ -490,7 +497,12 @@ export class OpfsDrainScheduler {
   /** Paired native mutations await their own real result, not a later ledger snapshot. */
   async afterMutations(apply: () => void): Promise<void> {
     const before = this.sequence;
-    apply();
+    this.isAwaited = true;
+    try {
+      apply();
+    } finally {
+      this.isAwaited = false;
+    }
     this.hurry();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
     const results = await Promise.all(admitted.map((op) => op.settled));

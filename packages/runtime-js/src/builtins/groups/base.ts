@@ -7,7 +7,6 @@ import {
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
-import assertModule, { strict as assertStrict } from '../assert.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
 import nodeConstants from '../constants.ts';
@@ -27,6 +26,7 @@ import {
   v8Module,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
+import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
@@ -75,8 +75,8 @@ export const baseBuiltins: BuiltinGroup = {
     'util/types': () => utilTypesModule,
     querystring: () => querystringModule,
     url: () => urlModule,
-    assert: () => assertModule,
-    'assert/strict': () => assertStrict,
+    assert: nodeAssert,
+    'assert/strict': () => nodeAssert().strict,
     // The assembled object itself (NOT copied into a fresh one): a copy would snapshot the live
     // `INSPECT_MAX_BYTES` getter and drop its setter.
     buffer: () => bufferModule,

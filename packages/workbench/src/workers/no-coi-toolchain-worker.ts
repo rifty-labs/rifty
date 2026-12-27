@@ -7,7 +7,31 @@ declare const self: DedicatedWorkerGlobalScope;
 // name equal to the spawner's at compile time.
 const CHILD_NAME: typeof NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 
+/**
+ * Node's `SharedArrayBuffer`, which packages read as they load (jsdom's webidl-conversions). Without
+ * cross-origin isolation a browser hides the global, not the class: the memory works in this thread, and
+ * the browser refuses to clone it to another (ADR-0694). Before either graph: rifty's modules, too, read
+ * it as they load. An engine without shared memory keeps the name absent.
+ */
+function installSharedArrayBuffer(): void {
+  if (typeof SharedArrayBuffer !== 'undefined') return;
+  let value: unknown;
+  try {
+    const { buffer } = new WebAssembly.Memory({ shared: true, initial: 0, maximum: 0 });
+    value = buffer.constructor;
+  } catch {
+    return;
+  }
+  if (value === ArrayBuffer) return;
+  Object.defineProperty(globalThis, 'SharedArrayBuffer', {
+    value,
+    writable: true,
+    configurable: true,
+  });
+}
+
 async function start(): Promise<void> {
+  installSharedArrayBuffer();
   if (self.name === CHILD_NAME) {
     (await import('./no-coi-child-entry.ts')).startNoCoiChild();
     return;

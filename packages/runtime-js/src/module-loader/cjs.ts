@@ -207,7 +207,7 @@ export function compileCjsSource(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const { source, shifts } = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis);
   installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
@@ -218,6 +218,7 @@ export function compileCjsSource(
       deps.childGlobal,
       shifts,
       known !== undefined,
+      undo,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),

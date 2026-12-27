@@ -38,6 +38,7 @@ import {
   applyCopyEntry,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
+import { claimsKeepingTreeTime } from './install-claim-time.ts';
 import { createOwnerEpoch } from './owner-epoch.ts';
 import {
   type OwnerVfsAppliedJournal,
@@ -174,7 +175,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         this.#assignSubtree(root, this.#treeRevision, assigned);
       }
     }
-    const installStampClaims: InstallStampClaimIo = Object.freeze({
+    const installStampClaims = claimsKeepingTreeTime(this.#fs, {
       read: (root: string) => this.#readInstallStampClaim(root),
       write: (root: string, data: Uint8Array, claimOptions: { readonly mkdirTree: boolean }) =>
         this.#writeInstallStampClaim(root, data, claimOptions),
