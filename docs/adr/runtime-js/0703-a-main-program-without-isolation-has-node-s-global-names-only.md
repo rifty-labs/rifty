@@ -31,7 +31,7 @@ of its own (`Illegal invocation`).
 4. In every realm of ADR-0675 §1 a name Node has and a Worker keeps on a prototype (`queueMicrotask`, `structuredClone`,
    `atob`, `btoa`, `crypto`, `navigator`) becomes the global's own, enumerable, run on the global whatever its `this`:
    jest's environments and fake timers read own names only. So the first `AsyncLocalStorage` of a no-COI program (ADR-0636
-   §5) wraps an own `queueMicrotask` and leaves it writable, as Node's: the Worker stays, before it was replaced.
+   §5) wraps an own `queueMicrotask`, which can be put back after it: the Worker stays, before it was replaced.
 
 ## Consequences
 

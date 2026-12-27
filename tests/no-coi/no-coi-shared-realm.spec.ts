@@ -76,6 +76,36 @@ const getGuest = `for (const name of ${JSON.stringify(NAMES)}) {
 }
 `;
 
+/** The store wherever a program can read one: outside `run`, inside, and after it. */
+const ALS_READS = `const als = new AsyncLocalStorage();
+async function* generator(at) {
+  for (const step of [1, 2]) {
+    console.log(at, 'generator', als.getStore());
+    yield step;
+    await null;
+  }
+}
+const read = async (at) => {
+  const say = (where) => console.log(at, where, als.getStore());
+  say('now');
+  await null;
+  say('await');
+  await Promise.resolve().then(() => say('then'));
+  await new Promise((resolve) => queueMicrotask(() => { say('queueMicrotask'); resolve(); }));
+  await { then(resolve) { say('thenable'); resolve(); } };
+  for await (const step of generator(at)) say('for await');
+  await new Promise((resolve) => setTimeout(() => { say('timer'); resolve(); }));
+};
+read('before').then(() => als.run('B', read, 'in')).then(() => read('after'));
+`;
+/** What a program puts over the wrappers its `AsyncLocalStorage` made, and leaves there. */
+const ALS_REPLACES = {
+  'own-microtask': 'globalThis.queueMicrotask = (run) => microtask(run);',
+  'first-microtask': 'globalThis.queueMicrotask = microtask;',
+  'dead-microtask': 'globalThis.queueMicrotask = () => {};',
+  'first-then': 'Promise.prototype.then = then;',
+};
+
 const files: Readonly<Record<string, string>> = {
   'later.mjs': typeofRows,
   // ADR-0581: a node that changes Error.prepareStackTrace and then freezes Error.
@@ -212,6 +242,33 @@ require('node:diagnostics_channel').channel('shared-channel').publish('ping');
 // Leave time for a leaked 5 ms interval to print.
 setTimeout(() => { for (const [k, v] of Object.entries(rows)) console.log('L|' + k + ' ' + v); }, 50);
 `,
+  // ADR-0636 §5: an `AsyncLocalStorage` ends with its program, and with it what the program put over its wrappers.
+  'als-leaves.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');
+const als = new AsyncLocalStorage();
+als.enterWith('A');
+globalThis.pendingOfA = new Promise(() => {});
+pendingOfA.then(() => {});
+setInterval(() => {}, 5).unref();
+console.log(als.getStore());
+`,
+  'als-reads.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');\n${ALS_READS}`,
+  'als-reads.mjs': `import { AsyncLocalStorage } from 'node:async_hooks';\n${ALS_READS}`,
+  'als-none.cjs': `const { then } = Promise.prototype;
+console.log([then, Promise.resolve].map((own) => own.name + own.length + Function.prototype.toString.call(own).includes('[native code]')));
+console.log(queueMicrotask.name, queueMicrotask.length);
+Promise.resolve('then').then(console.log);
+queueMicrotask(() => console.log('microtask'));
+`,
+  ...Object.fromEntries(
+    Object.entries(ALS_REPLACES).map(([name, replace]) => [
+      `als-${name}.cjs`,
+      `const microtask = queueMicrotask, { then } = Promise.prototype;
+require('node:async_hooks').AsyncLocalStorage;
+${replace}
+console.log('replaced');
+`,
+    ]),
+  ),
   'get-state.mjs': `import fs from 'node:fs';
 import { inc } from './counter.mjs';
 console.log('L|esmBuiltinMethod ' + fs.readFile.name);
@@ -934,8 +991,25 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
-// A program's first async context, a domain is one, wraps `queueMicrotask` and leaves it as Node's is, so all of
-// these run in one realm (ADR-0703 §4).
+test('an AsyncLocalStorage a program left entered, or changed, is not the next command’s', async ({
+  page,
+}) => {
+  const steps = [
+    ...['als-leaves.cjs', 'als-reads.cjs', 'als-none.cjs', 'als-leaves.cjs', 'als-reads.mjs'],
+    ...Object.keys(ALS_REPLACES).flatMap((name) => [`als-${name}.cjs`, 'als-reads.cjs']),
+  ].map(file);
+  const native = await nativeOracle(steps);
+  const runs = await runRifty(page, steps);
+  const label = JSON.stringify({ native, runs });
+  expectSameRealm(runs, label);
+  steps.forEach((step, index) => {
+    expectSameStatus(runs[index]!, native[index]!, step, label);
+    expect(runs[index]!.stdout, `${step.line} ${index}`).toBe(native[index]!.stdout);
+  });
+});
+
+// A program's first async context, a domain is one, wraps `queueMicrotask`; both end with the program, so all of
+// these run in one realm (ADR-0636 §5).
 test('a domain a program left entered is not the next command’s', async ({ page }) => {
   const again = evalStep(
     '-e',

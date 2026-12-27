@@ -72,4 +72,4 @@ uncaught-exception capture callback, and the domain of a promise that nobody han
 ## Corrections
 
 - 2026-12-27 — §8: the first async context no longer retires the realm: `queueMicrotask` is the global's own there
-  (ADR-0703 §4), so its wrapper leaves nothing that cannot go. `no-coi-shared-realm.spec.ts`.
+  (ADR-0703 §4), and its wrapper ends with the program (ADR-0636 §5). `no-coi-shared-realm.spec.ts`.

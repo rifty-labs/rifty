@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { NodeProcess } from '../builtins/process.ts';
 import { captureNodeProcessGlobals } from './node-process-globals.ts';
 
+const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
+
 it('identifies the non-extensible process when an identity slot was deleted', () => {
   const proc = new NodeProcess();
   const restore = captureNodeProcessGlobals(false, proc);
@@ -65,7 +67,6 @@ process.stdout.write(JSON.stringify([result, new Error('x').stack.split('\\n')[0
 
   // Freezing `Error` would poison this test worker: each case runs in a fresh Node process.
   const MODULE = fileURLToPath(new URL('./node-process-globals.ts', import.meta.url));
-  const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
   const RESTORED = { unrestored: null, retire: false, lostValue: null };
   const RETIRE = { unrestored: null, retire: true, lostValue: null };
   const LOST = (slot: string) => ({ unrestored: null, retire: true, lostValue: slot });
@@ -144,4 +145,33 @@ process.stdout.write(JSON.stringify({ result, restored: before === slots() }));`
       if (expected === RESTORED) expect(restored).toBe(true);
     });
   }
+});
+
+// ADR-0636 §5: the program that reads `AsyncLocalStorage` pays, not the next one of its realm.
+it.each([
+  ['the first program that reads it', '', [true, false, true]],
+  ['one started while another has it', 'asyncLocalStorage();', [true, true, true]],
+])('AsyncLocalStorage of %s', (_, before, expected) => {
+  const code = `import { asyncContext, asyncLocalStorage } from '@riftydev/io/internal';
+import { NodeProcess } from './src/builtins/process.ts';
+import { captureNodeProcessGlobals } from './src/internal/node-process-globals.ts';
+${before}
+const generator = Object.getPrototypeOf(async function* () {}).prototype;
+const slots = () => [[globalThis, 'queueMicrotask'], [Promise.prototype, 'then'], [Promise, 'resolve'],
+  ...['next', 'return', 'throw'].map((name) => [generator, name])].map(([target, name]) => Object.getOwnPropertyDescriptor(target, name));
+const start = slots();
+void globalThis.FormData; // Node's own lazy getter locks a symbol of undici's
+const restore = captureNodeProcessGlobals(false, new NodeProcess());
+asyncLocalStorage();
+const during = asyncContext.active;
+${before === '' ? 'Promise.prototype.then = start[1].value; globalThis.queueMicrotask = () => {}; Object.prototype.get = () => {};' : ''}
+const { retire } = restore();
+delete Object.prototype.get;
+const back = slots().every((slot, i) => Object.keys(slot).every((key) => slot[key] === start[i][key]));
+process.stdout.write(JSON.stringify([during, asyncContext.active, back && !retire]));`;
+  const child = spawnSync(TSX, ['--input-type=module', '--eval', code], {
+    cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    encoding: 'utf8',
+  });
+  expect(child.stdout, child.stderr).toBe(JSON.stringify(expected));
 });

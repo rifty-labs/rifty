@@ -39,6 +39,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
+  /** Ends that, for a realm whose next program is another process; `false`: a slot cannot go back. */
+  off?: () => boolean;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
@@ -68,6 +70,9 @@ const {
 const SymbolAsyncIterator = primordials.SymbolAsyncIterator as symbol;
 const SymbolIterator = primordials.SymbolIterator as symbol;
 const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
+const getOwnPropertyDescriptor =
+  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
+const reflectDefineProperty = primordials.ReflectDefineProperty as typeof Reflect.defineProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
@@ -446,8 +451,22 @@ function carriedThen(then: Callback): Callback {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
+  const slots: [object, string, PropertyDescriptor][] = [];
   const define = (target: object, name: string, value: unknown): void => {
+    const slot = getOwnPropertyDescriptor(target, name) as PropertyDescriptor;
+    setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
+    slots.push([target, name, slot]);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
+  };
+  cell.off = () => {
+    cell.active = false;
+    cell.off = undefined;
+    let back = true;
+    for (let i = 0; i < slots.length; i++) {
+      const [target, name, slot] = slots[i] as (typeof slots)[number];
+      back = reflectDefineProperty(target, name, slot) && back;
+    }
+    return back;
   };
   warm();
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
