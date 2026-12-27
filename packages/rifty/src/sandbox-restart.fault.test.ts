@@ -1045,6 +1045,103 @@ it('dispose() while the replacement connects its children: the bridge is let go 
   expect(worker(1).sent.map((m) => m.type)).not.toContain('no-coi-child-fs-connect');
 });
 
+/** Answers the Worker's latest toolchain request with `value`. */
+function answerToolchain(index: number, value?: unknown): void {
+  const request = worker(index).sent.findLast((m) => m.type === 'toolchain');
+  if (request?.type !== 'toolchain') throw new Error('no toolchain request');
+  worker(index).emit({
+    type: 'toolchain-result',
+    result: { id: request.request.id, ok: true, ...(value === undefined ? {} : { value }) },
+  } as never);
+}
+
+/** Opens a sandbox whose resident serves `port`, its preview mounted. */
+async function withResident(port: number): Promise<ToolchainSandbox> {
+  const sandbox = await open();
+  const starting = sandbox.toolchain.startBin({
+    cwd: '/app',
+    binPath: '/app/node_modules/.bin/tool',
+    args: [],
+    port,
+  });
+  await idle();
+  answerToolchain(0, { port });
+  await starting;
+  return sandbox;
+}
+
+describe('dispose() in the tick a step answers, or around the preview (OPFS)', () => {
+  it('the preview is torn within the call', async () => {
+    const sandbox = await withResident(5198);
+    expect(getHandler(5198)).not.toBeNull();
+    const disposing = dispose(sandbox);
+    expect(getHandler(5198)).toBeNull();
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it("a restart's restore answered in dispose()'s tick: beforeStart is never called", async () => {
+    const sandbox = await open();
+    const opening = sandbox.toolchain.open({ cwd: '/app' });
+    await idle();
+    answerToolchain(0, {
+      activationState: { cwd: '/app', bindings: [], vfsBackend: 'opfs', files: [] },
+    });
+    await opening;
+    const beforeStart = vi.fn();
+    const restarting = sandbox.restart({ preview: { src: '' }, beforeStart });
+    const outcome = restarting.then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await idle();
+    worker(1).ready();
+    await idle();
+    answerToolchain(1);
+    const disposing = dispose(sandbox);
+    await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
+    expect(beforeStart).not.toHaveBeenCalled();
+    await idle();
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it("a restart's relaunch answered in dispose()'s tick: no preview is mounted, the restart rejects", async () => {
+    const sandbox = await withResident(5199);
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    const outcome = restarting.then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await idle();
+    expect(getHandler(5199)).toBeNull();
+    worker(1).ready();
+    await idle();
+    answerToolchain(1, { port: 5199 });
+    const disposing = dispose(sandbox);
+    await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
+    expect(getHandler(5199)).toBeNull();
+    await idle();
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+  });
+});
+
 it('dispose() lets the child bridge go within the call (OPFS)', async () => {
   const container = new BoundaryContainer();
   vi.stubGlobal('navigator', { serviceWorker: container });
