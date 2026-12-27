@@ -805,6 +805,7 @@
     "first-line-html-close": "node",
     "esm-entry-facts": "node",
     "process-active-resources": "node",
+    "http-upload-outlives-client": "node",
     "process-active-child": "node",
     "worker-environment-data": "node",
     "dns-result-order-option": "node",
