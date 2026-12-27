@@ -1,23 +1,10 @@
 /** An HTML answer on its way to the preview's page: the page's script (ADR-0189, ADR-0690) goes into it. */
 import { NotImplementedError } from '@riftydev/io';
-import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
-
-/** `charset` parameter of the content-type header, lowercased; null if absent. */
-function htmlCharset(headers: Headers): string | null {
-  const ct = headers.get('content-type');
-  if (ct === null) return null;
-  const m = /;\s*charset=["']?([^;"']+)/i.exec(ct);
-  return m?.[1] === undefined ? null : m[1].trim().toLowerCase();
-}
-
-/** A browser looks for a META charset so far. */
-const META_CHARS = 1024;
-
-/** META-declared charset in the document head. */
-function metaCharsetOf(text: string): string | null {
-  const m = /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(text.slice(0, META_CHARS));
-  return m?.[1] === undefined ? null : m[1].toLowerCase();
-}
+import {
+  bridgeScriptPlace,
+  bridgeScriptTag,
+  injectPreviewWebSocketBridge,
+} from './preview-html-inject.ts';
 
 /**
  * True when the policy's governing script directive exists without
@@ -51,91 +38,120 @@ function htmlDecodeFormat(headers: Headers): 'gzip' | 'deflate' | null | undefin
   return undefined;
 }
 
-/** What the document cannot be rewritten for, by name: without the script its loopback WebSocket would strand. */
-function refuse(feature: string, hint: string): never {
-  const ceiling = new NotImplementedError(feature, hint);
-  console.error('[rifty/net] preview refuses to rewrite html', { feature });
-  throw ceiling;
+/**
+ * From what a page has of a broken document to the break: Chromium shows nothing of a service worker's
+ * answer that fails right behind it (measured: 0 ms nothing, 50 ms all), and tells nobody when it has.
+ */
+const SHOWN_MS = 300;
+
+type Reader = Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel'>;
+
+/**
+ * Decodes as Chromium does a body cut short: what there is of it. `DecompressionStream` fails there and
+ * drops what nobody took yet, so its end waits, behind an empty part, until all is taken.
+ */
+function decoded(body: Reader, format: 'gzip' | 'deflate'): Reader {
+  let whole = false;
+  const source = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const { done, value } = await body.read();
+        if (!done) controller.enqueue(value);
+        else if (whole) controller.close();
+        else {
+          whole = true;
+          controller.enqueue(new Uint8Array());
+        }
+      },
+      cancel: (reason) => body.cancel(reason),
+    },
+    // Asked for more, the decoder has taken all before.
+    { highWaterMark: 0 },
+  );
+  const out = source.pipeThrough<Uint8Array>(new DecompressionStream(format) as never).getReader();
+  return {
+    read: () =>
+      out.read().catch((err: unknown) => {
+        if (!whole) throw err;
+        return { done: true, value: undefined };
+      }),
+    cancel: (reason) => out.cancel(reason),
+  };
+}
+
+type PageScript = readonly [port: number, prefix: string];
+
+/** The script is ASCII but for its comments, and goes between the bytes of the document, which keeps its charset. */
+function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: PageScript): Blob {
+  const [a, b] = html;
+  const bom = a === 0xfe && b === 0xff ? 'utf-16be' : a === 0xff && b === 0xfe ? 'utf-16le' : null;
+  const wide = bom ?? /^utf-16(le|be)?$/i.exec(charset)?.[0];
+  if (wide) {
+    // A mark wins over the header's charset, in a browser too.
+    const text = new TextDecoder(wide).decode(html);
+    return new Blob(['\ufeff', injectPreviewWebSocketBridge(text, ...script)]);
+  }
+  // One character a byte.
+  const at = bridgeScriptPlace(new TextDecoder('latin1').decode(html));
+  if (at === null) return new Blob([html]);
+  const mark = a === 0xef && b === 0xbb ? 3 : 0;
+  const place = Math.max(at, mark);
+  return new Blob([html.subarray(0, place), bridgeScriptTag(...script), html.subarray(place)]);
 }
 
 /** The head goes at once, the body at its end: the page can leave it before. */
-export async function withPageScript(
-  response: Response,
-  port: number,
-  prefix: string,
-): Promise<Response> {
+export function withPageScript(response: Response, ...script: PageScript): Response {
   const headers = new Headers(response.headers);
   const { status, statusText } = response;
-  const body = response.body as ReadableStream<Uint8Array>;
-  let leave = (reason?: unknown): Promise<void> => body.cancel(reason);
-  try {
-    // A page's accept-encoding was dropped: a coded html body is an unconditional compressor's.
-    const format = htmlDecodeFormat(headers);
-    if (format === undefined)
-      refuse(
-        'net.preview.ws-bridge-content-encoding',
-        `text/html with content-encoding "${headers.get('content-encoding')}" cannot take the ADR-0189 ws-bridge injection (only gzip/deflate decode here)`,
-      );
-    // The header's charset wins over the document's. What goes out is utf-8, TextEncoder has no other.
-    const headerCharset = htmlCharset(headers);
-    let decoder: TextDecoder;
-    try {
-      decoder = new TextDecoder(headerCharset ?? 'utf-8');
-    } catch {
-      return refuse(
-        'net.preview.ws-bridge-charset',
-        `text/html charset "${headerCharset}" has no TextDecoder in this realm — the bridge injection cannot rewrite it`,
-      );
-    }
-    const reader = (
-      format === null
-        ? body
-        : body.pipeThrough<Uint8Array>(new DecompressionStream(format) as never)
-    ).getReader();
-    leave = (reason) => reader.cancel(reason);
-    let text = '';
-    const more = async (): Promise<boolean> => {
-      const { done, value } = await reader.read();
-      text += decoder.decode(value, { stream: !done });
-      return !done;
-    };
-    while (headerCharset === null && text.length < META_CHARS && (await more()));
-    const metaCharset = headerCharset === null ? metaCharsetOf(text) : null;
-    if (metaCharset !== null && metaCharset !== 'utf-8' && metaCharset !== 'utf8')
-      refuse(
-        'net.preview.ws-bridge-charset',
-        `text/html meta-declares charset "${metaCharset}" without a header charset — the bridge injection cannot rewrite it faithfully`,
-      );
-    const csp = headers.get('content-security-policy');
-    if (csp !== null && cspBlocksInlineScript(csp)) {
-      // The CSP may allow more than this parse sees: the script goes in all the same.
-      console.error(
-        '[rifty/net] preview document CSP likely blocks the injected inline script — loopback WS in this page will fail, and the page sees the preview prefix in its address',
-        { csp },
-      );
-    }
-    headers.delete('content-encoding');
-    if (headerCharset !== null && headerCharset !== 'utf-8' && headerCharset !== 'utf8')
-      headers.set(
-        'content-type',
-        (headers.get('content-type') ?? '').replace(/charset=[^;]+/i, 'charset=utf-8'),
-      );
-    // Not known before the end.
-    headers.delete('content-length');
-    const injected = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        while (await more());
-        controller.enqueue(
-          new TextEncoder().encode(injectPreviewWebSocketBridge(text, port, prefix)),
-        );
-        controller.close();
-      },
-      cancel: leave,
-    });
-    return new Response(injected, { status, statusText, headers });
-  } catch (err) {
-    // The server's connection ends with an answer nobody reads.
-    await leave().catch(() => {});
-    throw err;
+  // A page's accept-encoding was dropped: a coded html body is an unconditional compressor's.
+  const format = htmlDecodeFormat(headers);
+  if (format === undefined) {
+    // Without the script its loopback WebSocket would strand.
+    const feature = 'net.preview.ws-bridge-content-encoding';
+    console.error('[rifty/net] preview refuses to rewrite html', { feature });
+    throw new NotImplementedError(
+      feature,
+      `text/html with content-encoding "${headers.get('content-encoding')}" cannot take the ADR-0189 ws-bridge injection (only gzip/deflate decode here)`,
+    );
   }
+  const csp = headers.get('content-security-policy');
+  if (csp !== null && cspBlocksInlineScript(csp)) {
+    // The CSP may allow more than this parse sees: the script goes in all the same.
+    console.error(
+      '[rifty/net] preview document CSP likely blocks the injected inline script — loopback WS in this page will fail, and the page sees the preview prefix in its address',
+      { csp },
+    );
+  }
+  headers.delete('content-encoding');
+  // Not known before the end.
+  headers.delete('content-length');
+  const charset =
+    /;\s*charset=["']?([^;"'\s]+)/i.exec(headers.get('content-type') ?? '')?.[1] ?? '';
+  const bytes = (response.body as ReadableStream<Uint8Array>).getReader();
+  const reader = format === null ? bytes : decoded(bytes, format);
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let broken: { readonly err: unknown } | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (broken) {
+        await new Promise((resolve) => setTimeout(resolve, SHOWN_MS));
+        throw broken.err;
+      }
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value as Uint8Array<ArrayBuffer>);
+        }
+      } catch (err) {
+        broken = { err };
+        if (parts.length === 0) throw err;
+      }
+      const html = new Uint8Array(await new Blob(parts).arrayBuffer());
+      controller.enqueue(new Uint8Array(await withScript(html, charset, script).arrayBuffer()));
+      if (!broken) controller.close();
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { status, statusText, headers });
 }

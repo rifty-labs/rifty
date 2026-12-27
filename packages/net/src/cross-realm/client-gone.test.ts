@@ -71,12 +71,9 @@ describe('a client of another realm that leaves ends its connection', () => {
     expect(left).toBe(true);
   });
 
-  it.each([
-    ['html in a coding', { 'content-type': 'text/html', 'content-encoding': 'br' }],
-    ['html in an unknown charset', { 'content-type': 'text/html; charset=nope' }],
-  ])('a preview answer the bridge refuses: %s', async (_name, headers) => {
+  it('a preview answer the bridge refuses: html in a coding', async () => {
     const server = createServer((_req, res) => {
-      res.writeHead(200, headers).write('x');
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'br' }).write('x');
     });
     const port = await listen(server);
     const preview = bridgeCrossRealmPreview(port);

@@ -11,9 +11,6 @@ import { plainPreviewResponse } from './preview-transport-error.ts';
 /** How often a request asks who holds its port. */
 const PROBE_MS = 500;
 
-/** Apart, as `preview-html.ts` is: a page starts without them (`../page.ts`). Kept: `import()` costs each request. */
-let exchange: typeof import('./loopback.ts') | undefined;
-
 /** Decoded request fields for {@link CrossRealmPortHandler.dispatchStruct}. */
 export interface PreviewDispatchStruct {
   readonly url: string;
@@ -45,17 +42,23 @@ export function bridgeCrossRealmPreview(
 ): CrossRealmPortHandler {
   const prefix = normalizePreviewPrefix(opts.previewPrefix ?? DEFAULT_PREVIEW_PREFIX);
   let torn = false;
+  // A page starts without them (`../page.ts`). Not with the first request: Chromium keeps an `import()`
+  // that failed until the page is loaded again.
+  const loaded = Promise.all([import('./loopback.ts'), import('./preview-html.ts')]);
+  loaded.catch(() => {});
 
   const send = async (
     { url, method, body }: Omit<PreviewDispatchStruct, 'headers'>,
     headers: Iterable<[string, string]>,
     signal = new AbortController().signal,
   ): Promise<Response> => {
-    if (torn) return plainPreviewResponse('preview-port bridge disposed', 502, 'bridge');
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
+    let response: Response | undefined;
     try {
-      exchange ??= await import('./loopback.ts');
-      const response = await exchange.requestSiblingRealm(
+      const [{ requestSiblingRealm }, { withPageScript }] = await loaded;
+      // The port can be another server's by now.
+      if (torn) throw new Error('preview-port bridge disposed');
+      response = await requestSiblingRealm(
         port,
         {
           url,
@@ -70,9 +73,10 @@ export function bridgeCrossRealmPreview(
         opts.table,
       );
       if (!response.body || mediaType(response.headers) !== 'text/html') return response;
-      const { withPageScript } = await import('./preview-html.ts');
-      return await withPageScript(response, port, prefix);
+      return withPageScript(response, port, prefix);
     } catch (err) {
+      // The server's connection ends with an answer nobody reads.
+      response?.body?.cancel().catch(() => {});
       return plainPreviewResponse(err instanceof Error ? err.message : String(err), 502, 'bridge');
     }
   };

@@ -29,6 +29,14 @@ describe('injectPreviewWebSocketBridge (ADR-0189)', () => {
     expect(out.endsWith('<p>bare</p>')).toBe(true);
   });
 
+  it('leaves the doctype first where there is neither: a browser would show it in quirks mode', () => {
+    const out = injectPreviewWebSocketBridge('<!-- a --><!DOCTYPE html>\n<p>bare</p>', 5173);
+
+    expect(out.startsWith(`<!-- a --><!DOCTYPE html><script ${PREVIEW_WS_BRIDGE_MARKER}>`)).toBe(
+      true,
+    );
+  });
+
   it('is idempotent — marker-guarded against double injection', () => {
     const once = injectPreviewWebSocketBridge('<html><head></head><body></body></html>', 5173);
     const twice = injectPreviewWebSocketBridge(once, 5173);

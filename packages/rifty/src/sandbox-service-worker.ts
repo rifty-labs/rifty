@@ -1,5 +1,9 @@
 import { NotImplementedError } from '@riftydev/io';
-import { bridgeCrossRealmPreview, getPreviewTransportError } from '@riftydev/net/page';
+import {
+  bridgeCrossRealmPreview,
+  getPreviewTransportError,
+  registerPreview,
+} from '@riftydev/net/page';
 import {
   type SerializedRequest,
   type SerializedResponse,
@@ -154,6 +158,7 @@ export function previewCapability<T extends { readonly feature: string }>(
 export function mountToolchainPreview(port: number, ownerToken: string): () => void {
   // Its Worker has no table of ports; the page may have one, of a Workbench.
   const bridge = bridgeCrossRealmPreview(port, { table: false });
+  const unregister = registerPreview(port, bridge);
   const tearSw = setupPreviewBridge(
     async (request: SerializedRequest): Promise<SerializedResponse> => {
       const response = await bridge.dispatchStruct({
@@ -175,6 +180,7 @@ export function mountToolchainPreview(port: number, ownerToken: string): () => v
   );
   return (): void => {
     tearSw();
+    unregister();
     bridge.dispose();
   };
 }

@@ -57,7 +57,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
   not named yet is waited for, two rounds at most and only if pages of the last run are alive; it got
   a 503 at once before.
-- The script loads with the first HTML answer, not at the project's start (ADR-0620, ADR-0688).
+- The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
 

@@ -4,6 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from '../net.ts';
@@ -89,6 +90,55 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(response.headers.get('content-length')).toBeNull();
   });
 
+  /** The page's answer to a server's bytes, without the script. */
+  const shown = async (port: number, body: Uint8Array, headers: Record<string, string>) => {
+    cleanup.add(
+      serveSiblingRealms(port, async () => new Response(new Uint8Array(body), { headers })),
+    );
+    const response = await bridgeCrossRealmPreview(port)(new Request('http://preview.local/'));
+    expect(response.status).toBe(200);
+    const page = Buffer.from(await response.arrayBuffer());
+    const from = page.indexOf('<script data-rifty-ws-bridge>');
+    expect(from).toBeGreaterThan(-1);
+    const rest = page.subarray(page.indexOf('</script>', from) + '</script>'.length);
+    return { page: Buffer.concat([page.subarray(0, from), rest]), headers: response.headers };
+  };
+
+  // `tests/browser-unit/preview-documents.spec.ts` has these beside live Node, and damage: this host's decoder
+  // tells of it late.
+  it.each([
+    ['gzip', gzipSync, 8],
+    ['gzip', gzipSync, 200_000],
+    ['deflate', deflateSync, 4],
+  ] as const)('shows a %s body without its end', async (coding, compress, lost) => {
+    const html = `<html>${'<p>'.repeat(200_000)}${randomBytes(300_000).toString('hex')}`;
+    const { page } = await shown(5123, compress(html).subarray(0, -lost), {
+      'content-type': 'text/html',
+      'content-encoding': coding,
+    });
+    expect(html.startsWith(page.toString())).toBe(true);
+    expect(page.byteLength).toBeGreaterThan(lost === 200_000 ? 700_000 : html.length - 1);
+  });
+
+  it.each([null, 'gzip'])('hands over what came before its server broke (%s)', async (coding) => {
+    const html = `<html>${randomBytes(200_000).toString('hex')}`;
+    const page = coding ? gzipSync(html) : Buffer.from(html);
+    let parts = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (parts++ === 0) controller.enqueue(page.subarray(0, 100_000));
+        else controller.error(new Error('gone'));
+      },
+    });
+    const headers = { 'content-type': 'text/html', ...(coding && { 'content-encoding': coding }) };
+    cleanup.add(serveSiblingRealms(5124, async () => new Response(body, { headers })));
+    const response = await bridgeCrossRealmPreview(5124)(new Request('http://preview.local/'));
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const { value } = await reader.read();
+    expect(value?.byteLength).toBeGreaterThan(100_000);
+    await expect(reader.read()).rejects.toThrow('gone');
+  });
+
   it('refuses html with an undecodable content-encoding LOUD (no silent uninjected pass)', async () => {
     cleanup.add(
       serveSiblingRealms(5115, async () => {
@@ -106,106 +156,39 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(await response.text()).toContain('content-encoding');
   });
 
-  it('decodes a header-declared non-utf8 charset and re-serves utf-8 (content-type re-stamped)', async () => {
-    // 'привет' in windows-1251 — a utf-8 decode would mojibake it.
-    const cyr1251 = new Uint8Array([0xef, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]);
-    const head = new TextEncoder().encode('<!doctype html><html><head></head><body>');
-    const tail = new TextEncoder().encode('</body></html>');
-    const bytes = new Uint8Array(head.byteLength + cyr1251.byteLength + tail.byteLength);
-    bytes.set(head, 0);
-    bytes.set(cyr1251, head.byteLength);
-    bytes.set(tail, head.byteLength + cyr1251.byteLength);
-    cleanup.add(
-      serveSiblingRealms(5117, async () => {
-        return new Response(bytes, {
-          status: 200,
-          headers: { 'content-type': 'text/html; charset=windows-1251' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5117);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
-    const body = await response.text();
-    expect(body).toContain('<script data-rifty-ws-bridge>');
-    expect(body).toContain('привет');
-    // The rewritten body is utf-8 (TextEncoder has no other output) — the
-    // header must say so, or the browser re-decodes utf-8 bytes as 1251.
-    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+  // `привет` in windows-1251 between ASCII. The page reads each as it reads what Node sends (Chromium 148).
+  const cyrillic = (head: string) =>
+    Buffer.concat([
+      Buffer.from(`<!doctype html><html><head>${head}</head><body>`),
+      Buffer.from([0xef, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]),
+    ]);
+  it.each([
+    ['the header', 'text/html; charset=windows-1251', cyrillic('')],
+    ['a meta', 'text/html', cyrillic('<meta charset="windows-1251">')],
+    [
+      'the other form of a meta',
+      'text/html',
+      cyrillic('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">'),
+    ],
+    ['nobody', 'text/html', cyrillic('')],
+    ['a header no browser knows', 'text/html; charset=x-unknown-9', cyrillic('')],
+    ['a mark before a fragment', 'text/html', Buffer.from('\ufeff<p>привет</p>')],
+  ])('keeps every byte of a document whose charset %s tells', async (_, type, body) => {
+    const { page, headers } = await shown(5117, body, { 'content-type': type });
+    expect(page).toEqual(body);
+    expect(headers.get('content-type')).toBe(type);
   });
 
-  it('refuses an unknown header charset LOUD (no mojibake rewrite)', async () => {
-    cleanup.add(
-      serveSiblingRealms(5118, async () => {
-        return new Response('<html></html>', {
-          status: 200,
-          headers: { 'content-type': 'text/html; charset=x-unknown-9' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5118);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
-    expect(response.status).toBe(502);
-    expect(await response.text()).toContain('charset');
-  });
-
-  it('refuses a META-declared non-utf8 charset LOUD when the header carries none', async () => {
-    const html = '<html><head><meta charset="windows-1251"></head><body>x</body></html>';
-    cleanup.add(
-      serveSiblingRealms(5119, async () => {
-        return new Response(html, {
-          status: 200,
-          headers: { 'content-type': 'text/html' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5119);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
-    expect(response.status).toBe(502);
-    expect(await response.text()).toContain('charset');
-  });
-
-  it('refuses the http-equiv META form of a non-utf8 charset LOUD too', async () => {
-    const html =
-      '<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1251"></head><body>x</body></html>';
-    cleanup.add(
-      serveSiblingRealms(5121, async () => {
-        return new Response(html, {
-          status: 200,
-          headers: { 'content-type': 'text/html' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5121);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
-    expect(response.status).toBe(502);
-    expect(await response.text()).toContain('charset');
-  });
-
-  it('a META utf-8 declaration (either form) injects normally', async () => {
-    const html =
-      '<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>x</body></html>';
-    cleanup.add(
-      serveSiblingRealms(5122, async () => {
-        return new Response(html, {
-          status: 200,
-          headers: { 'content-type': 'text/html' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5122);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('<script data-rifty-ws-bridge>');
+  it.each([
+    ['the header', 'text/html; charset=utf-16le', ''],
+    ['its mark', 'text/html; charset=utf-8', '\ufeff'],
+  ])('puts the script into UTF-16 told by %s', async (_, type, mark) => {
+    const html = '<!doctype html><html><head></head><body>привет</body></html>';
+    const { page } = await shown(5118, Buffer.from(mark + html, 'utf16le'), {
+      'content-type': type,
+    });
+    // UTF-8 by its mark: that wins over the header.
+    expect(page.toString()).toBe(`\ufeff${html}`);
   });
 
   it('warns LOUD when the document CSP would block the injected inline script (still injects)', async () => {
@@ -418,35 +401,74 @@ describe('cross-realm preview port — a body in parts', () => {
 
   // The document is collected for the bridge script: not longer than somebody waits for it.
   it.each([
-    ['text/html; charset=utf-8', null],
-    ['text/html', null],
-    ['text/html', 'gzip'],
-  ] as const)('an endless %s (%s) has a head, and ends with its page', async (type, coding) => {
-    const cancelled = vi.fn();
-    cleanup.add(
-      serveSiblingRealms(5203, async () => {
-        // A compressor gives out nothing for long if it repeats.
-        const line = new TextEncoder().encode(randomBytes(30_000).toString('hex'));
-        let parts = 0;
-        const body = new ReadableStream<Uint8Array>({
-          // Then silent, and open.
-          pull: (controller) => (parts++ < 10 ? controller.enqueue(line) : new Promise(() => {})),
-          cancel: cancelled,
-        });
-        const headers = { 'content-type': type, ...(coding && { 'content-encoding': coding }) };
-        return new Response(
-          coding ? body.pipeThrough(new CompressionStream(coding) as never) : body,
-          { headers },
-        );
-      }),
-    );
-    const response = await bridgeCrossRealmPreview(5203)(new Request('http://preview.local/'));
-    expect(response.status).toBe(200);
-    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    const read = reader.read();
-    await reader.cancel();
-    expect((await read).done).toBe(true);
-    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    ['text/html; charset=utf-8', null, null],
+    ['text/html', null, null],
+    ['text/html', 'gzip', null],
+    ['text/html', null, '<html>'],
+  ] as const)(
+    'an endless %s (%s) has a head, and ends with its page',
+    async (type, coding, start) => {
+      const cancelled = vi.fn();
+      cleanup.add(
+        serveSiblingRealms(5203, async () => {
+          // A compressor gives out nothing for long if it repeats.
+          const line = new TextEncoder().encode(start ?? randomBytes(30_000).toString('hex'));
+          let parts = 0;
+          const body = new ReadableStream<Uint8Array>({
+            // Then silent, and open.
+            pull: (controller) =>
+              parts++ < (start ? 1 : 10) ? controller.enqueue(line) : new Promise(() => {}),
+            cancel: cancelled,
+          });
+          const headers = { 'content-type': type, ...(coding && { 'content-encoding': coding }) };
+          return new Response(
+            coding ? body.pipeThrough(new CompressionStream(coding) as never) : body,
+            { headers },
+          );
+        }),
+      );
+      const response = await bridgeCrossRealmPreview(5203)(new Request('http://preview.local/'));
+      expect(response.status).toBe(200);
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      const read = reader.read();
+      await reader.cancel();
+      expect((await read).done).toBe(true);
+      await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  // The exchange and the HTML part are files of their own.
+  describe('while they load', () => {
+    afterEach(() => {
+      vi.doUnmock('./preview-html.ts');
+      vi.resetModules();
+    });
+
+    it('a bridge disposed asks nobody: its port can be another server’s', async () => {
+      vi.resetModules();
+      const fresh = await import('./preview-port.ts');
+      const asked = vi.fn(async () => new Response('another'));
+      const bridge = fresh.bridgeCrossRealmPreview(5204);
+      const answer = bridge(new Request('http://preview.local/', { method: 'POST', body: 'x' }));
+      const next = bridge(new Request('http://preview.local/'));
+      bridge.dispose();
+      cleanup.add(serveSiblingRealms(5204, asked));
+      expect([(await answer).status, (await next).status]).toEqual([502, 502]);
+      expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('a part that does not load is a 502 with the reason, and asks no server', async () => {
+      vi.resetModules();
+      vi.doMock('./preview-html.ts', () => {
+        throw new Error('404');
+      });
+      const fresh = await import('./preview-port.ts');
+      const asked = vi.fn(async () => new Response('x'));
+      cleanup.add(serveSiblingRealms(5205, asked));
+      const bridge = fresh.bridgeCrossRealmPreview(5205);
+      expect((await bridge(new Request('http://preview.local/'))).status).toBe(502);
+      expect(asked).not.toHaveBeenCalled();
+    });
   });
 
   it('a request its page aborted ends at the server', async () => {

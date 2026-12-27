@@ -15,7 +15,7 @@ import { previewAddressClientScript } from './preview-address-script.ts';
 export const PREVIEW_WS_BRIDGE_MARKER = 'data-rifty-ws-bridge';
 
 /** All a preview page runs before its own scripts. */
-function previewPageScript(port: number, previewPrefix: string | undefined): string {
+export function bridgeScriptTag(port: number, previewPrefix?: string): string {
   const webSocket = webSocketBridgeClientScript({
     previewPort: port,
     previewPrefix,
@@ -26,31 +26,26 @@ function previewPageScript(port: number, previewPrefix: string | undefined): str
       lastMessageFlag: '__riftyWsBridgeLastMessage',
     },
   });
-  return `${webSocket}\n${previewAddressClientScript(port, previewPrefix)}`;
+  return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${webSocket}\n${previewAddressClientScript(port, previewPrefix)}</script>`;
 }
 
 /**
- * Head-prepend the bridge script into an HTML document (buffered v1 — no
- * streaming rewrite, ADR-0189). Marker-guarded: an already-injected document
- * is returned unchanged. Falls back to after-`<html>` / document-prefix when
- * the tag is absent — the patch must land before any framework client script.
+ * Where the script goes: head-prepended (ADR-0189), before any framework client script; after `<html>`
+ * or the doctype where there is no head, else first of all. `null`: the document has it.
  */
+export function bridgeScriptPlace(html: string): number | null {
+  if (html.includes(PREVIEW_WS_BRIDGE_MARKER)) return null;
+  const tag =
+    /<head\b[^>]*>/i.exec(html) ?? /<html\b[^>]*>/i.exec(html) ?? /<!doctype\b[^>]*>/i.exec(html);
+  return tag ? tag.index + tag[0].length : 0;
+}
+
 export function injectPreviewWebSocketBridge(
   html: string,
   port: number,
   previewPrefix?: string,
 ): string {
-  if (html.includes(PREVIEW_WS_BRIDGE_MARKER)) return html;
-  const tag = `<script ${PREVIEW_WS_BRIDGE_MARKER}>${previewPageScript(port, previewPrefix)}</script>`;
-  const headOpen = /<head\b[^>]*>/i.exec(html);
-  if (headOpen) {
-    const at = headOpen.index + headOpen[0].length;
-    return `${html.slice(0, at)}${tag}${html.slice(at)}`;
-  }
-  const htmlOpen = /<html\b[^>]*>/i.exec(html);
-  if (htmlOpen) {
-    const at = htmlOpen.index + htmlOpen[0].length;
-    return `${html.slice(0, at)}${tag}${html.slice(at)}`;
-  }
-  return `${tag}${html}`;
+  const tag = bridgeScriptTag(port, previewPrefix);
+  const at = bridgeScriptPlace(html);
+  return at === null ? html : `${html.slice(0, at)}${tag}${html.slice(at)}`;
 }

@@ -111,12 +111,21 @@ http.createServer((req, res) => res.end('served')).listen(${port});`,
           port,
         });
         const response = await fetch(previewUrl);
-        return [response.status, await response.text()];
+        // The page's own client has the port from the same bridge.
+        const { dispatchToPort, httpGet } = await import(`/@fs${root}/packages/rifty/src/net.ts`);
+        const url = `http://localhost:${port}/`;
+        const got = await new Promise((resolve) =>
+          httpGet(url, (res: { on(event: 'data', take: (data: unknown) => void): void }) =>
+            res.on('data', (data) => resolve(String(data))),
+          ).on('error', (error: { code: string }) => resolve(error.code)),
+        );
+        const sent = await (await dispatchToPort(port, new Request(url))).text();
+        return [response.status, await response.text(), got, sent];
       } finally {
         sandbox.dispose();
       }
     },
     [sealedWorkbenchFixtureUrl, process.cwd().replaceAll('\\', '/'), PORT + 1] as const,
   );
-  expect(answer).toEqual([200, 'served']);
+  expect(answer).toEqual([200, 'served', 'served', 'served']);
 });
