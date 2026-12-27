@@ -16,7 +16,7 @@
  */
 const DECLARED = [
   'isolate-guest/dist/guest.js: class EventEmitterAsyncResource2',
-  'isolate-guest/dist/guest.js: function Worker3',
+  'isolate-guest/dist/guest.js: function Worker2',
 ];
 import { existsSync, readFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
