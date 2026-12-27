@@ -17,10 +17,12 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepa
 import {
   type MovedPort,
   type PortEnd,
+  PortEnds,
   countPost,
   endOver,
   isLost,
   isOver,
+  isSettled,
   keyOf,
   linkPair,
   loseEnd,
@@ -79,7 +81,7 @@ export interface PortLinks {
   over(ends: ThreadEnds, then?: () => void): void;
 }
 /** Ends that live in a thread this realm made, or in one below it. */
-export type ThreadEnds = Map<string, PortEnd>;
+export type ThreadEnds = PortEnds;
 
 interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
@@ -341,7 +343,14 @@ export function installMessagePortReference(
   /** Linked ends in this thread whose pair is split. */
   const here = new Map<string, PortRecord>();
   /** Pairs with an end that is, or was, in this thread or passed it: where the other one is, is known. */
-  const known = new Set<string>();
+  const known = new PortEnds();
+  const know = (end: PortEnd): void => {
+    if (!known.has(end.id))
+      known.add(end.id, end, (one) => isSettled(one) && isSettled(otherOf(one)));
+  };
+  /** An end here may still wait for its `'close'`. */
+  const lives = (ends: ThreadEnds, end: PortEnd): void =>
+    ends.add(keyOf(end), end, (one) => isSettled(one) && !here.has(keyOf(otherOf(one))));
   const wholePair = (record: PortRecord): boolean =>
     record.peer !== record && !record.moved && !record.peer.moved;
   /** The other end, in another thread: it tells when it ends. */
@@ -602,7 +611,7 @@ export function installMessagePortReference(
         if (record.end === null && wholePair(record)) {
           record.end = linkPair(record.posted, record.peer.posted);
           record.peer.end = otherOf(record.end);
-          known.add(record.end.id);
+          know(record.end);
           if (record.peer.over) endOver(record.peer.end);
         }
         if (record.end === null || isLost(otherOf(record.end)) || linking.has(record)) continue;
@@ -624,22 +633,21 @@ export function installMessagePortReference(
       }
     },
     sent(ends, ports) {
-      for (const { id, side, cells } of ports)
-        ends.set(keyOf({ id, side, cells }), { id, side, cells });
+      for (const { id, side, cells } of ports) lives(ends, { id, side, cells });
     },
     received(ends, ports) {
       for (const { id, side, cells } of ports) {
-        const other = otherOf({ id, side, cells });
-        ends.delete(keyOf({ id, side, cells }));
-        if (!known.has(id)) ends.set(keyOf(other), other);
-        known.add(id);
+        const end: PortEnd = { id, side, cells };
+        ends.delete(keyOf(end));
+        if (!known.has(id)) lives(ends, otherOf(end));
+        know(end);
       }
     },
     adopt(ports) {
       for (const { port, arrived, id, side, cells } of ports) {
         const record = { ...unheld, posted: 1, port, end: { id, side, cells } } as PortRecord;
         record.peer = record;
-        known.add(id);
+        know(record.end as PortEnd);
         records.set(port, record);
         sync.begin(port, arrived);
         follow(record);

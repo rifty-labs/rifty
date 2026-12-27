@@ -44,6 +44,20 @@ export interface MovedPort extends PortEnd {
   readonly arrived: number;
 }
 
+const SWEEP_FROM = 64;
+/** Ends of ports. A thread may be handed one with each call, so it drops those that are `gone` each time it has doubled. */
+export class PortEnds extends Map<string, PortEnd> {
+  #sweepAt = SWEEP_FROM;
+
+  add(key: string, end: PortEnd, gone: (end: PortEnd) => boolean): void {
+    if (this.size >= this.#sweepAt) {
+      for (const [old, one] of this) if (gone(one)) this.delete(old);
+      this.#sweepAt = Math.max(SWEEP_FROM, this.size * 2);
+    }
+    this.set(key, end);
+  }
+}
+
 export const otherOf = ({ id, side, cells }: PortEnd): PortEnd => ({
   id,
   cells,
@@ -63,6 +77,8 @@ export const postedBy = ({ cells, side }: PortEnd): number => load(cells, POSTED
 /** After the post itself: one its thread's end cut off is not waited for. */
 export const countPost = ({ cells, side }: PortEnd): number => add(cells, POSTED + side, 1);
 export const isOver = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) === ENDED;
+/** Over or lost: its words change no more. */
+export const isSettled = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) !== 0;
 export const isLost = ({ cells, side }: PortEnd): boolean => load(cells, OVER + side) === LOST;
 
 const settle = ({ cells, side }: PortEnd, how: number): void => {

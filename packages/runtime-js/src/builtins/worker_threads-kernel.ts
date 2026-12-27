@@ -12,7 +12,7 @@ import {
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
-import { type MovedPort, postedBy } from '../internal/message-port-link.ts';
+import { type MovedPort, PortEnds, postedBy } from '../internal/message-port-link.ts';
 import { createPortLog } from '../internal/message-port-log.ts';
 import {
   type ThreadEnds,
@@ -84,7 +84,7 @@ export class KernelThread {
   private workerData: KernelMessage | undefined;
   /** The ports it starts with. */
   private ports: readonly NodeEntryThreadPort[] = [];
-  private readonly ends: ThreadEnds = new Map();
+  private readonly ends: ThreadEnds = new PortEnds();
 
   constructor(owner: unknown, capture: { readonly stdout: boolean; readonly stderr: boolean }) {
     this.stdio = new WorkerStdio(owner as { stdout?: unknown }, capture);
