@@ -6,7 +6,12 @@
 import { expect, test } from '@playwright/test';
 import { projectFiles, runsInNode, runsInWorkbench } from './native-project.ts';
 
-const LINES = ['npm test -- form', 'npx vitest run --pool=threads page', 'npx jest'];
+const LINES = [
+  'npm test -- form',
+  'npx vitest run --pool=threads page',
+  'npx jest',
+  'cat __snapshots__/*',
+];
 
 test('vitest and jest with jsdom report as in Node', async ({ page, baseURL }) => {
   test.setTimeout(300_000);

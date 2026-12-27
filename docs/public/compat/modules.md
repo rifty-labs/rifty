@@ -316,7 +316,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | A write to a `const` whose initializer threw | ⚠️ | `ReferenceError` (Node: `TypeError`) |
 | A frame of `o.f = function () {}` with a free `o` | ⚠️ | `Object.f` (Node `o.f`) |
 | The last value a script read of a free name | ⚠️ | Kept from garbage collection while the script's functions live, until the script reads or writes the name again: dropped by the host or another script, it is not collected (Node: is) |
-| A frozen, sealed or non-extensible context object (both engines) | ❌ | `createContext` throws a `TypeError` (Node: runs) |
+| A frozen, sealed or non-extensible context object | ❌ QuickJS | As Node on `host` (parity `vm/global-declarations`). QuickJS: a script that declares or writes a name throws a `TypeError` (Node: the context keeps the name, the object stays as it is) |
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
 | `AsyncLocalStorage` after an `await` in a context script, its `eval` and `Function` text included | ✅ | As in a module, with a module's gaps (`node:async_hooks` row); parity `vm/host-async-context` |
 | A function with the name of a built-in (`function Array() {}`) | ❌ | `delete Array` removes it, a later `let Array` runs (Node: `false`, `SyntaxError`). `function undefined() {}`, `NaN` or `Infinity` runs and puts the name on the context object (Node: `SyntaxError`, in `eval` a `TypeError`) |

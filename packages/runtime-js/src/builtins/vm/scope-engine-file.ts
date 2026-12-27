@@ -27,7 +27,7 @@ import { sourceColumn } from './callsite-projection.ts';
 import { vmEngineOver } from './engine-from-file.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
-import type { HostVmEngine } from './types.ts';
+import { type HostVmEngine, isVmContext } from './types.ts';
 
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = {
@@ -61,6 +61,7 @@ const host = {
   realmMembers,
   hostScriptSourceURL,
   sourceColumn,
+  isVmContext,
 };
 
 let loaded: HostVmEngine | undefined;

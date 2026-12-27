@@ -20,10 +20,11 @@ import {
   hostEval,
   refuseStrings,
 } from './scope-realm.ts';
-import { type ContextCodeGeneration, VM_CONTEXT } from './types.ts';
+import type { ContextCodeGeneration } from './types.ts';
 
 const { defineProperty, getOwnPropertyDescriptor, isExtensible } = Object;
 const { deleteProperty, ownKeys, set } = Reflect;
+const define = Reflect.defineProperty;
 
 /** A `let`, `const` or class not initialised yet. */
 export const UNINITIALISED = Symbol('uninitialised');
@@ -88,8 +89,7 @@ export class ScopeContext {
     deletable: boolean,
     around: readonly string[] = [],
   ): void {
-    const names = [...vars, ...functions];
-    for (const name of [...names, ...lexicals.map((lexical) => lexical.name)])
+    for (const name of [...vars, ...lexicals.map((lexical) => lexical.name)])
       if (name in this.lexicals || around.includes(name)) throw redeclared(name);
     for (const { name } of lexicals)
       if (
@@ -101,9 +101,14 @@ export class ScopeContext {
       this.lexicals[name] = UNINITIALISED;
       if (constant) this.#constants.add(name);
     }
-    for (const name of names) {
+    const declared = new Set(functions);
+    for (const name of vars) {
+      const own = getOwnPropertyDescriptor(this.sandbox, name);
+      if (declared.has(name) && own && !own.configurable && !(own.writable && own.enumerable))
+        throw deletable ? new TypeError(redeclared(name).message) : redeclared(name);
       if (deletable ? name in this.global : Object.hasOwn(this.inner, name)) continue;
-      if (!isExtensible(this.inner)) throw refusedWrite(this.inner, name);
+      if (!isExtensible(this.inner))
+        throw new TypeError(`Cannot add property ${name}, object is not extensible`);
       const configurable = deletable || this.inner !== this.sandbox;
       defineProperty(this.inner, name, { ...enumerable(undefined), configurable });
       if (!deletable) this.#declared.add(name);
@@ -133,7 +138,6 @@ export class ScopeContext {
   }
 
   #get(name: PropertyKey): unknown {
-    if (name === VM_CONTEXT) return undefined;
     if (!(name in this.sandbox)) return this.inner[name];
     const value = this.sandbox[name];
     return value === this.sandbox ? this.global : value;
@@ -148,7 +152,8 @@ export class ScopeContext {
         set(sandbox, name, value) || getOwnPropertyDescriptor(sandbox, name)?.writable !== false
       );
     if (getOwnPropertyDescriptor(inner, name)?.writable === false) return false;
-    return set(typeof name === 'symbol' ? inner : sandbox, name, value);
+    // An object that takes no more: the context keeps the name.
+    return (typeof name !== 'symbol' && set(sandbox, name, value)) || set(inner, name, value);
   }
 
   #delete(name: PropertyKey): boolean {
@@ -167,7 +172,6 @@ export class ScopeContext {
     const { inner, sandbox } = this;
     /** A non-configurable property the proxy reports must be on its target too. */
     const mirrored = (name: PropertyKey): PropertyDescriptor | undefined => {
-      if (name === VM_CONTEXT) return undefined;
       const own = getOwnPropertyDescriptor(sandbox, name);
       if (!own) return getOwnPropertyDescriptor(inner, name);
       if (own.value === sandbox) own.value = this.global;
@@ -175,7 +179,7 @@ export class ScopeContext {
       return own;
     };
     return runtimeProxy(inner, {
-      has: (_target, name) => name !== VM_CONTEXT && (name in sandbox || name in inner),
+      has: (_target, name) => name in sandbox || name in inner,
       get: (_target, name) => (name === 'eval' ? this.#readEval() : this.#get(name)),
       set: (_target, name, value, receiver) =>
         receiver === this.global
@@ -188,10 +192,7 @@ export class ScopeContext {
         if (defined) mirrored(name);
         return defined;
       },
-      ownKeys: () =>
-        [...new Set([...ownKeys(inner), ...ownKeys(sandbox)])].filter(
-          (name) => name !== VM_CONTEXT,
-        ),
+      ownKeys: () => [...new Set([...ownKeys(inner), ...ownKeys(sandbox)])],
       preventExtensions() {
         throw new TypeError('Cannot prevent extensions');
       },
@@ -286,12 +287,18 @@ export class ScopeContext {
       /** `this` of a sloppy function. */
       T: (self: unknown) => (self === globalThis || self === scope ? global : self),
       /** Puts a declared function on the sandbox, or what a block has assigned to its name since. */
-      d(name: string, declared: unknown): unknown {
+      d(name: string, declared: unknown, configurable?: true): unknown {
         if (typeof declared === 'function' && declared.name.startsWith(PREFIX))
           defineProperty(declared, 'name', { value: name, configurable: true });
-        if (getOwnPropertyDescriptor(sandbox, name)?.configurable === false)
-          sandbox[name] = declared;
-        else defineProperty(sandbox, name, enumerable(declared));
+        const own = getOwnPropertyDescriptor(sandbox, name);
+        if (own && (inner !== sandbox || !own.configurable)) set(sandbox, name, declared);
+        else {
+          const property = {
+            ...enumerable(declared),
+            configurable: !!configurable || inner !== sandbox,
+          };
+          if (!define(sandbox, name, property)) define(inner, name, property);
+        }
         return declared;
       },
       l(name: string, value: unknown): void {

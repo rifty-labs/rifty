@@ -3,9 +3,9 @@ export function openPage(window) {
   const { document } = window;
   const script = document.createElement('script');
   script.textContent = `
+    function visit() { visits += 1; return this === window; }
     var visits = 1;
     let hidden = 2;
-    function visit() { visits += 1; return this === window; }
     window.kept = [typeof hidden, 'hidden' in window, window.visits];
     document.body.dataset.ready = 'yes';
   `;

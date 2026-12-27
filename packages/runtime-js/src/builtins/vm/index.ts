@@ -20,8 +20,8 @@ import {
   type CompiledScript,
   type ContextCodeGeneration,
   type ContextObject,
-  VM_CONTEXT,
   isVmContext,
+  vmContexts,
 } from './types.ts';
 
 /** The engine of a run in a context; one that is not Node's in every way leaves a telemetry hit. */
@@ -242,12 +242,8 @@ export function createContext<T extends Record<string, unknown> = Record<string,
     );
   const context = (ordinary ? engine.createGlobal?.(codeGeneration) : (contextObject ?? {})) as T &
     ContextObject;
-  Object.defineProperty(context, VM_CONTEXT, {
-    configurable: false,
-    enumerable: false,
-    value: true,
-  });
   if (!ordinary) engine.initContext(context, codeGeneration);
+  vmContexts.add(context);
   return context;
 }
 

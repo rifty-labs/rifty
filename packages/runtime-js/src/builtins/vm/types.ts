@@ -5,27 +5,19 @@
  * the host realm via `(0,eval)` and never goes through a sandbox engine.
  */
 
-/**
- * Marks a contextified object. `Symbol.for` (cross-realm registry) keeps the key
- * stable across module instances so an object contextified by one path is still
- * recognised by another.
- */
-export const VM_CONTEXT = Symbol.for('rifty.vm.context');
+/** What `createContext` made a context of; nothing on the object tells, as in Node. */
+export const vmContexts = new WeakSet<object>();
 
 export interface ContextCodeGeneration {
   readonly strings: boolean;
   readonly wasm: boolean;
 }
 
-export type ContextObject = Record<string, unknown> & { [VM_CONTEXT]?: true };
+export type ContextObject = Record<string, unknown>;
 
 /** Shared `vm.isContext` predicate (used by the public surface and the engines). */
 export function isVmContext(value: unknown): boolean {
-  return (
-    (typeof value === 'object' || typeof value === 'function') &&
-    value !== null &&
-    Object.hasOwn(value, VM_CONTEXT)
-  );
+  return vmContexts.has(value as object);
 }
 
 /** A precompiled `vm.Script` payload. Engines memoise their own state by identity. */
