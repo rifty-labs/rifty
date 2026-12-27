@@ -657,7 +657,7 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
             baseKey[kKeyObject][kHandle]
           )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
           if (length === null)
-            return new \u00AA.w(bits).\u00AA;
+            return new \u00AA.q(bits, 0).\u00AA;
           const sliceLength = MathCeil(length / 8);
           const { byteLength } = bits;
           if (byteLength < sliceLength)
@@ -665,11 +665,11 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
           const slice = ArrayBufferPrototypeSlice(bits, 0, sliceLength);
           const mod = length % 8;
           if (mod === 0)
-            return new \u00AA.w(slice).\u00AA;
+            return new \u00AA.q(slice, 0).\u00AA;
           masks ||= [, 128, 192, 224, 240, 248, 252, 254];
           const masked = new Uint8Array2(slice);
           masked[sliceLength - 1] = masked[sliceLength - 1] & masks[mod];
-          return new \u00AA.w(TypedArrayPrototypeGetBuffer(masked)).\u00AA;
+          return new \u00AA.q(TypedArrayPrototypeGetBuffer(masked), 0).\u00AA;
         } catch (\u00AAe) {
           throw \u00AAc.o(\u00AAe);
         } finally {

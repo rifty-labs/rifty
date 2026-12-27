@@ -8,6 +8,14 @@ const FORMS: Record<string, string> = {
   returns: 'async function f(a) { if (a) return a, { a }; return (a) } async () => { return a\n}',
   'try, catch, finally':
     'async function f() { try { await 1 } catch {} try { await 1 } catch ({ a }) { a } finally { 1 } }',
+  'try, catch, finally, each awaits':
+    'async function f(g) { try { await 1 } catch ({ a }) { await a } finally { await 2 } try { try { await 1 } catch (e) { } } finally { return } try { await using a = g } catch ([a]) { } try{for await(a of g)a}catch({}){}finally{} }',
+  'try, minified':
+    'async()=>{f();try{await 1}catch(e){}finally{}f();try{await 1}catch({a}){}f();try{await using a=b}finally{}f();try{for await(a of b);}catch({a}){}finally{}};async function f(){try{}catch{}}',
+  'returns, minified':
+    'async function f(){return(1)}async function g(){await 1;return(a)}async()=>(await 1,a);async()=>{return(await 1)};async()=>(1);x={async m(){return[1]},async n(){return`1`},async o(){return/1/},async*p(){return(1)}};async()=>{return/*a*/(1);}',
+  'catch without a name, empty but for a comment':
+    'async function f() { try { await 1 } catch { /* a */ } try { await 1 } catch { // b\n } }',
   'for await':
     'async function f(x) { l: for await (const a of x) if (a) continue l; for await (a of x); }',
   'async generator': 'async function* f(x) { const a = yield; yield x; yield* x; return x }',

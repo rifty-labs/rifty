@@ -49,6 +49,7 @@ export interface AsyncContextCell {
   readonly s: typeof State;
   readonly g: typeof GeneratorState;
   readonly w: typeof Operand;
+  readonly q: typeof Given;
   readonly a: typeof Resumed;
   readonly i: typeof iterate;
   /** What an async function that never suspends threw. */
@@ -97,7 +98,7 @@ const room = (): void => {
  */
 class State {
   f: object | null | 0 | undefined = undefined;
-  /** What it awaits, until that is fulfilled or its reason was seen. */
+  /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
@@ -112,11 +113,22 @@ class State {
   get k(): object {
     return { [SymbolDispose]: () => this.p };
   }
+  /** A `for await` gave a value, or is over. */
+  get b(): unknown {
+    this.v = undefined;
+    return recover(this);
+  }
   /** `catch` of a `try` that may suspend: the function goes on, with what it caught. */
   d(reason: unknown): void {
     recover(this);
     handled(reason, this.v);
     this.v = undefined;
+  }
+  /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
+  t(reason: unknown): unknown {
+    this.d(reason);
+    this.v = null;
+    return reason;
   }
   /** The function throws: its promise is rejected in this frame. */
   o(reason: unknown): unknown {
@@ -195,21 +207,80 @@ function leave(state: State): void {
 }
 
 /**
- * An awaited, yielded or returned operand; with a state the function suspends next, so its job ends.
+ * An awaited or yielded operand: the function suspends next, so its job ends.
  * The engine calls a non-native thenable's `then` in a job of its own; this hands it one that runs
  * it in the current frame, in the same number of jobs.
  */
 class Operand {
   ª: unknown;
-  constructor(value: unknown, state?: State, yields?: 1) {
-    this.ª = cell.active ? inFrame(value, undefined, state === undefined) : value;
-    if (state !== undefined) {
-      state.v = value;
-      suspend(state);
-    }
+  constructor(value: unknown, state: State, yields?: 1) {
+    this.ª = cell.active ? inFrame(value, undefined, true) : value;
+    state.v = value;
+    suspend(state);
     if (yields) yielded(state as GeneratorState, this.ª);
   }
 }
+
+interface Frame {
+  readonly f: object | null;
+  next: Frame | undefined;
+}
+function itself(value: object): object {
+  return value;
+}
+/**
+ * A promise that async functions which suspended returned, with their frames until the engine calls
+ * its `then` in a job for each. As it is: the engine tells a function's own. A private field of the
+ * promise, a fifth of a `WeakMap`'s price.
+ */
+class Returned extends (itself as unknown as new (value: object) => object) {
+  #first: Frame | undefined = undefined;
+  #last: Frame | undefined = undefined;
+  static has(value: unknown): value is Returned {
+    return isObject(value) && #first in value && value.#first !== undefined;
+  }
+  static in(promise: object, f: object | null): object {
+    if (!(#first in promise)) new Returned(promise);
+    const to = promise as Returned;
+    const frame = { f, next: undefined };
+    if (to.#first === undefined) to.#first = frame;
+    else (to.#last as Frame).next = frame;
+    to.#last = frame;
+    return promise;
+  }
+  static out(promise: Returned): object | null {
+    const { f, next } = promise.#first as Frame;
+    promise.#first = next;
+    return f;
+  }
+}
+
+/**
+ * What an async function returns: a native promise too, the engine calls its `then` in a job.
+ * `suspended`: the function did, so it may be its own promise. A class apart: one for both and V8
+ * inlines neither.
+ */
+class Given {
+  ª: unknown;
+  constructor(value: unknown, suspended?: 0) {
+    if (!cell.active) this.ª = value;
+    else if (!isPromise(value) || getPrototypeOf(value) !== NativePromise.prototype)
+      this.ª = inFrame(value);
+    else this.ª = suspended === 0 ? Returned.in(value, cell.c) : rejecting(value, cell.c);
+  }
+}
+const rejecting = (promise: object, frame: object | null): object => ({
+  then(resolve: unknown, reject: Callback): unknown {
+    cell.c = frame;
+    try {
+      return (promise as { then: Callback }).then(resolve, (reason: unknown) =>
+        reject(rejects(reason)),
+      );
+    } finally {
+      cell.c = null;
+    }
+  },
+});
 
 /** What an await or a yield gave: the function goes on. */
 class Resumed {
@@ -253,6 +324,23 @@ function iterate(
       let inCaller = state.f === undefined;
       let first = true;
       park(state);
+      /** `result` is what the engine awaits next. */
+      const awaits = (result: unknown, given: boolean): unknown => {
+        let [awaited, handed] = [result, result];
+        if (key === SymbolIterator && isObject(result)) {
+          // Read once, as the engine does.
+          const { done, value: item } = result as IteratorResult<unknown>;
+          awaited = item;
+          handed = { done, value: item };
+        }
+        if (given || state.v !== null) state.v = awaited;
+        // Closed by a body that threw: the engine takes this one's rejection and tells nobody.
+        else if (isPromise(awaited))
+          primordials.PromisePrototypeThen(awaited, undefined, (reason) =>
+            handled(reason, awaited),
+          );
+        return handed;
+      };
       const step = (fn: unknown): unknown =>
         typeof fn !== 'function'
           ? fn
@@ -266,9 +354,9 @@ function iterate(
               first = false;
               let threw = true;
               try {
-                state.v = apply(fn as Callback, iterator, args);
+                const result = apply(fn as Callback, iterator, args);
                 threw = false;
-                return state.v;
+                return awaits(result, fn === next);
               } finally {
                 // As `await` after the call would keep it: with what the iterator entered.
                 park(state);
@@ -319,6 +407,10 @@ if (holder.ª === undefined) {
         room();
         return Operand;
       },
+      get q() {
+        room();
+        return Given;
+      },
       get i() {
         room();
         return iterate;
@@ -338,7 +430,7 @@ if (holder.ª === undefined) {
         this.ª = text;
       }
     },
-  } satisfies Omit<AsyncContextCell, 'w' | 'i'> & {
+  } satisfies Omit<AsyncContextCell, 'w' | 'q' | 'i'> & {
     __proto__: object;
   } as unknown as AsyncContextCell;
   // Defined before any program runs: a slot one added that cannot go would cost no-COI its Worker.
@@ -349,15 +441,12 @@ const cell = asyncContext;
 
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
-/**
- * `at`: the frame, which its giver may still take back. `adopted`: a promise is resolved with it, so
- * the engine calls a native one's `then` in a job too.
- */
-export function inFrame(value: unknown, at?: { f: object | null }, adopted = false): unknown {
+/** `at`: the frame, which its giver may still take back. `awaited`: no promise is rejected with it. */
+export function inFrame(value: unknown, at?: { f: object | null }, awaited = false): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
   let then: unknown;
   try {
-    if (!adopted && isPromise(value) && value.constructor === NativePromise) return value;
+    if (isPromise(value) && value.constructor === NativePromise) return value;
     then = (value as { then?: unknown }).then;
   } catch (error) {
     // Read once: the engine's own read reports it.
@@ -368,15 +457,24 @@ export function inFrame(value: unknown, at?: { f: object | null }, adopted = fal
     };
   }
   if (typeof then !== 'function') return value;
-  const frame = at ?? { f: cell.c };
+  return framed(value, then as Callback, at ?? { f: cell.c }, awaited);
+}
+
+/** Of its own: `inFrame` is inlined at every `await`. */
+function framed(value: object, then: Callback, frame: { f: object | null }, awaited: boolean) {
   return {
-    then(resolve: unknown, reject: Callback): unknown {
+    then(resolve: Callback, reject: Callback): unknown {
       cell.c = frame.f;
+      let open = true;
+      const settles = (settle: Callback, note: Callback) => (result: unknown) => {
+        if (open && !awaited) note(result);
+        open = false;
+        settle(result);
+      };
       try {
-        return apply(then as () => unknown, value, [
-          resolve,
-          (reason: unknown) => reject(rejects(reason)),
-        ]);
+        return apply(then, value, [settles(resolve, () => {}), settles(reject, rejects)]);
+      } catch (error) {
+        throw open && !awaited ? rejects(error) : error;
       } finally {
         cell.c = null;
       }
@@ -388,6 +486,7 @@ export function inFrame(value: unknown, at?: { f: object | null }, adopted = fal
 const warm = (): void => {
   const state = new GeneratorState();
   new cell.w({}, state, 1);
+  new cell.q({});
   new Resumed(0, state);
   // No array: the program may have replaced its iterator by the second time.
   const own = { [SymbolIterator]: () => ({ next: () => undefined }) };
@@ -514,7 +613,7 @@ function first(of: Rejections): object | null | undefined {
 
 /** Somebody took the rejection of `promise`, which its event will not tell. */
 function handled(reason: unknown, promise: unknown): void {
-  if (!cell.active || !isObject(reason) || !isObject(promise) || met.has(promise)) return;
+  if (!cell.active || !isObject(reason) || !isPromise(promise) || met.has(promise)) return;
   met.set(promise, true);
   const of = reasons.get(reason);
   // Its frame is its own, or nobody told of it: the program's own `reject`.
@@ -565,6 +664,17 @@ function chain(then: Callback, promise: unknown, onFulfilled: unknown, onRejecte
   return derived.p;
 }
 
+/** The engine's own call for a promise an async function returned: the function's is rejected with it. */
+function adopted(then: Callback, promise: unknown, resolve: unknown, reject: unknown): unknown {
+  if (cell.c !== null || typeof resolve !== 'function' || typeof reject !== 'function') return;
+  if (!Returned.has(promise)) return;
+  if (primordials.FunctionPrototypeToString(resolve) !== 'function () { [native code] }') return;
+  cell.c = Returned.out(promise);
+  const derived = chain(then, promise, resolve, (reason: unknown) => reject(rejects(reason)));
+  cell.c = null;
+  return derived;
+}
+
 /** Node's modules hold the engine's `then`: its reactions keep the frame here. */
 function carriedThen(then: Callback): Callback {
   return (promise, onFulfilled, onRejected) =>
@@ -589,7 +699,10 @@ export function activateAsyncContext(): void {
     'then',
     {
       then(this: Promise<unknown>, onFulfilled: unknown, onRejected: unknown) {
-        return chain(engineThen, this, onFulfilled, onRejected);
+        return (
+          adopted(engineThen, this, onFulfilled, onRejected) ??
+          chain(engineThen, this, onFulfilled, onRejected)
+        );
       },
     }.then,
   );

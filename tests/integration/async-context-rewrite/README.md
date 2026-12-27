@@ -13,8 +13,12 @@ between jobs. The syntax tree of the rewritten text less the insertions must be 
   (`programs.ts`; a seed gives the same ones). test262 has no function declared again in a block of an
   async body; these do. Each a second time with line ends for some `;`, and line ends and comments
   between any two tokens.
+- `rejections` (`rejections.ts`): one error thrown by async functions of several stores, every `try` ×
+  `catch` × `finally` and random ones, in Node and rewritten: an `unhandledRejection` listener reads
+  Node's store or none, never another's.
 - With `RIFTY_JS_TREES=<node_modules>:<node_modules>…` also `trees`, every distinct `.js`, `.cjs` and
-  `.mjs` in them: not run, it must compile and have the source's tree.
+  `.mjs` in them: not run, it must compile and have the source's tree, each function its own text and
+  each call, `new` and `throw` its place.
 - With `RIFTY_TEST262=<checkout of tc39/test262>` (last run: 3bdf15a) also `test262`, its files that hold
   `async` or `eval`, and `wrapped`, every synchronous one as the body of an async function after an
   `await`. `KNOWN` in `run.ts`: files that tell a getter read twice or early (compat `modules.md`).

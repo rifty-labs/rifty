@@ -1039,7 +1039,7 @@ module.exports = function compose(...streams) {
               d.push(null);
               return;
             }
-          } catch (\u00AAe){\u00AAc.d(\u00AAe);
+          } catch (\u00AAe/*\u00AA*/){\u00AAc.d(\u00AAe);
             return;
           }
         }
@@ -2913,8 +2913,8 @@ function map(fn, options) {
     }
 
     async function pump() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
-      try {
-        {/*\u00AA*/try{/*\u00AA*/for await (let val of  \u00AA.i(stream,"stream is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+      try { /*\u00AA*/try{
+        {/*\u00AA*/try{/*\u00AA*/for await (let val of  \u00AA.i(stream,"stream is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
           if (done) {
             return;
           }
@@ -2950,13 +2950,13 @@ function map(fn, options) {
               resume = resolve;
             }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
           }
-        }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+        }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
         queue.push(kEof);
       } catch (err) {\u00AAc.d(err);
         const val = PromiseReject(err);
         \u00AA.t(PromisePrototypeThen)(val, afterItemProcessed, onCatch);
         queue.push(val);
-      } finally {\u00AAc.r;
+      }}/*\u00AA*/catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
         done = true;
         if (next) {
           next();
@@ -2992,7 +2992,7 @@ function map(fn, options) {
           next = resolve;
         }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    } finally {\u00AAc.r;
+    }catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
       done = true;
       if (resume) {
         resume();
@@ -3003,9 +3003,9 @@ function map(fn, options) {
 }
 
 async function some(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
-  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
     return true;
-  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
   return false;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
@@ -3018,29 +3018,29 @@ async function every(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 async function find(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
-  {/*\u00AA*/try{/*\u00AA*/for await (const result of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
-    return new(\u00AA.w)( result).\u00AA;
-  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
-  return new(\u00AA.w)( undefined).\u00AA;
+  {/*\u00AA*/try{/*\u00AA*/for await (const result of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
+    return new(\u00AA.q)( result,0).\u00AA;
+  }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
+  return new(\u00AA.q)( undefined,0).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 async function forEach(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   validateFunction(fn, 'fn');
   async function forEachFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
-    return new(\u00AA.w)( kEmpty).\u00AA;
+    return new(\u00AA.q)( kEmpty,0).\u00AA;
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
   // eslint-disable-next-line no-unused-vars
-  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(map.call(this, forEachFn, options),"map.call(...) is not a function or its return value is not async iterable",\u00AAc)){/*\u00AA*/\u00AAc.r;try{;}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+  {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(map.call(this, forEachFn, options),"map.call(...) is not a function or its return value is not async iterable",\u00AAc)){/*\u00AA*/\u00AAc.b;try{;}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 function filter(fn, options) {
   validateFunction(fn, 'fn');
   async function filterFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     if (new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA) {
-      return new(\u00AA.w)( value).\u00AA;
+      return new(\u00AA.q)( value,0).\u00AA;
     }
-    return new(\u00AA.w)( kEmpty).\u00AA;
+    return new(\u00AA.q)( kEmpty,0).\u00AA;
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
   return map.call(this, filterFn, options);
 }
@@ -3078,7 +3078,7 @@ async function reduce(reducer, initialValue, options) {const \u00AAc=new \u00AA.
   }
   let gotAnyItemFromStream = false;
   try {
-    {/*\u00AA*/try{/*\u00AA*/for await (const value of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const value of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       gotAnyItemFromStream = true;
       if (options?.signal?.aborted) {
         throw new AbortError();
@@ -3089,14 +3089,14 @@ async function reduce(reducer, initialValue, options) {const \u00AAc=new \u00AA.
       } else {
         initialValue = new(\u00AA.a)(await new(\u00AA.w)( reducer(initialValue, value, { signal }),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
     if (!gotAnyItemFromStream && !hasInitialValue) {
       throw new ReduceAwareErrMissingArgs();
     }
-  } finally {\u00AAc.r;
+  }catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
     ac.abort();
   }
-  return new(\u00AA.w)( initialValue).\u00AA;
+  return new(\u00AA.q)( initialValue,0).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 async function toArray(options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
@@ -3108,21 +3108,21 @@ async function toArray(options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   }
 
   const result = [];
-  {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+  {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
     if (options?.signal?.aborted) {
       throw new AbortError(undefined, { cause: options.signal.reason });
     }
     ArrayPrototypePush(result, val);
-  }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
-  return new(\u00AA.w)( result).\u00AA;
+  }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
+  return new(\u00AA.q)( result,0).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 function flatMap(fn, options) {
   const values = map.call(this, fn, options);
   return async function* flatMap() {const \u00AAc=new \u00AA.g;try{/*\u00AA*/
-    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(values,"values is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(values,"values is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       new(\u00AA.a)(yield*  \u00AA.i(val,"undefined is not a function",\u00AAc,1),\u00AAc)?.\u00AA;
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}.call(this);
 }
 
@@ -3152,14 +3152,14 @@ function drop(number, options = undefined) {
     if (options?.signal?.aborted) {
       throw new AbortError();
     }
-    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       if (options?.signal?.aborted) {
         throw new AbortError();
       }
       if (number-- <= 0) {
         new(\u00AA.a)(yield new(\u00AA.w)( val,\u00AAc,1).\u00AA,\u00AAc)?.\u00AA;
       }
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}.call(this);
 }
 
@@ -3176,7 +3176,7 @@ function take(number, options = undefined) {
     if (options?.signal?.aborted) {
       throw new AbortError();
     }
-    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const val of  \u00AA.i(this,"this is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       if (options?.signal?.aborted) {
         throw new AbortError();
       }
@@ -3188,7 +3188,7 @@ function take(number, options = undefined) {
       if (number <= 0) {
         return;
       }
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}.call(this);
 }
 
@@ -3388,16 +3388,16 @@ async function pumpToNode(iterable, writable, finish, { end }) {const \u00AAc=ne
   writable.on('drain', resume);
   const cleanup = eos(writable, { readable: false }, resume);
 
-  try {
+  try { /*\u00AA*/try{
     if (writable.writableNeedDrain) {
       new(\u00AA.a)(await new(\u00AA.w)( wait(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     }
 
-    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(iterable,"iterable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(iterable,"iterable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       if (!writable.write(chunk)) {
         new(\u00AA.a)(await new(\u00AA.w)( wait(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       }
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
 
     if (end) {
       writable.end();
@@ -3407,7 +3407,7 @@ async function pumpToNode(iterable, writable, finish, { end }) {const \u00AAc=ne
     finish();
   } catch (err) {\u00AAc.d(err);
     finish(error !== err ? aggregateTwoErrors(error, err) : err);
-  } finally {\u00AAc.r;
+  }}/*\u00AA*/catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
     cleanup();
     writable.off('drain', resume);
   }
@@ -3420,10 +3420,10 @@ async function pumpToWeb(readable, writable, finish, { end }) {const \u00AAc=new
   // https://streams.spec.whatwg.org/#example-manual-write-with-backpressure
   const writer = writable.getWriter();
   try {
-    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(readable,"readable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.r;try{{
+    {/*\u00AA*/try{/*\u00AA*/for await (const chunk of  \u00AA.i(readable,"readable is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
       new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
       writer.write(chunk).catch(() => {});
-    }}finally{\u00AAc.p}}}/*\u00AA*/finally{\u00AAc.r}}
+    }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
 
     new(\u00AA.a)(await new(\u00AA.w)( writer.ready,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
 
@@ -5128,7 +5128,7 @@ async function* createAsyncIterator(stream, options) {const \u00AAc=new \u00AA.g
     callback = nop;
   });
 
-  try {
+  try { /*\u00AA*/try{
     while (true) {
       const chunk = stream.destroyed ? null : stream.read();
       if (chunk !== null) {
@@ -5144,7 +5144,7 @@ async function* createAsyncIterator(stream, options) {const \u00AAc=new \u00AA.g
   } catch (err) {\u00AAc.d(err);
     error = aggregateTwoErrors(error, err);
     throw error;
-  } finally {\u00AAc.r;
+  }}/*\u00AA*/catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
     if (
       (error || options?.destroyOnReturn !== false) &&
       (error === undefined || stream._readableState.autoDestroy)

@@ -185,6 +185,50 @@ T('again', async () => {
 });
 `,
   ),
+  // A cached error: whoever catches or drops it here, the next to throw it is told in its own store.
+  store(
+    'of-one-error-again',
+    `const forms = {
+  'finally waits': (inner) => async () => { try { await inner(); } finally { await 0; } },
+  'finally waits, caught': (inner) => async () => { try { await inner(); } catch (e) { await 0; throw e; } finally { await 0; } },
+  'finally returns': (inner) => async () => { try { await inner(); } finally { return; } },
+  'finally continues': (inner) => async () => { for (let i = 0; i < 2; i++) try { await inner(); } finally { continue; } },
+  'finally fails': (inner) => async () => { try { await inner(); } finally { await inner(); } },
+  'pattern': (inner) => async () => { try { await inner(); } catch ({ message }) {} },
+  'pattern, thrown again': (inner, e) => async () => { try { await inner(); } catch ({ message }) { await 0; throw e; } },
+  'pattern, finally': (inner) => async () => { try { await inner(); } catch ({ message }) { await inner(); } finally { await 0; } },
+  'returned, dropped': (inner) => async () => { try { await 0; return inner().catch(() => {}); } finally { await 0; return; } },
+  'returned late': (inner) => async () => { await 0; return inner(); },
+  'loop over promises': (inner) => async () => { for await (const x of [inner()]); },
+  'loop body': (inner, e) => async () => { for await (const x of (async function* () { yield 1; })()) throw e; },
+  'loop body waits': (inner) => async () => { for await (const x of (async function* () { try { yield 1; } finally { await 0; } })()) await inner(); },
+  'loop closed by a throw': (inner, e) => async () => { for await (const x of (async function* () { try { yield 1; } finally { throw e; } })()) throw e; },
+  'thenable': (inner, e) => async () => ({ then(_, reject) { reject(e); } }),
+  'thenable, too late': (inner, e) => async () => ({ then(resolve, reject) { resolve(); reject(e); } }),
+};
+for (const name in forms) {
+  const e = new Error(name), inner = () => T('inner', async () => { throw e; });
+  T('outer', forms[name](inner, e));
+  setTimeout(T, 5, 'next', async () => { throw e; });
+}
+`,
+  ),
+  // The engine tells a promise resolved with itself; what an overruled `return` gave stays unhandled.
+  store(
+    'of-itself',
+    `const p = T('caught', async () => { await 0; return p; });
+p.catch((e) => console.log('caught', e.message));
+const q = T('itself', async () => { await 0; return q; });
+T('outer', async () => { try { return T('overruled', async () => fail('overruled')); } finally { return; } });
+const jobs = [];
+T('jobs', async () => {
+  (async () => Promise.resolve())().then(() => jobs.push('returned'));
+  (async () => { await 0; return Promise.resolve(); })().then(() => jobs.push('returned late'));
+  for (let i = 0; i < 8; i++) { await 0; jobs.push(i); }
+  console.log(jobs.join());
+});
+`,
+  ),
   // One error in two stores: rifty may lose the store, and never tells one of the others.
   store(
     'of-one-error-in-two',
@@ -261,6 +305,8 @@ async function own(e) { var ª = 1; let late = e; return [late, typeof ª]; }
 class K { static async s() { return new.target; } async #p() { throw new Error('private'); } p() { return this.#p(); } }
 class L extends K { static async s() { return [await super.s(), this === L]; } }
 for (const f of [never, late, arrow, parens, nested, o.m, o.c1, o.g, empty, strict, sloppy, gen, args, own, K, L.s]) console.log(f.toString(), f.length, f.name, Object.getOwnPropertyNames(f).join());
+async function minified(){return(1)}async function waits(e){await 1;return[e]}async function tries(){;try{await 1}catch(e){}finally{};try{await 1}catch({}){}try{await 1}catch{ /* nothing */ }}
+for (const f of [minified, waits, tries, async()=>{return(1)}, async()=>{return\`1\`}, async()=>(1), { async m(){return/1/} }.m]) console.log(f.toString());
 for (const text of ['async function f(a = await 1) {}', 'async (a = await 1) => a', "async function f(a = 1) { 'use strict'; }", 'async () => { let a; var a; }', 'async function f(a) { let a; }', '(async () => { const f = (a = await 1) => a; })()'])
   try { eval(text); console.log('ran'); } catch (e) { console.log(e.name, e.message); }
 process.on('unhandledRejection', show);

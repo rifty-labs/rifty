@@ -22,7 +22,7 @@
   "tla-frame-next-line/main.mjs": "c748dc7e0b3298a81ceb",
   "tla-frame-operand-end/main.mjs": "9db6271eb37ac31565ae",
   "tla-frame-operand-end-error/main.mjs": "1823b520ea6bd65f94de",
-  "tla-frame-for-await-close/main.mjs": "532ab361fed0ae011651",
-  "tla-frame-for-await-body-await-close/main.mjs": "1764866bec81928f3c45",
+  "tla-frame-for-await-close/main.mjs": "faed51b1f8a06105ea6a",
+  "tla-frame-for-await-body-await-close/main.mjs": "ba1b42241c25796b3401",
   "tla-before-exit/main.mjs": "7dedab9041e9f1555609"
 }

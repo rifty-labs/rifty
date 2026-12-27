@@ -1,0 +1,141 @@
+/**
+ * `rejections.ts <node|rifty> <seed> <part> <parts>`: programs whose async functions throw one error in
+ * several stores, and the store each `unhandledRejection` listener reads, as JSON lines. Seed 0: every
+ * `try` × `catch` × `finally` of `TRY`, `CATCH`, `FINALLY`; else random ones.
+ */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { runInThisContext } from 'node:vm';
+import {
+  asyncLocalStorage,
+  rejectionFrame,
+  runInFrame,
+} from '../../../packages/io/src/util/index.ts';
+import { rewriteScript } from '../../../packages/runtime-js/src/module-loader/script-rewrite.ts';
+
+const RANDOM = 20_000;
+const BAD = ['async()=>{throw e}', 'async()=>{await 0;throw e}'];
+const GOES = ['', 'await 0;', 'throw e;', 'return;', 'break;', 'continue;'];
+const TRY = [
+  "await T('A',bad);",
+  'await bad();',
+  'throw e;',
+  'await 0;',
+  "return T('A',bad);",
+  'await 0;break;',
+  'await 0;continue;',
+];
+const CATCH = ['catch{', 'catch(x){', 'catch({}){'].flatMap((head) =>
+  [...GOES, "await T('A2',bad);"].map((body) => `${head}${body}}`),
+);
+const FINALLY = [...GOES, "await T('A3',bad);"].map((body) => `finally{${body}}`);
+const NEXT = ['', "T('C',bad);", "setImmediate(()=>T('C',bad));"];
+const WITHIN = [
+  (body: string) => `T('B',async()=>{${body}});`,
+  (body: string) =>
+    `T('B',async()=>{for await(const y of (async function*(){yield 1;${body}})());});`,
+  (body: string) => `T('B',async()=>{for await(const y of [1,2]){${body}}});`,
+];
+
+function* every(): Generator<string> {
+  for (const within of WITHIN)
+    for (const bad of BAD)
+      for (const block of TRY)
+        for (const handler of ['', ...CATCH])
+          for (const finalizer of handler ? ['', ...FINALLY] : FINALLY)
+            for (const after of ['', 'throw e;'])
+              for (const next of NEXT) {
+                const body = `for(let i=0;i<2;i++){try{${block}}${handler}${finalizer}${after}}`;
+                yield `const bad=${bad};${within(body)}${next}`;
+              }
+}
+
+function* random(seed: number): Generator<string> {
+  let state = seed;
+  const pick = <T>(list: readonly T[]): T => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return list[(state >>> 8) % list.length] as T;
+  };
+  let stores = 0;
+  const store = () => `'s${stores++}'`;
+  const fn = (deep: number): string =>
+    pick([
+      () => 'bad',
+      () => `async()=>{${statements(deep - 1)}}`,
+      () => `async()=>(${call(deep - 1)})`,
+      () => `async()=>await ${call(deep - 1)}`,
+    ])();
+  const call = (deep: number): string =>
+    deep <= 0
+      ? pick([() => `T(${store()},bad)`, () => 'bad()', () => '0'])()
+      : pick([
+          () => `T(${store()},${fn(deep)})`,
+          () => `(${fn(deep)})()`,
+          () => `Promise.all([${call(deep - 1)},${call(deep - 1)}])`,
+          () => `Promise.allSettled([${call(deep - 1)}])`,
+          () => `Promise.resolve(${call(deep - 1)}).catch(()=>{})`,
+          () => `Promise.resolve(${call(deep - 1)}).finally(()=>{})`,
+          () => `Promise.resolve().then(()=>${call(deep - 1)})`,
+          () =>
+            `(async()=>{for await(const y of T(${store()},async function*(){yield 1;${statements(deep - 1)}})){${statements(deep - 1)}}})()`,
+          () => `({then(r,j){${pick(['r()', 'j(e)', 'throw e', 'r();j(e)'])}}})`,
+        ])();
+  const statement = (deep: number): string =>
+    pick([
+      () => `await ${call(deep)};`,
+      () => 'await 0;',
+      () => `return ${call(deep)};`,
+      () => 'throw e;',
+      () => `${call(deep)};`,
+      ...(deep > 0
+        ? [
+            () =>
+              `try{${statements(deep - 1)}}${pick(['catch{', 'catch(x){', 'catch({}){'])}${statements(deep - 1)}}`,
+            () => `try{${statements(deep - 1)}}finally{${statements(deep - 1)}}`,
+            () =>
+              `for(let i=0;i<2;i++){${statements(deep - 1)}${pick(['', 'break;', 'continue;'])}}`,
+            () => `for await(const y of [${call(deep - 1)},1]){${statements(deep - 1)}}`,
+          ]
+        : []),
+    ])();
+  const statements = (deep: number): string =>
+    statement(deep) + pick([() => '', () => statement(deep)])();
+  for (let i = 0; i < RANDOM; i++) {
+    stores = 0;
+    const one = () => pick(['', 'setImmediate(()=>']);
+    let text = `const bad=${pick(BAD)};`;
+    for (let n = pick([1, 2, 3]); n > 0; n--) {
+      const late = one();
+      text += `${late}T(${store()},${fn(3)})${late && ')'};`;
+    }
+    yield text;
+  }
+}
+
+const [mode, seed, part, parts] = process.argv.slice(2);
+const own =
+  mode === 'rifty' ? new (asyncLocalStorage())<string>() : new AsyncLocalStorage<string>();
+const read = () => String(own.getStore());
+let told: string[] = [];
+process.on('unhandledRejection', (reason, promise) => {
+  const frame = mode === 'rifty' ? rejectionFrame(promise, reason) : null;
+  if (mode === 'node') told.push(read());
+  else
+    told.push(frame === undefined ? 'undefined' : String(runInFrame(frame, read, undefined, [])));
+});
+const T = (name: string, body: () => unknown) => own.run(name, body);
+let at = 0;
+const lines: string[] = [];
+for (const text of seed === '0' ? every() : random(Number(seed))) {
+  if (at++ % Number(parts) !== Number(part)) continue;
+  told = [];
+  const source = `((T,e)=>{${text}})`;
+  (
+    runInThisContext(mode === 'rifty' ? rewriteScript(source).source : source) as (
+      t: typeof T,
+      e: Error,
+    ) => void
+  )(T, new Error('e'));
+  for (let turn = 0; turn < 6; turn++) await new Promise((resolve) => setImmediate(resolve));
+  lines.push(JSON.stringify([text, told]));
+}
+process.stdout.write(lines.join('\n'), () => process.exit(0));

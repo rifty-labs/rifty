@@ -942,7 +942,13 @@
     "report-rejected-in-a-store": "node",
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
-    "rejection-leaves-the-text": "node"
+    "rejection-leaves-the-text": "node",
+    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-itself": {
+      "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "register-hooks": "node",
@@ -2004,7 +2010,13 @@
     "report-rejected-in-a-store": "node",
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
-    "rejection-leaves-the-text": "node"
+    "rejection-leaves-the-text": "node",
+    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-itself": {
+      "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -3064,6 +3076,16 @@
       "stderr": "Error: x\n    at <root>/main.js:2:40\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "rejection-leaves-the-text": "node"
+    "rejection-leaves-the-text": "node",
+    "rejection-store-of-one-error-again": {
+      "stdout": "finally continues: undefined\nfinally fails: undefined\nfinally fails: undefined\nfinally returns: undefined\nfinally waits, caught: undefined\nfinally waits, caught: undefined\nfinally waits: undefined\nfinally waits: undefined\nloop body waits: undefined\nloop body waits: undefined\nloop body: undefined\nloop body: undefined\nloop closed by a throw: undefined\nloop closed by a throw: undefined\nloop over promises: undefined\nloop over promises: undefined\npattern, finally: undefined\npattern, finally: undefined\npattern, thrown again: undefined\npattern, thrown again: undefined\npattern: undefined\nreturned late: undefined\nreturned late: undefined\nreturned, dropped: undefined\nthenable, too late: undefined\nthenable: undefined\nthenable: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself": {
+      "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   }
 }

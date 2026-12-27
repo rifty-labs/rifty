@@ -1149,7 +1149,7 @@ class ReadableStream {
 
     async function returnSteps(value) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
       if (state.done)
-        return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
+        return new(\u00AA.q)( { done: true, value },0).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
       state.done = true;
 
       if (reader[kState].stream === undefined) {
@@ -1161,11 +1161,11 @@ class ReadableStream {
         const result = readableStreamReaderGenericCancel(reader, value);
         readableStreamReaderGenericRelease(reader);
         new(\u00AA.a)(await new(\u00AA.w)( result,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
-        return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
+        return new(\u00AA.q)( { done: true, value },0).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
       }
 
       readableStreamReaderGenericRelease(reader);
-      return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
+      return new(\u00AA.q)( { done: true, value },0).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
     }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
     // TODO(@jasnell): Explore whether an async generator
@@ -1680,7 +1680,7 @@ class ReadableStreamBYOBReader {
     }
     const readIntoRequest = new ReadIntoRequest();
     readableStreamBYOBReaderRead(this, view, min, readIntoRequest);
-    return new(\u00AA.w)( readIntoRequest.promise).\u00AA;
+    return new(\u00AA.q)( readIntoRequest.promise).\u00AA;
   }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
   releaseLock() {
@@ -2259,7 +2259,7 @@ function readableStreamPipeTo(
     // eslint-disable-next-line no-use-before-define
     readableStreamDefaultReaderRead(reader, new PipeToReadableStreamReadRequest(writer, state, promise));
 
-    return new(\u00AA.w)( promise.promise).\u00AA;
+    return new(\u00AA.q)( promise.promise,0).\u00AA;
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   async function run() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
@@ -5062,7 +5062,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {try{/*\
   } = stream[kState];
 
   if (controller[kState].finishPromise !== undefined) {
-    return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
+    return new(\u00AA.q)( controller[kState].finishPromise).\u00AA;
   }
 
   const { promise, resolve, reject } = PromiseWithResolvers();
@@ -5086,7 +5086,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {try{/*\
     },
   );
 
-  return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
+  return new(\u00AA.q)( controller[kState].finishPromise).\u00AA;
 }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
 function transformStreamDefaultSinkCloseAlgorithm(stream) {
@@ -5352,7 +5352,7 @@ function enqueueValueWithSize(controller, value, size) {
 
 function createPromiseCallback(name, fn, thisArg) {
   validateFunction(fn, name);
-  return async (...args) =>{try{/*\u00AA*/return( new(\u00AA.w)( ReflectApply(fn, thisArg, args)).\u00AA)/*\u00AA*/}catch(\u00AAe){throw \u00AA.o(\u00AAe)}};
+  return async (...args) =>{try{/*\u00AA*/return/*\u00AA*/( new(\u00AA.q)( ReflectApply(fn, thisArg, args)).\u00AA)/*\u00AA*/}catch(\u00AAe){throw \u00AA.o(\u00AAe)}};
 }
 
 function isPromisePending(promise) {

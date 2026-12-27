@@ -40,5 +40,36 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
       },
       600_000,
     );
+    // One error in several stores: Node's store or none, never another's.
+    it.each([0, 1, 2])(
+      'rejections, seed %i',
+      async (seed) => {
+        const script = join(import.meta.dirname, 'async-context-rewrite/rejections.ts');
+        const told = async (mode: 'node' | 'rifty', part: number) => {
+          const args = ['--import', 'tsx', script, mode, String(seed), String(part), '2'];
+          const { stdout } = await promisify(execFile)(process.execPath, args, {
+            cwd: root,
+            maxBuffer: 1 << 28,
+          });
+          return stdout.split('\n').map((line) => JSON.parse(line) as [string, string[]]);
+        };
+        const sides = await Promise.all(
+          [0, 1].map((part) => Promise.all([told('node', part), told('rifty', part)])),
+        );
+        let same = 0;
+        for (const [node, rifty] of sides)
+          node.forEach(([text, stores], i) => {
+            const got = rifty[i]?.[1] ?? [];
+            if (got.join() === stores.join()) same++;
+            else
+              expect([
+                text,
+                got.map((store, n) => (store === 'undefined' ? stores[n] : store)),
+              ]).toEqual([text, stores]);
+          });
+        expect(same).toBeGreaterThan(10_000);
+      },
+      600_000,
+    );
   },
 );

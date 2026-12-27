@@ -44,8 +44,8 @@ const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
   node.type === 'VariableDeclaration' &&
   name.test(String(field((node.declarations as Tree[])[0], 'id').name));
-/** `throw ªc.o(ªe)`, `ª.o` without a state: the rewrite's own `catch`. */
-const tells = (node: Tree): boolean => {
+/** `throw ªc.o(ªe)`, `ª.o` without a state: the rewrite's own `catch`. `t`: around a `try`'s block. */
+const tells = (node: Tree, name = 'o'): boolean => {
   const [only, more] = field(node, 'handler')?.body
     ? (field(field(node, 'handler'), 'body').body as unknown as Tree[])
     : [];
@@ -55,14 +55,17 @@ const tells = (node: Tree): boolean => {
   const [reason, second] = call.arguments as Tree[];
   return (
     /^ª+c?$/.test(String(object?.name)) &&
-    property?.name === 'o' &&
+    property?.name === name &&
     !second &&
     /^ª+e$/.test(String(reason?.name))
   );
 };
 /** What a `try` of the rewrite holds: around a body the `catch` that tells, and `finally{ªc.<name>}` alone. */
 function guarded(node: Tree | undefined, name: string): Tree[] | undefined {
-  if (node?.type !== 'TryStatement' || (name === 'x' ? !tells(node) : node.handler))
+  if (
+    node?.type !== 'TryStatement' ||
+    (name === 'r' ? node.handler : !tells(node, name === 'p' ? 't' : 'o'))
+  )
     return undefined;
   if (!node.finalizer) return undefined;
   const last = field(node, 'finalizer').body as unknown as Tree[];
@@ -76,6 +79,7 @@ function statements(list: readonly Tree[]): Tree[] {
     (node) =>
       node.type !== 'EmptyStatement' &&
       marker(node) !== 'r' &&
+      marker(node) !== 'b' &&
       !caught(node) &&
       !declares(node, /^ª+g\d+$/),
   );
@@ -106,9 +110,15 @@ function plain(node: Tree, sequence = false): Tree {
     const held = body.length === 1 ? guarded(body[0], 'r') : undefined;
     // The braces are the source's where they hold an `await using`, else the rewrite's.
     if (held?.some((n) => n.kind === 'await using')) return { ...node, body: held as never };
-    if (held?.length === 1) return plain(held[0] as Tree);
-    const turn = body.length === 2 && marker(body[0]) === 'r' ? guarded(body[1], 'p') : undefined;
+    if (held?.length === 2 && marker(held[1]) === 'b') return plain(held[0] as Tree);
+    const turn = body.length === 2 && marker(body[0]) === 'b' ? guarded(body[1], 'p') : undefined;
     if (turn?.length === 1) return plain(turn[0] as Tree);
+  }
+  // `try{ try {…} tells } catch ({ a }) {…}`: the block of the inner one.
+  if (node.type === 'TryStatement' && node.handler && !tells(node, 't')) {
+    const [inner, more] = field(node, 'block').body as unknown as Tree[];
+    if (!more && inner?.type === 'TryStatement' && !inner.finalizer && tells(inner, 't'))
+      return { ...node, block: inner.block };
   }
   // `catch {…}` gets a name for what it tells.
   if (node.type === 'CatchClause' && /^ª+e$/.test(String(field(node, 'param')?.name))) {
@@ -145,7 +155,17 @@ function difference(a: unknown, b: unknown, at: string): string | undefined {
     return undefined;
   }
   if (isTree(a) && isTree(b)) {
-    const [left, right] = [plain(a, true), plain(b, a.type === 'SequenceExpression')];
+    const left = plain(a, true);
+    let right = plain(b, a.type === 'SequenceExpression');
+    if (left.type === 'TryStatement' && left.finalizer && right.finalizer && tells(right, 't')) {
+      const [inner] = field(right, 'block').body as unknown as Tree[];
+      right = {
+        ...right,
+        ...(left.handler ? inner : { handler: null }),
+        finalizer: right.finalizer,
+      };
+      right = plain(right);
+    }
     if (left.type !== right.type) return `${at}: ${left.type} and ${right.type}`;
     for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
       if (key === 'start' || key === 'end') continue;
@@ -170,4 +190,80 @@ export function treeDifference(
   } catch (error) {
     return String(error);
   }
+}
+
+/** The functions, as `toString` cuts them out, and where a stack points: calls, `new`, `throw`. */
+function places(text: string, options: Options): { functions: string[]; points: number[] } {
+  const functions: string[] = [];
+  const points: number[] = [];
+  const own = (at: number): boolean => !/^(?:new[( ])?ª/.test(text.slice(at, at + 8));
+  const walk = (value: unknown, member?: Tree): void => {
+    if (Array.isArray(value)) for (const item of value) walk(item);
+    if (!isTree(value)) return;
+    const { type, start } = value as Tree & { start: number };
+    const cut = (node: Tree) =>
+      text.slice(node.start as never, node.end as never).replace(/^static(?=[\s*[#"'/\w])\s*/, '');
+    if (/Function/.test(type)) functions.push(cut(member ?? value));
+    if (type === 'ThrowStatement') {
+      if (!/^throw ª+c?\.[ot]\(ª/.test(text.slice(start, start + 40))) points.push(start);
+    } else if (type === 'NewExpression' && own(start)) points.push(start);
+    else if (type === 'CallExpression') {
+      const callee = field(value, 'callee');
+      const at = callee.type === 'MemberExpression' ? field(callee, 'property') : callee;
+      const name = callee.type === 'MemberExpression' ? field(callee, 'object') : callee;
+      if (/^(?:Private)?Identifier$/.test(at.type) && !/^ª+c?$/.test(String(name.name)))
+        points.push(at.start as never);
+    }
+    const method =
+      type === 'MethodDefinition' ||
+      (type === 'Property' && (value.method || value.kind !== 'init'));
+    for (const key in value)
+      if (key === 'value' && method) walk(value[key], value);
+      else walk(value[key]);
+  };
+  walk(parse(text, options));
+  return { functions, points };
+}
+
+/** `[line, column]`, both from 1, of each offset. */
+function lined(text: string, points: readonly number[]): [number, number][] {
+  const starts = [0];
+  for (const { index, 0: end } of text.matchAll(/\r\n?|[\n\u2028\u2029]/g))
+    starts.push(index + end.length);
+  return points.map((at) => {
+    let [low, high] = [0, starts.length];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if ((starts[middle] as number) <= at) low = middle;
+      else high = middle;
+    }
+    return [low + 1, at - (starts[low] as number) + 1];
+  });
+}
+
+/** Each function's own text without the insertions, and each place mapped back, against the source's. */
+export function placesDifference(
+  source: string,
+  rewritten: string,
+  options: Options,
+  strip: (text: string) => string,
+  column: (line: number, column: number) => number,
+): { functions: number; points: number; differ: string[] } {
+  const [a, b] = [places(source, options), places(rewritten, options)];
+  const differ: string[] = [];
+  if (a.functions.length !== b.functions.length) differ.push('number of functions');
+  if (a.points.length !== b.points.length)
+    differ.push(`${a.points.length} places and ${b.points.length}`);
+  a.functions.forEach((text, i) => {
+    const back = strip(b.functions[i] ?? '');
+    if (back !== text)
+      differ.push(`toString\n  - ${text.slice(0, 300)}\n  + ${back.slice(0, 300)}`);
+  });
+  const [from, to] = [lined(source, a.points), lined(rewritten, b.points)];
+  from.forEach(([line, at], i) => {
+    const [there, moved] = to[i] ?? [0, 0];
+    if (line !== there || at !== column(there, moved))
+      differ.push(`place ${line}:${at}, told ${there}:${column(there, moved)}`);
+  });
+  return { functions: a.functions.length, points: a.points.length, differ };
 }

@@ -16,9 +16,14 @@ const program = runInThisContext(
   rewriteScript(`({
   own: async (error) => { await null; throw error ?? new Error('own'); },
   passed: async (fails) => { await fails(); },
+  pattern: async (fails) => { try { await fails(); } catch ({ message }) { return message; } },
+  dropped: async (fails) => { try { await fails(); } finally { return; } },
   caught: async (fails) => { try { await fails(); } catch (e) { return e.message; } },
 })`).source,
-) as Record<'own' | 'passed' | 'caught', (value?: unknown) => Promise<unknown>>;
+) as Record<
+  'own' | 'passed' | 'caught' | 'pattern' | 'dropped',
+  (value?: unknown) => Promise<unknown>
+>;
 
 const heap = async (): Promise<number> => {
   for (let i = 0; i < 3; i++) {
@@ -33,6 +38,8 @@ const handled: Record<string, () => Promise<unknown>> = {
   'an error passed through an async function': () =>
     program.passed(() => program.own()).catch(() => {}),
   'one caught by an async function': () => program.caught(() => program.own()),
+  'one error, caught by a pattern': () => program.pattern(() => program.own(shared)),
+  'one error, dropped by a finally': () => program.dropped(() => program.own(shared)),
   'one error all the time': () => program.own(shared).catch(() => {}),
   "Promise's own": () => Promise.all([Promise.reject(new Error('own'))]).catch(() => {}),
 };
