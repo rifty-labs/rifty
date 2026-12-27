@@ -6,11 +6,10 @@ import {
   shellCommandExitCode,
   signalName,
 } from '@riftydev/io/internal/primitives';
-import { type Builtin, type BuiltinHost, parse } from './builtin.ts';
+import { type Builtin, type BuiltinHost, type Call, parse } from './builtin.ts';
 import { writerOf } from './fds.ts';
 import { type Job, type Jobs, describe } from './jobs.ts';
 import type { ShellProcesses } from './processes.ts';
-import type { Call } from './runner.ts';
 
 const KILL_USAGE =
   'kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]';
@@ -54,7 +53,7 @@ export function takeSignal(args: string[]): number | undefined {
   return at === -1 ? undefined : bashSignal(args.splice(at, 1)[0]!.slice(1));
 }
 
-const dashSignal = (word: string): number | undefined =>
+export const dashSignal = (word: string): number | undefined =>
   /^\d+$/u.test(word) && Number(word) <= LAST_SIGNAL ? Number(word) : numberOf(word);
 
 const ERRORS = { EPERM: 'Operation not permitted', ESRCH: 'No such process' } as const;
@@ -81,6 +80,25 @@ export function sendSignal(
 }
 
 export const kill: Builtin = (call, host) => (host.bash ? bashKill : dashKill)(call, host);
+
+/** `kill -INT $$` takes effect at the command boundary, before the next word is read. */
+function send(
+  host: BuiltinHost,
+  { owner }: Call['state'],
+  pid: number,
+  number: number,
+): string | undefined {
+  if (pid === owner.pid()) {
+    if (number === 0) return;
+    if (number === SIGNALS.SIGINT) {
+      if (owner.deaf) return;
+      // It is that shell's alone: a subshell that sends it goes on.
+      owner.pendingInt = owner.onInt !== '';
+      return;
+    }
+  }
+  return sendSignal(host.processes, pid, number);
+}
 
 const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number => {
   const usage = (): number => {
@@ -134,7 +152,7 @@ const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
       refused(`\`${word}': not a pid or valid job spec`);
       continue;
     }
-    const error = sendSignal(host.processes, pid, number);
+    const error = send(host, state, pid, number);
     if (error === undefined) sent = true;
     else refused(`(${pid}) - ${error}`);
   }
@@ -207,8 +225,7 @@ const dashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
       if (typeof job === 'string') return refused(noJob(word));
       // Without job control its jobs lead no group, and a group is what dash signals here.
       error = 'No such process';
-    } else if (/^\s*[+-]?\d+$/u.test(word))
-      error = sendSignal(host.processes, Number(word), number ?? 15);
+    } else if (/^\s*[+-]?\d+$/u.test(word)) error = send(host, state, Number(word), number ?? 15);
     else return refused(`Illegal number: ${word.startsWith('-') ? word.slice(1) || word : word}`);
     if (error === undefined) continue;
     report(`kill: ${error}\n`);
