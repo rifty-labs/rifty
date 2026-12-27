@@ -299,9 +299,14 @@ export async function stagedText(
   const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
   const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
   let { files, skipped } = await g.stagedNames(input.ref, input.pathspecs, detect ? limit : false);
-  // An added file may be a copy: git names its source, and leaves it out of a filter.
+  // An added file may be a copy of another changed one: git names that, and leaves the copy out of a filter.
   const mayCopy = names === 'status' || filter !== '' || files.some((f) => f.oldPath !== undefined);
-  if (copies && mayCopy && files.some((f) => /^[AR]/.test(f.status)))
+  if (
+    copies &&
+    mayCopy &&
+    files.some((f) => /^[AR]/.test(f.status)) &&
+    files.some((f) => f.status !== 'A')
+  )
     throw new NotImplementedError('git.diff.copies');
   if (skipped)
     ctx.stderr.write(

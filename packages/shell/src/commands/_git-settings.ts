@@ -50,8 +50,8 @@ const READ = new Set(
   `user.name user.email author.name author.email committer.name committer.email
   core.abbrev core.hookspath core.quotepath core.warnambiguousrefs init.defaultbranch
   advice.detachedhead advice.ignoredhook advice.nestedtag commit.cleanup i18n.commitencoding
-  log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit format.pretty status.showuntrackedfiles
-  branch.autosetupmerge checkout.guess checkout.defaultremote extensions.worktreeconfig
+  log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit status.showuntrackedfiles
+  checkout.guess checkout.defaultremote extensions.worktreeconfig
   remote.pushdefault push.default push.autosetupremote push.followtags
   merge.ff pull.ff pull.rebase pull.autostash rebase.autostash`.split(/\s+/),
 );
@@ -62,7 +62,8 @@ const IDLE = /^(?:safe\.directory|core\.longpaths)$/;
 /** The value that asks for what rifty does anyway. */
 const ONLY: Readonly<Record<string, boolean | RegExp>> = {
   'color.ui': /^(?:never|auto|false|no|off|0|)$/i,
-  'core.autocrlf': /^(?:input|false|no|off|0|)$/i,
+  'branch.autosetupmerge': /^(?:simple|true|yes|on|1|false|no|off|0|)$/i,
+  'core.autocrlf': false,
   'core.filemode': true,
   'core.fsmonitor': false,
   'core.ignorecase': false,

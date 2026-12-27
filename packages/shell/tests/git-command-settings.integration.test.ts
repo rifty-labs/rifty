@@ -1,5 +1,6 @@
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -79,7 +80,7 @@ it('environment settings precede -c, also for log, ignore and status', async () 
       ['config', 'user.email'],
       ['-c', 'user.name=last', 'config', 'user.name'],
       ['-c', 'log.abbrevCommit', '-c', 'log.date=short', 'log', '-1'],
-      ['-c', 'format.pretty=oneline', '-c', 'core.abbrev=11', 'log', '-1', '--abbrev-commit'],
+      ['-c', 'core.abbrev=11', 'log', '-1', '--oneline'],
       ['-c', 'status.showUntrackedFiles=no', 'status', '--porcelain'],
       ['-c', 'core.abbrev=11', 'rev-parse', '--short', 'HEAD'],
     ],
@@ -137,6 +138,9 @@ it('refuses unimplemented settings by key before writing, including submodule.re
     'example.key=secret',
     'core.fsmonitor',
     'core.autocrlf=true',
+    'core.autocrlf=input',
+    'branch.autosetupmerge=always',
+    'format.pretty=oneline',
     'core.filemode=false',
     'core.ignorecase=true',
     'credential.helper=store',
@@ -356,6 +360,11 @@ it('diff.renameLimit in every form of a number; copies are refused only where th
     ['-c', 'diff.renames=copies', ...names('--', 'a.js')],
   ]);
   expect(rifty).toEqual(git);
+  const alone = await session(
+    (r) => r.write('new.js', 'new\n').git('add', '.'),
+    [['-c', 'diff.renames=copies', ...names('--diff-filter=ACM')]],
+  );
+  expect(alone.rifty).toEqual(alone.git);
   const refused = await session(added, [['-c', 'diff.renames=copies', ...names()]]);
   expect(refused.rifty.said).toMatchObject([
     { code: 128, err: 'Not implemented: git.diff.copies\n' },
@@ -371,27 +380,26 @@ it('a bad core.abbrev of the file, a bare tag.gpgSign: refused before anything i
     { code: 1, err: expect.stringContaining('abbrev length out of range: 3') },
   ]);
   expect([rifty.refs, rifty.tip]).toEqual([git.refs, git.tip]);
-  const tag = await session(
-    (r) => r.write('.git/config', `${readFileSync(join(r.dir, '.git/config'))}[tag]\n\tgpgSign\n`),
-    [['tag', '-m', 'v', 'v']],
-  );
-  expect(tag.rifty.said).toMatchObject([{ code: 128 }]);
-  expect(tag.rifty.refs).toBe(tag.git.refs);
+  for (const signed of ['gpgSign', 'gpgSign = 01', 'forceSignAnnotated']) {
+    const tag = await session(
+      (r) =>
+        r.write('.git/config', `${readFileSync(join(r.dir, '.git/config'))}[tag]\n\t${signed}\n`),
+      [['tag', '-m', 'v', 'v']],
+    );
+    expect(tag.rifty.said).toMatchObject([{ code: 128 }]);
+    expect(tag.rifty.refs).toBe(tag.git.refs);
+  }
 });
 
 it('a repository without a config file has the settings of the command', async () => {
   const { git, rifty } = await session(
-    (r) => r.rm('.git/config').write('crlf', 'a\r\n'),
+    (r) => r.rm('.git/config'),
     [
       ['-c', 'core.abbrev=10', 'rev-parse', '--short', 'HEAD'],
       ['-c', 'core.abbrev=40', 'commit', '--allow-empty', '-m', 'long'],
-      ['-c', 'core.autocrlf=input', 'add', 'crlf'],
     ],
   );
-  // git also warns that `add` changes the ends of lines.
-  const out = (said: unknown[]) => said.map((one) => (one as { out: string }).out);
-  expect(out(rifty.said)).toEqual(out(git.said));
-  expect(rifty.index).toBe(git.index);
+  expect(rifty.said).toEqual(git.said);
 });
 
 it("git's own apply takes the patch of a change of mode, alone and with an edit", async () => {
@@ -430,4 +438,19 @@ it('a hook picks staged files by their ending through grep, also when there are 
     ],
   );
   expect(rifty).toEqual(git);
+});
+
+it('a patch without a hunk for a changed file is refused, not applied without it', async () => {
+  const { rifty } = await session(
+    (r) => r.write('a.js', 'one').write('old.js', 'edited\n'),
+    [['diff']],
+  );
+  const { out } = rifty.said[0] as { out: string };
+  installMemoryFs();
+  load(base, '/r');
+  const shell = new Shell({ cwd: '/r', env: ENV });
+  syncMirror().writeFileSync('/patch', new TextEncoder().encode(out));
+  const run = await shell.run('git apply /patch');
+  expect(run.exitCode).toBe(128);
+  expect((await shell.run('git status -s')).stdout).toBe('');
 });

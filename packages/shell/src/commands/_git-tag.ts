@@ -1,4 +1,4 @@
-import { type GitIdentity, TagRefusal, type makeGit } from '@riftydev/git';
+import { type GitIdentity, TagRefusal, configBoolean, type makeGit } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutOrFatal } from './_git-checkout.ts';
 import { tidy } from './_git-message.ts';
@@ -108,7 +108,7 @@ async function create(
   tagger: () => Promise<GitIdentity>,
 ): Promise<number> {
   const signs = async (key: string) =>
-    /^(true|yes|on|-?[1-9]\d*)$/i.test((await g.getConfig(`tag.${key}`, 'true')) ?? '');
+    configBoolean((await g.getConfig(`tag.${key}`, 'true')) ?? 'false') !== false;
   if (sign && (await signs('gpgSign'))) throw lacking(TAG, 'gpgSign');
   // git: `-a` on the line overrules this one, `--no-sign` does not.
   if (message !== undefined && !annotate && (await signs('forceSignAnnotated')))
