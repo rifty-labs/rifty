@@ -1,3 +1,3 @@
 - `Require stack:` of a missing module and `err.requireStack` name every file on the way, the nearest first, as in Node: `main.js` → `a.js` → `b.js` with `require('./nope')` listed `b.js` only. A file required from `node -e` has `[eval]` at the end.
-- `module.parent` of a CommonJS file that `import` reaches through a re-export (`module.exports = require('./lib/main')`), or that a later `import` names too, is `undefined`, as in Node; it was the file that required it.
+- `module.parent` of a CommonJS file that `import` reaches through a re-export (`module.exports = require('./lib/main')`), or that a later `import` names too, is `undefined`, as in Node; it was the file that required it. A package's `if (!module.parent)` answers there as in Node.
 - `createRequire(file)(file)` of a file that is not there names `file` in `Require stack:`, as in Node; it had no stack.

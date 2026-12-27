@@ -52,6 +52,10 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
   caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).
+- a CommonJS `.ts`/`.cts` that `import` loaded, and every file below it, `require`s through Node's ES module loader: no
+  `require.cache`, `.extensions` or `.main`, `module.parent` undefined, `module.children` empty, `Require stack` of one
+  file. Here it is the ordinary `require`: `a.cts` that requires `b.cjs` that misses gives `[b.cjs, a.cts]`, Node `[b.cjs]`
+  (2026-12-27, live Node v24.16.0; review of PR #1820).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
@@ -61,6 +65,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `import('./b.cjs?2')` has the old names here and the new ones in Node; under a hook also when `./b.cjs` itself is
   edited. The reverse with `require.extensions['.x']` registered between two imports. Under a hook, after an error or in a
   `require` cycle, a re-export may ask `load` once more or once less.
+  Nor is `delete require.cache[…]` of such a file seen: the `require` after it makes a module with a parent in Node, here
+  `module.parent` stays undefined and `Require stack` ends at the file (review of PR #1820).
   Root: Node puts a module in `require.cache` as it reads the names, before it runs, and keeps names and text on it; here
   such a file is not in `require.cache` and its names live beside it (`namesAhead`, `cjs-interop-authority.ts`; under
   hooks its text in `readAhead`, `hooked-loading.ts`). Until the module itself is there, more cases of this kind will turn
