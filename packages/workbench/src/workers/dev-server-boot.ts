@@ -33,7 +33,7 @@ async function waitForListeningPort(port: number, timeoutMs: number): Promise<vo
         () =>
           reject(
             new Error(
-              `[workbench/worker] entry never started listening on port ${port} — a node-server template entry must call listen(process.env.PORT)`,
+              `[workbench/worker] entry never started listening on port ${port}, or closed it — a node-server template entry must call listen(process.env.PORT) and stay on it`,
             ),
           ),
         timeoutMs,

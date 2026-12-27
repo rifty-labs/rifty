@@ -121,9 +121,10 @@ export async function proveRestartedWorkerWaits(
   );
   await stopServiceWorker(page);
   await holding.evaluate((holding) => holding.named());
-  // Time for the frame to ask; the answer that nobody serves the port takes 1 ms.
-  void holding.evaluate((holding) => setTimeout(() => holding.letGo(), 500));
-  expect(await seen(await openFrame(page, otherUrl, 'other'))).toEqual({
+  const opened = openFrame(page, otherUrl, 'other');
+  // After the frame is in: time for it to ask. The answer that nobody serves the port takes 1 ms.
+  await holding.evaluate((holding) => void setTimeout(() => holding.letGo(), 250));
+  expect(await seen(await opened)).toEqual({
     seen: '3000 GET /',
     at: '/',
   });
