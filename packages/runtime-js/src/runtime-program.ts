@@ -82,7 +82,10 @@ export function createRuntimeProgram(): RuntimeProgram {
 
   return {
     invalidate: () => loader.invalidate(),
-    evaluate,
+    evaluate: (request, post) => {
+      loader.resolver.forgetAbsent();
+      return evaluate(request, post);
+    },
     writeStdin: writeProcessStdin,
     telemetry: snapshotTelemetry,
   };

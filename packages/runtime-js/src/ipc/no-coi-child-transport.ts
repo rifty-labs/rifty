@@ -11,7 +11,7 @@ import {
   getKernelHandlers,
   isFileCall,
 } from '@riftydev/kernel/internal/rpc';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { syncMirror, writeCount } from '@riftydev/vfs/internal';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 
@@ -220,7 +220,7 @@ export function installNoCoiChildFsOwner(
       ...(registry ? { httpRegistry: registry } : {}),
     });
     const handlers = getKernelHandlers();
-    installRuntimeJsFsHandlers(handlers, syncMirror);
+    installRuntimeJsFsHandlers(handlers, syncMirror, undefined, writeCount);
     handlers.register(CHILD_CALLER, (raw) => {
       const call = raw as { token: string; within: string } | { token: string; ended: true };
       if ('ended' in call) callers.get(call.token)?.end();

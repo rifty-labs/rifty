@@ -30,9 +30,6 @@ PR CI run of the pin is the Workbench measurement): it goes red when the message
 host's); a hypothesis, unmeasured: its variant D (Node's classes as globals there) would close this
 too. Compat: `fs.md` row `signal` (⚠️). No owner decided.
 
-Same root, its own item: a `Proxy` over the host's `AbortSignal` fails its brand check
-(`runtime-js/host-abort-signal-proxy-brand-check`).
-
 ## Question
 
 - (open) Is the default reason's text a browser-host ceiling (compat ⚠️ row) or closed with the

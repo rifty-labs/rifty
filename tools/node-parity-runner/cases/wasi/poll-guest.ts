@@ -1,7 +1,7 @@
 /**
  * Case source text: `calls` = the imports of a memory-only `node:wasi` instance. `poll(subscriptions)` answers
  * `[errno, ...events]`, an event `[userdata, errno, type, nbytes, flags]`. A subscription is
- * `{ clock, ms }`, `{ read: fd }` or `{ write: fd }`; its userdata is its index + 1.
+ * `{ clock, ms }`, `{ clock, until }` (absolute, ms), `{ read: fd }` or `{ write: fd }`; its userdata is its index + 1.
  */
 export const WASI_POLL_JS = String.raw`
 process.removeAllListeners('warning'); // Node: ExperimentalWarning
@@ -24,7 +24,8 @@ function poll(subscriptions) {
     view.setBigUint64(at, BigInt(i + 1), true);
     view.setUint8(at + 8, one.type ?? ('read' in one ? 1 : 'write' in one ? 2 : 0));
     view.setUint32(at + 16, one.read ?? one.write ?? one.clock ?? 0, true);
-    if ('clock' in one) view.setBigUint64(at + 24, BigInt(one.ms * 1e6), true);
+    if ('clock' in one) view.setBigUint64(at + 24, BigInt((one.until ?? one.ms) * 1e6), true);
+    if ('until' in one) view.setUint16(at + 40, 1, true);
   });
   const errno = calls.poll_oneoff(0, 4096, subscriptions.length, 8192);
   const events = errno ? 0 : view.getUint32(8192, true);
