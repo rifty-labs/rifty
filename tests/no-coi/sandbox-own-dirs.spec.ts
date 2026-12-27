@@ -245,42 +245,53 @@ for (const kind of ['new', 'damaged', 'saved without them'] as const)
     expect(again).toMatchObject({ opening: '', output: saved.output });
   });
 
-test('a restart in memory keeps a file in the place of /workspace and a moved /tmp', async ({
-  page,
-}) => {
-  await page.goto('/no-coi-harness.html');
-  const after = await page.evaluate(async (root) => {
-    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-    const sandbox = await createSandbox({
-      requireCrossOriginIsolation: false,
-      skipServiceWorker: true,
-      storage: { persistence: 'ephemeral' },
-      toolchain: {
-        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+for (const to of ['memory', 'opfs'] as const)
+  test(`a restart from memory to ${to} keeps a file in the place of /workspace and a moved /tmp`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const after = await page.evaluate(
+      async ({ root, to }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const origin = await navigator.storage.getDirectory();
+        // A file where its directory goes: the storage does not open, until the file is gone.
+        await origin.getFileHandle('own-dirs-restart', { create: true });
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { namespace: 'own-dirs-restart', persistence: 'preferred' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const from = sandbox.vfs.backend;
+          await sandbox.fs.rm('/workspace', { recursive: true });
+          await sandbox.fs.writeFile('/workspace', 'mine');
+          await sandbox.fs.rename('/tmp', '/moved');
+          if (to === 'opfs') await origin.removeEntry('own-dirs-restart');
+          const restarted = await sandbox.restart({ preview: { src: '' } }).then(
+            () => sandbox.vfs.backend,
+            (error: Error) => error.message,
+          );
+          return {
+            from,
+            restarted,
+            file: await sandbox.fs
+              .readFile('/workspace', 'utf8')
+              .catch((error: Error) => error.message),
+            entries: (await sandbox.fs.readdir('/')).map((e: { name: string }) => e.name).sort(),
+          };
+        } finally {
+          sandbox.dispose();
+        }
       },
+      { root, to },
+    );
+    expect(after).toEqual({
+      from: 'memory',
+      restarted: to,
+      file: 'mine',
+      entries: ['moved', 'tmp', 'workspace'],
     });
-    try {
-      await sandbox.fs.rm('/workspace', { recursive: true });
-      await sandbox.fs.writeFile('/workspace', 'mine');
-      await sandbox.fs.rename('/tmp', '/moved');
-      const restarted = await sandbox.restart({ preview: { src: '' } }).then(
-        () => 'restarted',
-        (error: Error) => error.message,
-      );
-      return {
-        restarted,
-        file: await sandbox.fs
-          .readFile('/workspace', 'utf8')
-          .catch((error: Error) => error.message),
-        entries: (await sandbox.fs.readdir('/')).map((e: { name: string }) => e.name).sort(),
-      };
-    } finally {
-      sandbox.dispose();
-    }
-  }, root);
-  expect(after).toEqual({
-    restarted: 'restarted',
-    file: 'mine',
-    entries: ['moved', 'tmp', 'workspace'],
   });
-});
