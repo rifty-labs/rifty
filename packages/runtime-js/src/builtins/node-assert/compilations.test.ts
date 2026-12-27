@@ -9,6 +9,7 @@ import { expect, it } from 'vitest';
 import '../index.ts';
 import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER } from '@riftydev/io/errors';
+import { nameEvalScript, scriptText } from '../../internal/error-stack-hook.ts';
 import { createModuleLoader } from '../../module-loader/loader.ts';
 
 setFlagsFromString('--expose-gc');
@@ -22,6 +23,13 @@ interface Records {
 }
 
 const records = Reflect.get(realmRecord, STACK_HOOK_OWNER) as Records;
+
+async function collected(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 20 && !done(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    gc();
+  }
+}
 
 /** The loader's own file system: no realm mirror here. */
 function files(text: string) {
@@ -76,10 +84,7 @@ it('keeps nothing of the 300 loads whose functions are gone, all of the one that
     vfs.loadFixture({ '/work/b.js': reloaded(n) }),
   );
   expect(kept()).toEqual([301, 301, 301]);
-  for (let i = 0; i < 20 && (kept()[0] ?? 0) > 2; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    gc();
-  }
+  await collected(() => kept()[0] === 2);
   // The first, and the last, which `require.cache` holds.
   expect(kept()).toEqual([2, 2, 2]);
   const error = thrown(first);
@@ -94,6 +99,43 @@ module.exports = [load(), load()].map((make) => make().stack.replaceAll(/\\n    
   vfs.loadFixture({ '/work/b.js': "module.exports = () => eval('new Error(1)');" });
   const stack = 'Error: 1\n    at eval (eval at module.exports (/work/b.js), <anonymous>:1:1)';
   expect(load()).toEqual([stack, stack]);
+});
+
+it('keeps the place of an error whose module left no function, until the error goes', async () => {
+  const late = "const late = () => import('./x.js'); ";
+  const { vfs, load } = files(`${late}throw new Error('first');`);
+  const caught = () => {
+    try {
+      return load();
+    } catch (error) {
+      return error as Error;
+    }
+  };
+  const mine = () => [...records.modules.values()].filter((file) => file === '/work/a.js').length;
+  await collected(() => mine() === 0);
+  let errors: unknown[] | undefined = [caught()];
+  vfs.loadFixture({ '/work/a.js': `/* longer */ ${late}throw new Error('second');` });
+  errors.push(caught());
+  await collected(() => false);
+  expect(mine()).toBe(2);
+  expect(
+    errors.map((error) => /\/work\/a\.js:\d+:\d+/.exec((error as Error).stack ?? '')?.[0]),
+  ).toEqual(['/work/a.js:1:44', '/work/a.js:1:57']);
+  errors = undefined;
+  await collected(() => mine() === 0);
+  expect(mine()).toBe(0);
+});
+
+it('a second `node -e` finds the stack slot as the first did, and all share the 16 M characters', () => {
+  const slot = () => Reflect.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  const before = slot();
+  const texts = Array.from({ length: 40 }, (_, n) => `void ${n};//${'x'.repeat(1 << 20)}`);
+  const urls = texts.map((text) => nameEvalScript('[eval]', text, []));
+  expect(slot()).toEqual(before);
+  expect(new Set(urls).size).toBe(40);
+  const held = urls.filter((url) => scriptText(url) !== undefined);
+  expect(held).toEqual(urls.slice(-15));
+  expect(scriptText(urls[39] as string)).toBe(texts[39]);
 });
 
 it('keeps 16 M characters of what `vm.runInThisContext` ran, and the name of the rest', () => {

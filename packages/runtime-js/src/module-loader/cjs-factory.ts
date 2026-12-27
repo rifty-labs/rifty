@@ -9,13 +9,11 @@ import {
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
+import { type Undo, original } from './esm-edits.ts';
 
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
-const apply = Reflect.apply;
-const functionToString = Function.prototype.toString;
-const stringSlice = String.prototype.slice;
 type Factory = (...args: unknown[]) => unknown;
 
 /**
@@ -31,6 +29,10 @@ function asWrappedBody(source: string): string {
   if (lead === undefined) return source;
   return `${source.slice(0, lead.length - 3)}//>${source.slice(lead.length)}`;
 }
+
+/** Its own scope: a closure of {@link compileCjsFactory} would hold the module's bytecode. */
+const ranText = (script: string, start: number, length: number, undo: Undo) => () =>
+  original(script, undo, start, start + length);
 
 /** Node's CommonJS wrapper parameters, in its order. */
 const NODE_WRAPPER = 'exports,require,module,__filename,__dirname';
@@ -51,7 +53,7 @@ export function assertCjsFunctionBody(source: string, filename: string): void {
  * prefix (`setModuleFrames`). The factory takes Node's five
  * wrapper arguments (its `arguments`); rifty's loader helpers are closed over
  * from `helpers`. Named as V8 renders Node's nameless wrapper called on
- * `module.exports`: `Object.<anonymous>`. `text`: what `source` is a rewrite of.
+ * `module.exports`: `Object.<anonymous>`. `undo`: of the rewrite `source` is.
  */
 export function compileCjsFactory(
   helpers: readonly string[],
@@ -60,7 +62,7 @@ export function compileCjsFactory(
   childGlobal?: object,
   shifts: readonly number[] = [],
   bodyChecked = false,
-  text = source,
+  undo: Undo = [],
 ): (...helperValues: unknown[]) => Factory {
   // The wrapper text is never part of this check. `bodyChecked`: the source passed it ahead.
   if (!bodyChecked) assertCjsFunctionBody(source, filename);
@@ -75,13 +77,10 @@ export function compileCjsFactory(
   const wrapper = `function(${NODE_WRAPPER}){`;
   const prefix = `${open}(function(${helpers.join(',')}){${head}${wrapper}`;
   const url = ownScriptURL(sourceURLOf(filename));
-  const make = indirectEval(`${prefix}${body}\n}${tail}})${close}\n//# sourceURL=${url}`);
-  // V8 has the text it ran, the brackets around `make` aside: no copy of it.
-  const start = prefix.length - 1;
-  const end = start + body.length;
-  const ran = () => apply(stringSlice, apply(functionToString, make, []), [start, end]) as string;
-  const compilation: Compilation = { text: text === source ? ran : text };
-  const outer = make(compilation) as (...helperValues: unknown[]) => Factory;
+  // V8 keeps the string it compiled as the script's own: no copy of it.
+  const script = `${prefix}${body}\n}${tail}})${close}\n//# sourceURL=${url}`;
+  const compilation: Compilation = { text: ranText(script, prefix.length, body.length, undo) };
+  const outer = indirectEval(script)(compilation) as (...helperValues: unknown[]) => Factory;
   setModuleFrames(url, filename, source, prefix.length, shifts);
   setCompilation(url, compilation);
   return (...helperValues) => {

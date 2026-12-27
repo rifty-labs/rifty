@@ -80,6 +80,4 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   line and the colours, whole and unedited, in place of the hand-written `assert`, which passed tests that must fail and
   printed values as JSON. Read by the first `require('assert')`; `inspect`, the comparison and the error classes are the
   realm's. `assert(x)` quotes the line that ran, which V8 gives Node and no browser API gives: the realm's record of a
-  script (ADR-0683) has its text too. A CommonJS file's is a checksum (1.5 ms for 1 MB: 7 ms on the 669 files of `jsdom`), and the file is read again (a copy of every
-  file's text would double what a large program holds); what a hook, a type stripper or `vm` made is kept, as nothing
-  else has it. Rejected: the text parsed out of the running one (the rewrite of an imported name is not reversible).
+  script (ADR-0683, Corrections) has its text too.

@@ -16,8 +16,8 @@ import { frozenErrorGap, ownSourceURL } from './own-source-url.ts';
 const DEFAULT_FILENAME = 'evalmachine.<anonymous>';
 
 /**
- * `sourceURL` to append to a host-realm script: none when the code names
- * itself (V8 keeps its own), the filename itself for zero offsets (today's
+ * `sourceURL` to append to a host-realm script: its own when the code names
+ * itself, the filename itself for zero offsets (today's
  * shape), else an offset identity — which installs the projection and carries
  * the script's own name. An identity-shaped name is wrapped too, so a guest
  * name is never read back as offsets. A context script always gets an identity, for its
@@ -33,7 +33,7 @@ export function hostScriptSourceURL(
   const own = ownSourceURL(code);
   const plain = filename === undefined ? undefined : String(filename);
   if (!contextColumns && lineOffset === 0 && columnOffset === 0) {
-    if (own !== undefined && !own.startsWith(SCHEME)) return undefined;
+    if (own !== undefined && !own.startsWith(SCHEME)) return own;
     if (own === undefined && !plain?.startsWith(SCHEME)) return plain || undefined;
   }
   if (!installStackProjection()) {

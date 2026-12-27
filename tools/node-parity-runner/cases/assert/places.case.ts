@@ -59,7 +59,8 @@ fs.unlinkSync(file);
 const compile = (text) => { const made = new Module('/x/twice.js'); made.paths = []; made._compile(text, '/x/twice.js'); return made.exports; };
 const compiled = [compile(moved(4)), compile('module.exports = ' + call(5))];
 const run = (n, options) => vm.runInThisContext(call(n), { filename: 'twice.js', ...options });
-const ran = [run(6), run(7), run(6), run(8, { lineOffset: 3, columnOffset: 5 }), run(9, { lineOffset: 3, columnOffset: 5 })];
+const ran = [run(6), run(7), run(6), run(8, { lineOffset: 3, columnOffset: 5 }), run(9, { lineOffset: 3, columnOffset: 5 }),
+  vm.runInThisContext(call(10) + '\\n//# sourceURL=twice.js', { filename: 'other.js' })];
 for (const [name, list] of Object.entries({ loaded, compiled, ran })) list.forEach((fn, i) => say(name + i, fn));
 `,
   'main.mjs': `import assert, { ok as check, strict } from 'node:assert'; import other from './other.mjs';

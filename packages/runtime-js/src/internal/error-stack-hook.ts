@@ -40,7 +40,7 @@ export type StackFormat = (error: object, trace: readonly unknown[]) => string |
 export type ScriptText = string | (() => string | undefined);
 /** One compilation of a module: its closures hold this, the realm does not. */
 export interface Compilation {
-  text: string | (() => string);
+  readonly text: string | (() => string);
 }
 /** A place as V8 tells it, line and column from 1. */
 interface ScriptPlace {
@@ -69,6 +69,8 @@ interface StackHookOwner {
   readonly modules: ModuleFiles;
   readonly texts: Map<string, ScriptText>;
   readonly placeOf: (error: object) => ScriptPlace | undefined;
+  /** Whether the engine calls `Error.prepareStackTrace`: no other place gives a script's own name back. */
+  readonly hooked: boolean;
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -187,22 +189,16 @@ export function scriptText(url: string): string | undefined {
   return typeof known === 'function' ? known() : known;
 }
 
-const noText = (): undefined => undefined;
-
 /**
  * The `sourceURL` of a script about to run `text` as `url`: V8 tells a frame's script by that name
- * alone, so while another text has it this one gets its own. A program never sees the difference:
- * the projection gives the name back.
+ * alone, so while another text has it this one gets its own, which the projection reads back.
  */
 export function ownScriptURL(url: string, text?: string): string {
   const known = owner.texts.get(url);
-  if (known === undefined || known === text) return url;
-  if (owner.installProjection()) return sameNameURL(url, owner.scriptId());
-  // `Error` is frozen: one name for both, so the text of neither.
-  owner.texts.set(url, noText);
-  return url;
+  return known === undefined || known === text ? url : sameNameURL(url, owner.scriptId());
 }
 
+const noText = (): undefined => undefined;
 /** Characters of text kept for the scripts below; each counts as 200 more. */
 const ENDLESS_TEXTS = 1 << 24;
 const endless = new Map<string, number>();
@@ -213,7 +209,7 @@ let endlessSize = 0;
  * nothing tells when its last closure ends. The newest texts are kept, of the others none is quoted.
  */
 export function setEndlessText(url: string, text: string): void {
-  if (owner.texts.get(url) === noText) return;
+  if (!owner.hooked) return;
   setScriptText(url, text);
   endlessSize += text.length + 200 - (endless.get(url) ?? 0);
   endless.delete(url);
@@ -228,8 +224,6 @@ export function setEndlessText(url: string, text: string): void {
 }
 
 const ended = new FinalizationRegistry<string>((url) => {
-  // Two of one name (`ownScriptURL`): the other may live.
-  if (owner.texts.get(url) === noText) return;
   setColumns(url, undefined);
   owner.modules.delete(url);
   owner.texts.delete(url);
@@ -237,7 +231,7 @@ const ended = new FinalizationRegistry<string>((url) => {
 
 /** What the realm knows of the module compiled as `url` ends with the module's last closure. */
 export function setCompilation(url: string, compilation: Compilation): void {
-  if (owner.texts.get(url) === noText) return;
+  if (!owner.hooked) return;
   const held = new WeakRef(compilation);
   setScriptText(url, () => {
     const text = held.deref()?.text;
@@ -324,7 +318,7 @@ export const nextScriptId = (): number => owner.scriptId();
 export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
   const url = ownScriptURL(sourceURLOf(name), source);
   setModuleFrames(url, name, source, 0, shifts);
-  setScriptText(url, source);
+  setEndlessText(url, source);
   return url;
 }
 
@@ -400,7 +394,7 @@ function createOwner(): StackHookOwner {
     value: ErrorPrepareStackTrace,
   } as PropertyDescriptor;
 
-  function placeOf(error: object): ScriptPlace | undefined {
+  function siteOf(error: object): NodeJS.CallSite | undefined {
     const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
     let site: NodeJS.CallSite | undefined;
     // V8's own CallSite: the text is the running one's, line for line the source's.
@@ -415,6 +409,11 @@ function createOwner(): StackHookOwner {
       if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
     }
+    return site;
+  }
+
+  function placeOf(error: object): ScriptPlace | undefined {
+    const site = siteOf(error);
     const url = site?.getScriptNameOrSourceURL();
     const line = site?.getLineNumber();
     const column = site?.getColumnNumber();
@@ -483,6 +482,7 @@ function createOwner(): StackHookOwner {
     modules,
     texts,
     placeOf,
+    hooked: siteOf(new Error()) !== undefined,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,
