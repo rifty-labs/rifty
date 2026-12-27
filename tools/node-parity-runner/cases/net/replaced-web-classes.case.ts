@@ -50,6 +50,11 @@ export default {
       });
       await row('AbortSignal.timeout', () => sleep(5000, 1, { signal: AbortSignal.timeout(5) }));
       await row('Response', async () => [await new Response('text').text(), (await new Response('ab').blob()).size]);
+      await row('blob', async () => {
+        require('node:fs').writeFileSync('blob.txt', 'abc');
+        const blobs = [await require('node:fs').openAsBlob('blob.txt'), await require('node:stream/consumers').blob(require('node:stream').Readable.from(['ab']))];
+        return Promise.all(blobs.map((blob) => blob.text()));
+      });
       await row('zlib', () => gunzipSync(gzipSync('x')).toString());
       for (const [name, own] of kept) Object.defineProperty(globalThis, name, own);
     })();

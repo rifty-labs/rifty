@@ -10,6 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { isNodeUrl } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -212,7 +213,7 @@ export function requestWithAgent(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const fromUrl = typeof urlOrOpts === 'string' || isNodeUrl(urlOrOpts);
   const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }

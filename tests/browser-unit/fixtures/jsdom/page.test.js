@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { createServer, get } from 'node:http';
+import { cpus } from 'node:os';
 import { MessageChannel } from 'node:worker_threads';
 import { expect, test } from 'vitest';
 import { openPage } from './page.js';
@@ -23,4 +24,9 @@ test('a port of worker_threads gives the value', async () => {
   port2.postMessage({ a: 1 });
   expect(await once(port1, 'message')).toEqual([{ a: 1 }]);
   port1.close();
+});
+
+test('the processors are counted beside the page', () => {
+  expect(cpus().length).toBeGreaterThan(0);
+  expect(navigator.hardwareConcurrency).toBeGreaterThan(0);
 });

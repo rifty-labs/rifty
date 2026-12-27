@@ -1,0 +1,1 @@
+- `@riftydev/io/internal` has `isNodeUrl`, Node's test of a URL, for `net` and `runtime-js`.
