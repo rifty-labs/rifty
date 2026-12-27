@@ -40,7 +40,9 @@
     "build": "tsup && node ../../tools/publishing/build-react-editor.mjs"
   },
   "dependencies": {
-    "@riftydev/workbench": "workspace:*"
+    "@riftydev/workbench": "workspace:*",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0"
   },
   "peerDependencies": {
     "react": ">=18"

@@ -6,12 +6,21 @@ import {
   type WorkbenchOptions,
   openWorkbench,
 } from '@riftydev/workbench';
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
 
-import { type EditorSession, createEditorSession } from './editor-session.ts';
+import { type EditorSession, type UnsavedDocument, createEditorSession } from './editor-session.ts';
 
 export interface RiftyProviderProps {
   initialPath?: string;
+  onEditorBusyChange?: (busy: boolean) => void;
+  onUnsavedDocument?: (draft: UnsavedDocument) => void;
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
   children: ReactNode;
@@ -22,6 +31,7 @@ interface Project {
   session: ProjectSession<PreviewHandle>;
   run: ProjectRun<PreviewHandle>;
   preview: PreviewHandle | null;
+  output: () => string;
 }
 
 const Context = createContext<Project | null>(null);
@@ -39,14 +49,33 @@ let closing = Promise.resolve();
 type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
   ({ value: Project } | { error: unknown });
 
-export function RiftyProvider({ options, project, initialPath, children }: RiftyProviderProps) {
+export function RiftyProvider({
+  options,
+  project,
+  initialPath,
+  onEditorBusyChange,
+  onUnsavedDocument,
+  children,
+}: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  const active =
+    result && result.options === options && result.project === project && 'value' in result
+      ? result.value.editor
+      : undefined;
+  const busy = active?.busy ?? false;
+  useLayoutEffect(() => active?.onUnsavedDocument(onUnsavedDocument), [active, onUnsavedDocument]);
+  useLayoutEffect(() => {
+    if (!busy) return;
+    onEditorBusyChange?.(true);
+    return () => onEditorBusyChange?.(false);
+  }, [busy, onEditorBusyChange]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: initialPath only seeds a new session.
   useEffect(() => {
     let disposed = false;
     let editor: EditorSession | undefined;
+    let detach: (() => void) | undefined;
     setResult(undefined);
     const opening = closing.then(() => (disposed ? undefined : openWorkbench(options)));
     async function start() {
@@ -63,10 +92,21 @@ export function RiftyProvider({ options, project, initialPath, children }: Rifty
             : current,
         );
       });
-      setResult({ options, project, value: { session, run, editor, preview: null } });
+      // attach() is live only. Capture from run claim, before React commits
+      // or a view imports xterm. Retain a bounded tail for later views.
+      const limit = 1_000_000;
+      let history = '';
+      detach = run.terminal.attach((chunk) => {
+        history += chunk;
+        if (history.length > limit) {
+          history = `[earlier output omitted]\n${history.slice(-limit / 2)}`;
+        }
+      });
+      const value = { session, run, editor, output: () => history };
+      setResult({ options, project, value: { ...value, preview: null } });
       const preview = await run.ready;
       if (disposed) return;
-      setResult({ options, project, value: { session, run, editor, preview } });
+      setResult({ options, project, value: { ...value, preview } });
       const exit = await run.exited;
       throw new Error(`Preview process exited (code ${exit.code})`);
     }
@@ -75,6 +115,7 @@ export function RiftyProvider({ options, project, initialPath, children }: Rifty
     });
     return () => {
       disposed = true;
+      detach?.();
       // close() drains even an opening project and cancels install/readiness.
       const release = opening.then(
         async (workbench) => {

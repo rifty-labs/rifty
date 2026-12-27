@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { guestWriteDuringDelete } from './embed-files.mjs';
 
 export async function proveEditorFaults(browser, url) {
   const page = await browser.newPage();
+  const downloads = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (entry) => {
@@ -96,18 +97,28 @@ export async function proveEditorFaults(browser, url) {
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('recovery');
-  const recovery = page.waitForEvent('download');
-  await button('Switch project').click();
-  const download = await recovery;
-  assert.deepEqual(await readFile(await download.path()), Buffer.from('recovery'));
+  await saved.evaluate(
+    (button, switchProject) => {
+      button.click();
+      if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
+      switchProject.click();
+    },
+    await button('Switch project').elementHandle(),
+  );
+  await expect(page.getByLabel('Unsaved changes to /file.txt')).toHaveValue('recovery!');
   await expect(page.locator('.code > [role=alert]')).toContainText('UTF-8', { timeout: 60_000 });
   await expect(lines).toHaveCount(0);
   await ready();
   assert.deepEqual(await bytes(), [255]);
+  await button('Switch project').click();
+  await expect(lines).toContainText('recovery', { timeout: 60_000 });
+  await ready();
+  assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
   assert.equal(assets.length, 1);
   assert.deepEqual(errors, []);
+  assert.deepEqual(downloads, []);
   await page.close();
 }

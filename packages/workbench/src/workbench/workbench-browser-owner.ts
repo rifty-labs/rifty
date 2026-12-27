@@ -98,6 +98,7 @@ interface OpenedProject {
   readonly projectToken: OwnerProjectToken;
   readonly projectRoot: string;
   readonly packageFailure?: string;
+  readonly installPending?: true;
 }
 
 interface OpenedPlaygroundProject extends OpenedProject {
@@ -119,6 +120,7 @@ type PendingOperation =
 type PageToPhysicalOwnerMessage = PageToWorkbenchOwnerMessage | PageToPlaygroundOwnerMessage;
 
 interface ProjectTransport {
+  installPending: boolean;
   readonly token: OwnerProjectToken;
   readonly projectRoot: string;
   readonly content: ProjectContentTransport;
@@ -410,7 +412,10 @@ export function startBrowserWorkspaceOwner(
           return;
         }
         case 'workbench:project-packages-restored':
-          if (activeProject?.token === message.projectToken) publishHealth({ kind: 'packages' });
+          if (activeProject?.token === message.projectToken) {
+            if (activeProject.installPending) activeProject.installPending = false;
+            else publishHealth({ kind: 'packages' });
+          }
           return;
         case 'workbench:project-closed': {
           const operation = takePending(message.opId, 'close');
@@ -724,6 +729,7 @@ export function startBrowserWorkspaceOwner(
 
     return {
       token: opened.projectToken,
+      installPending: opened.installPending === true,
       projectRoot: opened.projectRoot,
       content,
       pty,
@@ -877,9 +883,12 @@ export function startBrowserWorkspaceOwner(
         createPreviewReadiness: previewReadiness,
         ...(companion
           ? { acquisition: companion.acquisition, decision: companion.runtime }
-          : installFirst
-            ? { acquisition: { kind: 'install' as const, snapshotFailures: [] } }
-            : {}),
+          : {
+              acquisition: () =>
+                transport.installPending || installFirst
+                  ? { kind: 'install' as const, snapshotFailures: [] }
+                  : undefined,
+            }),
       }),
       terminal,
       createTerminal: openTerminal,

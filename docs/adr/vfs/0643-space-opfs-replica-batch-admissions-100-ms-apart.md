@@ -272,3 +272,6 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   overturned for `syncFile` by ADR-0682. A sync request is no barrier: the ops before it go at the
   spacing (a `hold()` notwithstanding), nothing sooner; an earlier failed save is `EIO` at the call.
   `flush`, `fence`, `closeAll` and `persistMutation` keep §2.
+- 2026-12-26 — §6 «`stopResident()`/`dispose()` keep their behavior (no flush)» and Consequences
+  «SDK `dispose`/`stopResident` … reopens without those writes»: `stopResident()` now flushes
+  before replacing, with `restart()`'s bounds (ADR-0377 correction 2026-12-26); `dispose()` keeps §6.

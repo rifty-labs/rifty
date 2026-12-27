@@ -5,14 +5,9 @@ function warnOnExit(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-// React can't veto provider replacement or wait for a host dialog. Keep the
-// draft separate from the project, including after a failed conditional save.
-function downloadDraft(path: string, text: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  link.download = `${path.split('/').at(-1)}.unsaved.txt`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+export interface UnsavedDocument {
+  readonly path: string;
+  readonly text: string;
 }
 
 export function createEditorSession(
@@ -29,6 +24,7 @@ export function createEditorSession(
   let ready = false;
   let mounted = false;
   let closed = false;
+  let recover: ((draft: UnsavedDocument) => void) | undefined;
 
   function notify() {
     if (closed) return;
@@ -51,6 +47,9 @@ export function createEditorSession(
   }
 
   return {
+    onUnsavedDocument(handler: typeof recover) {
+      recover = handler;
+    },
     mount() {
       if (mounted) throw new Error('Mount only one RiftyEditor per project.');
       ready = false;
@@ -119,14 +118,19 @@ export function createEditorSession(
 
     edit(target: typeof selection, value: string) {
       if (closed || target !== selection || !file) return;
+      const changed = !dirty;
       text = value;
       dirty = true;
       try {
         file.replace(value);
       } catch (cause) {
-        error = String(cause);
+        if (error !== String(cause)) {
+          error = String(cause);
+          notify();
+        }
+        return;
       }
-      notify();
+      if (changed) notify();
     },
 
     save() {
@@ -159,7 +163,13 @@ export function createEditorSession(
       await saving;
       if (!file) return;
       try {
-        if (dirty) downloadDraft(file.path, text);
+        if (dirty) {
+          if (recover) recover({ path: file.path, text });
+          else
+            console.error(
+              'Unsaved editor closed. Provide RiftyProvider onUnsavedDocument to recover drafts.',
+            );
+        }
       } finally {
         await file.close({ dirty: 'discard' });
       }

@@ -44,7 +44,7 @@ Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
 ```tsx
-import { CapabilitiesGate, RiftyEditor, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyEditor, RiftyFileTree, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -58,13 +58,14 @@ const options: WorkbenchOptions = {
     serviceWorker: { url: '/sw.js', scope: '/' },
     previewProbeTimeoutMs: 30_000,
   },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  packageAcquisition: { installOnRun: true, registryUrl: new URL('/npm-registry/', location.origin).href },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };
 const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
+    '/vite.config.js': 'export default { clearScreen: false };',
     '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
     '/src/main.ts': `import { message } from './message.ts'
 const render = value => { document.querySelector('#app').textContent = value }
@@ -80,6 +81,7 @@ export function Workspace() {
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
       <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+        <RiftyTerminal className="console" style={{ height: 180 }} />
         <div className="project-source">
           <RiftyFileTree className="files" />
           <RiftyEditor className="source" />
@@ -102,6 +104,23 @@ cannot await unmount, so close failures go to the console.
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.
+
+With a registry, set `packageAcquisition.installOnRun: true` to see a cold
+install scroll in the terminal. Otherwise Workbench normally installs before
+the project opens. A trusted saved tree starts Vite directly. The guest's
+`clearScreen: false` keeps npm's last lines visible alongside Vite's URL.
+
+Place one or more terminals anywhere inside the provider. Each lazy-loads
+xterm into a shadow root. No CSS import or xterm worker is needed. Set the
+height via class or style (default 16rem), and set the inherited colors
+`--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
+Give additional views distinct `aria-label` values.
+
+Each view shows the same running command. The last resized view sets the
+process dimensions. Keystrokes go to its stdin. Ctrl+C and Ctrl+\\ signal the
+run, so interrupting Vite also ends the preview. Hide a terminal by unmounting
+it. Other views and the run stay live. Remounts replay recent output, with an
+omission marker when the provider trims its history above one million characters.
 
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className`, `style` or inherited `--rifty-preview-border` and
@@ -136,11 +155,13 @@ A conflict leaves your text in place. Copy it before choosing Discard changes,
 which reloads the current project file. Invalid UTF-8 and line endings Monaco
 would normalize on open report an error.
 
-Hiding the editor retains its draft in the provider. Save or discard before
-closing or switching projects. On provider teardown the binding waits for
-an active save and requests a browser download of any remaining edits as
-`<filename>.unsaved.txt`. Allow downloads on the host. Leaving the page
-with unsaved changes requests the browser’s unload warning.
+Hiding the editor retains its draft in the provider. Pass
+`onEditorBusyChange={setBusy}` to the provider and disable close and switch
+controls while busy. Save or discard to unlock them. For forced teardown
+or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
+any active save settles. Keep recovery UI outside the provider, as in the
+example. Without this callback, forced teardown logs a warning and loses
+the draft. Page unload requests the browser’s warning while dirty.
 
 ## Run the repository example
 

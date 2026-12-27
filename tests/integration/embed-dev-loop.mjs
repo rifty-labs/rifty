@@ -51,19 +51,84 @@ async function closeProject(page, url) {
   );
 }
 
-async function checkInstallScrollback(page, terminal) {
+async function reopenProject(page, message) {
+  const packages = [];
+  const collect = (request) => {
+    if (new URL(request.url()).pathname.startsWith('/npm-registry/')) packages.push(request.url());
+  };
+  page.context().on('request', collect);
+  try {
+    const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+    const rows = page.locator('.xterm-rows');
+    await expect(rows).toContainText(/ready in/iu);
+    // A trusted reopen goes straight to Vite, with no install even from cache.
+    await expect(rows).not.toContainText('npm:');
+    await expect(page.locator('.xterm-viewport')).toHaveJSProperty('scrollTop', 0);
+    assert.deepEqual(packages, []);
+    return reopened;
+  } finally {
+    page.context().off('request', collect);
+  }
+}
+
+export async function checkInstallScrollback(page, terminal) {
   const rows = terminal.locator('.xterm .xterm-rows');
   const started = /npm:\s*installing\s+all\s+from\s+package\.json/u;
   const completed = /npm:\s*installed\s+[1-9]\d*\s+package\(s\)/u;
   await expect(rows).toBeVisible();
   await expect(rows).toContainText(completed);
+  await expect(rows).toContainText(/VITE\s+v.*ready in/iu);
   await expect(rows).not.toContainText(started);
   await rows.hover();
   await page.mouse.wheel(0, -10_000);
   await expect(rows).toContainText(started);
+  await expect(rows.locator(':scope > div').first()).toHaveText('$ npm install');
+  await expect(rows).toContainText(/npm: \+ \S+@/u);
   await expect(rows).not.toContainText(completed);
   await page.mouse.wheel(0, 10_000);
   await expect(rows).toContainText(completed);
+}
+
+export async function checkTerminalViews(page, app) {
+  const guest = await app.elementHandle();
+  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+  await expect(terminal).toHaveClass('console');
+  await expect(terminal).toHaveCSS('margin-top', '16px');
+  await expect(terminal.locator('.xterm-viewport')).toHaveCSS(
+    'background-color',
+    'rgb(20, 24, 35)',
+  );
+  await checkInstallScrollback(page, terminal);
+  const rows = terminal.locator('.xterm-rows > div');
+  const count = await rows.count();
+  await terminal.evaluate((element) => {
+    element.style.height = '320px';
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(count);
+  const outsidePosition = await page.evaluate(() => {
+    const outside = document.createElement('div');
+    outside.className = 'xterm';
+    document.body.append(outside);
+    const position = getComputedStyle(outside).position;
+    outside.remove();
+    return position;
+  });
+  assert.equal(outsidePosition, 'static');
+
+  await button(page, 'Split terminal').click();
+  const sibling = page.getByRole('region', { name: 'Second terminal' });
+  await expect(page.locator('.xterm')).toHaveCount(2);
+  const siblingView = await sibling.locator('.xterm').elementHandle();
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(1);
+  assert.ok(await siblingView.evaluate((node) => node.isConnected));
+  await checkInstallScrollback(page, sibling);
+  await button(page, 'Close split').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  await button(page, 'Open terminal').click();
+  await checkInstallScrollback(page, terminal);
+  assert.ok(await guest.evaluate((node) => node.isConnected));
+  await expect(app).toHaveText(initial);
 }
 
 async function save(page, source) {
@@ -73,8 +138,13 @@ async function save(page, source) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(source);
   await expect(save).toBeEnabled();
+  const close = button(page, 'Close project');
+  await expect(close).toBeDisabled();
+  await close.evaluate((element) => element.click());
+  await expect(page.locator(editor)).toContainText(source.trim());
   await protectDirtyFile(page);
   await save.click();
+  await expect(close).toBeEnabled();
   await expect(save).toBeDisabled();
 }
 
@@ -113,8 +183,7 @@ export async function expectEmbedDevLoop(page, url, hmr) {
       errors.push(entry.text());
   });
   const first = await livePreview(page, () => page.goto(url), initial);
-  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
-  await checkInstallScrollback(page, terminal);
+  await checkTerminalViews(page, first.app);
   await expect(page.locator(editor)).toContainText(initial);
   await browseFiles(page);
   const message = `saved-${Date.now()}`;
@@ -141,9 +210,10 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await expect(page.locator(editor)).toHaveText(note);
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
+  await expect(first.app).toHaveText(message);
   await closeProject(page, first.url);
 
-  const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+  const reopened = await reopenProject(page, message);
   await expect(page.locator(editor)).toContainText(message);
   await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(message);

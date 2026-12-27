@@ -4,6 +4,8 @@ import {
   RiftyFileTree,
   RiftyPreview,
   RiftyProvider,
+  RiftyTerminal,
+  type UnsavedDocument,
 } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
 import { Component, type ReactNode, StrictMode, useState } from 'react';
@@ -15,6 +17,7 @@ const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
+    '/vite.config.js': 'export default { clearScreen: false };',
     '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
     '/src/main.ts': `import { message } from './message.ts'
 const render = value => { document.querySelector('#app').textContent = value }
@@ -35,18 +38,43 @@ class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error
   }
 }
 
+function ConsoleViews() {
+  const [open, setOpen] = useState(true);
+  const [split, setSplit] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)}>
+        {open ? 'Close terminal' : 'Open terminal'}
+      </button>
+      <button type="button" onClick={() => setSplit(!split)}>
+        {split ? 'Close split' : 'Split terminal'}
+      </button>
+      {open && <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />}
+      {split && <RiftyTerminal className="console" aria-label="Second terminal" />}
+    </div>
+  );
+}
+
 function App() {
+  const [draft, setDraft] = useState<UnsavedDocument>();
+  const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
   return (
     <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>
+      {draft && (
+        <label>
+          Unsaved changes to {draft.path}
+          <textarea readOnly value={draft.text} />
+        </label>
+      )}
       <CapabilitiesGate
         probeBaseUrl="/rifty/"
         persistence={options.storage.persistence}
         fallback={<p>This browser or deployment cannot run the project.</p>}
       >
-        <button type="button" onClick={() => setOpen(!open)}>
+        <button type="button" disabled={busy} onClick={() => setOpen(!open)}>
           {open ? 'Close project' : 'Open project'}
         </button>
         <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
@@ -54,7 +82,14 @@ function App() {
         </button>
         {open && (
           <ProjectBoundary>
-            <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+            <RiftyProvider
+              options={options}
+              project={project}
+              initialPath="/src/message.ts"
+              onEditorBusyChange={setBusy}
+              onUnsavedDocument={setDraft}
+            >
+              <ConsoleViews />
               <div className="project-source">
                 <RiftyFileTree className="files" />
                 <RiftyEditor className="source" />

@@ -34,7 +34,7 @@ import {
 import {
   type MaterializedProject,
   type ProjectMaterializer,
-  packageRestoreFailure,
+  corePackageStatus,
 } from '../workbench/project-materialization.ts';
 import type {
   PlaygroundProjectAuthority,
@@ -311,7 +311,6 @@ export function createWorkbenchOwnerController(
       // Recompute storage identity even after bootstrap validation.
       const definition = inspectProjectDefinitionWire(message.definition);
       const materialized = await materializer.open(definition);
-      const packageFailure = packageRestoreFailure(materialized.acquisition);
       if (shutdownRequested) throw closedOwnerError();
 
       const token = mintProjectToken();
@@ -352,7 +351,7 @@ export function createWorkbenchOwnerController(
           opId: message.opId,
           projectToken: token,
           projectRoot: materialized.projectRoot,
-          ...(packageFailure === undefined ? {} : { packageFailure }),
+          ...corePackageStatus(materialized.acquisition),
         });
       } catch (error) {
         fenceProjectInput(project);

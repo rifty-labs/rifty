@@ -138,8 +138,9 @@ export type WorkbenchOwnerToPageMessage =
       readonly projectRoot: string;
       /** The project opened without its packages; why, for the user (ADR-0635). */
       readonly packageFailure?: string;
+      readonly installPending?: true;
     }
-  /** An install completed in a project opened with a `packageFailure`. */
+  /** Storage kept an install in a project opened without packages. */
   | {
       readonly type: 'workbench:project-packages-restored';
       readonly projectToken: OwnerProjectToken;
@@ -398,11 +399,19 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
     case 'workbench:project-opened': {
       exact(
         message,
-        optionalKeys(message, ['type', 'opId', 'projectToken', 'projectRoot'], ['packageFailure']),
+        optionalKeys(
+          message,
+          ['type', 'opId', 'projectToken', 'projectRoot'],
+          ['packageFailure', 'installPending'],
+        ),
         'project-opened message',
       );
+      const pending = own(message, 'installPending');
+      if (pending && (message.installPending !== true || own(message, 'packageFailure')))
+        throw new TypeError('Invalid pending install');
       return Object.freeze({
         type: message.type,
+        ...(pending ? { installPending: true as const } : {}),
         opId: nonEmptyString(message.opId, 'project-opened opId'),
         projectToken: ownerProjectToken(message.projectToken),
         projectRoot: absoluteProjectRoot(message.projectRoot),
