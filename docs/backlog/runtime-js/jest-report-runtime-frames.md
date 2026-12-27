@@ -14,8 +14,9 @@ code: [packages/runtime-js/src/internal/error-stack-hook.ts]
 jest 29.7.0 and 30.5.2 in the Workbench against Node 24.16, 2026-12-27, the same in both:
 
 - an error made in a `setTimeout` callback has one frame more, `timers.ts` (review of #1719).
-- mocha 12 prints the frames of `timers.ts` under every failed test's, where Node has `node:internal/timers`
-  (`tests/browser-unit/mocha-parse-args.spec.ts` leaves both out).
+- mocha: under the test's frame each failure has three frames of `timers.ts`; Node has one,
+  `at process.processImmediate (node:internal/timers:504:21)` (acceptance of #1736, 2026-12-27);
+  `tests/browser-unit/mocha-parse-args.spec.ts` leaves them out.
 - seen in the review of #1719, not reproduced by a second run: one frame more (`async-context.ts`) for
   an error behind an `await` that ts-jest compiled to `.then`; a shorter stack of
   `console.error(new Error())`.

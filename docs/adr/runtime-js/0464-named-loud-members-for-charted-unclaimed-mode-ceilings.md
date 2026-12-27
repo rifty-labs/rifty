@@ -84,3 +84,6 @@ acceptance row 9 + evidence §IMPLEMENT/§GREEN); ADR-0348 §2 naming,
 - 2026-12-11 — ADR-0600: §4's call-shape gap and "construction throws `NotImplementedError('node:http.Agent')`"
   are superseded: `http.Agent` is Node's (callable, `Agent.call(this)`, constructs, carries a request over
   the transport).
+- 2026-12-27 — §3's `DONT_CONTEXTIFY` ceiling holds for the QuickJS engine only: on `host` (ADR-0654, the
+  default by ADR-0674) the context's own global object is handed out (parity `vm/dont-contextify`), and
+  jsdom runs. Epic `jsdom-environment-in-browser` is done and gone.

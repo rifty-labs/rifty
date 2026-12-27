@@ -30,6 +30,7 @@ const HOST = {
   './callsite-projection.ts': ['sourceColumn'],
   './realm-snapshot.ts': ['realmGlobals', 'realmMembers'],
   './script-offsets.ts': ['hostScriptSourceURL'],
+  './types.ts': ['isVmContext'],
 };
 
 await generateHostScript({
