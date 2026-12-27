@@ -27,6 +27,13 @@ const c: ParityCase = {
       await nextTurn();
       callbackify(one.nothing)(function (e) { seen.push(['falsy', e.name, e.code, e.message, e.reason]); });
       await nextTurn();
+      const late = () => ({ then(done) { done('at once'); } });
+      callbackify(late)((e, v) => seen.push(['thenable', v]));
+      seen.push(['after the call']);
+      await nextTurn();
+      const own = Object.assign((e, v) => seen.push(['own bind', v]), { bind: null });
+      callbackify(async () => 'called')(own);
+      await nextTurn();
       for (const line of seen) console.log(JSON.stringify(line));
 
       async function original(a, b) {}
@@ -39,7 +46,8 @@ const c: ParityCase = {
       console.log(Object.getPrototypeOf(dressed) === Function.prototype);
       const odd = Object.defineProperties(async () => {}, { name: { value: 5 }, length: { value: 'long' } });
       console.log(callbackify(odd).name, callbackify(odd).length);
-      for (const call of [() => callbackify(1), () => dressed(1), () => dressed()])
+      const without = (key) => { const f = async () => {}; delete f[key]; return () => callbackify(f); };
+      for (const call of [without('name'), without('length'), () => callbackify(1), () => dressed(1), () => dressed()])
         try { call(); } catch (e) { console.log(e.name, e.code, e.message); }
     })();
   `,

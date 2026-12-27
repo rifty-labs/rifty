@@ -2,7 +2,7 @@
  * Node-compatible `node:util` (subset). `inspect` and `format*` are Node's own
  * (`io/src/repl/inspect.ts`).
  */
-import { admitTick } from '@riftydev/io';
+import { deferTick, primordials } from '@riftydev/io';
 import {
   bindDebugProcess,
   debug,
@@ -23,20 +23,15 @@ import { runNodeCallback } from './node-callback.ts';
 import { createParseArgs } from './perf/parse-args.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
 import { publicNodeProcess } from './process-public.ts';
-import { NodeProcess, riftyProcess } from './process.ts';
+import type { NodeProcess } from './process.ts';
 import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
 export const inspect = inspectImpl;
 
-// Read the ACTIVE realm process (the spec-seeded one in a kernel child, ADR-0157)
-// so `debuglog` honours NODE_DEBUG / pid / stderr of THIS process — not the
-// no-spec singleton. Falls back to `riftyProcess` (REPL / in-process harness).
-function activeProcess(): NodeProcess {
-  const proc = (globalThis as { process?: unknown }).process;
-  return proc instanceof NodeProcess ? proc : riftyProcess;
-}
+/** The running program's process: a same-realm child's own, a kernel child's spec-seeded one (ADR-0157). */
+const activeProcess = publicNodeProcess as () => NodeProcess;
 
 bindDebugProcess(activeProcess);
 export { parseEnv };
@@ -231,6 +226,7 @@ export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: 
   return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
 }
 
+const { Promise: NativePromise } = primordials;
 const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
 
 /** `promisify` and `callbackify`: Node v24.16.0's `lib/internal/util.js` and `lib/util.js` (MIT). */
@@ -249,7 +245,7 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
 
   const names = hooks[kCustomPromisifyArgs];
   function fn(this: unknown, ...args: unknown[]): Promise<unknown> {
-    return new Promise((resolve, reject) => {
+    return new NativePromise((resolve, reject) => {
       args.push((err: unknown, ...values: unknown[]) => {
         if (err) return reject(err);
         if (names === undefined || values.length <= 1) return resolve(values[0]);
@@ -302,17 +298,21 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   function callbackified(this: unknown, ...args: unknown[]): void {
     const last = args.pop();
     if (typeof last !== 'function') throw invalidArgType('last argument', 'function', last);
-    const cb = last.bind(this) as (err: unknown, value?: unknown) => void;
+    const cb = Reflect.apply(Function.prototype.bind, last, [this]) as (
+      err: unknown,
+      value?: unknown,
+    ) => void;
     // Node calls back on a tick.
     (Reflect.apply(original, this, args) as Promise<unknown>).then(
-      (v) => admitTick(() => runNodeCallback(cb, null, v)),
-      (e) => admitTick(() => runNodeCallback(cb, e || falsyRejection(e))),
+      (v) => deferTick(() => runNodeCallback(cb, null, v)),
+      (e) => deferTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
   }
   const descriptors = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
-  const { length, name } = descriptors;
-  if (typeof length?.value === 'number') length.value++;
-  if (typeof name?.value === 'string') name.value += 'Callbackified';
+  // A deleted one throws, as in Node.
+  const { length, name } = descriptors as Record<'length' | 'name', PropertyDescriptor>;
+  if (typeof length.value === 'number') length.value++;
+  if (typeof name.value === 'string') name.value += 'Callbackified';
   return Object.defineProperties(callbackified, descriptors);
 }
 
@@ -332,8 +332,8 @@ export function deprecate<T extends Deprecatable>(
   const warn = (process: NodeProcess): void => {
     if (warned) return;
     warned = true;
-    if (code === undefined) {
-      process.emitWarning(msg, 'DeprecationWarning', deprecated);
+    if (code === undefined || code === 'ExperimentalWarning') {
+      process.emitWarning(msg, code ?? 'DeprecationWarning', deprecated);
       return;
     }
     const program = nodeStartupOptions();
@@ -363,10 +363,12 @@ export function inherits(ctor: unknown, superCtor: unknown): void {
   if (superCtor === undefined || superCtor === null) {
     throw invalidArgType('superCtor', 'Function', superCtor);
   }
-  const { prototype } = superCtor as { prototype?: object };
-  if (prototype === undefined) throw invalidArgType('superCtor.prototype', 'Object', prototype);
+  const base = superCtor as { prototype?: object };
+  if (base.prototype === undefined) {
+    throw invalidArgType('superCtor.prototype', 'Object', base.prototype);
+  }
   Object.defineProperty(ctor, 'super_', { value: superCtor, writable: true, configurable: true });
-  Object.setPrototypeOf((ctor as { prototype: object }).prototype, prototype);
+  Object.setPrototypeOf((ctor as { prototype: object }).prototype, base.prototype as object);
 }
 
 // Full predicate set lives in its own module (also registered as the standalone

@@ -57,7 +57,6 @@ const c: ParityCase = {
       const bare = promisify(lengthless);
       console.log('no name', JSON.stringify([bare.name, bare.length, typeof bare]));
 
-      const inherited = Object.create(null);
       const base = function base() {};
       base[promisify.custom] = async () => 'from the prototype';
       const heir = Object.setPrototypeOf(() => {}, base);
@@ -68,6 +67,11 @@ const c: ParityCase = {
       const got = promisify(getter);
       const mark = Object.getOwnPropertyDescriptor(custom, promisify.custom);
       console.log('custom', got === custom, reads, mark.value === custom, mark.enumerable, mark.writable, mark.configurable);
+      const Native = Promise;
+      globalThis.Promise = class Other extends Native {};
+      const answer = promisify((cb) => cb(null))();
+      globalThis.Promise = Native;
+      console.log('own Promise', Object.getPrototypeOf(answer) === Native.prototype);
       for (const bad of [undefined, null, 1, {}])
         try { promisify(bad); } catch (e) { console.log(e.name, e.code, e.message); }
     })();

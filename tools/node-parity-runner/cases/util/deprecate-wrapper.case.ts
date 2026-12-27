@@ -6,7 +6,7 @@ const c: ParityCase = {
   stdin: [],
   code: `
     const { deprecate, promisify } = require('node:util');
-    process.on('warning', (w) => console.log('warned', w.code, w.message));
+    process.on('warning', (w) => console.log('warned', w.name, w.code, w.message));
     class Old {
       constructor(v) { this.v = v; this.target = new.target.name; }
       read(cb) { cb(null, this.v); }
@@ -31,6 +31,7 @@ const c: ParityCase = {
       console.log(plain.length, plain.name, Object.getPrototypeOf(plain) === Function.prototype, new plain(4).v);
       const wide = Object.defineProperty((a) => a, 'length', { value: 7, writable: true, enumerable: true });
       console.log(JSON.stringify(Object.getOwnPropertyDescriptor(deprecate(wide, 'wide'), 'length')));
+      for (const name of ['one', 'two']) deprecate(() => {}, 'experimental ' + name, 'ExperimentalWarning')();
       await new Promise(setImmediate);
     })();
   `,
