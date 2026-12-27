@@ -96,6 +96,10 @@ it('selects a COI facade from the real Vite snapshot without network or transiti
       ).toBe(0);
     }
     assertNativeFacade(result.fsSync);
+    expect(result.fsSync.readlinkSync('/target/node_modules/.bin/esbuild')).toBe(
+      '../esbuild/bin/esbuild',
+    );
+    expect(result.fsSync.statSync('/target/node_modules/esbuild/bin/esbuild').mode).toBe(0o755);
     expect(result.lock.packages['node_modules/esbuild'].riftyShadowRecipe).toBe(
       'rifty.shadow-substitution.esbuild.wasm-node.v1',
     );

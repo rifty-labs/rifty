@@ -79,6 +79,9 @@ owner tree at another path.
    target gets 0o755 and, as bin-links `fixBin` does, loses the CR at the end of
    its `#!` line. Other tar modes follow pacote's formula. Tar links are dropped. Only `opfs.files.symlink` keeps the executable import launcher
    on the per-file layout. Recursive execution there can load the bin as a dependency.
+   The `.bin` form is in the install-artifact identity (`npmBinLayout`): a snapshot
+   with launchers is refused. A saved project that began with an install gets its packages
+   anew; one that began with a snapshot opens as saved (ADR-0415), until `npm install`.
 
 ## Alternatives
 
