@@ -10,6 +10,9 @@ export default {
       'c.cjs': "exports.c = 'c';",
       'd.cjs': "exports.d = 'd';",
       'e.cjs': "exports.e = 'e';",
+      'null.cjs': 'module.exports = null;',
+      'undefined.cjs': 'module.exports = undefined;',
+      'leaves.cjs': 'delete require.cache[__filename]; exports.left = 1;',
       'static.mjs': "import c from './c.cjs'; import { d } from './d.cjs'; export { c, d };",
       'node_modules/pk/index.js': "module.exports = 'pk';",
     },
@@ -35,6 +38,10 @@ show('required', require('./a.cjs'));
 show('static', { ...(await import('./static.mjs')) });
 show('package', (await import('pk')).default);
 show('no module of its own', (await import('./e.cjs')).default);
+for (const file of ['null', 'undefined', 'leaves']) {
+  const { default: value } = await import(\`./\${file}.cjs\`);
+  show(file, [value, value === undefined]);
+}
 show('builtin', typeof (await import('node:os')).default);
 M._load = load;
 M._resolveFilename = resolve;

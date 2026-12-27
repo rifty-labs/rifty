@@ -409,7 +409,7 @@ function createModuleLoaderCore(
     if (kind !== 'cjs' || hooked !== undefined || isTypeScriptFile(id) || !nodeModule.asked())
       return executeCjs(resolved, importedCjsDeps(resolved));
     nodeModule.Module._load(id, undefined, pendingMain?.id === id, undefined);
-    return cjsCache()[id]?.exports ?? {};
+    return (cjsCache()[id] ?? registry.get(id) ?? { exports: {} }).exports;
   };
 
   const deps = {
