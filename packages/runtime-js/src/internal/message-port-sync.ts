@@ -19,7 +19,7 @@ type RefPort = MessagePort & { ref(): void; unref(): void };
 type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): unknown };
 /** What a moved port's posts need of `worker_threads`, which not every realm holds. */
 export interface PortMessageCodec {
-  /** `null` = bytes cannot carry the value. */
+  /** `null` = no bytes for the value; the post goes out all the same. */
   encode(value: unknown): Uint8Array | null;
   /** `postMessage`'s second argument, read and refused as Node's. */
   transferList(argument: unknown, port: object): readonly Transferable[];
@@ -359,7 +359,7 @@ export function installMessagePortSync(
       if (read === 'opaque')
         throw new NotImplementedError(
           `${RECEIVE}.message`,
-          'the message holds what bytes cannot carry (a port, shared memory, a platform object); a "message" listener gets it',
+          'the message holds what bytes cannot carry (a port, shared memory, a platform object), or its thread could not read v8-serdes.js; a "message" listener gets it',
         );
       if (read === 'gap')
         throw new NotImplementedError(

@@ -79,8 +79,9 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
 - 2026-12-27 — `fs-cp.js` (13 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy; `v8-serdes.js` (20 KB, 6 KB
   gzipped: V8's value format), read by the first `Serializer` or `Deserializer` made. Vite, Koa and Prettier load `node:v8` to
   start and make none, so the two classes, their names, chain and methods stay in the bundle over a codec in the file.
-  `receiveMessageOnPort` and the posts it reads (ADR-0653: synckit) are in that format too: the file is read before a
-  message is taken or a buffer detached.
+  `receiveMessageOnPort` and the posts it reads (ADR-0653: synckit) are in that format too. Without the file the
+  thread's post goes out with no bytes and the parent's read fails by name, before it takes the message: a throw in
+  the thread would leave a parent in `Atomics.wait` for ever.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.
   `brotli.wasm` has its own, `rifty:brotli` (ADR-0692); the handle both share, its checks and the turns of

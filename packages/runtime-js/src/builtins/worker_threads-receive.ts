@@ -22,25 +22,24 @@ class MessageSerializer extends Serializer {
   }
 }
 
-/** A structured clone's bytes; `null` = it holds what bytes cannot carry. */
+/**
+ * A structured clone's bytes; `null` = it holds what bytes cannot carry, or `v8-serdes.js` did not come.
+ * Never a throw: the thread would not wake the parent that waits for this post (synckit).
+ */
 function encodeMessage(clone: unknown): Uint8Array | null {
-  const serializer = new MessageSerializer();
   try {
+    const serializer = new MessageSerializer();
     serializer.writeHeader();
     serializer.writeValue(clone);
+    return serializer.releaseBuffer();
   } catch {
     return null;
   }
-  return serializer.releaseBuffer();
 }
 
 const codec: PortMessageCodec = {
   encode: encodeMessage,
-  transferList(argument, port) {
-    const list = readPostTransferList(argument, 'MessagePort.postMessage', port);
-    openBytes(); // a read that fails detaches nothing
-    return list;
-  },
+  transferList: (argument, port) => readPostTransferList(argument, 'MessagePort.postMessage', port),
   refusal: (error) => nodeCloneError(error, 'MessagePort.postMessage'),
 };
 

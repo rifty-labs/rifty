@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
-// A split pair's bytes are V8's format, `v8-serdes.js` (ADR-0640, ADR-0653): a read of it that fails
-// takes no message and no transferred buffer with it.
+// A split pair's bytes are V8's format, `v8-serdes.js` (ADR-0640, ADR-0653). Whichever end cannot read it,
+// the thread's post goes out and wakes its parent (synckit catches nothing there), the read fails by
+// name, and no message is lost.
 const THREAD = `const { port, cell } = require('node:worker_threads').workerData;
 const { buffer } = Uint8Array.of(1, 2, 3);
-try { port.postMessage(buffer, [buffer]); } catch (error) { port.postMessage([error.message.slice(0, 48), buffer.byteLength]); }
 port.postMessage(buffer, [buffer]);
 Atomics.store(cell, 0, 1); Atomics.notify(cell, 0);
 `;
@@ -13,22 +13,30 @@ const MAIN = `const { MessageChannel, Worker, receiveMessageOnPort } = require('
 const { port1, port2 } = new MessageChannel();
 const cell = new Int32Array(new SharedArrayBuffer(4));
 new Worker('./w.cjs', { workerData: { port: port2, cell }, transferList: [port2] });
-Atomics.wait(cell, 0, 0, 10_000);
-try { console.log(receiveMessageOnPort(port1)); } catch (error) { console.log(error.message.slice(0, 48)); }
-console.log(receiveMessageOnPort(port1)?.message.join(' | '));
-console.log([receiveMessageOnPort(port1)?.message.byteLength, receiveMessageOnPort(port1)].map(String).join());
-port1.close();
+console.log(Atomics.wait(cell, 0, 0, 10_000));
+for (let i = 0; i < 2; i++) {
+  try { console.log('read ' + receiveMessageOnPort(port1)?.message.byteLength); }
+  catch (error) { console.log(error.feature ?? error.message.slice(0, 48)); }
+}
+port1.on('message', (message) => console.log('event ' + message.byteLength));
+setTimeout(() => port1.close(), 300);
 `;
 const FAILED = 'rifty: node:v8 could not load v8-serdes.js (http';
+const OPAQUE = 'worker_threads.receiveMessageOnPort.message';
+const CASES = [
+  ['neither end reads it', () => true, [FAILED, FAILED, 'event 3']],
+  ['the parent fails once', (read: number) => read === 2, [FAILED, 'read 3']],
+  ['the thread fails once', (read: number) => read === 1, [OPAQUE, OPAQUE, 'event 3']],
+] as const;
 
-test('a failed read of v8-serdes.js loses no message of a port and detaches nothing', async ({
+test('a failed read of v8-serdes.js neither hangs a port pair nor loses its message', async ({
   page,
 }) => {
   let reads = 0;
-  // Every other one fails: the thread's first, then its parent's first.
+  let fails: (read: number) => boolean = () => false;
   await page.context().route(/\/v8-serdes\.js/u, (route) => {
     reads += 1;
-    return reads % 2 === 1 ? route.fulfill({ status: 503 }) : route.continue();
+    return fails(reads) ? route.fulfill({ status: 503 }) : route.continue();
   });
   await gotoHarness(page);
   await bootOwner(page, {
@@ -39,13 +47,13 @@ test('a failed read of v8-serdes.js loses no message of a port and detaches noth
   try {
     await writeOwnerFile(page, '/scratch/main.cjs', MAIN);
     await writeOwnerFile(page, '/scratch/w.cjs', THREAD);
-    const { out } = await execLine(page, 'node main.cjs');
-    expect(out.replaceAll('\r\n', '\n').trim().split('\n')).toEqual([
-      FAILED,
-      `${FAILED} | 3`,
-      '3,undefined',
-    ]);
-    expect(reads).toBe(4);
+    for (const [name, failing, expected] of CASES) {
+      reads = 0;
+      fails = failing;
+      const { out } = await execLine(page, 'node main.cjs');
+      const lines = out.replaceAll('\r\n', '\n').trim().split('\n');
+      expect.soft(lines, name).toEqual(['ok', ...expected]);
+    }
   } finally {
     await closeOwner(page);
   }
