@@ -26,7 +26,12 @@ import {
   portChanged,
   serveRequest,
 } from '../net.ts';
-import { connectionClosed } from '../registry.ts';
+import {
+  connectionClosed,
+  keptConnections,
+  registrations,
+  servedRequests,
+} from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
@@ -217,12 +222,15 @@ function defineHttpServer(): HttpServerConstructor {
 
   proto.closeAllConnections = function closeAllConnections() {
     for (const socket of this[kConnections]) socket.destroy();
+    endKept(this, true);
   };
 
-  // A connection ends with its exchange: none is ever idle.
-  proto.closeIdleConnections = function closeIdleConnections() {};
+  proto.closeIdleConnections = function closeIdleConnections() {
+    endKept(this, false);
+  };
 
   proto.close = function close(cb) {
+    this.closeIdleConnections();
     clearInterval(this[kChecker]);
     return NetServer.prototype.close.call(this, cb) as HttpServer;
   };
@@ -250,6 +258,15 @@ function defineHttpServer(): HttpServerConstructor {
       }),
     );
     const socket = new ServerSocket(port, request, connection.answered, this.highWaterMark);
+    const answered = (): boolean => socket._httpMessage?.finished !== false;
+    servedRequests.set(request, {
+      ended: answered,
+      // `socketOnEnd`: its socket ends too, with the response cut where it is.
+      clientEnded: () => {
+        if (!answered() && !(this as { httpAllowHalfOpen?: unknown }).httpAllowHalfOpen)
+          socket.destroy();
+      },
+    });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
     // `_http_server.js` `connectionListenerInternal`: these hear the socket before the program.
@@ -327,6 +344,12 @@ function defineHttpServer(): HttpServerConstructor {
   };
 
   return Server as unknown as HttpServerConstructor;
+}
+
+/** A connection ends with its exchange here: idle ones are a client socket's. */
+function endKept(server: HttpServer, all: boolean): void {
+  const own = registrations.get((server._handle as { port: number } | null)?.port ?? 0);
+  for (const { server, end } of [...keptConnections]) if (server === own) end(all);
 }
 
 /** `socketOnDrain` */

@@ -28,6 +28,23 @@ export function localServer(port: number): PortRegistration | undefined {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
+/** An `http.Server`'s side of the connection that brought a request. */
+export interface ServedRequest {
+  /** Its response is ended, on its way out or not. */
+  readonly ended: () => boolean;
+  /** The client's FIN is in. */
+  readonly clientEnded: () => void;
+}
+export const servedRequests = new WeakMap<Request, ServedRequest>();
+
+/** A client's connection between its requests, for a server that ends those (`closeIdleConnections`). */
+export interface KeptConnection {
+  readonly server: PortRegistration;
+  /** `all`: one that asked for nothing yet, too. */
+  readonly end: (all: boolean) => void;
+}
+export const keptConnections = new Set<KeptConnection>();
+
 const holds = new Set<{ hasRef(): boolean }>();
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */

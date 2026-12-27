@@ -11,7 +11,7 @@ import {
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
-import { type PortRegistration, localServer } from '../port-registrations.ts';
+import { localServer } from '../port-registrations.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
@@ -26,28 +26,24 @@ export function loopbackAddress(hostname: string): string {
   return hostname.includes(':') ? '::1' : '127.0.0.1';
 }
 
-/**
- * This realm's registry, then a sibling realm that owns the port: never the machine's own loopback.
- * `server`: the connection was made to it, whoever has the port by now.
- */
+export function requestOf({ url, method, headers, body, signal }: HttpExchangeRequest): Request {
+  const init: RequestInit & { duplex: 'half' } = {
+    method,
+    headers: headers as [string, string][],
+    body,
+    signal,
+    duplex: 'half',
+  };
+  return new Request(url, init);
+}
+
+/** This realm's registry, then a sibling realm that owns the port: never the machine's own loopback. */
 export async function exchangeWithPort(
   port: number,
   address: string,
   request: HttpExchangeRequest,
-  server?: PortRegistration,
 ): Promise<Response> {
-  const { url, method, headers, body, signal } = request;
-  if (server || isPortBound(port) || (await claimWon(port))) {
-    const init: RequestInit & { duplex: 'half' } = {
-      method,
-      headers: headers as [string, string][],
-      body,
-      signal,
-      duplex: 'half',
-    };
-    const asked = new Request(url, init);
-    return server ? server.handler(asked) : dispatchToPort(port, asked);
-  }
+  if (isPortBound(port) || (await claimWon(port))) return dispatchToPort(port, requestOf(request));
   const refused = connRefusedError(address, port);
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }

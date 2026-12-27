@@ -11,7 +11,7 @@ code: [packages/net/src/http/wire.ts, packages/net/src/http/socket.ts]
 ## Context
 
 `request`, `stream`, `fetch`, `Agent`, `MockAgent` of 6, 7 and 8 work over `net.connect`/`tls.connect` (ADR-0689).
-Refused by name: `net.Socket.write.CONNECT` (`ProxyAgent`, `connect()`), `net.Socket.write.upgrade` (`upgrade()`, its
+Refused by name: `pipelining` above 1 (`net/http-pipelining-on-a-socket`), `net.Socket.write.CONNECT` (`ProxyAgent`, `connect()`), `net.Socket.write.upgrade` (`upgrade()`, its
 `WebSocket`). undici 8's `Agent` in Node's own `fetch` fails in Node 24.16.0 too (`invalid onRequestStart method`).
 
 The other way, a dispatcher of rifty's in `Symbol.for('undici.globalDispatcher.1')` (branch `t3/undici-dispatcher`,

@@ -49,6 +49,8 @@ test('undici, discord.js and raw sockets speak HTTP/1.1 as in Node', async ({ pa
     const { port } = outside.address() as AddressInfo;
     const commands = {
       ...byteClients.commands,
+      // Without the table of ports nothing tells one holder from the next.
+      'node rebound.mjs': 'no answer\n',
       [`node outside.mjs ${outsideOrigin(`http://localhost:${port}`)}`]: OUTSIDE,
     };
     for (const [line, output] of Object.entries(commands)) {

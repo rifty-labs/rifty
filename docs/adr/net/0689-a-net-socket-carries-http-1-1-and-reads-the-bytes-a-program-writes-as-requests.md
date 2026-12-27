@@ -20,9 +20,12 @@ alias (ADR-0017). A browser opens no TCP: bytes a server does not read as HTTP c
 2. **Bytes or an exchange.** A `ClientRequest` may take a loopback socket nothing was written to (an
    agent's `createConnection`, ADR-0600). Once bytes went in it is the program's own.
 3. **The wire** (`http/wire.ts`), loaded with the first byte: no program that only uses `http` pays for it.
-   Requests one behind another, both bodies streamed to the project's servers with backpressure, keep-alive,
+   One request at a time, both bodies streamed to the project's servers with backpressure, keep-alive,
    the server's FIN. Outside an upload is buffered whole: Chromium sends no stream over HTTP/1.1.
-4. **Refused by name**, and the socket closes: bytes that are no HTTP/1.1 request (`net.Socket.write`), CONNECT,
+   One function decides what a connection does while no answer is on its way: the server's FIN, the end of a
+   wait, or nothing. Every short order of events is compared with Node (parity `http/socket-order`).
+4. **Refused by name**, and the socket closes: bytes that are no HTTP/1.1 request (`net.Socket.write`), a second
+   request before the first is answered (`pipelining`: no client's default, and it took a write queue of its own), CONNECT,
    upgrade, HTTP/2, `Expect`, trailers, a body on GET, outside another `Host` (`net.Socket.write.<feature>`), certificates and other TLS choices
    (`tls.connect.<option>`): the browser verifies TLS and tells nobody how.
 5. **A server that speaks first** (SMTP, MySQL) never will: a socket that only reads refuses after 5 s

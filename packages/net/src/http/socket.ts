@@ -21,10 +21,11 @@ import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
   kHttpServer,
+  keptConnections,
   localServer,
   registrations,
+  servedRequests,
 } from '../port-registrations.ts';
-import { onRegistryChange } from '../registry.ts';
 import { kRequest } from './agent-connect.ts';
 import { connResetException } from './client-connection.ts';
 import { isHttpToken } from './client-headers.ts';
@@ -46,6 +47,7 @@ import {
   exchangeWithPort,
   loopbackAddress,
   portAnswers,
+  requestOf,
   wholeBody,
 } from './exchange.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
@@ -54,6 +56,7 @@ import { fetchHttp, isRegistryOrigin } from './registry-route.ts';
 import type { Wire, WireRequest } from './wire.ts';
 
 type Options = Record<string, unknown>;
+type Done = (error?: Error | null) => void;
 
 interface Peer {
   readonly kind: SocketPeer;
@@ -152,7 +155,11 @@ export class Socket extends ClientSocket {
   #server: PortRegistration | undefined;
   /** Who has the port where another process does. */
   #holder = 0;
+  /** Its last request to that one. */
+  #asked: Request | undefined;
   #sent = false;
+  /** The stream reads, from before the connection. */
+  #reads = false;
   #received = 0;
   #written = 0;
   #wire: Wire | undefined;
@@ -285,6 +292,7 @@ export class Socket extends ClientSocket {
     this.connecting = false;
     this.emit('connect');
     this.emit('ready');
+    if (this.#reads) this._read();
     if (!this.secureConnecting) return;
     this.secureConnecting = false;
     if (!this.destroyed) this.emit('secureConnect');
@@ -356,6 +364,16 @@ export class Socket extends ClientSocket {
 
   override write(...args: Parameters<Duplex['write']>): boolean {
     if (this.used) this.#refuseRaw('write');
+    // `writeAfterFIN`
+    if (this.readableEnded && this.writableEnded && !this.allowHalfOpen) {
+      const ended = Object.assign(new Error('This socket has been ended by the other party'), {
+        code: 'EPIPE',
+      });
+      const cb = args.slice(1).find((arg) => typeof arg === 'function') as Done | undefined;
+      if (cb) responseTick(() => cb(ended));
+      this.destroy(ended);
+      return false;
+    }
     return Reflect.apply(Duplex.prototype.write, this, args);
   }
 
@@ -420,9 +438,9 @@ export class Socket extends ClientSocket {
   }
 
   override _read(): void {
-    if (this.used || !this.#peer) return;
+    if (this.used) return;
     if (this.#wire) this.#wire.read();
-    else if (this.connecting) this.once('connect', () => this._read());
+    else if (this.pending) this.#reads = true;
     else if (!this.destroyed) this.#load().then((wire) => wire.read(), this.#fail);
   }
 
@@ -432,11 +450,12 @@ export class Socket extends ClientSocket {
     if (this.used) super._final(cb);
     else if (this.connecting) this.#whenConnected(() => this._final(cb), cb);
     else if (this.#wire) this.#wire.final(cb);
-    else {
-      cb();
-      // Nothing was asked: the server's FIN answers this one.
-      if (this.#peer) loopTask(() => !this.destroyed && peerEOF(this));
-    }
+    else
+      deferTask(() => {
+        cb();
+        // Nothing was asked: the server's FIN answers this one.
+        if (this.#peer) loopTask(() => !this.destroyed && peerEOF(this));
+      });
   }
 
   override _destroy(error: Error | null, cb: (error: Error | null) => void): void {
@@ -477,9 +496,10 @@ export class Socket extends ClientSocket {
           onServerClose: (closed) => {
             if (kind !== 'loopback') return () => {};
             return this.#server
-              ? onPortClose(peer.port, closed)
+              ? onKeptEnd(this.#server, closed)
               : onHolderGone(peer.port, this.#holder, closed);
           },
+          served: () => this.#asked && servedRequests.get(this.#asked),
         },
         {
           bytes: (text) => unpooledFromString(text, 'latin1'),
@@ -492,6 +512,7 @@ export class Socket extends ClientSocket {
           shownHeaders: transportDecodedHeaders,
           peerEOF,
           turn: deferTask,
+          later: loopTask,
         },
       );
       if (this.destroyed || this.used) this.#wire.destroy();
@@ -504,32 +525,25 @@ export class Socket extends ClientSocket {
     const { method, path, signal } = request;
     const target = url.origin + path;
     const headers = request.headers as [string, string][];
-    if (kind === 'loopback')
-      return exchangeWithPort(
-        port,
-        loopbackAddress(url.hostname),
-        { ...request, url: target, headers },
-        this.#server,
-      );
+    if (kind === 'loopback') {
+      const asked = { ...request, url: target, headers };
+      if (this.#server) {
+        this.#asked = requestOf(asked);
+        return this.#server.handler(this.#asked);
+      }
+      // Another process has the port by now: this connection went with the one before.
+      if ((await portHolder(port)) !== this.#holder) throw connResetException('socket hang up');
+      return exchangeWithPort(port, loopbackAddress(url.hostname), asked);
+    }
     const body = request.body && (await wholeBody(request.body, signal));
     return fetchHttp(target, { method, headers, body, signal }, 'socket');
   }
 }
 
-/** Those idle on a server of this realm, by its port. */
-const waiting = new Set<readonly [port: number, closed: (gone: boolean) => void]>();
-let watching = false;
-
-function onPortClose(port: number, closed: (gone: boolean) => void): () => void {
-  if (!watching)
-    onRegistryChange((given, action) => {
-      if (action === 'unregister')
-        for (const [of, tell] of [...waiting]) if (of === given) tell(false);
-    });
-  watching = true;
-  const entry = [port, closed] as const;
-  waiting.add(entry);
-  return () => void waiting.delete(entry);
+function onKeptEnd(server: PortRegistration, end: (all: boolean) => void): () => void {
+  const kept = { server, end };
+  keptConnections.add(kept);
+  return () => void keptConnections.delete(kept);
 }
 
 /** A server of another process: nothing tells of its end, so a connection that waits asks. */

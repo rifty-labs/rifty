@@ -5,6 +5,7 @@
  * all that an `import()` reaches.
  */
 import type { Buffer, Duplex } from '@riftydev/io';
+import type { ServedRequest } from '../port-registrations.ts';
 import type { SocketPeer } from './connect-options.ts';
 
 type Pair = readonly [name: string, value: string];
@@ -31,8 +32,10 @@ export interface Line {
   readonly activity: () => void;
   /** An HTTP server for all that is known: it will not speak first. */
   readonly http: boolean;
-  /** The server gave the port up; `gone`: with its process, or as good as. */
+  /** The server ends its idle connections; `gone`: those that asked for nothing yet, too. */
   readonly onServerClose: (closed: (gone: boolean) => void) => () => void;
+  /** The last request as an `http.Server` of this realm has it. */
+  readonly served: () => ServedRequest | undefined;
 }
 
 export interface WireTools {
@@ -47,14 +50,14 @@ export interface WireTools {
   readonly peerEOF: (socket: Duplex) => void;
   /** A turn of its own: what a listener throws there is the program's uncaught exception. */
   readonly turn: (run: () => void) => void;
+  /** A turn behind what the program does now, as what comes over a network. */
+  readonly later: (run: () => void) => void;
 }
 
 /** The registry's: Chromium buffers an upload whole. */
 const REGISTRY_UPLOAD = 16 * 1024 * 1024;
 /** Of an upload its server has not read. */
 const UPLOAD_ROOM = 64 * 1024;
-/** Of requests that wait for the answers before them: about what Node's kernel takes. */
-const QUEUE_ROOM = 2.5 * 1024 * 1024;
 /** Node's `headersTimeout`. */
 const HEAD_MS = 60_000;
 /** Silence after which a program that only listens is told: under the 10 s a client gives a server. */
@@ -78,7 +81,7 @@ const tokens = (value: string): string[] =>
 /** The connection's own: the browser frames what it sends itself. */
 const HOP = ['connection', 'content-length', 'host', 'keep-alive', 'te', 'transfer-encoding'];
 
-/** Origin-form requests, one behind another. */
+/** Origin-form requests, one after another. */
 class Decoder {
   readonly #line: Line;
   readonly #tools: WireTools;
@@ -195,6 +198,9 @@ class Decoder {
     if (!method || !path || !this.#tools.methods.includes(method)) throw refusal('HTTP1.1');
     if (!path.startsWith('/') || /[#\\]/.test(path) || (this.#registry && path.startsWith('//')))
       throw refusal('target');
+    // The browser's own form of it: a server would see another path.
+    const target = this.#line.authority.origin + path;
+    if (!URL.canParse(target) || new URL(target).href !== target) throw refusal('target');
     return { method, path };
   }
 
@@ -215,7 +221,9 @@ class Decoder {
     const all = (name: string) =>
       headers.filter(([key]) => key.toLowerCase() === name).map(([, value]) => value);
     // The browser sends its own `Host`: another one, of a virtual host or for an address, would be lost.
-    if (kind !== 'loopback') {
+    if (kind === 'loopback') {
+      if (!all('host').length) throw refusal('host');
+    } else {
       const host = all('host').join().toLowerCase();
       const port = authority.port || (authority.protocol === 'https:' ? '443' : '80');
       if (host !== authority.host && host !== `${authority.hostname}:${port}`)
@@ -257,17 +265,11 @@ class Decoder {
 class Exchange {
   readonly #abort = new AbortController();
   readonly head: Head;
-  /** Its answer is with the program. */
-  readonly over: Promise<void>;
-  finish!: () => void;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
 
   constructor(head: Head) {
     this.head = head;
-    this.over = new Promise((resolve) => {
-      this.finish = resolve;
-    });
   }
 
   get signal(): AbortSignal {
@@ -283,13 +285,14 @@ class Exchange {
         },
         pull: () => this.#room?.(),
         // The server wants no more of it: the rest is read and dropped.
-        cancel: () => void this.#dropUpload(),
+        cancel: () => void this.drop(),
       },
       new ByteLengthQueuingStrategy({ highWaterMark: UPLOAD_ROOM }),
     );
   }
 
-  #dropUpload(): ReadableStreamDefaultController<Uint8Array> | undefined {
+  /** What is left of the upload goes nowhere. */
+  drop(): ReadableStreamDefaultController<Uint8Array> | undefined {
     const upload = this.#upload;
     this.#upload = undefined;
     this.#room?.();
@@ -305,127 +308,95 @@ class Exchange {
   }
 
   uploaded(): void {
-    this.#dropUpload()?.close();
+    this.drop()?.close();
   }
 
   abort(): void {
     this.#abort.abort();
     const reset = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
-    this.#dropUpload()?.error(reset);
-    this.finish();
+    this.drop()?.error(reset);
   }
 }
+
+/** What an open connection waits for with no answer on its way. */
+type Due = 'fin' | 'head' | 'greeting' | 'next';
 
 export class Wire {
   readonly #line: Line;
   readonly #tools: WireTools;
   readonly #decoder: Decoder;
   readonly #unwatch: () => void;
+  /** Its answer is not all with the program. */
   #exchange: Exchange | undefined;
   /** Whose upload the program is writing: a server may answer before it has all of it. */
   #uploading: Exchange | undefined;
-  /** The server's FIN is out, or due behind the answer. */
-  #closing = false;
   #spoken = false;
-  /** Of the silence: the server's greeting, or the next request. */
+  /** A write went to the closed connection: its reset fails the next one. */
+  #reset = false;
+  /** The program's FIN is in. */
+  #ended = false;
+  /** The server is done with the connection. */
+  #shut = false;
+  /** How long the server waits for the next request. */
+  #keepMs: number | undefined;
+  #due: Due | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** The stream asked for more since it was last given something. */
   #wanted = false;
   #resume: (() => void) | undefined;
-  /** Writes not read to their end, one behind another, and what they hold. */
-  #writes = 0;
-  #held = 0;
-  #reading: Promise<void> = Promise.resolve();
-  /** A request behind one that is not answered yet. */
-  #queued = false;
-  /** Tells the program its write went out. */
-  #tell: (() => void) | undefined;
-  /** The program's FIN is in. */
-  #ended = false;
 
   constructor(line: Line, tools: WireTools) {
     this.#line = line;
     this.#tools = tools;
     this.#decoder = new Decoder(line, tools);
-    // Node's server ends its idle connections as it closes.
     this.#unwatch = line.onServerClose((gone) => {
-      if ((this.#spoken || gone) && !this.#exchange && !this.#decoder.partial)
-        this.#tools.turn(() => this.#eof());
+      const idle = this.#exchange ? line.served()?.ended() : this.#spoken || gone;
+      if (!idle || this.#decoder.partial) return;
+      this.#shut = true;
+      this.#settle();
     });
   }
 
-  /** Settles once `chunk` went out: read, or waiting behind an answer the program has yet to take. */
-  write(chunk: Buffer): Promise<void> {
+  /** Settles once `chunk` is read: an upload waits for its server. */
+  async write(chunk: Buffer): Promise<void> {
+    const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
-    this.#wait();
-    // A copy: the program may reuse its buffer.
-    const bytes = this.#tools.copy(chunk) as Buffer;
-    this.#writes++;
-    this.#held += bytes.length;
-    return new Promise((resolve, reject) => {
-      let told = false;
-      this.#tell = () => {
-        told = true;
-        resolve();
-      };
-      if (this.#queued) this.#admit();
-      const over = (): void => {
-        this.#writes--;
-        this.#held -= bytes.length;
-      };
-      const reading =
-        this.#writes > 1 ? this.#reading.then(() => this.#read(bytes)) : this.#read(bytes);
-      this.#reading = reading.then(
-        () => {
-          over();
-          resolve();
-        },
-        (error) => {
-          over();
-          this.#abort();
-          if (told) this.#line.socket.destroy(error as Error);
-          else reject(error);
-        },
-      );
-    });
-  }
-
-  #admit(): void {
-    if (this.#held <= QUEUE_ROOM) this.#tell?.();
-  }
-
-  async #read(bytes: Buffer): Promise<void> {
-    const { socket, kind, refusal } = this.#line;
+    if (this.#due === 'fin') {
+      if (this.#reset)
+        throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE', syscall: 'write' });
+      this.#reset = true;
+      return;
+    }
     // What came behind a head in one write is read first: it may be refused.
     let due: Exchange | undefined;
     const start = (): void => {
       if (due) void this.#run(due);
       due = undefined;
     };
-    for (const part of this.#decoder.write(bytes)) {
-      if (socket.destroyed) return;
-      if (part === END) {
-        this.#uploading?.uploaded();
-        this.#uploading = undefined;
-      } else if (part instanceof Uint8Array) {
-        this.#line.activity();
-        start();
-        await this.#uploading?.give(part);
-      } else {
-        if (kind === 'registry' && (this.#exchange || this.#closing)) throw refusal('pipelining');
-        start();
-        if (this.#exchange) {
-          this.#queued = true;
-          this.#admit();
-          await this.#exchange.over;
-          this.#queued = false;
+    try {
+      // A copy: the program may reuse its buffer.
+      for (const part of this.#decoder.write(this.#tools.copy(chunk) as Buffer)) {
+        if (socket.destroyed) return;
+        if (part === END) {
+          this.#uploading?.uploaded();
+          this.#uploading = undefined;
+        } else if (part instanceof Uint8Array) {
+          activity();
+          start();
+          await this.#uploading?.give(part);
+        } else {
+          if (this.#exchange) throw refusal('pipelining');
+          if (this.#shut) return;
+          due = this.#exchange = this.#uploading = new Exchange(part);
+          this.#settle();
         }
-        if (this.#closing || socket.destroyed) return;
-        due = this.#exchange = this.#uploading = new Exchange(part);
       }
+      start();
+      this.#settle();
+    } catch (error) {
+      this.#abort();
+      throw error;
     }
-    start();
-    if (this.#decoder.inHead) this.#wait(HEAD_MS, () => socket.destroy(refusal('incomplete')));
   }
 
   #abort(): void {
@@ -433,51 +404,69 @@ export class Wire {
     this.#uploading?.abort();
   }
 
-  /** The program's FIN. */
+  /** The program's FIN: its writes are read. */
   final(done: (error?: Error) => void): void {
+    const { refusal, served } = this.#line;
     this.#ended = true;
-    // The peer's FIN answers it, behind the last answer.
-    const over = (): void => {
-      if (!this.#exchange) this.#tools.turn(() => this.#eof());
-    };
-    // A server may answer and close before it has the whole of it.
-    const cut = () =>
-      this.#decoder.partial && !this.#closing ? this.#line.refusal('incomplete') : undefined;
-    if (this.#writes === 0) {
-      const error = cut();
-      done(error);
-      if (!error) over();
-      return;
-    }
-    done();
-    this.#reading = this.#reading.then(() => {
-      const error = cut();
-      if (error) this.#line.socket.destroy(error);
-      else over();
+    this.#tools.turn(() => {
+      // A server may answer before it has the whole of an upload.
+      const answered = this.#shut || (this.#uploading && !this.#exchange);
+      if (this.#decoder.partial && !answered) {
+        done(refusal('incomplete'));
+        return;
+      }
+      done();
+      this.#tools.later(() => {
+        if (this.#exchange) served()?.clientEnded();
+        this.#settle(true);
+      });
     });
   }
 
   read(): void {
     this.#wanted = true;
     this.#resume?.();
-    if (this.#spoken || this.#timer !== undefined || this.#line.http) return;
-    this.#wait(GREETING_MS, () => this.#line.socket.destroy(this.#line.refusal('read')));
+    this.#settle();
   }
 
   destroy(): void {
     this.#unwatch();
-    this.#wait();
+    clearTimeout(this.#timer);
     this.#abort();
     this.#resume?.();
   }
 
-  #wait(ms?: number, run?: () => void): void {
+  /** The one place that decides what comes next: the server's FIN, the end of a wait, or nothing. */
+  #settle(inTurn = false): void {
+    const { socket, refusal, http } = this.#line;
+    if (socket.destroyed || this.#due === 'fin') return;
+    let due: Due | undefined;
+    if (this.#exchange) due = undefined;
+    else if (this.#shut || this.#ended) due = 'fin';
+    // From its answer on, whatever the program has begun to write.
+    else if (this.#keepMs) due = 'next';
+    else if (this.#decoder.inHead) due = 'head';
+    else if (!this.#spoken && this.#wanted && !http) due = 'greeting';
+    if (due === 'fin' && !inTurn) {
+      this.#tools.later(() => this.#settle(true));
+      return;
+    }
+    if (due === this.#due) return;
+    this.#due = due;
     clearTimeout(this.#timer);
-    this.#timer = undefined;
-    if (run === undefined) return;
-    this.#timer = setTimeout(run, ms);
-    // The socket holds the process, not its clock.
-    this.#timer.unref?.();
+    const wait = (ms: number | undefined, over: () => void): void => {
+      this.#timer = setTimeout(over, ms);
+      // The socket holds the process, not its clock.
+      this.#timer.unref?.();
+    };
+    if (due === 'fin') this.#tools.peerEOF(socket);
+    else if (due === 'head') wait(HEAD_MS, () => socket.destroy(refusal('incomplete')));
+    else if (due === 'greeting') wait(GREETING_MS, () => socket.destroy(refusal('read')));
+    else if (due === 'next')
+      wait(this.#keepMs, () => {
+        this.#shut = true;
+        this.#settle(true);
+      });
   }
 
   #turn(run: () => void): Promise<void> {
@@ -506,12 +495,6 @@ export class Wire {
     });
   }
 
-  #eof(): void {
-    if (this.#line.socket.destroyed) return;
-    this.#closing = true;
-    this.#tools.peerEOF(this.#line.socket);
-  }
-
   async #run(exchange: Exchange): Promise<void> {
     const { signal, head } = exchange;
     const { method, path, headers } = head;
@@ -524,11 +507,8 @@ export class Wire {
     } catch (error) {
       if (signal.aborted) return;
       const reason = lost(error);
-      await this.#turn(() => {
-        if (reason) socket.destroy(reason);
-        else this.#eof();
-      });
-      exchange.finish();
+      if (reason) await this.#turn(() => socket.destroy(reason));
+      else await this.#broken(exchange);
     }
   }
 
@@ -537,7 +517,7 @@ export class Wire {
     const { first, close, empty, length, idle } = this.#frame(exchange.head, response);
     if (empty || !response.body) {
       await response.body?.cancel();
-      return this.#finish(exchange, first, close, idle);
+      return this.#finish(first, close, idle);
     }
     await this.#push(first);
     const reader = response.body.getReader();
@@ -560,13 +540,10 @@ export class Wire {
         }
         continue;
       }
-      if (part && left === null)
-        return this.#finish(exchange, this.#tools.bytes('0\r\n\r\n'), close, idle);
-      if (part && last) return this.#finish(exchange, last, close, idle);
+      if (part && left === null) return this.#finish(this.#tools.bytes('0\r\n\r\n'), close, idle);
+      if (part && last) return this.#finish(last, close, idle);
       // A body cut short stays without its end, for the program's parser to tell.
-      await this.#turn(() => this.#eof());
-      exchange.finish();
-      return;
+      return this.#broken(exchange);
     }
   }
 
@@ -606,21 +583,25 @@ export class Wire {
     return { first: bytes(`${head}\r\n`), close: last, empty, length, idle };
   }
 
-  #finish(exchange: Exchange, bytes: Uint8Array, close: boolean, idle?: string): Promise<void> {
+  /** The connection ended before the answer did. */
+  #broken(exchange: Exchange): Promise<void> {
+    exchange.drop();
+    return this.#finish(undefined, true);
+  }
+
+  #finish(bytes: Uint8Array | undefined, close: boolean, idle?: string): Promise<void> {
     const { socket, activity } = this.#line;
     return this.#turn(() => {
-      // A write or an end from inside `push` is the next request's.
-      const eof = close || (this.#ended && this.#writes === 0);
-      this.#closing = eof;
+      // First: a write from inside `push` is the next request.
       this.#exchange = undefined;
-      activity();
+      this.#shut ||= close;
       // `keepAliveTimeout`, told in whole seconds, and its buffer of one.
-      if (idle && !eof) this.#wait((Number(idle) + 1) * 1000, () => this.#eof());
+      this.#keepMs = idle === undefined ? undefined : (Number(idle) + 1) * 1000;
+      activity();
       try {
-        socket.push(bytes);
+        if (bytes) socket.push(bytes);
       } finally {
-        exchange.finish();
-        if (eof) this.#eof();
+        this.#settle(true);
       }
     });
   }

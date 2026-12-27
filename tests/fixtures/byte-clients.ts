@@ -19,6 +19,7 @@ export const byteClients = {
     'sockets.mjs': from('sockets.mjs'),
     'refusals.mjs': from('refusals.mjs'),
     'outside.mjs': from('outside.mjs'),
+    'rebound.mjs': from('rebound.mjs'),
   },
   commands: {
     'node main.mjs own': from('own.txt'),

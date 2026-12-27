@@ -97,7 +97,6 @@ const c: ParityCase = {
         await until('own.test');
         s.write(get('/204', close));
       });
-      await talk('two at once', (s) => s.write(get('/chunks') + get('/length', close)));
       await talk('no body', async (s, until) => {
         s.write(get('/204'));
         await until('\r\n\r\n');
@@ -126,10 +125,9 @@ const c: ParityCase = {
         setTimeout(() => s.destroy(), 50);
       });
       await talk('ended with its request', (s) => s.end(get('/length')));
-      await talk('two, ended at once', (s) => s.end(get('/length') + get('/204')));
-      await talk('two, read once they are written', async (s) => {
+      await talk('read once it is written', async (s) => {
         s.pause();
-        await new Promise((resolve) => s.write(get('/large') + get('/large', close), resolve));
+        await new Promise((resolve) => s.write(get('/large', close), resolve));
         s.resume();
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
