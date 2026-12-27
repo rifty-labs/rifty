@@ -42,7 +42,11 @@ parity `http/client-request-cork`):
 - the server is gone with writes held: Node `'error'`, then the callbacks; rifty the reverse;
 - `writableLength` reads 0 right after a plain write on a connected socket, and after `uncork()` of a destroyed request; the second corked write in chunks before the socket answers otherwise;
 - in chunks, the callback of an empty corked write comes in another order.
+- the socket died with writes held: `writableLength` keeps counting them in chunks, and `writableNeedDrain` reads `true` after `end()`;
 - a full corked write in chunks behind a head already sent: Node 24 gives no `'drain'` after `uncork()`, so a `pipe` stops there; rifty gives it.
+
+A request that has sent nothing yet (`http.request()` alone, or `cork()` and a write) to a port nobody listens on: Node
+emits `ECONNREFUSED` and `'close'`, rifty stays silent until the request sends (2026-12-28).
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
