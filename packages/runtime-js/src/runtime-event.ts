@@ -16,7 +16,7 @@ export type RuntimeEvent =
       readonly exitCode?: number;
     }
   /**
-   * Every port the programs of `createSandbox`'s own Worker have open, on each change (ADR-0694). Told
+   * Every port the programs of `createSandbox`'s own Worker have open, on each change (ADR-0706). Told
    * once `previewUrl` works; empty when the Worker goes.
    */
   | {

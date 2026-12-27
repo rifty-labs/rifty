@@ -28,7 +28,7 @@ export const noCoiNet = {
 
 export type NoCoiNet = typeof noCoiNet;
 
-/** The page shows what any program here serves, a process of one too (ADR-0694). */
+/** The page shows what any program here serves, a process of one too (ADR-0706). */
 function tellPorts(post: (ports: readonly number[]) => void): void {
   const children = noCoiChildPorts();
   watchOpenPorts({

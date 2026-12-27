@@ -133,7 +133,7 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   memory storage, so its program's own writes go; an image at each command's start would cost every
   command a copy of the tree. The host records its own memory writes from the first one.
 - 2026-12-27 — §3, §6: raw FS (`sandbox.fs`, `runtime.writeFile`) and `project.fs` go on beside a
-  project command. The preview of `npm run dev` (ADR-0694) is of no use to a page that cannot edit
+  project command. The preview of `npm run dev` (ADR-0706) is of no use to a page that cannot edit
   its files. §6 kept them out of the command's policy and receipt; they have their own now, a second
   view of the same store: the command's `readonlyPaths` and `effects` never see them, `project.fs`
   is held to its own project's `readonlyPaths`. The module cache is not dropped amid a command (Node:

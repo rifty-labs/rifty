@@ -526,7 +526,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 | 0693 | A port of a startBin program is one its own processes have open |
-| 0694 | The page hears every port its no-COI programs have open |
+| 0706 | The page hears every port its no-COI programs have open |
 
 ## Superseded (removed)
 

@@ -9,7 +9,7 @@ import {
 const EPHEMERAL_MIN = 49152;
 
 /**
- * The ports the sandbox's Worker has open, each with a preview (ADR-0694): the page hears of a port
+ * The ports the sandbox's Worker has open, each with a preview (ADR-0706): the page hears of a port
  * once its URL works.
  */
 export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeEvent) => void) {

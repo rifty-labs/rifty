@@ -3,7 +3,7 @@ import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
-// ADR-0694: the page hears which ports its programs have open, once each has a preview.
+// ADR-0706: the page hears which ports its programs have open, once each has a preview.
 
 const PORT = 5240;
 const program = readFileSync(new URL('./fixtures/ports.mjs', import.meta.url), 'utf8');

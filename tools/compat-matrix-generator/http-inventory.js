@@ -126,7 +126,7 @@ export const httpMatrix = {
     [
       'A server in a child process, no-COI SDK',
       '⚠️',
-      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` and `fetch` (`WebSocket` does not); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). The page has a preview of each port, from the `ports` event of `sandbox.runtime` (ADR-0694, `tests/no-coi/no-coi-ports-event.spec.ts`)',
+      'The child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project reaches the port through `node:http` and `fetch` (`WebSocket` does not); a server in the project command\'s own process answers its children too. `npm run dev` with `concurrently -k -s first "node server.js" "node client.js"` ends as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). The page has a preview of each port, from the `ports` event of `sandbox.runtime` (ADR-0706, `tests/no-coi/no-coi-ports-event.spec.ts`)',
     ],
     [
       'External WebSocket client egress',

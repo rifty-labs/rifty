@@ -1,4 +1,4 @@
-# ADR 0694: The page hears every port its no-COI programs have open
+# ADR 0706: The page hears every port its no-COI programs have open
 
 Status: Accepted
 Date: 2026-12
