@@ -1,6 +1,5 @@
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
@@ -16,6 +15,7 @@ import type {
   PreparedEsm,
 } from './esm-job-types.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
+import { moduleUrl } from './module-url.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 // biome-ignore lint/security/noGlobalEval: the module's body needs native source coordinates.
@@ -95,8 +95,7 @@ export function finishPreparation(
   };
 }
 
-const urlOf = (resolved: ResolvedModule): string =>
-  resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+const urlOf = (resolved: ResolvedModule): string => moduleUrl(resolved);
 
 /** `import.meta` of a module that is no file has neither. */
 const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>

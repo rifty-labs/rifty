@@ -73,6 +73,7 @@ export interface WorkbenchProjectRuntimeOptions {
   readonly packageConfig: OwnerPackageConfig;
   readonly authority: OwnerVfsAuthority;
   readonly packageState: OwnerPackageState;
+  readonly installOnRun?: boolean;
   readonly npm?: {
     readonly fs: FsSync;
     readonly prepare: (signal: AbortSignal) => Promise<void>;
@@ -387,7 +388,11 @@ export function createWorkbenchProjectRuntime(
           });
         }
         // A script line is npm's `sh -c` line.
-        const nested = makeShell(ctx.cwd, { ...ctx.env }, ptySid, 'sh');
+        // A temporary install server belongs to npm, never to the runtime after &&.
+        const installing =
+          options.installOnRun &&
+          (ctx.env.npm_command === 'install' || ctx.env.npm_command === 'ci');
+        const nested = makeShell(ctx.cwd, { ...ctx.env }, installing ? undefined : ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;
