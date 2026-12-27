@@ -258,7 +258,9 @@ export async function proveHostKeepsItsOwn(page: Page, url: string): Promise<voi
   const tab = await page.context().newPage();
   await tab.goto(new URL(url, page.url()).href);
   await expect.poll(() => seen(tab)).toMatchObject({ seen: '5173 GET /' });
-  await act(tab, 'for (;;);');
+  // The hung page answers nothing any more, Playwright neither.
+  void act(tab, "localStorage.setItem('hung', '1'); for (;;);").catch(() => {});
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('hung'))).toBe('1');
   expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
   expect(await isHost(await openFrame(page, host, 'own'))).toBe(true);
   expect(await page.evaluate(async (host) => (await fetch(host)).status, host)).toBe(200);
