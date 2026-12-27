@@ -89,6 +89,7 @@ export async function downloadsOf(
       await row(`${file} as "${name}"`, () => link(`/${file}?q=1#hash`, name, 'attached'));
   for (const name of ['../b/c.txt', '..', 'a"b;%41 #1? ф.txt', "it's (1)*.txt"])
     await row(`plain as "${name}"`, () => link('/plain', name, 'attached'));
+  await row('a path like the prefix', () => link('/preview/5173x', '', 'attached'));
   await row('the root', () => link('/slow/..', '', 'attached'));
   for (const how of ['detached', 'dispatched'])
     await row(how, () => link(`/plain?${how}`, 'a.txt', how));
@@ -186,7 +187,8 @@ export async function ownTabSaves(page: Page, url: string): Promise<void> {
   const click = async (path: string) => {
     await tab.goto(new URL(`${url}${path}`, page.url()).href);
     await tab.evaluate('look()');
-    await tab.evaluate(`link('/plain', 'a.txt', 'attached')`);
+    // Relative: with the prefix, that a tab keeps.
+    await tab.evaluate(`link('plain', 'a.txt', 'attached')`);
   };
   const download = tab.waitForEvent('download');
   await click('');

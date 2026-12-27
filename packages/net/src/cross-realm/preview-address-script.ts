@@ -13,7 +13,6 @@ import {
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   buildPreviewPath,
-  previewPrefixPattern,
 } from '@riftydev/io/internal/primitives';
 
 /** A server's head comes within five minutes (ADR-0688); a frame gone before it ends its download. */
@@ -73,8 +72,9 @@ let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
 const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (Date.now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
 const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_MARK}';
+const prefix = own.replace(/\\d+$/, '');
 let path = url.slice(location.origin.length);
-if (!${previewPrefixPattern(previewPrefix)}.test(path.split('?')[0])) path = own + path;
+if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))) path = own + path;
 frame.hidden = true;
 frame.referrerPolicy = 'no-referrer';
 frame.dataset.riftyDownload = Date.now();
