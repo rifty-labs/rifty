@@ -347,6 +347,32 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await g.listRemotes()).toHaveLength(2);
   });
 
+  it('another command uses the saved proxy unless explicitly disabled', async () => {
+    const fs = gitFsOf(memoryVfs());
+    const repo = { fs, dir: '/c', http: HTTP };
+    const url = 'http://127.0.0.1:1/repo.git';
+    const corsProxy = `http://127.0.0.1:${port}/proxy`;
+    await makeGit({ ...repo, corsProxy }).clone({ url });
+    vi.stubGlobal('__RIFTY_GIT_CORS_PROXY__', 'http://127.0.0.1:1/other');
+    try {
+      await makeGit(repo).fetch();
+      await expect(makeGit({ ...repo, corsProxy: '' }).fetch()).rejects.toThrow('ECONNREFUSED');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a proxy login never reaches config or errors, even on a failed clone', async () => {
+    const vfs = memoryVfs();
+    await vfs.mkdir('/f/.git', { recursive: true });
+    const corsProxy = 'http://private:secret@127.0.0.1:1/proxy';
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/f', http: HTTP, corsProxy });
+    await expect(g.clone({ url: 'https://h.example/r' })).rejects.toThrow(
+      /^(?!.*(?:private|secret)).+$/s,
+    );
+    expect(await vfs.readFileText('/f/.git/config')).not.toMatch(/private|secret/);
+  });
+
   it('a clone into an empty .git fills it, and a failed one leaves it with its settings', async () => {
     const vfs = memoryVfs();
     for (const dir of ['/c', '/f']) await vfs.mkdir(`${dir}/.git`, { recursive: true });

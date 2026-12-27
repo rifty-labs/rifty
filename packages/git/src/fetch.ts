@@ -1,7 +1,7 @@
 /** `git fetch`, and what `git pull` merges. */
 import { NotImplementedError } from '@riftydev/io';
 import git, { type AuthCallback, type AuthFailureCallback, type HttpClient } from 'isomorphic-git';
-import { CheckedOutBranchError, escapedLogin, withoutLogins } from './errors.ts';
+import { CheckedOutBranchError, assertOneLogin, escapedLogin, withoutLogins } from './errors.ts';
 import { readFetchHead, writeFetchHead } from './fetch-head.ts';
 import { type FetchPlan, isMissingThere, planFetch } from './fetch-plan.ts';
 import { dropTagsBut, fetchWhole } from './fetch-store.ts';
@@ -79,6 +79,7 @@ export async function fetchFrom(
   const [last] = (await readFetchHead(repo).catch(orAbsent)) ?? [];
   const from = args.url ?? (await getSetting(repo.fs, repo.dir, `remote.${main.remote}.url`));
   const url = from === undefined ? undefined : escapedLogin(from);
+  if (url && args.url === undefined) assertOneLogin(url, corsProxy);
   const net = {
     http: tellsWhatIsHere(http, repo.fs, repo.dir, last?.oid),
     ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth },

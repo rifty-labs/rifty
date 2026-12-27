@@ -15,6 +15,7 @@ import type { ProjectSpec } from '../../../apps/playground/src/templates/project
 
 export interface SealedWorkbenchBootOptions {
   readonly workspaceId: string;
+  readonly initialTerminalState?: { cwd: string; env: Record<string, string> };
   readonly template?: 'hidden-empty' | 'typescript' | 'vite' | 'vite8';
   readonly root?: string;
   readonly slug?: string;
@@ -292,7 +293,12 @@ export async function openSealedWorkbenchFixture(
       definition,
       preserveDirtySameStarter: true,
     });
-    project = await workbench.openProject(definition);
+    project = await workbench.openProject(
+      definition,
+      options.initialTerminalState === undefined
+        ? undefined
+        : { initialTerminalState: options.initialTerminalState },
+    );
     active = {
       workbench,
       definition,

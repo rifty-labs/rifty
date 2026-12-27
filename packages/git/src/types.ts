@@ -84,7 +84,7 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
  * What {@link makeGit} binds to: the VFS-backed fs + the repo working dir, plus
  * the network transport knobs the verbs (clone/fetch/pull/push) use.
  *  - `http`     — isomorphic-git http plugin; defaults to `riftyGitHttp()`.
- *  - `corsProxy`— CORS proxy base URL; defaults to `getGitCorsProxyUrl()` (D-004).
+ *  - `corsProxy`— CORS proxy base URL; empty disables. Omit for `http.corsProxy` then `getGitCorsProxyUrl()` (D-004).
  *  - `onAuth`   — credential provider for smart-HTTP basic auth.
  *  - `assertPortablePaths` — awaited host policy over a complete worktree
  *    mutation plan. It must throw before Git writes the first worktree byte.

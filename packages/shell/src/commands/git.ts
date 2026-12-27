@@ -107,9 +107,8 @@ interface ShellGit {
 
 function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
-  if (hostAssertion === undefined) {
-    return { client: makeGit({ fs, dir }) };
-  }
+  const options = { fs, dir, corsProxy: ctx.env.RIFTY_GIT_CORS_PROXY };
+  if (hostAssertion === undefined) return { client: makeGit(options) };
 
   let accepted: Set<string> | undefined;
   const assertPortablePaths: PortablePathAssertion = async (paths) => {
@@ -125,7 +124,7 @@ function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellG
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs, dir, assertPortablePaths }),
+    client: makeGit({ ...options, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -1437,11 +1436,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
   }
 }
 
-async function doLsRemote(
-  g: Git | undefined,
-  args: string[],
-  ctx: CommandContext,
-): Promise<number> {
+async function doLsRemote(client: Git, args: string[], ctx: CommandContext): Promise<number> {
   let prefix: string | undefined;
   let forPush = false;
   const positionals: string[] = [];
@@ -1466,7 +1461,6 @@ async function doLsRemote(
     return renderCheckoutError(new NotImplementedError('git.ls-remote.args'), ctx);
   const target = positionals[0] ?? 'origin';
   try {
-    const client = g ?? makeShellGit(ctx.cwd, ctx).client;
     const url = isUrlLike(target)
       ? target
       : (await client.listRemotes()).find((r) => r.remote === target)?.url;
@@ -2016,7 +2010,10 @@ async function runGit(
   if (sub === 'clone') return doClone(vfs, args, ctx, (dir) => makeShellGit(dir, ctx).client);
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
-    if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
+    if (target !== undefined && isUrlLike(target)) {
+      const dir = (await findRepoRoot(vfs, ctx.cwd)) ?? ctx.cwd;
+      return doLsRemote(makeShellGit(dir, ctx).client, args, ctx);
+    }
   }
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo

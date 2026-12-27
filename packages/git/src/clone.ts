@@ -1,6 +1,6 @@
 /** `git clone` into a directory without a repository. isomorphic-git's own writes the config by itself. */
 import git from 'isomorphic-git';
-import { escapedLogin } from './errors.ts';
+import { escapedLogin, withoutLogins } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { initRepository } from './init.ts';
 import { followOneBranch, narrow } from './one-branch.ts';
@@ -45,7 +45,8 @@ export async function cloneInto(
   );
   if (!origin) await addRemote(fileFs, dir, 'origin', args.url);
   else await setSetting(fileFs, dir, 'remote.origin.fetch', fetchOf('origin'));
-  if (net.corsProxy) await setSetting(fileFs, dir, 'http.corsProxy', net.corsProxy);
+  if (net.corsProxy)
+    await setSetting(fileFs, dir, 'http.corsProxy', withoutLogins(net.corsProxy, [net.corsProxy]));
   const { defaultBranch, fetchHead } = await git.fetch({
     ...{ fs, dir, ...net, remote: 'origin', url },
     ref: args.ref,
