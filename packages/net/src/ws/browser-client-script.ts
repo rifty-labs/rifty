@@ -604,14 +604,19 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var listen = EventTarget.prototype.addEventListener;
   var observer;
   var tried = new WeakSet();
-  function enter(win) {
+  // 'url' of a window just made, true: its frame has it. Chromium gives that window to the first document
+  // there: a server's page brings a script of its own, for its own port.
+  function enter(win, url) {
     // What cannot be read is another site's.
     try {
       var doc = win.document;
       listen.call(win, 'pagehide', left);
       if (!/^(about|blob):$/.test(win.location.protocol)) return;
       if (win.__riftyWebSocketBridgeInstalled) return win.__riftyWebSocketBridgeInstalled();
-      var box = win.frameElement && win.frameElement.getAttribute('sandbox');
+      var frame = win.frameElement;
+      if (url === true) url = !frame.hasAttribute('srcdoc') && (frame.getAttribute('src') || frame.data);
+      if (url && /^http/.test(new URL(url, baseUrl()).protocol)) return;
+      var box = frame && frame.getAttribute('sandbox');
       // Runs no script, and says so in the console.
       if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;
       // Once: the page's policy or Trusted Types may refuse it, and tell the page and the console each time.
@@ -639,7 +644,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   }
   function look() {
     // By index: a page may have a 'length' of its own, and its nodes are many.
-    for (var i = 0; scope[i]; i++) enter(scope[i]);
+    for (var i = 0; scope[i]; i++) enter(scope[i], true);
   }
   // Again for a window's next document, and after 'document.open()', which takes the listener off.
   function watch() {
@@ -653,7 +658,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   if (scope.document) scope.open = new Proxy(scope.open, {
     apply: function (target, self, args) {
       var win = Reflect.apply(target, self, args);
-      if (win) enter(win);
+      if (win) enter(win, args[0]);
       return win;
     }
   });

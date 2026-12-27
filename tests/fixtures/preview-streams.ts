@@ -62,14 +62,20 @@ export async function prefetchedByRules(page: Page, url: string): Promise<unknow
   return seen;
 }
 
-/** Node's, but for the documents the preview's script does not get into in time (compat). */
-export const previewFetchedExpected = async (browser: Browser) => {
-  const node = (await inNode(browser, 'preview-fetched', '')) as { fetched: object };
+/**
+ * Node's, but for the documents the preview's script does not get into in time, and for the project's
+ * other port without cross-origin isolation (compat).
+ */
+export const previewFetchedExpected = async (browser: Browser, isolated: boolean) => {
+  const node = (await inNode(browser, 'preview-fetched', '')) as { fetched: object; whose: object };
   const rules = await inNode(browser, 'preview-fetched', '', (page) =>
     prefetchedByRules(page, page.url()),
   );
   const fetched = { ...node.fetched, 'srcdoc in a shadow root': 'error WebSocket' };
-  return { page: { ...node, fetched, alone: 'error WebSocket' }, rules };
+  const whose = isolated
+    ? node.whose
+    : { ...node.whose, 'frame /to-other': [], 'window /to-other': [] };
+  return { page: { ...node, fetched, whose, alone: 'error WebSocket' }, rules };
 };
 export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
 /** Node's, but for a page without an origin (sandboxed): the preview refuses it (compat). */

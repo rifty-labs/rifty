@@ -21,7 +21,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
  * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
- * into every HTML answer.
+ * into every page.
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit

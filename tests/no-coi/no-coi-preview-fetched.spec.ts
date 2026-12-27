@@ -14,7 +14,7 @@ test('no-COI: a page gets the HTML it fetches as Node sends it, and a document m
   browser,
 }) => {
   test.setTimeout(120_000);
-  const node = await previewFetchedExpected(browser);
+  const node = await previewFetchedExpected(browser, false);
   await page.goto('/no-coi-harness.html');
   const sandbox = await page.evaluateHandle(
     async ({ root, files }) => {

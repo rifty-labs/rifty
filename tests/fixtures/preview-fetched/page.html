@@ -104,6 +104,22 @@ const empty = () => said(() => {
   new contentWindow.WebSocket(`ws://${location.host}/ws`).onmessage = ({ data }) => postMessage(data);
 });
 
+/** A page of a server in a frame or a window that opens with its address: Chromium gives it the first, empty window. */
+const whose = async () => {
+  const result = {};
+  for (const url of ['/whose', '/to-other'])
+    for (const [where, go] of [['frame', () => shown(frame({ src: url }))], ['window', () => open(url)]]) {
+      go();
+      let came = [];
+      for (let i = 0; i < 50 && !came.length; i++) {
+        await wait(100);
+        came = await (await fetch('/came')).json();
+      }
+      result[`${where} ${url}`] = came;
+    }
+  return result;
+};
+
 /** What a program sees of frames, its own and another site's. */
 const dom = async () => {
   const errors = [];
@@ -184,6 +200,7 @@ globalThis.result = {
   parts: await parts(),
   fetched: await documents(fetched),
   empty: await empty(),
+  whose: await whose(),
   dom: await dom(),
   strict: await strict(),
   alone: await alone(fetched),

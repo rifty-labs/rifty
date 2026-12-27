@@ -22,6 +22,7 @@ const child = `<!doctype html><html lang="en"><head><title>child</title></head><
 </script></body></html>`;
 
 const HTML = 'text/html; charset=utf-8';
+const whose = `<!doctype html><script>new WebSocket('ws://' + location.host + '/whose');</script>`;
 /** Its frame is there while its nodes change, each in a task of its own. */
 const strict = `const element = document.body.appendChild(document.createElement('iframe'));
 let left = 20;
@@ -45,6 +46,25 @@ const answers = {
 
 const rest = Promise.withResolvers();
 const prefetched = Promise.withResolvers();
+/** Which server the WebSocket of a page at `/whose` came to, and whether as a page of that server. */
+const came = [];
+const socketOf = (name) =>
+  function (req, socket) {
+    const accept = createHash('sha1')
+      .update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    socket.write(Buffer.concat([Buffer.from([0x81, 2]), Buffer.from('hi')]));
+    if (req.url !== '/whose') return;
+    const own = `localhost:${this.address().port}`;
+    came.push([name, req.headers.host === own, req.headers.origin === `http://${own}`]);
+  };
+const other = http
+  .createServer((_, res) => res.writeHead(200, { 'content-type': HTML }).end(whose))
+  .on('upgrade', socketOf('other'))
+  .listen(0);
 http
   .createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
@@ -69,6 +89,10 @@ http
       );
     else if (pathname === '/strict.js') send('text/javascript', strict);
     else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
+    else if (pathname === '/whose') send(HTML, whose);
+    else if (pathname === '/to-other')
+      res.writeHead(302, { location: `http://localhost:${other.address().port}/` }).end();
+    else if (pathname === '/came') send('application/json', JSON.stringify(came.splice(0)));
     // Of a prefetch by rules nothing tells the page.
     else if (pathname === '/prefetched') prefetched.promise.then(() => res.end());
     else if (pathname === '/child') {
@@ -87,13 +111,5 @@ http
       res.end();
     } else res.writeHead(404).end();
   })
-  .on('upgrade', (req, socket) => {
-    const accept = createHash('sha1')
-      .update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-      .digest('base64');
-    socket.write(
-      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-    );
-    socket.write(Buffer.concat([Buffer.from([0x81, 2]), Buffer.from('hi')]));
-  })
+  .on('upgrade', socketOf('own'))
   .listen(port, () => console.log('up'));
