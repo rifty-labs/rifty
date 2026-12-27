@@ -143,6 +143,15 @@ it.each(['TERM', '15', 'RTMIN', 'KILL'])(
   },
 );
 
+// Recorded on bash 5.3.9 (-i and -c). With just `--`, 5.2.21 returns the cleanup's 0 and 1.
+it.each([
+  ["trap 'echo ok; exit --' EXIT; exit 7", 'ok\n', 7],
+  ["trap 'false; exit --' EXIT; exit 19", '', 19],
+] as const)('bash 5.3 preserves the original status: %s', async (line, stdout, exitCode) => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  expect(await shell.run(line)).toMatchObject({ stdout, stderr: '', exitCode });
+});
+
 for (const bash of [true, false]) {
   const program = bash ? '/bin/bash' : '/bin/dash';
   it.each([
@@ -152,7 +161,7 @@ for (const bash of [true, false]) {
     'false; exit $?',
     'true; exit 0',
     'echo ok; exit 3',
-    'echo ok; exit --',
+    bash ? 'echo ok; exit -- 3' : 'echo ok; exit --',
     'trap -p EXIT',
     'trap',
     'trap - EXIT; trap; false; exit',
