@@ -133,6 +133,6 @@ export interface EditorHostProps {
 /** Monaco widgets mounted by the component (exist only after onMount). */
 export interface EditorHostSurface {
   getEditor(): monaco.editor.IStandaloneCodeEditor | undefined;
-  getDiffEditor(): monaco.editor.IStandaloneDiffEditor | undefined;
+  getDiffEditor(mode: 'ensure' | 'existing'): monaco.editor.IStandaloneDiffEditor | undefined;
   getDirtyGutter(): monaco.editor.IEditorDecorationsCollection | undefined;
 }

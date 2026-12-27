@@ -10,6 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { isNodeUrl } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -213,7 +214,7 @@ export function requestWithAgent(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const fromUrl = typeof urlOrOpts === 'string' || isNodeUrl(urlOrOpts);
   const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
@@ -337,11 +338,12 @@ export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
   const options = {
     ...parsed,
     protocol: parsed.protocol,
-    hostname: unbracket(hostname),
+    // Options with `href` and `protocol` pass for a URL, as in Node: the rest may be missing.
+    hostname: hostname && unbracket(hostname),
     hash: parsed.hash,
     search,
     pathname,
-    path: pathname + search,
+    path: `${pathname || ''}${search || ''}`,
     href: parsed.href,
     ...(port === '' ? {} : { port: Number(port) }),
     ...(username || password
