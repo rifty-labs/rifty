@@ -110,15 +110,16 @@ for (const [who, file] of [
     await Promise.race([asks(3), ready]);
     await goOn(page.workers());
     expect(await ready).toBe(PORT);
-    await release.fulfill({ body: '' });
-    await held;
 
-    // The server heard one request of `ready`: this is its second.
+    // The server heard one request of `ready`: this is its second. The owner is still held: let go, it
+    // withdraws the port and announces it again, and a request in between has no route.
     const body = await page.evaluate(
       async (url) => (await fetch(url, { cache: 'no-store' })).text(),
       `/preview/${PORT}/`,
     );
     expect(body).toBe('asked 2');
+    await release.fulfill({ body: '' });
+    await held;
     await closeOwner(page);
   });
 }

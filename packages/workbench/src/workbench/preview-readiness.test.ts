@@ -478,12 +478,13 @@ describe('preview readiness', () => {
       const { h, ready } = await refusedOnce();
       for (let ask = 1; ask < 10; ask++) {
         await vi.advanceTimersByTimeAsync(1);
-        h.httpProofs[ask]?.resolve(refused);
+        expect(h.httpProofs).toHaveLength(ask + 1);
+        h.httpProofs[ask]?.resolve({ ...refused, reason: `refusal ${ask}` });
         await vi.advanceTimersByTimeAsync(99);
       }
       await vi.advanceTimersByTimeAsync(1);
       await expect(ready).rejects.toThrow(
-        'Preview readiness timed out after 1000ms: HTTP 502, nothing listens on port 5173',
+        'Preview readiness timed out after 1000ms: HTTP 502, refusal 9',
       );
       const asks = h.httpProofs.length;
       await vi.advanceTimersByTimeAsync(1_000);
