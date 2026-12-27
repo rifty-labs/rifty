@@ -1,1 +1,1 @@
-- `http.request` and `net.Socket` in a browser no longer send the cookies of the page's user to the page's own origin, nor keep a `Set-Cookie` from it (ADR-0704).
+- `http.request` and `net.Socket` in a browser no longer send the cookies of the page's user to the page's own origin, nor keep a `Set-Cookie` from it, nor use an HTTP login the browser remembers for it (ADR-0704).

@@ -24,7 +24,7 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
    `chunked`; a wrong `content-length` (`http.request.content-length`): the server would read another message. A
    `net.Socket` has its own names (`net.Socket.write.<feature>`).
 5. **A WebSocket upgrade** goes over the host's `WebSocket`, which takes subprotocols alone: every other header is
-   told of, `authorization` too.
+   told of, `authorization` too, but those of 3.
 6. Once per name whoever sent it first: after `http.request` told of `cookie`, a `net.Socket` of the same program does
    not. `fetch` counts apart. A program is known by its fds: in no-COI all commands of a project share one process
    object, and a program may replace `process.stderr`. A worker thread has its own.
