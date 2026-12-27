@@ -110,12 +110,16 @@ class ProbeVfs extends MemoryVfs {
     await super.chmod(path, mode);
   }
 
-  override async writeFile(path: string, data: Uint8Array | string): Promise<void> {
+  override async symlink(target: string, path: string): Promise<void> {
     if (this.launcherPaths.has(path)) {
       this.launcherAttempts.push(path);
       this.events.push(`launcher-write:${path}`);
       if (path === this.failedLauncherPath && this.launcherFailure) throw this.launcherFailure;
     }
+    await super.symlink(target, path);
+  }
+
+  override async writeFile(path: string, data: Uint8Array | string): Promise<void> {
     if (path === this.parkedWritePath) {
       this.writeStarted.resolve();
       await this.releaseWrite.promise;
@@ -173,8 +177,8 @@ function launcherPath(root: string, claim: PackageBinClaim): string {
   return `${root}/${claim.nodeModulesDir}/.bin/${claim.command}`;
 }
 
-function shim(claim: PackageBinClaim): string {
-  return `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
+function linkTarget(claim: PackageBinClaim): string {
+  return `../${claim.owner}/${claim.target}`;
 }
 
 async function project(packages: readonly ResolvedPackage[]) {
@@ -191,7 +195,7 @@ async function project(packages: readonly ResolvedPackage[]) {
 
 async function expectExactLaunchers(vfs: ProbeVfs, claims: readonly PackageBinClaim[]) {
   for (const claim of claims) {
-    expect(await vfs.readFileText(launcherPath('/project', claim))).toBe(shim(claim));
+    expect(await vfs.readlink(launcherPath('/project', claim))).toBe(linkTarget(claim));
   }
 }
 

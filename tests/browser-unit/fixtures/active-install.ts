@@ -1,5 +1,5 @@
 import { RegistryClient } from '@riftydev/npm-client';
-import { createMemoryFs, setSyncMirror } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkView, setSyncMirror } from '@riftydev/vfs/internal';
 import { workbenchViteHostAssets as assets } from '../../../apps/playground/src/browser-unit/workbench-vite-host-assets.ts';
 import { getKernelDispatcher, globalProcessManager } from '../../../packages/kernel/src/index.ts';
 import { installStampSatisfiedForPackageJsonSync } from '../../../packages/workbench/src/glue/install-stamp.ts';
@@ -103,7 +103,7 @@ export async function launchDuringInstall(launcher: 'node' | '.bin' | 'execSync'
     const reservation = await state.reserveChildAdmission(path);
     // Observe the grant itself. A slow worker could read newly installed bytes after an early grant.
     committedAtGrant =
-      authority.existsSync(bin) &&
+      linkView(authority).existsSync(bin) &&
       installStampSatisfiedForPackageJsonSync(authority, root, 'scratch', packageJson, 'coi') !==
         null;
     return reservation;

@@ -305,7 +305,7 @@ test('direct TypeScript Vite boot reasserts a deleted template seed before child
   );
   await writeOwnerFile(
     page,
-    '/scratch/node_modules/.bin/vite',
+    '/scratch/node_modules/vite/bin/vite.js',
     "#!/usr/bin/env node\nimport('/home/project/.rifty-vite-seed-probe.mjs');\n",
   );
 

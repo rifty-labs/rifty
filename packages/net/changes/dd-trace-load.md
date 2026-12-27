@@ -1,0 +1,1 @@
+- `net.BlockList` and `net.SocketAddress` are Node's; they were missing. `net.createServer`, `net.connect` and `net.Socket` check the `blockList` option as Node, and refuse one that is right by name; `net.connect` to a path keeps it, as Node.

@@ -2,6 +2,7 @@ import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io'
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
+  captureHeldPorts,
   captureInvocationEnvironment,
   captureSubmittedIo,
   captureTimerBoundary,
@@ -12,11 +13,12 @@ import {
 /**
  * One Node process run in place in the reused no-COI realm (project command,
  * runBin). Its terminal ends it (ADR-0445): none of its timers (an `'exit'`
- * listener's, an unref'd one), late `fs` requests or process, stdio and realm error listeners runs afterwards.
+ * listener's, an unref'd one), late `fs` requests, held ports or process, stdio and realm error
+ * listeners runs afterwards.
  * Open before guest code.
  */
 export interface NoCoiInvocationScope {
-  /** Its timers and the `fs` requests its end did not join. */
+  /** Its timers, the `fs` requests its end did not join and the ports that held it. */
   clearWork(): void;
   /** Ends the processes it started: each releases its hold of the loop before this returns. */
   killChildren(): void;
@@ -30,6 +32,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const timerBoundary = captureTimerBoundary();
   const dropSubmittedIo = captureSubmittedIo();
   const dropTrapListeners = captureTrapListeners();
+  const closeHeldPorts = captureHeldPorts();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
     riftyProcess,
@@ -46,6 +49,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   };
   const clearWork = (): void => {
     dropSubmittedIo();
+    closeHeldPorts();
     clearTimersSince(timerBoundary);
   };
   return {

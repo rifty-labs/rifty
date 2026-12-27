@@ -31,6 +31,9 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   (Node: seen); a `destroy()` in the same turn runs them with no store when the buffer is full (Node: its own);
   a program that creates its first `AsyncLocalStorage` between two writes of one turn: the second's
   callback reads its own store (Node: none, the first writer's);
+- `'timeout'` of an `http` client's socket that already fired once and was started again by a write reads
+  the store of `setTimeout()` (Node: the write's, a timer that fired is a new one; `client-socket.ts` keeps
+  its own frame, `path-socket.ts` and `server-socket.ts` call `timer.refresh()`);
 - `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed while a connection is open: an answer being written or just given, an
   upgraded socket, one of a raw `net.Server` (Node: the store of the last one to end);

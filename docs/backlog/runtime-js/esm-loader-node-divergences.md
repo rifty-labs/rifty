@@ -148,8 +148,18 @@ Loud (throws where Node loads, or Node's error under another text):
 - an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
 - a `package.json` broken while the program runs, after a `.cjs`, `.mjs` or `.json` of its package was loaded: the first
   reading stands; Node has not read it yet and refuses (PR review, 2026-12-27).
-- a `package.json` created during the run in a directory a load already looked in: read at once, so the
-  package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
+- a `package.json` the program itself writes or removes after a load looked there: seen at once, unless a module that has
+  called `require` had none (parity `modules/package-json-kept`). Node keeps each it asked for, and that there was none: of a `node_modules/<name>` that
+  could not be found (installed after that, `<name>` stays not found if it needs `main` or `exports`), of a directory given to
+  `require`, of a loaded `.js` or `.ts`. All ~90 ways to ask, measured: branch `package-json-memory-full`, commit
+  `87c505f16afb62928f6a9c2957505e185e1bbd11`, parity `package-json-asked`. Left out: 15 % more lookups saved, a dozen programs broken on the way.
+- a module that has called `require` keeps that it had no `package.json` where Node does not (reviews, 2026-12-27): it asked for a
+  builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
+  Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
+  `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
+- `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
 - the `imported from …` end of `ERR_PACKAGE_PATH_NOT_EXPORTED` (PR #1393 review, 2026-12-24): absent for a

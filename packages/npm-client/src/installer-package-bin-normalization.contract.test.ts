@@ -148,18 +148,7 @@ function lockBins(
   );
 }
 
-function expectedLaunchers(
-  links: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> {
-  return Object.fromEntries(
-    Object.entries(links).map(([command, target]) => [
-      command,
-      `#!/usr/bin/env node\nimport('${target}');\n`,
-    ]),
-  );
-}
-
-async function launcherBytes(
+async function launcherTargets(
   vfs: MemoryVfs,
   commands: readonly string[],
 ): Promise<Readonly<Record<string, string>>> {
@@ -167,7 +156,7 @@ async function launcherBytes(
     await Promise.all(
       commands.map(async (command) => [
         command,
-        await vfs.readFileText(`/project/node_modules/.bin/${command}`),
+        await vfs.readlink(`/project/node_modules/.bin/${command}`),
       ]),
     ),
   );
@@ -188,7 +177,7 @@ describe('install — npm package-bin normalization authority', () => {
     for (const fixture of oracle.fixtures) entries.set(fixture.name, await registryEntry(fixture));
     const names = oracle.fixtures.map((fixture) => fixture.name);
     const dependencies = Object.fromEntries(names.map((name) => [name, '1.0.0']));
-    const launchers = expectedLaunchers(oracle.install.fresh.links);
+    const launchers = oracle.install.fresh.links;
     const vfs = await project(dependencies);
     const freshRegistry = new FixtureRegistry(entries);
 
@@ -205,7 +194,7 @@ describe('install — npm package-bin normalization authority', () => {
     expect
       .soft(lockBins({ ...fresh, lockfile: writtenFreshLock }, names))
       .toEqual(oracle.install.fresh.lockBins);
-    expect.soft(await launcherBytes(vfs, Object.keys(launchers))).toEqual(launchers);
+    expect.soft(await launcherTargets(vfs, Object.keys(launchers))).toEqual(launchers);
     for (const [name, entry] of entries) {
       expect
         .soft(await vfs.readFileText(`/project/node_modules/${name}/package.json`), name)
@@ -220,7 +209,7 @@ describe('install — npm package-bin normalization authority', () => {
     expect.soft([replayRegistry.packumentReads, replayRegistry.tarballReads]).toEqual([0, 0]);
     expect.soft(resultBins(replay)).toEqual(oracle.install.fresh.lockBins);
     expect.soft(lockBins(replay, names)).toEqual(oracle.install.fresh.lockBins);
-    expect.soft(await launcherBytes(vfs, Object.keys(launchers))).toEqual(launchers);
+    expect.soft(await launcherTargets(vfs, Object.keys(launchers))).toEqual(launchers);
     expect.soft(replayLockBytes).toBe(freshLockBytes);
     for (const [name, entry] of entries) {
       expect

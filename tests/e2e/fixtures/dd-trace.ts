@@ -1,0 +1,29 @@
+/**
+ * dd-trace 6.32.0: starts with a program (it reads `process.config`), and finds a request's client among
+ * the addresses proxies wrote (`net.BlockList`). `import.mjs`: `net` alone loads no `node-sockets.js`.
+ * What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
+ */
+export const DD_TRACE_LOCK = 'e2e-dd-trace';
+
+export const DD_TRACE_FILES: Readonly<Record<string, string>> = {
+  'import.mjs': `import net, { isIP } from 'node:net';
+import * as all from 'node:net';
+import { syncBuiltinESMExports } from 'node:module';
+syncBuiltinESMExports();
+console.log(isIP('::1'), 'BlockList' in all, all.default === net);
+`,
+  'client.cjs': `const tracer = require('dd-trace').init({ startupLogs: false });
+const { extractIp } = require('dd-trace/packages/dd-trace/src/plugins/util/ip_extractor');
+const from = (forwarded) => extractIp(undefined, { headers: { 'x-forwarded-for': forwarded } });
+console.log(from('10.0.0.7, 192.168.1.1, 8.8.8.8'), from('fc00::1, 2001:4860:4860::8888'));
+console.log(from('::ffff:172.16.0.1, 1.1.1.1'), from('169.254.10.1'));
+console.log(tracer.trace('work', (span) => { span.setTag('user', 5); return 'traced'; }));
+process.exit(0);
+`,
+};
+
+/** What the terminal runs, with its output: the exit code is 0. */
+export const DD_TRACE_RUNS: readonly (readonly [line: string, output: string])[] = [
+  ['node import.mjs', '6 true true\n'],
+  ['node client.cjs', '8.8.8.8 2001:4860:4860::8888\n1.1.1.1 169.254.10.1\ntraced\n'],
+];
