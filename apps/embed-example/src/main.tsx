@@ -50,6 +50,7 @@ function ConsoleViews() {
       <button type="button" onClick={() => setSplit(!split)}>
         {split ? 'Close split' : 'Split terminal'}
       </button>
+      {(open || split) && <p>Press Escape then Tab or Shift+Tab to leave the terminal.</p>}
       {open && <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />}
       {split && <RiftyTerminal className="console" aria-label="Second terminal" />}
     </div>
