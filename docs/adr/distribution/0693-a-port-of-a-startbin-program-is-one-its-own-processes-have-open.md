@@ -21,5 +21,6 @@ Rejected: asking the lock's holder over a channel. The owner makes and ends ever
 ## Consequences
 
 - A port closed later than in its own turn is told as open: `startBin` can return just before the program opens it for good.
-- A child that outlives its parent in Node (`detached`, `unref()`) ends with the program here, as in COI.
+- A child that outlives its parent in Node (`detached`, `unref()`) ends with that parent here, as in COI, its port with it.
+- `runtime.eval` code beside a program is in its process, so a child it starts after the launch is the program's, its port too.
 - Proof: `tests/no-coi/no-coi-resident-child-port.spec.ts`: a server in a child, in a grandchild, replaced, after a search for a free port, each beside live Node; another program's port; real Next 16.
