@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "Without COI should esbuild's unchanged lib/main.js run with a require of rifty's?"
 created: 2026-12-27
-why: without COI a plugin's `build.esbuild.transformSync` and an `esbuild` required after `esbuild-wasm` refuse, and `buildSync` refuses everywhere; in Node all three answer
+why: without COI a plugin's `build.esbuild.transformSync` and an `esbuild` required after `esbuild-wasm` refuse, `buildSync` refuses everywhere, and after an install by the original npm every synchronous call does; in Node all answer
 user_story: As an author of an esbuild plugin that compiles by `build.esbuild.transformSync`, I want my build to run in a no-COI project, but today it refuses `child_process.execFileSync`
 sources: [docs/adr/runtime-js/0539-serve-no-coi-child-filesystem-calls-through-service-worker.md, docs/public/compat/esbuild-js-api.md]
 code: [tools/shadow-registry/src/internal/esbuild-in-place.ts, docs/backlog/runtime-js/reference/no-coi-esbuild-own-require-prototype.cjs]
@@ -32,6 +32,10 @@ Review of #1824, both reviewers proposed it. Today the recipe wraps the package'
 - Any run without an exit is refused as "its run waits for something", a Go failure too (`NODE_PATH` of 10 KB; Node fails there as
   well, by another text). Go gets the program's `TMPDIR`, upstream's process `/tmp`: a `TMPDIR` of 2.4 KB with a `NODE_PATH` of 6 KB
   is refused, in Node it answers. A relative `TMPDIR` with an input over 1 MB after `process.chdir` answers, in Node it fails.
+- An `esbuild` installed by the original npm (`npmImageUrl`) is redirected to its twin's `lib/main.js`, past the recipe. Observed
+  2026-12-27 with npm 11.21.3, tsx 4.23.16, esbuild 0.28.2: `transform` answers; `transformSync`, `node -r tsx/cjs a.ts`,
+  `node --import tsx a.ts`, `npx tsx a.ts` and `npx tsx -e` refuse `worker_threads.Worker`. The twin loads the same file, so
+  a `require` of rifty's would serve both.
 - No test sees the four variables and the `cwd` given to Go; for these three calls they may be code to drop.
 
 The prototype (`reference/no-coi-esbuild-own-require-prototype.cjs`) has none of the first two nor the shared service, writes no `process.env`, leaves the shared
