@@ -43,13 +43,16 @@ function native(line: string, cwd: string): Promise<number> {
   });
 }
 
-/** Without times and the project's directory; by test file, as they finish in any order. */
+const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*m`, 'g');
+
+/** Without colours, times and the project's directory; by test file, as they finish in any order. */
 function report(line: string, exit: number, out: string, err: string, root: string): Run {
   const plain = (text: string) =>
     text
+      .replace(COLOURS, '')
       .replaceAll(root, '<root>')
       .replace(/ \(\d+(?:\.\d+)? m?s\)| \d+(?:\.\d+)?m?s$/gm, '')
-      .replace(/^(?:Time: | +Start at | +Duration ).*$/gm, '');
+      .replace(/^(?:Time: | *Start at | *Duration ).*$/gm, '');
   return {
     line,
     exit,
