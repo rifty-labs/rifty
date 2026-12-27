@@ -3,7 +3,7 @@ area: net
 status: draft
 title: "npm `undici` makes no request, and `fetch` rejects once it is loaded"
 created: 2026-12-25
-why: "`undici.request()` is common in servers and SDKs; here it rejects (`http.Agent.highWaterMark` to a project server, `net.connect` outside), and `require('undici')` alone makes the global `fetch` reject `fetch.dispatcher`"
+why: "jsdom loads it, so no test under jsdom can `fetch`; `undici.request()` is common in servers and SDKs; here it rejects (`http.Agent.highWaterMark` to a project server, `net.connect` outside), and `require('undici')` alone makes the global `fetch` reject `fetch.dispatcher`"
 sources: ["PR #1029, 2026-12-25"]
 code: [packages/runtime-js/src/builtins/fetch/network.ts, packages/runtime-js/src/builtins/fetch/dispatcher.ts]
 ---

@@ -1,2 +1,3 @@
 - `vm.createContext(vm.constants.DONT_CONTEXTIFY)` gives the ordinary global object of a new context, as Node 24.16 does (`host` engine): jsdom 30 and later run, with vitest's `environment: 'jsdom'`, React Testing Library and jest.
 - A `node:vm` script declares its `var`s and functions as Node does: in the order of the text; a function whose name a fixed property of the global object has is a `SyntaxError` before the first statement. `createContext` takes a frozen, sealed or non-extensible object (`host` engine) and leaves no symbol on the object; an object that inherits from a context is no context.
+- `on('message')` of a `node:worker_threads` port gives the value also where the program has replaced the global `MessageEvent` (vitest's jsdom environment).

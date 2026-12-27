@@ -10,6 +10,18 @@ import { STATUS_CODES } from './node-messages.ts';
 import { createServer } from './server.ts';
 import { STATUS_CODES as ISOLATE_STATUS_CODES } from './status-codes.ts';
 
+/** The host's `WebSocket`, which the client takes at its load, before a program can replace the global. */
+const host = vi.hoisted(() => {
+  const real = globalThis.WebSocket;
+  const host: { WebSocket: new (url: string, protocols?: string[]) => object } = {
+    WebSocket: real,
+  };
+  globalThis.WebSocket = new Proxy(real, {
+    construct: (_target, [url, protocols]) => new host.WebSocket(url, protocols),
+  });
+  return host;
+});
+
 const decoder = new TextDecoder();
 
 function readClientResponse(opts: Parameters<typeof request>[0]): Promise<{
@@ -470,7 +482,8 @@ describe('http.request — Node ClientRequest call shapes', () => {
 describe('http.request — external WebSocket client upgrade', () => {
   it('opens a native WebSocket for non-local hosts and bridges RFC6455 data frames', async () => {
     FakeNativeWebSocket.instances.length = 0;
-    vi.stubGlobal('WebSocket', FakeNativeWebSocket);
+    host.WebSocket = FakeNativeWebSocket;
+    vi.stubGlobal('WebSocket', class OfTheProgram {});
     const key = 'AQIDBAUGBwgJCgsMDQ4PEA==';
 
     const upgraded = new Promise<WebSocketClientShape>((resolve, reject) => {
@@ -521,7 +534,8 @@ describe('http.request — external WebSocket client upgrade', () => {
 
   it('leaves a silent server when the request loses its socket', async () => {
     FakeNativeWebSocket.instances.length = 0;
-    vi.stubGlobal('WebSocket', FakeNativeWebSocket);
+    host.WebSocket = FakeNativeWebSocket;
+    vi.stubGlobal('WebSocket', class OfTheProgram {});
     const headers = {
       connection: 'Upgrade',
       upgrade: 'websocket',

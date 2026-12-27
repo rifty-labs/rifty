@@ -196,7 +196,9 @@ execution controls (`timeout`/`cachedData`/`contextExtensions`/…) throw loudly
 `codeGeneration.strings: false` and `codeGeneration.wasm: false`. `origin` and
 `microtaskMode` remain loud gaps. `vm.constants` is Node's data (parity `vm/constants`);
 `createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (an ordinary
-global object, jsdom's window since 30) work as in Node on the `host` engine (parity `vm/dont-contextify`);
+global object, jsdom's window since 30) work as in Node on the `host` engine (parity `vm/dont-contextify`,
+`vm/global-declarations`), the built-in classes apart (below); a strict write of an undeclared name throws even
+where the object inherits from a `Proxy` (Node asks the proxy);
 QuickJS refuses it: `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`.
 ❌ `runInNewContext` / `Script#runInNewContext`
 ignore `contextName` / `contextOrigin` / `contextCodeGeneration` (invalid values run;

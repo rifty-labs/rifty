@@ -22,6 +22,9 @@ import {
   createWebSocketAccept,
 } from './upgrade-socket.ts';
 
+// A program may replace the global one (vitest's jsdom does).
+const { WebSocket } = globalThis;
+
 export function connRefusedError(address: string, port: number): Error {
   return Object.assign(new Error(`connect ECONNREFUSED ${address}:${port}`), {
     code: 'ECONNREFUSED',

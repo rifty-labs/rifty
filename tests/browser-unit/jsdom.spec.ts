@@ -1,6 +1,7 @@
 /**
  * DOM tests in the Workbench report what native Node's report: vitest with `environment: 'jsdom'`
- * (React and Testing Library, a page with a script of its own, failed tests), jest-environment-jsdom.
+ * (React and Testing Library, a page with a script of its own, a server beside it, failed tests),
+ * jest-environment-jsdom.
  * jsdom 30 and later makes its window of `vm.createContext(vm.constants.DONT_CONTEXTIFY)`.
  */
 import { expect, test } from '@playwright/test';
