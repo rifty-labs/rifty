@@ -129,17 +129,17 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
       ...(locked ? ['--registry', `${baseURL}/npm-registry/`] : []),
     ]);
     expect(npm.status, npm.stderr).toBe(0);
-    for (const line of lines)
-      expect(native(dir, line.split(' ')), line).toMatchObject({
-        status: 0,
-        stdout: `${printed(line)}\n`,
-      });
     for (const line of quotes) {
       const run = native(dir, line.split(' '));
       expect(run, line).toMatchObject({ status: 0 });
       expect(run.stdout, line).toContain('(config.port');
       quoted.set(line, run.stdout);
     }
+    for (const line of lines)
+      expect(native(dir, line.split(' ')), line).toMatchObject({
+        status: 0,
+        stdout: `${printed(line)}\n`,
+      });
     expect(native(dir, [process.execPath, 'app.ts']).status).toBe(1);
   });
   await bootShell(page);
@@ -157,7 +157,7 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
   }
   for (const line of quotes) {
     const { text, code } = await shown(page, line);
-    expect.soft(text, line).toContain((quoted.get(line) ?? '').trim());
+    expect.soft(text.replaceAll('\r', ''), line).toContain((quoted.get(line) ?? '').trim());
     expect.soft(code, line).toBe(0);
   }
 });

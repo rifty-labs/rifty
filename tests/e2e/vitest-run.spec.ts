@@ -257,7 +257,7 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
     expect(await exitOf(page, writeFile('src/assert.test.ts', ASSERTS), 30_000)).toBe(0);
     const asserts = await run(page, 'vitest run src/assert.test.ts', 180_000);
     expect(asserts.exitCode, asserts.output).toBe(1);
-    const shown = asserts.output.replaceAll(/[ \t]+$/gmu, '');
+    const shown = asserts.output.replaceAll('\r', '');
     for (const part of ASSERT_REPORT) expect(shown).toContain(part);
     expect(shown).toMatch(/Tests\s+3 failed \| 1 passed \(4\)/u);
     expect(await exitOf(page, 'rm src/assert.test.ts', 30_000)).toBe(0);
