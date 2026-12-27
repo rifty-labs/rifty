@@ -24,8 +24,8 @@ import {
 
 export function connRefusedError(address: string, port: number): Error {
   return Object.assign(new Error(`connect ECONNREFUSED ${address}:${port}`), {
-    code: 'ECONNREFUSED',
     errno: -111,
+    code: 'ECONNREFUSED',
     syscall: 'connect',
     address,
     port,

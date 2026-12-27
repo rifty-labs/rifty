@@ -39,6 +39,7 @@ export interface Line {
 }
 
 export interface WireTools {
+  readonly systemError: (syscall: string, code: string, errno: number) => Error;
   readonly bytes: (text: string) => Buffer;
   readonly concat: (parts: Uint8Array[]) => Uint8Array;
   readonly copy: (part: Uint8Array) => Uint8Array;
@@ -390,8 +391,7 @@ export class Wire {
     // What arrives starts the server's wait again.
     if (this.#due === 'next') this.#due = undefined;
     if (this.#due === 'fin') {
-      if (this.#reset)
-        throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE', syscall: 'write' });
+      if (this.#reset) throw this.#tools.systemError('write', 'EPIPE', -32);
       this.#reset = true;
       return;
     }
@@ -412,11 +412,7 @@ export class Wire {
           activity();
           start();
           await this.#uploading?.give(part);
-          if (socket.destroyed)
-            throw Object.assign(new Error('write ECANCELED'), {
-              code: 'ECANCELED',
-              syscall: 'write',
-            });
+          if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
@@ -625,15 +621,7 @@ export class Wire {
     const { socket } = this.#line;
     // Bytes the server never read: a reset, not a FIN.
     if (exchange.blocked)
-      return this.#turn(() =>
-        socket.destroy(
-          Object.assign(new Error('read ECONNRESET'), {
-            errno: -104,
-            code: 'ECONNRESET',
-            syscall: 'read',
-          }),
-        ),
-      );
+      return this.#turn(() => socket.destroy(this.#tools.systemError('read', 'ECONNRESET', -104)));
     exchange.drop();
     return this.#finish(undefined, true);
   }

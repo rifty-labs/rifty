@@ -416,8 +416,7 @@ export class Socket extends ClientSocket {
     // A write accepted on TCP readiness still waits for TLS readiness.
     if (this.secureConnecting) {
       this.#secured = () => {
-        if (this.destroyed)
-          cb(Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', syscall: 'write' }));
+        if (this.destroyed) cb(systemError('write', 'ECANCELED', -125));
         else this._write(chunk, encoding, cb);
       };
       return;
@@ -510,6 +509,7 @@ export class Socket extends ClientSocket {
           isToken: isHttpToken,
           methods: METHODS,
           maxHeaderSize,
+          systemError,
           bodyless,
           shownHeaders: transportDecodedHeaders,
           peerEOF,
@@ -555,6 +555,11 @@ function onHolderGone(port: number, holder: number, closed: (gone: boolean) => v
   }, CROSS_REALM_PROBE_MS);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/** The fields in Node's order: a `listen` error alone has `code` first. */
+function systemError(syscall: string, code: string, errno: number): Error {
+  return Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall });
 }
 
 /** The error the connection ended with; none where the server just closed it. */
