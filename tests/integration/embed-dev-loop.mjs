@@ -126,6 +126,24 @@ export async function checkInstallScrollback(page, terminal) {
   await expect(rows).toContainText(completed);
 }
 
+async function checkTerminalFocus(page, terminal, sibling) {
+  const input = terminal.locator('textarea');
+  const second = sibling.locator('textarea');
+  await terminal.locator('.xterm-rows').click();
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('x');
+  await page.keyboard.press('Shift+Tab');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(input).toBeFocused();
+}
+
 export async function checkTerminalViews(page, app) {
   const guest = await app.elementHandle();
   const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
@@ -136,7 +154,21 @@ export async function checkTerminalViews(page, app) {
     'rgb(20, 24, 35)',
   );
   await checkInstallScrollback(page, terminal);
+  const theme = await page.addStyleTag({
+    content: `
+      .workspace .console { text-align: center; text-transform: uppercase }
+      .workspace [aria-label="Second terminal"] {
+        --rifty-terminal-background: #fff;
+        --rifty-terminal-foreground: #111;
+      }`,
+  });
   const rows = terminal.locator('.xterm-rows > div');
+  const line = rows.filter({ hasText: 'npm: installed' }).first();
+  await expect(line).toContainText('npm: installed', { useInnerText: true });
+  const offset = await line.evaluate(
+    (row) => row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left,
+  );
+  assert.ok(Math.abs(offset) < 1, `First terminal cell offset ${offset}`);
   const count = await rows.count();
   await terminal.evaluate((element) => {
     element.style.height = '320px';
@@ -156,6 +188,20 @@ export async function checkTerminalViews(page, app) {
   const sibling = page.getByRole('region', { name: 'Second terminal' });
   await expect(page.locator('.xterm')).toHaveCount(2);
   const siblingView = await sibling.locator('.xterm').elementHandle();
+  await expect(sibling.locator('.xterm-rows')).toContainText(/ready in/iu);
+  await checkTerminalFocus(page, terminal, sibling);
+  await sibling.locator('.xterm-rows').dblclick();
+  await expect(sibling.locator('.xterm-viewport')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
+  for (const selector of ['.xterm-cursor', '.xterm-selection > div']) {
+    await expect(sibling.locator(selector).first()).toHaveCSS(
+      'background-color',
+      'rgb(17, 17, 17)',
+    );
+  }
+  await theme.evaluate((node) => node.remove());
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(1);
   assert.ok(await siblingView.evaluate((node) => node.isConnected));
