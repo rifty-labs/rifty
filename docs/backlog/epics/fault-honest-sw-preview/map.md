@@ -6,15 +6,15 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 
 1. `service-worker/preview-blocked-host-hang` — **done (I1 closed per 2026-12-24 user ratification)** (`t3/preview-blocked-host-hang`, I1) —
    Hop trace on `a68b13edd` against real Node + Vite 7.3.6 (no `allowedHosts`):
-   `HttpServer` → `serveCrossRealmPreview` → `bridgeCrossRealmPreview` → `routePreview`
+   `HttpServer` → the preview's exchange → `bridgeCrossRealmPreview` → `routePreview`
    already relays Vite's `403` promptly without hanging (the July 2026 PR #112 stall
    is gone after wrapper deletion + HTTP stream backpressure rewrites). Factual probe
    note: in iframe/SW preview, `synthesizePreviewUrl` always uses `localhost:<port>`,
    which Vite allows regardless of `allowedHosts`; Vite's host-check `403` is
    naturally reachable over loopback `http.request` with an explicit disallowed `Host`
    header and reached in iframe preview via BroadcastChannel `Host` fault-injection
-   (while finite non-HTML upstream responses relay byte-verbatim — existing ADR-0048
-   SSE refusal and unbounded-body drain ceilings remain unchanged, and allowed-host
+   (while non-HTML upstream responses relay byte-verbatim, streamed and without a ceiling
+   since ADR-0688, and allowed-host
    `text/html` documents still receive ADR-0189 WebSocket bridge `<script>` injection).
    Two born-layer bugs broke upstream non-2xx iframe delivery: (a) `packages/net/src/http/response.ts`
    left `ServerResponse.statusMessage` at `'OK'` on `writeHead(403, headers)` and
@@ -36,13 +36,13 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
    close, lost frame). Transport-error provenance is currently scoped to iframe
    preview transport; loopback `http.request` between processes left it and fails with
    Node's socket errors (ADR-0676).
-2. `service-worker/preview-dispatch-termination-chokepoint` — **termination-chokepoint** —
-   settle on every terminal event (I2, I4, I5); ONE chokepoint, parity-first
-   synthesized page only when no response exists; loopback
-   `http.request` settles since ADR-0676. Unblocked by Slice 1 hop evidence.
+2. `service-worker/preview-dispatch-termination-chokepoint` — a dead or stopped server's requests
+   settle since ADR-0688 (the page) and ADR-0676 (loopback `http.request`), and a server that is alive
+   and never answers is waited for, as in a browser. Left: the page itself goes with a request of
+   another tab under way.
 3. `net/preview-ws-bridge-termination` — **ws-termination** — WS/HMR sockets
-   error/close under faults and vite's own reconnect UX works (I3); reuses the
-   chokepoint's terminal-event reporting where the broker overlaps.
+   error/close under faults and vite's own reconnect UX works (I3); tells the server's
+   death by its realm's lock, as ADR-0676 does.
 
 ## Open questions
 

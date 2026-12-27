@@ -3,7 +3,7 @@ import { fetchHost } from '@riftydev/io';
 // worker spawn. Split out of workbench-browser-owner.ts (file-size ratchet;
 // the spawn/effect boundary is the file's one non-transport responsibility).
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, createPortTable, hasPortTable } from '@riftydev/io';
 import {
   type SpawnWorkerSpec,
   type WorkerProcessHandle,
@@ -57,6 +57,8 @@ function spawnBrowserOwner(input: WorkbenchOwnerStartInput): WorkerProcessHandle
     );
   }
   setKernelWorkerUrl(input.deployment.workers.kernel);
+  // The page's: its preview asks it as a process does, and all of a project ends with its owner.
+  if (!hasPortTable()) createPortTable();
   const handle = globalProcessManager.spawnWorker(
     'workbench-owner',
     workbenchOwnerSpawnSpec(input),
