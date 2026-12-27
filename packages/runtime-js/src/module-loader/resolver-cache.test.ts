@@ -138,6 +138,20 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     }
   });
 
+  it('forgetAbsent() drops the absences alone', () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({ '/pkg/a.js': '', '/pkg/in/a.js': '', '/pkg/package.json': '{"name":"p"}' });
+    const { resolver } = createModuleLoader(fs);
+    const scope = () => resolver.scopeOf('/pkg/in/a.js')?.dir;
+    expect(scope()).toBe('/pkg');
+    fs.loadFixture({ '/pkg/in/package.json': '{}' });
+    expect(scope()).toBe('/pkg');
+    resolver.forgetAbsent();
+    expect(scope()).toBe('/pkg/in');
+    expect(resolver.scopeOf('/pkg/a.js')?.pkg.name).toBe('p');
+    expect(reads.get('/pkg/package.json')).toBe(1);
+  });
+
   it('edit package.json -> invalidate() -> next read returns the FRESH value (THE gate)', () => {
     const { fs } = countingFs();
     fs.loadFixture({

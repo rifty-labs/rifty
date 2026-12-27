@@ -118,6 +118,8 @@ export interface Resolver {
    * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
    */
   clearCaches(): void;
+  /** Another program of the same realm starts: a package installed since the last one is there for it. */
+  forgetAbsent(): void;
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
 }
@@ -319,6 +321,9 @@ export function createResolver(
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches?.();
+    },
+    forgetAbsent() {
+      for (const [path, pkg] of pkgCache) if (pkg === null) pkgCache.delete(path);
     },
     ...(twinHook?.mainSource && {
       mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),

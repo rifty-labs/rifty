@@ -1,7 +1,7 @@
 /** The package.json files a process has asked for, and the nearest one to a file. */
 import type { SafeMapLike } from '@riftydev/io';
-import { type FsSync, VfsError } from '@riftydev/vfs';
-import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import { type PackageJson, parsePackageConfig } from './package-config.ts';
 
 /** Parsed `package.json` by ABSOLUTE path; `null`: none was there, kept as long (Node). */
