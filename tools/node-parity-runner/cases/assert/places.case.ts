@@ -121,6 +121,10 @@ say(() => new vm.Script('assert(3 > 4)', { filename: 'script.js' }).runInThisCon
 const context = vm.createContext({ assert });
 say(() => vm.runInContext('var list = [];\\nassert(list.length, undefined)', context, { filename: 'context.js' }));
 say(() => new vm.Script('const own = 0; assert(own)', { filename: 'own.js', lineOffset: 7 }).runInContext(context));
+say(() => vm.compileFunction('assert(n > 1); return n', ['n'], { filename: 'fn.js' })(0));
+say(() => vm.compileFunction('return () => {\\n  assert(n > 2, undefined);\\n}', ['n'], { filename: 'fn.js', columnOffset: 5 })(0)());
+say(() => vm.compileFunction('assert(n > 3)', ['n'])(0));
+say(() => vm.compileFunction('var own = n; assert(own > 4)', ['n'], { filename: 'fn.js', parsingContext: context })(0));
 `,
   'built.cjs': `const a = 1; require('assert')(a > 2);${map('source.ts', '\n\n  let a;   assert(a as number > 2);\n')}`,
   'unmapped.cjs': `require('assert')(1 > 2);\n`,
