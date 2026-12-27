@@ -518,6 +518,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
+| 0694 | A program without isolation has SharedArrayBuffer for one thread |
 
 ## Superseded (removed)
 
