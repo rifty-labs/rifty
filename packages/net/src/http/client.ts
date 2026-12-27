@@ -337,11 +337,12 @@ export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
   const options = {
     ...parsed,
     protocol: parsed.protocol,
-    hostname: unbracket(hostname),
+    // Options with `href` and `protocol` pass for a URL, as in Node: the rest may be missing.
+    hostname: hostname && unbracket(hostname),
     hash: parsed.hash,
     search,
     pathname,
-    path: pathname + search,
+    path: `${pathname || ''}${search || ''}`,
     href: parsed.href,
     ...(port === '' ? {} : { port: Number(port) }),
     ...(username || password

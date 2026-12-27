@@ -321,6 +321,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | A frozen, sealed or non-extensible context object | ⚠️ | `host`: the context keeps a name it declares or writes, the object stays as it is, as in Node (parity `vm/global-declarations`); ❌ `Object.defineProperty(this, 'x', …)` is refused (Node: the context keeps `x`). QuickJS ❌: a script that declares or writes a name throws a `TypeError` (Node: the context keeps the name, the object stays as it is) |
 | Two functions of one name over a setter of a contextified object | ❌ | The setter is called once, with the last (Node: with each) |
 | `eval("{ function f() {} }")` over a `let f` of an earlier script | ❌ | Runs (Node: `SyntaxError`); over one of the same script both run |
+| `stack` of the `SyntaxError` of a name declared twice (`let a` in two scripts) | ⚠️ | `host`: begins with the message; Node puts `page.js:1`, the source line and the caret above it. `name` and `message` are Node's |
 | A script refused for its second function (`function a() {} function location() {}`) | ❌ | Nothing of it is there (Node keeps `a`) |
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
 | `AsyncLocalStorage` after an `await` in a context script, its `eval` and `Function` text included | ✅ | As in a module, with a module's gaps (`node:async_hooks` row); parity `vm/host-async-context` |

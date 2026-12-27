@@ -34,6 +34,14 @@ export default {
       await row('promises', () => fs.promises.readFile(url, 'utf8'));
       await row('unlink', () => fs.unlinkSync(url));
       await row('http: to fs', () => fs.readFileSync(new PageURL('http://a/b')));
+      // Options that look like a URL are one.
+      for (const extra of [{ host: 'localhost' }, { hostname: 'localhost', pathname: '/a' }])
+        await row('options', () => {
+          const req = http.request({ href: 'http://localhost/a', protocol: 'http:', agent: false, ...extra });
+          req.on('error', () => {});
+          req.destroy();
+          return req.path;
+        });
       const server = http.createServer((req, res) => res.end(req.url)).listen(0, '127.0.0.1');
       await once(server, 'listening');
       await row('http.get', async () => {
