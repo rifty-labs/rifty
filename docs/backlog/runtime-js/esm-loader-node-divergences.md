@@ -110,8 +110,6 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
-- JSON that does not parse, by `require` and by `import`, with a query or without: `Unexpected token …`; Node
-  `<path>: Unexpected token …` (2026-12-27; `main` too).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
 - `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
 - `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).

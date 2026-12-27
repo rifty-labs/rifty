@@ -1,0 +1,1 @@
+- A JSON file that does not parse names itself in the error, by `require`, `import` and `node <file>`: `<path>: Unexpected token …`, as in Node.

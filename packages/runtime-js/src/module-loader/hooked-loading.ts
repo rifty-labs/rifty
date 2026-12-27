@@ -26,6 +26,7 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
+import { parseJsonModule } from './json-module.ts';
 import {
   type HookLoadContext,
   type HookLoadResult,
@@ -588,7 +589,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
         const deps = seams.deps();
-        if (kind === 'json') module.exports = JSON.parse(source);
+        if (kind === 'json') module.exports = parseJsonModule(source, filename) as never;
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {
           const script = source.replace(/^\uFEFF?#!.*/, '');

@@ -3,6 +3,7 @@ import { visibleModule } from './cjs-cache.ts';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
+import { parseJsonModule } from './json-module.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import {
   type CjsModule,
@@ -122,7 +123,7 @@ export function createCjsInteropAuthority(options: {
       return node;
     }
     if (resolved.kind === 'json') {
-      const outer = JSON.parse(resolved.source) as unknown;
+      const outer = parseJsonModule(resolved.source, resolved.id);
       if (outer !== null && typeof outer === 'object') {
         for (const name of Object.keys(outer)) node.names.add(name);
       }
