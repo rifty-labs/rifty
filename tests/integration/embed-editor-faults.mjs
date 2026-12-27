@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import { guestWriteDuringDelete } from './embed-files.mjs';
+
+export async function proveEditorFaults(browser, url) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (entry) => {
+    if (/Workbench close failed|Could not create web worker/u.test(entry.text()))
+      errors.push(entry.text());
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const lines = page.locator('.code .monaco-editor .view-lines');
+  const preview = page.frameLocator('iframe[title="Probe"]').locator('h1');
+  const ready = () => expect(preview).toHaveText('Ready', { timeout: 120_000 });
+  const bytes = (method = 'GET') =>
+    preview.evaluate(async (_, method) => {
+      const response = await fetch('./file-bytes', { method });
+      return response.json();
+    }, method);
+  const saved = button('Save');
+  const toggle = button('Toggle editor');
+  const assets = [];
+  page.on('request', (request) => {
+    if (/\/monaco-[^/]+\.js$/u.test(request.url())) assets.push(request.url());
+  });
+  await page.goto(new URL('editor.html', url).href);
+  await ready();
+  assert.deepEqual(assets, []);
+  const token = page.locator('.mtk1').first();
+  const color = await token.evaluate((el) => getComputedStyle(el).color);
+  const chunk = Promise.withResolvers();
+  await page.route('**/monaco-*.js', (route) => chunk.resolve(route), { times: 1 });
+  await toggle.click();
+  await expect.poll(() => assets.length).toBe(1);
+  await expect(button('Rename')).toBeDisabled();
+  await expect(button('Delete')).toBeDisabled();
+  await toggle.click();
+  await (await chunk.promise).continue();
+  await expect(lines).toHaveCount(0);
+  await toggle.click();
+  await expect(lines).toContainText('α');
+  await expect(token).toHaveCSS('color', color);
+  await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.insertText('X');
+  await expect(saved).toBeEnabled();
+  await toggle.click();
+  await expect(lines).toHaveCount(0);
+  await toggle.click();
+  await expect(lines).toContainText('Xα');
+  // One task. No owner ACK can arrive between the click and the next edit.
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await saved.evaluate((button) => {
+    button.click();
+    if (!document.execCommand('insertText', false, 'Y')) throw new Error('No focused input');
+  });
+  await expect(lines).toContainText('YXα');
+  await expect(saved).toBeEnabled();
+  await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+  assert.deepEqual(await bytes(), [...Buffer.from('\uFEFFXα\r\nβ\r\n')]);
+
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('local');
+  assert.deepEqual(await bytes('POST'), [...Buffer.from('external')]);
+  await saved.click();
+  await expect(page.locator('.code > [role=alert]')).toContainText('conflict');
+  await expect(lines).toContainText('local');
+  assert.deepEqual(await bytes(), [...Buffer.from('external')]);
+  await button('Discard changes').click();
+  await expect(lines).toContainText('external');
+  await guestWriteDuringDelete(page, bytes);
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('recovery');
+  const recovery = page.waitForEvent('download');
+  await button('Switch project').click();
+  const download = await recovery;
+  assert.deepEqual(await readFile(await download.path()), Buffer.from('recovery'));
+  await expect(page.locator('.code > [role=alert]')).toContainText('UTF-8', { timeout: 60_000 });
+  await expect(lines).toHaveCount(0);
+  await ready();
+  assert.deepEqual(await bytes(), [255]);
+  await button('Toggle project').click();
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  assert.equal(assets.length, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+}

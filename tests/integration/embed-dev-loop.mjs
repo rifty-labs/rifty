@@ -79,7 +79,6 @@ async function save(page, source) {
 }
 
 async function editAndObserveHmr(page, app, message, { waitForHmrBridge, assertHmrProof }) {
-  await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(initial);
   await waitForHmrBridge(app, 30_000);
   const expectedSentinel = await app.evaluate(() => {
@@ -116,8 +115,10 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   const first = await livePreview(page, () => page.goto(url), initial);
   const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
   await checkInstallScrollback(page, terminal);
+  await expect(page.locator(editor)).toContainText(initial);
   await browseFiles(page);
   const message = `saved-${Date.now()}`;
+  await button(page, 'message.ts').click();
   await editAndObserveHmr(page, first.app, message, hmr);
 
   await nestedCreation(page);
@@ -143,6 +144,7 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await closeProject(page, first.url);
 
   const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+  await expect(page.locator(editor)).toContainText(message);
   await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(message);
   await expect(button(page, 'note.txt')).toHaveCount(0);

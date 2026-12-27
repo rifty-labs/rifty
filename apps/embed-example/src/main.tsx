@@ -1,23 +1,15 @@
-import { CapabilitiesGate, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
-import { type WorkbenchOptions, projects } from '@riftydev/workbench';
+import {
+  CapabilitiesGate,
+  RiftyEditor,
+  RiftyFileTree,
+  RiftyPreview,
+  RiftyProvider,
+} from '@riftydev/react';
+import { projects } from '@riftydev/workbench';
 import { Component, type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { options } from './options.ts';
 import './host.css';
-
-const options: WorkbenchOptions = {
-  deployment: {
-    workers: {
-      owner: '/rifty/owner-worker.js',
-      kernel: '/rifty/kernel-worker.js',
-      node: '/rifty/node-worker.js',
-      devServer: '/rifty/dev-server-worker.js',
-    },
-    serviceWorker: { url: '/sw.js', scope: '/' },
-    previewProbeTimeoutMs: 30_000,
-  },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
-  storage: { persistence: 'required', namespace: 'embed-example' },
-};
 
 const project = projects.vite({
   id: 'embed-vite',
@@ -62,8 +54,11 @@ function App() {
         </button>
         {open && (
           <ProjectBoundary>
-            <RiftyProvider options={options} project={project}>
-              <RiftyFileTree className="files" />
+            <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+              <div className="project-source">
+                <RiftyFileTree className="files" />
+                <RiftyEditor className="source" />
+              </div>
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>
           </ProjectBoundary>

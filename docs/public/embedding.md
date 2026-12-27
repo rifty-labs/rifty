@@ -14,7 +14,9 @@ runs on the host origin. Keep sensitive app data off that origin.
 
 1. Run [copy-assets.mjs](../../apps/embed-example/copy-assets.mjs) before
    `vite build` or `vite`. It copies the complete Workbench asset directory
-   to `public/rifty/` and its service worker to `public/sw.js`. Serve JS and
+   to `build/public/rifty/` and its service worker to `build/public/sw.js`.
+   The example sets `publicDir` to `build/public`. In an app with an existing
+   public directory, copy to that directory instead. Serve JS and
    WASM with their proper MIME types. Revalidate stable filenames on upgrades.
    QuickJS and the lazy runtime assets load beside their workers. SQLite is
    optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
@@ -42,7 +44,7 @@ Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
 ```tsx
-import { CapabilitiesGate, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyEditor, RiftyFileTree, RiftyPreview, RiftyProvider } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -77,8 +79,11 @@ export function Workspace() {
   return (
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
-      <RiftyProvider options={options} project={project}>
-        <RiftyFileTree className="files" />
+      <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+        <div className="project-source">
+          <RiftyFileTree className="files" />
+          <RiftyEditor className="source" />
+        </div>
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -102,7 +107,7 @@ The iframe appears after Workbench verifies the service-worker route.
 Style it via `className`, `style` or inherited `--rifty-preview-border` and
 `--rifty-preview-background`. The package adds no global CSS.
 
-### Project files
+## Project files
 
 `RiftyFileTree` shows the Workbench source snapshot. It omits excluded
 directories such as `node_modules` and lists symlinks without following them.
@@ -115,6 +120,27 @@ Enter to create it. **Rename** takes a new name in the same directory.
 versions cause conflicts. Review the current file before retrying.
 While editing or saving you can still expand folders. Save or discard
 before switching files or changing the tree.
+
+## Edit a project file
+
+Set `initialPath` to an absolute project path when opening the provider.
+Place one `RiftyEditor` anywhere beneath it. Style its section with
+`className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
+Monaco loads on demand in a shadow root with its own styles and theme.
+Serve Vite’s emitted JS chunks alongside the app. Plain text editing needs
+no separate Monaco worker, CDN, global configuration or language service.
+
+Save commits the version opened by the editor. The [example](../../apps/embed-example/src/main.tsx)
+accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
+A conflict leaves your text in place. Copy it before choosing Discard changes,
+which reloads the current project file. Invalid UTF-8 and line endings Monaco
+would normalize on open report an error.
+
+Hiding the editor retains its draft in the provider. Save or discard before
+closing or switching projects. On provider teardown the binding waits for
+an active save and requests a browser download of any remaining edits as
+`<filename>.unsaved.txt`. Allow downloads on the host. Leaving the page
+with unsaved changes requests the browser’s unload warning.
 
 ## Run the repository example
 

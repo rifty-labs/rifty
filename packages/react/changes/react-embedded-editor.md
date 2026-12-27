@@ -1,0 +1,1 @@
+- Add a lazy, scoped Monaco editor with conditional saves and unsaved draft recovery.
