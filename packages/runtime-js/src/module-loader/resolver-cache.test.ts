@@ -19,7 +19,6 @@ import { describe, expect, it } from 'vitest';
 import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
-import { createPackageMemory } from './package-lookup.ts';
 import { createResolver } from './resolver.ts';
 import { createTwinSubstitutionHook } from './twin-substitution.ts';
 import '../builtins/index.ts';
@@ -95,7 +94,7 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(reads.get('/pkg/package.json')).toBe(1);
   });
 
-  it('asks the store once for a package.json, there or not, and for nothing Node does not', async () => {
+  it('reads a package.json with no stat before it, and nothing below a node_modules not there', () => {
     const backing = new MemoryFsSync();
     backing.loadFixture({
       '/app/entry.js': "module.exports = require('pkg') + require('./lib/one.js');\n",
@@ -110,9 +109,15 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(loader.require('/app/entry.js', '/app/start.js')).toBe('pkg2pkg');
 
     const files = calls.map((call) => call.slice(call.indexOf('(') + 1, -1));
-    const manifests = files.filter((file) => file.endsWith('/package.json'));
-    expect(manifests.length).toBe(new Set(manifests).size);
-    expect(manifests).toContain('/app/node_modules/pkg/dist/package.json');
+    const asked = (file: string) => calls.filter((call) => call.endsWith(`(${file})`));
+    expect(asked('/app/node_modules/pkg/package.json').slice(0, 2)).toStrictEqual([
+      'readFileBytesSync(/app/node_modules/pkg/package.json)',
+      'statSyncOrNull(/app/node_modules/pkg/package.json)',
+    ]);
+    const absent = asked('/app/node_modules/pkg/dist/package.json');
+    expect(new Set(absent)).toStrictEqual(
+      new Set(['readFileBytesSync(/app/node_modules/pkg/dist/package.json)']),
+    );
     // `/app/lib/node_modules` is not there: the directory is asked for, nothing below it.
     expect(files.filter((file) => file.startsWith('/app/lib/node_modules'))).toStrictEqual([
       '/app/lib/node_modules',
@@ -123,20 +128,6 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
       'readFileBytesSync(/app/node_modules/pkg/dist/main.js)',
       'statSyncOrNull(/app/node_modules/pkg/dist/main.js)',
     ]);
-  });
-
-  it('keeps that no package.json was there until any invalidate', () => {
-    for (const id of ['/pkg/a.js', undefined]) {
-      const fs = new MemoryFsSync();
-      fs.loadFixture({ '/pkg/a.js': '', '/pkg/b.js': '', '/pkg/c.js': '' });
-      const { resolver, invalidate } = createModuleLoader(fs);
-      const typeOf = (file: string) => resolver.resolve(file, { fromFile: file, esm: true });
-      expect(typeOf('/pkg/a.js').packageType).toBeUndefined();
-      fs.loadFixture({ '/pkg/package.json': '{"type":"module"}' });
-      expect(typeOf('/pkg/b.js').packageType).toBeUndefined();
-      invalidate(id);
-      expect(typeOf('/pkg/c.js').packageType).toBe('module');
-    }
   });
 
   it.each([
@@ -163,68 +154,12 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
         return (error as { code: string }).code;
       }
     };
-    expect(answer(() => resolver.scopeOf('/pkg/a.js', 'require'))).toBe(seen);
+    expect(answer(() => resolver.scopeOf('/pkg/a.js'))).toBe(seen);
     // A failed store is no answer for a file whose format needs no package.json either: a twin asks.
     fs.loadFixture({ '/pkg/a.cjs': '', '/pkg/a.json': '1' });
     const loaded = seen === 'none' ? 'some' : seen;
     expect(answer(() => resolver.readResolved('/pkg/a.cjs'))).toBe(loaded);
     expect(answer(() => resolver.readResolved('/pkg/a.json'))).toBe(loaded);
-    expect(answer(() => resolver.filenameOf('/pkg/a.js'))).toBe(loaded);
-  });
-
-  it('require.resolve reads the package.json of the files it finds once, and keeps none for Node', () => {
-    const { fs, reads } = countingFs();
-    fs.loadFixture({ '/p/package.json': '{"type":"commonjs"}', '/p/a.js': '', '/p/b.js': '' });
-    const { resolver } = createModuleLoader(fs);
-    for (const file of ['/p/a.js', '/p/b.js']) expect(resolver.filenameOf(file)).toBe(file);
-    expect(reads.get('/p/package.json')).toBe(1);
-    fs.loadFixture({ '/p/package.json': '{"type":"module"}' });
-    expect(resolver.resolve('/p/a.js', { fromFile: '/p/a.js', esm: false }).packageType).toBe(
-      'module',
-    );
-  });
-
-  it('what rifty alone asks for: no absence is kept, and any invalidate drops the rest', () => {
-    const { fs, reads } = countingFs();
-    fs.loadFixture({ '/p/a.json': '1', '/p/b.json': '1' });
-    const { resolver, invalidate } = createModuleLoader(fs);
-    expect(resolver.readResolved('/p/a.json').packageRoot).toBeNull();
-    fs.loadFixture({ '/p/package.json': '{}' });
-    for (const id of ['/p/a.json', undefined]) {
-      expect(resolver.readResolved('/p/b.json').packageRoot).toBe('/p');
-      invalidate(id);
-    }
-    resolver.readResolved('/p/b.json');
-    expect(reads.get('/p/package.json')).toBe(1 + 3);
-  });
-
-  it('the package a twin looks for above a type marker is not one Node was told is absent', () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({ '/x/dist/package.json': '{"type":"module"}', '/x/dist/a.mjs': '' });
-    const twinSubstitution = () => ({ matches: () => true, redirect: () => undefined });
-    const { resolver } = createModuleLoader(fs, { twinSubstitution });
-    resolver.resolve('/x/dist/a.mjs', { fromFile: '/x/q.mjs', esm: true });
-    fs.loadFixture({ '/x/package.json': '{"name":"x"}', '/x/b.js': '' });
-    expect(resolver.scopeOf('/x/b.js', 'import')?.pkg.name).toBe('x');
-  });
-
-  it('require.resolve under hooks, twins on, keeps no absence', () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({
-      '/p/a.js': '',
-      '/p/b.js': 'module.exports = typeof module;',
-      '/main.cjs': `const hooks = require('node:module').registerHooks({ resolve: (s, c, next) => next(s, c) });
-        exports.found = require.resolve('./p/a.js');
-        exports.load = () => { try { return require('./p/b.js'); } finally { hooks.deregister(); } };`,
-    });
-    const twinSubstitution = () => ({ matches: () => false, redirect: () => undefined });
-    const main = createModuleLoader(fs, { twinSubstitution }).require('/main.cjs', '/x.js') as {
-      found: string;
-      load(): unknown;
-    };
-    expect(main.found).toBe('/p/a.js');
-    fs.loadFixture({ '/p/package.json': '{"type":"module"}' });
-    expect(() => main.load()).toThrow('module is not defined');
   });
 
   it('a loaded file that became a directory is one after invalidate()', () => {
@@ -238,35 +173,6 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(beside()).toMatchObject({ path: '/p/b.js' });
     invalidate();
     expect(beside()).toMatchObject({ path: '/p/a.js/b.js' });
-  });
-
-  it('forgetPackages() reads each package.json again: created, removed, changed, broken', () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({ '/p/a.js': '', '/p/b.js': '', '/p/package.json': '{}', '/p/in/a.js': '' });
-    const { resolver } = createModuleLoader(fs);
-    const scope = (file: string) => resolver.scopeOf(file, 'require');
-    const beside = () => resolver.resolve('./b.js', { fromFile: '/p/a.js', esm: false }).kind;
-    expect([scope('/p/in/a.js')?.dir, beside()]).toEqual(['/p', 'cjs']);
-    fs.loadFixture({ '/p/in/package.json': '{}', '/p/package.json': '{"type":"module"}' });
-    expect([scope('/p/in/a.js')?.dir, beside()]).toEqual(['/p', 'cjs']);
-    resolver.forgetPackages();
-    expect([scope('/p/in/a.js')?.dir, scope('/p/a.js')?.pkg.type]).toEqual(['/p/in', 'module']);
-    fs.rmSync('/p/in/package.json', {});
-    fs.loadFixture({ '/p/package.json': '{' });
-    resolver.forgetPackages();
-    expect(scope('/p/in/a.js')).toMatchObject({ dir: '/p', broken: expect.anything() });
-    expect(beside).toThrow('Invalid package config /p/package.json');
-  });
-
-  it('what is read ahead does not replace what Node has asked for since', () => {
-    const { node, pending } = createPackageMemory();
-    const ahead = pending();
-    ahead.set('/p/package.json', null);
-    ahead.set('/package.json', null);
-    node.set('/p/package.json', { main: 'k.js' });
-    ahead.keep();
-    expect(node.get('/p/package.json')).toEqual({ main: 'k.js' });
-    expect(node.get('/package.json')).toBeNull();
   });
 
   it('edit package.json -> invalidate() -> next read returns the FRESH value (THE gate)', () => {

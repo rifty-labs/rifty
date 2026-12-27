@@ -2,9 +2,10 @@ import type { ParityCase } from '../../src/types.ts';
 import { RUN_NODE } from '../child_process/node-command-line-program.ts';
 
 /**
- * What a process keeps of a `package.json` it asked for: its text, and that none was there, for
- * good; a broken one not. Files it asks for again. Run in a later turn: Node's `statCache` lives
- * through the main module's own run only.
+ * A `package.json` that appears, changes or goes while a program runs, where Node reads it as it is
+ * then. Where Node keeps what it found or did not: docs/backlog/runtime-js/package-json-kept-as-node.md.
+ * Files asked for again. Run in a later turn: Node's `statCache` lives through the main module's own
+ * run only.
  */
 const program = `
 const fs = require('node:fs');
@@ -49,19 +50,6 @@ setTimeout(async () => {
   forget();
   console.log('main changed, another request:', was, get('main/'));
 
-  write('none/index.js', 'module.exports = "index"');
-  was = get('none');
-  pack('none', 'y.js', 'y');
-  forget();
-  console.log('package.json appears, another request:', was, get('none/'));
-
-  write('gone/index.js', 'module.exports = "index"');
-  pack('gone', 'y.js', 'y');
-  was = get('gone');
-  fs.rmSync(at('gone/package.json'));
-  forget();
-  console.log('package.json removed, another request:', was, get('gone/'));
-
   write('file.js', 'module.exports = 1');
   was = get('file');
   fs.rmSync(at('file.js'));
@@ -69,13 +57,6 @@ setTimeout(async () => {
   const missing = get('file.js');
   write('file.js', 'module.exports = 2');
   console.log('a file removed and written, another request:', was, missing, get('file.js'));
-
-  write('type/a.js', FORMAT);
-  was = get('type/a.js');
-  write('type/package.json', '{"type":"module"}');
-  write('type/b.js', FORMAT);
-  write('type/in/b.js', FORMAT);
-  console.log('type appears above a loaded file:', was, get('type/b.js'), get('type/in/b.js'));
 
   write('found/a.js', 'module.exports = 1');
   was = answer(() => require.resolve(at('found/a.js')) && 'found');
@@ -88,17 +69,6 @@ setTimeout(async () => {
   pack('A/node_modules/aa', 'k.js', 'aa');
   console.log('no node_modules, then a package:', was, ask('A', 'aa'));
 
-  dir('B/node_modules');
-  was = ask('B', 'bb');
-  pack('B/node_modules/bb', 'k.js', 'bb');
-  console.log('node_modules, then a package:', was, ask('B', 'bb'));
-
-  pack('C/node_modules/cc', 'k.js', 'outer');
-  dir('C/in/node_modules');
-  was = ask('C/in', 'cc');
-  pack('C/in/node_modules/cc', 'k.js', 'inner');
-  console.log('require: a nearer package appears:', was, ask('C/in/sub', 'cc'));
-
   pack('D/node_modules/dd', 'k.js', 'outer');
   dir('D/in/node_modules');
   was = await askImport('D/in', 'dd');
@@ -110,23 +80,11 @@ setTimeout(async () => {
   pack('E/node_modules/ee', 'k.js', 'ee');
   console.log('import: no node_modules, then a package:', was, await askImport('E', 'ee'));
 
-  write('F/node_modules/ff/index.js', 'module.exports = "index"');
-  dir('F/node_modules/ff/package.json');
-  was = ask('F', 'ff');
-  fs.rmdirSync(at('F/node_modules/ff/package.json'));
-  pack('F/node_modules/ff', 'k.js', 'main');
-  console.log('package.json was a directory:', was, ask('F/sub', 'ff'));
-
   pack('G/node_modules/gg', 'k.js', 'main');
   write('G/node_modules/gg/package.json', '{');
   was = ask('G', 'gg');
   write('G/node_modules/gg/package.json', '{"main":"k.js"}');
   console.log('package.json was broken:', was, ask('G/sub', 'gg'));
-
-  write('H/node_modules/hh/lib/a.js', FORMAT);
-  was = get('H/node_modules/hh/lib/a.js');
-  pack('H/node_modules/hh', 'k.js', 'main');
-  console.log('no package.json as a scope, then as a package:', was, ask('H', 'hh'));
 
   write('I/a.js', 'module.exports = require');
   const own = require(at('I/a.js'));
@@ -153,9 +111,8 @@ setTimeout(async () => {
     return get(at);
   };
   const files = [
-    ['a.js', ''], ['a.cjs', ''], ['a.mjs', ''], ['a.json', '1'], ['bin', ''], ['a.foo', ''],
-    ['a.js', '', 'resolve'], ['a.js', '', 'import'], ['a.cjs', '', 'import'], ['a.mjs', '', 'import'],
-    ['bin', '', 'import'],
+    ['a.cjs', ''], ['a.mjs', ''], ['a.json', '1'], ['bin', ''], ['a.foo', ''],
+    ['a.js', '', 'resolve'], ['a.cjs', '', 'import'], ['a.mjs', '', 'import'],
   ];
   // Files the \`.js\` handler never gets, and directories asked for as \`import\` asks.
   const js = require.extensions['.js'];
@@ -193,6 +150,45 @@ setTimeout(async () => {
     console.log('package.json appears after', name + ':', first, get(at));
   }
 
+  // A package goes after a file of it was loaded that has Node read no package.json.
+  const goes = {
+    'require of .cjs': (at) => require(path.join(root, at, 'a.cjs')),
+    'require of .json': (at) => require(path.join(root, at, 'a.json')),
+    'require.resolve': (at) => require.resolve(path.join(root, at, 'a.js')),
+    'a hook in place of .js': unread['a hook in place of .js'],
+    'a filled require.cache': unread['a filled require.cache'],
+  };
+  for (const [name, load] of Object.entries(goes)) {
+    const at = 'L' + loaded++;
+    for (const [file, text] of [['a.js', ''], ['a.cjs', ''], ['a.json', '1'], ['b.js', FORMAT]]) write(at + '/' + file, text);
+    write(at + '/package.json', '{"type":"module"}');
+    load(at);
+    fs.rmSync(path.join(root, at, 'package.json'));
+    console.log('package.json goes after', name + ':', get(at + '/b.js'));
+  }
+
+  // The nearer package has no file to load: Node looks no further.
+  for (const [where, request] of [['M', 'pkg'], ['N', '#dep']]) {
+    dir(where + '/node_modules/pkg');
+    write(where + '/sub/node_modules/pkg/package.json', '{"main":"missing.js"}');
+    write(where + '/sub/package.json', '{"imports":{"#dep":"pkg/missing.js"}}');
+    was = ask(where + '/sub', request);
+    pack(where + '/node_modules/pkg', 'k.js', 'main');
+    console.log('a package installed above a broken one, asked by', request + ':', was, ask(where, 'pkg'));
+  }
+
+  write('O/a.js', 'module.exports = "file"');
+  const { children } = module;
+  Object.defineProperty(module, 'children', {
+    configurable: true,
+    get() {
+      Object.defineProperty(module, 'children', { value: children, writable: true, configurable: true });
+      pack('O', 'k.js', 'main');
+      return children;
+    },
+  });
+  console.log('package.json written by a getter while a file loads:', get('O/a.js'), get('O'));
+
   const all = async (how) => {
     for (const [file, text, by = 'require'] of files) {
       console.log('package.json appears beside a file', how, by, file, await beside(file, text, by));
@@ -210,7 +206,21 @@ setTimeout(async () => {
 export default {
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 1,
-  setup: { files: { 'project/package.json': '{}', 'project/main.cjs': program } },
-  code: `${RUN_NODE}run(['main.cjs']);`,
+  expectedPhysicalWorkers: 3,
+  setup: {
+    files: {
+      'project/package.json': '{}',
+      'project/main.cjs': program,
+      'project/type.mjs': `import fs from 'node:fs'; fs.writeFileSync('typed/package.json', '{"type":"module"}');`,
+      'project/typed/main.js': 'console.log(typeof module);',
+      'project/untype.mjs': `import fs from 'node:fs'; fs.rmSync('untyped/package.json');`,
+      'project/untyped/package.json': '{"type":"module"}',
+      'project/untyped/main.js': 'console.log(typeof module);',
+    },
+  },
+  code: `${RUN_NODE}(async () => {
+    await run(['main.cjs']);
+    await run(['--import', './type.mjs', 'typed/main.js']);
+    await run(['--import', './untype.mjs', 'untyped/main.js']);
+  })();`,
 } satisfies ParityCase;

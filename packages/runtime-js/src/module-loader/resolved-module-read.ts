@@ -82,8 +82,6 @@ export interface ResolvedModule {
   readonly besideImport?: boolean;
   /** The nearest package's `type`. */
   readonly packageType?: string | undefined;
-  /** Node's `.js` handler took the file: the package.json files this read asked for are its own. */
-  readonly keepScope?: () => void;
   /** What `require`'s own `.js` handler throws: the package.json it reads there is broken. */
   readonly refused?: unknown;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
@@ -183,8 +181,7 @@ export function packageTypeOf(
 export function readResolvedModule(
   vfs: LinkResolvingFsSync,
   resolvedPath: string,
-  /** `above`: a package over the nearest one, which Node does not ask for. */
-  findScope: (filePath: string, above?: boolean) => PackageScopeRecord | null,
+  findScope: (filePath: string) => PackageScopeRecord | null,
   twinHook?: TwinSubstitutionHook,
   route: ModuleRoute = 'require',
   redirected = false,
@@ -210,7 +207,7 @@ export function readResolvedModule(
       target = twinHook.redirect(filePath, owner, bytes);
       break;
     }
-    owner = findScope(owner.dir, true);
+    owner = findScope(owner.dir);
   }
   if (target !== undefined) {
     return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
