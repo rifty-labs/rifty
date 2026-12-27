@@ -121,10 +121,13 @@ it('preserves the terminal install opt-in through page and owner validation', ()
         storage: options.storage,
       },
     });
-  expect(inspect(packageAcquisition)).toMatchObject({
+  expect(inspect(structuredClone(packageAcquisition))).toMatchObject({
     config: { packageAcquisition: { installOnRun: true } },
   });
-  expect(() => normalize({ ...registry, installOnRun: 'true' })).toThrow(/installOnRun/);
-  expect(() => inspect({ ...packageAcquisition, installOnRun: 1 })).toThrow(/installOnRun/);
+  for (const installOnRun of [false, 'true', 1, null, undefined]) {
+    expect(() => normalize({ ...registry, installOnRun })).toThrow(/installOnRun/);
+    expect(() => inspect({ ...packageAcquisition, installOnRun })).toThrow(/installOnRun/);
+  }
+  expect(() => inspect({ mode: 'snapshot-only', installOnRun: true })).toThrow(/invalid fields/);
   expect(() => normalize({ mode: 'snapshot-only', installOnRun: true })).toThrow(/invalid fields/);
 });

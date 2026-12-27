@@ -11,6 +11,7 @@ export type WorkbenchPackageAcquisition =
   | {
       readonly mode?: 'registry';
       readonly registryUrl: string;
+      /** Core projects only. Defer a fresh project's install to its run terminal. */
       readonly installOnRun?: true;
       readonly registryOrigin?: string;
       readonly eddy?: WorkbenchEddyOptions;
