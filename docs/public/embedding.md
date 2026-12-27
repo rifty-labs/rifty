@@ -42,7 +42,7 @@ runs on the host origin. Keep sensitive app data off that origin.
 
 The [host entry](../../apps/embed-example/src/main.tsx) adds an error boundary,
 draft recovery, close controls and a second terminal to this layout.
-Copy the [host CSS](../../apps/embed-example/src/host.css) or supply your own.
+Import the [host CSS](../../apps/embed-example/src/host.css) into your app or supply your own.
 Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
@@ -81,17 +81,19 @@ if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(mod
 
 export function Workspace() {
   return (
-    <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
-      fallback={<p>This browser or deployment cannot run the project.</p>}>
-      <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
-        <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />
-        <div className="project-source">
-          <RiftyFileTree className="files" />
-          <RiftyEditor className="source" />
-        </div>
-        <RiftyPreview title="Live preview" className="preview" />
-      </RiftyProvider>
-    </CapabilitiesGate>
+    <main className="workspace">
+      <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
+        fallback={<p>This browser or deployment cannot run the project.</p>}>
+        <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+          <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />
+          <div className="project-source">
+            <RiftyFileTree className="files" />
+            <RiftyEditor className="source" />
+          </div>
+          <RiftyPreview title="Live preview" className="preview" />
+        </RiftyProvider>
+      </CapabilitiesGate>
+    </main>
   );
 }
 ```
