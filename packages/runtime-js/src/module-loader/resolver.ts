@@ -1,10 +1,5 @@
-import {
-  type SafeMapLike,
-  isBuiltinSpecifier,
-  isNodeBuiltinSpecifier,
-  primordials,
-} from '@riftydev/io';
-import { type FsSync, VfsError } from '@riftydev/vfs';
+import { isBuiltinSpecifier, isNodeBuiltinSpecifier, primordials } from '@riftydev/io';
+import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
@@ -17,12 +12,8 @@ import {
   ERR_UNSUPPORTED_DIR_IMPORT,
   requireNotFound,
 } from './not-found-errors.ts';
-import {
-  type ExportsField,
-  type PackageJson,
-  parsePackageConfig,
-  readWhole,
-} from './package-config.ts';
+import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
+import { type PkgCache, findPackageScope, readPackageJson } from './package-lookup.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -130,9 +121,6 @@ export interface Resolver {
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
 }
-
-/** Parsed `package.json` by ABSOLUTE path; `null`: none was there, kept as long (Node). */
-type PkgCache = Pick<SafeMapLike<string, PackageJson | null>, 'get' | 'set'>;
 
 export function createResolver(
   store: FsSync,
@@ -900,64 +888,8 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
   return out;
 }
 
-/** What a read of no package.json fails with; any other failure is the store's own. */
-const noPackageJson = (error: unknown): boolean =>
-  error instanceof VfsError &&
-  (error.code === 'ENOENT' ||
-    error.code === 'ENOTDIR' ||
-    error.code === 'ELOOP' ||
-    error.code === 'EISDIR' ||
-    error.code === 'EACCES' ||
-    error.code === 'ENXIO');
-
-/**
- * `path`'s package.json, `null` where there is none: either is kept once asked (perf #5), one
- * exchange in a child whose store is another realm's. A broken one is read again next time, as in Node.
- */
-function readPackageJson(
-  vfs: FsSync,
-  pkgCache: PkgCache,
-  path: string,
-  importing?: string,
-): PackageJson | null {
-  const hit = pkgCache.get(path);
-  if (hit !== undefined) return hit;
-  let bytes: Uint8Array | null = null;
-  try {
-    bytes = vfs.readFileBytesSync(path);
-  } catch (error) {
-    if (!noPackageJson(error)) throw error;
-  }
-  const read = bytes === null ? null : parsePackageConfig(bytes, path, importing);
-  pkgCache.set(path, read);
-  return read;
-}
-
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
   if (pkg.main) return pkg.main;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
-}
-
-/** Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one. */
-export function findPackageScope(
-  vfs: FsSync,
-  pkgCache: PkgCache,
-  filePath: string,
-): { dir: string; pkg: PackageJson; broken?: unknown } | null {
-  let dir = dirname(filePath);
-  while (true) {
-    if (basename(dir) === 'node_modules') return null;
-    const candidate = joinPath(dir, 'package.json');
-    try {
-      const pkg = readPackageJson(vfs, pkgCache, candidate);
-      if (pkg !== null) return { dir, pkg, broken: undefined };
-    } catch (broken) {
-      return { dir, pkg: {}, broken };
-    }
-    if (dir === '/') return null;
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
 }
