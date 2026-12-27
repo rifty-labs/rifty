@@ -22,7 +22,12 @@ const child = `<!doctype html><html lang="en"><head><title>child</title></head><
 </script></body></html>`;
 
 const HTML = 'text/html; charset=utf-8';
-const whose = `<!doctype html><script>new WebSocket('ws://' + location.host + '/whose' + location.search);</script>`;
+const whose = `<!doctype html><body><script>
+const at = (from) => 'ws://' + location.host + '/whose' + location.search + '&from=' + from;
+new WebSocket(at('page'));
+new Worker(URL.createObjectURL(new Blob(['new WebSocket(' + JSON.stringify(at('worker')) + ')'])));
+new (document.body.appendChild(document.createElement('iframe')).contentWindow.WebSocket)(at('frame'));
+</script>`;
 /** Its frame is there while its nodes change, each in a task of its own. */
 const strict = `const element = document.body.appendChild(document.createElement('iframe'));
 let left = 20;
@@ -46,7 +51,7 @@ const answers = {
 
 const rest = Promise.withResolvers();
 const prefetched = Promise.withResolvers();
-/** Which server the WebSocket of a page at `/whose` came to, and whether as a page of that server. */
+/** Which server a WebSocket of a page at `/whose`, of its Worker and its frame came to, and whether as a page of that server. */
 const came = {};
 const socketOf = (name) =>
   function (req, socket) {
@@ -60,7 +65,7 @@ const socketOf = (name) =>
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
     if (pathname !== '/whose') return;
     const own = `localhost:${this.address().port}`;
-    came[searchParams.get('way')] = [
+    came[`${searchParams.get('way')} ${searchParams.get('from')}`] = [
       name,
       req.headers.host === own,
       req.headers.origin === `http://${own}`,

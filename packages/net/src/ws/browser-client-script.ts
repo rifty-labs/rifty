@@ -52,10 +52,22 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   function page() {
     return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
   }
-  // Chromium keeps a frame's first window for its next document: that one is only watched.
-  if (scope.__riftyWebSocketBridgeInstalled) return scope.__riftyWebSocketBridgeInstalled();
-  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: watch });
-  var NativeWebSocket = scope.WebSocket;
+  var previewPort = ${previewPort};
+  // Chromium keeps the window of an empty document for the next one: that one is only watched. A page of
+  // another port takes the window over from the bridge its parent or opener put there.
+  var before = scope.__riftyWebSocketBridgeInstalled;
+  if (before && before.port === previewPort) return before();
+  var natives = before ? before.natives : {
+    WebSocket: scope.WebSocket,
+    Worker: scope.Worker,
+    SharedWorker: scope.SharedWorker,
+    open: scope.open,
+    revokeObjectURL: URL.revokeObjectURL
+  };
+  watch.port = previewPort;
+  watch.natives = natives;
+  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { configurable: true, value: watch });
+  var NativeWebSocket = natives.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
   var realm = Math.random().toString(36).slice(2);
@@ -73,7 +85,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return navigator.locks.request(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
   }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
-  var previewPort = ${previewPort};
   var previewPath = ${JSON.stringify(previewPath)};
   var eventPrefix = ${JSON.stringify(eventPrefix)};
   var openFlag = ${JSON.stringify(openFlag)};
@@ -514,7 +525,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var sendRequest = Request && Request.prototype.send;
   var bridgeUrl;
   var makeUrl = URL.createObjectURL;
-  var dropUrl = URL.revokeObjectURL;
+  var dropUrl = natives.revokeObjectURL;
   // By kind and the program's address: ours, dropped with it. Kept after that: a SharedWorker still
   // answers at it.
   var made = new Map();
@@ -585,9 +596,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       });
     }
   };
-  Object.defineProperty(scope, '__riftyBlobWorkers', { value: blobWorkers });
+  Object.defineProperty(scope, '__riftyBlobWorkers', { configurable: true, value: blobWorkers });
   ['Worker', 'SharedWorker'].forEach(function (name) {
-    var Native = scope[name];
+    var Native = natives[name];
     if (!Native) return;
     scope[name] = Native.prototype.constructor = new Proxy(Native, {
       construct: function (target, args, newTarget) {
@@ -604,19 +615,14 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var listen = EventTarget.prototype.addEventListener;
   var observer;
   var tried = new WeakSet();
-  // 'url' of a window just made, true: its frame has it. Chromium gives that window to the document of
-  // this address, or of one set at once after it: a server's page brings a script of its own, for its own port.
-  function enter(win, url) {
+  function enter(win) {
     // What cannot be read is another site's.
     try {
       var doc = win.document;
       listen.call(win, 'pagehide', left);
       if (!/^(about|blob):$/.test(win.location.protocol)) return;
       if (win.__riftyWebSocketBridgeInstalled) return win.__riftyWebSocketBridgeInstalled();
-      var frame = win.frameElement;
-      if (url === true) url = frame.hasAttribute('srcdoc') ? 'about:srcdoc' : frame.getAttribute('src') || frame.data;
-      if (url && !/^(about:blank|javascript:)/.test(new URL(url, baseUrl()))) return;
-      var box = frame && frame.getAttribute('sandbox');
+      var box = win.frameElement && win.frameElement.getAttribute('sandbox');
       // Runs no script, and says so in the console.
       if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;
       // Once: the page's policy or Trusted Types may refuse it, and tell the page and the console each time.
@@ -644,7 +650,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   }
   function look() {
     // By index: a page may have a 'length' of its own, and its nodes are many.
-    for (var i = 0; scope[i]; i++) enter(scope[i], true);
+    for (var i = 0; scope[i]; i++) enter(scope[i]);
   }
   // Again for a window's next document, and after 'document.open()', which takes the listener off.
   function watch() {
@@ -655,10 +661,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     look();
   }
   watch();
-  if (scope.document) scope.open = new Proxy(scope.open, {
+  if (scope.document) scope.open = new Proxy(natives.open, {
     apply: function (target, self, args) {
       var win = Reflect.apply(target, self, args);
-      if (win) enter(win, args[0]);
+      if (win) enter(win);
       return win;
     }
   });

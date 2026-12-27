@@ -98,13 +98,23 @@ const documents = async (html) => {
   return result;
 };
 
+/** Windows opened in one task. */
+const together = (html) => new Promise((resolve) => {
+  const told = [];
+  const end = () => { removeEventListener('message', listen); clearTimeout(late); resolve(told); };
+  const listen = ({ data, source }) => { source.close(); if (told.push(data) === 3) end(); };
+  const late = setTimeout(end, 5_000);
+  addEventListener('message', listen);
+  for (let i = 0; i < 3; i++) open(blob(html));
+});
+
 /** The parent makes a socket in an empty frame. */
 const empty = () => said(() => {
   const { contentWindow } = shown(frame());
   new contentWindow.WebSocket(`ws://${location.host}/ws`).onmessage = ({ data }) => postMessage(data);
 });
 
-/** A page of a server, whose WebSocket is its own: Chromium gives it the window of the empty document before it, or a new one. */
+/** A page of a server, whose WebSocket is its own: Chromium gives it the window of the empty document before it, bridge and all, or a new one. */
 const whose = async () => {
   const go = {
     frame: (url) => { shown(frame({ src: url })); },
@@ -126,7 +136,7 @@ const whose = async () => {
     await wait(100);
   }
   let came = {};
-  for (let i = 0; i < 50 && Object.keys(came).length < all.length; i++) {
+  for (let i = 0; i < 50 && Object.keys(came).length < 3 * all.length; i++) {
     await wait(100);
     came = await (await fetch('/came')).json();
   }
@@ -212,6 +222,7 @@ globalThis.result = {
   answers,
   parts: await parts(),
   fetched: await documents(fetched),
+  together: await together(fetched),
   empty: await empty(),
   whose: await whose(),
   dom: await dom(),
