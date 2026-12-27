@@ -1,0 +1,1 @@
+- `installNoCoiChildWorker` takes `watchPorts` (`undefined`: an entry without net): a no-COI child tells its owner the ports it has open; `noCoiChildPorts()` reads them there (ADR-0693).

@@ -520,6 +520,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
+| 0693 | A port of a startBin program is one its own processes have open |
 
 ## Superseded (removed)
 
