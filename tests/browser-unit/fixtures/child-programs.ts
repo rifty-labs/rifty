@@ -6,11 +6,22 @@ import delivery from '../../../tools/node-parity-runner/cases/child_process/ipc-
 import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
 import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
-import unrefLetsGo from '../../../tools/node-parity-runner/cases/child_process/unref-lets-go.case.ts';
 import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
 import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
 import builtinModule from '../../../tools/node-parity-runner/cases/process/get-builtin-module.case.ts';
 import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts';
+
+/** After `unref()` nothing of a running child holds its parent: neither its pipes nor what runs it. */
+const unrefLetsGo: ParityCase = {
+  code: `
+const started = Date.now();
+require('node:child_process')
+  .spawn(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'], { stdio: 'ignore' })
+  .unref();
+setTimeout(() => {}, 300);
+process.on('exit', () => console.log('held by the child:', Date.now() - started > 4000));
+`,
+};
 
 const CASES: Record<string, ParityCase> = {
   'send-forms.cjs': sendForms,
@@ -27,7 +38,7 @@ const CASES: Record<string, ParityCase> = {
   'tls-classes.cjs': tlsClasses,
 };
 
-/** Parity programs a browser host runs as `node <entry>`. */
+/** Programs a browser host runs as `node <entry>`. */
 export const childProgramEntries = Object.keys(CASES);
 
 const files = Object.entries(CASES).flatMap(([entry, { code, setup }]) => [
