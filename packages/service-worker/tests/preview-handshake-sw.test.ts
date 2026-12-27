@@ -1,3 +1,11 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
+import {
+  SW_FRAME_VERSION,
+  SW_PREVIEW_GOODBYE,
+  SW_PREVIEW_READY,
+  SW_ROUTING_VERSION,
+} from '../src/protocol.ts';
 /**
  * Tests for the SW-side state machine of the preview-bridge handshake
  * (`rifty:preview:ready`). Covers: pre-handshake queuing, post-handshake
@@ -7,14 +15,7 @@
  * that owns the fetch + message handlers and an internal ready-clients
  * registry.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
-import {
-  SW_FRAME_VERSION,
-  SW_PREVIEW_GOODBYE,
-  SW_PREVIEW_READY,
-  SW_ROUTING_VERSION,
-} from '../src/protocol.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockClient {
   id: string;
@@ -81,6 +82,7 @@ function dispatchFetchEvent(
     request,
     clientId: clientId ?? '',
     resultingClientId: resultingClientId ?? '',
+    waitUntil: () => {},
     respondWith(p: Promise<Response>): void {
       response = p;
     },
@@ -92,6 +94,7 @@ function dispatchFetchEvent(
 function makeMockScope(clients: MockClient[]): MockScope {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   return {
+    caches: memoryCaches(),
     clients: {
       matchAll: vi.fn(async () => clients),
       get: vi.fn(async (id: string) => clients.find((c) => c.id === id)),
@@ -116,14 +119,14 @@ function makeMockScope(clients: MockClient[]): MockScope {
     },
     postMessage(data, source): void {
       const messageListeners = listeners.message ?? [];
-      const event = { data, source };
+      const event = { data, source, waitUntil: () => {} };
       for (const fn of messageListeners) fn(event);
     },
   };
 }
 
 async function flushPreviewDispatch(): Promise<void> {
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     await Promise.resolve();
   }
 }
@@ -1175,22 +1178,26 @@ describe('SW-side handshake state machine', () => {
     interceptor.teardown();
   });
 
-  it('lets same-origin non-preview page assets fall through without respondWith', () => {
+  it('passes a host page to the network: its first request as it is, the next past the SW', async () => {
     const pageClient = makeMockClient('page-client');
     const scope = makeMockScope([pageClient]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
 
-    const dispatch = dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'page-client',
-    });
+    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('asset'));
+    const asset = (): MockFetchDispatch =>
+      dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
+        requestMode: 'cors',
+        destination: 'script',
+        clientId: 'page-client',
+      });
 
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
+    expect(await (await asset().response)?.text()).toBe('asset');
+    expect(asset().responded).toBe(false);
+    expect(network).toHaveBeenCalledTimes(1);
     expect(pageClient.postMessage).not.toHaveBeenCalled();
+    network.mockRestore();
     interceptor.teardown();
   });
 
@@ -1467,62 +1474,6 @@ describe('SW-side handshake state machine', () => {
       body: new TextEncoder().encode('console.log("after reload")'),
     });
     expect(await (await scriptResponse).text()).toBe('console.log("after reload")');
-    interceptor.teardown();
-  });
-
-  it('does not recover preview port context from client url without referrer or known context', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/src/main.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
-    interceptor.teardown();
-  });
-
-  it('lets root-relative fetches with only a preview client url fall through', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/api/config', {
-      requestMode: 'cors',
-      destination: '',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
     interceptor.teardown();
   });
 });

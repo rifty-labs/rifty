@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 import nodeUtil from 'node:util';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import riftyAssert from '../assert.ts';
 import riftyBuffer from '../buffer.ts';
+import { nodeAssert as openRiftyAssert } from '../node-assert/index.ts';
 import { types } from '../util-types.ts';
 import riftyUtil from '../util.ts';
 import {
@@ -195,7 +195,7 @@ describe('the declared rows and the key-list bound', () => {
       new Function('require', 'console', 'Buffer', fixture('declared.cjs'))(req, { log }, buffer);
       return out;
     };
-    const rifty: Record<string, unknown> = { assert: riftyAssert, util: riftyUtil };
+    const rifty: Record<string, unknown> = { assert: openRiftyAssert(), util: riftyUtil };
     expect(run(createRequire(import.meta.url), Buffer)).toEqual(pinned.node);
     expect(run((id) => rifty[id], riftyBuffer.Buffer)).toEqual(pinned.rifty);
   });

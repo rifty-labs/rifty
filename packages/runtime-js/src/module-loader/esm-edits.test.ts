@@ -7,7 +7,7 @@
  * replacement's text or the source character. Where the oracle finds a conflict, a throw.
  */
 import { describe, expect, it } from 'vitest';
-import { type EsmEdit, applyEdits } from './esm-edits.ts';
+import { type EsmEdit, applyEdits, original } from './esm-edits.ts';
 
 interface Placed {
   readonly edit: EsmEdit;
@@ -96,12 +96,23 @@ function edit(
     : { start, end, text: `[${n}]` };
 }
 
-/** applyEdits over `placed`: its rendering, or `undefined` when it throws its internal error. */
+/** {@link applyEdits}' body, once `original` gives the source back from it, alone and inside a text. */
+function rendered(source: string, producers: readonly (readonly EsmEdit[])[]): string {
+  const { body, undo } = applyEdits(source, producers);
+  if (
+    original(body, undo) !== source ||
+    original(`<<${body}>`, undo, 2, 2 + body.length) !== source
+  )
+    throw new Error(`not undone: ${JSON.stringify([source, body, undo])}`);
+  return body;
+}
+
+/** `rendered` over `placed`: its body, or `undefined` when applyEdits throws its internal error. */
 function apply(source: string, placed: readonly Placed[]): string | undefined {
   const producers: EsmEdit[][] = [[], [], []];
   for (const p of placed) producers[p.rank]?.push(p.edit);
   try {
-    return applyEdits(source, producers).body;
+    return rendered(source, producers);
   } catch (error) {
     expect(String(error)).toMatch(/^Error: internal: ESM edit .* (overlaps|has an empty)/);
     return undefined;
@@ -199,13 +210,13 @@ describe('applyEdits: every triple of edits', () => {
 
 describe('applyEdits: lines', () => {
   it('keeps every kind of line end of a replaced range, in order', () => {
-    expect(applyEdits('a\r\nb\u2028c\u2029d\ne', [[{ start: 0, end: 9, text: 'x' }]]).body).toBe(
+    expect(rendered('a\r\nb\u2028c\u2029d\ne', [[{ start: 0, end: 9, text: 'x' }]])).toBe(
       'x\r\n\u2028\u2029\ne',
     );
   });
   it('keeps apart a CR and an LF that a replaced range parted', () => {
-    expect(applyEdits('a\rb\nc', [[{ start: 2, end: 3, text: '' }]]).body).toBe('a\r \nc');
-    expect(applyEdits('a\rb\nc', [[{ start: 0, end: 4, text: 'x' }]]).body).toBe('x\r \nc');
+    expect(rendered('a\rb\nc', [[{ start: 2, end: 3, text: '' }]])).toBe('a\r \nc');
+    expect(rendered('a\rb\nc', [[{ start: 0, end: 4, text: 'x' }]])).toBe('x\r \nc');
   });
   it('costs an edit before a line end what one before a space costs', () => {
     const cost = (line: string): number => {

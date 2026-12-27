@@ -43,9 +43,8 @@
  * - **ADR-0011** — sync IPC + worker-as-process; A-023 reuses the
  *   kernel-spawned-Worker `Client.type === 'worker'` shape.
  * - **ADR-0017** — `@riftydev/net` cross-realm port-registry bridge. The
- *   Worker readiness frame mirrors `serveCrossRealmPreview(port, …)`
- *   registration so the SW resolves `(ownerToken, port)` → Worker without a
- *   registry round-trip.
+ *   Worker readiness frame mirrors the ports it has bound so the SW resolves
+ *   `(ownerToken, port)` → Worker without a registry round-trip.
  * - **ADR-0040** — `SW_FRAME_VERSION` / `SW_ROUTING_VERSION` split. Binding
  *   contract lives in `SW_ROUTING_VERSION`; the additive `ownerToken` and
  *   `ports: number[]` fields need no `SW_FRAME_VERSION` bump per ADR-0031's
@@ -143,6 +142,17 @@ export interface PreviewOwnerBinding {
     clientId: string | null,
     port: number,
   ): Promise<Client | null>;
+
+  /**
+   * Does the project that `ownerId` answers for on `port` listen on `other` too? By what the owner
+   * named itself, so another tab on `other` changes nothing. A binding without it: `port` alone.
+   */
+  ownsTogether?(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean>;
 
   /**
    * Attach the binding's readiness listeners to `scope` and return a live

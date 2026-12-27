@@ -28,6 +28,10 @@ node v24.16.0:                   exit 0, builds the optional binding
 `Object.keys(process.versions)`: rifty 4, Node 24.16.0 29 (`openssl` `'3.5.6'`,
 also `uv`, `modules`, `napi`, `undici`, …).
 
+ssh2 2.0.0 has the same line, and rifty runs install scripts now, so `npm install` itself fails (2026-12-26,
+Chromium COI Workbench at `d6eca04747`): `npm error command sh -c node install.js`, the same TypeError,
+exit 1. Node v24.16.0: exit 0. `npm install --ignore-scripts` gets past it.
+
 Next wall, same script: `spawnSync('node-gyp', args, { shell: true, encoding: 'utf8' })`: status 127,
 there is no node-gyp here. Node's own answer on a machine without it.
 

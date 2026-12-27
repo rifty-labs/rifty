@@ -1,29 +1,19 @@
+import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { HttpServer } from '../http/server.ts';
 import { createServer } from '../http/server.ts';
 import type { WebSocketUpgradeSocket } from '../http/upgrade-socket.ts';
 import { createServer as createNetServer } from '../net.ts';
-import { dispatchToPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
-import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
-import { requestSiblingRealm } from './loopback.ts';
-import {
-  bridgeCrossRealmPreview,
-  previewPortChannelUrl,
-  serveCrossRealmPreview,
-} from './preview-port.ts';
-import { REALM_LOCK_PREFIX } from './realm-life.ts';
-
-const teardowns: Array<() => void> = [];
-afterEach(() => {
-  for (const teardown of teardowns.splice(0)) teardown();
-});
+import { portChannelNameForPort } from '../ws/channel.ts';
+import { portName, requestSiblingRealm } from './loopback.ts';
+import { bridgeCrossRealmPreview } from './preview-port.ts';
+import { REALM, REALM_LOCK_PREFIX, holdPort } from './realm-life.ts';
 
 async function listen(server: Pick<HttpServer, 'listen' | 'address'>): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
   const { port } = server.address() as { port: number };
-  teardowns.push(serveCrossRealmPreview(port, (request) => dispatchToPort(port, request)));
   return port;
 }
 
@@ -34,11 +24,12 @@ const ask = (
   port: number,
   signal = new AbortController().signal,
   method = 'GET',
+  probeMs = 500,
 ): Promise<Response> =>
   requestSiblingRealm(
     port,
     { url: `http://localhost:${port}/`, method, headers: [], body: null, signal },
-    500,
+    probeMs,
     new Error('refused'),
   );
 
@@ -62,7 +53,6 @@ describe('a client of another realm that leaves ends its connection', () => {
     await reader?.read();
     // The port is given up first: its client must still be heard.
     const over = closed(server);
-    for (const teardown of teardowns.splice(0)) teardown();
     await reader?.cancel();
     await left;
     await over;
@@ -82,26 +72,12 @@ describe('a client of another realm that leaves ends its connection', () => {
     expect(left).toBe(true);
   });
 
-  it.each([
-    ['server-sent events', { 'content-type': 'text/event-stream' }],
-    ['html in a coding', { 'content-type': 'text/html', 'content-encoding': 'br' }],
-    ['html in an unknown charset', { 'content-type': 'text/html; charset=nope' }],
-  ])('a preview answer the bridge refuses: %s', async (_name, headers) => {
+  it('a preview answer the bridge refuses: html in a coding', async () => {
     const server = createServer((_req, res) => {
-      res.writeHead(200, headers).write('x');
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'br' }).write('x');
     });
     const port = await listen(server);
     const preview = bridgeCrossRealmPreview(port);
-    teardowns.push(preview.dispose);
-    expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
-    await closed(server);
-  });
-
-  it('a preview page that stops waiting', async () => {
-    const server = createServer(() => {});
-    const port = await listen(server);
-    const preview = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
-    teardowns.push(preview.dispose);
     expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
     await closed(server);
   });
@@ -183,15 +159,8 @@ describe('a client whose realm dies', () => {
     });
     const port = await listen(server);
     const url = `http://localhost:${port}/`;
-    const request = {
-      type: 'request',
-      requestId: 'r',
-      method: 'GET',
-      url,
-      headers: {},
-      body: null,
-    };
-    const worker = client(channelNameFor(previewPortChannelUrl(port)), request);
+    const request = { requestId: 'r', method: 'GET', url, headers: [], body: false };
+    const worker = client(portName(port), request);
     await left;
     await closed(server);
   });
@@ -202,19 +171,11 @@ describe('a client whose realm dies', () => {
     });
     const port = await listen(server);
     const url = `http://localhost:${port}/`;
-    const name = channelNameFor(previewPortChannelUrl(port));
-    const request = {
-      type: 'request',
-      requestId: 'r',
-      method: 'GET',
-      url,
-      headers: {},
-      body: null,
-    };
-    const answers = new BroadcastChannel(name);
-    const worker = client(name, request);
+    const request = { requestId: 'r', method: 'GET', url, headers: [], body: false };
+    const answers = new BroadcastChannel('rifty:loopback:r');
+    const worker = client(portName(port), request);
     await new Promise<void>((resolve) => {
-      answers.onmessage = ({ data }: MessageEvent) => data.type === 'reply' && resolve();
+      answers.onmessage = ({ data }: MessageEvent) => data.type === 'head' && resolve();
     });
     answers.close();
     void kill(worker);
@@ -239,4 +200,55 @@ it('a WebSocket client that gives up before an answer ends its upgrade', async (
   new BridgedWebSocket(`ws://localhost:${port}/`, { connectTimeoutMs: 100 });
   await ended;
   await closed(server);
+});
+
+/** All requests a realm has on their way to one port share its channel. */
+it('a request that ends leaves the channel to those still waiting for a busy server', async () => {
+  const port = 6090;
+  const free = holdPort(port);
+  const heard = new BroadcastChannel(portName(port));
+  onTestFinished(() => {
+    heard.close();
+    free();
+  });
+  const asks: string[] = [];
+  heard.onmessage = ({ data }) => {
+    if ('requestId' in data) asks.push(data.requestId);
+  };
+  const opened = async (count: number) => {
+    const signal = AbortSignal.timeout(1000);
+    while (asks.length < count) await once(heard, 'message', { signal });
+    expect(asks).toHaveLength(count);
+  };
+  const next = async (): Promise<{ probe?: string; marker?: boolean }> =>
+    (await once(heard, 'message'))[0].data;
+  const client = new AbortController();
+  const first = ask(port, client.signal, 'GET', 20);
+  await opened(1);
+  const second = ask(port, undefined, 'GET', 20);
+  await opened(2);
+  const exchange = new BroadcastChannel(`rifty:loopback:${asks[0]}`);
+  onTestFinished(() => exchange.close());
+  const reset = once(exchange, 'message');
+  exchange.postMessage({ type: 'accept', realm: REALM });
+  let last = await next();
+  while (last.probe === asks[0]) last = await next();
+  expect(last.probe).toBe(asks[1]);
+  client.abort(new Error('left'));
+  await expect(first).rejects.toThrow('left');
+  // Until it hears the accept, even an aborted request still probes.
+  expect((await reset)[0].data.type).toBe('reset');
+
+  // Same thread, one receiver queue: drain probes already posted before the reset.
+  const marker = new BroadcastChannel(portName(port));
+  marker.postMessage({ marker: true });
+  marker.close();
+  while (!(await next()).marker) {}
+  for (let i = 0; i < 3; i++) expect((await next()).probe).toBe(asks[1]);
+
+  const answer = new BroadcastChannel(`rifty:loopback:${asks[1]}`);
+  answer.postMessage({ type: 'accept', realm: REALM });
+  answer.postMessage({ type: 'head', status: 204, statusText: '', headers: [], body: false });
+  answer.close();
+  expect((await second).status).toBe(204);
 });

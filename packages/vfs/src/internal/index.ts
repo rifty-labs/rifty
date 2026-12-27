@@ -59,9 +59,11 @@ export {
   type TemplateEntry,
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
-export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
+export { assertReadRange, assertWriteRange, replicaRetry, type ReplicaRetry } from '../fs-sync.ts';
 export {
   type AskedPath,
+  absoluteWalkPath,
+  assertLinkTarget,
   askedPath,
   walkPath,
   basename,
@@ -73,6 +75,7 @@ export {
 export { assertReadWindow, NotImplementedError, VfsError } from '../errors.ts';
 export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
 export { guardVfsMutations } from '../mutation-intent.ts';
+export { countMount, countWrites, setWriteCount, writeCount } from '../write-count.ts';
 
 export { mirrorReads } from '../mirror/client.ts';
 export { mirrorBuffer, mirrorSupported } from '../mirror/layout.ts';

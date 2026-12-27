@@ -7,7 +7,17 @@
  * handled at document level (so it works wherever focus is), and focus is
  * restored to the pre-open element on close.
  */
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import {
+  For,
+  Show,
+  batch,
+  createEffect,
+  createMemo,
+  createSelector,
+  createSignal,
+  onCleanup,
+  onMount,
+} from 'solid-js';
 import { Icon, type IconName } from './icons.tsx';
 
 export interface PaletteItem {
@@ -30,74 +40,83 @@ export function activatePaletteItem(item: PaletteItem, onClose: () => void): boo
   return true;
 }
 
-export function CommandPalette(props: {
+interface PaletteProps {
   open: boolean;
   items: readonly PaletteItem[];
   onClose(): void;
-}) {
+}
+
+export function CommandPalette(props: PaletteProps) {
+  return (
+    <Show when={props.open}>
+      <OpenPalette items={props.items} onClose={props.onClose} />
+    </Show>
+  );
+}
+
+function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   const [query, setQuery] = createSignal('');
   const [cursor, setCursor] = createSignal(0);
   let inputEl: HTMLInputElement | undefined;
   let panelEl: HTMLDialogElement | undefined;
   let listEl: HTMLDivElement | undefined;
-  let restoreFocusTo: HTMLElement | null = null;
 
-  const filtered = createMemo(() => {
+  // Keep the original objects as Solid keys. Keyboard indices follow the
+  // supplied order, even if items for one section are interleaved.
+  const matches = createMemo(() => {
     const q = query().trim().toLowerCase();
-    if (!q) return props.items;
-    return props.items.filter(
-      (item) => item.label.toLowerCase().includes(q) || (item.hint ?? '').toLowerCase().includes(q),
-    );
-  });
-
-  const sections = createMemo(() => {
-    const order: string[] = [];
-    for (const item of filtered()) {
-      if (!order.includes(item.section)) order.push(item.section);
+    const items: PaletteItem[] = [];
+    const positions = new Map<PaletteItem, number>();
+    const groups = new Map<string, PaletteItem[]>();
+    for (const item of props.items) {
+      if (q && !item.label.toLowerCase().includes(q) && !item.hint?.toLowerCase().includes(q))
+        continue;
+      positions.set(item, items.length);
+      items.push(item);
+      const section = item.section;
+      const group = groups.get(section);
+      if (group) group.push(item);
+      else groups.set(section, [item]);
     }
-    return order;
+    return { items, positions, groups, sections: [...groups.keys()] };
   });
+  const active = () => matches().items[cursor()];
+  const isActive = createSelector(active);
 
-  createEffect(() => {
-    if (props.open) {
-      restoreFocusTo =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setQuery('');
-      setCursor(0);
-      queueMicrotask(() => inputEl?.focus());
-      // Document-level Escape: still closes after focus wanders (e.g. Tab).
-      const onDocKey = (e: KeyboardEvent): void => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          props.onClose();
-        }
-      };
-      document.addEventListener('keydown', onDocKey, true);
-      onCleanup(() => {
-        document.removeEventListener('keydown', onDocKey, true);
-        restoreFocusTo?.focus();
-        restoreFocusTo = null;
-      });
-    }
+  onMount(() => {
+    const previous = document.activeElement;
+    queueMicrotask(() => inputEl?.focus());
+    // Document-level Escape: still closes after focus wanders (e.g. Tab).
+    const onDocKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        props.onClose();
+      }
+    };
+    document.addEventListener('keydown', onDocKey, true);
+    onCleanup(() => {
+      document.removeEventListener('keydown', onDocKey, true);
+      if (previous instanceof HTMLElement) previous.focus();
+    });
   });
 
   // Reset the cursor when filtering shrinks the list under it.
   createEffect(() => {
-    if (cursor() >= filtered().length) setCursor(0);
+    if (cursor() >= matches().items.length) setCursor(0);
   });
 
-  // Keep the highlighted row visible while arrowing through a long list.
+  // Preserve manual scroll on live list updates.
   createEffect(() => {
     cursor();
+    query();
     queueMicrotask(() => {
       listEl?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
     });
   });
 
-  function runAt(index: number): void {
-    const item = filtered()[index];
-    if (!item) return;
-    activatePaletteItem(item, props.onClose);
+  function hover(item: PaletteItem): void {
+    const index = matches().positions.get(item);
+    if (index !== undefined) setCursor(index);
   }
 
   function trapTab(e: KeyboardEvent): void {
@@ -121,78 +140,75 @@ export function CommandPalette(props: {
     trapTab(e);
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setCursor((c) => Math.min(c + 1, Math.max(filtered().length - 1, 0)));
+      setCursor((c) => Math.min(c + 1, Math.max(matches().items.length - 1, 0)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setCursor((c) => Math.max(c - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      runAt(cursor());
+      const item = active();
+      if (item) activatePaletteItem(item, props.onClose);
     }
   }
 
-  const flatIndex = (item: PaletteItem): number => filtered().indexOf(item);
-
   return (
-    <Show when={props.open}>
-      <div
-        class="rf-palette"
-        data-testid="command-palette"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) props.onClose();
-        }}
-        onKeyDown={onKeyDown}
-      >
-        <dialog ref={panelEl} open class="rf-palette__panel" aria-label="Command palette">
-          <div class="rf-palette__inputrow">
-            <Icon name="search" size={14} />
-            <input
-              ref={inputEl}
-              class="rf-palette__input"
-              type="text"
-              placeholder="Search files, templates, commands…"
-              value={query()}
-              onInput={(e) => {
+    <div
+      class="rf-palette"
+      data-testid="command-palette"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) props.onClose();
+      }}
+      onKeyDown={onKeyDown}
+    >
+      <dialog ref={panelEl} open class="rf-palette__panel" aria-label="Command palette">
+        <div class="rf-palette__inputrow">
+          <Icon name="search" size={14} />
+          <input
+            ref={inputEl}
+            class="rf-palette__input"
+            type="text"
+            placeholder="Search files, templates, commands…"
+            value={query()}
+            onInput={(e) => {
+              batch(() => {
                 setQuery(e.currentTarget.value);
                 setCursor(0);
-              }}
-            />
-            <span class="rf-kbd">esc</span>
-          </div>
-          <div ref={listEl} class="rf-palette__list">
-            <For each={sections()}>
-              {(section) => (
-                <>
-                  <div class="rf-palette__section">{section}</div>
-                  <For each={filtered().filter((item) => item.section === section)}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        class="rf-palette__item"
-                        data-active={flatIndex(item) === cursor()}
-                        disabled={item.disabled?.()}
-                        onMouseEnter={() => setCursor(flatIndex(item))}
-                        onClick={() => runAt(flatIndex(item))}
-                      >
-                        <span class="rf-palette__item-ico" aria-hidden="true">
-                          <Icon name={item.icon ?? 'terminal'} size={14} />
-                        </span>
-                        <span class="rf-palette__item-label">{item.label}</span>
-                        <Show when={item.hint}>
-                          <span class="rf-palette__item-hint">{item.hint}</span>
-                        </Show>
-                      </button>
-                    )}
-                  </For>
-                </>
-              )}
-            </For>
-            <Show when={filtered().length === 0}>
-              <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
-            </Show>
-          </div>
-        </dialog>
-      </div>
-    </Show>
+              });
+            }}
+          />
+          <span class="rf-kbd">esc</span>
+        </div>
+        <div ref={listEl} class="rf-palette__list">
+          <For each={matches().sections}>
+            {(section) => (
+              <>
+                <div class="rf-palette__section">{section}</div>
+                <For each={matches().groups.get(section)}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      class="rf-palette__item"
+                      data-active={isActive(item)}
+                      disabled={item.disabled?.()}
+                      onMouseEnter={() => hover(item)}
+                      onClick={() => activatePaletteItem(item, props.onClose)}
+                    >
+                      <span class="rf-palette__item-ico" aria-hidden="true">
+                        <Icon name={item.icon ?? 'terminal'} size={14} />
+                      </span>
+                      <span class="rf-palette__item-label">{item.label}</span>
+                      {item.hint && <span class="rf-palette__item-hint">{item.hint}</span>}
+                    </button>
+                  )}
+                </For>
+              </>
+            )}
+          </For>
+          <Show when={matches().items.length === 0}>
+            <p class="rf-palette__empty">Nothing matches “{query()}”.</p>
+          </Show>
+        </div>
+      </dialog>
+    </div>
   );
 }

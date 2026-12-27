@@ -5,18 +5,14 @@ import { afterAll, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubGlobal('navigator', {}));
 
 import http from '../http/index.ts';
-import { dispatchToPort } from '../registry.ts';
-import { serveCrossRealmPreview } from './preview-port.ts';
 
 afterAll(() => vi.unstubAllGlobals());
 
 it('a server is served, answers and closes', async () => {
   const server = http.createServer((_req, res) => res.end('ok')).listen(6201);
   await once(server, 'listening');
-  const stop = serveCrossRealmPreview(6201, (request) => dispatchToPort(6201, request));
   const [res] = await once(http.get('http://localhost:6201/'), 'response');
   expect(String((await once(res, 'data'))[0])).toBe('ok');
-  stop();
   await once(server.close(), 'close');
 });
 

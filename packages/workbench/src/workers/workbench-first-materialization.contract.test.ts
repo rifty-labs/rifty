@@ -1765,7 +1765,11 @@ describe('Workbench companion first materialization Contract+RED', () => {
     const secondNpm = h.packageState.createNpmCommand(async () => 1);
     gateInstall = true;
     const firstRun = firstNpm(['install'], context('first'));
-    const secondRun = secondNpm(['install'], context('second'));
+    const keys = [
+      '--//own.test/:_authToken=npm_S3cret',
+      '--@own:registry=http://j:npm_S3cret@o.test',
+    ];
+    const secondRun = secondNpm(['install', ...keys], context('second'));
     await vi.waitFor(() => expect(h.timeline.events).toContain('install:two-runs:gate'));
     const firstBeforeRelease = await settlePromptly(firstRun);
     const secondBeforeRelease = await settlePromptly(secondRun);
@@ -1787,6 +1791,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
     expect
       .soft(h.timeline.events.filter((event) => event.includes('$ npm install')))
       .toHaveLength(2);
+    expect.soft(h.timeline.events.join('')).not.toContain('npm_S3cret');
     expect.soft(warm.acquisition).toMatchObject({
       kind: 'ready',
       provenance: { outcome: 'existing', packages: 1 },

@@ -3,6 +3,7 @@ export { awaitServiceWorkerReplacement } from './replacement.ts';
 export {
   connectSyncFsBridge,
   installSyncFsInterceptor,
+  type ServiceWorkerPart,
   type SyncFsBridge,
 } from './sync-fs-bridge.ts';
 export {

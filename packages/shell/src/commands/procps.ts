@@ -1,4 +1,5 @@
 /** `kill` as a program, `pgrep` and `pkill`: loaded by the first call and handed `parts`, as `timeout.ts` does. */
+import { lazyCommand } from '../interruptible.ts';
 import { bashSignal, sendSignal, takeSignal } from '../job-builtins.ts';
 import type { ShellProcesses } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
@@ -18,10 +19,9 @@ const parts = {
 export type ProcpsParts = typeof parts;
 
 export function killCmd(processes: ShellProcesses): ShellCommand {
-  return async (args, ctx) => (await import('./_kill.ts')).kill(processes, parts)(args, ctx);
+  return lazyCommand(async () => (await import('./_kill.ts')).kill(processes, parts));
 }
 
 export function pgrepCmd(name: 'pgrep' | 'pkill', processes: ShellProcesses): ShellCommand {
-  return async (args, ctx) =>
-    (await import('./_pgrep.ts')).pgrep(name, processes, parts)(args, ctx);
+  return lazyCommand(async () => (await import('./_pgrep.ts')).pgrep(name, processes, parts));
 }

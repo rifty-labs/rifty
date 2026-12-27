@@ -161,14 +161,14 @@ describe('node:zlib — wire and return shape against Node', () => {
 });
 
 describe('node:zlib — loud ceilings', () => {
-  it('brotliCompress throws NotImplementedError', () => {
-    expect(() => zlib.brotliCompress(Buffer.from(text), () => {})).toThrowError(
-      notImpl('zlib.brotliCompress'),
+  it('zstdCompress throws NotImplementedError', () => {
+    expect(() => zlib.zstdCompress(Buffer.from(text), () => {})).toThrowError(
+      notImpl('zlib.zstdCompress'),
     );
   });
-  it('brotliDecompressSync throws NotImplementedError', () => {
-    expect(() => zlib.brotliDecompressSync(Buffer.from(text))).toThrowError(
-      notImpl('zlib.brotliDecompressSync'),
+  it('zstdDecompressSync throws NotImplementedError', () => {
+    expect(() => zlib.zstdDecompressSync(Buffer.from(text))).toThrowError(
+      notImpl('zlib.zstdDecompressSync'),
     );
   });
 });
@@ -335,7 +335,7 @@ describe('node:zlib — constants (full real Node table + legacy aliases)', () =
     expect(zlib.constants.Z_FINISH).toBe(4);
     expect(zlib.constants.Z_DEFAULT_COMPRESSION).toBe(-1);
   });
-  it('exposes BROTLI_* constants (pure data, even though brotli is a ceiling)', () => {
+  it('exposes BROTLI_* constants', () => {
     expect(zlib.constants.BROTLI_PARAM_QUALITY).toBe(1);
     expect(zlib.constants.BROTLI_MAX_QUALITY).toBe(11);
   });

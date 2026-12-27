@@ -68,7 +68,12 @@ export default defineConfig({
   customLogger: recordDepOptimize(createLogger()),
   plugins: [
     typescriptCjsNames(),
-    rifySwPlugin(),
+    // The frontend-build set's service worker: no preview routing (map item 6).
+    rifySwPlugin({
+      served: {
+        '/no-coi-frontend-build-sw.js': 'tests/no-coi/fixtures/no-coi-frontend-build-sw.ts',
+      },
+    }),
     stalledRegistryPlugin(),
     slowNpmImagePlugin(),
     browserSupportProbes(),
@@ -105,7 +110,6 @@ export default defineConfig({
       '@riftydev/runtime-js > @jitl/quickjs-wasmfile-release-sync/emscripten-module',
       '@riftydev/runtime-js > @jitl/quickjs-wasmfile-release-sync/ffi',
       '@riftydev/runtime-js > acorn',
-      '@riftydev/runtime-js > cjs-module-lexer',
       '@riftydev/runtime-js > quickjs-emscripten-core',
       '@riftydev/runtime-js > semver/functions/satisfies.js',
       '@riftydev/git > isomorphic-git',

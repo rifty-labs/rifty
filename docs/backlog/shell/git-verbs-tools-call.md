@@ -20,3 +20,5 @@ refuse it by name with 128.
 
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`
 bumps the version, commits nothing and warns `the git command was not found` (Workbench, 2026-12-23).
+
+`jest --watch` and `jest -o` (jest-changed-files 30.5.2) stop at `git ls-files --other --modified --exclude-standard -- .`.

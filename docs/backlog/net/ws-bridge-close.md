@@ -27,7 +27,7 @@ A client timing out before a server reply passes 1006 to the server. `server.ts`
 without waiting for a reply. Both browser clients (`BridgedWebSocket`,
 injected script) dispose of it without replying. BroadcastChannel gives no
 delivery receipt. Even two live endpoints hit this (`provenance-lie`).
-`preview-ws-bridge-termination` tracks preview faults and worker death.
+The death of a server's process is told by its lock (ADR-0189 §6).
 
 The synthetic echo tells the server it was answered. In the probe
 above, retain `peer` without calling `peer.destroy()`. A raw client

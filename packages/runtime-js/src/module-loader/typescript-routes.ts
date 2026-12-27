@@ -11,28 +11,16 @@ import {
 import { type ResolvedModule, isTypeScriptFile } from './resolved-module-read.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
-/** `require` of a `.ts` without a package type; `loadedEsm`: the default handler has its ES module. */
+/** `require` of a `.ts` without a package type. */
 export function requiredTypeScript(
   found: ResolvedModule,
   sources: TypeScriptSources,
   deps: CjsLoaderDeps,
-  loadedEsm: boolean,
 ): ResolvedModule {
   // Its text may be an ES module to `import`, which strips it itself.
-  return !loadedEsm && hasGuestHook(found.id, deps)
+  return found.refused || hasGuestHook(found.id, deps)
     ? { ...found, kind: 'cjs', besideImport: true }
     : { ...found, kind: sources.read(found, 'require').kind };
-}
-
-/** The process's main: a hook gets a CommonJS one as written. */
-export function mainTypeScript(
-  main: ResolvedModule,
-  sources: TypeScriptSources,
-  deps: CjsLoaderDeps,
-): ResolvedModule {
-  return main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
-    ? { ...main, kind: 'cjs' as const, typescript: false }
-    : sources.read(main, main.kind === 'esm' ? 'import' : 'require');
 }
 
 /** The text `_compile` got under one of Node's TypeScript formats. */

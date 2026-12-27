@@ -82,7 +82,7 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
   }
 });
 
-test('ts-node and @babel/register compile a .ts themselves: an enum Node would refuse runs', async ({
+test('ts-node and @babel/register compile a .ts or an ES module main themselves, before Node reads it', async ({
   page,
   baseURL,
   browserName,
@@ -91,6 +91,8 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
   test.setTimeout(300_000);
   const names = [
     'app.ts',
+    'assert-line.ts',
+    'main.js',
     'part.ts',
     'tsconfig.json',
     'babel.config.json',
@@ -102,7 +104,18 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
     'node -r ts-node/register app.ts',
     'node ts-node-register.cjs',
     'node babel-register.cjs',
+    // Its `import` is Babel's to lower: Node asks the hook before it looks for ES module syntax.
+    'node -r ./babel-register.cjs main.js',
   ];
+  // `assert(x)` quotes the text that ran: what each hook compiled.
+  const quotes = [
+    'npx ts-node assert-line.ts',
+    'node -r ts-node/register assert-line.ts',
+    'node -r ./babel-register.cjs assert-line.ts',
+  ];
+  const quoted = new Map<string, string>();
+  const printed = (line: string) =>
+    `lowered by the hook 2 ${line.endsWith('main.js') ? 'main.js true' : 'app.ts'}`;
   inNodeProject({}, (dir) => {
     cpSync(HOOKS, dir, { recursive: true });
     cpSync(join(LOCK, 'package.json'), join(dir, 'package.json'));
@@ -116,10 +129,16 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
       ...(locked ? ['--registry', `${baseURL}/npm-registry/`] : []),
     ]);
     expect(npm.status, npm.stderr).toBe(0);
+    for (const line of quotes) {
+      const run = native(dir, line.split(' '));
+      expect(run, line).toMatchObject({ status: 0 });
+      expect(run.stdout, line).toContain('(config.port');
+      quoted.set(line, run.stdout);
+    }
     for (const line of lines)
       expect(native(dir, line.split(' ')), line).toMatchObject({
         status: 0,
-        stdout: 'lowered by the hook 2 app.ts\n',
+        stdout: `${printed(line)}\n`,
       });
     expect(native(dir, [process.execPath, 'app.ts']).status).toBe(1);
   });
@@ -133,7 +152,12 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
   await runTerminalLineSettled(page, 'npm install', 180_000);
   for (const line of lines) {
     const { text, code } = await shown(page, line);
-    expect.soft(text, line).toContain('lowered by the hook 2 app.ts');
+    expect.soft(text, line).toContain(printed(line));
+    expect.soft(code, line).toBe(0);
+  }
+  for (const line of quotes) {
+    const { text, code } = await shown(page, line);
+    expect.soft(text.replaceAll('\r', ''), line).toContain((quoted.get(line) ?? '').trim());
     expect.soft(code, line).toBe(0);
   }
 });

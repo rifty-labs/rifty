@@ -3,6 +3,9 @@ import { SW_CLAIM, SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from
 
 type ScopeListener = (event: ExtendableMessageEvent) => void;
 
+/** The Service Worker's first run. */
+const noCaches = { open: async () => ({ match: async () => undefined, put: async () => {} }) };
+
 async function loadMessageListeners(): Promise<ScopeListener[]> {
   const messageListeners: ScopeListener[] = [];
   vi.stubGlobal('self', {
@@ -11,6 +14,7 @@ async function loadMessageListeners(): Promise<ScopeListener[]> {
     },
     removeEventListener: vi.fn(),
     skipWaiting: vi.fn(async () => {}),
+    caches: noCaches,
     clients: {
       claim: vi.fn(async () => {}),
       matchAll: vi.fn(async () => []),
@@ -90,6 +94,7 @@ describe('service-worker control ping', () => {
       },
       removeEventListener: vi.fn(),
       skipWaiting: vi.fn(async () => {}),
+      caches: noCaches,
       clients: {
         claim: vi.fn(async () => {}),
         matchAll: vi.fn(async () => []),
@@ -110,6 +115,7 @@ describe('service-worker control ping', () => {
         request: req,
         clientId: '',
         resultingClientId: 'iframe-guest',
+        waitUntil: () => {},
         respondWith(p: Promise<Response>) {
           respPromise = p;
         },
@@ -158,5 +164,26 @@ describe('service-worker claim', () => {
     send(claim);
     expect(clients.claim).toHaveBeenCalledTimes(1);
     expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the stock service worker's parts", () => {
+  it('states both, preview routing and the sync-fs bridge, in the sync-fs handshake answer', async () => {
+    const messageListeners = await loadMessageListeners();
+    const reply = new MessageChannel();
+    const answer = new Promise<unknown>((resolve) => {
+      reply.port1.onmessage = (event) => resolve(event.data);
+    });
+    for (const listener of messageListeners)
+      listener({
+        data: { type: 'rifty-sync-fs-open/v1', token: 'token' },
+        source: { id: 'page' },
+        ports: [reply.port2],
+      } as unknown as ExtendableMessageEvent);
+    expect(await answer).toEqual({
+      endpoint: 'https://workbench.invalid/__rifty_sync_fs/page/token?answers=marked',
+      parts: ['sync-fs', 'preview'],
+    });
+    reply.port1.close();
   });
 });

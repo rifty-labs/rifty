@@ -2816,6 +2816,13 @@ it('[fault: false-fallback] preview readiness resolves on real upstream 403/spoo
     },
   );
 
+  await expect(
+    probeOutcome(new Response('its own proxy failed', { status: 502 })),
+  ).resolves.toEqual({
+    ok: true,
+    handle: { port: 5173, url: '/preview/5173/' },
+  });
+
   // SW idle-thread restart rotated token under the same controller -> refresh SW_PING discovers new token -> rejects 503.
   const rotatedSw503 = new Response('No client to serve preview port 5173', {
     status: 503,

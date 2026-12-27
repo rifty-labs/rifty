@@ -1,6 +1,6 @@
 /**
  * The Vite starters carry no Vite config, as `npm create vite`: React added to one renders
- * (CommonJS `react` is pre-bundled), an edit is a hot update.
+ * (CommonJS `react` is pre-bundled), an edit is a hot update, a restart of Vite reloads the page.
  */
 import { expect, test } from '@playwright/test';
 import { outsideOrigin } from '../outside-origin.ts';
@@ -75,11 +75,36 @@ for (const [starter, vite] of [
     await button.click();
     await expect(button).toHaveText('count 1');
 
-    await settled(
-      `node -e "const fs = require('fs'), f = 'src/label.js'; fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('label one', 'label two'))"`,
-    );
+    const label = (from: string, to: string) =>
+      settled(
+        `node -e "const fs = require('fs'), f = 'src/label.js'; fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('label ${from}', 'label ${to}'))"`,
+      );
+    await label('one', 'two');
     await expect.poll(title, { timeout: 30_000 }).toBe('label two hot');
     // React's state survived: a hot update, not a reload.
     await expect(button).toHaveText('count 1');
+
+    // Both restart the server: Vite's client waits for it in a SharedWorker and reloads the page. In a
+    // tab of its own: the playground's panel loads its frame again by itself.
+    const tab = await page.context().newPage();
+    await tab.goto(new URL(src ?? '', page.url()).href);
+    const own = tab.locator('button');
+    let from = 'two';
+    for (const [save, to] of [
+      // Vite watches a config it has read: this restart reads it.
+      ["echo 'export default {};' > vite.config.js; echo VITE_X=1 > .env", 'three'],
+      ['echo // saved >> vite.config.js', 'four'],
+    ] as const) {
+      await expect(own).toHaveText('count 0', { timeout: 30_000 });
+      await own.click();
+      await settled(save);
+      await expect(own, save).toHaveText('count 0', { timeout: 30_000 });
+      await own.click();
+      await label(from, to);
+      await expect.poll(() => tab.title(), { timeout: 30_000 }).toBe(`label ${to} hot`);
+      await expect(own).toHaveText('count 1');
+      await tab.reload();
+      from = to;
+    }
   });
 }

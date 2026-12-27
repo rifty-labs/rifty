@@ -10,6 +10,7 @@ import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { nativeReplica } from './native-replica.test-fixture.ts';
 import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
@@ -328,62 +329,6 @@ it('loads without AbortSignal.any at the browser floor', async () => {
     vi.unstubAllGlobals();
   }
 });
-
-// Supply only the missing native OPFS handles. The shipped replica owns batching,
-// segment encoding, HEAD commits, recovery and the persistence ledger.
-function nativeReplica(fault: (step: string) => void, batches: string[][] = []) {
-  const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  class NativeFile {
-    constructor(readonly name: string) {}
-    step(op: string) {
-      fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`);
-    }
-    async getFile() {
-      return new File([files.get(this.name) ?? new Uint8Array()], this.name);
-    }
-    async createSyncAccessHandle() {
-      return { close() {} };
-    }
-    async createWritable() {
-      this.step('open');
-      let next: Uint8Array<ArrayBuffer>;
-      return {
-        write: async (data: Uint8Array<ArrayBuffer>) => {
-          // The replica header names the actual mutation paths, including all
-          // ancestors charged to a recursive mkdir. Capture before the fault.
-          if (this.name.startsWith('segment-')) {
-            const length = new DataView(data.buffer, data.byteOffset).getUint32(8, true);
-            const header = JSON.parse(new TextDecoder().decode(data.subarray(12, 12 + length)));
-            batches.push(header.paths);
-          }
-          this.step('write');
-          next = data;
-        },
-        close: async () => {
-          this.step('close');
-          files.set(this.name, next);
-          this.step('committed');
-        },
-        abort: async () => {},
-      };
-    }
-  }
-  vi.stubGlobal('FileSystemFileHandle', NativeFile);
-  const directory = {
-    getDirectoryHandle: async () => directory,
-    async *[Symbol.asyncIterator]() {
-      yield ['.rifty-replica-v1', directory];
-    },
-    async getFileHandle(file: string, options?: { create?: boolean }) {
-      if (!files.has(file) && !options?.create) throw new DOMException('missing', 'NotFoundError');
-      const handle = new NativeFile(file);
-      if (options?.create) handle.step('handle');
-      return handle;
-    },
-    removeEntry: async (file: string) => files.delete(file),
-  };
-  return directory as unknown as FileSystemDirectoryHandle;
-}
 
 function perFileOpfs(full: () => boolean) {
   const dirs = new Set<string>();

@@ -35,6 +35,9 @@ Observed 2026-12-07 (CI-throughput, shadow-pin cold-cache fetch PR; facts, from 
     could be steered to an arbitrary host by such a path in live mode. That was a defect on
     main, fixed by rifty-labs/rifty PR #643 (merged 2026-12-07, ab2993243; target confined to the
     upstream, `410 refused-escape`). It is not part of this question.
+  - The registry proxy's own address spelled another way in `resolved` (`//npm-registry/…`,
+    `%6epm-registry/…`) is not taken for the proxy (`npm-registries.ts` `proxied`): it gets the key
+    `.npmrc` has for that very host (ADR-0685).
 - **npm 11.21.3** (probe above, loopback registries, empty `--cache`, `ci` and `install`):
   - It fetches a foreign `resolved` as-is.
   - `registry.npmjs.org` in `resolved` is fetched from the configured registry
