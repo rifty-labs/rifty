@@ -89,6 +89,13 @@ export async function proveNavigations(page: Page, url: string): Promise<void> {
     ["document.querySelector('#get').submit()", '5173 GET /search?q=1', '/search?q=1'],
     ["document.querySelector('#post').requestSubmit()", '5173 POST /submit q=2', '/submit'],
     ["document.querySelector('#see-other').submit()", '5173 GET /done', '/done'],
+    // Its field stands where the script looks: that costs the program nothing.
+    [
+      `const form = document.createElement('form'); form.action = '/taken';
+       form.innerHTML = '<input name="getAttribute">'; document.body.append(form); form.submit()`,
+      '5173 GET /taken?getAttribute=',
+      '/taken?getAttribute=',
+    ],
     ["history.pushState(1, '', '/p?z'); location.reload()", '5173 GET /p?z', '/p?z'],
   ];
   for (const restarted of [false, true])

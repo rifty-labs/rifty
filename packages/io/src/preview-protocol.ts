@@ -129,10 +129,9 @@ export function parsePreviewPath(
   return { port, rest };
 }
 
-/**
- * SW ↔ preview page (ADR-0690). Each type names its version: a peer of another version neither asks
- * nor answers.
- */
+// SW ↔ preview page (ADR-0690). Each type names its version: a peer of another version neither asks
+// nor answers.
+
 /**
  * SW → page, a `Server-Timing` name on a frame's document: the only answer header a page reads
  * synchronously. Absent (an older SW, a scope narrower than the origin): the page keeps its prefix.

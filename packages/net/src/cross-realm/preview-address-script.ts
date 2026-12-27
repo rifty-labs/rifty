@@ -24,6 +24,8 @@ import {
  * own that is still blank. `watch` covers `about:` children too, they have no script of their own;
  * a frame's `load` never reaches the window, so that one is on the document;
  * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
+ * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
+ * costs the program nothing.
  */
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
@@ -52,7 +54,7 @@ const watch = (win) => {
 const doc = win.document;
 if (watched.has(doc)) return;
 watched.add(doc);
-const on = (type, listen, target = win) => target.addEventListener(type, listen, true);
+const on = (type, listen, target = win) => target.addEventListener(type, (e) => attempt(() => listen(e)), true);
 const click = (e) => { const link = e.composedPath().find(isLink); if (link) add(link.getAttribute('href'), link, e); };
 on('click', click);
 on('auxclick', click);
@@ -63,7 +65,7 @@ on('navigateerror', () => { went = 0; }, win.navigation);
 const wrap = (owner, name, before) => {
 const native = owner[name];
 owner[name] = { [name](...args) {
-before(this, args[0]);
+attempt(() => before(this, args[0]));
 const made = native.apply(this, args);
 if (made) windows.push(made);
 return made;
@@ -97,7 +99,7 @@ const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceW
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-})) : []).then(() => event.ports[0].postMessage(!!(navigation && mine(navigation))));
+})) : []).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
 });
 sw.startMessages();
 sw.controller?.postMessage({ type: '${PREVIEW_PAGE_LISTENS}' });
