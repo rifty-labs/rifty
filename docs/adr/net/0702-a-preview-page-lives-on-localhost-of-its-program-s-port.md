@@ -60,8 +60,8 @@ guard nothing.
 
 ## Consequences
 
-- Next 16, webpack-dev-server and Vite update their page on a deployed name with no setting
-  (`tests/e2e-hosted`, `tests/no-coi/no-coi-ports-event.spec.ts`).
+- webpack-dev-server and Vite update their page on a deployed name with no setting (`tests/e2e-hosted`;
+  Vite did before too, by its token).
 - A server that compares `Origin` with its own `http://localhost:<port>` or with `Host` accepts its page
   and refuses another port's, as in Node.
 - A program that has the site's name in an allow-list no longer needs it. One that compares `Origin` with

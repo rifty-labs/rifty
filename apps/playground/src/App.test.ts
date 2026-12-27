@@ -149,7 +149,7 @@ describe('http compat docs', () => {
 
   it('tells a dev server that checks Origin that its page is on localhost', () => {
     expect(httpCompatSrc).toContain('`Host` and `Origin` of a page on `http://localhost:<port>`');
-    expect(httpCompatSrc).toContain('without `allowedDevOrigins` or `allowedHosts`');
+    expect(httpCompatSrc).toContain('on a deployed site without `allowedHosts`');
     expect(httpCompatSrc).not.toContain('allow-list the exact');
   });
 });
