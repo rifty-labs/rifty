@@ -68,7 +68,6 @@ export {
 } from './sandbox-toolchain-realm.ts';
 export type {
   RuntimeToolchain,
-  ToolchainPeer,
   ToolchainRuntimeController,
   RuntimeCommandCall,
   RuntimeCommandObserver,

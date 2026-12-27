@@ -132,9 +132,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   /** Its guest dies in place before the final flush (ADR-0697); rejects busy during an owned op. */
   stopGuest(): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned peer only. */
-  close(): ToolchainPeer;
+  close(): Pick<ToolchainRuntimeController, 'fs' | 'stopGuest'>;
 }
-export type ToolchainPeer = Pick<ToolchainRuntimeController, 'fs' | 'stopGuest'>;
 
 interface PendingEval {
   resolve(result: EvalResult): void;

@@ -232,22 +232,19 @@ describe("a child's fs request once the owner's guest died before its final flus
     });
     getKernelHandlers().register('later', () => void ran.push('later'));
     const replies: unknown[] = [];
-    const ask = (method: string) => {
-      const reply = new MessageChannel();
-      reply.port2.onmessage = (event) => replies.push(event.data);
-      return port1.onmessage!.call(port1, {
+    // The reply port at the browser boundary: what the owner posts, in the call.
+    const ask = (method: string) =>
+      port1.onmessage!.call(port1, {
         data: { caller, bytes: encodeRequest({ method, payload: null }) },
-        ports: [reply.port1],
+        ports: [{ postMessage: (frame: unknown) => replies.push(frame), close() {} }],
       } as unknown as MessageEvent);
-    };
     await ask('later');
-    await vi.waitFor(() => expect(replies).toHaveLength(1));
+    expect(replies).toHaveLength(1);
     const inFlight = ask('held');
     owner.stopNoCoiChildRequests();
     release();
     await inFlight;
     await ask('later');
-    await new Promise((resolve) => setTimeout(resolve, 20));
     expect({ ran, replies: replies.length }).toEqual({ ran: ['later', 'held'], replies: 1 });
     port1.close();
     port2.close();

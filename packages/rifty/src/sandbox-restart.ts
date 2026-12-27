@@ -1,4 +1,6 @@
-import type { ToolchainPeer, ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
+import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
+
+type ToolchainPeer = ReturnType<ToolchainRuntimeController['close']>;
 
 export function restartBusyError(): Error {
   const error = new Error('sandbox restart is already active');

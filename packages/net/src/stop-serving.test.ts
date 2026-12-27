@@ -1,8 +1,9 @@
-// Its own file: `stopServing` is for good in a realm (ADR-0697).
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stopServing } from './builtins.ts';
 import { createServer } from './http/index.ts';
 import { listPorts } from './registry.ts';
+
+afterEach(() => void vi.useRealTimers());
 
 const listening = (port: number) =>
   new Promise<void>((resolve, reject) => {
@@ -11,9 +12,13 @@ const listening = (port: number) =>
     server.listen(port, () => resolve());
   });
 
-describe('stopServing (the no-COI owner before its final flush)', () => {
+describe('stopServing (the no-COI owner before its final flush, ADR-0697)', () => {
   it('ends every port and open claim of the realm', async () => {
-    await listening(7431);
+    // A manual clock: a claim's window is the realm's timer.
+    vi.useFakeTimers();
+    const bound = listening(7431);
+    await vi.advanceTimersByTimeAsync(1000);
+    await bound;
     const heard: string[] = [];
     const claiming = createServer();
     for (const name of ['listening', 'error', 'close']) claiming.on(name, () => heard.push(name));
@@ -21,7 +26,7 @@ describe('stopServing (the no-COI owner before its final flush)', () => {
     stopServing();
     expect(listPorts()).toEqual([]);
     // The dropped claim never settles; nothing binds.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await vi.advanceTimersByTimeAsync(1000);
     expect({ heard, ports: listPorts() }).toEqual({ heard: [], ports: [] });
   });
 });
