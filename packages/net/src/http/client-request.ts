@@ -361,12 +361,16 @@ export class ClientRequest extends EventEmitter {
     this.on('close', drop);
   }
 
-  /** Node renders the head into `_header`/`outputData` (a proxy agent re-renders it); rifty keeps no head string. */
-  _implicitHeader(): never {
-    throw new NotImplementedError(
-      'http.ClientRequest._implicitHeader',
-      'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
-    );
+  /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
+  _implicitHeader(): void {
+    if (this.#wire !== null)
+      throw new NotImplementedError(
+        'http.ClientRequest._implicitHeader',
+        'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
+      );
+    this.#wirePath = String(this.path);
+    this.#wire = this.#withConnection(this.#headers.wire());
+    this.#headers.sent = true;
   }
 
   get headersSent(): boolean {
@@ -620,10 +624,7 @@ export class ClientRequest extends EventEmitter {
   }
 
   #renderHeaders(): void {
-    if (this.#wire !== null) return;
-    this.#wirePath = String(this.path);
-    this.#wire = this.#withConnection(this.#headers.wire());
-    this.#headers.sent = true;
+    if (this.#wire === null) this._implicitHeader();
   }
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
