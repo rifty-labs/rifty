@@ -29,10 +29,10 @@ To end the exclusion (each step before the next):
 
 1. Bootstrap `isolate-guest` with a token: `NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/isolate-guest` (`--dry-run` first). `isolate-host` already exists.
 2. Trusted publisher on both: `bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/isolate-guest`, then `--only @riftydev/isolate-host`.
-3. Remove `--filter '!@riftydev/isolate-*'` from every copy (the test names them in `COPIES`) and empty `EXCLUDED` (`= []`) in `tools/checks/release-set.test.ts`; update the counts and the isolate mentions here, in `README.md` §Packages («Seventeen names … in lockstep»), in the header comments of `release.yml`, `first-publish.sh`, `setup-trusted-publishers.sh`, in `packages/isolate-host/README.md` §Sandbox template, and in `tools/publishing/third-party-notices.mjs` (`PUBLISH_ROOTS`) — 20 names per tag.
+3. Remove `--filter '!@riftydev/isolate-*'` from every copy (the test names them in `COPIES`) and empty `EXCLUDED` (`= []`) in `tools/checks/release-set.test.ts`; update the counts and the isolate mentions here, in `README.md` §Packages («Eighteen names … in lockstep»), in the header comments of `release.yml`, `first-publish.sh`, `setup-trusted-publishers.sh`, in `packages/isolate-host/README.md` §Sandbox template, and in `tools/publishing/third-party-notices.mjs` (`PUBLISH_ROOTS`) — 20 names per tag.
 4. The next tag publishes both at the tag version on `latest`.
 
-Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow every copy to `--filter '!@riftydev/isolate-guest'` and `EXCLUDED` to `['@riftydev/isolate-guest']` (18 names per tag).
+Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow every copy to `--filter '!@riftydev/isolate-guest'` and `EXCLUDED` to `['@riftydev/isolate-guest']` (19 names per tag).
 
 Release notes: the `rifty-release` skill writes a tag's notes from the CHANGELOGs; the isolate packages' entries are not part of a tag's release, so they stay out of its notes while excluded.
 

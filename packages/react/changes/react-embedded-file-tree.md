@@ -1,1 +1,2 @@
 - Add a headless `RiftyFileTree` with source browsing, shared editor selection and conditional create, rename and confirmed delete.
+- Preserve inline resets and mixed border widths over editor and preview theme defaults.

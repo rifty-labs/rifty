@@ -54,6 +54,15 @@ function Host() {
       <button type="button" onClick={() => setStyle(style ? undefined : { border: 'none' })}>
         Toggle border removal
       </button>
+      <button type="button" onClick={() => setStyle(style ? undefined : { all: 'unset' })}>
+        Toggle reset
+      </button>
+      <button
+        type="button"
+        onClick={() => setStyle(style ? undefined : { borderWidth: 4, borderTop: 'var(--accent)' })}
+      >
+        Toggle mixed border
+      </button>
       <button type="button" onClick={() => setActive(active === first ? second : first)}>
         Switch project
       </button>

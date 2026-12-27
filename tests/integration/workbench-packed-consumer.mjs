@@ -1258,7 +1258,14 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
+  // A second copy must drop old Workbench chunks and keep the host's other assets.
+  await run('node', ['copy-assets.mjs'], { cwd: consumerRoot });
+  const staged = resolve(consumerRoot, 'build/public');
+  await writeFile(resolve(staged, 'rifty/obsolete.js'), 'old chunk', { flag: 'wx' });
+  await writeFile(resolve(staged, 'host.txt'), 'host', { flag: 'wx' });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  await assert.rejects(stat(resolve(consumerRoot, 'dist/rifty/obsolete.js')), { code: 'ENOENT' });
+  assert.equal(await readFile(resolve(consumerRoot, 'dist/host.txt'), 'utf8'), 'host');
   await cp(resolve(repoRoot, 'tests/integration/fixtures/embed-editor'), consumerRoot, {
     recursive: true,
   });

@@ -73,6 +73,7 @@ export async function proveEditorFaults(browser, url) {
   const section = page.locator('.code');
   const editorStatus = section.getByRole('status');
   await page.evaluate(() => {
+    document.body.style.setProperty('--accent', '7px dotted red');
     document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor');
     document.body.style.setProperty('--rifty-files-color', '#127');
   });
@@ -88,6 +89,15 @@ export async function proveEditorFaults(browser, url) {
   await expect(section).toHaveCSS('border-top-style', 'none');
   await button('Toggle border removal').click();
   await expect(section).toHaveCSS('border-top-width', '5px');
+  await button('Toggle reset').click();
+  await expect(section).toHaveCSS('border-top-style', 'none');
+  await button('Toggle reset').click();
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  await button('Toggle mixed border').click();
+  await expect(section).toHaveCSS('border-top-width', '7px');
+  await expect(section).toHaveCSS('border-right-width', '4px');
+  await button('Toggle mixed border').click();
+  await expect(section).toHaveCSS('border-right-width', '5px');
   assert.ok(await mounted.evaluate((element) => element.isConnected));
   await expect(lines).toContainText('Xα');
   await expect(saved).toBeEnabled();
