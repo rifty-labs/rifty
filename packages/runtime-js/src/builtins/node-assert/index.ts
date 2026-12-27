@@ -2,7 +2,7 @@
 import { nodeInternals, primordials } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { Parser } from 'acorn';
-import { errorPlace } from '../../internal/error-stack-hook.ts';
+import { errorPlace, scriptText } from '../../internal/error-stack-hook.ts';
 import { findSourceMap, getSourceLine, getSourceMapsSupport } from '../../source-maps/index.ts';
 import { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual } from '../deep-equal/bindings.ts';
 import { publicNodeProcess } from '../process-public.ts';
@@ -31,7 +31,8 @@ export function nodeAssert(): AssertModule {
     Parser,
     getColorDepth: () => getColorDepth(),
     errorPlace,
-    readText: (path) => utf8.decode(syncMirror().readFileBytesSync(path)),
+    scriptText: (url) =>
+      scriptText(url, (file) => utf8.decode(syncMirror().readFileBytesSync(file))),
     sourceMaps: { getSourceMapsSupport, findSourceMap, getSourceLine },
   });
   return loaded;

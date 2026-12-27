@@ -1,7 +1,7 @@
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
-import { setScriptText } from '../internal/error-stack-hook.ts';
+import { checksum, setScriptText } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
@@ -255,7 +255,7 @@ export function compileCjsSource(
   }
 
   // A file's text is read again when it is asked for; a hook's is nowhere else.
-  setScriptText(sourceURLOf(filename), read === undefined ? sourceText : sourceText.length);
+  setScriptText(sourceURLOf(filename), read === undefined ? sourceText : checksum(sourceText));
   keepSourceMap(filename, sourceText, moduleObject);
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
   return fn.call(

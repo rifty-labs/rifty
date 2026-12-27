@@ -18,7 +18,7 @@
  * to it. A guest can reach that object too: it holds nothing a guest cannot do
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
-import { realmRecord } from '@riftydev/io';
+import { primordials, realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFiles,
@@ -34,18 +34,18 @@ import { withoutNames } from './async-context-text.ts';
 
 /** An error's text over its CallSites; `undefined`: the default's. */
 export type StackFormat = (error: object, trace: readonly unknown[]) => string | undefined;
-/**
- * What a script ran: its text, the length of its file's text, or a way to the text while the script
- * lives.
- */
+/** What a script ran: its text, the `checksum` of its file's, or a way to the text while the script lives. */
 export type ScriptText = string | number | (() => string | undefined);
-/** A place of a script, line and column from 1 in its source. */
-export interface ErrorPlace {
-  /** A module's file, an ES module's URL. */
-  readonly name: string;
+/** A place as V8 tells it, line and column from 1. */
+interface ScriptPlace {
+  readonly url: string;
   readonly line: number;
   readonly column: number;
-  readonly text: ScriptText | undefined;
+}
+/** A place in a script's source. */
+export interface ErrorPlace extends ScriptPlace {
+  /** A module's file, an ES module's URL. */
+  readonly name: string;
 }
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -62,7 +62,7 @@ interface StackHookOwner {
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
   readonly texts: Map<string, ScriptText>;
-  readonly placeOf: (error: object) => ErrorPlace | undefined;
+  readonly placeOf: (error: object) => ScriptPlace | undefined;
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -129,6 +129,15 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   setSourceColumn(url, columnsOf(shifts));
 }
 
+const { imul } = Math;
+const charCodeAt = primordials.StringPrototypeCharCodeAt as (text: string, at: number) => number;
+const replaceFirst = primordials.RegExpPrototypeSymbolReplace as (
+  re: RegExp,
+  text: string,
+  to: string,
+) => string;
+const withoutHashbang = (text: string) => replaceFirst(/^#!.*/, text, '');
+
 const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/)){0,1000}\*\/|\/\/.{0,1000}[\n\r\u2028\u2029]`;
 /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; comments may stand between. */
 const ASSIGNS_HOOK = new RegExp(
@@ -169,15 +178,56 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
+/** Tells one text from another; 1.5 ms for 1 MB. */
+export function checksum(text: string): number {
+  let sum = text.length;
+  for (let i = 0; i < text.length; i++) sum = (imul(sum, 31) + charCodeAt(text, i)) | 0;
+  return sum;
+}
+
 /** The text of the script named `url`; none: it is gone. */
 export function setScriptText(url: string, text: ScriptText | undefined): void {
   if (text === undefined) owner.texts.delete(url);
   else owner.texts.set(url, text);
 }
 
+/** The text the script named `url` ran, `read` of its file where that still has it. */
+export function scriptText(url: string, read: (file: string) => string): string | undefined {
+  const known = owner.texts.get(url);
+  if (typeof known === 'function') return known();
+  if (typeof known !== 'number') return known;
+  const text = withoutHashbang(read(owner.modules.get(url) ?? url));
+  return checksum(text) === known ? text : undefined;
+}
+
+const sourceColumnOf = (url: string, line: number, column: number): number =>
+  owner.shifted.get(url)?.(line, column) ?? column;
+
+/** The module's file and the source's column of a place V8 names by the script; none: no module's. */
+export function modulePlace(
+  url: string,
+  line: number,
+  column: number,
+): { readonly file: string; readonly column: number } | undefined {
+  const file = owner.modules.get(url);
+  if (file === undefined) return undefined;
+  return { file, column: sourceColumnOf(url, line, column) };
+}
+
 /** V8's `getErrorSourcePositions`: the first frame of `error`, whose stack nothing has read. */
 export function errorPlace(error: object): ErrorPlace | undefined {
-  return owner.placeOf(error);
+  const place = owner.placeOf(error);
+  if (place === undefined) return undefined;
+  const { url, line, column } = place;
+  // V8 counts a script's `columnOffset` in, on its first line, for the text it does not move.
+  const offset = line === 1 ? (parseIdentity(url)?.columnOffset ?? 0) : 0;
+  const own = modulePlace(url, line, column);
+  return {
+    url,
+    line,
+    name: own?.file ?? url,
+    column: (own?.column ?? sourceColumnOf(url, line, column)) + offset,
+  };
 }
 
 /**
@@ -298,7 +348,7 @@ function createOwner(): StackHookOwner {
     value: ErrorPrepareStackTrace,
   } as PropertyDescriptor;
 
-  function placeOf(error: object): ErrorPlace | undefined {
+  function placeOf(error: object): ScriptPlace | undefined {
     const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
     let site: NodeJS.CallSite | undefined;
     // V8's own CallSite: the text is the running one's, line for line the source's.
@@ -316,15 +366,7 @@ function createOwner(): StackHookOwner {
     const url = site?.getScriptNameOrSourceURL();
     const line = site?.getLineNumber();
     const column = site?.getColumnNumber();
-    if (!url || !line || !column) return undefined;
-    // V8 counts a script's `columnOffset` in, on its first line, for the text it does not move.
-    const offset = line === 1 ? (parseIdentity(url)?.columnOffset ?? 0) : 0;
-    return {
-      name: modules.get(url) ?? url,
-      line,
-      column: (shifted.get(url)?.(line, column) ?? column) + offset,
-      text: texts.get(url),
-    };
+    return url && line && column ? { url, line, column } : undefined;
   }
 
   // --- ADR-0450: the accessor an offset script installs ---

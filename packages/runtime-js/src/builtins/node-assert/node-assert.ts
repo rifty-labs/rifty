@@ -33,8 +33,8 @@ export interface AssertHost {
   readonly getColorDepth: () => number;
   /** Where V8 made an error whose stack nothing has read. */
   readonly errorPlace: (error: object) => ErrorPlace | undefined;
-  /** A file of the program, as Node decodes a module. */
-  readonly readText: (path: string) => string;
+  /** The text a script ran, by V8's name of the script. */
+  readonly scriptText: (url: string) => string | undefined;
   readonly sourceMaps: {
     readonly getSourceMapsSupport: () => { readonly enabled: boolean };
     readonly findSourceMap: (name: string) => object | undefined;
@@ -50,24 +50,19 @@ export type CreateNodeAssert = (
 ) => (id: string) => unknown;
 
 interface TextPrimordials {
-  readonly RegExpPrototypeSymbolReplace: (re: RegExp, text: string, to: string) => string;
   readonly RegExpPrototypeSymbolSplit: (re: RegExp, text: string) => readonly string[];
 }
 
 export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertModule {
-  const { RegExpPrototypeSymbolReplace, RegExpPrototypeSymbolSplit } =
-    host.primordials as typeof host.primordials & TextPrimordials;
+  const { RegExpPrototypeSymbolSplit } = host.primordials as typeof host.primordials &
+    TextPrimordials;
   const { sourceMaps } = host;
 
-  function textOf({ text, name }: ErrorPlace): string | undefined {
-    if (typeof text === 'function') return text();
-    if (typeof text !== 'number') return text;
+  function textOf({ url }: ErrorPlace): string | undefined {
     try {
-      const now = RegExpPrototypeSymbolReplace(/^#!.*/, host.readText(name), '');
-      // Another length: not the text that runs.
-      return now.length === text ? now : undefined;
+      return host.scriptText(url);
     } catch {
-      return undefined;
+      return undefined; // Its file is gone.
     }
   }
 
