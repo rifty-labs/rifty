@@ -94,6 +94,50 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(reads.get('/pkg/package.json')).toBe(1);
   });
 
+  it('asks the store once for a package.json, there or not, and for nothing Node does not', async () => {
+    const backing = new MemoryFsSync();
+    backing.loadFixture({
+      '/app/entry.js': "module.exports = require('pkg') + require('./lib/one.js');\n",
+      '/app/lib/one.js': "module.exports = require('./two') + require('pkg');\n",
+      '/app/lib/two.js': "module.exports = '2';\n",
+      '/app/node_modules/pkg/package.json': '{"main":"dist/main.js"}',
+      '/app/node_modules/pkg/dist/main.js': "module.exports = require('./part.js');\n",
+      '/app/node_modules/pkg/dist/part.js': "module.exports = 'pkg';\n",
+    });
+    const { fs, calls } = countAllFsCalls(backing);
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    expect(loader.require('/app/entry.js', '/app/start.js')).toBe('pkg2pkg');
+
+    const files = calls.map((call) => call.slice(call.indexOf('(') + 1, -1));
+    const manifests = files.filter((file) => file.endsWith('/package.json'));
+    expect(manifests.length).toBe(new Set(manifests).size);
+    expect(manifests).toContain('/app/node_modules/pkg/dist/package.json');
+    // `/app/lib/node_modules` is not there: the directory is asked for, nothing below it.
+    expect(files.filter((file) => file.startsWith('/app/lib/node_modules'))).toStrictEqual([
+      '/app/lib/node_modules',
+    ]);
+    // A file of the program: found, then read; asking for others it is not looked at again.
+    expect(calls.filter((call) => call.includes('/pkg/dist/main.js'))).toStrictEqual([
+      'statSyncOrNull(/app/node_modules/pkg/dist/main.js)',
+      'readFileBytesSync(/app/node_modules/pkg/dist/main.js)',
+      'statSyncOrNull(/app/node_modules/pkg/dist/main.js)',
+    ]);
+  });
+
+  it('keeps that no package.json was there until any invalidate', () => {
+    for (const id of ['/pkg/a.js', undefined]) {
+      const fs = new MemoryFsSync();
+      fs.loadFixture({ '/pkg/a.js': '', '/pkg/b.js': '', '/pkg/c.js': '' });
+      const { resolver, invalidate } = createModuleLoader(fs);
+      const typeOf = (file: string) => resolver.resolve(file, { fromFile: file, esm: false });
+      expect(typeOf('/pkg/a.js').packageType).toBeUndefined();
+      fs.loadFixture({ '/pkg/package.json': '{"type":"module"}' });
+      expect(typeOf('/pkg/b.js').packageType).toBeUndefined();
+      invalidate(id);
+      expect(typeOf('/pkg/c.js').packageType).toBe('module');
+    }
+  });
+
   it('edit package.json -> invalidate() -> next read returns the FRESH value (THE gate)', () => {
     const { fs } = countingFs();
     fs.loadFixture({
