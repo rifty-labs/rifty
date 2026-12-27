@@ -44,14 +44,15 @@ function previewErrorResponse(body: string, status: number, transportErrorToken:
 /**
  * An `EventSource` connects again after a lost connection, not after a broken answer of a service
  * worker (Chromium: canceled) or one that is no event stream. So a server that is gone is a failed
- * connection, and one that goes ends its stream.
+ * connection, and one that goes ends its stream. A `fetch` that asks for both as an `EventSource`
+ * does cannot be told from it here.
  */
 export function forEventSource(request: Request, answer: Response, token: string): Response {
-  // No `fetch` has both unless it asks for them.
   if (request.headers.get('accept') !== 'text/event-stream' || request.cache !== 'no-store')
     return answer;
   if (answer.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === token) return Response.error();
-  const reader = answer.body?.getReader();
+  const type = answer.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  const reader = type === 'text/event-stream' ? answer.body?.getReader() : undefined;
   if (reader === undefined) return answer;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {

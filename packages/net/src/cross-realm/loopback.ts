@@ -470,12 +470,14 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
  * (ADR-0671) one that has just begun to listen may still accept within `probeMs`. A realm that holds
  * it is waited for without a clock, as a connection in the kernel's backlog is; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
+ * `table`: whether the server's realm has the table of ports too.
  */
 export async function requestSiblingRealm(
   port: number,
   { url, method, headers, body, signal }: HttpExchangeRequest,
   probeMs: number,
   refused: Error,
+  table = hasPortTable(),
 ): Promise<Response> {
   // The connection on this process's event loop, from the start; its clock asks who is there.
   let ask = async (): Promise<void> => {};
@@ -483,9 +485,9 @@ export async function requestSiblingRealm(
   const socket = setInterval(() => void ask().catch((err) => failed(err)), probeMs);
   let holder: number;
   try {
-    [holder] = await Promise.all([portHolder(port), holdRealm()]);
+    [holder] = await Promise.all([portHolder(port, table), holdRealm()]);
     signal.throwIfAborted();
-    if (hasPortTable()) {
+    if (table) {
       if (holder === 0) throw refused;
       if (portOwner(port) !== holder) throw connectionReset();
     }
@@ -541,7 +543,7 @@ export async function requestSiblingRealm(
       if (owner !== undefined) {
         if (!(await realmAlive(owner))) gone(hangUp(), () => true);
       } else if (holder === 0) exchange.reset(refused);
-      else if ((await portHolder(port)) !== holder) letGo();
+      else if ((await portHolder(port, table)) !== holder) letGo();
       else if (owner === undefined && !exchange.over.aborted)
         portChannel.post({ probe: requestId, sent });
     };
@@ -554,7 +556,7 @@ export async function requestSiblingRealm(
       // It had heard the request, or this is to an earlier one.
       if (owner !== undefined || of !== sent) return;
       // Only here is a request sent again: its run has the port from `listen` on, but never heard it.
-      if (hasPortTable() && portOwner(port) === holder) send();
+      if (table && portOwner(port) === holder) send();
       else letGo();
     };
     exchange.onHead = (head) => {

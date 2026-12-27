@@ -17,7 +17,7 @@ Between two processes, COI Workbench in Chromium, 2026-12-25; Node 24.16.0 gives
 |---|---|
 | `res.end(x); process.exit()` | `ECONNRESET` |
 | `req.end(x, () => process.exit())`, `http.request` | the server never sees the request |
-| `res.end(x, () => process.exit())`, exit on `'finish'`, `'close'` or in `server.close()`'s callback | the whole answer, 2 s later |
+| `res.end(x, () => process.exit())`, exit on `'finish'`, `'close'` or in `server.close()`'s callback | the whole answer, 2 s later; one with more than 2.5 MiB still unread is cut |
 
 `exit()` parks the thread. The body goes from `Reply` to the channel in promise jobs behind a `ReadableStream`. A
 parked thread runs none. Chromium ends it by force 2 s later and lets the jobs still queued run: that is how the third
@@ -26,6 +26,10 @@ row arrives (`fetch-loopback.spec.ts`, "what a program sent"), not by design of 
 
 The preview, a client like any other since ADR-0688 (2026-12-26): the first row is a 502, the third the whole page after
 about 2 s. After a `server.close()` without `exit()` the page comes at once.
+
+A larger answer (PR #1722 review, 2026-12-27; 4 and 20 MB, `res.end(x, () => process.exit())`): the client has the
+head, then the body breaks (before ADR-0688 a 502 in the preview). `Reply.whenReady` calls a body that was given whole
+done at once, so `'finish'` comes before the rest has gone out; Node's comes once the kernel has taken all of it.
 
 Node's kernel has the bytes when `write()` returns.
 

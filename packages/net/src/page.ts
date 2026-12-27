@@ -1,0 +1,12 @@
+/**
+ * What a page needs of this package at its start: the exchange with a server and the script for its
+ * HTML come with the first request. Only here: whatever the root exports a bundler loads at once, in
+ * the workers too.
+ */
+export {
+  bridgeCrossRealmPreview,
+  type CrossRealmPortHandler,
+  type PreviewDispatchStruct,
+} from './cross-realm/preview-port.ts';
+export { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
+export { registryOrigin } from './http/registry-route.ts';

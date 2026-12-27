@@ -1,4 +1,5 @@
-import { bridgeCrossRealmPreview, registerPort, unregisterPort } from '@riftydev/net';
+import { registerPort, unregisterPort } from '@riftydev/net';
+import { bridgeCrossRealmPreview } from '@riftydev/net/page';
 import { mountPlaygroundPreviewBridge } from './preview-bridge-wiring.ts';
 
 /**
