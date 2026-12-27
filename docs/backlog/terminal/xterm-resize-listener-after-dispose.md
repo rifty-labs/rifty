@@ -1,9 +1,9 @@
 ---
 area: terminal
 status: draft
-title: xterm 5.5.0 leaves a window resize listener after each disposed terminal
+title: xterm 5.5.0 retains resize listeners and can read a disposed viewport
 created: 2026-12-27
-why: Reopening terminals on a long-lived page accumulates device pixel ratio monitors
+why: Remounts accumulate device pixel ratio monitors and immediate disposal can raise a page error
 sources: [packages/react/package.json, packages/terminal/package.json, apps/playground/package.json]
 code: [packages/react/src/terminal-view.ts, packages/terminal/src/terminal.ts, apps/playground/src/components/TerminalPanel.tsx]
 ---

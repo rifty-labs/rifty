@@ -21,7 +21,7 @@
           console.log('stdin=' + keys + '.');
         });
         process.stdout.on('resize', () => {
-          console.log('rows=' + process.stdout.rows + '.');
+          console.log('rows=' + process.stdout.rows + '. cols=' + process.stdout.columns + '.');
         });
         export default { clearScreen: false };
       `,

@@ -116,9 +116,11 @@ height via class or style (default 16rem), and set the inherited colors
 `--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
 Give additional views distinct `aria-label` values.
 
-For a split panel, use `style={{ height: '100%' }}` inside a parent with
-a definite height. With no height to resolve that percentage against,
-the terminal falls back to one line. Omit the height for the 16rem default.
+For a split panel, give the parent a definite height and set
+`style={{ height: '100%' }}` on the terminal. It fills the available width.
+If the layout sizes the panel from its contents, the terminal contributes
+16ch of width and one line for an unresolved percentage height. Use
+`min-inline-size: 0` on a flex or grid panel that must shrink below 16ch.
 
 Each view shows the same running command. The last resized view sets the
 process dimensions. The preview command receives xterm input through a pipe,

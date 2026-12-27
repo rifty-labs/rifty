@@ -8,9 +8,9 @@ const layout = `
 ${styles}
 :host { display: block; height: 16rem; }
 .surface {
-  all: initial; display: block; overflow: hidden;
-  /* Fill a definite host. Only one line contributes to intrinsic panel height. */
-  height: 1lh; min-height: 100%; max-height: 100%;
+  all: initial; display: block; height: 100%; overflow: hidden;
+  /* FitAddon must measure the host independently of the screen it resizes. */
+  contain: size; contain-intrinsic-size: 16ch 1lh;
   visibility: inherit; pointer-events: inherit;
 }
 .xterm .composition-view {

@@ -3,4 +3,4 @@
 - Keep terminal text aligned under host styles, theme the cursor and selection, and let Escape then Tab or Shift+Tab move focus out.
 - Show in-progress IME text in the terminal colors and render ANSI underline, overline and strikethrough.
 - Keep selected text readable with the installed xterm stylesheet and respect host visibility and pointer events.
-- Let percentage-height terminals shrink with grid and flex panels without squeezing sibling views.
+- Fit grid and flex panels on both axes without resizing the host from the terminal’s own screen.

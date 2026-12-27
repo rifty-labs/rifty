@@ -155,8 +155,15 @@ async function checkSplitLayout(page, primary, split) {
   const panels = page.locator('#panels');
   const sibling = panels.getByText('Host panel');
   const mounted = await primary.locator('.xterm').elementHandle();
+  const peer = await split.locator('.xterm').elementHandle();
   const rows = primary.locator('.xterm-rows > div');
   const lineHeight = await rows.first().evaluate((row) => row.getBoundingClientRect().height);
+  const cellWidth = await primary.locator('.xterm-rows').evaluate((line) => {
+    const css = getComputedStyle(line);
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.font = `${css.fontSize} ${css.fontFamily}`;
+    return context.measureText('W').width;
+  });
   const lastSize = split
     .locator('.xterm-rows > div')
     .filter({ hasText: /^rows=/u })
@@ -177,23 +184,64 @@ async function checkSplitLayout(page, primary, split) {
       await expect(primary).toHaveCSS('height', `${pixels / 2}px`);
       const expected = Math.floor(pixels / 2 / lineHeight);
       await expect(rows).toHaveCount(expected);
-      if (step > 0) await expect(lastSize).toHaveText(`rows=${expected}.`);
+      if (step > 0) await expect(lastSize).toContainText(`rows=${expected}.`);
+    }
+  }
+
+  async function expectColumns(width) {
+    await expect(primary).toHaveCSS('width', `${width}px`);
+    const screen = primary.locator('.xterm-screen');
+    await expect
+      .poll(() => screen.evaluate((node) => node.offsetWidth))
+      .toBeGreaterThan(width * 0.75);
+    await expect.poll(() => screen.evaluate((node) => node.offsetWidth)).toBeLessThanOrEqual(width);
+    const columns = Math.round((await screen.evaluate((node) => node.offsetWidth)) / cellWidth);
+    await expect(lastSize).toHaveText(`rows=${await rows.count()}. cols=${columns}.`);
+  }
+  for (const display of ['grid', 'flex']) {
+    await panels.evaluate((node, display) => {
+      node.style.cssText = `display:${display}; grid-template-columns:1fr 1fr; height:340px`;
+    }, display);
+    for (const width of [800, 1200, 800]) {
+      await panels.evaluate((node, width) => {
+        node.style.width = `${width}px`;
+      }, width);
+      await expect(sibling).toHaveCSS('width', `${width / 2}px`);
+      await expectColumns(width / 2);
     }
   }
   await panels.evaluate((node) => {
-    node.style.flexDirection = 'row';
     node.lastElementChild.style.flex = 'initial';
   });
-  await expect(primary).toBeVisible();
+  const intrinsic = await primary.evaluate((node) => node.offsetWidth);
+  assert.ok(intrinsic >= 100, `Auto width ${intrinsic}px`);
+  await expectColumns(intrinsic);
   await panels.evaluate((node) => {
+    node.style.display = 'none';
+  });
+  await expect(primary).toBeHidden();
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.width = '96px';
+    node.lastElementChild.style.height = '170px';
     node.style.cssText = '';
   });
+  await expect(rows).toHaveCount(Math.floor(170 / lineHeight));
+  await expectColumns(96);
+  await panels.evaluate((node) => {
+    node.lastElementChild.style.height = '';
+  });
   await expect(primary).toBeVisible();
+  await expect(rows).toHaveCount(1);
   assert.ok(await mounted.evaluate((node) => node.isConnected));
+  assert.ok(await peer.evaluate((node) => node.isConnected));
 }
 
 async function terminalIo(browser, url) {
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.terminalErrors = [];
+    window.addEventListener('error', (event) => window.terminalErrors.push(event.message));
+  });
   await page.goto(new URL('terminal-io.html', url).href);
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
   const primary = page.getByRole('region', { name: 'Terminal' });
@@ -229,6 +277,7 @@ async function terminalIo(browser, url) {
   await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
   await checkComposition(page, primary, split);
   await checkSplitLayout(page, primary, split);
+  assert.deepEqual(await page.evaluate(() => window.terminalErrors), []);
   await page.evaluate(() => window.closeProject());
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();
