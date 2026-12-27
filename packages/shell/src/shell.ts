@@ -644,7 +644,8 @@ export class Shell {
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
     let closed = false;
-    const output = untilClosed(() => closed);
+    const detached = (): boolean => closed || options.detached?.() === true;
+    const output = untilClosed(detached);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
@@ -665,6 +666,7 @@ export class Shell {
       stdin: stdin?.reader && interruptible(stdin.reader, signal),
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
+      detached,
       foreground: (becomes && foreground?.outer) || foreground,
       ...process,
       hostRun: options.hostRun,
@@ -700,7 +702,8 @@ export class Shell {
       closed = true;
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
-      if (signal.aborted && err === signal.reason) throw new Interrupted();
+      if (signal.aborted && (err === signal.reason || options.detached?.()))
+        throw new Interrupted();
       // Clean shell diagnostic — never dump a JS stack trace to the terminal.
       // Commands throw NotImplementedError for unsupported flags/features; its
       // message ("Not implemented: shell.X.flag (…)") is the right altitude.

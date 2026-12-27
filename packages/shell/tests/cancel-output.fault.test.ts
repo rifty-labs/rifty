@@ -95,6 +95,43 @@ it.each(['late', 'late >log 2>&1', 'late >>log 2>&1'])(
   },
 );
 
+// An inner shell opens its own redirects and waits for its own command (ADR-0230).
+it.each([
+  ['cancelled', "sh -c 'late >log 2>&1'", 130],
+  ['cancelled', 'sh late.sh', 130],
+  ['cancelled', "env timeout 9 sh -c 'late >log 2>&1'", 130],
+  ['cut by timeout', "timeout 0.01 sh -c 'late >log 2>&1'", 124],
+  ['cut by timeout', 'timeout 0.01 xargs late <late.sh >log 2>&1', 124],
+])('%s: %s leaves the next command’s file alone', async (how, line, status) => {
+  const sh = shell();
+  const stop = new AbortController();
+  const started = gate();
+  const resume = gate();
+  const ended = gate();
+  sh.registerCommand('late', async (_, { stdout }) => {
+    stdout.write('a');
+    started.open();
+    await resume.ready;
+    stdout.write('stale');
+    // The inner shell has its turn to report the rejection.
+    setImmediate(ended.open);
+    throw new Error('late rejection');
+  });
+  await sh.run("echo 'late >log 2>&1' >late.sh");
+  const run = sh.run(line, {
+    signal: stop.signal,
+    awaitAbortSettlement: how === 'cut by timeout',
+  });
+  await started.ready;
+  if (how === 'cancelled') stop.abort();
+  expect((await run).exitCode).toBe(status);
+  expect((await sh.run('cat log')).stdout).toBe('a');
+  await sh.run('echo OK >log');
+  resume.open();
+  await ended.ready;
+  expect((await sh.run('cat log')).stdout).toBe('OK\n');
+});
+
 it('keeps a supervised child’s final bytes and signal through physical exit', async () => {
   const sh = shell();
   const stop = new AbortController();
@@ -135,25 +172,31 @@ it('a job outlives the interrupted foreground on the same output', async () => {
   expect(output).toEqual(['job']);
 });
 
-it('does not start the command when a held redirect is finally opened', async () => {
-  const opening = gate();
-  const release = gate();
-  const sh = new Shell({
-    fileSystem: new MemoryFsSync(),
-    mutationGuard: async (_, apply) => {
-      opening.open();
-      await release.ready;
-      return apply();
-    },
-  });
-  const stop = new AbortController();
-  const run = sh.run('touch stale >log', { signal: stop.signal });
-  await opening.ready;
-  stop.abort();
-  release.open();
-  expect((await run).exitCode).toBe(130);
-  expect((await sh.run('test -e stale')).exitCode).toBe(1);
-});
+it.each(['touch stale >log >kept', '>log >kept'])(
+  '%s: cancelled while its first file opens, does nothing more',
+  async (line) => {
+    const opening = gate();
+    const release = gate();
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/kept', new TextEncoder().encode('kept'));
+    const sh = new Shell({
+      fileSystem: fs,
+      mutationGuard: async (_, apply) => {
+        opening.open();
+        await release.ready;
+        return apply();
+      },
+    });
+    const stop = new AbortController();
+    const run = sh.run(line, { signal: stop.signal });
+    await opening.ready;
+    stop.abort();
+    release.open();
+    expect((await run).exitCode).toBe(130);
+    expect((await sh.run('cat kept')).stdout).toBe('kept');
+    expect((await sh.run('test -e stale')).exitCode).toBe(1);
+  },
+);
 
 it('drains accepted bytes through the host guard and leaves the same descriptor writable', async () => {
   const writing = gate();
