@@ -59,7 +59,7 @@ export {
   type TemplateEntry,
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
-export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
+export { assertReadRange, assertWriteRange, replicaRetry, type ReplicaRetry } from '../fs-sync.ts';
 export {
   type AskedPath,
   absoluteWalkPath,
@@ -80,6 +80,5 @@ export { mirrorReads } from '../mirror/client.ts';
 export { mirrorBuffer, mirrorSupported } from '../mirror/layout.ts';
 export { ShmMirrorPublisher } from '../mirror/publisher.ts';
 export { initializeBackend } from '../boot.ts';
-export type { ReplicaFailureReport } from '../opfs-sync-types.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';
 export { takeTurns } from '../turns.ts';

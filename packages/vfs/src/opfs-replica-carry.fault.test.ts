@@ -19,9 +19,9 @@
  * the host's speed.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { replicaRetry } from './fs-sync.ts';
 import { decodeSegment } from './opfs-replica-codec.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
-import type { ReplicaFailureReport } from './opfs-sync-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
 const REPLICA_GATHER_MS = 100;
@@ -520,20 +520,22 @@ it('a scoped retry restores the live replacement including a child already heale
   expect((await fs.flush()).total).toBeGreaterThan(24);
   full = false;
   put('/deps/healed', 5);
-  const report: ReplicaFailureReport = await fs.flush();
+  const report = await fs.flush();
   expect(report.anyFailure?.((path) => path === '/deps/healed')).toBe(false);
   expect(report.failures.every((f) => f.path.startsWith('/other'))).toBe(true);
   const before = fs.lstatSync('/deps/healed');
   const matches = (path: string) => !path.startsWith('/other');
   full = true;
   const attempts = disk.activity;
-  report.retryReplicaFailures?.(matches);
-  const failed: ReplicaFailureReport = await fs.flush();
+  const retry = replicaRetry(fs);
+  if (!retry) throw new Error('expected a replica');
+  retry(matches);
+  const failed = await fs.flush();
   expect(disk.activity).toBeGreaterThan(attempts);
   expect(failed.anyFailure?.(matches)).toBe(true);
   full = false;
   const heads = disk.heads.length;
-  failed.retryReplicaFailures?.(matches);
+  retry(matches);
   const kept = await fs.flush();
   expect(disk.heads).toHaveLength(heads + 1);
   expect(kept.total).toBe(24);
