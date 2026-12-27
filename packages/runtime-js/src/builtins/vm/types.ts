@@ -42,6 +42,7 @@ export interface CompiledScript {
 
 /** The `host` engine, which also compiles functions outside any context. */
 export interface HostVmEngine extends VmEngine {
+  createGlobal(codeGeneration?: ContextCodeGeneration): ContextObject;
   /** `vm.compileFunction`, its arguments' checks included; `caller`: whose callers a `SyntaxError`'s stack starts at. */
   compileFunction(
     code: unknown,
@@ -57,6 +58,8 @@ export interface VmEngine {
   readonly name: 'quickjs' | 'host';
   /** Called when a fresh object is contextified (createContext). */
   initContext(context: ContextObject, codeGeneration?: ContextCodeGeneration): void;
+  /** The global object of a new context made for no object (`DONT_CONTEXTIFY`), where the engine can. */
+  createGlobal?(codeGeneration?: ContextCodeGeneration): ContextObject;
   /** Run a script against a contextified object; return the completion value. */
   run(script: CompiledScript, context: ContextObject): unknown;
   /**

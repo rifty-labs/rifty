@@ -342,23 +342,24 @@ export function createContext<T extends Record<string, unknown> = Record<string,
 ): T {
   if (isVmContext(contextObject)) return contextObject as T;
   const codeGeneration = normalizeContextCodeGeneration(options);
-  if (contextObject === DONT_CONTEXTIFY) {
-    throw new NotImplementedError(
-      'vm.createContext.DONT_CONTEXTIFY',
-      "the vm engines contextify a given object only; handing out a fresh realm's own global is not supported",
-    );
-  }
   if (contextObject === null) {
     throw new TypeError('The "object" argument must be of type object. Received null');
   }
   const engine = selectEngine();
-  const context = (contextObject === undefined ? {} : contextObject) as T & ContextObject;
+  const ordinary = contextObject === DONT_CONTEXTIFY;
+  if (ordinary && !engine.createGlobal)
+    throw new NotImplementedError(
+      'vm.createContext.DONT_CONTEXTIFY',
+      'the quickjs engine contextifies a given object only',
+    );
+  const context = (ordinary ? engine.createGlobal?.(codeGeneration) : (contextObject ?? {})) as T &
+    ContextObject;
   Object.defineProperty(context, VM_CONTEXT, {
     configurable: false,
     enumerable: false,
     value: true,
   });
-  engine.initContext(context, codeGeneration);
+  if (!ordinary) engine.initContext(context, codeGeneration);
   return context;
 }
 

@@ -22,7 +22,7 @@ import {
 } from './scope-realm.ts';
 import { type ContextCodeGeneration, VM_CONTEXT } from './types.ts';
 
-const { defineProperty, getOwnPropertyDescriptor } = Object;
+const { defineProperty, getOwnPropertyDescriptor, isExtensible } = Object;
 const { deleteProperty, ownKeys, set } = Reflect;
 
 /** A `let`, `const` or class not initialised yet. */
@@ -46,8 +46,9 @@ const enumerable = (value: unknown): PropertyDescriptor => ({
 });
 
 export class ScopeContext {
-  readonly sandbox: Names;
   readonly inner = Object.create(Object.create(Object.prototype)) as Names;
+  /** `inner` itself where the context is no given object (`DONT_CONTEXTIFY`): then it is the global object too. */
+  readonly sandbox: Names;
   readonly lexicals = Object.create(null) as Names;
   readonly global: Names;
   /** The object of the `with` around every script: names no helper stands for. */
@@ -69,13 +70,13 @@ export class ScopeContext {
   #eval: 'start' | 'callee' | 'given' | undefined;
 
   constructor(
-    sandbox: object,
+    sandbox: object | undefined,
     codeGeneration: ContextCodeGeneration | undefined,
     evaluate: (source: string) => unknown,
   ) {
-    this.sandbox = sandbox as Names;
+    this.sandbox = (sandbox ?? this.inner) as Names;
     this.#codeGeneration = codeGeneration;
-    this.global = this.#makeGlobal();
+    this.global = sandbox ? this.#makeGlobal() : this.inner;
     this.#builtins = defineBuiltins(this.inner, this.global, codeGeneration, evaluate);
     this.scope = this.#makeScope();
     this.record = this.#makeRecord();
@@ -102,7 +103,9 @@ export class ScopeContext {
     }
     for (const name of names) {
       if (deletable ? name in this.global : Object.hasOwn(this.inner, name)) continue;
-      defineProperty(this.inner, name, enumerable(undefined));
+      if (!isExtensible(this.inner)) throw refusedWrite(this.inner, name);
+      const configurable = deletable || this.inner !== this.sandbox;
+      defineProperty(this.inner, name, { ...enumerable(undefined), configurable });
       if (!deletable) this.#declared.add(name);
     }
   }
@@ -139,6 +142,7 @@ export class ScopeContext {
   /** `false`: the property is read-only. */
   #set(name: PropertyKey, value: unknown): boolean {
     const { inner, sandbox } = this;
+    if (inner === sandbox) return set(inner, name, value);
     if (name in sandbox)
       return (
         set(sandbox, name, value) || getOwnPropertyDescriptor(sandbox, name)?.writable !== false
@@ -237,7 +241,7 @@ export class ScopeContext {
   /** `$rvm`: the engine's side of the rewritten code. */
   #makeRecord(): object {
     const context = this;
-    const { global, lexicals, sandbox, scope } = this;
+    const { global, inner, lexicals, sandbox, scope } = this;
     /** The callee when `name` is not a function: the call throws, after its arguments. */
     const notCallable = (name: string): AnyFunction =>
       function call(): never {
@@ -260,9 +264,14 @@ export class ScopeContext {
       /** An assignment in strict code. */
       A(name: string, value: unknown, helper: AnyFunction): unknown {
         // Node's interceptor lets a function through.
-        if (typeof value !== 'function' && !(name in lexicals) && !(name in global))
+        if (
+          (inner === sandbox || typeof value !== 'function') &&
+          !(name in lexicals) &&
+          !(name in global)
+        )
           throw thrownBy(notDefined(name), helper);
-        if (!context.#assign(name, value, helper))
+        if (!context.#assign(name, value, helper)) {
+          if (inner === sandbox) throw thrownBy(refusedWrite(inner, name), helper);
           throw thrownBy(
             new TypeError(
               getOwnPropertyDescriptor(context.inner, name)?.writable !== false
@@ -271,6 +280,7 @@ export class ScopeContext {
             ),
             helper,
           );
+        }
         return value;
       },
       /** `this` of a sloppy function. */
@@ -340,6 +350,16 @@ export class ScopeContext {
       },
     };
   }
+}
+
+/** V8's error of a write it refuses in strict code, as this module is. */
+function refusedWrite(object: Names, name: string): Error {
+  try {
+    object[name] = undefined;
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error(`unreachable: ${name} was written`);
 }
 
 const notDefined = (name: string) => new ReferenceError(`${name} is not defined`);

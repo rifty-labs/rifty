@@ -74,6 +74,7 @@ export const scopeEngine: HostVmEngine = {
   name: 'host',
   checkSyntax: (script) => engine().checkSyntax?.(script),
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
+  createGlobal: (codeGeneration) => engine().createGlobal(codeGeneration),
   run: (script, context) => engine().run(script, context),
   compileFunction: (...args) => engine().compileFunction(...args),
   disposeContext: (context) => loaded?.disposeContext(context),
