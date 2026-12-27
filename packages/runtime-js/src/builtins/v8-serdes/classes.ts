@@ -52,7 +52,8 @@ export interface Serializer
     keyof InstanceType<typeof Codec.ValueSerializer>
   > {}
 export class Serializer {
-  readonly #codec: object = new (codec().ValueSerializer)(this);
+  static #writeValue: object;
+  readonly #codec: object = new (codec().ValueSerializer)(this, Serializer.#writeValue);
   static {
     nativeMethods(
       Serializer.prototype,
@@ -69,6 +70,7 @@ export class Serializer {
       ],
       (receiver) => (#codec in receiver ? receiver.#codec : undefined),
     );
+    Serializer.#writeValue = Serializer.prototype.writeValue;
   }
 }
 

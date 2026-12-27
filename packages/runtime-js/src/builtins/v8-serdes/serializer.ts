@@ -22,6 +22,7 @@ const P = primordials as unknown as {
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
+  ErrorCaptureStackTrace(error: unknown, above: object): void;
   ObjectPrototypePropertyIsEnumerable(value: object, key: number): boolean;
 };
 
@@ -77,9 +78,12 @@ export class ValueSerializer {
   #viewsAsHostObjects = false;
   readonly #ids = new Map<object, number>();
   readonly #transfers = new Map<ArrayBuffer, number>();
+  /** The public `writeValue`. */
+  readonly #entry: object;
 
-  constructor(owner: object) {
+  constructor(owner: object, writeValue: object) {
     this.#owner = owner as Delegate;
+    this.#entry = writeValue;
   }
 
   /** Room for `count` more bytes; answers where they start. */
@@ -153,7 +157,10 @@ export class ValueSerializer {
   }
 
   #refuse(message: string): never {
-    throw this.#owner._getDataCloneError(message);
+    const error = this.#owner._getDataCloneError(message);
+    // As from V8, whose own frames no stack shows; a function of the program's made its error itself.
+    if (this.#owner._getDataCloneError === Error) P.ErrorCaptureStackTrace(error, this.#entry);
+    throw error;
   }
 
   #object(value: unknown): void {
