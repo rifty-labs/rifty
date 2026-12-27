@@ -8,7 +8,7 @@ import type { ParityCase } from '../../src/types.ts';
 const c: ParityCase = {
   kind: 'http',
   drainCapMs: 20_000,
-  expected: /took 16293[^]*431[^]*HPE_HEADER_OVERFLOW/,
+  expected: /took 16293[\s\S]*431[\s\S]*HPE_HEADER_OVERFLOW/,
   code: `
     const http = require('node:http');
     const { createHash } = require('node:crypto');
