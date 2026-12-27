@@ -43,6 +43,26 @@ async function closeDuringInstall(browser, url) {
   await page.close();
 }
 
+async function expectHostStyles(page) {
+  await expect(page.locator('body')).toHaveClass('host reduce-motion underline-links');
+  await expect(page.locator('#outside')).toHaveCSS('text-decoration-line', 'underline');
+  await expect(page.locator('#outside')).toHaveCSS('transition-duration', '0s');
+  await expect(page.locator('body > .context-view')).toHaveCount(0);
+}
+
+async function expectEditorFits(section) {
+  await expect
+    .poll(() =>
+      section.locator('.monaco-editor').evaluate((editor) => {
+        const panel = editor.getRootNode().host.parentElement;
+        const bounds = editor.getBoundingClientRect();
+        const bottom = panel.getBoundingClientRect().top + panel.clientTop + panel.clientHeight;
+        return bounds.height > 0 && Math.abs(bounds.bottom - bottom) < 1;
+      }),
+    )
+    .toBe(true);
+}
+
 async function checkEditorLayout(page, section) {
   const root = page.locator('#root');
   const layout = await page.addStyleTag({
@@ -129,6 +149,11 @@ export async function proveEditorFaults(browser, url) {
     content:
       '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px; font-variant: small-caps; font-style: italic; text-shadow: 2px 2px red; direction: rtl }',
   });
+  await page.addStyleTag({
+    content:
+      '.underline-links #outside { text-decoration: underline } .enable-motion #outside { transition-duration: 1s }',
+  });
+  await expectHostStyles(page);
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
   await page.evaluate(() => {
@@ -143,6 +168,10 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await toggle.click();
   await expect(lines).toContainText('α');
+  await expectHostStyles(page);
+  const section = page.locator('.code');
+  await expect(section.locator('.monaco-aria-container')).toHaveCount(1);
+  await expect(section.getByRole('textbox')).toHaveAccessibleName(/Escape, then Tab/u);
   await expect(lines).toContainText('α', { useInnerText: true });
   await expect(lines).toHaveCSS('text-align', 'left');
   await expect(lines).toHaveCSS('word-spacing', '0px');
@@ -154,6 +183,11 @@ export async function proveEditorFaults(browser, url) {
   await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
+  const column = await page.addStyleTag({
+    content:
+      '.code { display:flex; flex-direction:column; height:50vh; --rifty-editor-height:100% }',
+  });
+  await expectEditorFits(section);
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.press('Tab');
@@ -162,12 +196,18 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveText(/^α/u, { useInnerText: true });
   await page.keyboard.insertText('X');
   await expect(page.locator('#form')).toHaveText('Editing');
+  await expectEditorFits(section);
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, height: 500 });
+  await expectEditorFits(section);
+  await page.setViewportSize(viewport);
+  await expectEditorFits(section);
+  await column.evaluate((node) => node.remove());
   await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
   await expect(page.locator('iframe[title="Probe"]')).toBeFocused();
   await expect(saved).toBeEnabled();
   const mounted = await page.locator('.code .monaco-editor').elementHandle();
-  const section = page.locator('.code');
   await checkEditorLayout(page, section);
   const hidden = await page.addStyleTag({
     content: '.code { visibility: hidden; pointer-events: none }',
@@ -203,8 +243,12 @@ export async function proveEditorFaults(browser, url) {
   await expect(saved).toBeEnabled();
   await toggle.click();
   await expect(lines).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expectHostStyles(page);
   await toggle.click();
   await expect(lines).toContainText('Xα');
+  await expect(section.locator('.monaco-aria-container')).toHaveCount(1);
+  await expectHostStyles(page);
   // One task. No owner ACK can arrive between the click and the next edit.
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
@@ -252,10 +296,12 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await ready();
   assert.deepEqual(await bytes(), [255]);
+  await expectHostStyles(page);
   await button('Switch project').click();
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
   await ready();
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
+  await expectHostStyles(page);
 
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
@@ -297,6 +343,7 @@ export async function proveEditorFaults(browser, url) {
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expectHostStyles(page);
   assert.equal(assets.length, 1);
   assert.deepEqual(errors, []);
   assert.deepEqual(downloads, []);

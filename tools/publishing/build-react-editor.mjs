@@ -8,8 +8,7 @@ import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.
 const root = fileURLToPath(new URL('../../packages/react/', import.meta.url));
 const { outputFiles, metafile } = await build({
   absWorkingDir: root,
-  // editor.api.js also installs a global API and configures the host's AMD loader.
-  entryPoints: ['monaco-editor/esm/vs/editor/standalone/browser/standaloneEditor.js'],
+  entryPoints: ['src/monaco-entry.mjs'],
   sourcemap: 'external',
   format: 'esm',
   bundle: true,
