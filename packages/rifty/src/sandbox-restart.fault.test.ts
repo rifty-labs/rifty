@@ -432,6 +432,48 @@ describe('replacement without a storage wait', () => {
 });
 
 describe('replacements of the two kinds do not overlap (OPFS)', () => {
+  it('a startBin answered during the stopResident() wait is stopped too: no later relaunch', async () => {
+    const sandbox = await open();
+    const starting = sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+      port: 5193,
+    });
+    await idle();
+    const launch = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (launch?.type !== 'toolchain') throw new Error('no start-bin request');
+    const stopping = sandbox.stopResident();
+    await idle();
+    // The launch finished first; the probe then finds the realm free.
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: { id: launch.request.id, ok: true, value: { port: 5193 } },
+    } as never);
+    await starting.catch(() => {});
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(replaced(1, stopping)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
+    const restarting = sandbox.restart({ preview: { src: '' } });
+    await idle();
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    await idle();
+    worker(2).ready();
+    await idle();
+    const relaunched = worker(2).sent.some(
+      (m) => m.type === 'toolchain' && m.request.op === 'start-bin',
+    );
+    expect(relaunched).toBe(false);
+    await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
+    sandbox.dispose();
+  });
+
   it('stopResident() during a restart() wait rejects busy; the restart still flushes', async () => {
     const sandbox = await open();
     const restarting = sandbox.restart({ preview: { src: '' } });

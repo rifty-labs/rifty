@@ -6,9 +6,9 @@ export function restartBusyError(): Error {
   return error;
 }
 
-/** `restart()` waits at most this long, from its call, for the old Worker to answer at all. */
+/** `restart()`/`stopResident()` wait at most this long, from the call, for the old Worker to answer. */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
-/** Total bound on `restart()`'s storage flush, from its call (= vfs report timeout, ADR-0358). */
+/** Total bound on the storage flush of `restart()`/`stopResident()`, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
 const crashed = new WeakSet<ToolchainRuntimeController>();

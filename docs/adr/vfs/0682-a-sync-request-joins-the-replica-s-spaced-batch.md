@@ -197,3 +197,9 @@ root and grew while the disk refused: three review rounds of one class.)
   integrity ok, a gapless prefix ≥ 60); `replica-gather-reload.spec.ts`,
   `beside-install-cut.spec.ts` (the fsync'd write lands beside a held
   placing, before its end; the partial tree with it).
+
+## Corrections (active)
+
+- 2026-12-26 — Consequences «SDK `stopResident()`/`dispose()` (no flush, unchanged)»: `stopResident()`
+  now flushes the window's fsync'd writes, with `restart()`'s bounds (ADR-0377 correction
+  2026-12-26); `dispose()` unchanged.

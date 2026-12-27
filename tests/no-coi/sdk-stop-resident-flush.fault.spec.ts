@@ -96,8 +96,9 @@ test('a running resident bin wrote; stopResident() at once keeps it on disk, twi
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   // Two writes: the second follows the first admission by < 100 ms, so the replica spaces it (ADR-0643).
-  const cli = writer(`fs.writeFileSync('/res/out/a.txt', 'A' + v);
-  fs.writeFileSync('/res/out/b.txt', 'B' + v);`);
+  // One file pair per round: the first round's must be on disk too, not overwritten by the second.
+  const cli = writer(`fs.writeFileSync('/res/out/a' + v + '.txt', 'A' + v);
+  fs.writeFileSync('/res/out/b' + v + '.txt', 'B' + v);`);
   const observed = await withResident(
     page,
     'kit-stop-resident-plain',
@@ -110,7 +111,7 @@ test('a running resident bin wrote; stopResident() at once keeps it on disk, twi
     };
     return [await round(1), await round(2)];
     `,
-    ['/res/out/a.txt', '/res/out/b.txt'],
+    ['/res/out/a1.txt', '/res/out/b1.txt', '/res/out/a2.txt', '/res/out/b2.txt'],
   );
   const report = { unflushedWrites: false, resident: null };
   expect(observed).toEqual({
@@ -118,7 +119,12 @@ test('a running resident bin wrote; stopResident() at once keeps it on disk, twi
       { answer: 'written 1', report },
       { answer: 'written 2', report },
     ],
-    disk: { '/res/out/a.txt': 'A2', '/res/out/b.txt': 'B2' },
+    disk: {
+      '/res/out/a1.txt': 'A1',
+      '/res/out/b1.txt': 'B1',
+      '/res/out/a2.txt': 'A2',
+      '/res/out/b2.txt': 'B2',
+    },
   });
 });
 
