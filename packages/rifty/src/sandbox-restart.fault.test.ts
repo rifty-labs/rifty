@@ -735,7 +735,8 @@ describe('dispose() storage wait (OPFS)', () => {
     await vi.advanceTimersByTimeAsync(0);
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
-    await expect(completion).resolves.toMatchObject({ worker: 'terminated' });
+    // Stopped before the disposal: cancelled, as on main (README).
+    await expect(completion).resolves.toMatchObject({ status: 'cancelled', worker: 'terminated' });
     expect(terminatedAtCompletion).toBe(true);
     expect(BoundaryWorker.instances).toHaveLength(1);
   });
@@ -865,7 +866,11 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     const disposing = dispose(sandbox);
     expect(worker(1).terminated).toBe(true);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
-    await expect(replacing).rejects.toThrow();
+    // Awaiting its replacement's handshake: the controller's own rejection (README).
+    await expect(replacing).rejects.toMatchObject({
+      name: 'WorkerTerminated',
+      message: 'Worker was disposed',
+    });
     expect(worker(1).fsOps()).toEqual([]);
   });
 });

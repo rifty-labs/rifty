@@ -42,8 +42,9 @@ emits before it sets `ready = false`. #1399 avoids it for `exit` (error) listene
 sandbox marks the crashed controller in its own `exit` listener, which runs before the caller's.
 A `restart()`, (since #1728) `stopResident()` or (since #1754) `dispose()` called from the
 crash's `stderr` diagnostic (`[worker error] …`, emitted first) still probes the dead Worker and
-waits the 1 s liveness bound (report correct: `true`; `dispose()` already terminated the Worker
-within the call, only its promise waits — PR #1754 review round 4). The chokepoint cannot tell at
+waits the 1 s liveness bound (report correct: `true`; for `dispose()` the crash handler terminates
+the Worker in the same turn, once the listener returns, and only the promise waits — PR #1754
+review round 4). The chokepoint cannot tell at
 that moment: the controller still answers ready; moving `ready = false` ahead of the emits in
 `host.ts` would, but changes what every crash listener reads from `isReady()`.
 

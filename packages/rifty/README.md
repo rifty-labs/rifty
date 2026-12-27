@@ -657,7 +657,9 @@ still loading its program for a waiting `eval`, is replaced then), and its files
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
 still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
-`'exited'`, also when called from that listener): neither waits for those, both replace it at once, now
+`'exited'`, also when called from that listener): neither waits for those, both replace it at once (a
+project command whose program holds the Worker's thread, a synchronous loop, answers nothing: the
+1 s bound), now
 reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
 `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
 before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
