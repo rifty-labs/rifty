@@ -159,6 +159,9 @@ no separate Monaco worker, CDN, global configuration or language service.
 
 Save commits the version opened by the editor. The [example](../../apps/embed-example/src/main.tsx)
 accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
+Guest writes do not refresh the open document. “Saved” means no local edits
+are pending. To refresh a clean editor in this example, choose Restart project
+to reopen the persisted files. Hiding and showing the editor keeps its version.
 A conflict leaves your text in place. Copy it before choosing Discard changes,
 which reloads the current project file. Invalid UTF-8 and line endings Monaco
 would normalize on open report an error. If a file has no line breaks,
@@ -168,9 +171,13 @@ Hiding the editor retains its draft in the provider. Pass
 `onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
 controls while busy. Save or discard to unlock them. For forced teardown
 or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
-any active save settles. Keep recovery UI outside the provider, as in the
-example. Keep each draft until the user dismisses it. Without this callback,
-forced teardown logs a warning and loses the draft. Page unload requests the browser’s warning while dirty.
+any active save settles. Without this callback, forced teardown logs a warning
+and loses the draft. The editor requests an unload warning while dirty.
+
+After handoff the host owns each draft. Keep recovery UI outside the provider.
+The example holds drafts in memory and requests an unload warning until the
+last dismissal. Leaving the page still loses them. Store drafts in the host
+if they must survive a reload.
 
 ## Run the repository example
 

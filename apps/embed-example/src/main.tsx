@@ -7,7 +7,7 @@ import {
   type UnsavedDocument,
 } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
-import { Component, type ReactNode, StrictMode, useState } from 'react';
+import { Component, type ReactNode, StrictMode, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { options } from './options.ts';
 import './host.css';
@@ -71,6 +71,16 @@ function App() {
   const [failureOutput, setFailureOutput] = useState('');
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
+  const hasDrafts = drafts.length > 0;
+  useLayoutEffect(() => {
+    if (!hasDrafts) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasDrafts]);
   return (
     <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>

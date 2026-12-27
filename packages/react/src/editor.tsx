@@ -73,6 +73,7 @@ function EditorView({
         glyphMargin: false,
         automaticLayout: true,
         minimap: { enabled: false },
+        scrollbar: { alwaysConsumeMouseWheel: false },
         scrollBeyondLastLine: false,
       });
       dispose = () => {

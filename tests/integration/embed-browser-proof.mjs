@@ -70,6 +70,17 @@ async function failedInstall(browser, url) {
   await page.close();
 }
 
+async function cancelReload(page) {
+  const [type] = await Promise.all([
+    page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss();
+      return dialog.type();
+    }),
+    page.evaluate(() => location.reload()),
+  ]);
+  assert.equal(type, 'beforeunload');
+}
+
 async function interruptFromSibling(browser, url) {
   const page = await browser.newPage();
   let loading;
@@ -91,7 +102,14 @@ async function interruptFromSibling(browser, url) {
   assert.ok(loading, 'lazy terminal module still in flight');
   await loading.continue();
   await checkInstallScrollback(page, sibling);
-  await page.locator('.monaco-editor .view-lines').click();
+  const lines = page.locator('.monaco-editor .view-lines');
+  await lines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await lines.hover();
+  const top = await page.evaluate(() => scrollY);
+  assert.ok(top > 0);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(top);
+  await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('interrupted');
   await expect(button(page, 'Close project')).toBeDisabled();
@@ -121,9 +139,23 @@ async function interruptFromSibling(browser, url) {
   await expect(drafts).toHaveCount(2, { timeout: 30_000 });
   await expect(drafts.first()).toHaveValue('interrupted');
   await expect(drafts.last()).toHaveValue('second draft');
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await cancelReload(page);
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
   await button(page, 'Dismiss draft').first().click();
   await expect(drafts).toHaveValue('second draft');
-  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await cancelReload(page);
+  await expect(drafts).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').click();
+  await expect(drafts).toHaveCount(0);
+  const dialogs = [];
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  assert.deepEqual(dialogs, []);
   await page.close();
 }
 
