@@ -7,6 +7,13 @@ const preview = 'iframe[title="Live preview"]';
 const editor = '.monaco-editor .view-lines';
 const initial = 'Hello from rifty';
 
+// A realm lock can outlive the project. Only the Workbench lease must go.
+export function hasWorkbenchClaim(page) {
+  return page.evaluate(async () =>
+    (await navigator.locks.query()).held.some((lock) => lock.name === 'rifty:workbench:v1'),
+  );
+}
+
 async function livePreview(page, open, message) {
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -24,6 +31,7 @@ async function livePreview(page, open, message) {
   await expect(app).toHaveText(message, { timeout: 60_000 });
   assert.equal(await app.evaluate(() => location.href), response.url());
   assert.ok(page.workers().length > 0, 'project workers started');
+  assert.equal(await hasWorkbenchClaim(page), true);
   return { app, url: response.url() };
 }
 
@@ -34,6 +42,7 @@ async function closeProject(page, url) {
   await expect
     .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
     .toEqual([]);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   const retired = await page.evaluate(async (path) => {
     const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     return {
