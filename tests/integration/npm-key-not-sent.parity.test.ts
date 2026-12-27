@@ -121,6 +121,30 @@ it('says nothing of a package that is installed', async () => {
   }
 });
 
+it('says nothing of an installed package whose lock has no address', async () => {
+  const { '.npmrc': npmrc, ...files } = project({ '@acme/late': '1.0.0' }, KEY);
+  const settings = { '.npmrc': `${npmrc}omit-lockfile-registry-resolved=true\n` };
+  const paths = ['@acme/late', '@acme/late/-/1.0.0.tgz'];
+  const npm = await beside.npmProject();
+  let lock = '';
+  for (const tier of [undefined, ...rifty]) {
+    for (const path of paths) needsKey[path] = 0;
+    const session = tier ? await beside.riftyProject(tier) : npm;
+    await session.write({ ...files, ...settings });
+    const { own } = await session.run('npm install');
+    lock ||= own['package-lock.json']!;
+    expect(lock).not.toContain('"resolved"');
+    await session.write({ 'package-lock.json': lock });
+    for (const path of paths) needsKey[path] = 404;
+    if ('reopen' in session) await session.reopen();
+    for (const line of ['npm install', 'npm install', 'npm install plain']) {
+      const again = await session.run(`${line} ${ERRORS_ONLY}`);
+      expect(again).toMatchObject({ code: 0, output: '' });
+      expect(again.installed).toHaveProperty(['node_modules/@acme/late/package.json']);
+    }
+  }
+});
+
 it('says nothing of another failure of the registry', async () => {
   const files = project({ '@acme/s500': '1.0.0' }, KEY);
   for (const tier of rifty)

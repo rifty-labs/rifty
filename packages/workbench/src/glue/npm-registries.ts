@@ -47,10 +47,13 @@ export function projectRegistry(
   const proxy = page
     ? new URL(connected.baseUrl, page).href.replace(/\/+$/, '')
     : connected.baseUrl;
-  /** Where the proxy has it. */
-  const proxied = ({ host, href, pathname, search }: URL): string | undefined => {
+  const byItself = URL.canParse(proxy) ? new URL(proxy) : undefined;
+  const root = byItself?.pathname.replace(/\/$/, '') ?? '';
+  /** Where the proxy has it; behind TLS it may write its own address with `http:`. */
+  const proxied = ({ host, pathname, search }: URL): string | undefined => {
     if (served.includes(host)) return `${proxy}${pathname}${search}`;
-    return `${href}/`.startsWith(`${proxy}/`) ? href : undefined;
+    const isIts = host === byItself?.host && `${pathname}/`.startsWith(`${root}/`);
+    return isIts ? `${proxy}${pathname.slice(root.length)}${search}` : undefined;
   };
   const isConnected = (url: URL) => proxied(url)?.replace(/\/+$/, '') === proxy;
   /** npm-registry-fetch's `pickRegistry`. */
@@ -118,7 +121,7 @@ export function projectRegistry(
     key?: string,
     viaProxy?: string,
   ): Error => {
-    const { code = '', url = '' } = error as { readonly code?: string; readonly url?: string };
+    const { code = '', origin } = error as { readonly code?: string; readonly origin?: string };
     const at = `${registry.origin}${registry.pathname}`;
     const because = (reason: string) =>
       Object.assign(new Error(`${error.message}: ${reason}`, { cause: error }), code && { code });
@@ -131,9 +134,10 @@ export function projectRegistry(
     // Not the browser's own words: they may quote the header.
     if (error.name === 'TypeError')
       return new Error(`${at} is down, or does not let this page read it (CORS)`);
-    const from = url && new URL(url).origin;
-    if (from && from !== registry.origin)
-      return because(`${at} sends to ${from}/, which gets no key`);
+    if (origin && origin !== registry.origin) {
+      const keyless = key && /^E40[134]$/.test(code) ? ', which gets no key' : '';
+      return because(`${at} sends to ${origin}/${keyless}`);
+    }
     if (code === 'E401' || code === 'E403')
       return because(key ? `${at} refused the key it was given` : `there is no key for ${at}`);
     // An answer that is not JSON.

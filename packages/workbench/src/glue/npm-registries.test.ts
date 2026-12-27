@@ -1,5 +1,6 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { registerBuiltins } from '@riftydev/io';
 import { installHttpRegistry } from '@riftydev/net';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
@@ -12,13 +13,22 @@ import { createProxiedRegistryClient } from './registry-fetch.ts';
 // As every worker entry does.
 registerBuiltins([baseBuiltins]);
 
-/** The embedder's proxy of `https://packages.test`: it answers `/registry/…`, 404 but for `open`. */
+/** The embedder's proxy of `https://packages.test`: it answers `/registry/…`, 404 but for `open`;
+ * `/moved/<status>` is signed and sent to another host, which answers with it. */
 const seen: { readonly url: string; readonly headers: string }[] = [];
 let server: Server;
 let base: string;
 beforeAll(async () => {
   server = createServer((request, response) => {
     seen.push({ url: request.url!, headers: JSON.stringify(request.headers) });
+    const [, moved] = /^\/moved\/(\d+)/.exec(request.url!) ?? [];
+    if (moved) {
+      const { port } = server.address() as AddressInfo;
+      const location = `http://localhost:${port}/${moved}?signature=${SECRET}`;
+      return response.writeHead(302, { location }).end();
+    }
+    const [, status] = /^\/(\d+)\?/.exec(request.url!) ?? [];
+    if (status) return response.writeHead(Number(status)).end();
     const found = /(?:\/|%2F)open(?:-1\.0\.0\.tgz)?$/.test(request.url!);
     response.writeHead(found ? 200 : 404).end('{"name":"open","versions":{}}');
   });
@@ -93,6 +103,42 @@ it('a private package of the connected registry: says that the key was not sent'
   ).rejects.toThrow(
     /404: the key of npm's settings for https:\/\/registry\.npmjs\.org\/ was not sent/,
   );
+});
+
+it('the address of the proxy with another scheme is the proxy', async () => {
+  const { host } = new URL(base);
+  const { registry } = await registryWith(`//${host}/:_authToken=${SECRET}\n`);
+  await registry.getTarball(`https://${host}/registry/open/-/open-1.0.0.tgz`);
+  expect(seen.map(({ url }) => url)).toEqual(['/registry/open/-/open-1.0.0.tgz']);
+  expect(seen[0]!.headers).not.toContain(SECRET);
+});
+
+it.each([
+  [401, true, ', which gets no key'],
+  [403, true, ', which gets no key'],
+  [404, true, ', which gets no key'],
+  [410, true, ''],
+  [404, false, ''],
+])('a host the registry sends to answers %i, a key: %s', async (status, hasKey, end) => {
+  const { host, port } = new URL(base);
+  const key = hasKey ? `//${host}/:_authToken=${SECRET}\n` : '';
+  const { registry } = await registryWith(`registry=http://${host}/\n${key}`);
+  const at = `http://${host}/moved/${status}`;
+  const error = await registry.getTarball(at).catch((failure) => failure);
+  expect(error.message).toBe(
+    `Failed to fetch tarball ${at}: ${status}: http://${host}/ sends to http://localhost:${port}/${end}`,
+  );
+  expect(inspect(error)).not.toContain(SECRET);
+});
+
+it('a query of the registry’s address is not in the error', async () => {
+  const { host } = new URL(base);
+  const { registry } = await registryWith(`registry=http://${host}/npm?token=${SECRET}\n`);
+  await expect(registry.getPackument('closed')).rejects.toThrow(
+    `Failed to fetch packument closed: 404: http://${host}/npm`,
+  );
+  const error = await registry.getPackument('closed').catch((failure) => failure);
+  expect(inspect(error)).not.toContain(SECRET);
 });
 
 it('an address that is not one is named without its text', async () => {

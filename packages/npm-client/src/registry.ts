@@ -175,9 +175,12 @@ function retryDelayMs(attempt: number, response: Response | undefined): number {
 
 const packumentDecoder = new TextDecoder('utf-8');
 
-/** `url`: where the answer came from, after redirects. */
+/** `origin`: whose answer it is, after redirects; the whole address may be signed. */
 const refused = (what: string, { status, url }: Response) =>
-  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), { code: `E${status}`, url });
+  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), {
+    code: `E${status}`,
+    ...(url && { origin: new URL(url).origin }),
+  });
 
 /** Refused, and the project's settings have a key that was not sent: npm would have the package. An
  * install that goes on without it warns. */
