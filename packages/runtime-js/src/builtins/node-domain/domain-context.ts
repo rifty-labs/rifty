@@ -28,7 +28,10 @@ export interface DomainCarrier {
  * `c` becomes an accessor here, and a program without a domain runs as it did.
  */
 export function carryDomains(
-  active: () => Domain | null | undefined,
+  /** Its `domain` is the active one; a program may assign it. */
+  process: { domain?: Domain | null | undefined },
+  /** The domains entered. */
+  entered: () => readonly Domain[],
   /** Ends the process: its run leaves as any other. */
   isExit: (error: unknown) => boolean,
   hook: DomainCallbacks,
@@ -63,7 +66,8 @@ export function carryDomains(
   /** The frame to keep: with the domain of the moment. */
   const read = (): Frame | null => {
     if (copying) return current;
-    const domain = active() ?? undefined;
+    const now = process.domain;
+    const domain = typeof now?.enter === 'function' ? now : undefined; // else no domain of ours
     if (domainOf(current) !== domain) {
       copying = true;
       try {
@@ -102,11 +106,14 @@ export function carryDomains(
     enter(domain);
     // Called by a run in a domain, for a frame that has none: not in that one.
     const around: Domain[] = [];
-    if (depth > 0 && domain === undefined && frame !== found)
-      for (let entered = active(); entered; entered = active()) {
-        around.push(entered);
-        entered.exit();
-      }
+    const { domain: assigned } = process;
+    const outside = depth > 0 && domain === undefined && frame !== found;
+    if (outside) {
+      const stack = entered();
+      for (let i = 0; i < stack.length; i++) around[i] = stack[i] as Domain;
+      while (stack.length > 0) (stack[0] as Domain).exit();
+      process.domain = null;
+    }
     current = frame as Frame | null;
     depth++;
     let result: unknown;
@@ -118,9 +125,11 @@ export function carryDomains(
       throw error;
     } finally {
       depth--;
-      for (let i = around.length - 1; i >= 0; i--) (around[i] as Domain).enter();
       current = found;
     }
+    // Not after a throw: it goes to the process.
+    for (let i = 0; i < around.length; i++) (around[i] as Domain).enter();
+    if (outside) process.domain = assigned;
     domain?.exit();
     return result;
   };

@@ -48,4 +48,47 @@ process.on('SIGUSR2', () => {
 });
 w.run(() => setTimeout(() => { process.kill(process.pid, 'SIGUSR2'); at('sent'); }, 1));
 `,
+  // `process.domain` assigned by the program: a domain nobody entered, or no domain at all.
+  'assigned.js': `
+const net = require('node:net'), domain = require('node:domain');
+const named = (name) => Object.assign(domain.create(), { name }).on('error', (e) => console.log(name + ' got ' + e.message));
+const d = named('d'), w = named('w');
+const at = (what) => console.log(what, process.domain?.name ?? 'none');
+process.on('uncaughtException', (e) => console.log('the process got ' + e.message));
+const running = setInterval(() => {}, 1000);
+const peer = net.createServer((c) => c.on('error', () => {}).resume());
+const ways = {
+  'a domain, inside another': (end) => w.run(() => { process.domain = d; end(); }),
+  'a domain, inside none': (end) => { process.domain = d; end(); },
+  'no domain': (end) => w.run(() => { process.domain = { name: 'fake' }; end(); }),
+};
+peer.listen('./assigned.sock', async () => {
+  for (const [way, inside] of Object.entries(ways))
+    await new Promise((next) => {
+      const s = net.connect('./assigned.sock', () => inside(() => {
+        s.destroy();
+        at(way + ', after destroy()');
+        setTimeout(() => at('timer'), 1);
+      }));
+      s.on('close', () => { at('close'); setTimeout(next, 20); throw new Error('close'); });
+    });
+  peer.close();
+  clearInterval(running);
+});
+`,
+  // Thrown by what a domain called and does not own: the process's, and the domain goes on.
+  'throws.js': `
+const domain = require('node:domain');
+const named = (name) => Object.assign(domain.create(), { name }).on('error', (e) => console.log(name + ' got ' + e.message));
+const w = named('w'), o = named('o');
+const at = (what) => console.log(what, process.domain?.name ?? 'none');
+process.on('uncaughtException', (e) => at('the process got ' + e.message));
+process.on('SIGUSR2', () => { at('signal'); throw new Error('signal'); });
+o.run(() => setTimeout(() => {
+  w.run(() => process.kill(process.pid, 'SIGUSR2'));
+  at('sent');
+  setTimeout(() => { at('later'); throw new Error('own'); }, 20);
+}, 1));
+setTimeout(() => at('end'), 60);
+`,
 });
