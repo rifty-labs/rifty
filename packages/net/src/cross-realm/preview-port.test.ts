@@ -485,8 +485,14 @@ describe('cross-realm preview port — a body in parts', () => {
 
   // The exchange and the HTML part are files of their own.
   describe('while they load', () => {
+    const PARTS = [
+      './loopback.ts',
+      './preview-coding.ts',
+      './preview-html.ts',
+      './preview-request-headers.ts',
+    ];
     afterEach(() => {
-      vi.doUnmock('./preview-html.ts');
+      for (const part of PARTS) vi.doUnmock(part);
       vi.resetModules();
     });
 
@@ -503,18 +509,30 @@ describe('cross-realm preview port — a body in parts', () => {
       expect(asked).not.toHaveBeenCalled();
     });
 
-    it('a part that does not load is a 502 with the reason, and asks no server', async () => {
-      vi.resetModules();
-      vi.doMock('./preview-html.ts', () => {
-        throw new Error('404');
-      });
-      const fresh = await import('./preview-port.ts');
-      const asked = vi.fn(async () => new Response('x'));
-      cleanup.add(serveSiblingRealms(5205, asked));
-      const bridge = fresh.bridgeCrossRealmPreview(5205);
-      expect((await bridge(new Request('http://preview.local/'))).status).toBe(502);
-      expect(asked).not.toHaveBeenCalled();
-    });
+    it.each(PARTS)(
+      'without %s a request is a 502 with the reason, and asks no server',
+      async (part) => {
+        vi.resetModules();
+        vi.doMock(part, () => {
+          throw new Error('404');
+        });
+        const fresh = await import('./preview-port.ts');
+        const asked = vi.fn(async () => new Response('x'));
+        cleanup.add(serveSiblingRealms(5205, asked));
+        const answer = await fresh.bridgeCrossRealmPreview(5205).dispatchStruct({
+          url: 'http://preview.local/',
+          method: 'GET',
+          headers: {},
+          body: null,
+          browser: { mode: 'navigate', destination: 'iframe' },
+        });
+        expect([answer.status, await answer.text()]).toEqual([
+          502,
+          expect.stringMatching(/module/),
+        ]);
+        expect(asked).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('a request its page aborted ends at the server', async () => {

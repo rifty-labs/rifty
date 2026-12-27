@@ -242,9 +242,17 @@ export function createPreviewInterceptor(
     const route = (
       match: { port: number; path: string },
       ownerClientId: () => string | null,
+      from: number | undefined,
     ): Promise<Response> => {
-      const answer = (): Promise<Response> =>
-        routePreview(
+      const answer = async (): Promise<Response> => {
+        // Of whom the SW knows nothing yet: a page of another port, its Worker.
+        const asks =
+          direct &&
+          known === undefined &&
+          (!navigates || request.referrer.startsWith(`${scopeOrigin}/`)) &&
+          !frames.none;
+        const author = from ?? (asks ? (await frames.identify(event))?.port : undefined);
+        return routePreview(
           scope,
           request,
           match,
@@ -264,15 +272,19 @@ export function createPreviewInterceptor(
               (!direct || (navigates && wholeOrigin));
             return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
           },
+          author,
         ).then((response) =>
           asDownload(request, forEventSource(request, response, transportErrorToken)),
         );
+      };
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
     };
     // A redirected navigation keeps the client it will result in.
     const known = frames.get(clientId) ?? frames.get(resultingClientId);
     const knownFrame = known === 'host' ? undefined : known;
+    const author =
+      knownFrame?.port ?? matchPreviewReferrer(request, scopeOrigin, previewPrefix)?.port;
 
     if (direct) {
       const frameClientId = resultingClientId || clientId;
@@ -281,14 +293,18 @@ export function createPreviewInterceptor(
         frames.set(frameClientId, { port: direct.port, copiedTopLevel }, false);
         event.waitUntil(frames.save());
       }
-      const answer = route(direct, () => {
-        // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
-        // browsers do not expose `request.destination` for later module requests, so a known
-        // preview client id also keeps preview-prefixed subresources on this path.
-        const frame = frames.get(navigates ? frameClientId : clientId);
-        if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
-        return isPreviewFrameRequest(request) ? null : frameClientId || null;
-      });
+      const answer = route(
+        direct,
+        () => {
+          // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
+          // browsers do not expose `request.destination` for later module requests, so a known
+          // preview client id also keeps preview-prefixed subresources on this path.
+          const frame = frames.get(navigates ? frameClientId : clientId);
+          if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
+          return isPreviewFrameRequest(request) ? null : frameClientId || null;
+        },
+        author,
+      );
       const takesOff = navigates && request.destination !== 'document' && wholeOrigin;
       event.respondWith(takesOff ? answer.then(markPreviewAddress) : answer);
       return;
@@ -303,15 +319,17 @@ export function createPreviewInterceptor(
         frames.set(resultingClientId, frame, false);
         event.waitUntil(frames.save());
       }
-      return route({ port: frame.port, path: url.pathname }, () =>
-        frame.copiedTopLevel ? null : '',
+      return route(
+        { port: frame.port, path: url.pathname },
+        () => (frame.copiedTopLevel ? null : ''),
+        frame.port,
       );
     };
     if (known === 'host') {
       frames.set(resultingClientId, 'host');
       return;
     }
-    const referrerPort = matchPreviewReferrer(request, scopeOrigin, previewPrefix)?.port;
+    const referrerPort = author;
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);

@@ -787,3 +787,31 @@ export const REACT_ROUTER = {
 };
 const NEXT_ABOUT = 'path /about live about';
 export const NEXT = { home: 'path / live about', clicked: NEXT_ABOUT, about: NEXT_ABOUT };
+
+/** A server that compares `Origin` with its own address takes its page's form, and its `fetch`. */
+export async function proveForms(
+  page: Page,
+  url: string,
+  sends: readonly ('click' | 'submit')[],
+): Promise<void> {
+  const program = page.frameLocator('[name=program]');
+  await openFrame(page, url, 'program');
+  for (const send of sends) {
+    if (send === 'click') {
+      await program.locator('[name=word]').fill(send);
+      await program.locator('button').click();
+    } else {
+      // The form as the server wrote it: a click before the page's scripts run.
+      await act(
+        frameOf(page, 'program'),
+        `fetch('').then((answer) => answer.text()).then((html) => {
+          const [form] = new DOMParser().parseFromString(html, 'text/html').forms;
+          form.elements.word.value = 'submit';
+          document.body.append(form);
+          form.submit();
+        })`,
+      );
+    }
+    await expect(program.locator('h1')).toHaveText(`said ${send}`, { timeout: 30_000 });
+  }
+}

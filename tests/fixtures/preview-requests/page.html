@@ -1,0 +1,76 @@
+<!doctype html>
+<img src="/img?k=img" />
+<link rel="stylesheet" href="/css?k=css" />
+<script src="/js?k=script"></script>
+<script type="module" src="/js?k=module"></script>
+<script crossorigin src="/js?k=crossorigin-script"></script>
+<link rel="stylesheet" crossorigin href="/css?k=crossorigin-css" />
+<link rel="modulepreload" href="/js?k=modulepreload" />
+<link rel="preload" as="fetch" crossorigin href="/a?k=preload" />
+<img crossorigin src="/img?k=crossorigin-img" />
+<style>@font-face { font-family: f; src: url('/a?k=font'); } i { font-family: f; }</style>
+<i>f</i>
+<video src="/a?k=video"></video>
+<script>
+  // Every way a page asks, its own server and another port's.
+  (async () => {
+    const [port, other] = await (await fetch('/ports')).json();
+    const there = location.port === port ? `http://localhost:${other}` : `${location.origin}/preview/${other}`;
+    const kinds = [];
+    const at = (base, kind, path = '/a') => {
+      kinds.push(kind);
+      return `${base}${path}?k=${kind}`;
+    };
+    const post = { method: 'POST', body: 'x' };
+    const asks = {
+      get: {}, head: { method: 'HEAD' }, post, put: { ...post, method: 'PUT' }, delete: { method: 'DELETE' },
+      json: { ...post, headers: { 'content-type': 'application/json' } },
+      'no-referrer': { ...post, referrerPolicy: 'no-referrer' }, origin: { referrerPolicy: 'origin' },
+      // What a program may not say itself.
+      forged: { ...post, headers: { Origin: 'http://forged', Referer: 'http://forged/', 'Sec-Fetch-Site': 'none' } },
+    };
+    for (const [kind, init] of Object.entries(asks)) await fetch(at('', kind), init);
+    const across = { 'x-get': {}, 'x-post': post, 'x-no-cors': { ...post, mode: 'no-cors' }, 'x-no-cors-get': { mode: 'no-cors' } };
+    for (const referrerPolicy of ['no-referrer', 'same-origin', 'origin', 'unsafe-url', 'origin-when-cross-origin', 'no-referrer-when-downgrade'])
+      across[`x-${referrerPolicy}`] = { ...post, mode: 'no-cors', referrerPolicy };
+    for (const [kind, init] of Object.entries(across)) await fetch(at(there, kind), init);
+    await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', at('', 'xhr'));
+      xhr.onload = resolve;
+      xhr.send('x');
+    });
+    const add = (name, set) => {
+      const node = document.createElement(name);
+      set(node);
+      return document.body.appendChild(node);
+    };
+    const frame = () => add('iframe', (node) => { node.name = `f${frames.length}`; }).name;
+    for (const [base, x] of [['', ''], [there, 'x-']]) {
+      if (x) add('img', (node) => { node.src = at(base, 'x-img', '/img'); });
+      add('iframe', (node) => { node.src = at(base, `${x}frame`); });
+      for (const rel of ['', 'noreferrer']) {
+        const target = frame();
+        add('a', (node) => Object.assign(node, { href: at(base, `${x}link${rel}`), rel, target })).click();
+        const form = add('form', (node) => Object.assign(node, { method: 'post', action: at(base, `${x}form${rel}`), rel, target: frame() }));
+        form.submit();
+      }
+    }
+    new Worker(at('', 'worker', '/js'));
+    new Worker(at('', 'module-worker', '/js'), { type: 'module' });
+    new SharedWorker(at('', 'shared-worker', '/js'));
+    import(at('', 'import', '/js'));
+    import(at(there, 'x-import', '/js'));
+    new EventSource(at('', 'events')).onerror = ({ target }) => target.close();
+    navigator.sendBeacon(at('', 'beacon'), 'x');
+    // A page that shows no referrer.
+    kinds.push('quiet-post', 'quiet-form', 'quiet-module');
+    add('iframe', (node) => { node.src = '/quiet'; });
+    for (;;) {
+      const seen = await (await fetch('/seen')).json();
+      globalThis.missing = [...kinds, 'font', 'video', 'preload', 'modulepreload'].filter((kind) => !seen[kind]);
+      if (globalThis.missing.length === 0) return void (globalThis.result = seen);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  })();
+</script>

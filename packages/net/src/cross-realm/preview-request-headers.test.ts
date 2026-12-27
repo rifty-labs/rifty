@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { type PreviewRequestFacts, browserHeaders } from './preview-request-headers.ts';
+
+const SITE = 'https://rifty.example';
+const PAGE = `${SITE}/preview/3000/shop/item?id=7`;
+
+/** What the server on port 3000 is told; the rows beside live Node are `preview-requests.spec.ts`. */
+const told = (facts: Partial<PreviewRequestFacts>, method = 'GET', sent?: string) => {
+  const all = { mode: 'cors', destination: '', ...facts };
+  const {
+    origin,
+    referer,
+    'sec-fetch-site': site,
+  } = browserHeaders(3000, method, sent, all, '/preview/', SITE);
+  return { origin, referer, site };
+};
+
+describe('browserHeaders', () => {
+  it('names what is asked for, an empty destination too', () => {
+    const facts = { mode: 'no-cors', destination: 'image', from: 3000 };
+    expect(browserHeaders(3000, 'GET', undefined, facts, '/preview/', SITE)).toEqual({
+      'sec-fetch-site': 'same-origin',
+      'sec-fetch-mode': 'no-cors',
+      'sec-fetch-dest': 'image',
+    });
+    expect(told({ from: 3000 })).toEqual({ site: 'same-origin' });
+    expect(
+      browserHeaders(3000, 'GET', undefined, { mode: 'cors', destination: '' }, '/preview/', SITE),
+    ).toMatchObject({ 'sec-fetch-dest': 'empty' });
+  });
+
+  it.each([
+    ['an address with the prefix', PAGE, '/shop/item?id=7'],
+    ['the page’s address, prefix off', `${SITE}/shop/item?id=7`, '/shop/item?id=7'],
+    ['the root without its slash', `${SITE}/preview/3000`, '/'],
+    ['another port’s number that begins alike', `${SITE}/preview/30001/a`, '/preview/30001/a'],
+  ])('the page’s own server reads the whole referrer: %s', (_, referrer, path) => {
+    expect(told({ from: 3000, referrer }).referer).toBe(`http://localhost:3000${path}`);
+  });
+
+  it.each([
+    [undefined, 'http://localhost:4000/'],
+    ['strict-origin-when-cross-origin', 'http://localhost:4000/'],
+    ['origin', 'http://localhost:4000/'],
+    ['same-origin', undefined],
+    ['unsafe-url', 'http://localhost:4000/a?b'],
+    ['no-referrer-when-downgrade', 'http://localhost:4000/a?b'],
+  ])('another port reads of it what policy %s lets it', (policy, referer) => {
+    const referrer = `${SITE}/preview/4000/a?b`;
+    expect(told({ from: 4000, referrer, policy })).toEqual({
+      origin: 'http://localhost:4000',
+      referer,
+      site: 'same-site',
+    });
+  });
+
+  it('`Origin` is the page’s where it writes, asks across or said it itself', () => {
+    expect(told({ from: 3000 }, 'HEAD').origin).toBeUndefined();
+    expect(told({ from: 3000 }, 'POST').origin).toBe('http://localhost:3000');
+    expect(told({ from: 4000, mode: 'no-cors' }).origin).toBeUndefined();
+    expect(told({ from: 4000 }).origin).toBe('http://localhost:4000');
+    expect(told({ from: 3000, mode: 'navigate' }, 'POST', SITE).origin).toBe(
+      'http://localhost:3000',
+    );
+    expect(told({ from: 3000, mode: 'navigate' }, 'POST', 'null').origin).toBe('null');
+  });
+
+  it('nobody’s request says no address of ours: typed, or another site’s', () => {
+    expect(told({ mode: 'navigate', referrer: '' })).toEqual({ site: 'none' });
+    expect(told({ mode: 'navigate', referrer: `${SITE}/` })).toEqual({ site: 'none' });
+    const referrer = 'https://else.example/';
+    expect(told({ mode: 'navigate', referrer })).toEqual({ referer: referrer, site: 'cross-site' });
+    expect(told({ mode: 'navigate' }, 'POST', 'https://else.example')).toEqual({
+      site: 'cross-site',
+    });
+  });
+});

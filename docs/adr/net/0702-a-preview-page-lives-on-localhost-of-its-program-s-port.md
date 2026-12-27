@@ -3,9 +3,14 @@
 Status: Accepted
 Date: 2026-12-27
 
+> Correction (2026-12-27): HTTP says so too. The Service Worker tells the page whose a request is (port of
+> the client that asks), its referrer, policy, mode and destination; the page composes `Origin`, `Referer`
+> and `Sec-Fetch-*` as Chromium does for two ports of localhost. Author unknown: no address of ours is
+> named. What stays different: compat "Whose request a server of the preview is told".
+
 > TL;DR: whatever site shows it, a page of the program on port P is a page of `http://localhost:P`. Its
 > sockets say so: `Host`, `Origin` and the port they reach. HTTP says so in `Host` alone yet; `Origin`,
-> `Referer` and `Sec-Fetch-*` are the next change (`service-worker/preview-request-origin`). Replaces
+> `Referer` and `Sec-Fetch-*` came with the next change (Correction). Replaces
 > ADR-0354 §1 and ADR-0355 §4, refines ADR-0189 §2.
 
 ## Context

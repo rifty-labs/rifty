@@ -7,6 +7,7 @@ import {
   proveBlockedScript,
   proveFirstRequest,
   proveForgeryFails,
+  proveForms,
   proveFramesAndWorkers,
   proveFramework,
   proveHostKeepsItsOwn,
@@ -127,7 +128,9 @@ test('a React Router framework app hydrates at it, in dev', async ({ page }) => 
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    await proveFramework(page, await project.serve('vite', [], 5173), REACT_ROUTER);
+    const url = await project.serve('vite', [], 5173);
+    await proveFramework(page, url, REACT_ROUTER);
+    await proveForms(page, `${url}word`, ['submit', 'click']);
   } finally {
     await project.dispose();
   }
@@ -140,6 +143,7 @@ test('a React Router framework app hydrates at it, built', async ({ page }) => {
     await project.run('react-router', ['build']);
     const url = await project.serve('react-router-serve', ['./build/server/index.js'], 3000);
     await proveFramework(page, url, REACT_ROUTER);
+    await proveForms(page, `${url}word`, ['submit', 'click']);
   } finally {
     await project.dispose();
   }

@@ -1,0 +1,1 @@
+- **Added:** the page that dispatches a preview request is told whose it is: the port of the page that asks, its referrer and policy (`SerializedRequest.browser`, ADR-0702).

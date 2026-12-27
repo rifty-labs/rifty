@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { readFileSync, readdirSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { type Browser, expect } from '@playwright/test';
+import { type Browser, type Page, expect } from '@playwright/test';
 
 const dirOf = (name: string) => new URL(`./${name}/`, import.meta.url);
 const filesOf = (name: string): Readonly<Record<string, string>> =>
@@ -63,9 +63,46 @@ export async function previewCodedExpected(browser: Browser): Promise<unknown> {
     differs(name, expect.anything());
   return node;
 }
+/** What each request of a page tells its server, and another of the project. */
+export const previewRequestFiles = filesOf('preview-requests');
+export const previewRequestsInNode = (browser: Browser, outside: string) =>
+  inNode(browser, 'preview-requests', '', (page, url) => fromOutside(page, outside, url));
+/** Node's, but for a link that names no referrer to another port: nobody tells whose it is (compat). */
+export const previewRequestsInPreview = (node: unknown) => {
+  const seen = node as Record<string, string>;
+  return {
+    ...seen,
+    'x-linknoreferrer': seen['x-linknoreferrer']?.replace('same-site', 'none'),
+  };
+};
+/** A page of another site sends a form and follows a link to `url`: what the server is told. */
+export async function fromOutside(page: Page, outside: string, url: string): Promise<unknown> {
+  for (const kind of ['form', 'link']) {
+    await page.goto(outside);
+    const loaded = page.waitForURL(`**k=outside-${kind}`);
+    await page.evaluate(
+      ([kind, address]) => {
+        const form = document.body.appendChild(document.createElement('form'));
+        const link = document.body.appendChild(document.createElement('a'));
+        Object.assign(form, { method: 'post', action: address });
+        link.href = String(address);
+        if (kind === 'form') form.submit();
+        else link.click();
+      },
+      [kind, `${url}a?k=outside-${kind}`],
+    );
+    await loaded;
+  }
+  return (await page.goto(`${url}outside`))?.json();
+}
 
 /** The same page of a real Node server in the same browser. */
-async function inNode(browser: Browser, name: string, query: string): Promise<unknown> {
+async function inNode(
+  browser: Browser,
+  name: string,
+  query: string,
+  then?: (page: Page, url: string) => Promise<unknown>,
+): Promise<unknown> {
   const probe = createServer().listen(0);
   await once(probe, 'listening');
   const { port } = probe.address() as AddressInfo;
@@ -79,9 +116,11 @@ async function inNode(browser: Browser, name: string, query: string): Promise<un
   try {
     await once(server.stdout, 'data');
     const page = await context.newPage();
-    await page.goto(`http://localhost:${port}/?${query}`);
+    await page.goto(`http://localhost:${port}/${then ? 'start' : `?${query}`}`);
     await page.waitForFunction('globalThis.result !== undefined', undefined, { timeout: 60_000 });
-    return await page.evaluate('result');
+    const result = await page.evaluate('result');
+    if (!then) return result;
+    return { page: result, outside: await then(page, `http://localhost:${port}/`) };
   } finally {
     await context.close();
     process.kill(-(server.pid as number), 'SIGKILL');
