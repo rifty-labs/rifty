@@ -12,7 +12,7 @@ import {
   tokenizer,
 } from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname, packageTypeOf } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import { findPackageScope } from './resolver.ts';
 
@@ -26,50 +26,20 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
-/** A package.json's `type` as Node reads it: what its members nest is skipped, not parsed. */
-function packageType(manifest: string): string {
-  let depth = 0;
-  const outer = manifest.replace(/"(?:[^"\\\n]|\\.)*"|[{}[\]]|[^"{}[\]]+/g, (token) => {
-    if (token === '{' || token === '[') return ++depth === 1 ? token : depth === 2 ? 'null' : '';
-    if (token === '}' || token === ']') return --depth === 0 ? token : '';
-    return depth > 1 ? '' : token;
-  });
-  const members: unknown = JSON.parse(outer);
-  const { name = '', type = '' } = members as { name?: unknown; type?: unknown };
-  if (typeof members !== 'object' || Array.isArray(members)) throw new TypeError('not an object');
-  if (typeof name !== 'string' || typeof type !== 'string') throw new TypeError('not a string');
-  return type;
-}
-
-/** The nearest package.json's `type`; Node reads no format past one it cannot read. */
-function scopeType(vfs: FsSync, path: string): string {
-  const scope = findPackageScope(vfs, new Map(), path);
-  if (scope === null) return '';
-  const file = `${scope.dir === '/' ? '' : scope.dir}/package.json`;
-  const manifest = new TextDecoder().decode(vfs.readFileBytesSync(file));
-  try {
-    return packageType(manifest);
-  } catch {
-    // TODO(backlog: runtime-js/invalid-package-config): the module loader reads on.
-    throw Object.assign(new Error(`Invalid package config ${file}.`), {
-      code: 'ERR_INVALID_PACKAGE_CONFIG',
-    });
-  }
-}
-
 /**
  * Node's `defaultGetFormat`; every other known extension compiles as CommonJS. TypeScript is not
  * stripped here, and Node reads its ES module syntax as it does an untyped `.js` file's.
  */
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
+  const scopeType = () => packageTypeOf(findPackageScope(vfs, new Map(), path), path, 'import');
   if (extension === '.mjs') return 'module';
   if (extension === '.js' || extension === '') {
-    const type = scopeType(vfs, path);
+    const type = scopeType();
     return type === 'module' || type === 'commonjs' ? type : undefined;
   }
   if (isTypeScriptFile(path)) {
-    if (extension === '.ts') scopeType(vfs, path); // Reads the package.json: a broken one is refused.
+    if (extension === '.ts') scopeType(); // Reads the package.json: a broken one is refused.
     return undefined;
   }
   if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))

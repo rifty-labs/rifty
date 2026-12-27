@@ -3,6 +3,7 @@ import { visibleModule } from './cjs-cache.ts';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
+import { parseJsonModule } from './json-module.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import {
   type CjsModule,
@@ -122,7 +123,7 @@ export function createCjsInteropAuthority(options: {
       return node;
     }
     if (resolved.kind === 'json') {
-      const outer = JSON.parse(resolved.source) as unknown;
+      const outer = parseJsonModule(resolved.source, resolved.id);
       if (outer !== null && typeof outer === 'object') {
         for (const name of Object.keys(outer)) node.names.add(name);
       }
@@ -138,7 +139,14 @@ export function createCjsInteropAuthority(options: {
     for (const specifier of lexed.reexports) {
       const hooked = options.reexport?.(specifier, resolved);
       if (hooked === null) continue;
-      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      let child = hooked;
+      try {
+        child ??= resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      } catch (error) {
+        // Node skips a re-export it cannot resolve; a gap of rifty's own is named.
+        if (error instanceof NotImplementedError) throw error;
+        continue;
+      }
       // Node's lexer reads a `.ts` as written, whatever its format.
       if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));

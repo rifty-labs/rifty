@@ -26,6 +26,7 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
+import { parseJsonModule } from './json-module.ts';
 import {
   type HookLoadContext,
   type HookLoadResult,
@@ -41,6 +42,7 @@ import {
   type ResolvedModule,
   isTypeScriptFile,
   nodeExtname,
+  packageTypeOf,
 } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
@@ -260,8 +262,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const readAhead = new Map<string, CjsLoadState>();
   const reexports = new Map<string, ResolvedModule | null>();
 
-  const typeOf = (path: string): string | undefined =>
-    isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
+  const typeOf = (path: string, route?: 'import' | 'require'): string | undefined => {
+    const scope = isAbsolute(path) ? resolver.scopeOf(path) : null;
+    return route ? packageTypeOf(scope, path, route) : scope?.pkg.type;
+  };
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */
   const realPath = (path: string): string =>
     resolver.hasTwins ? resolver.readResolved(path).id : vfs.realpathSync(path);
@@ -431,7 +435,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     return {
       __proto__: null,
       url: fileURLFromResolvedPath(path).href + (target.suffix ?? ''),
-      format: importFormatByName(path, typeOf(path)),
+      format: importFormatByName(path, typeOf(path, 'import')),
     };
   };
 
@@ -511,7 +515,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       });
       if (at.protocol === 'node:') return result(context.format ?? 'builtin', null);
       const path = urlToPath(from);
-      const read = resolver.readResolved(path, 'import');
+      const read = resolver.readResolved(path, context.format == null ? 'import' : 'require');
       let { format } = context;
       if (format == null) {
         refuseImportFormat({ ...read, kind: read.kind === 'wasm' ? 'esm' : read.kind });
@@ -577,8 +581,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     loadSource(module, filename, json) {
       const state = states.get(module) ?? {};
       states.set(module, state);
+      // Node's `.js` handler reads the package.json of a file a hook named the format of too.
+      const type = json ? undefined : typeOf(filename, 'require');
       if (state.format === undefined) {
-        state.format = json ? 'json' : requireFormatByName(filename, typeOf(filename));
+        state.format = json ? 'json' : requireFormatByName(filename, type);
       }
       const { source, format } = readState(state, filename);
       const text = source as string;
@@ -588,7 +594,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
         const deps = seams.deps();
-        if (kind === 'json') module.exports = JSON.parse(source);
+        if (kind === 'json') module.exports = parseJsonModule(source, filename) as never;
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {
           const script = source.replace(/^\uFEFF?#!.*/, '');
