@@ -51,6 +51,14 @@
       "licenseFiles": ["packages/npm-client/src/internal/arborist/generated/LICENSE"],
       "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
     },
+    "packages/workbench/src/glue/npm-config/generated": {
+      "files": ["npm-config.js", "LICENSE"],
+      "name": "@npmcli/config, npm-registry-fetch and what they load, from npm",
+      "version": "11.21.3",
+      "license": "ISC AND MIT",
+      "licenseFiles": ["packages/workbench/src/glue/npm-config/generated/LICENSE"],
+      "changes": "@npmcli/config, npm-registry-fetch's lib/auth.js and @npmcli/redact bundled and minified by esbuild with workspaces and semver left out, the settings' prose removed, fs, os, url, buffer and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0685)"
+    },
     "packages/runtime-js/src/builtins/fetch/generated": {
       "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
@@ -289,6 +297,7 @@
   },
   "firstParty": [
     "packages/npm-client/src/internal/arborist/generated/arborist.d.ts",
+    "packages/workbench/src/glue/npm-config/generated/npm-config.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",

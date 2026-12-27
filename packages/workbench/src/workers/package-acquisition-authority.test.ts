@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { installStampPath } from '../glue/install-stamp.ts';
+import type { NpmContext } from '../glue/npm-config.ts';
 import { type NpmShellCommandDeps, createNpmShellCommand } from '../glue/npm-shell-command.ts';
 import {
   type EnsureProjectDepsOptions,
@@ -2537,7 +2538,8 @@ describe('package-acquisition authority', () => {
           type: 'terminal-install',
           project: at(root),
           argv: [],
-          ...(context ? { context } : {}),
+          // The authority only hands it on.
+          ...(context ? { context: context as unknown as NpmContext } : {}),
         });
       return { authority, stamps, order, install, vfs };
     }

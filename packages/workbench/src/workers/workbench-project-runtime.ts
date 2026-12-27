@@ -3,8 +3,6 @@ import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_REPL_GAP,
   RIFTY_ACCOUNT,
-  RIFTY_LOGIN_ENV,
-  RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
   nodeInfoText,
 } from '@riftydev/runtime-js/internal';
@@ -38,6 +36,7 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import type { NpmProgramInstall } from './npm-install-route.ts';
 import { npmRefusal } from './npm-process.ts';
+import { TERMINAL_LOGIN } from './opened-project-npm.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import {
@@ -184,10 +183,9 @@ export function createWorkbenchProjectRuntime(
   const originalNpm = options.npm?.mode === 'fallback' ? undefined : options.npm;
   // Every Shell here is a terminal session's (`project.run` included).
   const login: Readonly<Record<string, string>> = !originalNpm
-    ? { ...RIFTY_LOGIN_ENV, ...RIFTY_TERMINAL_ENV }
+    ? TERMINAL_LOGIN
     : {
-        ...RIFTY_LOGIN_ENV,
-        ...RIFTY_TERMINAL_ENV,
+        ...TERMINAL_LOGIN,
         ...(options.packageConfig.cfg.runtime === 'node-server'
           ? { PORT: String(options.packageConfig.cfg.port) }
           : {}),
@@ -337,7 +335,6 @@ export function createWorkbenchProjectRuntime(
       await options.packageState.reassertTemplateNodeModules(options.packageConfig);
       return childBinExecutor(binPath, args, ctx, spelled);
     };
-    /** `line`: the title npm gives its process. */
     const spawnNpm = (
       entryPath: string,
       line: string,
@@ -411,7 +408,7 @@ export function createWorkbenchProjectRuntime(
         if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
         if (route.by === 'original' && options.npm) return spawnNpm(NPM_CLI, 'npm', args, ctx);
         try {
-          return await npm(route.by === 'rifty' ? [...route.args] : args, ctx);
+          return await npm(args, ctx);
         } catch (error) {
           return namespace.rethrowOwnerError(error);
         }
@@ -585,8 +582,7 @@ export function createWorkbenchProjectRuntime(
     const stdout = { write: (text: string) => write(1, text) };
     const stderr = { write: (text: string) => write(2, text) };
     try {
-      // The program's npm has found the directory: only `--prefix` keeps it from another search.
-      const exit = await programNpm(['--prefix', cwd, ...args], {
+      const exit = await programNpm([...args], {
         cwd,
         env: { ...env },
         stdout,
