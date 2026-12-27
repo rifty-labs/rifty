@@ -90,10 +90,7 @@ export interface EvalOptions {
 export interface RuntimeController {
   /** Console-oriented evaluation: prints the expression value; success returns value undefined. */
   eval(code: string, options?: EvalOptions): Promise<EvalResult>;
-  /**
-   * Worker-realm filesystem RPC (ADR-0131) — reads/writes the authoritative
-   * VFS the guest's `node:fs` sees. See {@link RuntimeFs} for path semantics.
-   */
+  /** Worker-realm fs RPC (ADR-0131): the VFS the guest's `node:fs` sees; paths: {@link RuntimeFs}. */
   readonly fs: RuntimeFs;
   /** Send raw terminal stdin to the runtime Worker's `process.stdin`. */
   writeStdin(data: string | Uint8Array): void;
@@ -141,6 +138,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
+  /** Every pending call rejects as `dispose()` rejects it; the Worker runs on until `dispose()`. */
+  settleCalls(): void;
 }
 
 interface PendingEval {
@@ -297,8 +296,7 @@ function createRuntimeController(
   }
 
   function requestFs(request: FsRequest): Promise<FsResult> {
-    // Typed like the crash/reset rejections so consumers can branch on
-    // err.name/err.code uniformly (the bare send() throw is name 'Error').
+    // Typed like the crash/reset rejections (the bare send() throw is name 'Error').
     if (!worker) {
       const err = workerTerminatedError('Runtime is not running');
       err.code = 'RUNTIME_NOT_RUNNING';
@@ -490,9 +488,7 @@ function createRuntimeController(
       if (worker !== peer) return;
       // This controller owns the crash; do not rethrow it into the creator.
       event.preventDefault();
-      // Reject every in-flight eval so callers see the failure instead of
-      // hanging forever. Match Node's pattern: synthesise an Error with a
-      // stable `code` so callers can branch on it.
+      // Every in-flight call rejects, with a stable `code` to branch on.
       const crash = Object.assign(new Error(`Worker crashed: ${event.message}`), {
         code: 'WORKER_CRASHED',
       });
@@ -752,6 +748,7 @@ function createRuntimeController(
     snapshotResidentRequest() {
       return residentRequest;
     },
+    settleCalls: () => rejectPendingCalls(workerTerminatedError('Worker was disposed')),
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
       const backend = await toolchainReady;

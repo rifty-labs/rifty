@@ -123,6 +123,17 @@ Candidates:
   tree (marker: backlog `runbin-retirement-clears-unflushed-marker`). `dispose()` and the project
   replacement keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`); the
   previous bullet's "for those paths alone" now means those two.
+- 2026-12-27 — `dispose()` (user decision 2026-12-26; shape: epic manager): same chokepoint, same
+  bounds, now `Promise<{unflushedWrites}>` by the same marker rules (was `void`). What a caller saw
+  within the call stays there: refusal, preview, events; in-flight calls reject `WorkerTerminated`
+  at once through the controller's `settleCalls()` (ahead of the probe), so their outcomes match
+  the terminate-first ones. Only termination waits. Once disposed, only the disposal terminates:
+  the runBin-retirement failure path and the project's stuck-command recovery leave the Worker to it.
+  A restart cut by `dispose()` throws before marking: the disposal flushes and reports itself.
+  Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no
+  per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
+  `occupied` past its `startupTimeoutMs` (README). Only the project replacement keeps
+  terminate-first now; "for those paths alone" means that one.
 
 ## Consequences
 

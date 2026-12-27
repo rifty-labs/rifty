@@ -1,0 +1,1 @@
+- Internal: the toolchain controller's `settleCalls()` rejects every pending call as `dispose()` does and leaves the Worker running, so the SDK's `dispose()` can flush before terminating.

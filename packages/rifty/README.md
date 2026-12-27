@@ -323,7 +323,7 @@ const unsubscribe = opening.runtime.on(event => {
 });
 const sandbox = await opening; // Still waits for actual readiness.
 // Subscription survives resolution and sandbox.restart().
-// Later: unsubscribe(); sandbox.dispose();
+// Later: unsubscribe(); await sandbox.dispose();
 ```
 
 `SandboxOpening<T>` is a Promise with an early runtime.on view. No replay; attach
@@ -468,7 +468,8 @@ write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded
 navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
 `waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
 frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
-not produced: `Page.setWebLifecycleState` left the page running.
+not produced: `Page.setWebLifecycleState` left the page running. `dispose()` has since waited
+for the owner's flush (above): one more answer from an idle owner.
 
 ### Original npm and npx (provisional, no COI)
 
@@ -649,6 +650,17 @@ makes from the flush request to the termination (up to the 30 s bound when stora
 slow) may be lost without counting in `unflushedWrites` (backlog
 `restart-loses-writes-after-flush-answer`).
 
+`await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
+before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
+unknown effects; a running project command settles `failed`, `worker: 'terminated'`), preview
+and events stop. Then, on OPFS storage, the Worker is let go only once its files are on disk,
+with the bounds, exceptions and window of `restart()` above; `unflushedWrites` follows its
+rules (a `sandbox.fs` write in flight at the call counts, though the flush may land it). Memory
+storage and generic mode let the Worker go within the call. `sandbox.runtime.dispose()` is the
+same call, typed `void`. Before opening the same namespace again, here or in another tab, await
+it: unawaited, the opening waits at the writer guard and answers `occupied` when the flush
+outlasts its `startupTimeoutMs` (retry once disposed; nothing is lost or torn).
+
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
 mutations/flush return applied/persistence receipts (memory/flushed); writeFile
@@ -663,8 +675,8 @@ admission by less than 100 ms is admitted into a commit when 100 ms have passed
 since that admission, on the Worker's timer (a busy event loop or a throttled or
 frozen background tab delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
-own commit lands. `restart()` and `stopResident()` wait for it within their bounds
-(above); `dispose()` or a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
+own commit lands. `restart()`, `stopResident()` and `dispose()` wait for it within their bounds
+(above); a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
 before it go in the next spaced batch, one batch interval after the previous
 admission plus the commits it queues behind (after a failed save it waits for

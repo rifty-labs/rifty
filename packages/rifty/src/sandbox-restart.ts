@@ -6,9 +6,9 @@ export function restartBusyError(): Error {
   return error;
 }
 
-/** `restart()`/`stopResident()` wait at most this long, from the call, for the old Worker to answer. */
+/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer. */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
-/** Total bound on the storage flush of `restart()`/`stopResident()`, from the call (= vfs report timeout, ADR-0358). */
+/** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
 const crashed = new WeakSet<ToolchainRuntimeController>();
@@ -18,9 +18,8 @@ export function markCrashed(target: ToolchainRuntimeController): void {
 }
 
 /**
- * Before public `restart()` or a stop (`stopResident()`, runBin retirement) disposes the old
- * Worker (the project replacement and `dispose()` do not wait: backlog
- * `restart-loses-unbarriered-opfs-guest-writes`). true = what it holds is on disk, or nothing to
+ * Before public `restart()`, a stop (`stopResident()`, runBin retirement) or `dispose()` lets the
+ * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
  * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.

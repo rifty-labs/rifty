@@ -153,6 +153,10 @@ export interface SandboxRestartReport {
   readonly resident: SandboxResidentBin | null;
 }
 
+export interface SandboxDisposeReport {
+  readonly unflushedWrites: boolean;
+}
+
 export interface Sandbox {
   /** Framework-agnostic JS runtime controller (`eval` / `reset` / `on` / …). */
   readonly runtime: RuntimeController;
@@ -172,11 +176,12 @@ export interface Sandbox {
   /** Set only when service-worker registration failed (preview unavailable, rest works). */
   readonly swError?: string;
   /**
-   * Tear down the runtime worker. Realm-global state (the VFS backend and the
-   * registered service worker) is intentionally left in place — see the
-   * realm-scoped note on {@link createSandbox}.
+   * Tear down the runtime worker: the sandbox refuses and in-flight calls reject within the call;
+   * on OPFS the Worker is let go once its writes are on disk, with `restart()`'s bounds (README).
+   * Realm-global state (the VFS backend and the registered service worker) is intentionally left
+   * in place — see the realm-scoped note on {@link createSandbox}.
    */
-  dispose(): void;
+  dispose(): Promise<SandboxDisposeReport>;
 }
 
 export interface ToolchainSandbox extends Sandbox {
@@ -377,6 +382,8 @@ async function bootSandbox(
     ...(swError === undefined ? {} : { swError }),
     dispose() {
       runtime.dispose();
+      // The page-realm VFS outlives the Worker: nothing to wait for.
+      return Promise.resolve({ unflushedWrites: false });
     },
   };
 }
@@ -518,9 +525,8 @@ async function bootToolchainSandbox(
       assertOperable();
       return await current.reset();
     },
-    dispose() {
-      disposeSandbox();
-    },
+    // Same disposal; the shared controller type says void (README).
+    dispose: () => disposeSandbox(),
     on: events.on,
     writeFile(path, content) {
       assertOperable();
@@ -559,7 +565,7 @@ async function bootToolchainSandbox(
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
           await replaceWorker({ stop: true }).catch((error) => {
-            current.dispose();
+            if (!disposed) current.dispose(); // once disposed, only the disposal lets it go
             throw error;
           });
         });
@@ -584,15 +590,26 @@ async function bootToolchainSandbox(
     writable: false,
   });
 
-  function disposeSandbox(): void {
-    if (disposed) return;
+  let disposal: Promise<SandboxDisposeReport> | null = null;
+  function disposeSandbox(): Promise<SandboxDisposeReport> {
+    if (disposal !== null) return disposal;
     disposed = true;
     closeChildBridge();
     tearPreview?.();
     tearPreview = null;
     detachCurrent();
-    current.dispose();
     events.clear();
+    const target = current;
+    if (pendingWrites > 0) unflushedMarker = true;
+    // In-flight calls settle now, as before the wait; the Worker runs on for its flush only.
+    target.settleCalls();
+    const flushed = flushBeforeRestart(target);
+    const end = (landed: boolean): SandboxDisposeReport => {
+      target.dispose();
+      return { unflushedWrites: unflushedMarker || !landed };
+    };
+    disposal = typeof flushed === 'boolean' ? Promise.resolve(end(flushed)) : flushed.then(end);
+    return disposal;
   }
 
   const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
@@ -622,7 +639,10 @@ async function bootToolchainSandbox(
       }
       // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
       const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
-      if (flushed !== true && !(await flushed)) unflushedMarker = true;
+      const landed = flushed === true || (await flushed);
+      // Before marking: the disposal flushes and reports on its own.
+      if (disposed) throw new Error('Sandbox was disposed during restart');
+      if (!landed) unflushedMarker = true;
       // After the wait: a startBin answered during it is stopped too.
       if ('stop' in operation) residentRequest = null;
 
@@ -698,7 +718,7 @@ async function bootToolchainSandbox(
         },
         async replace(target) {
           if (disposed || restarting) {
-            target.dispose();
+            if (!disposed) target.dispose(); // once disposed, only the disposal lets it go
             return 'terminated';
           }
           if (target !== current) return 'replaced';

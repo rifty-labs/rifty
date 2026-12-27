@@ -681,7 +681,8 @@ describe('dispose() storage wait (OPFS)', () => {
     await idle();
     expect(worker(1).terminated).toBe(false);
     worker(1).answer('flush', FLUSHED);
-    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    // true: the retirement marks though its realm flushed (backlog runbin-retirement-clears-unflushed-marker).
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     expect(worker(1).terminated).toBe(true);
     expect(BoundaryWorker.instances).toHaveLength(2);
   });
@@ -785,6 +786,16 @@ describe('dispose() without a storage wait', () => {
     expect(worker(0).terminated).toBe(true);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
     expect(worker(0).fsOps()).toEqual([]);
+  });
+
+  it('memory storage: a sandbox.fs write in flight is unflushed, as restart() reports it', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await open();
+    const writing = sandbox.fs.writeFile('/a.txt', 'A');
+    const disposing = dispose(sandbox);
+    expect(worker(0).terminated).toBe(true);
+    await expect(writing).rejects.toMatchObject(WORKER_DISPOSED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
   });
 
   it('a crashed Worker: let go within the call, unflushed', async () => {

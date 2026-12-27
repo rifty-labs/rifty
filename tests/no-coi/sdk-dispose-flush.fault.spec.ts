@@ -280,3 +280,58 @@ test('dispose() while a project command owns the Worker: let go at once; the com
   // Busy is answered at once: no liveness wait.
   expect(observed.ms).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });
+
+test('a flush slower than the next opening: that opening answers occupied; once disposed, it opens with every write', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // The guest holds its loop in 800 ms turns (the probe still answers within the liveness bound):
+  // each step of the flush waits a turn. The Worker, so the namespace, is held until the disposal
+  // resolves (2.4–3.3 s measured) and beyond (ADR-0428).
+  const startupTimeoutMs = 1_000;
+  const cli = `const fs = require('node:fs');
+fs.mkdirSync('/res/out', { recursive: true });
+require('node:http').createServer((q, s) => {
+  for (let i = 0; i < 20; i++) fs.writeFileSync('/res/out/f' + i + '.txt', 'F' + i);
+  setInterval(() => { const end = Date.now() + 800; while (Date.now() < end); }, 0);
+  s.end('ok');
+}).listen(${PORT});`;
+  const observed = await inPage<{
+    early: unknown;
+    report: unknown;
+    disposedMs: number;
+    disk: Record<string, string>;
+  }>(
+    page,
+    'kit-dispose-slow-flush',
+    cli,
+    `
+    const resident = await start();
+    await (await fetch(resident.previewUrl)).text();
+    const t0 = performance.now();
+    let disposedMs = -1;
+    const disposing = sandbox.dispose(); // not awaited
+    void disposing.then(() => { disposedMs = performance.now() - t0; });
+    const early = await open({ startupTimeoutMs: ${startupTimeoutMs} }).then(
+      (opened) => { void opened.dispose(); return 'opened'; },
+      (error) => sdk.sandboxErrorKind(error),
+    );
+    const report = await disposing;
+    const fresh = await open();
+    try {
+      const paths = Array.from({ length: 20 }, (_, i) => '/res/out/f' + i + '.txt');
+      return { early, report, disposedMs, disk: await read(fresh, paths) };
+    } finally {
+      void fresh.dispose();
+    }
+    `,
+  );
+  expect(observed).toMatchObject({
+    early: 'occupied',
+    report: { unflushedWrites: false },
+    disk: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`/res/out/f${i}.txt`, `F${i}`])),
+  });
+  // The opening's own deadline sits ≥2× below how long the old Worker really lived.
+  expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
+});
