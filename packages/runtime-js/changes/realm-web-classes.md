@@ -1,2 +1,2 @@
 - Node's `fetch` and rifty's own HTTP keep Node's `Request`, `Response` and `Headers` whatever the program puts on the global object (vitest's `environment: 'happy-dom'`).
-- Node's `fetch` to an outside host works after a DOM library (jsdom, happy-dom) has put its `AbortController` on the global object; it rejected with `Failed to convert value to 'AbortSignal'`.
+- Node's `fetch` to an outside host works while a DOM library's `AbortController` is on the global object, as vitest 2 and 3.0 leave jsdom's (vitest 4 and 5 keep Node's); it rejected with `Failed to convert value to 'AbortSignal'`.

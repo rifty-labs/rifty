@@ -332,7 +332,7 @@ export function networkFetchCase(url: string): string {
  try {row('private-request',await (await fetch(${JSON.stringify(url)})).text());}
  finally {Object.defineProperty(Request.prototype,'url',urlDescriptor);}
  {
-   // A DOM library (vitest's jsdom, happy-dom) puts its own AbortController on the global.
+   // A DOM library puts its own AbortController on the global: jsdom under vitest 3.0.
    const kept=globalThis.AbortController,own=new kept(),reason=new Error('dom library');
    class Signal extends EventTarget {aborted=false;throwIfAborted(){if(this.aborted)throw this.reason;}}
    globalThis.AbortController=class {
