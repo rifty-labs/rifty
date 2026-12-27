@@ -54,6 +54,7 @@ import {
   lockValue,
   optionalFile,
 } from './owner-package-inputs.ts';
+import { createPackageRestore } from './owner-package-restore.ts';
 import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
@@ -118,8 +119,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
-  /** Projects that opened without their packages; an install that storage kept takes them out. */
-  const unrestored = new Map<string, 'failed' | 'deferred'>();
+  const restore = createPackageRestore(options);
   /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
    * An install that fails before has used up the claim that says so. */
   const staleTrees = new Map<string, string>();
@@ -477,6 +477,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           firstMaterializationPhases.set(firstMaterializationKey, 'consuming');
         }
         try {
+          if (consumesFirstMaterialization && execution.priorSessionSlug === slug)
+            await restore.checkInterruptedLock(root);
           const installed = await executeNpmInstallOperation(
             parsed.request,
             context,
@@ -484,13 +486,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             execution,
           );
           failedOver.delete(root);
-          const missing = request.type === 'terminal-install' ? unrestored.get(root) : undefined;
-          if (missing && !consumesFirstMaterialization) {
-            // Storage may have refused this very lock; the installer does not rewrite an equal one.
-            const lockPath = `${root}/package-lock.json`;
-            const lock = optionalFile(options.fsSync, lockPath);
-            if (lock !== null) options.fsSync.writeFileSync(lockPath, lock);
-          }
+          if (request.type === 'terminal-install') restore.repairLock(root);
           if (!('status' in installed) || installed.packageJsonText !== null) {
             await finalizePackageInstallFiles({
               root: request.project.root,
@@ -521,17 +517,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
-          const result =
-            'status' in installed
-              ? installed
-              : {
-                  ...installed,
-                  shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
-                };
-          // A manual command can exit while the stamp is still pending (ADR-0261).
-          if (missing === 'deferred' && result.packageJsonText !== null)
-            options.onInstallPending?.(false);
-          return result;
+          if ('status' in installed) return installed;
+          return {
+            ...installed,
+            shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
+          };
         } catch (error) {
           if (execution.priorSlug !== undefined) failedOver.set(root, execution.priorSlug);
           if (consumesFirstMaterialization) {
@@ -663,8 +653,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                   snapshotFailures: Object.freeze([]),
                   failure: `Packages were not saved: ${notKept}. In the terminal: npm install, once that is fixed.`,
                 });
-          if (packageRestoreFailure(outcome) === undefined) unrestored.delete(root);
-          else unrestored.set(root, 'failed');
+          restore.opened(root, packageRestoreFailure(outcome));
           return outcome;
         });
     }
@@ -729,7 +718,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       (plan) => {
         if (plan.kind === 'install') {
           firstMaterializationPhases.set(key, 'deferred');
-          if (!originalNpm && options.onInstallPending) unrestored.set(config.cfg.root, 'deferred');
+          if (!originalNpm && options.onInstallPending) restore.defer(config.cfg.root);
         } else firstMaterializationPhases.delete(key);
       },
       () => firstMaterializationPhases.delete(key),
@@ -759,17 +748,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     createNpmCommand: (runScript, { mapInvocationContext, observeOperation, ...npm } = {}) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
+        const invocation = restore.invocation();
         const command = createNpmShellCommand({
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
-          onInstallSettled: (root, kept) => {
-            const reason = unrestored.get(root);
-            if (kept) {
-              unrestored.delete(root);
-              if (reason === 'failed') options.onPackagesRestored?.();
-            } else if (reason === 'deferred') options.onInstallPending?.(true);
-          },
+          onInstallPlaced: invocation.placed,
+          onInstallSettled: invocation.settled,
           ...npm,
           ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),
           observeInitialInstall: (finalized) => {
@@ -777,7 +762,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           },
         });
         const config = configured;
-        const execute = () => Promise.resolve(command(args, context));
+        const execute = async () => {
+          const result = await command(args, context);
+          invocation.finished(result);
+          return result;
+        };
         if (observeOperation === undefined) return execute();
         return observeOperation({
           args,

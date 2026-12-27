@@ -145,7 +145,7 @@ NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftyd
 
 Run once, immediately before the first lockstep release containing React. Use a
 disposable checkout of the preview-only binding at
-`75860ce6cc7e5b34684750560aa5af9f1e8e10bc` with dependencies installed.
+`ca0247cbfedfe7ece94b0fc49a2427c40776e991` with dependencies installed.
 The repository's `0.1.0` would pin `workspace:*` to Workbench without
 `checkSandboxSupport`. Use published Workbench 0.14.0 for this bootstrap.
 Only React goes to npm. The first version can become `latest` even with

@@ -5,7 +5,16 @@ import { gotoHarness } from './fixtures.ts';
 
 async function open(
   page: Page,
-  mode: 'default' | 'defer' | 'fallback' | 'manual' | 'reload' = 'defer',
+  mode:
+    | 'default'
+    | 'defer'
+    | 'fallback'
+    | 'manual'
+    | 'reload'
+    | 'failure'
+    | 'interrupt'
+    | 'quota'
+    | 'server' = 'defer',
 ) {
   await gotoHarness(page);
   return page.evaluateHandle(
@@ -30,12 +39,40 @@ async function open(
         ...(mode === 'fallback'
           ? { npmImageUrl: '/assets/npm.bin', npmImageMode: 'fallback' as const }
           : {}),
-        storage: { persistence: mode === 'manual' || mode === 'reload' ? 'required' : 'ephemeral' },
+        storage: {
+          persistence:
+            mode === 'manual' || mode === 'reload' || mode === 'quota' ? 'required' : 'ephemeral',
+        },
       });
+      const hook =
+        mode === 'server'
+          ? `const http = require('http');
+           const server = http.createServer((req, res) => {
+             res.end('temporary');
+             if (req.url === '/done') server.close();
+           });
+           server.listen(4312, () => console.log('hook listening'));`
+          : mode === 'failure' || mode === 'interrupt'
+            ? `const fs = require('fs');
+             if (!fs.existsSync('attempt')) {
+               fs.writeFileSync('attempt', '1');
+               console.log('first hook');
+               ${mode === 'failure' ? 'process.exitCode = 1;' : 'setInterval(() => {}, 1000);'}
+             } else console.log('hook recovered');`
+            : undefined;
       const definition = projects.vite({
         id: 'first-install',
         viteVersion: '7.3.6',
-        files: { '/index.html': '<h1>installed</h1>', ...lock },
+        files: {
+          '/index.html': '<h1>installed</h1>',
+          ...lock,
+          ...(hook
+            ? {
+                '/package.json': JSON.stringify({ scripts: { postinstall: 'node hook.cjs' } }),
+                '/hook.cjs': hook,
+              }
+            : {}),
+        },
       });
       let session = await workbench.openProject(definition);
       const stamp = async () =>
@@ -82,6 +119,15 @@ async function open(
           }
         },
         output: () => output,
+        async finishHook() {
+          const terminal = session.terminals.open();
+          const exit = await terminal.run(
+            `node -e "require('http').get({port:4312,path:'/done'}, res => res.resume())"`,
+          ).exited;
+          await terminal.close();
+          if (exit.code !== 0) throw new Error('Hook did not respond');
+        },
+        port: async () => (await run.ready).port,
         interrupt: () => run.signal('SIGINT'),
         exit: () => run.exited,
         readiness: () =>
@@ -225,3 +271,78 @@ for (const fault of ['404', 'SIGINT', 'close'] as const) {
     }
   });
 }
+
+for (const mode of ['failure', 'interrupt'] as const) {
+  test(`postinstall ${mode} leaves Run pending until a successful retry`, async ({ page }) => {
+    const host = await open(page, mode);
+    try {
+      await expect
+        .poll(() => host.evaluate((h) => h.output()), { timeout: 60_000 })
+        .toContain('first hook');
+      if (mode === 'interrupt') await host.evaluate((h) => h.interrupt());
+      expect(await host.evaluate((h) => h.exit())).not.toMatchObject({ code: 0 });
+      expect(await host.evaluate((h) => h.readiness())).toBe('rejected');
+      await host.evaluate((h) => h.restart(false));
+      expect(await host.evaluate((h) => h.ready())).toContain('installed');
+      expect(await host.evaluate((h) => h.output())).toMatch(
+        /npm: installed[\s\S]*hook recovered[\s\S]*VITE/,
+      );
+      await host.evaluate((h) => h.restart(false));
+      expect(await host.evaluate((h) => h.ready())).toContain('installed');
+      expect(await host.evaluate((h) => h.output())).not.toContain('npm install');
+    } finally {
+      await host.evaluate((h) => h.close());
+    }
+  });
+}
+
+test('a temporary postinstall HTTP server cannot satisfy Vite readiness', async ({ page }) => {
+  const host = await open(page, 'server');
+  try {
+    await expect
+      .poll(() => host.evaluate((h) => h.output()), { timeout: 60_000 })
+      .toContain('hook listening');
+    await host.evaluate((h) => h.finishHook());
+    expect(await host.evaluate((h) => h.port())).not.toBe(4312);
+    expect(await host.evaluate((h) => h.ready())).toContain('installed');
+  } finally {
+    await host.evaluate((h) => h.close());
+  }
+});
+
+test('after OPFS refuses the install the next run retries once', async ({ page }) => {
+  test.setTimeout(240_000);
+  const cdp = await page.context().newCDPSession(page);
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.context().route(
+    '**/npm-registry/vite/-/*.tgz',
+    async (route) => {
+      held.resolve();
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const host = await open(page, 'quota');
+  const origin = new URL(page.url()).origin;
+  try {
+    await held.promise;
+    const { usage } = await cdp.send('Storage.getUsageAndQuota', { origin });
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + 3_000_000 });
+    release.resolve();
+    expect(await host.evaluate((h) => h.ready())).toContain('installed');
+    expect(await host.evaluate((h) => h.output())).toContain('npm: WARNING');
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+    await host.evaluate((h) => h.restart(false));
+    expect(await host.evaluate((h) => h.ready())).toContain('installed');
+    expect(await host.evaluate((h) => h.output())).toContain('npm: installed');
+    await host.evaluate((h) => h.restart(false));
+    expect(await host.evaluate((h) => h.ready())).toContain('installed');
+    expect(await host.evaluate((h) => h.output())).not.toContain('npm install');
+  } finally {
+    release.resolve();
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+    await host.evaluate((h) => h.close());
+  }
+});

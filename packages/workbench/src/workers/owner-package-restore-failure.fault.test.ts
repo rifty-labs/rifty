@@ -61,16 +61,28 @@ const companions = async (url: string): Promise<Response> => {
 afterEach(resetSyncMirror);
 
 /** Saved with kleur or fresh with ms. Real installer and packages. Faults at storage and network. */
-async function savedProject({ runsScripts = false, defer = false } = {}) {
+async function savedProject({
+  runsScripts = false,
+  defer = false,
+  holdSave = Promise.resolve(),
+} = {}) {
   const pair = createMemoryFs();
-  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
-    ownerEpoch: 'owner-package-restore-failure',
-    initialRoots: ['/'],
-  });
+  const { authority, installStampClaims, appliedMutations } = createOwnerVfsAuthorityComposition(
+    pair.fsSync,
+    {
+      ownerEpoch: 'owner-package-restore-failure',
+      initialRoots: ['/'],
+    },
+  );
   // As the owner runtime: packages see the store through its links.
   const links = new LinkResolvingFsSync(authority);
   setSyncMirror(links, { async: new SyncMirrorVfs() });
-  const faults: { offline: boolean; flush: PersistFailureReport | undefined; fullAt: string } = {
+  const faults: {
+    offline: boolean;
+    flush: PersistFailureReport | undefined;
+    fullAt: string;
+    refusedVersion?: string;
+  } = {
     offline: false,
     flush: undefined,
     fullAt: '',
@@ -92,11 +104,18 @@ async function savedProject({ runsScripts = false, defer = false } = {}) {
     fsSync: followingOwnerAuthority(authority, links),
     installStampClaims,
     // `fullAt`: the claim fits, then the new tree is written and this path does not.
-    flush: async () =>
-      faults.flush ??
-      (faults.fullAt !== '' && authority.existsSync(`${ROOT}/node_modules/ms`)
-        ? fullStorage()
-        : { failures: [], total: 0 }),
+    flush: async () => {
+      if (faults.flush) return faults.flush;
+      if (
+        faults.fullAt !== '' &&
+        authority.existsSync(`${ROOT}/node_modules/ms`) &&
+        (!faults.refusedVersion || authority.versionOf(faults.fullAt) === faults.refusedVersion)
+      ) {
+        await holdSave;
+        return fullStorage();
+      }
+      return { failures: [], total: 0 };
+    },
     nodeWorkerRuntimeEnv: {},
     log: () => {},
     registry: vendoredRegistry(
@@ -135,17 +154,23 @@ async function savedProject({ runsScripts = false, defer = false } = {}) {
   const shell = new Shell({ cwd: ROOT });
   shell.registerCommand(
     'npm',
-    state.createNpmCommand(async () => 0, {
-      // With it an install writes npm's record of the tree.
-      ...(runsScripts && {
-        packageScripts: {
-          run: () => Promise.reject(new Error('no package here has a script')),
-          remove: async (path) => authority.rmSync(path, { recursive: true, force: true }),
-          rename: async (from, to) => authority.renameSync(from, to),
-          toGuestPath: (path) => path,
-        },
-      }),
-    }),
+    state.createNpmCommand(
+      async (_, line) => {
+        await state.quiesce();
+        return (await new Shell({ cwd: ROOT }).run(line)).exitCode;
+      },
+      {
+        // With it an install writes npm's record of the tree.
+        ...(runsScripts && {
+          packageScripts: {
+            run: () => Promise.reject(new Error('no package here has a script')),
+            remove: async (path) => authority.rmSync(path, { recursive: true, force: true }),
+            rename: async (from, to) => authority.renameSync(from, to),
+            toGuestPath: (path) => path,
+          },
+        }),
+      },
+    ),
   );
   const claimsInstall = () => authority.existsSync(installStampPath(ROOT));
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
@@ -166,6 +191,7 @@ async function savedProject({ runsScripts = false, defer = false } = {}) {
   return {
     authority,
     claims: installStampClaims,
+    appliedMutations,
     links,
     claimsInstall,
     faults,
@@ -268,11 +294,81 @@ it('reopening before the first run restores at open without notifying the closed
   expect(project.onPackagesRestored).not.toHaveBeenCalled();
 });
 
-it('retries a deferred install whose generated lock did not reach storage', async () => {
-  const project = await savedProject({ defer: true });
+it('a refusal before root scripts finish keeps the install pending', async () => {
+  const project = await savedProject({ defer: true, runsScripts: true });
   const lock = `${ROOT}/package-lock.json`;
   project.faults.fullAt = lock;
+  project.write(
+    '/package.json',
+    JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'echo done' } }),
+  );
+  const first = await project.shell.run('npm install');
+  expect(first.exitCode, first.stderr + first.stdout).toBe(0);
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  project.faults.fullAt = '';
   expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+it('interrupt after generating a lock that did not persist repairs it at the first retry', async () => {
+  const project = await savedProject({ defer: true, runsScripts: true });
+  const lock = `${ROOT}/package-lock.json`;
+  project.faults.fullAt = lock;
+  const cursor = project.appliedMutations.openCursor();
+  const controller = new AbortController();
+  const cancel = async () => {
+    while (!project.authority.existsSync(lock)) {
+      await cursor.wait();
+      for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
+    }
+    controller.abort();
+    cursor.close();
+  };
+  const [first] = await Promise.all([
+    project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
+    cancel(),
+  ]);
+  expect(first.exitCode).not.toBe(0);
+  await project.state.quiesce();
+  const version = project.authority.versionOf(lock);
+  if (!version) throw new Error('missing lock');
+  // Space is back, but the ledger keeps this failure until the path is written again.
+  project.faults.refusedVersion = version;
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.authority.versionOf(lock)).not.toBe(version);
+  expect(await project.open()).toMatchObject({ outcome: 'existing' });
+});
+
+it('a refused package write leaves a healthy lock untouched on retry', async () => {
+  const project = await savedProject({ defer: true });
+  const lock = `${ROOT}/package-lock.json`;
+  project.faults.fullAt = `${ROOT}/node_modules/ms/index.js`;
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  const version = project.authority.versionOf(lock);
+  expect(version).toBeTruthy();
+  project.faults.fullAt = '';
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.authority.versionOf(lock)).toBe(version);
+  expect(await project.open()).toMatchObject({ outcome: 'existing' });
+});
+
+it('retries a deferred install whose generated lock did not reach storage', async () => {
+  let release!: () => void;
+  const holdSave = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const project = await savedProject({ defer: true, holdSave });
+  const lock = `${ROOT}/package-lock.json`;
+  project.faults.fullAt = lock;
+  try {
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  } finally {
+    release();
+  }
   await project.state.quiesce();
   const refused = project.authority.versionOf(lock);
   expect(refused).toBeTruthy();
