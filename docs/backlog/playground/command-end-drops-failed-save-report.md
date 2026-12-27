@@ -22,8 +22,8 @@ the lock and `ms`. The owner durability request still reported `persistence-fail
 A fresh mount had the old manifest and no matching install stamp. After an explicit project VFS write,
 the owner issued a durable receipt and the edit survived remount. A whole-tree commit can also save the edit.
 
-Terminal and editor UI unprobed. The original `pnpm add <large package>` near quota and reload
-scenario remains untested.
+The mixed batch's terminal and editor UI were not probed. The original
+`pnpm add <large package>` near quota and reload scenario remains untested.
 
 ## Question
 

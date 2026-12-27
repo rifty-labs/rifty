@@ -230,7 +230,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   async flush(options?: FlushOptions): Promise<PersistFailureReport | undefined> {
-    return this.#fs.flush?.(options);
+    return this.#fs.flush ? await this.#fs.flush(options) : undefined;
   }
 
   holdSaving(): () => void {
@@ -238,7 +238,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   async fence(): Promise<void> {
-    await this.#fs.fence?.();
+    if (this.#fs.fence) await this.#fs.fence();
   }
 
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
