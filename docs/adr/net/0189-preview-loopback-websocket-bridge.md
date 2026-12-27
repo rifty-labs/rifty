@@ -5,6 +5,8 @@ Date: 2026-07
 
 > TL;DR: Inject the existing `webSocketBridgeClientScript` into EVERY `text/html` preview response (tool-agnostic, at the cross-realm preview path) with loopback/current-origin WS URLs remapped to the guest port derived from the `/preview/<port>/` prefix — so ANY dev tool's stock WS client (vite HMR, webpack HMR, socket.io) reaches the guest server, and the vite-keyed HMR config wrapper dies.
 
+> Refined by ADR-0690 (2026-12-27): the port is given at injection, not read from the page's address.
+
 ## Context
 
 The browser has no loopback WebSocket and the SW cannot intercept `ws://` (fetch-only). Both halves of the bridge ALREADY exist in `@riftydev/net`: `webSocketBridgeClientScript` (a self-contained `window.WebSocket` patch speaking a connId-tagged frame protocol over BroadcastChannel, `ws/browser-client-script.ts`) and the guest `HttpServer`'s upgrade listener (`listenForWebSocketUpgrades` → synthesized `'upgrade'` → real npm `ws` works; socket-lab `ws-server-local-upgrade` = supported). The GLUE is the delivery: the script is injected ONLY by the vite config-wrapper's plugin (`createHmrBridgeVitePlugin` → `transformIndexHtml`), and only after the wrapper rewrote vite's HMR endpoint to the synthetic `PREVIEW_LOCAL_HOST` + token path — because a STOCK client aims at `location.host` (the playground origin, whose port-keyed channel has no guest listener). Result: vite HMR works via a vite-keyed `--config` wrapper; webpack HMR / socket.io in the preview silently fail (`browser-preview-websocket` = the tracked `not-yet` socket-lab row).

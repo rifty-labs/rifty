@@ -8,6 +8,7 @@ import {
   recordSwTransportErrorToken,
   verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
+import type { PreviewProbe } from './preview-readiness.ts';
 
 export interface ServiceWorkerControlWorker {
   postMessage(message: unknown, transfer: Transferable[]): void;
@@ -188,11 +189,10 @@ export async function probeControlledPreview(
   previewPrefix: string | undefined,
   url: string,
   signal: AbortSignal,
-): Promise<{ readonly ok: boolean; readonly status: number }> {
+): Promise<PreviewProbe> {
   const controllerBefore = deps.serviceWorker.controller;
   const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
   const res = await deps.fetch(url, { cache: 'no-store', signal });
-  await res.body?.cancel().catch(() => {});
   const ok = await verifyPreviewUpstreamResponse(res, {
     container: deps.serviceWorker,
     controllerBefore,
@@ -200,6 +200,8 @@ export async function probeControlledPreview(
     previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
     signal,
   });
+  if (!ok && res.status === 502) return { ok, status: 502, reason: await res.text() };
+  await res.body?.cancel().catch(() => {});
   return { ok, status: res.status };
 }
 

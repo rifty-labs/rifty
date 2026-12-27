@@ -1,13 +1,3 @@
-/**
- * Tests for the main-thread side of the preview-bridge handshake — verifying
- * that `setupPreviewBridge`:
- *   1. posts `rifty:preview:ready` (with both frame and routing versions) to
- *      the active SW controller on init, and `rifty:preview:goodbye` on
- *      teardown;
- *   2. stamps both versions onto outgoing response frames the SW will
- *      consume;
- *   3. rejects mismatched frame OR routing version independently (ADR-0040).
- */
 import { once } from 'node:events';
 import { MessageChannel } from 'node:worker_threads';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -24,6 +14,17 @@ import {
   SW_PREVIEW_REQUEST,
   SW_ROUTING_VERSION,
 } from '../src/protocol.ts';
+/**
+ * Tests for the main-thread side of the preview-bridge handshake — verifying
+ * that `setupPreviewBridge`:
+ *   1. posts `rifty:preview:ready` (with both frame and routing versions) to
+ *      the active SW controller on init, and `rifty:preview:goodbye` on
+ *      teardown;
+ *   2. stamps both versions onto outgoing response frames the SW will
+ *      consume;
+ *   3. rejects mismatched frame OR routing version independently (ADR-0040).
+ */
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockSwClient {
   id: string;
@@ -43,6 +44,7 @@ interface MockSwScope {
 function makeSwScope(clients: MockSwClient[]): MockSwScope {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   return {
+    caches: memoryCaches(),
     clients: {
       matchAll: vi.fn(async (opts?: { type?: ClientTypes }) => {
         if (!opts?.type) return clients;
@@ -70,6 +72,7 @@ function makeSwScope(clients: MockSwClient[]): MockSwScope {
         request: new Request(url, requestInit),
         clientId: clientId ?? '',
         resultingClientId: '',
+        waitUntil: () => {},
         respondWith(p: Promise<Response>): void {
           response = p;
         },
@@ -79,7 +82,7 @@ function makeSwScope(clients: MockSwClient[]): MockSwScope {
       return response;
     },
     postMessage(data, source): void {
-      for (const fn of listeners.message ?? []) fn({ data, source });
+      for (const fn of listeners.message ?? []) fn({ data, source, waitUntil: () => {} });
     },
   };
 }
