@@ -562,7 +562,7 @@ async function bootToolchainSandbox(
       try {
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
-          await renew().catch((error) => {
+          await (residentEnded ? renew() : replaceWorker({ stop: true })).catch((error) => {
             current.dispose();
             throw error;
           });

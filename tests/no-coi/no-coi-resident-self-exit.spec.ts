@@ -293,3 +293,52 @@ test('no-COI: a start that fails after a server ended leaves nothing for restart
     repaired: 'up',
   });
 });
+
+test('no-COI: a command after a restart() the caller broke off does not start the server', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const seen = await page.evaluate(
+    async ({ root, port }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = (await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      })) as ToolchainSandbox;
+      try {
+        const bin = async (name: string, source: string) => {
+          const binPath = `/app/node_modules/.bin/${name}`;
+          await sandbox.fs.writeFile(
+            binPath,
+            `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`,
+          );
+          await sandbox.fs.writeFile(`/app/${name}.cjs`, source);
+          return { cwd: '/app', binPath, args: [] };
+        };
+        const dev = await bin(
+          'dev',
+          `require('node:fs').appendFileSync('/app/starts', '1');
+           require('node:http').createServer((req, res) => res.end('up')).listen(${port});`,
+        );
+        const command = await bin(
+          'command',
+          "Object.defineProperty(globalThis, 'entered', { value: 1 });",
+        );
+        await sandbox.toolchain.startBin({ ...dev, port });
+        const broken = await sandbox
+          .restart({ preview: { src: '' }, beforeStart: () => Promise.reject(new Error('mine')) })
+          .catch((error: Error) => error.message);
+        const { exitCode } = await sandbox.toolchain.runBin(command);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return { broken, exitCode, starts: await sandbox.fs.readFile('/app/starts', 'utf8') };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), port: PORT },
+  );
+  expect(seen).toEqual({ broken: 'mine', exitCode: 0, starts: '1' });
+});
