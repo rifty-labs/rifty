@@ -128,7 +128,9 @@ Candidates:
   within the call stays there: refusal, preview, events; the controller's `close()` (ahead of the
   probe) rejects in-flight calls `WorkerTerminated` and refuses later sends `RUNTIME_NOT_RUNNING`
   (a call still awaiting readiness), as a terminated one does; only the probe and flush reach the
-  Worker, through the fs `close()` returns. Only termination waits. Once disposed, only the disposal terminates:
+  Worker, through the fs `close()` returns. Only termination waits; until it, as in the
+  restart()/stopResident() wait, the guest's servers answer the origin's other realms and keep
+  their ports (declared, manager 2026-12-27; backlog `flush-wait-serves-sibling-realms`). Once disposed, only the disposal terminates:
   the runBin-retirement failure path and the project's stuck-command recovery leave the Worker to it.
   A restart cut by `dispose()` throws before marking: the disposal flushes and reports itself.
   Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no

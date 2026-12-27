@@ -337,3 +337,62 @@ require('node:http').createServer((q, s) => {
   // The opening's own deadline sits ≥2× below how long the old Worker really lived.
   expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
 });
+
+// Declared (manager 2026-12-27; backlog flush-wait-serves-sibling-realms): until the wait ends the
+// page sends nothing new, but the guest's servers still answer the origin's other realms and keep
+// their ports; after the await they do neither. The fix flips `during` for every caller.
+const recorder = `require('node:http').createServer((q, s) => {
+  require('node:fs').writeFileSync('/res/seen' + q.url.replaceAll('/', '-'), q.url);
+  s.end('served ' + q.url);
+}).listen(${PORT});`;
+for (const caller of ['dispose', 'stopResident'] as const)
+  test(`${caller}() wait: the resident still answers another realm and holds its port; after the await neither`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage(
+      page,
+      `kit-sibling-${caller}`,
+      recorder,
+      `
+      await start();
+      const client = await open({ storage: { namespace: 'kit-sibling-client-${caller}', persistence: 'required' } });
+      const out = [];
+      client.runtime.on((event) => { if (event.type === 'stdout') out.push(event.chunk); });
+      // Another realm of the origin: fetch the resident's port, then try to bind it.
+      const probe = async (path) => {
+        const from = out.length;
+        const result = await client.runtime.eval(\`
+          let fetched, bound;
+          try { fetched = await (await fetch('http://127.0.0.1:${PORT}/\${path}')).text(); } catch { fetched = 'failed'; }
+          try {
+            await new Promise((resolve, reject) => {
+              const server = require('node:http').createServer();
+              server.once('error', reject);
+              server.listen(${PORT}, () => server.close(resolve));
+            });
+            bound = 'bound';
+          } catch (error) { bound = error.code; }
+          console.log(JSON.stringify({ fetched, bound }));\`);
+        if (!result.ok) throw new Error(result.error.message);
+        return JSON.parse(out.slice(from).join(''));
+      };
+      const before = await probe('before');
+      // Two writes < 100 ms apart: the flush waits for the spaced batch (ADR-0643), the window is open.
+      sandbox.runtime.writeFile('/res/one.txt', 'one');
+      sandbox.runtime.writeFile('/res/two.txt', 'two');
+      const waiting = sandbox.${caller}();
+      const during = await probe('during'); // sent within the wait: the old Worker answers it
+      await waiting;
+      const after = await probe('after');
+      void client.dispose();
+      return { before, during, after };
+      `,
+    );
+    expect(observed).toEqual({
+      before: { fetched: 'served /before', bound: 'EADDRINUSE' },
+      during: { fetched: 'served /during', bound: 'EADDRINUSE' },
+      after: { fetched: 'failed', bound: 'bound' },
+    });
+  });

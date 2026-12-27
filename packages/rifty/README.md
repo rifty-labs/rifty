@@ -381,7 +381,7 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
         return kind;
       } // no kind: disposed, its Worker gone or replaced: nothing to keep
     }
-    owned.dispose();
+    await owned.dispose(); // the taker opens once this Worker let the namespace go
     onReleased();
     return 'released';
   });
@@ -645,7 +645,7 @@ the bounds, unless refused as busy when it arrived (then it never applied); past
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
-ends included) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
+ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
 the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
 makes from the flush request to the termination (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
@@ -655,9 +655,15 @@ slow) may be lost without counting in `unflushedWrites` (backlog
 before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
 unknown effects; one still awaiting the Worker's readiness: "Runtime is not running",
 `RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`),
-preview and events stop, and the Worker takes no new request. Then, on OPFS storage, the Worker is let go only once its files are on disk,
-with the bounds, exceptions and window of `restart()` above; `unflushedWrites` follows its
-rules (a `sandbox.fs` write in flight at the call counts, though the flush may land it). Memory
+preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
+Worker is let go only once its files are on disk, with the bounds, exceptions and window of
+`restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` write in flight at the
+call counts, though the flush may land it). Until the promise settles the guest's servers still
+answer the origin's other realms (another sandbox, another tab) and keep their ports, as during
+the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog
+`flush-wait-serves-sibling-realms`); such a request's write is code running during the flush
+(above): it may be lost without counting. Await `dispose()` before reusing the port or the
+namespace. Memory
 storage and generic mode let the Worker go within the call. `sandbox.runtime.dispose()` is the
 same call, typed `void`. Before opening the same namespace again, here or in another tab, await
 it: unawaited, the opening waits at the writer guard, and a flush that outlasts its

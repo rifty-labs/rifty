@@ -949,7 +949,8 @@ it('dispose() while the replacement connects its children: the bridge is let go 
   worker(0).answer('flush', FLUSHED);
   await idle();
   worker(1).ready();
-  await restarting.catch(() => {});
+  // As on main: the restart ends without the program; nothing it skips throws.
+  await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
   if (disposing === undefined) throw new Error('dispose() did not run');
   expect(container.messageListeners.size).toBe(0);
   worker(1).answer('stat', { ok: true, value: DIR });

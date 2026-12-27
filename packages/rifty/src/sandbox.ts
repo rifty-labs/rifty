@@ -176,8 +176,9 @@ export interface Sandbox {
   /** Set only when service-worker registration failed (preview unavailable, rest works). */
   readonly swError?: string;
   /**
-   * Tear down the runtime worker: the sandbox refuses and in-flight calls reject within the call;
-   * on OPFS the Worker is let go once its writes are on disk, with `restart()`'s bounds (README).
+   * Tear down the runtime worker. Toolchain mode: the sandbox refuses and in-flight calls reject
+   * within the call; on OPFS the Worker is let go once its writes are on disk, with `restart()`'s
+   * bounds; until then its servers still answer other realms and hold their ports (README).
    * Realm-global state (the VFS backend and the registered service worker) is intentionally left
    * in place — see the realm-scoped note on {@link createSandbox}.
    */
