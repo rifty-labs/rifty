@@ -158,6 +158,27 @@ describe('port log', () => {
     expect([reader.delivered(), read(reader)]).toEqual([true, 'gap']);
   });
 
+  it('counts it so too when the reader is taking it as the port refuses it', () => {
+    const { writer, reader } = pair();
+    writer.append(text('mine'));
+    writer.append(text('refused'));
+    expect(read(reader)).toBe('mine');
+    const { add } = Atomics;
+    vi.spyOn(Atomics, 'add').mockImplementationOnce((...args) => {
+      writer.undo(); // between the reader's look at the count and its own word
+      return add(...args);
+    });
+    expect(read(reader)).toBe('refused');
+    vi.restoreAllMocks();
+    writer.append(text('after'));
+    expect([reader.delivered(), reader.delivered(), reader.delivered()]).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(read(reader)).toBe('gap');
+  });
+
   it('says that the writing port went out of sight, once what it wrote is consumed', () => {
     const { writer, reader } = pair();
     writer.append(text('mine'));

@@ -40,8 +40,8 @@ since ADR-0647; the answer sat in a port no one could read.
 7. All a log knows lies in its shared memory, so an end takes its logs along wherever `worker_threads` moves it: to a
    third thread, back, both ends in one message. One that leaves another way (through a port, `structuredClone`) ends
    them: the other end reads `….unread` by name; events go on.
-8. A port may refuse what was just recorded (a value too deep for the browser). The record is taken back and the log ends:
-   the reader may have seen it already.
+8. A port may refuse what was just recorded (a value too deep for the browser). The record is taken back and the log ends;
+   one the reader took already has no event to drop, so an event is compared with what was posted too.
 
 ## Alternatives
 
@@ -56,8 +56,8 @@ since ADR-0647; the answer sat in a port no one could read.
 - A post on such a port costs one serialization; and one more clone, so that a getter runs once, unless the value is
   plain data: arrays, object literals and bytes with no getter among them. Chromium, µs without → with: 94 B 2 → 6, 2 KB
   6 → 33, 50 KB 16 → 107, 1 MB of objects 270 → 600; an `ArrayBuffer` 1 MB copied 320 → 710, transferred 70 → 520, 10 MB
-  2 600 → 5 800 and 30 → 2 800: its bytes go straight into the log, a transferred one leaves its sender at the call as before. Whole programs, with against without, medians of 5–7 pairs in turns: Vitest 3.2.4
-  `--pool=threads` −6 %, piscina `atomics: 'disabled'` −1 %, comlink 1000 calls −3 %, 10 000 calls without a pause +4 % (mean +8 %).
+  2 600 → 5 800 and 30 → 2 800: its bytes go straight into the log, a transferred one leaves its sender at the call as before. Whole programs, with against without, medians of 5–9 pairs in turns: Vitest 3.2.4
+  `--pool=threads` −4 %, piscina `atomics: 'disabled'` +7 % (mean +3 %), comlink 1000 calls +2 %, 10 000 calls without a pause +5 %.
 - A creator that never returns to its event loop keeps every message it read, in the port's own queue.
 - Shared memory only grows: a log keeps what it once committed (12–30 MB after 10 MB buffers) until both ends drop it.
 - A message in the log is Node's v8 format, decoded by our deserializer: the same kinds as

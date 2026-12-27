@@ -20,7 +20,7 @@ const GAP = 3;
 const CLOSED = 4;
 /** Bytes of records written; by the writer. */
 const WRITTEN = 5;
-/** `'message'` events that came, those of messages already taken too; by the reader, or by the writer for one that never will. */
+/** `'message'` events that came, those of messages already taken too; by the reader. */
 const DELIVERED = 6;
 const HEADER_BYTES = 28;
 const MAX_BYTES = HEADER_BYTES + (1 << 26);
@@ -85,16 +85,9 @@ export class PortLogWriter {
     Atomics.add(head, POSTED, 1);
   }
 
-  /**
-   * The port refused what was just written. The reader may have taken it: then its event, which never comes,
-   * counts as come. Nothing more is written.
-   */
+  /** The port refused what was just written. Nothing more is; the reader may have it already (`delivered`). */
   undo(): void {
-    const posted = Atomics.sub(this.#head, POSTED, 1) - 1;
-    if (Atomics.load(this.#head, TAKEN) > posted) {
-      Atomics.add(this.#head, POSTED, 1);
-      Atomics.add(this.#head, DELIVERED, 1);
-    }
+    Atomics.sub(this.#head, POSTED, 1);
     this.end();
   }
 
@@ -173,7 +166,9 @@ export class PortLogReader {
   /** A `'message'` event came. `false`: its message was taken already. Otherwise it is the oldest unread one, now taken. */
   delivered(): boolean {
     const count = Atomics.add(this.#head, DELIVERED, 1) + 1;
-    if (count <= Atomics.load(this.#head, TAKEN)) return false;
+    // One taken and then refused by the port (`undo`) has no event: the next one's is not its.
+    const taken = Math.min(Atomics.load(this.#head, TAKEN), Atomics.load(this.#head, POSTED));
+    if (count <= taken) return false;
     const length = this.#next();
     this.#consume(typeof length === 'number' ? length : null);
     return true;

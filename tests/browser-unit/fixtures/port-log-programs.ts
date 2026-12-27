@@ -231,7 +231,7 @@ const drain = (port) => { const all = []; for (let m; (m = receiveMessageOnPort(
 const say = ({ port, cell }) => { for (let i = 0; i < 4; i++) port.postMessage(i); Atomics.store(cell, 0, 1); Atomics.notify(cell, 0); };
 if (!isMainThread) {
   if (workerData) say(workerData);
-  parentPort.on('message', ({ port1, port2, port, cell, act }) => {
+  parentPort.on('message', ({ port1, port2, port, cell, act, count, by }) => {
     if (act === 'back') { port.postMessage(1); port.postMessage(2); return parentPort.postMessage({ port }, [port]); }
     if (act === 'talk') {
       for (let i = 0; i < 3; i++) port.postMessage(threadId + ':' + i);
@@ -239,6 +239,11 @@ if (!isMainThread) {
       while (Atomics.load(cell, 0) < 2) Atomics.wait(cell, 0, 1);
       const first = receiveMessageOnPort(port).message;
       return port.once('message', (heard) => parentPort.postMessage([first, heard, ...drain(port)].map((text) => text.slice(2))));
+    }
+    if (act === 'end') {
+      for (let i = 0; i < count; i++) port.postMessage(i);
+      if (by === 'there') port.close();
+      Atomics.store(cell, 0, 1); return Atomics.notify(cell, 0);
     }
     if (act === 'deep') {
       // More than a post can carry in some engines: whatever it does, the ones after it come once.
@@ -308,6 +313,37 @@ if (!isMainThread) {
     await new Promise((done) => port1.on('message', (m) => { if (typeof m === 'string') texts.push(m); if (m === 'after 1400') done(); }));
     console.log(texts, drain(port1));
     port1.close();
+  }
+  // Read while its event is on its way, and closed in the same turn, here or there: it does not come again.
+  for (const by of ['here', 'there']) for (const count of [1, 3]) {
+    const { port1, port2 } = new MessageChannel();
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    const heard = [];
+    port1.on('message', (m) => heard.push(m));
+    worker.postMessage({ port: port2, cell, count, by, act: 'end' }, [port2]);
+    Atomics.wait(cell, 0, 0);
+    const read = Array.from({ length: count }, () => receiveMessageOnPort(port1).message);
+    const closed = once(port1, 'close');
+    if (by === 'here') port1.close();
+    await closed;
+    await new Promise((done) => setTimeout(done, 50));
+    console.log(by, read, heard);
+  }
+  // The same from the listener of the first one.
+  {
+    const { port1, port2 } = new MessageChannel();
+    const cell = new Int32Array(new SharedArrayBuffer(4));
+    const heard = [];
+    worker.postMessage({ port: port2, cell, count: 5, act: 'end' }, [port2]);
+    Atomics.wait(cell, 0, 0);
+    port1.on('message', (m) => {
+      heard.push(m);
+      heard.push(drain(port1));
+      port1.close();
+    });
+    await once(port1, 'close');
+    await new Promise((done) => setTimeout(done, 50));
+    console.log('inside', heard);
   }
   // To a thread that takes no messages any more: what it had posted before is read, and it closes.
   {
