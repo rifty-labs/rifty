@@ -529,6 +529,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
+| 0697 | Before its final flush the no-COI Worker's program dies in place |
 
 ## Superseded (removed)
 
@@ -597,6 +598,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0651 Consequences «channels to other realms» (one opened later "takes a timer to be of use"), «not widened» | 0697 / note 2026-12-27 (§Corrections) | a second user, the no-COI owner's program at the stop; a rifty channel opened after a death is refused |
+| 0377 note 2026-12-24 «a write from then until terminate may be lost unreported», note 2026-12-27 «the guest's servers answer» | 0697 / note 2026-12-27 (§Corrections) | the probe is a stop: the owner's program is dead before the flush; only a child process's server still answers |
 | 0643 §2 «`syncFile` (both)» and Consequences «fsync … cost one commit» | 0682 / note 2026-12-26 (§Corrections) | a sync request is no barrier on the replica: the ops before it go at the spacing, a hold notwithstanding |
 | 0576 note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call», the owner realm's `fsyncSync` refusal | 0682 / note 2026-12-26 (§Corrections) | replica with nothing unsaved: `undefined`; after a failed save the async forms wait, `fsyncSync` answers in the call (`EIO` for that file); `files` layout unchanged |
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |

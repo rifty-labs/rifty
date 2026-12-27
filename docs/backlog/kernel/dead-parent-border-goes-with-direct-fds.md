@@ -21,6 +21,9 @@ Its children's Workers are the host's since ADR-0666. What still keeps the dead 
 `kernel/inherited-output-passes-through-its-parent`: an inherited fd 0, 1, 2, a child's listening
 and terminal mode frames, and a child's end, which the parent settles.
 
-With these gone a process with no listener is ended at the signal, and `assertGuestAlive`,
-`atGuestDeath`, `isGuestDead`, the shared word and `dyingOf` with its waiting go. The rows stay: they are Node's
-readings, not the border's. Until then the border is not widened: a rare case is a compat line.
+With these gone a process with no listener is ended at the signal, and `dyingOf` with its waiting and
+the shared word go. `assertGuestAlive`, `atGuestDeath` and `isGuestDead` stay (corrected 2026-12-27):
+ADR-0697 gives the border a second user, the no-COI owner's program at the page's stop before its final
+flush, which this does not remove. They go once that program runs in a realm apart from its store's (the
+page then terminates the program's at the stop). The rows stay: they are Node's readings, not the border's.
+Until then the border is not widened beyond ADR-0651's correction 2026-12-27: a rare case is a compat line.

@@ -1,0 +1,67 @@
+# ADR 0697: Before its final flush the no-COI Worker's program dies in place
+
+Status: Accepted
+Date: 2026-12-27
+
+> TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
+> in one turn the owner's program dies as a dead child realm's does, its store takes no new write, its ports
+> end, nothing but fs answers reaches the page. Then the barrier, then the answer, then terminate.
+
+## Context
+
+ADR-0377 (corrections 2026-12-24/26/27): the page flushes the old Worker, then terminates it. One realm
+runs the guest and holds its unflushed writes; from the flush's snapshot to terminate the guest ran on.
+Measured 2026-12-27, Chromium, real OPFS, owner realm: fast storage, call to let go 2–15 ms, 0–2 timer
+turns of a writer lost; a slow replica (2 s a segment write) ~3.65 s, ~870 turns ran, 472–480 lost,
+`unflushedWrites: false` 20/20; another realm's request loop lost its last 2–4 answered writes, 12/12.
+Within the wait the old resident answered other realms and held its port (backlog
+`flush-wait-serves-sibling-realms`). Pausing is no use: terminate always follows.
+
+## Decision
+
+1. Protocol: an fs op `stop` (`FsRequest`), in the fs lane, FIFO after earlier fs requests. Busy during an op
+   that owns the realm, as the stat probe was. Its answer is the liveness probe (1 s from the call), then
+   `flush` (30 s total). A Worker with no guest to stop refuses it: unflushed.
+2. The owner, in the turn that takes it (`no-coi-owner-stop.ts`):
+   - only `fs-result` reaches the page: a result the death settles would lie (a run reads the exit signal
+     as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops;
+   - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);
+     every mutation's first line asks it (`EPERM`). The drain, HEAD commit, heal and `flush` do not
+     go through it: `commit()` asks only the writer guard, released after the settled barrier;
+   - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
+     it until the realm ends (nested Workers end with it, ADR-0548);
+   - the program dies, as a child realm's at its death (ADR-0651): the mirror unwinds every fs call with
+     the exit signal (the store's `flush` stays); the net ends every port, claim, path and connection of
+     the realm (`endSockets`: its peers hear it now); `guestDied()` last: its timers, immediates and stdin
+     stop, its egress and `listen` unwind. A program that installs after the stop dies as it installs.
+3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. ADR-0651's
+   premise "one opened later takes a timer to be of use" is false: a loopback request sends its frame
+   without one (measured: a dead program's `fetch` reached another sandbox).
+4. The owner registers none of the at-death hooks a child realm has (`leaveRealm`, `givePortsUpAtDeath`,
+   the mirror's from `installRemoteSyncFs`); its fs paths ask no guard of their own but `fs-fd` and
+   `fs-stdio`. The mirror and the store's door are its whole fs border. The realm's own work (flush, drain,
+   commit, heal, the page's RPC) never asks.
+
+Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the seal is the store's
+`closeAll`; the stop rides the fs lane's order and busy rule.
+
+## Consequences
+
+- Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
+- Child-process realms are not ended at the stop: their servers answer the origin's other realms until
+  terminate (declared row; backlog `flush-wait-serves-sibling-realms`, narrowed). Their writes land nothing
+  past it.
+- A guest's loop of host promises (digests back to back) holds the stop's message until it yields: the stop
+  is when the Worker takes it; what ran before it is flushed.
+- The owner's hooks are close, abort and end calls that do not throw; the net's end runs before
+  `guestDied()`, not as a hook. One that throws: the stop answers its error, unflushed, terminated.
+- Two rows whose premise was the guest's own loop or timer holding the flush moved to the host clock at the
+  native OPFS boundary, same assertions.
+- What would remove this use of the border: the program in a realm apart from the store's; the page would
+  then terminate the program's at the stop and flush the store's. ADR-0651's removal (direct fds) does not.
+
+## Alternatives
+
+- Seal only, no death: timers and egress go on (a `fetch` reached another sandbox), a `listen` binds.
+- Report `true` whenever code may run: every resident restart dirty.
+- End child realms at the stop too: the next PR, with ADR-0548's retention measured.

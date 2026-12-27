@@ -68,3 +68,12 @@ Rejected:
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.
+
+## Corrections (active)
+
+- 2026-12-27 — ADR-0697: the border has a second user, the no-COI owner's program at the page's stop before
+  its final flush; that realm then lives only for the flush and is always terminated after it. Widened by
+  exactly that user, and by one guard: a channel of rifty's own opened after a death is refused
+  (`hostChannel`), so "channels to other realms" holds for one opened later too (its premise "takes a timer to
+  be of use" was false: a loopback request sends its frame without one). Not widened: no other way out asks
+  anew, no at-death hook is added, the realm's own work still never asks.
