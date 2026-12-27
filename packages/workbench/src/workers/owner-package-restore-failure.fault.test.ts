@@ -3,27 +3,31 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
-import { MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
+import { type FsSync, MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
 import {
   LinkResolvingFsSync,
   createMemoryFs,
   resetSyncMirror,
   setSyncMirror,
 } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   registryFixture,
   registryUrl,
 } from '../../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
-import { installStampPath } from '../glue/install-stamp.ts';
+import { installStampPath, installStampSatisfied, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { defineNodeCliProject, inspectProjectDefinition } from '../workbench/project-definition.ts';
 import { packageRestoreFailure } from '../workbench/project-materialization.ts';
+import type { OwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
+import { nativeReplica } from './native-replica.test-fixture.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
 import { currentWorkbenchPackageConfig } from './workbench-package-config.ts';
+import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const ROOT = '/projects/saved';
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -60,17 +64,26 @@ const companions = async (url: string): Promise<Response> => {
 
 afterEach(resetSyncMirror);
 
-/** A project saved with kleur installed, real installer and packages; `flush` and network can fail. */
-async function savedProject({ runsScripts = false } = {}) {
-  const pair = createMemoryFs();
-  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
-    ownerEpoch: 'owner-package-restore-failure',
-    initialRoots: ['/'],
-  });
+/** Saved with kleur or fresh with ms. Real installer and packages. Faults at storage and network. */
+async function savedProject(
+  { runsScripts = false, defer = false, settleNested = false } = {},
+  store?: FsSync,
+) {
+  const { authority, installStampClaims, appliedMutations } = createOwnerVfsAuthorityComposition(
+    store ?? createMemoryFs().fsSync,
+    {
+      ownerEpoch: 'owner-package-restore-failure',
+      initialRoots: ['/'],
+    },
+  );
   // As the owner runtime: packages see the store through its links.
   const links = new LinkResolvingFsSync(authority);
   setSyncMirror(links, { async: new SyncMirrorVfs() });
-  const faults: { offline: boolean; flush: PersistFailureReport | undefined; fullAt: string } = {
+  const faults: {
+    offline: boolean;
+    flush: PersistFailureReport | undefined;
+    fullAt: string;
+  } = {
     offline: false,
     flush: undefined,
     fullAt: '',
@@ -86,16 +99,18 @@ async function savedProject({ runsScripts = false } = {}) {
     total: 7,
   });
   const onPackagesRestored = vi.fn();
+  const onInstallPending = vi.fn();
   const state = createOwnerPackageState({
     vfs: new SyncMirrorVfs(),
     fsSync: followingOwnerAuthority(authority, links),
     installStampClaims,
     // `fullAt`: the claim fits, then the new tree is written and this path does not.
-    flush: async () =>
-      faults.flush ??
-      (faults.fullAt !== '' && authority.existsSync(`${ROOT}/node_modules/ms`)
-        ? fullStorage()
-        : { failures: [], total: 0 }),
+    flush: async () => {
+      if (store) return authority.flush();
+      if (faults.flush) return faults.flush;
+      if (faults.fullAt && authority.existsSync(`${ROOT}/node_modules/ms`)) return fullStorage();
+      return { failures: [], total: 0 };
+    },
     nodeWorkerRuntimeEnv: {},
     log: () => {},
     registry: vendoredRegistry(
@@ -109,6 +124,7 @@ async function savedProject({ runsScripts = false } = {}) {
     ),
     install: (options) => install(options as InstallOptions),
     onPackagesRestored,
+    onInstallPending,
     resolverUrl: () => undefined,
     resolverBundleBaseUrl: () => undefined,
     resolverPin: () => undefined,
@@ -133,32 +149,62 @@ async function savedProject({ runsScripts = false } = {}) {
   const shell = new Shell({ cwd: ROOT });
   shell.registerCommand(
     'npm',
-    state.createNpmCommand(async () => 0, {
-      // With it an install writes npm's record of the tree.
-      ...(runsScripts && {
-        packageScripts: {
-          run: () => Promise.reject(new Error('no package here has a script')),
-          remove: async (path) => authority.rmSync(path, { recursive: true, force: true }),
-          rename: async (from, to) => authority.renameSync(from, to),
-          toGuestPath: (path) => path,
-        },
-      }),
-    }),
+    state.createNpmCommand(
+      async (_, line) => {
+        await state.quiesce();
+        const nested = new Shell({ cwd: ROOT });
+        nested.registerCommand(
+          'npm',
+          state.createNpmCommand(
+            async () => {
+              throw new Error('nested install must use --ignore-scripts');
+            },
+            { shellOrigin: 'npm-script' },
+          ),
+        );
+        const result = await nested.run(line);
+        if (settleNested) await state.quiesce();
+        return result.exitCode;
+      },
+      {
+        shellOrigin: 'terminal',
+        // With it an install writes npm's record of the tree.
+        ...(runsScripts && {
+          packageScripts: {
+            run: () => Promise.reject(new Error('no package here has a script')),
+            remove: async (path) => authority.rmSync(path, { recursive: true, force: true }),
+            rename: async (from, to) => authority.renameSync(from, to),
+            toGuestPath: (path) => path,
+          },
+        }),
+      },
+    ),
   );
   const claimsInstall = () => authority.existsSync(installStampPath(ROOT));
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
-  write('/package.json', KLEUR);
+  write('/package.json', defer ? manifest({ ms: '2.0.0' }) : KLEUR);
   write('/src/main.js', 'user source\n');
-  expect(await open()).toMatchObject({ outcome: 'installed' });
-  await state.quiesce();
-  expect(claimsInstall()).toBe(true);
+  if (defer) {
+    expect(
+      await state.activateAndEnsure({
+        ...currentWorkbenchPackageConfig(SAVED, ROOT, links),
+        firstMaterialization: { kind: 'install' },
+      }),
+    ).toMatchObject({ kind: 'install' });
+  } else {
+    expect(await open()).toMatchObject({ outcome: 'installed' });
+    await state.quiesce();
+    expect(claimsInstall()).toBe(true);
+  }
   return {
     authority,
     claims: installStampClaims,
+    appliedMutations,
     links,
     claimsInstall,
     faults,
     onPackagesRestored,
+    onInstallPending,
     open,
     shell,
     state,
@@ -248,6 +294,528 @@ const FAILURES: readonly {
     fix: ({ write }) => write('/package.json', KLEUR),
   },
 ];
+
+it('reopening before the first run restores at open without notifying the closed session', async () => {
+  const project = await savedProject({ defer: true });
+  expect(await project.open()).toMatchObject({ outcome: 'installed' });
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect(project.onPackagesRestored).not.toHaveBeenCalled();
+});
+
+const LOCK = `${ROOT}/package-lock.json`;
+const MS = `${ROOT}/node_modules/ms/index.js`;
+
+/** Refuse one real segment. Each retry must satisfy a new mount, including the lock. */
+async function deferredReplica(settleNested = false) {
+  const batches: string[][] = [];
+  let fault: ((paths: string[]) => Promise<void>) | undefined;
+  const directory = nativeReplica((step) => {
+    if (step === 'segment.write') return fault?.(batches.at(-1)!);
+  }, batches);
+  const { fsSync, vfs: persisted } = await installOpfsFs(directory, { layout: 'replica' });
+  onTestFinished(() => {
+    fsSync.closeAll();
+    vi.unstubAllGlobals();
+  });
+  const project = await savedProject({ defer: true, runsScripts: true, settleNested }, fsSync);
+  const { shell, state, authority } = project;
+  // Keep registry cache writes out of the refused segment.
+  expect((await shell.run('npm --prefix /warmup install ms@2.0.0 kleur@4.1.5')).exitCode).toBe(0);
+  await state.quiesce();
+  expect((await fsSync.flush()).total).toBe(0);
+  return {
+    ...project,
+    persisted,
+    batches,
+    directory,
+    fsSync,
+    refuse(path: string, wait?: Promise<void>, when: (paths: string[]) => boolean = () => true) {
+      fault = async (paths) => {
+        if (!paths.includes(path) || !when(paths)) return;
+        fault = undefined;
+        await wait;
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    },
+    async expectRefused(path: string) {
+      await state.quiesce();
+      const report = await fsSync.flush();
+      expect(fault).toBeUndefined();
+      expect(report.anyFailure?.((p) => p === path)).toBe(true);
+      return report;
+    },
+    async reopen() {
+      await state.quiesce();
+      expect((await fsSync.flush()).total).toBe(0);
+      expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      await state.quiesce();
+      const lock = authority.readFileBytesSync(LOCK);
+      const ms = authority.statSyncOrNull(MS);
+      const bytes = ms && authority.readFileBytesSync(MS);
+      fsSync.closeAll();
+      const { fsSync: disk, vfs } = await installOpfsFs(directory, { layout: 'replica' });
+      try {
+        expect(await installStampSatisfied(vfs, ROOT, 'saved', 'coi')).not.toBeNull();
+        expect(disk.readFileBytesSync(LOCK)).toEqual(lock);
+        if (ms) {
+          expect(disk.readFileBytesSync(MS)).toEqual(bytes);
+          expect(disk.statSync(MS).mtime).toBe(ms.mtime);
+        } else expect(disk.existsSync(`${ROOT}/node_modules/ms`)).toBe(false);
+      } finally {
+        disk.closeAll();
+      }
+    },
+  };
+}
+
+it.each([false, true])(
+  'mixed batch: the npm retry leaves a user manifest to its own save (explicit save: %s)',
+  async (save) => {
+    const project = await deferredReplica();
+    const { authority, appliedMutations, state, shell, persisted, batches } = project;
+    const path = `${ROOT}/package.json`;
+    const original = await persisted.readFileText(path);
+    const edit = JSON.stringify({ ...JSON.parse(original), description: 'user edit' });
+    const release = authority.holdSaving();
+    try {
+      project.write('/package.json', edit);
+      project.refuse(LOCK, undefined, (paths) => paths.includes(path));
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+    } finally {
+      release();
+    }
+    const refused = await project.expectRefused(LOCK);
+    expect(refused.anyFailure?.((p) => p === path)).toBe(true);
+    const start = batches.length;
+    expect((await shell.run('npm install')).exitCode).toBe(0);
+    await state.quiesce();
+    expect(batches.slice(start).flat()).not.toContain(path);
+    expect(decode(authority.readFileBytesSync(path))).toBe(edit);
+    // Compaction can land the whole tree. Judge the report against the committed bytes.
+    const report = await project.fsSync.flush();
+    const saved = (await persisted.readFileText(path)) === edit;
+    expect(report.anyFailure?.((p) => p === path)).toBe(!saved);
+    expect(report.total).toBe(saved ? 0 : 1);
+    const frames: OwnerProjectVfsFrame[] = [];
+    const owner = createWorkbenchProjectVfs({
+      projectRoot: ROOT,
+      publicRoot: '/home/project',
+      authority,
+      appliedMutations,
+      packageMutations: state.mutations,
+      durability: 'durable',
+      emit: (frame) => frames.push(frame),
+      fatal: (error) => {
+        throw error;
+      },
+    });
+    const receipt = async (barrierId: string) => {
+      await owner.handleFrame({
+        type: 'rifty:owner-vfs-durability',
+        barrierId,
+        ownerEpoch: authority.ownerEpoch,
+        treeRevision: authority.treeRevision,
+      });
+      return frames.at(-1);
+    };
+    try {
+      owner.publishSnapshot();
+      const after = await receipt('after-retry');
+      expect(after).toMatchObject({ type: 'rifty:owner-vfs-durability-ack', ok: saved });
+      if (!saved)
+        expect(after).toMatchObject({
+          error: { kind: 'persistence-failure', message: expect.stringContaining(path) },
+        });
+      if (save) {
+        await owner.handleFrame({
+          type: 'rifty:owner-vfs-commit',
+          request: {
+            kind: 'write',
+            operationId: 'save',
+            path,
+            data: encode(edit),
+            expectedVersion: authority.versionOf(path),
+          },
+        });
+        expect(frames.at(-1)).toMatchObject({ type: 'rifty:owner-vfs-commit-ack', ok: true });
+        const ack = await receipt('after-save');
+        expect(ack).toMatchObject({ ok: true, receipt: { durability: 'durable' } });
+      }
+    } finally {
+      await owner.close();
+    }
+    const installed = authority.readFileBytesSync(MS);
+    const lock = authority.readFileBytesSync(LOCK);
+    project.fsSync.closeAll();
+    const { fsSync: disk, vfs } = await installOpfsFs(project.directory, { layout: 'replica' });
+    try {
+      const manifest = await vfs.readFileText(path);
+      const stamp = await installStampSatisfied(vfs, ROOT, 'saved', 'coi');
+      expect(manifest).toBe(saved || save ? edit : original);
+      expect(disk.readFileBytesSync(MS)).toEqual(installed);
+      expect(disk.readFileBytesSync(LOCK)).toEqual(lock);
+      if (!save) expect(stamp !== null).toBe(saved);
+    } finally {
+      disk.closeAll();
+    }
+  },
+);
+
+it('a refusal before root scripts finish keeps the install pending', async () => {
+  const project = await deferredReplica();
+  project.write(
+    '/package.json',
+    JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'echo done' } }),
+  );
+  expect((await project.authority.flush())?.total).toBe(0);
+  project.refuse(LOCK);
+  const first = await project.shell.run('npm install');
+  expect(first.exitCode, first.stderr + first.stdout).toBe(0);
+  await project.expectRefused(LOCK);
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  await project.reopen();
+});
+
+for (const when of ['before', 'after']) {
+  it.each([LOCK, MS])(
+    `a nested install's refused %s ${when} postinstall exits leaves Run pending until a healthy retry`,
+    async (path) => {
+      let release!: () => void;
+      const holdSave = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (when === 'before') release();
+      const project = await deferredReplica(when === 'before');
+      const { shell, claims, onInstallPending } = project;
+      project.write(
+        '/package.json',
+        JSON.stringify({
+          dependencies: { kleur: '4.1.5' },
+          scripts: { postinstall: 'npm i --ignore-scripts ms@2.0.0' },
+        }),
+      );
+      // Named npm saves the final manifest and lock after placing the files.
+      project.refuse(
+        path,
+        holdSave,
+        (paths) => project.authority.existsSync(MS) && (path === MS || !paths.includes(MS)),
+      );
+      try {
+        const first = await shell.run('npm install');
+        expect(first.exitCode, first.stderr + first.stdout).toBe(0);
+        expect(onInstallPending.mock.calls).toEqual(when === 'before' ? [] : [[false]]);
+      } finally {
+        release();
+      }
+      await project.expectRefused(path);
+      const pending = when === 'before' ? [] : [[false], [true]];
+      expect(onInstallPending.mock.calls).toEqual(pending);
+      expect(JSON.parse(decode(claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await project.reopen();
+      expect(onInstallPending.mock.calls).toEqual([...pending, [false]]);
+    },
+  );
+}
+
+async function interruptAtLock(project: Saved) {
+  const lock = `${ROOT}/package-lock.json`;
+  const original = project.authority.versionOf(lock);
+  const cursor = project.appliedMutations.openCursor();
+  const controller = new AbortController();
+  const cancel = async () => {
+    while (project.authority.versionOf(lock) === original) {
+      await cursor.wait();
+      for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
+    }
+    controller.abort();
+    cursor.close();
+  };
+  const [first] = await Promise.all([
+    project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
+    cancel(),
+  ]);
+  return first;
+}
+
+it.each(['success', 'SIGINT', 'late refusal'])(
+  'npm retry settles while a native write is held: %s',
+  async (scenario) => {
+    const late = scenario === 'late refusal';
+    const path = `${ROOT}/${late ? 'package-lock.json' : 'src/main.js'}`;
+    const batches: string[][] = [];
+    let started!: () => void;
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let armed = false;
+    const directory = nativeReplica(async (step) => {
+      if (!armed || step !== 'segment.write' || !batches.at(-1)?.includes(path)) return;
+      armed = false;
+      started();
+      await held;
+      if (late) throw new DOMException('full', 'QuotaExceededError');
+    }, batches);
+    const { fsSync } = await installOpfsFs(directory, { layout: 'replica' });
+    try {
+      const project = await savedProject({ defer: true, runsScripts: true }, fsSync);
+      const { shell, state, faults, claims, authority, onInstallPending } = project;
+      if (late) {
+        expect((await shell.run('npm --prefix /warmup install ms@2.0.0')).exitCode).toBe(0);
+        await state.quiesce();
+        armed = true;
+        expect((await interruptAtLock(project)).exitCode).toBe(130);
+      } else {
+        faults.offline = true;
+        expect((await shell.run('npm install')).stderr).toContain('503');
+        faults.offline = false;
+        expect(authority.existsSync(`${ROOT}/package-lock.json`)).toBe(false);
+        armed = true;
+        project.write('/src/main.js', 'edit');
+      }
+      await state.quiesce();
+      let reported = false;
+      const saving = fsSync.flush().then((report) => {
+        reported = true;
+        return report;
+      });
+      await writing;
+      const outcome = await (scenario === 'SIGINT'
+        ? interruptAtLock(project)
+        : shell.run('npm install'));
+      // Exit precedes even the storage watchdog's report.
+      expect(reported).toBe(false);
+      expect(outcome.exitCode).toBe(scenario === 'SIGINT' ? 130 : 0);
+      release();
+      await state.quiesce();
+      if (late) {
+        expect((await saving).total).toBeGreaterThan(0);
+        expect(stampTrusted(JSON.parse(decode(claims.read(ROOT)!)), 'coi')).toBe(false);
+        expect(onInstallPending.mock.calls.at(-1)).toEqual([true]);
+        expect((await shell.run('npm install')).exitCode).toBe(0);
+        await state.quiesce();
+        expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      } else {
+        expect((await saving).total).toBe(0);
+      }
+    } finally {
+      release();
+      fsSync.closeAll();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(['install', 'nested uninstall'])(
+  'a refused replica batch during %s recovers on the next healthy install and survives a disk reopen',
+  async (operation) => {
+    const removed = operation === 'nested uninstall';
+    const project = await deferredReplica();
+    const { shell, authority, claims, onInstallPending } = project;
+    if (removed)
+      project.write(
+        '/package.json',
+        JSON.stringify({
+          dependencies: { ms: '2.0.0' },
+          scripts: { postinstall: 'npm uninstall --ignore-scripts ms' },
+        }),
+      );
+    const path = removed ? `${ROOT}/node_modules/ms` : MS;
+    project.refuse(path, undefined, () => !removed || !authority.existsSync(MS));
+    expect((await shell.run('npm install')).exitCode).toBe(0);
+    await project.expectRefused(path);
+    expect(stampTrusted(JSON.parse(decode(claims.read(ROOT)!)), 'coi')).toBe(false);
+    expect(onInstallPending.mock.calls.at(-1)?.[0] ?? true).toBe(true);
+    const untouched = () =>
+      [MS, LOCK].map((p) => [authority.versionOf(p), authority.statSyncOrNull(p)?.mtime]);
+    const before = untouched();
+    expect((await shell.run('npm install')).exitCode).toBe(0);
+    await project.reopen();
+    if (!removed) expect(untouched()).toEqual(before);
+    expect(authority.existsSync(MS)).toBe(!removed);
+    expect(onInstallPending.mock.calls.at(-1)).toEqual([false]);
+  },
+);
+
+it('a later manual storage refusal cannot rearm a completed first install', async () => {
+  const project = await deferredReplica();
+  project.write(
+    '/package.json',
+    JSON.stringify({
+      dependencies: { ms: '2.0.0' },
+      scripts: { postinstall: 'echo done' },
+    }),
+  );
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  const added = `${ROOT}/node_modules/kleur/index.js`;
+  project.refuse(added);
+  expect((await project.shell.run('npm install kleur@4.1.5')).exitCode).toBe(0);
+  await project.expectRefused(added);
+  expect(JSON.parse(decode(project.claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+it.each([
+  'npm install kleur@4.1.5',
+  'npm install --force=kleur@4.1.5',
+  'npm uninstall ms',
+  'npm uninstall --ignore-scripts ms',
+])('%s leaves the whole-project install pending', async (line) => {
+  const project = await savedProject({ defer: true, runsScripts: true });
+  expect((await project.shell.run(line)).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect((await project.shell.run('npm i')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+it.each(['npm i --ignore-scripts', 'npm install'])(
+  '%s honors script settings for a whole-project install',
+  async (line) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    project.write(
+      '/package.json',
+      JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'false' } }),
+    );
+    if (line === 'npm install') project.write('/.npmrc', 'ignore-scripts=true\n');
+    expect((await project.shell.run(line)).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  },
+);
+
+it.each(['--legacy-peer-deps true', '--force true', '--ignore-scripts=false'])(
+  'npm install %s keeps Run pending when the root hook fails, then ci can skip scripts',
+  async (flags) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    project.write(
+      '/package.json',
+      JSON.stringify({
+        dependencies: { ms: '2.0.0' },
+        scripts: { postinstall: 'false' },
+      }),
+    );
+    const first = await project.shell.run(`npm install ${flags}`);
+    expect(first.exitCode, first.stderr).toBe(1);
+    expect(first.stdout).toContain('postinstall');
+    await project.state.quiesce();
+    expect(project.onInstallPending).not.toHaveBeenCalled();
+    expect((await project.shell.run('npm ci --ignore-scripts')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  },
+);
+
+it('a relayed tree operation does not finish the guest npm lifecycle', async () => {
+  const project = await savedProject({ defer: true });
+  const shell = new Shell({ cwd: ROOT });
+  shell.registerCommand(
+    'npm',
+    project.state.createNpmCommand(
+      async () => {
+        throw new Error('scripts belong to the guest');
+      },
+      { relayed: true },
+    ),
+  );
+  expect((await shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect((await project.shell.run('npm ci')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+it.each([false, true])(
+  'interrupt after generating a lock that did not persist repairs it at the first retry (prior failed hook: %s)',
+  async (failedHook) => {
+    const project = await deferredReplica();
+    if (failedHook) {
+      project.write(
+        '/package.json',
+        JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'false' } }),
+      );
+      expect((await project.shell.run('npm install')).exitCode).toBe(1);
+      await project.state.quiesce();
+      project.write('/package.json', manifest({ ms: '2.0.0', kleur: '4.1.5' }));
+    }
+    expect((await project.authority.flush())?.total).toBe(0);
+    project.refuse(LOCK);
+    expect((await interruptAtLock(project)).exitCode).toBe(130);
+    await project.expectRefused(LOCK);
+    const version = project.authority.versionOf(LOCK);
+    expect(version).toBeTruthy();
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.reopen();
+    expect(project.authority.versionOf(LOCK)).toBe(version);
+  },
+);
+
+it.each([false, true])(
+  'a refused package write leaves a healthy lock untouched (prior lock refusal: %s)',
+  async (prior) => {
+    const project = await deferredReplica();
+    project.write(
+      '/package.json',
+      JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'false' } }),
+    );
+    expect((await project.authority.flush())?.total).toBe(0);
+    if (prior) {
+      project.refuse(LOCK);
+      expect((await project.shell.run('npm install')).exitCode).toBe(1);
+      await project.expectRefused(LOCK);
+    }
+    expect((await project.shell.run('npm install')).exitCode).toBe(1);
+    await project.state.quiesce();
+    const version = project.authority.versionOf(LOCK);
+    expect(version).toBeTruthy();
+    project.authority.rmSync(`${ROOT}/node_modules/ms`, { recursive: true });
+    expect((await project.authority.flush())?.total).toBe(0);
+    project.refuse(MS);
+    expect((await project.shell.run('npm install --ignore-scripts')).exitCode).toBe(0);
+    const report = await project.expectRefused(MS);
+    expect(report.anyFailure?.((p) => p === LOCK)).toBe(false);
+    expect((await project.shell.run('npm install --ignore-scripts')).exitCode).toBe(0);
+    await project.reopen();
+    expect(project.authority.versionOf(LOCK)).toBe(version);
+  },
+);
+
+it('a held lock refusal and a second refusal leave Run pending until the first healthy retry', async () => {
+  const project = await deferredReplica();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  project.refuse(LOCK, held);
+  try {
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  } finally {
+    release();
+  }
+  await project.expectRefused(LOCK);
+  const refused = project.authority.versionOf(LOCK);
+  expect(refused).toBeTruthy();
+  expect(JSON.parse(decode(project.claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
+  project.refuse(LOCK);
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.expectRefused(LOCK);
+  expect(project.onInstallPending.mock.calls.at(-1)).toEqual([true]);
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.reopen();
+  expect(project.authority.versionOf(LOCK)).toBe(refused);
+  expect(project.onInstallPending.mock.calls).toEqual([[false], [true], [false], [true], [false]]);
+  expect(project.onPackagesRestored).not.toHaveBeenCalled();
+});
 
 describe('a saved project whose packages cannot be restored', () => {
   it.each(FAILURES)(
