@@ -65,7 +65,8 @@
     "./node-assert.js": "./src/builtins/node-assert/generated/node-assert.js",
     "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js",
     "./fs-cp.js": "./src/builtins/fs-cp/generated/fs-cp.js",
-    "./brotli.wasm": "./src/zlib-engine/generated/brotli.wasm"
+    "./brotli.wasm": "./src/zlib-engine/generated/brotli.wasm",
+    "./node-comparisons.js": "./src/builtins/deep-equal/generated/node-comparisons.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -219,6 +220,7 @@
       "./zlib.wasm": "./dist/zlib.wasm",
       "./brotli.wasm": "./dist/brotli.wasm",
       "./node-assert.js": "./dist/node-assert.js",
+      "./node-comparisons.js": "./dist/node-comparisons.js",
       "./node-domain.js": "./dist/node-domain.js",
       "./node-glob.js": "./dist/node-glob.js"
     }

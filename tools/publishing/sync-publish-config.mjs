@@ -134,6 +134,7 @@ const SPEC = {
       './zlib.wasm',
       './brotli.wasm',
       './node-assert.js',
+      './node-comparisons.js',
       './node-domain.js',
       './node-glob.js',
       './vm-engine.js',
@@ -178,6 +179,10 @@ const SPEC = {
       './node-assert.js': {
         dev: './src/builtins/node-assert/generated/node-assert.js',
         published: './dist/node-assert.js',
+      },
+      './node-comparisons.js': {
+        dev: './src/builtins/deep-equal/generated/node-comparisons.js',
+        published: './dist/node-comparisons.js',
       },
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',

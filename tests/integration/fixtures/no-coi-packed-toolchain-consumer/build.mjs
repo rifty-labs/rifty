@@ -45,6 +45,7 @@ for (const name of [
   'node-crypto.wasm',
   'amaro.wasm',
   'node-assert.js',
+  'node-comparisons.js',
   'node-domain.js',
   'node-glob.js',
   'vm-engine.js',

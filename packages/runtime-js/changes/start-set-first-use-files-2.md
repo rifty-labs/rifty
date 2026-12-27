@@ -1,0 +1,2 @@
+- Node's deep comparison (`assert.deepEqual` and its kin, `util.isDeepStrictEqual`) is `node-comparisons.js` (6 KB gzipped), read by the first one: the start bundle is that much smaller. A call whose file is missing throws, naming it and its URL.
+- The stack of an error a program's getter throws inside `assert.deepEqual` or `util.isDeepStrictEqual` has Node's frames: one or two of ours pushed the program's own out. A comparison of arrays answers as Node in a program that replaced the arrays' iterator.

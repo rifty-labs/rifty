@@ -21,6 +21,7 @@ for (const name of [
   'zlib.wasm',
   'brotli.wasm',
   'node-assert.js',
+  'node-comparisons.js',
   'node-domain.js',
   'node-glob.js',
   'vm-engine.js',

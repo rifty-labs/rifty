@@ -46,5 +46,50 @@ export default {
       replaceObject();
       fs.cpSync('from', 'to', { recursive: true });
     }, () => fs.readFileSync('to/a.txt', 'utf8'));
+    // Last: a program's replacements stay, as its comparisons run under them in Node too.
+    const util = require('node:util');
+    const assert = require('node:assert');
+    const pairs = [
+      [{ a: 1 }, { a: 2 }],
+      [{ a: [NaN, -0] }, { a: [NaN, 0] }],
+      [[1, , 2], [1, undefined, 2]],
+      [new Date(1), new Date(2)],
+      [new Uint8Array([1]), new Uint8Array([2])],
+      [new Uint8Array([1]), new Uint8Array([1])],
+      [new Map([[1, 2]]), new Map([[1, 2]])],
+      [new Map([[{ a: 1 }, 2]]), new Map([[{ a: 1 }, 2]])],
+      [new Set([{ a: 1 }]), new Set([{ a: 1 }])],
+      [{ __proto__: null }, {}],
+    ];
+    const lie = () => { throw Error('replaced'); };
+    Map.prototype.get = lie;
+    Map.prototype.has = lie;
+    Set.prototype.has = lie;
+    Object.is = () => true;
+    Object.keys = () => [];
+    Object.getPrototypeOf = lie;
+    Object.prototype.hasOwnProperty = lie;
+    ArrayBuffer.isView = () => false;
+    Date.prototype.getTime = () => 0;
+    function compareAll(said) {
+      for (let i = 0; i < pairs.length; i++) {
+        for (let j = 0; j < 2; j++) {
+          const compare = j === 0 ? util.isDeepStrictEqual : assert.deepEqual;
+          try {
+            said[said.length] = i + ' ' + compare(pairs[i][0], pairs[i][1]);
+          } catch (error) {
+            said[said.length] = i + ' ' + (error.code ?? error.message);
+          }
+        }
+      }
+    }
+    let deep = [];
+    first('deep, all replaced', () => {
+      replaceAll();
+      compareAll(deep);
+    }, () => deep.join('; '));
+    deep = [];
+    compareAll(deep);
+    console.log('deep, methods replaced', deep.join('; '));
   `,
 } satisfies ParityCase;

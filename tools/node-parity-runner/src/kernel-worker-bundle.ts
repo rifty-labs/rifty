@@ -68,6 +68,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/zlib-engine/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/typescript/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/builtins/deep-equal/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/vm/generated/asset-url.ts': 'import.meta.url',
