@@ -35,9 +35,11 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    Firefox: a new frame of the host at the address of a page that left (to another site or a JSON page,
    or removed after a download) is the program's, half an hour.
 4. A blank window that leaves tells no address, so it stands for the first navigation asked about (review of PR 1819):
-   - a form with a `target` of a hidden frame, answered by a file or a 204: the host's next frame goes to the program;
+   - a form or a link with a `target` of a hidden frame, answered by a file or a 204; a blank frame given
+     `src='about:blank'` again, which asks nobody: the host's next frame goes to the program;
+   - `src='/file'` on one blank frame and another blank one sent to `/file` too: the same (not before PR 1819: there the
+     frame with the `src` used the evidence up). With a page instead of a file, only until it loads;
    - a frame of the host, or of a second program, at the moment a blank frame of the program leaves;
-   - `src='/slow'` on one frame and a blank one sent to `/slow` too: one of the two is the host's;
    - a page of the program and a page nested in it, each sending a blank frame at once.
 5. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
 

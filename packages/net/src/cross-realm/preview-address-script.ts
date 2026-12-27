@@ -27,7 +27,8 @@ import {
  * it is asked last. `watch` covers `about:` children too, they have no script of their own; a frame's
  * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
  * tells of (`open`, a click on a detached link, `form.submit`). Evidence is taken by `attempt`: what
- * we cannot read (a form with a field named `getAttribute`) costs the program nothing.
+ * we cannot read (a form with a field named `getAttribute`) is no evidence, and no error in the program.
+ * `object` and `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
  *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
@@ -92,9 +93,9 @@ url = bare(url);
 if (url === went) { went = 0; return true; }
 const did = seen.find((it) => fresh(it) && (it.url === url || it.form && it.url?.split('?')[0] === url.split('?')[0]));
 if (did) { did.at = 0; return true; }
-const names = (node) => { const to = node.getAttribute('src') || node.getAttribute('data'); return to && resolve(to, node) === url; };
+const names = (node) => { const to = node.getAttribute('src')?.trim(); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
-if (!/^(i?frame|embed|object)$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
+if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
 return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
 const take = (at) => at >= 0 && !!left.splice(at, 1);

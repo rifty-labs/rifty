@@ -210,11 +210,11 @@ export async function proveFramesAtOnce(page: Page, url: string): Promise<void> 
       "const given = add('given'), sent = add('sent'); given.src = '/given'; add('added', '/added'); sent.contentWindow.location.replace('/sent')",
       { given: '/given', added: '/added', sent: '/sent' },
     ],
-    // An empty `src` reads as the page's own address.
-    [
-      "const sent = add('sent', ''); add('added', location.pathname); sent.contentWindow.location.replace('/sent')",
+    // An empty `src`, or one of spaces, reads as the page's own address.
+    ...['', ' \\n'].map((src): [string, Record<string, string>] => [
+      `const sent = add('sent', '${src}'); add('added', location.pathname); sent.contentWindow.location.replace('/sent')`,
       { added: '/a', sent: '/sent' },
-    ],
+    ]),
     [
       "const turned = add('turned'); turned.src = '/first'; turned.contentWindow.location.replace('/second')",
       { turned: '/second' },
