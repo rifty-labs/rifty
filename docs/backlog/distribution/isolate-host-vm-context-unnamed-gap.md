@@ -16,7 +16,7 @@ Probe 2026-11-25, isolate `runCode` (this branch, built packages), each call cau
 `Error` (no `code`): `QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at
 boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.` Node
 v24.16.0: `1`, a context object, `3`. So `runInContext` is unreachable (no context;
-`vm.runInContext('1', {})` throws the argument `TypeError`, `runtime-js/vm-context-arg-validation`);
+`vm.runInContext('1', {})` throws the argument `TypeError`);
 `vm.compileFunction('return 5')()` → `5` and `isContext({})` → `false` run (final-check
 reviewer's probe, `runCode` from built `dist`). The guest never preloads the QuickJS engine; whether
 it should (cost, ADR-0557 isolate limits) or name the gap

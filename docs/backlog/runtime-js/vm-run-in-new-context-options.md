@@ -43,8 +43,7 @@ Mechanism: `runInNewContext` (`vm/index.ts:433-442`) and
 without Node's `getContextOptions(options)`. Node validates those before the
 context exists, then `filename`/offsets in `createScript` after it — its
 `DONT_CONTEXTIFY` context succeeds, so their errors surface; rifty's ceiling
-fires first. `filename` type validation itself is
-`runtime-js/vm-options-filename-validation`.
+fires first.
 
 ## Next
 

@@ -33,6 +33,8 @@
  *                          the playground's `realVite.ts`); read by
  *                          `createRequire` there. Closure turning a
  *                          `from`-path into a bound `require()`.
+ *  - `importFrom`        — published by `module-loader/loader.ts`: `import()` of the code of a file, for
+ *                          `node:vm`'s `USE_MAIN_CONTEXT_DEFAULT_LOADER`.
  *  - `quickjsModulePromise` / `quickjsModuleSync` / `quickjsEngine` — one
  *                          realm-wide QuickJS preload authority. Production worker entries can
  *                          carry duplicate runtime-js module copies into the
@@ -61,6 +63,7 @@ export const RUNTIME_JS_GLOBAL_KEYS = {
   esmLastBody: 'esmLastBody',
   esmLastFile: 'esmLastFile',
   createRequireImpl: 'createRequireImpl',
+  importFrom: 'importFrom',
   quickjsModulePromise: 'quickjsModulePromise',
   quickjsModuleSync: 'quickjsModuleSync',
   quickjsEngine: 'quickjsEngine',
@@ -94,6 +97,7 @@ export interface RuntimeJsGlobalRecord {
   esmLastBody: string;
   esmLastFile: string;
   createRequireImpl: CreateRequireImpl;
+  importFrom: (file: string) => (specifier: unknown, options?: unknown) => Promise<unknown>;
   quickjsModulePromise: Promise<QuickJSWASMModule>;
   quickjsModuleSync: QuickJSWASMModule;
   quickjsEngine: VmEngine;
