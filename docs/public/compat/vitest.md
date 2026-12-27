@@ -2,7 +2,7 @@
 
 Hand-maintained public claim surface for `vitest run` inside the rifty browser shell. The claim is
 exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592); vitest 3 has a
-row of its own. It is run through the installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
+row of its own. It is run through the installed `.bin/vitest`, COI only (without COI: Vitest 5 and 4 on Vite 7, see that section); rows cite an end-to-end fixture whose expected lines, counts and
 exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
 2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 
@@ -27,7 +27,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `vitest.config.ts` | ⚠️ | The TypeScript config is loaded and honoured: only its `include` glob is collected; a test file outside it is not run |
 | TypeScript source and test files | ⚠️ | `.ts` modules are transformed and run; a failure points at the original `file:line:column` with Node's code frame |
 | `vitest run` default reporter | ⚠️ | Per-file and per-test lines, the failing test's assertion message and `- Expected`/`+ Received` diff, `Test Files`/`Tests` counts as on Node; exit 1 with a failing test, 0 when all pass |
-| `npm test` (`"test": "vitest run"`) | ⚠️ | Same results and exit codes as `vitest run`; npm's `> test` banner line is not printed (rifty's npm prints `> vitest run` only) |
+| `npm test` (`"test": "vitest run"`) | ⚠️ | Same results and exit codes as `vitest run` |
 | `--reporter=verbose` | ⚠️ | One line per test with the failure reason, same counts and exit codes |
 | `--pool=forks` (default) | ⚠️ | Test files run in a forked Node child (`serialization: 'advanced'`, piped stdio) |
 | `--pool=threads` | ⚠️ | Test files run in a `worker_threads.Worker` (stdout/stderr streams); same results and exit codes as `forks` |
@@ -41,7 +41,17 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | Exit 1, no test runs: `TypeError: SourceTextModule is not a constructor` in the pool's worker, after the line that names its startup flag (`rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented`, ADR-0632) |
 | Watch mode (`vitest` without `run`) | ⚠️ | Bare `vitest` typed in a terminal tab reads the terminal (a TTY, process.md "Terminal stdin is a TTY") and watches, as Node 24.16.0 under a PTY with a clean env: `DEV`, the passing run, `Waiting for file changes`; `h` prints the help, Enter reruns all, `q` exits 0 (`vitest-run.spec.ts`). Runs the Workbench or an agent start, and piped stdin, get a non-TTY stdin: bare `vitest` runs once, as Node with piped stdin (`vitest < empty-stdin`, exit 0). Not claimed: file-change reruns, the other keys (`p`, `t`, `f`, `u`, `w`, `b`), `--watch` (untested, no named ceiling on its path) |
 | vitest 3.2.7, `--pool=forks` (default) | ⚠️ | `"vitest": "3.2.7"` alone, Vite 7 as npm resolves it: a TypeScript project's report, counts and exit codes as on Node (`tests/browser-unit/vitest-3.spec.ts`; 2026-12-27, before: no test ran, `MessagePort` was not a `node:worker_threads` member). `--pool=threads` exits 1, no test runs: `NotImplementedError('MessagePort.close-event')` (process.md) |
-| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 and 3.2.7 are untested, install included |
+| Other Vite / vitest versions, COI | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 and 3.2.7 are untested, install included |
+
+## Without cross-origin isolation
+
+| Feature | Status | Notes |
+|---|---|---|
+| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). A program sees one CPU (process.md), so the test files run one after another, each in a worker that takes seconds to start; Vitest 5 then adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
+| Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`). By hand, 2026-12-27 |
+| `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
+| Vitest 3 | ❌ | No test runs, exit 1: 3.2.7 on Vite 7 stops as it makes its pool, `forks` and `vmForks` on a `TypeError` (`Right-hand side of 'instanceof' is not an object`), `threads` and `vmThreads` on `Not implemented: worker_threads.Worker`. By hand, 2026-12-27 |
+| Vite 5 and 6, so Vitest 2 | ❌ | `npm install` refuses their esbuild: `Not implemented: esbuild.version` (`backlog/npm-client/no-coi-esbuild-older-ranges`). By hand, 2026-12-27 |
 
 ## Test Sources
 
@@ -67,7 +77,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
   `cases/process/esm-named-members*.case.ts`, `cases/modules/builtin-loud-members-link.case.ts`,
   `cases/child_process/pool-worker-loud-members.case.ts`, `cases/modules/global-computed-key-*.case.ts`;
   `tests/conformance/modules/global-computed-key-guard*.test.ts`
-- jsdom without COI: `tests/no-coi/no-coi-shared-memory.spec.ts`
+- Without COI: `tests/no-coi/no-coi-vitest.spec.ts`; jsdom: `tests/no-coi/no-coi-shared-memory.spec.ts`
 - jsdom: `tests/browser-unit/jsdom.spec.ts`, `tools/node-parity-runner/cases/vm/dont-contextify.case.ts`
 - happy-dom: `tests/browser-unit/happy-dom.spec.ts`,
   `tools/node-parity-runner/cases/net/replaced-fetch-classes.case.ts`
