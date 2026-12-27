@@ -448,7 +448,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 246 → 247 (ADR-0695): workers/owner-package-restore.ts, saved and deferred install recovery.
     // 247 → 248: workers/install-claim-time.ts, one place that keeps the time of node_modules around
     // the install stamp for both of its writers.
-    expect(packageProductionFiles).toHaveLength(248);
+    // 248 → 249 (ADR-0697): workers/no-coi-owner-stop.ts, the owner's turn at the page's stop.
+    expect(packageProductionFiles).toHaveLength(249);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

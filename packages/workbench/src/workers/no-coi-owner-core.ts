@@ -42,7 +42,7 @@ import {
   type NoCoiTwins,
   refusal,
 } from './no-coi-owner-composition.ts';
-import { ownGuest, stopOwner } from './no-coi-owner-stop.ts';
+import { ownGuest, ownerStopped, stopOwner } from './no-coi-owner-stop.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 import {
   type ToolchainRecoveryState,
@@ -710,7 +710,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   runtimeWorker = bootRuntimeWorker(
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,
-    () => stopOwner(installContext?.applicationFs),
+    () => stopOwner(installContext.applicationFs),
   );
   installNoCoiChildFsOwner(
     self,
@@ -767,6 +767,7 @@ function installToolchainCloseSignal() {
   const nativeClose = self.close.bind(self);
   let signalled = false;
   const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
+    if (ownerStopped()) return; // its program's end there (`exited`: its port went) awaits the flush
     if (!signalled) {
       signalled = true;
       self.postMessage({

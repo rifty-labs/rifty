@@ -21,25 +21,32 @@ Within the wait the old resident answered other realms and held its port (backlo
 
 1. Protocol: an fs op `stop` (`FsRequest`), in the fs lane, FIFO after earlier fs requests. Busy during an op
    that owns the realm, as the stat probe was. Its answer is the liveness probe (1 s from the call), then
-   `flush` (30 s total). A Worker with no guest to stop refuses it: unflushed.
+   `flush` (30 s total). A runtime Worker with no stop of its own (the generic one) refuses it: unflushed.
+   The owner takes it before its program installs too: that program dies as it installs.
 2. The owner, in the turn that takes it (`no-coi-owner-stop.ts`):
    - only `fs-result` reaches the page: a result the death settles would lie (a run reads the exit signal
      as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops;
    - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);
-     every mutation's first line asks it (`EPERM`). The drain, HEAD commit, heal and `flush` do not
+     every mutation's first line asks it (`EPERM`). The drain, HEAD commit and `flush` do not
      go through it: `commit()` asks only the writer guard, released after the settled barrier;
    - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
      it until the realm ends (nested Workers end with it, ADR-0548);
    - the program dies, as a child realm's at its death (ADR-0651): the mirror unwinds every fs call with
      the exit signal (the store's `flush` stays); the net ends every port, claim, path and connection of
-     the realm (`endSockets`: its peers hear it now); `guestDied()` last: its timers, immediates and stdin
-     stop, its egress and `listen` unwind. A program that installs after the stop dies as it installs.
+     the realm and lets the realm's lock go (`leaveRealm()`, called, not a hook): without a table of ports
+     a peer tells the end of a connection by that lock alone; `guestDied()` last: its timers, immediates
+     and stdin stop, its egress, `listen` and `child.send` unwind (an owner's child is same-realm: its IPC
+     does not end at the death, as a Worker child's does). A program that installs after the stop dies as
+     it installs;
+   - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
+     `self.close()`): the page's flush may come late, the page terminates it after.
 3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. ADR-0651's
-   premise "one opened later takes a timer to be of use" is false: a loopback request sends its frame
-   without one (measured: a dead program's `fetch` reached another sandbox).
-4. The owner registers none of the at-death hooks a child realm has (`leaveRealm`, `givePortsUpAtDeath`,
-   the mirror's from `installRemoteSyncFs`); its fs paths ask no guard of their own but `fs-fd` and
-   `fs-stdio`. The mirror and the store's door are its whole fs border. The realm's own work (flush, drain,
+   premise "one opened later takes a timer to be of use" is false without a table of ports: a loopback
+   request sends its frame without one (measured, no-COI owner: a dead program's `fetch` reached another
+   sandbox). The terminal's dead parent sends nothing that way without the guard too (`wakes.cjs`).
+4. The owner registers none of the at-death hooks a child realm has (`atGuestDeath(leaveRealm)`,
+   `givePortsUpAtDeath`, the mirror's from `installRemoteSyncFs`); its fs paths ask no guard of their own
+   but `fs-fd` and `fs-stdio`. The mirror and the store's door are its whole fs border. The realm's own work (flush, drain,
    commit, heal, the page's RPC) never asks.
 
 Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the seal is the store's

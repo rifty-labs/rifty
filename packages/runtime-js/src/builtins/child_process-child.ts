@@ -313,8 +313,10 @@ export class ChildProcess extends EventEmitter {
         else this.emitToOwner('message', message, undefined);
       });
       this.#ipcInbox = inbox;
-      this.send = (...args: unknown[]): boolean =>
-        sendNodeIpc(
+      // Dead, it sends no more: a no-COI owner's child is same-realm, its IPC outlives the death.
+      this.send = (...args: unknown[]): boolean => {
+        assertGuestAlive();
+        return sendNodeIpc(
           {
             owner: 'child_process',
             connected: this.connected,
@@ -336,6 +338,7 @@ export class ChildProcess extends EventEmitter {
           },
           args,
         );
+      };
       this.disconnect = (): void => {
         if (!this.connected) {
           this.emit('error', ipcDisconnected());

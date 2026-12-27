@@ -270,6 +270,165 @@ http.createServer((q, s) => {
     });
   });
 
+for (const caller of callers)
+  test(`${caller}(): the dead program's open connections end at the stop, both ways`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // As a killed process's sockets do: a request it accepted and had not answered, a body it had
+    // half sent and its own upload to another realm end in the wait, not at terminate.
+    const cli = `const fs = require('node:fs');
+const http = require('node:http');
+fs.mkdirSync('/res/out', { recursive: true });
+http.createServer((q, s) => {
+  if (q.url === '/head') return process.stdout.write('got head\\n');
+  if (q.url === '/half') return s.writeHead(200).write('part');
+  fs.writeFileSync('/res/out/armed.txt', 'armed');
+  http.request({ port: ${EGRESS}, method: 'POST', path: '/up' }).on('error', () => {}).write('part');
+  s.end('armed');
+}).listen(${PORT});`;
+    const observed = await inPage<{ unflushed: boolean; duringWait: boolean; ends: unknown }>(
+      page,
+      `kit-stop-ends-${caller}`,
+      cli,
+      `
+      await start();
+      ${client(`kit-stop-ends-client-${caller}`)}
+      await client.ask(\`const ends = (globalThis.ends = { head: 'open', half: 'open', up: 'none' });
+        await new Promise((resolve) => require('node:http').createServer((q) => {
+          ends.up = 'open';
+          q.resume().on('close', () => { ends.up = q.complete ? 'complete' : 'ended'; });
+        }).listen(${EGRESS}, resolve));
+        fetch('http://127.0.0.1:${PORT}/head').then(() => { ends.head = 'answered'; }, () => { ends.head = 'failed'; });
+        fetch('http://127.0.0.1:${PORT}/half').then((res) => { ends.half = 'head'; return res.text(); })
+          .then(() => { ends.half = 'read'; }, () => { ends.half = 'failed'; });
+        console.log('null');\`);
+      const state = () => client.ask('console.log(JSON.stringify(ends))');
+      const until = async (what, ready) => {
+        for (const end = Date.now() + 20000; !(await ready()); await new Promise((resolve) => setTimeout(resolve, 20)))
+          if (Date.now() > end) throw new Error('never ' + what + ': ' + JSON.stringify(await state()));
+      };
+      await until('accepted', async () => out.includes('got head') && (await state()).half === 'head');
+      await hold(4000);
+      if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/arm')).text()))")) !== 'armed')
+        throw new Error('not armed');
+      await until('uploading', async () => (await state()).up === 'open');
+      let settled = false;
+      const waiting = ${call(caller)}.finally(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const ends = await state();
+      const duringWait = !settled;
+      const report = await waiting;
+      void client.dispose();
+      return { unflushed: report.unflushedWrites, duringWait, ends };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      duringWait: true,
+      ends: { head: 'failed', half: 'failed', up: 'ended' },
+    });
+  });
+
+for (const caller of callers)
+  test(`${caller}(): a server alone in the dead program, a page busy past the stop: its write is flushed`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // At the stop its port goes, nothing holds its loop: its end must not close the Worker before
+    // the page's flush, which a busy page sends late.
+    const cli = `require('node:http').createServer((q, s) => {
+  require('node:fs').writeFileSync('/res/hit.txt', q.url);
+  s.end('ok');
+}).listen(${PORT});`;
+    const observed = await inPage<{ unflushed: boolean; disk: unknown }>(
+      page,
+      `kit-stop-alone-${caller}`,
+      cli,
+      `
+      const { previewUrl } = await start();
+      if ((await (await fetch(previewUrl + 'hit')).text()) !== 'ok') throw new Error('not served');
+      const waiting = ${call(caller)};
+      for (const end = performance.now() + 300; performance.now() < end; );
+      const report = await waiting;
+      const reader = ${caller === 'dispose' ? 'await open()' : 'sandbox'};
+      const disk = await read(reader, ['/res/hit.txt']);
+      if (reader !== sandbox) void reader.dispose();
+      return { unflushed: report.unflushedWrites, disk };
+      `,
+    );
+    expect(observed).toEqual({ unflushed: false, disk: { '/res/hit.txt': '/hit' } });
+  });
+
+for (const caller of callers)
+  test(`${caller}(): what the dead program began before the stop reaches no child and leaves nothing`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // `/arm` sends its child a message and a request outside, then a host timer resumes after the
+    // stop: one more message, and the body of a second request it began before the stop.
+    const cli = `const fs = require('node:fs');
+const http = require('node:http');
+fs.mkdirSync('/res/out', { recursive: true });
+const later = () => new Promise((r) => scheduler.postTask(r, { delay: 600 }));
+const kid = require('node:child_process').fork('/res/kid.js');
+http.createServer((q, s) => {
+  if (q.url !== '/arm') return s.end('ok');
+  fs.writeFileSync('/res/out/armed.txt', 'armed');
+  kid.send('early');
+  fetch('https://leak.test/early').catch(() => {});
+  const body = new ReadableStream({ async pull(c) { await later(); c.enqueue(new TextEncoder().encode('late')); c.close(); } });
+  fetch('https://leak.test/late', { method: 'POST', duplex: 'half', body }).catch(() => {});
+  later().then(() => kid.send('late'));
+  s.end('armed ' + Date.now());
+}).listen(${PORT});`;
+    const outside: string[] = [];
+    await page.context().route('https://leak.test/**', (route) => {
+      outside.push(new URL(route.request().url()).pathname);
+      return route.abort();
+    });
+    const observed = await inPage<{
+      unflushed: boolean;
+      calledBeforeWake: boolean;
+      duringWait: boolean;
+      kid: unknown;
+    }>(
+      page,
+      `kit-stop-begun-${caller}`,
+      cli,
+      `
+      await sandbox.fs.writeFile('/res/kid.js', "const got = []; process.on('message', (m) => got.push(m)); require('node:http').createServer((q, s) => s.end(JSON.stringify(got))).listen(${SIDE}, () => console.log('KID'));");
+      await start();
+      ${client(`kit-stop-begun-client-${caller}`)}
+      for (const end = Date.now() + 20000; !out.includes('KID'); await new Promise((resolve) => setTimeout(resolve, 20)))
+        if (Date.now() > end) throw new Error('no child');
+      await hold(4000);
+      const armed = await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/arm')).text()))");
+      const [word, at] = armed.split(' ');
+      if (word !== 'armed') throw new Error('not armed');
+      const calledBeforeWake = Date.now() < Number(at) + 600;
+      let settled = false;
+      const waiting = ${call(caller)}.finally(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const kid = await client.ask("console.log(await (await fetch('http://127.0.0.1:${SIDE}/')).text())");
+      const duringWait = !settled;
+      const report = await waiting;
+      void client.dispose();
+      return { unflushed: report.unflushedWrites, calledBeforeWake, duringWait, kid };
+      `,
+    );
+    expect({ ...observed, outside }).toEqual({
+      unflushed: false,
+      calledBeforeWake: true,
+      duringWait: true,
+      kid: ['early'],
+      outside: ['/early'],
+    });
+  });
+
 test('stopResident(): past the stop every way out of the dead program goes nowhere', async ({
   page,
 }) => {
@@ -387,9 +546,12 @@ http.createServer((q, s) => {
       if (!(await sandbox.runtime.eval(hold)).ok) throw new Error('native boundary patch failed');
       if (!(await client.runtime.eval(`await fetch('http://127.0.0.1:${port}/arm')`)).ok)
         throw new Error('not armed');
-      Object.assign(globalThis, {
-        kept: { sandbox, client, printed, waiting: sandbox.stopResident() },
+      const waiting = sandbox.stopResident();
+      const kept = { sandbox, client, printed, waiting, settled: false };
+      void waiting.finally(() => {
+        kept.settled = true;
       });
+      Object.assign(globalThis, { kept });
     },
     {
       root,
@@ -427,6 +589,7 @@ http.createServer((q, s) => {
           };
           printed: string[];
           waiting: Promise<{ unflushedWrites: boolean }>;
+          settled: boolean;
         };
       };
       const told: string[] = [];
@@ -443,7 +606,7 @@ http.createServer((q, s) => {
           bound = 'bound';
         } catch (error) { bound = error.code; }
         console.log(JSON.stringify({ hits, bound }));`);
-      const inWait = told.length > 0;
+      const inWait = !kept.settled;
       const report = await kept.waiting;
       const disk: Record<string, string> = {};
       for (const path of ['/res/leak.txt', '/res/leak.db', '/res/fd.txt', '/res/stream.txt'])

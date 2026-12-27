@@ -10,7 +10,7 @@ import {
   registerHttpTls,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
-import { holdRealm } from './cross-realm/realm-life.ts';
+import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
@@ -193,7 +193,11 @@ function endNet(before: ReadonlySet<unknown>): boolean {
   return asked;
 }
 
-/** The realm's program is dead for good (no-COI owner before its final flush): every port, claim, path and connection goes now. */
+/**
+ * The realm's program is dead for good (no-COI owner before its final flush): every port, claim, path
+ * and connection goes now; its peers' connections end with the realm's lock, as a killed process's.
+ */
 export function stopServing(): void {
   endNet(new Set());
+  leaveRealm();
 }

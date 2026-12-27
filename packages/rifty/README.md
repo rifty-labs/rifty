@@ -677,8 +677,9 @@ Code still running at the call (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
 ends included) does not hold the Worker: before the flush its program ends in place, as a
 process killed by a signal. From then on it writes nothing (a write in progress lands, a later
-one is refused), serves no other realm of the origin, frees its ports, binds and sends nothing,
-and prints nothing; a call still pending rejects with `WorkerTerminated`, never with a result its
+call does not return), serves no other realm of the origin, frees its ports, ends its open connections
+(a request it accepted, its own upload), binds and sends nothing (an IPC message to its child
+neither), and prints nothing; a call still pending rejects with `WorkerTerminated`, never with a result its
 end made. Its child processes are not ended until the Worker is: a child's server still answers
 other realms during the wait (backlog `flush-wait-serves-sibling-realms`); a child's write past
 the stop waits, unanswered, and lands nothing.

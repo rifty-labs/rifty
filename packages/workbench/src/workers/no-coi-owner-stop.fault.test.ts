@@ -2,6 +2,7 @@
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { expect, it, vi } from 'vitest';
 import { nativeReplica } from './native-replica.test-fixture.ts';
+import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 
 it('in one turn: only fs answers reach the page, the store takes no new write while its pending ones land, the guest dies now or as it installs', async () => {
   let release!: () => void;
@@ -21,7 +22,8 @@ it('in one turn: only fs answers reach the page, the store takes no new write wh
   const died: string[] = [];
   ownGuest({ stopGuest: () => died.push('installed') });
 
-  stopOwner(fsSync);
+  // The store the owner passes: its install composition's over the realm's.
+  stopOwner(createNoCoiInstallContext().applicationFs);
   expect(died).toEqual(['installed']);
   for (const type of ['toolchain-result', 'stdout', 'toolchain-terminal', 'fs-result'])
     self.postMessage({ type });

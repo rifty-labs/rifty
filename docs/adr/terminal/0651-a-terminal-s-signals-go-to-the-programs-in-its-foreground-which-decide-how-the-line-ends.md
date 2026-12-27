@@ -74,6 +74,8 @@ Rejected:
 - 2026-12-27 — ADR-0697: the border has a second user, the no-COI owner's program at the page's stop before
   its final flush; that realm then lives only for the flush and is always terminated after it. Widened by
   exactly that user, and by one guard: a channel of rifty's own opened after a death is refused
-  (`hostChannel`), so "channels to other realms" holds for one opened later too (its premise "takes a timer to
-  be of use" was false: a loopback request sends its frame without one). Not widened: no other way out asks
+  (`hostChannel`), so "channels to other realms" holds for one opened later too. Its premise "takes a timer to
+  be of use" is false in a realm without a table of ports (no-COI; measured in the owner): a loopback
+  request sends its frame without one. In the terminal it held: `wakes.cjs`'s loopback `fetch` to its child's
+  port sends nothing without this guard too. Not widened: no other way out asks
   anew, no at-death hook is added, the realm's own work still never asks.

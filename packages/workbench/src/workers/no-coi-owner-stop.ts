@@ -5,6 +5,7 @@
  * gets no answer and the guest dies. The Worker runs on only for the flush; the page ends it.
  */
 import { stopNoCoiChildRequests } from '@riftydev/runtime-js/internal/runtime-worker-boot';
+import type { FsSync } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -22,8 +23,12 @@ export function ownGuest<T extends OwnerGuest>(installed: T): T {
   return installed;
 }
 
-/** `store`: the realm's OPFS store (`closeAll` seals it; its drain, commit and flush go on). */
-export function stopOwner(store: object | undefined): void {
+/** Past the stop the page ends the Worker, after its flush: the Worker does not close itself. */
+export const ownerStopped = (): boolean => stopped;
+
+/** `store`: the realm's OPFS store (`closeAll` seals it; its drain, commit and flush go on). One
+ * without it (no OPFS: the page sends no stop) throws: the stop answers that, unflushed. */
+export function stopOwner(store: FsSync): void {
   if (stopped) return;
   stopped = true;
   // A result settled by the death (a run's `exit` 0) would lie: the page's end rejects those calls.
@@ -31,7 +36,7 @@ export function stopOwner(store: object | undefined): void {
   self.postMessage = ((message: { type?: unknown } | null, transfer?: Transferable[]) => {
     if (message?.type === 'fs-result') post(message, transfer);
   }) as typeof self.postMessage;
-  (store as { closeAll?(): void } | undefined)?.closeAll?.();
+  (store as FsSync & { closeAll(): void }).closeAll();
   stopNoCoiChildRequests();
   guest?.stopGuest();
 }
