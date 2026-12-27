@@ -1,4 +1,16 @@
 import { primordials } from '../primordials/node-primordials.ts';
+import {
+  Returned,
+  enqueueMicrotask,
+  handled,
+  isObject,
+  isPromise,
+  noteRejection,
+  rejected,
+  told,
+} from './async-context-rejections.ts';
+
+export { enqueueMicrotask };
 
 export interface DomainRuns {
   /** `runInFrame` that enters the frame's domain too. */
@@ -76,10 +88,6 @@ const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineP
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
-const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
-  target: unknown,
-  value: unknown,
-) => boolean;
 
 /**
  * A helper that finds no stack after its operand ran would drop the promise the operand gave. So the
@@ -121,7 +129,7 @@ class State {
   /** `catch` of a `try` that may suspend: the function goes on, with what it caught. */
   d(reason: unknown): void {
     recover(this);
-    handled(reason, this.v);
+    if (cell.active) handled(reason, this.v);
     this.v = undefined;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
@@ -221,40 +229,6 @@ class Operand {
   }
 }
 
-interface Frame {
-  readonly f: object | null;
-  next: Frame | undefined;
-}
-function itself(value: object): object {
-  return value;
-}
-/**
- * A promise that async functions which suspended returned, with their frames until the engine calls
- * its `then` in a job for each. As it is: the engine tells a function's own. A private field of the
- * promise, a fifth of a `WeakMap`'s price.
- */
-class Returned extends (itself as unknown as new (value: object) => object) {
-  #first: Frame | undefined = undefined;
-  #last: Frame | undefined = undefined;
-  static has(value: unknown): value is Returned {
-    return isObject(value) && #first in value && value.#first !== undefined;
-  }
-  static in(promise: object, f: object | null): object {
-    if (!(#first in promise)) new Returned(promise);
-    const to = promise as Returned;
-    const frame = { f, next: undefined };
-    if (to.#first === undefined) to.#first = frame;
-    else (to.#last as Frame).next = frame;
-    to.#last = frame;
-    return promise;
-  }
-  static out(promise: Returned): object | null {
-    const { f, next } = promise.#first as Frame;
-    promise.#first = next;
-    return f;
-  }
-}
-
 /**
  * What an async function returns: a native promise too, the engine calls its `then` in a job.
  * `suspended`: the function did, so it may be its own promise. A class apart: one for both and V8
@@ -326,7 +300,8 @@ function iterate(
       park(state);
       /** `result` is what the engine awaits next. */
       const awaits = (result: unknown, given: boolean): unknown => {
-        let [awaited, handed] = [result, result];
+        let awaited = result;
+        let handed = result;
         if (key === SymbolIterator && isObject(result)) {
           // Read once, as the engine does.
           const { done, value: item } = result as IteratorResult<unknown>;
@@ -439,8 +414,6 @@ if (holder.ª === undefined) {
 export const asyncContext = holder.ª as AsyncContextCell;
 const cell = asyncContext;
 
-const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
-
 /** `at`: the frame, which its giver may still take back. `awaited`: no promise is rejected with it. */
 export function inFrame(value: unknown, at?: { f: object | null }, awaited = false): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
@@ -497,8 +470,6 @@ const warm = (): void => {
 };
 warm();
 
-/** The engine's, for work that keeps its own frame; a program's replacement does not reach it. */
-export const enqueueMicrotask = globalThis.queueMicrotask;
 let ending = false;
 const end = (): void => {
   ending = false;
@@ -564,24 +535,6 @@ export function bindFrame<F extends (...args: never[]) => unknown>(fn: F, called
   } as unknown as F;
 }
 
-// The frame a promise was rejected in, which no event of the engine tells: of what `then` and
-// `Promise`'s own functions gave. An async function's promise is out of reach, so its frame is kept
-// by the reason, in the order of the rejections, which is that of their events.
-const rejected = new primordials.SafeWeakMap<object, object | null>();
-interface Rejections {
-  /** Of the promises rejected with this reason and not handled. */
-  readonly frames: (object | null)[];
-  /** The first ones, rejected in a job that is over: who waits for one is resumed no sooner. */
-  over: number;
-  /** One of several frames was handled, not known which: no more are told. */
-  closed: boolean;
-}
-const reasons = new primordials.SafeWeakMap<object, Rejections>();
-/** Promises whose rejection somebody took. */
-const met = new primordials.SafeWeakMap<object, true>();
-const isObject = (value: unknown): value is object =>
-  value !== null && (typeof value === 'object' || typeof value === 'function');
-
 /** `promise`, if it is rejected, is so in the frame of now: one rifty's own code made for its caller. */
 export function rejectedHere<T>(promise: T): T {
   if (cell.active && isPromise(promise)) rejected.set(promise, cell.c);
@@ -590,38 +543,8 @@ export function rejectedHere<T>(promise: T): T {
 
 /** A promise nobody can name is rejected with `reason` next, in this frame. */
 function rejects(reason: unknown): unknown {
-  if (!cell.active || !isObject(reason)) return reason;
-  let of = reasons.get(reason);
-  if (of === undefined) {
-    of = { frames: [], over: 0, closed: false };
-    reasons.set(reason, of);
-  }
-  if (of.closed) return reason;
-  const { frames } = of;
-  frames[frames.length] = cell.c;
-  enqueueMicrotask(() => {
-    if (of.over < frames.length) of.over++;
-  });
+  if (cell.active) noteRejection(reason, cell.c);
   return reason;
-}
-
-/** The first of the frames `of` holds. */
-function first(of: Rejections): object | null | undefined {
-  if (of.over > 0) of.over--;
-  return (primordials.ArrayPrototypeShift as Callback)(of.frames) as object | null | undefined;
-}
-
-/** Somebody took the rejection of `promise`, which its event will not tell. */
-function handled(reason: unknown, promise: unknown): void {
-  if (!cell.active || !isObject(reason) || !isPromise(promise) || met.has(promise)) return;
-  met.set(promise, true);
-  const of = reasons.get(reason);
-  // Its frame is its own, or nobody told of it: the program's own `reject`.
-  if (of === undefined || of.over === 0 || rejected.has(promise)) return;
-  const { frames } = of;
-  for (let i = 1; i < of.over; i++) of.closed ||= frames[i] !== frames[0];
-  if (of.closed) frames.length = of.over = 0;
-  else first(of);
 }
 
 /** Undefined: not known (one whose `reject` the program holds). Nor with a domain made: the frame would give it the error. */
@@ -629,8 +552,7 @@ export function rejectionFrame(promise: unknown, reason: unknown): object | null
   if (cell.domains) return undefined;
   const frame = rejected.get(promise as object);
   if (frame !== undefined) return frame;
-  const of = reasons.get(reason as object);
-  return of && first(of);
+  return told(reason);
 }
 
 /** A reaction runs in a job of its own; what it returns is resolved there (`inFrame`). */

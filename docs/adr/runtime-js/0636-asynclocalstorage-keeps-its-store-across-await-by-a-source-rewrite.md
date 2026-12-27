@@ -109,8 +109,8 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   generic client 481 384 → 491 804 B, start set and runner 548 708 → 558 681 B.
 - (-) Noting an async function's rejection (2026-12-27; Node 24, best of 75 runs of 20 000): without a
   store no difference for a call that returns, +0.1 µs for one that throws; with one `await` none,
-  `return promise` +30 ns, after an `await` +120 ns, a throw +0.4 µs. Text +0.5 % (Next 16.5.3 `dist/server` + 33 KB, Vite 8.4.6
-  `dist` + 13 KB), its compilation no difference.
+  `return promise` +30 ns, after an `await` +120 ns, a throw +0.4 µs. Text +0.6 % (Next 16.5.3 `dist/server` + 24 KB, undici
+  + 1.6 KB), its compilation no difference.
 - (-) DevTools set to pause on uncaught exceptions stops at the end of the async function that threw, not
   at its `throw`: the note's `catch` throws on. A breakpoint, pause on caught exceptions, stacks and
   source maps are as before it.
