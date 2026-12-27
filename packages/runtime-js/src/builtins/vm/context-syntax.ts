@@ -1,13 +1,14 @@
 /** The engine's own verdict on a script's syntax, without running it. */
 
 import { NotImplementedError } from '@riftydev/io';
+import { type Token, parse } from 'acorn';
 import { HostFunction } from '../../internal/host-function.ts';
 import { trivia } from './context-text.ts';
 import type { CompiledScript } from './types.ts';
 
 type Place = Pick<CompiledScript, 'filename' | 'lineOffset'>;
 
-const parse = new HostFunction('$code', '$stop', 'eval(`throw $stop;${$code}`)') as (
+const run = new HostFunction('$code', '$stop', 'eval(`throw $stop;${$code}`)') as (
   code: string,
   stop: symbol,
 ) => void;
@@ -18,7 +19,7 @@ const DIRECTIVES = new RegExp(`^${trivia()}["']`);
 export function checkSyntax(code: string): void {
   const text = code.replace(/^#!.*/, '');
   try {
-    parse(text, STOP);
+    run(text, STOP);
   } catch (error) {
     if (error !== STOP) throw error;
   }
@@ -26,41 +27,134 @@ export function checkSyntax(code: string): void {
   if (DIRECTIVES.test(text)) new HostFunction(text);
 }
 
-const TOKEN = /^(?:[\w$]+|"[^"]*"|'[^']*'|["'].*|\/\*.*|.)/;
-const LAST_TOKEN = /(?:[\w$]+|"[^"]*"|'[^']*'|\S)(?=\s*$)/;
-const REGEXP = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\])+\/\w*/;
-
-/** What V8 marks of `code` for `message`, where acorn stopped at `pos`: start and length. */
-function marked(message: string, code: string, pos: number): readonly [number, number] {
-  if (message === 'Unexpected end of input') return [code.length, 0];
-  // V8 is still at the token before.
-  if (/^(?:missing \) after argument list|await is only valid)/.test(message)) {
-    const last = LAST_TOKEN.exec(code.slice(0, pos));
-    if (last) return [last.index, last[0].length];
-  }
-  let at = pos;
-  let token = TOKEN;
-  if (/^Cannot use 'import\.meta'/.test(message)) at = code.indexOf('meta', pos);
-  // One character of a name declared twice.
-  else if (/already been declared$/.test(message)) token = /^./;
-  else if (/^Invalid regular expression/.test(message)) {
-    at = pos - 1;
-    token = REGEXP;
-  }
-  return [at, token.exec(code.slice(at))?.[0].length ?? 0];
+/** Where acorn stops in `code`, and what it has read: the last may be behind `pos`. */
+export interface Stop {
+  readonly pos: number;
+  readonly tokens: readonly Token[];
 }
 
-/** Node's head of a `SyntaxError`'s stack: the line acorn stopped on, at `pos`, and a mark under it. */
-export function place(error: unknown, code: string, pos: number, script: Place): void {
-  if (!(error instanceof SyntaxError)) return;
-  const [start, length] = marked(error.message, code, pos);
-  const before = code.slice(0, start).split(/\r\n|[\n\r\u2028\u2029]/);
+export function acornStop(
+  code: string,
+  sourceType: 'script' | 'commonjs',
+  [head, tail] = ['', ''],
+): Stop | undefined {
+  const tokens: Token[] = [];
+  try {
+    parse(head + code + tail, { ecmaVersion: 'latest', sourceType, onToken: tokens as never });
+  } catch (error) {
+    const { pos } = error as { pos?: number };
+    if (pos === undefined) return undefined;
+    for (const token of tokens) {
+      token.start -= head.length;
+      token.end -= head.length;
+    }
+    return { pos: pos - head.length, tokens };
+  }
+  return undefined;
+}
+
+/** The engine's error for a function's body, which it reads to the end of the text, as Node's does. */
+export function openBodyError(head: string, code: string): SyntaxError {
+  try {
+    run(head + code, STOP);
+  } catch (error) {
+    return error as SyntaxError;
+  }
+  throw new Error('unreachable: the function is not closed');
+}
+
+const TOKEN =
+  /^(?:\.?\d[\w.]*|[\w$]+|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\$]|\$(?!\{))*(?:`|\$\{)?|\/\*.*|.)/s;
+/** V8 marks the last token it has read. */
+const READ =
+  /^(?:missing \) after|Missing (?:initializer in const|catch or|\} in)|await is only|Function statements|Private field)/;
+/** What a token starts with that the message names by its kind. */
+const KINDS: Readonly<Record<string, RegExp>> = {
+  string: /^["']/,
+  number: /^\.?\d/,
+  template: /^`/,
+};
+/** The left-hand side of an assignment. */
+const TARGET = /^.*?(?=\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>]))/s;
+const REGEXP = /^\/(?:\\.|\[(?:\\.|[^\\\]])*\]|[^\\/[])*\/\w*|^./;
+const PATTERN = /\b(?:const|let|var)\s+((?:(?!\b(?:const|let|var)\s).)*\S)\s*$/s;
+
+/** V8's position of the expression that the last of `tokens` ends: of a call, the name before `(`. */
+function expressionStart(tokens: readonly Token[]): number {
+  let depth = 0;
+  let i = tokens.length;
+  do {
+    const { label } = (tokens[--i] as Token).type;
+    if (/^[)\]}]$/.test(label)) depth++;
+    else if (/^(?:[([{]|\$\{)$/.test(label)) depth--;
+  } while (depth > 0 && i > 0);
+  const [callee, open] = [tokens[i - 1], tokens[i] as Token];
+  return open.type.label === '(' && callee && /^(?:name|new|super)$/.test(callee.type.label)
+    ? callee.start
+    : open.start;
+}
+
+/** What V8 marks of `code` for `message`: start and end. */
+function marked(message: string, code: string, { pos, tokens }: Stop): readonly [number, number] {
+  if (message === 'Unexpected end of input') return [code.length, code.length];
+  const skip = (from: number) => from + (/^\s*/.exec(code.slice(from))?.[0].length ?? 0);
+  const at = (start: number, token = TOKEN) =>
+    [start, start + (token.exec(code.slice(start))?.[0].length ?? 0)] as const;
+  const next = skip(pos);
+  const before = tokens.findLast(({ end }) => end <= pos);
+  const near = [at(next), before && ([before.start, before.end] as const), at(skip(at(next)[1]))];
+  const find = (wanted: (text: string) => boolean) =>
+    near.find((place) => place && wanted(code.slice(place[0])));
+  const [, kind = '', quoted] = /^Unexpected (\w+)[^']*(?:'(.+)')?/s.exec(message) ?? [];
+  if (quoted) {
+    const [start] = find((text) => text.startsWith(quoted)) ?? [code.indexOf(quoted, next)];
+    if (start >= 0) return [start, start + quoted.length];
+  }
+  const starts = KINDS[kind];
+  if (starts) return find((text) => starts.test(text)) ?? at(next);
+  const [, keyword] = /^(?:Cannot use |')(import|super)\b(?!\.)/.exec(message) ?? [];
+  if (keyword) return find((text) => text.startsWith(keyword)) ?? at(next);
+  if (READ.test(message)) {
+    const read = message.startsWith('Missing catch') ? tokens.at(-1) : before;
+    return read ? [read.start, read.end] : at(next);
+  }
+  if (/^Undefined label|does not denote/.test(message))
+    return at(skip(next + (/^(?:break|continue)/.exec(code.slice(next))?.[0].length ?? 0)));
+  if (message.startsWith('Malformed arrow') && before)
+    return [expressionStart(tokens.slice(0, tokens.indexOf(before) + 1)), before.start];
+  if (message.startsWith('Invalid left-hand side in assignment')) return at(pos, TARGET);
+  if (message.startsWith('Missing initializer in destructuring')) {
+    const [all = '', pattern = ''] = PATTERN.exec(code.slice(0, pos)) ?? [];
+    const start = pos - all.length + all.indexOf(pattern);
+    return [start, start + pattern.length];
+  }
+  if (/^Cannot use 'import\.meta'/.test(message)) return at(code.indexOf('meta', pos));
+  // One character of a name declared twice.
+  const [, twice] = /^Identifier '(.+)' has already been declared$/s.exec(message) ?? [];
+  if (twice) return at(code.lastIndexOf(twice, pos), /^./);
+  if (message.startsWith('Invalid regular expression'))
+    return at(code.lastIndexOf('/', pos - 1), message.includes(': /') ? REGEXP : /^./);
+  // A number with a name behind it, a name up to its bad escape.
+  const illegal = /(?:(?<![\w$])\d+(?=\\?$)|[\w$]*\\$)/.exec(code.slice(0, pos));
+  return illegal ? [illegal.index, illegal.index + illegal[0].length] : at(next);
+}
+
+const lines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/);
+
+/** Node's head of a `SyntaxError`'s stack: the line V8 stopped on and a mark under it. */
+export function place(error: unknown, code: string, stop: Stop, script: Place): void {
+  if (!(error instanceof SyntaxError) || typeof error.stack !== 'string') return;
+  const [start, end] = marked(error.message, code, stop);
+  const before = lines(code.slice(0, start));
   const own = before[before.length - 1] ?? '';
-  const line = own + (/^.*/.exec(code.slice(start))?.[0] ?? '');
-  const mark = own.replace(/[^\t]/g, ' ') + '^'.repeat(length);
+  const [line = ''] = lines(code.slice(start));
+  const endColumn = (lines(code.slice(0, end)).at(-1) as string).length;
+  // Node's: nothing where the mark ends on another line, before the column it starts at.
+  const mark =
+    endColumn < own.length ? '' : own.replace(/[^\t]/g, ' ') + '^'.repeat(endColumn - own.length);
   const head = `${script.filename ?? 'evalmachine.<anonymous>'}:${before.length + (script.lineOffset ?? 0)}`;
   Object.defineProperty(error, 'stack', {
-    value: `${head}\n${line}\n${mark}\n\n${error.stack}`,
+    value: `${head}\n${own}${line}\n${mark}\n\n${error.stack}`,
     writable: true,
     configurable: true,
   });
@@ -68,12 +162,13 @@ export function place(error: unknown, code: string, pos: number, script: Place):
 
 /** `code` acorn refused: the engine's `SyntaxError`, or syntax only the engine knows. */
 export function unknownSyntax(code: string, error: unknown, script?: Place): unknown {
-  const { pos, message } = error as { pos?: number; message: string };
+  const { message } = error as { message: string };
   try {
     checkSyntax(code);
   } catch (refused) {
     // Node adds the head as an error leaves a script: one of `eval` may be caught in it.
-    if (pos !== undefined && script) place(refused, code, pos, script);
+    const stop = script && acornStop(code, 'script');
+    if (stop) place(refused, code, stop, script);
     return refused;
   }
   // Too deep for the parser.

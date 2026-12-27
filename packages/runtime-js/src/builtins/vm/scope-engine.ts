@@ -28,7 +28,7 @@ import {
   rewriteIndirectEval,
 } from './context-source.ts';
 import { checkSyntax, unknownSyntax } from './context-syntax.ts';
-import { PREFIX, originalMessage, originalText } from './context-text.ts';
+import { IMPORT, PREFIX, originalMessage, originalText } from './context-text.ts';
 import { type Importer, importer } from './import-callback.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
@@ -79,13 +79,14 @@ function editedColumn(columns: Int32Array, line: number, column: number): number
 /** A script's columns live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
 const ended = new FinalizationRegistry<string>((url) => setSourceColumn(url, undefined));
 
-/** `head`: what stands before the source on its first line. */
-function sourceColumnOf(columns: Columns, head: number) {
+/** On the first line stand `head`, part of what the rewrites had, and `before` them their caller's. */
+function sourceColumnOf(columns: Columns, head: number, before: number) {
   const held = new WeakRef(columns);
   return (line: number, column: number): number => {
     const live = held.deref();
     if (!live) return column;
-    const own = sourceColumn(live.shifts, line, editedColumn(live.edits, line, column - 1) + 1);
+    const at = editedColumn(live.edits, line, column - 1 - (line === 1 ? before : 0)) + 1;
+    const own = sourceColumn(live.shifts, line, at);
     return line === 1 ? Math.max(own - head, 1) : own;
   };
 }
@@ -96,8 +97,9 @@ function placed(
   code: string,
   { filename, lineOffset = 0, columnOffset = 0 }: CompiledScript,
   head: number,
+  before = 0,
 ): string | undefined {
-  const at = sourceColumnOf(columns, head);
+  const at = sourceColumnOf(columns, head, before);
   const url = hostScriptSourceURL(code, filename, lineOffset, columnOffset, at);
   if (url !== undefined) ended.register(columns, url);
   return url;
@@ -178,7 +180,7 @@ function compiled(
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : ''}${script.filename ?? ''}`;
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? ''}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {
@@ -235,9 +237,9 @@ function compileInMain(
 ): unknown {
   new HostFunction(...params, code); // the body and the parameters by themselves
   const head = functionHead(params);
-  const { source, shifts } = rewriteScript(`${head}${code}\n})`);
+  const { source, shifts } = rewriteScript(`${head}${code}\n})`, false, IMPORT);
   const columns = { edits: new Int32Array(), shifts: Int32Array.from(shifts) };
-  const url = placed(columns, code, script, head.length + MAIN_HEAD_LENGTH);
+  const url = placed(columns, code, script, head.length, MAIN_HEAD_LENGTH);
   return mainFunction(source, url, importModule, columns);
 }
 
@@ -262,8 +264,8 @@ export const scopeEngine: HostVmEngine = {
   run(script, context: ContextObject) {
     return execute(compiled(script.code, script), contextOf(context), false, importer(script));
   },
-  compileFunction(given, names, options, caller, contextEngine) {
-    const { code, params, context, script } = readArguments(given, names, options);
+  compileFunction(given, names, options, mainLoader, caller, contextEngine) {
+    const { code, params, context, script } = readArguments(given, names, options, mainLoader);
     if (context && contextEngine().name !== 'host')
       throw new NotImplementedError('vm.compileFunction.parsingContext');
     maskContextText(originalText);

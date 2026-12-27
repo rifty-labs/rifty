@@ -65,6 +65,8 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
     ...registryLockFile('package-lock.json', 'bu-jest-30'),
     // Not a fixture: the linter reads those.
     'syntax.test.cjs': "test('is not run', () => {\n  const = 1;\n});\n",
+    'syntax-call.test.cjs': "test('is not run', () => {\n  expect(1).toBe(1\n});\n",
+    'syntax-const.test.cjs': 'const answer\nexpect(answer).toBe(1);\n',
   };
   for (const file of await readdir(FIXTURES))
     files[file] = await readFile(join(FIXTURES, file), 'utf8');

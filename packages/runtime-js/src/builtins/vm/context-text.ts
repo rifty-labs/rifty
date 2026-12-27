@@ -4,6 +4,8 @@
 export const PREFIX = '$rvm';
 /** Stands for the line break Node puts before the body of a `compileFunction`: ours is on that line. */
 export const BODY = `/*${PREFIX}{*/`;
+/** Stands for the `#!` of a body: V8 skips that line, inside a function it is an error. */
+export const HASHBANG = `//${PREFIX}!`;
 /** The name `import` gets in code compiled outside a context: as long, so no column moves. */
 export const IMPORT = `${PREFIX}j0`;
 /** Ends an inserted wrapper; {@link originalText} finds it. */
@@ -17,6 +19,7 @@ const VM = PREFIX.replace('$', '\\$');
 const COMMENT_END = END.replace(/[$*/]/g, '\\$&');
 const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(BODY.replace(/[$*/{]/g, '\\$&'), 'u'), '\n'],
+  [new RegExp(HASHBANG.replace('$', '\\$'), 'u'), '#!'],
   [new RegExp(`;${COMMENT_END}`, 'gu'), ''],
   [new RegExp(`\\(${NAME}=${VM}[gnc]_\\1\\(\\)\\)`, 'gu'), '$1'],
   [

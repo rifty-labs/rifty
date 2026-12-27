@@ -36,14 +36,14 @@ function mainImporter(filename = ''): Importer {
     cwd(): string;
     emitWarning(text: string, type: string): void;
   };
-  if (!warned.has(process)) {
-    warned.add(process);
-    process.emitWarning(
-      'vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time',
-      'ExperimentalWarning',
-    );
-  }
   return async (specifier, options) => {
+    if (!warned.has(process)) {
+      warned.add(process);
+      process.emitWarning(
+        'vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time',
+        'ExperimentalWarning',
+      );
+    }
     const from = readRuntimeGlobal('importFrom');
     if (from && filename.startsWith('/')) return from(filename)(specifier, options);
     if (from && filename.startsWith('file:'))
