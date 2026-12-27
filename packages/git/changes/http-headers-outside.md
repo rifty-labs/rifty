@@ -1,1 +1,2 @@
-- The login of an address goes to a proxy on the page's own origin after a 401 too, as from git; a refused one no longer opens the browser's login window, and the cookies of the page's user do not go along.
+- **Breaking, for embedders:** `git` no longer sends the cookies of the page's user, to a `corsProxy` on the page's own origin either. A proxy behind the site's login answers 401 now, git takes that for the server's and gives the proxy the login of the repository's address. Put the proxy outside the page's login; a token in the path of its address works, but the program can read it in `.git/config`.
+- The login of an address goes to a proxy on the page's own origin after a 401 too, as from git; a refused one no longer opens the browser's login window.
