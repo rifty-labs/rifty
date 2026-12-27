@@ -90,30 +90,53 @@ async function settle(page: Page, how: 'finish' | 'fail', name: string): Promise
 
 test.describe('FileExplorer context menu beside an operation (#1808)', () => {
   for (const { name, start } of OPERATIONS) {
-    test(`${name} closes its menu when it starts; its end leaves a later one open`, async ({
-      page,
-    }) => {
-      await mountHeld(page);
-      await openMenu(page);
-      await start(page);
-      await expect.poll(() => read(page, 'started')).toBe(1);
-      await expect(menu(page)).toHaveCount(0);
+    for (const end of ['finish', 'fail'] as const) {
+      test(`${name} closes its menu when it starts; its end (${end}) leaves a later one open`, async ({
+        page,
+      }) => {
+        await mountHeld(page);
+        await openMenu(page);
+        await start(page);
+        await expect.poll(() => read(page, 'started')).toBe(1);
+        await expect(menu(page)).toHaveCount(0);
 
-      await openMenu(page);
-      await settle(page, 'finish', name);
-      expect(await menu(page).count()).toBe(1);
-    });
-
-    test(`${name} refused: says so, its menu stays closed`, async ({ page }) => {
-      await mountHeld(page);
-      await openMenu(page);
-      await start(page);
-      await expect.poll(() => read(page, 'started')).toBe(1);
-      await settle(page, 'fail', name);
-      expect(await read(page, 'notes')).toEqual([
-        [name === 'Copy Path' ? 'Could not copy path' : 'refused', 'error'],
-      ]);
-      expect(await menu(page).count()).toBe(0);
-    });
+        await openMenu(page);
+        await settle(page, end, name);
+        expect(await menu(page).count()).toBe(1);
+        if (end === 'fail')
+          expect(await read(page, 'notes')).toEqual([
+            [name === 'Copy Path' ? 'Could not copy path' : 'refused', 'error'],
+          ]);
+      });
+    }
   }
+
+  test('a cut file pasted where it is: the menu is closed, nothing is started', async ({
+    page,
+  }) => {
+    await mountHeld(page);
+    await row(page, 'main.ts').focus();
+    await page.keyboard.press('Control+x');
+    await openMenu(page);
+    await page.keyboard.press('Control+v');
+    await expect(menu(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New file', exact: true })).toBeEnabled();
+    expect([await read(page, 'started'), await read(page, 'notes')]).toEqual([0, []]);
+  });
+
+  test('a folder pasted into itself: says so, the menu is closed, nothing is started', async ({
+    page,
+  }) => {
+    await mountHeld(page);
+    await row(page, 'src').focus();
+    await page.keyboard.press('Control+x');
+    await openMenu(page);
+    await row(page, 'src').focus();
+    await page.keyboard.press('Control+v');
+    await expect
+      .poll(() => read(page, 'notes'))
+      .toEqual([['cannot move "/workspace/src" into itself at "/workspace/src"', 'error']]);
+    expect(await menu(page).count()).toBe(0);
+    expect(await read(page, 'started')).toBe(0);
+  });
 });

@@ -476,14 +476,10 @@ export function FileExplorer(props: {
     const state = clipboard();
     if (!mutations || !state || busy()) return;
     setContextMenu(null);
-    const plan = planClipboardPaste(vfs, state, targetDir);
-    if (plan.actions.length === 0) {
-      if (plan.clearAfter) setClipboard(null);
-      return;
-    }
     setBusy(true);
     try {
-      await runClipboardActions(mutations, state.mode, plan.actions);
+      const plan = planClipboardPaste(vfs, state, targetDir);
+      if (plan.actions.length > 0) await runClipboardActions(mutations, state.mode, plan.actions);
       if (plan.clearAfter) setClipboard(null);
       refresh();
     } catch (err) {
@@ -501,11 +497,11 @@ export function FileExplorer(props: {
   async function duplicateRow(row: Row): Promise<void> {
     const mutations = props.mutations;
     if (!mutations || !canMutateRow(row) || busy()) return;
-    const targetDir = dirname(row.path);
-    const plan = planClipboardPaste(vfs, { paths: [row.path], mode: 'copy' }, targetDir);
     setContextMenu(null);
     setBusy(true);
     try {
+      const source = { paths: [row.path], mode: 'copy' } as const;
+      const plan = planClipboardPaste(vfs, source, dirname(row.path));
       await runClipboardActions(mutations, 'copy', plan.actions);
       refresh();
     } catch (err) {
@@ -536,10 +532,10 @@ export function FileExplorer(props: {
   ): Promise<void> {
     const mutations = props.mutations;
     if (!mutations || busy()) return;
-    const plan = planUploadFiles(vfs, files, targetDir);
     setContextMenu(null);
     setBusy(true);
     try {
+      const plan = planUploadFiles(vfs, files, targetDir);
       await runUploadPlan({
         files,
         plan,
