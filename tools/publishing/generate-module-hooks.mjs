@@ -1,17 +1,18 @@
 // Node's own loading path as the file a program's first `module.registerHooks()`, replaced member of
 // `Module` or call of one reads (ADR-0640, ADR-0708) →
 // runtime-js `module-loader/generated/module-hooks.js`: `module-loader/hooked-loading.ts`,
-// `cjs-resolution.ts` and `module-hooks.ts`. What it shares with the bundle comes as `host`.
+// `cjs-resolution.ts`, `wrapped-body.ts` and `module-hooks.ts`. What it shares with the bundle comes as `host`.
 //   --write | --check
 import { generateHostScript } from './generate-host-script.mjs';
 
 /** Names `hooked-loading-file.ts` hands over, by the module they are imported from. */
 const HOST = {
-  '@riftydev/io': ['Buffer'],
+  '@riftydev/io': ['Buffer', 'NotImplementedError'],
   '@riftydev/vfs/internal': ['isAbsolute', 'joinPath'],
-  '../builtins/module.ts': ['isLoaderBuiltin'],
+  '../builtins/module.ts': ['WRAPPER', 'isLoaderBuiltin'],
   '../builtins/path.ts': ['dirname', 'resolve'],
   '../builtins/process.ts': ['getProcessCwd'],
+  '../internal/host-function.ts': ['HostFunction'],
   '../internal/node-received.ts': ['invalidArgValue'],
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],

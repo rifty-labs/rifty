@@ -75,6 +75,7 @@ import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modu
 import {
   MODULE_INTERCEPTION_CLEAN_FILES,
   MODULE_INTERCEPTION_FILES,
+  MODULE_WRAPPER_FILES,
   REGISTER_HOOKS_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
@@ -257,6 +258,7 @@ export const entryPrograms: readonly NodeFileProgram[] = [
     files: MODULE_INTERCEPTION_FILES,
     argv: ['app.js'],
   },
+  { name: 'module-wrapper', files: MODULE_WRAPPER_FILES, argv: ['main.js'] },
   // A main that a replaced `_load` starts, or none: its error, then ticks, then promise jobs.
   ...['return _load.apply(this, arguments)', "throw new Error('refused')"].map((body, i) => ({
     name: `module-interception-main-throws${i === 0 ? '' : '-in-load'}`,

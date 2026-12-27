@@ -12,6 +12,7 @@ import { runningEsmText } from './cjs-cache.ts';
 import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
+import type { HookedLoading } from './hooked-loading.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
 import type { StatCache } from './stat-cache.ts';
@@ -25,7 +26,7 @@ export interface LoaderModuleSeams {
   readonly cache: Record<string, CjsModule>;
   readonly extensions: CjsExtensions;
   detachedRequire(from: string): CjsRequire;
-  readonly loading: ModuleBinding['loading'];
+  loading(): HookedLoading;
   /** The loader's deps, read at call time (they are built after the Module function). */
   deps(): CjsLoaderDeps & EsmLoaderDeps;
   importMain(file: string): boolean;
@@ -63,7 +64,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         text = read.source;
         esmText = read.kind === 'esm';
       } else if (format !== 'module' && format !== 'commonjs')
-        esmText = seams.isEsmText(content, this);
+        esmText = !nodeModule.patched && seams.isEsmText(content, this);
       if (esmText) {
         const esm: ResolvedModule = {
           id: pathModule.resolve(filename),
@@ -88,7 +89,8 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         }
         return undefined;
       }
-      const script = text.replace(/^#!.*/, '');
+      let script = text.replace(/^#!.*/, '');
+      if (nodeModule.patched) script = seams.loading().wrappedBody(script, filename);
       const [run, self, ...args] = compiledCjs(this as CjsModule, script, filename, seams.deps());
       stats.begin();
       const result = callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);

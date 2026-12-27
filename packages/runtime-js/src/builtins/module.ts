@@ -106,6 +106,8 @@ export interface NodeModule {
   readonly Module: Function & { prototype: object } & Record<string, unknown> & ModuleTables;
   /** Whether loading for `parent` (none: the process's main) meets a replaced member. */
   asked(parent?: ModuleInstance): boolean;
+  /** Node's `patched`: something was written to `Module.wrapper` or `Module.wrap`. */
+  readonly patched: boolean;
   /** Starts the main program by the `Module.runMain` a preload put in place; false: none did. */
   runMain(main: string): boolean;
 }
@@ -183,19 +185,11 @@ const builtinModulesView = (): string[] =>
     },
   });
 
-const WRAPPER = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
-const wrapper = new Proxy(WRAPPER, {
-  set: () => notHonoured('module.wrapper'),
-  defineProperty: () => notHonoured('module.wrapper'),
-  deleteProperty: () => notHonoured('module.wrapper'),
-});
-function wrap(script: string): string {
-  return WRAPPER[0] + script + WRAPPER[1];
-}
-
-function notHonoured(name: string): never {
-  throw new NotImplementedError(name, 'rifty compiles CommonJS with its own fixed wrapper');
-}
+/** Node's own halves. */
+export const WRAPPER = [
+  '(function (exports, require, module, __filename, __dirname) { ',
+  '\n});',
+] as const;
 
 const reflectApply = Reflect.apply;
 const arrayPush = Array.prototype.push;
@@ -368,20 +362,41 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     getSourceMapsSupport,
     setSourceMapsSupport,
   });
+  // Node: any write to either, once, and every later module is compiled from `Module.wrap(text)`.
+  let patched = false;
+  const written =
+    <A extends unknown[], R>(write: (...args: A) => R) =>
+    (...args: A): R => {
+      patched = true;
+      return write(...args);
+    };
+  let wrapper: unknown = new Proxy([...WRAPPER], {
+    set: written(Reflect.set),
+    defineProperty: written(Reflect.defineProperty),
+  });
+  const own = M as unknown as { wrap(script: string): unknown; readonly wrapper: string[] };
+  let wrap: unknown = (script: string) => own.wrapper[0] + script + own.wrapper[1];
   Object.defineProperties(M, {
     wrap: {
       __proto__: null,
       get: () => wrap,
-      set: () => notHonoured('module.wrap'),
+      set: written((value) => {
+        wrap = value;
+      }),
     } as PropertyDescriptor,
     wrapper: {
       __proto__: null,
       get: () => wrapper,
-      set: () => notHonoured('module.wrapper'),
+      set: written((value) => {
+        wrapper = value;
+      }),
     } as PropertyDescriptor,
   });
   return {
     Module: M,
+    get patched() {
+      return patched;
+    },
     asked: (parent) =>
       M._load !== _load ||
       M._resolveFilename !== _resolveFilename ||
