@@ -478,7 +478,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
         try {
           if (request.type === 'terminal-install' && execution.priorSessionSlug === slug)
-            await restore.checkInterruptedLock(root);
+            await restore.retryStorage(root);
           const installed = await executeNpmInstallOperation(
             parsed.request,
             context,
