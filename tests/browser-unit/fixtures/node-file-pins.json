@@ -1533,16 +1533,8 @@
     "report-stack-getter-exits": "node",
     "report-hook-of-fs-error": "node",
     "report-entry-before-queued-tick": "node",
-    "report-entry-before-queued-microtask": {
-      "stdout": "ran\n",
-      "stderr": "<root>/main.js:2\nthrow new Error('failed');\n^\n\nError: failed\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
-    "report-timer-before-queued-microtask": {
-      "stdout": "ran\n",
-      "stderr": "<root>/main.js:4\n  throw new Error('failed');\n  ^\n\nError: failed\n    at Timeout._onTimeout (<root>/main.js:4:9)\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "report-entry-before-queued-microtask": "node",
+    "report-timer-before-queued-microtask": "node",
     "report-exit-before-queued-microtask": "node",
     "report-entry-caught-then-queued": "node",
     "report-deep-requires": "node",
