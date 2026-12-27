@@ -1,0 +1,6 @@
+- Programs of a project talk to each other over a TCP port with any protocol, in one process or in two: `net.connect(port)` to a `net.Server` carries raw bytes both ways, and a server may speak first. `pg`, `redis`, `ioredis`, `mysql2` run against servers written in JavaScript. They were refused as `net.Socket.write` or `net.Socket.read` (ADR-0707). Hosts outside the browser stay refused.
+- Sockets of the project have `remoteAddress`, `remotePort`, `localAddress`, `localPort`, `address()`.
+- `new net.Socket().connect('/path')` works, and a socket at a path is a `net.Socket`.
+- A request over a program's own socket to a server that was closed and listens anew is reset, as in Node. It reached the new server.
+- A socket destroyed under a write whose callback throws still tells `'close'`.
+- Without cross-origin isolation `listen(0)` picks at random: two processes got the same port each time.
