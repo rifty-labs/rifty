@@ -75,8 +75,8 @@
     "code": "79ea8ee8118c88a35b79df3049b3e4d12c23b127cc32cee5a48ebb05cd348aa6"
   },
   "wasm": {
-    "bytes": 78266,
-    "sha256": "aa043444c7445401bf264625c6b4682382377363c9e3ef331b66cc2ff9132027"
+    "bytes": 78046,
+    "sha256": "5cb7f00f0f8609828b928cc88957c29ebffba693c3492fbf7704eb2807f8ab33"
   },
   "licence": "11dbd9c05e5424ff5f03980f1d39941fa09cc942bf1bc9ffdb27fba1e5d390f3",
   "lib": {

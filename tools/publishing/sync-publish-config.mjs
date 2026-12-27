@@ -41,6 +41,11 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 // addExports: subpath exports to add to the dev exports map before deriving.
 // dropExports: dev-only subpaths to exclude from the published exports.
 const SPEC = {
+  '@riftydev/react': {
+    dir: 'packages/react',
+    sideEffects: false,
+    keywords: ['react', 'workbench', 'live-preview'],
+  },
   '@riftydev/agent': {
     dir: 'packages/agent',
     sideEffects: false,
@@ -135,7 +140,10 @@ const SPEC = {
       './zlib.wasm',
       './brotli.wasm',
       './node-assert.js',
+      './node-comparisons.js',
       './node-domain.js',
+      './node-members.js',
+      './node-sockets.js',
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
@@ -184,9 +192,21 @@ const SPEC = {
         dev: './src/builtins/node-assert/generated/node-assert.js',
         published: './dist/node-assert.js',
       },
+      './node-comparisons.js': {
+        dev: './src/builtins/deep-equal/generated/node-comparisons.js',
+        published: './dist/node-comparisons.js',
+      },
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',
         published: './dist/node-domain.js',
+      },
+      './node-members.js': {
+        dev: './src/builtins/node-members/generated/node-members.js',
+        published: './dist/node-members.js',
+      },
+      './node-sockets.js': {
+        dev: './src/builtins/node-sockets/generated/node-sockets.js',
+        published: './dist/node-sockets.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',

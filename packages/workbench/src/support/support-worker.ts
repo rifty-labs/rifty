@@ -73,15 +73,15 @@ scope.onmessage = (event: MessageEvent<SupportWorkerRequest>) => {
       'nested-worker',
       () =>
         new Promise<void>((resolve, reject) => {
+          // Leave the child alive until the page terminates this probe. An earlier child
+          // shutdown can strand the parent in Chromium (ADR-0548).
           const child = new Worker(asset('support-child.js'), { type: 'module' });
           child.onmessage = (event) => {
-            child.terminate();
             if (event.data === 42) resolve();
             else reject(new Error('Unexpected nested Worker response'));
           };
           child.onerror = (event) => {
             event.preventDefault();
-            child.terminate();
             reject(new Error(event.message || 'Nested Worker failed; cause unknown'));
           };
         }),

@@ -65,6 +65,11 @@ export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): vo
   cache().delete(name);
 }
 
+/** The next `loadBuiltin` makes it anew: it held what one program did. */
+export function forgetBuiltin(name: string): void {
+  cache().delete(name);
+}
+
 let registeredGroups: SafeMapLike<BuiltinGroup, true> | undefined;
 
 /** An entry's list: each group once per realm, in order; what replaced one of its names since stays. */
@@ -137,9 +142,32 @@ export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): vo
   connectHttpTls = connect;
 }
 
+/** `node:tls`'s defaults as it made them: a program can put its own in their place. */
+export const tlsDefaults: { ciphers?: string; checkServerIdentity?: unknown } = {};
+
+/** Node's names of the open sockets and servers of `node:net` that hold the event loop. */
+export let netHandles: () => string[] = () => [];
+export function registerNetHandles(list: typeof netHandles): void {
+  netHandles = list;
+}
+
 export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
+}
+
+/** `net.BlockList` and `net.SocketAddress`, and the check of an option that takes a list. */
+export interface NetAddresses {
+  readonly BlockList: object;
+  readonly SocketAddress: object;
+  checkBlockList(value: unknown): void;
+}
+/** Getters whose first read loads a file: `import` of the builtin leaves them unread, their value never changes. */
+export const fileGetters = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<object>();
+/** Set by runtime-js, which reads their file (ADR-0640); `net` asks at their first use. */
+export let netAddresses: (() => NetAddresses) | undefined;
+export function registerNetAddresses(read: NonNullable<typeof netAddresses>): void {
+  netAddresses = read;
 }
 
 /**

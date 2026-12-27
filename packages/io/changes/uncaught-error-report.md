@@ -1,0 +1,1 @@
+- `util.inspect` of an error serves the uncaught-error report of `@riftydev/runtime-js` (internal: `inspectWithStacks`). No change for programs.

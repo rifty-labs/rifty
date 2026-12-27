@@ -64,6 +64,8 @@ a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above
 (PR #408 outside finding 6).
 
+(Since ADR-0703 a program here has no `addEventListener` on its global, as in Node: the next
+paragraph's program is a `TypeError`.)
 2026-11-23, PR #421 external review round 4 (observed by the review, not
 reproduced here): a guest listener on the Worker global
 (`globalThis.addEventListener('error', …)` in one `project.run` command)
@@ -85,9 +87,7 @@ or leave them to this item's fresh-realm Question. Acceptance target: a
 `no-coi-shared-realm.spec.ts` row — command 1 adds a logging, cancelling
 `error` listener; command 2 `setTimeout(() => { throw new Error('x') })` as a
 file → the report and status 1 of command 2 run alone in Node, the listener
-never runs. Blocked by `distribution/no-coi-command-unhandled-rejection-exit`:
-command 2 alone crashes the toolchain Worker today (no report, no status).
-Cancel semantics inside one command:
+never runs. Cancel semantics inside one command:
 `runtime-js/guest-unhandledrejection-prevent-default`.
 
 `executeNode` (`no-coi-project-command.ts`) and `runInstalledBin`

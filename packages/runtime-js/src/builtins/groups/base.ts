@@ -3,6 +3,7 @@ import {
   bindNodeInternalsUtil,
   registerBuiltin,
   registerHttpParser,
+  registerNetAddresses,
   setEncodingNameFormat,
   setReceivedInspect,
 } from '@riftydev/io';
@@ -18,7 +19,6 @@ import diagnosticsChannelModule from '../diagnostics_channel.ts';
 import { EventEmitter } from '../events.ts';
 import fsModule, { promises as fsPromises } from '../fs.ts';
 import {
-  cluster,
   punycode,
   repl,
   sys,
@@ -30,7 +30,9 @@ import {
 import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
-import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
+import { cluster } from '../node-members/index.ts';
+import { netAddressClasses } from '../node-sockets/index.ts';
+import { dgram, dns, createHttp2, createTls } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -112,7 +114,7 @@ export const baseBuiltins: BuiltinGroup = {
     'dns/promises': () => dns.promises,
     tls: createTls,
     dgram: () => dgram,
-    http2: () => http2,
+    http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,
     v8: v8Module,
@@ -125,7 +127,7 @@ export const baseBuiltins: BuiltinGroup = {
     constants: () => nodeConstants,
     punycode: () => punycode,
     sys: () => sys,
-    cluster: () => cluster,
+    cluster,
     zlib: undefined,
   },
   install() {
@@ -141,6 +143,7 @@ export const baseBuiltins: BuiltinGroup = {
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
     registerHttpParser(loadHttpParser);
+    registerNetAddresses(netAddressClasses);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

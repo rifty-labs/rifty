@@ -11,9 +11,13 @@
  * bundler renames its class expression `EventEmitterAsyncResource` (the outer `let` of the same
  * name), so V8's "Class constructor EventEmitterAsyncResource2 cannot be invoked without 'new'"
  * and `String(…)` read the suffix; `name` is Node's (`keepNames`). Owner
- * runtime-js/builtin-function-names.
+ * runtime-js/builtin-function-names. So is `function Worker` of Node's `internal/cluster/worker`
+ * (`cluster.Worker`), beside the class of `node:worker_threads`.
  */
-const DECLARED = ['isolate-guest/dist/guest.js: class EventEmitterAsyncResource2'];
+const DECLARED = [
+  'isolate-guest/dist/guest.js: class EventEmitterAsyncResource2',
+  'isolate-guest/dist/guest.js: function Worker2',
+];
 import { existsSync, readFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import { expect, it } from 'vitest';

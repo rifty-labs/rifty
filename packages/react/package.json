@@ -1,0 +1,52 @@
+{
+  "name": "@riftydev/react",
+  "version": "0.1.0",
+  "description": "React components for an embedded rifty Workbench.",
+  "type": "module",
+  "license": "MIT",
+  "author": "vanilla-wave <vizetmail@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rifty-labs/rifty.git",
+    "directory": "packages/react"
+  },
+  "homepage": "https://github.com/rifty-labs/rifty#readme",
+  "bugs": {
+    "url": "https://github.com/rifty-labs/rifty/issues"
+  },
+  "keywords": ["rifty", "browser", "webcontainer", "react", "workbench", "live-preview"],
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["dist", "CHANGELOG.md"],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsup"
+  },
+  "dependencies": {
+    "@riftydev/workbench": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.28",
+    "react": "18.3.1"
+  }
+}

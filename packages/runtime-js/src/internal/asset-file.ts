@@ -1,9 +1,9 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
- * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`; ADR-0640):
+ * Files a program's first use reads (`node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`,
+ * `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, primordials } from '@riftydev/io';
 import { hostBuiltinModule } from '@riftydev/io/internal';
 import { cpuWaits } from '@riftydev/io/internal/primitives';
 import { HostFunction } from './host-function.ts';
@@ -15,8 +15,18 @@ export interface AssetFile {
   /** Also its `@riftydev/runtime-js` subpath. */
   readonly name: string;
   readonly neededBy: string;
-  /** URL of the file beside the bundle that asks (each `generated/asset-url.ts`). */
+  /** `atLoad` of the file's URL beside the bundle that asks (each `generated/asset-url.ts`). */
   readonly sibling: () => string;
+}
+
+/** The URL built now: at the first use `URL` may be the program's. A bundle without a URL of its own is asked at the use. */
+export function atLoad(sibling: () => string): () => string {
+  try {
+    const url = sibling();
+    return () => url;
+  } catch {
+    return sibling;
+  }
 }
 
 type ReadFile = (path: string | URL) => Uint8Array<ArrayBuffer>;
@@ -29,6 +39,7 @@ const readNodeFile = ((): ReadFile | undefined => {
 const HostURL = URL;
 const { Module } = WebAssembly;
 const { customSections } = Module;
+const { StringPrototypeStartsWith } = primordials;
 const utf8 = new TextDecoder();
 const decode = utf8.decode.bind(utf8);
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
@@ -41,7 +52,7 @@ function assetUrl({ name, sibling }: AssetFile): string {
 }
 
 function read(url: string): BufferSource {
-  const isFile = url.startsWith('file:');
+  const isFile = StringPrototypeStartsWith(url, 'file:');
   if (readNodeFile !== undefined && (isFile || HostXhr === undefined))
     return readNodeFile(isFile ? new HostURL(url) : url);
   if (HostXhr === undefined) throw new Error('a service worker cannot read a file synchronously');

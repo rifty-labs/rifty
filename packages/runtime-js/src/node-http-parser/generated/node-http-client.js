@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/{_http_common,internal/freelist}.js whole; lib/{_http_client,internal/util}.js statements read; esbuild 0.28.0 keepNames. MIT, LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["Error", "MathMin", "ReflectApply", "Symbol", "Uint8Array"];
 const BINDINGS = ["_http_incoming", "diagnostics_channel", "internal/assert", "internal/async_hooks", "internal/errors", "internal/http", "internal/options", "internal/perf/observe", "internal/util/debuglog", "rifty/client-connection", "stream", "timers"];
 const INTERNAL_BINDINGS = ["http_parser"];
 function createNodeHttpClient(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-http-parser: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "_http_client": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -960,6 +957,5 @@ function createNodeHttpClient(setPrimordials, setInternalBinding, bind, setProce
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeHttpClient as default
 };

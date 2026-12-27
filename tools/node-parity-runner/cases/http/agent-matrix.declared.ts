@@ -137,9 +137,10 @@ const RULES: readonly Rule[] = [
   {
     // Equal to Node (no row-specific rule): `passphrase`/`privateKeyEngine` Node does not read
     // without a key, `secureOptions: 0` is falsy, `privateKeyIdentifier: 'x'` throws Node's own
-    // error, `servername: ''` on an IP host sends no SNI in Node either (connect-options.ts).
+    // error, `servername: ''` on an IP host sends no SNI in Node either (connect-options.ts),
+    // `minVersion`/`maxVersion` here are Node's defaults.
     match:
-      /^(?!.*\/https-agent-option\/(passphrase|privateKeyEngine|privateKeyIdentifier|secureOptions|servername=empty)$).*\/(https-agent-option|http-with-https-agent-option)\//,
+      /^(?!.*\/https-agent-option\/(passphrase|privateKeyEngine|privateKeyIdentifier|secureOptions|servername=empty|minVersion|maxVersion)$).*\/(https-agent-option|http-with-https-agent-option)\//,
     verdict: 'refused',
     why: "Node applies the agent's TLS options to its own TLS connection; the page fetch performs its own validated TLS, so the option is refused as on the request (ADR-0181 D3)",
     feature: (id) => `node:https.Agent.${last(id)}`,

@@ -1,6 +1,6 @@
 # module-loader — CJS/ESM loading over the VFS
 
-`createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `tsconfig-*`), one module
+`createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `tsconfig-*`; what it keeps: `package-scope.ts`, `stat-cache.ts`), one module
 registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`esm*.ts`), their
 interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `import.meta`, TypeScript with its types stripped (`typescript-source.ts`, `typescript-routes.ts`, ADR-0680), Node's steps under `module.registerHooks()` (`module-hooks.ts`,

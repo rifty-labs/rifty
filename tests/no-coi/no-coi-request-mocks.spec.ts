@@ -5,24 +5,6 @@ import { outsideServer } from '../outside-server.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const LINES = ['node msw.mjs', 'node nock.mjs', 'node nock.mjs nock-13'];
-/** The page's `XMLHttpRequest` is in sight here, and axios asks it: `backlog/runtime-js/guest-browser-only-globals.md`. */
-const NO_DOCUMENT = 'throws ReferenceError  Document is not defined';
-const DECLARED: Record<string, string> = {
-  axios: NO_DOCUMENT,
-  'axios POST': NO_DOCUMENT,
-  'error axios': NO_DOCUMENT,
-  // Their three mocks stay unused.
-  'done and pending': '[4,0]',
-  'own server: axios': NO_DOCUMENT,
-};
-const declared = (out: string): string =>
-  out
-    .split('\n')
-    .map((line) => {
-      const name = Object.keys(DECLARED).find((it) => line.startsWith(`${it}: `));
-      return name === undefined ? line : `${name}: ${DECLARED[name]}`;
-    })
-    .join('\n');
 
 test('msw and nock answer as in Node', async ({ page, baseURL }) => {
   test.setTimeout(300_000);
@@ -64,11 +46,7 @@ test('msw and nock answer as in Node', async ({ page, baseURL }) => {
     expect(observed.install, observed.install.stderr).toMatchObject({ exitCode: 0 });
     for (const [index, { line, exit, out, err }] of native.entries()) {
       const { exitCode, stdout, stderr } = observed.runs[index];
-      expect([exitCode, stdout, stderr.trim()], line).toEqual([
-        exit,
-        line === 'node nock.mjs' ? declared(out) : out,
-        err.join('\n'),
-      ]);
+      expect([exitCode, stdout, stderr.trim()], line).toEqual([exit, out, err.join('\n')]);
     }
   } finally {
     outside.close();

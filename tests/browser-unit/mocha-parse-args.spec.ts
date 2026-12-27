@@ -114,12 +114,12 @@ test('mocha 12 runs by its command line and reports node:assert as in Node; hist
   expect(result.all.out).toContain('not ok 3 sum fails');
   expect(result.all.out).toContain('# pass 2');
   const text = (out: string) => out.replaceAll('\r', '');
-  // Without the times and the frame of the timers below the test: `node:internal/timers` in Node,
-  // rifty's own file here.
+  // Without the times and the frames of the timers below the test: `node:internal/timers` in Node,
+  // `node:internal/rifty` here.
   const lines = (out: string) =>
     text(out)
       .split('\n')
-      .filter((line) => !/processImmediate|Immediate.*timers|port1\.onmessage/.test(line))
+      .filter((line) => !/processImmediate|\(node:internal\/rifty:/.test(line))
       .map((line) => line.replace(/ \(\d+ms\)/, ''));
   expect(lines(result.asserts.out)).toEqual(lines(`${report('mocha.txt')}exit 10\n`));
   expect(result.terminal.exit).toBe(1);

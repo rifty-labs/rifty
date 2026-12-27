@@ -12,14 +12,14 @@ import {
   rootStreamTick,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { type AssetFile, loadAsset, wasmLibrary } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset, wasmLibrary } from '../internal/asset-file.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { httpParserAssetUrl } from './generated/asset-url.ts';
 
 const FILE: AssetFile = {
   name: 'http-parser.wasm',
   neededBy: 'node:http',
-  sibling: httpParserAssetUrl,
+  sibling: atLoad(httpParserAssetUrl),
 };
 const { Instance } = WebAssembly;
 interface Shared {

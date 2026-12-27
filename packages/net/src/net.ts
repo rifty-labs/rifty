@@ -21,6 +21,7 @@ import {
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers, Response } from '@riftydev/io/internal/web-classes';
+import { checkBlockList, defineAddressClasses } from './address-classes.ts';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
@@ -215,7 +216,7 @@ function bind(server: Server, requested: number): void {
   // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
-    const release = holdLoop();
+    const release = holdLoop(undefined, '');
     void claimWon(requested, release)
       .finally(release)
       .then(refuse)
@@ -402,6 +403,7 @@ function defineServer(): ServerConstructor {
       if (opts[key] !== undefined && typeof opts[key] !== 'number')
         throw invalidArgType(`options.${key}`, 'of type number', opts[key]);
     }
+    if (opts.blockList) checkBlockList(opts.blockList);
     for (const key of ['pauseOnConnect', 'blockList']) {
       if (opts[key])
         throw new NotImplementedError(
@@ -628,9 +630,12 @@ export function connect(...args: unknown[]) {
   const options = connectOptions(args, false);
   // `net.js` `Socket.connect`: `pipe = !!path`. A request's own path is its agent's to drop.
   if (options?.path && !hasIntent(options)) {
-    const { path } = options;
+    const { path, blockList } = options;
+    // A path has no address: Node checks and keeps the list, and never asks it.
+    if (blockList) checkBlockList(blockList);
     if (typeof path !== 'string') throw invalidArgType('options.path', 'of type string', path);
     const socket = connectPath(path, options);
+    if (blockList) Object.assign(socket, { blockList });
     const listener = args.at(-1);
     if (typeof listener === 'function') socket.once('connect', listener as never);
     return socket;
@@ -645,16 +650,17 @@ export const createConnection = connect;
 export { Socket };
 
 // A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
-const net = /* @__PURE__ */ (() => ({
-  ...autoSelectFamilyDefaults,
-  createServer,
-  connect,
-  createConnection,
-  isIP,
-  isIPv4,
-  isIPv6,
-  Server,
-  Socket,
-  HttpFramedSocket,
-}))();
+const net = /* @__PURE__ */ (() =>
+  defineAddressClasses({
+    ...autoSelectFamilyDefaults,
+    createServer,
+    connect,
+    createConnection,
+    isIP,
+    isIPv4,
+    isIPv6,
+    Server,
+    Socket,
+    HttpFramedSocket,
+  }))();
 export default net;

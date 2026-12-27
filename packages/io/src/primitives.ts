@@ -11,7 +11,7 @@
  * `Buffer`, primordials, streams, …).
  */
 
-export { browserGlobals, hideBrowserGlobals, isWorker } from './browser-globals.ts';
+export { boundToGlobal, browserGlobals, hideBrowserGlobals, isWorker } from './browser-globals.ts';
 export { existingRealmRecord, realmRecord } from './realm-record.ts';
 export { NotImplementedError } from './errors.ts';
 export {
@@ -22,6 +22,7 @@ export {
   PREVIEW_ADDRESS_TIMING,
   PREVIEW_OPENER_ASK,
   PREVIEW_CHILD_CLAIM,
+  PREVIEW_DOWNLOAD_MARK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   isPreviewUpstreamResponse,

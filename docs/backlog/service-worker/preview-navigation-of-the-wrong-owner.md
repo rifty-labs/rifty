@@ -20,7 +20,7 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    no longer sees its blank window leave.
 2. The host's navigation goes to the program, at exactly the same address:
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
-   - a click on `<a download>`, or a cancelled `click()` of a detached link, then the same;
+   - a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):

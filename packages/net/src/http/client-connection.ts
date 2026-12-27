@@ -125,6 +125,7 @@ export function handoffUpgrade(
     return;
   }
   socket.emit('agentRemove');
+  socket.idle();
   req.emit('upgrade', response, upgraded, head);
   finish();
 }
@@ -213,13 +214,18 @@ function requestOnFinish(this: ClientRequest): void {
   if (this.shouldKeepAlive && this._ended && !this.destroyed) responseKeepAlive(this);
 }
 
+function free(socket: ClientSocket): void {
+  socket.idle(); // an agent need not listen: `'agentRemove'`
+  socket.emit('free');
+}
+
 /** `_http_client.js:899`. The agent's `'free'` handler: the socket leaves the request. */
 function emitFreeNT(req: ClientRequest): void {
   req._closed = true;
   req.emit('close');
   const socket = req.socket;
   if (socket) {
-    socket.emit('free');
+    free(socket);
     // Pooled by the transport: no timer of this request stays on it.
     socket._httpMessage = null;
     socket.setTimeout(0);
@@ -283,7 +289,7 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket, failure?: Error): 
     return;
   }
   if (!socket.destroyed && req.agent) {
-    socket.emit('free');
+    free(socket);
     // A pending direct connect can still fail after cancellation. Keep its
     // error listener until the handle settles, detached from the closed request.
     const detach = () => socket.removeListener('error', socketErrorListener);
