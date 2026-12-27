@@ -52,6 +52,12 @@ export default {
     const wrong = { filename: 1, lineOffset: 'a', columnOffset: 'b', displayErrors: 5, importModuleDynamically: 5 };
     row('the first', () => vm.runInContext('1', context, wrong));
     row('the first of createContext', () => vm.createContext({}, { importModuleDynamically: 1, microtaskMode: 1, codeGeneration: { strings: 2 } }));
+    row('the object before the options', () => vm.createContext(5, { name: 5 }));
+    const heir = Object.create(context);
+    row('isContext of an heir', () => vm.isContext(heir));
+    row('an heir as the context', () => vm.runInContext('1', heir));
+    row('an heir as parsingContext', () => vm.compileFunction('return 1', [], { parsingContext: heir })());
+    row('createContext of an heir', () => vm.isContext(vm.createContext(heir)));
     row('the second of createContext', () => vm.createContext({}, { importModuleDynamically: 1, microtaskMode: 1 }));
     row('the first of a run', () => new vm.Script('1').runInContext(context, { breakOnSigint: 1, displayErrors: 5 }));
     row('the first of Script', () => new vm.Script('1', wrong));
