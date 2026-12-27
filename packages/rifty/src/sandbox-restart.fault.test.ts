@@ -627,6 +627,49 @@ describe('dispose() storage wait (OPFS)', () => {
     expect(worker(0).terminated).toBe(true);
   });
 
+  it('a Worker closing itself during the wait (toolchain-terminal) is let go at once, unflushed', async () => {
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat']);
+    worker(0).emit({ type: 'toolchain-terminal' } as never);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).terminated).toBe(true);
+  });
+
+  it('a startBin answered in the tick of dispose(): it rejects; no preview is mounted after the teardown', async () => {
+    const sandbox = await open();
+    const starting = sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+      port: 5197,
+    });
+    await idle();
+    const launch = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (launch?.type !== 'toolchain') throw new Error('no start-bin request');
+    const registered: string[] = [];
+    const stop = onRegistryChange((port, action) => {
+      if (port === 5197) registered.push(action);
+    });
+    try {
+      worker(0).emit({
+        type: 'toolchain-result',
+        result: { id: launch.request.id, ok: true, value: { port: 5197 } },
+      } as never);
+      const disposing = dispose(sandbox);
+      await expect(starting).rejects.toThrow('Sandbox is disposed');
+      expect(registered).toEqual([]);
+      await idle();
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      worker(0).answer('flush', FLUSHED);
+      await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    } finally {
+      stop();
+    }
+  });
+
   it('a project command at dispose(): its outcome as on main, at the termination; it does not hold the wait', async () => {
     const sandbox = await open();
     const run = sandbox.project({ root: '/app' }).run('node spin.js');
