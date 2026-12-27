@@ -29,7 +29,7 @@ Live site: [`rifty.dev`](https://rifty.dev). Public sandbox: [`play.rifty.dev`](
 | [`@riftydev/ts-language-service`](./packages/ts-language-service) | In-browser `ts.LanguageService` over the VFS | anywhere |
 | [`@riftydev/agent`](./packages/agent) | Headless Pi coding-agent loop over public project hosts | browser |
 | [`@riftydev/workbench`](./packages/workbench) | Framework-free project / session / run / preview API (owner Worker) | browser + Worker |
-| [`@riftydev/react`](./packages/react) | [Embed a live Vite preview](./docs/public/embedding.md) in a React 18+ app | browser |
+| [`@riftydev/react`](./packages/react) | [Embed files, Monaco, a terminal and a live Vite preview](./docs/public/embedding.md) in a React 18+ app | browser |
 | [`@riftydev/shadow-registry`](./tools/shadow-registry) | Data tables of in-browser npm substitutions | anywhere |
 | [`@riftydev/eddy`](./services/eddy) | Opt-in fast-install resolver service (ADR-0182) | Node service |
 

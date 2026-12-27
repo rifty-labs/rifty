@@ -41,6 +41,7 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
   const selected = snapshot.entries.find((entry) => entry.path === path && entry.kind === 'file');
   const stale = selected && version !== null && version !== selected.version;
   const unread = editor.mounted && version === null;
+  const confirmDisabled = disabled || (action?.kind !== 'create' && unread);
 
   useEffect(() => files.subscribe(setSnapshot), [files]);
   useEffect(() => {
@@ -89,7 +90,7 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
   }
 
   async function apply() {
-    if (!action || disabled) return;
+    if (!action || confirmDisabled) return;
     const name = input.current?.value ?? '';
     if (action.kind !== 'delete') {
       const invalid = name
@@ -147,7 +148,11 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
     } catch (cause) {
       if (!root.current) return;
       setError(describe(cause));
-      next = previous;
+      next = files
+        .snapshot()
+        .entries.some((entry) => entry.path === previous && entry.kind === 'file')
+        ? previous
+        : null;
     } finally {
       setPending(false);
     }
@@ -235,7 +240,7 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
               aria-label="File name"
               placeholder={action.kind === 'create' ? 'e.g. src/example.ts' : undefined}
               ref={input}
-              disabled={disabled}
+              disabled={confirmDisabled}
               defaultValue={action.kind === 'rename' ? basename(action.source.path) : ''}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -246,7 +251,7 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
               }}
             />
           )}
-          <button type="button" disabled={disabled} onClick={() => void apply()}>
+          <button type="button" disabled={confirmDisabled} onClick={() => void apply()}>
             {action.kind === 'delete'
               ? 'Confirm delete'
               : action.kind === 'create'

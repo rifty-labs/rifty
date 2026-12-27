@@ -14,6 +14,11 @@ function project(id: string, text: string | Uint8Array) {
       '/vite.config.mjs': `import fs from 'node:fs'
 export default {plugins: [{name:'writer', configureServer(server) {
   server.middlewares.use('/file-bytes', (req,res) => {
+    if (req.method === 'PATCH') {
+      fs.writeFileSync('pending.txt', 'during load')
+      return res.end(JSON.stringify([...fs.readFileSync('pending.txt')]))
+    }
+    if (req.method === 'DELETE') fs.unlinkSync('pending.txt')
     if (req.method === 'PUT') fs.writeFileSync('file.txt', 'guest update')
     if (req.method === 'POST') fs.writeFileSync('file.txt', 'external')
     res.end(JSON.stringify([...fs.readFileSync('file.txt')]))
