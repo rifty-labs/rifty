@@ -80,7 +80,8 @@ rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
 // A name in an unwritable directory of a third filesystem (Linux: the root; rifty: above every mount).
 rows.push([B+'/f','/rifty-link-new']);
 if(Q)rows.push([A+'/f',Q+'-b'],[A+'/f',Q+'-a'],[A+'/f',Q+'-b/'],[Q+'-a',A+'/n'],[Q+'-a',B+'/n'],[Q+'-a',Q+'-b']);
-if(R)rows.push([A+'/f',R+'/rifty-link-new'],[A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,R+'/rifty-link-new'],[E,A+'/n']);
+// A free name on it: Linux EROFS, rifty EPERM (backlog/runtime-js/fs-link-onto-read-only-mount-erofs).
+if(R)rows.push([A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,A+'/n']);
 console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R);
 const sync=(r)=>{try{fs.linkSync(...r);return 'ok'}catch(e){return show(e)}};
 (async()=>{
@@ -95,23 +96,22 @@ const sync=(r)=>{try{fs.linkSync(...r);return 'ok'}catch(e){return show(e)}};
   };
 }
 
-/** `path_link` (uvwasi): preopens `/a` (the case's `a`), `/b` on another mount, `/r` read-only. */
-function wasiCase({ b, r }: Places): ParityCase {
+/** `path_link` (uvwasi): preopens `/a` (the case's `a`), `/b` on another mount. */
+function wasiCase({ b }: Places): ParityCase {
   return {
     cwd: '/home/project',
     code: `process.removeAllListeners('warning');
-const fs=require('fs');const {WASI}=require('node:wasi');const [B,R]=${JSON.stringify([b, r])};
+const fs=require('fs');const {WASI}=require('node:wasi');const B=${JSON.stringify(b)};
 fs.mkdirSync('a');fs.mkdirSync(B,{recursive:true});const A=fs.realpathSync('a');
 for(const d of [A,B]){fs.writeFileSync(d+'/f','F');fs.writeFileSync(d+'/e','E');fs.symlinkSync('loop',d+'/loop');}
 const instance=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(
  [0,97,115,109,1,0,0,0,5,3,1,0,1,7,10,1,6,109,101,109,111,114,121,2,0])));
-const wasi=new WASI({version:'preview1',preopens:{'/a':A,'/b':B,...(R?{'/r':R}:{})}});
+const wasi=new WASI({version:'preview1',preopens:{'/a':A,'/b':B}});
 wasi.initialize(instance);
 const bytes=new Uint8Array(instance.exports.memory.buffer);
 const put=(at,t)=>{bytes.set(new TextEncoder().encode(t),at);return [at,t.length]};
 const link=(fa,a,fb,b)=>wasi.wasiImport.path_link(fa,0,...put(12000,a),fb,...put(13000,b));
 const rows=[[3,'f',4,'n'],[3,'missing',4,'n'],[3,'f',4,'e'],[3,'f',4,'x/n'],[3,'loop',4,'n'],[3,'loop/x',4,'n'],[4,'f',3,'n']];
-if(R)rows.push([3,'f',5,'rifty-link-new']);
 for(const r of rows)console.log(JSON.stringify(r),link(...r));
 console.log(fs.readdirSync('a').sort().join(),fs.readdirSync(B).sort().join());`,
   };

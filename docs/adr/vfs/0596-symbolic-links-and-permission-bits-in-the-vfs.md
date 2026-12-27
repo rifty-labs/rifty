@@ -102,10 +102,11 @@ owner tree at another path.
 
 2026-12-27 — §6 across mounts: two names on different mounts of a guest namespace (Workbench:
 the project, `/tmp`, `/home/rifty`, `/usr/local`, twins) answer as `link(2)` across two
-filesystems: after the walks, `EEXIST` and a free name's trailing-slash `ENOENT`, a read-only
-new name `EROFS`, then `EXDEV`; on one mount `EPERM` as before. vfs `hardLink` asks the store
+filesystems: after the walks, `EEXIST` and a free name's trailing-slash `ENOENT`, `EXDEV`; on
+one mount `EPERM` as before. A new name on a twin keeps `EPERM` (Linux `EROFS`: no read-only
+mount on CI to guard it, `backlog/runtime-js/fs-link-onto-read-only-mount-erofs`). vfs `hardLink` asks the store
 (`FsSync.assertLinkable`); the namespace answers with the mount rule `rename` uses. A hook, not a
-check in `hardLink`: vfs is below the namespace that knows the mounts. WASI `path_link`: `E_ROFS`,
+check in `hardLink`: vfs is below the namespace that knows the mounts. WASI `path_link`:
 `E_XDEV`, as uvwasi across two preopens. The no-COI SDK and the isolate are one filesystem.
 Oracle: Node 24.16.0 and uvwasi on Linux, live: the temp dir, `/dev/shm`, `/dev/mqueue`, a
 read-only mount when there is one (`hard-link-cross-mount.test.ts`). pnpm's store (`/home/rifty`)

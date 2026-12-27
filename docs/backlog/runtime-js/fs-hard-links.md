@@ -12,7 +12,8 @@ code: [packages/vfs/src/hard-link.ts, packages/runtime-js/src/builtins/fs-links.
 
 `fs.link`/`linkSync`/`promises.link` and WASI `path_link` answer `EPERM`, as Linux on a
 filesystem without hard links (vfs `hard-link.ts`; compat fs.md, isolate-host.md,
-wasi.md ⚠️). Across two Workbench guest mounts they answer `EXDEV` (a read-only twin `EROFS`)
+wasi.md ⚠️). Across two Workbench guest mounts they answer `EXDEV` (a new name on a twin `EPERM`, Linux `EROFS`:
+`backlog/runtime-js/fs-link-onto-read-only-mount-erofs`)
 as Linux across two filesystems (ADR-0596 Correction 2026-12-27) — not a gap: no link is
 possible there on Linux either. The gap is one mount. Root: the OPFS index keys a file by its path, so one file under two names has no
 store. Symbolic links are real (ADR-0596).

@@ -26,7 +26,6 @@ export const E_NOSYS = 52;
 export const E_NOTDIR = 54;
 export const E_NOTEMPTY = 55;
 export const E_PERM = 63;
-export const E_ROFS = 69;
 export const E_XDEV = 75;
 export const E_NOTCAPABLE = 76;
 
@@ -293,8 +292,6 @@ export function errToWasiErrno(err: unknown): number {
         return E_NOTEMPTY;
       case 'ELOOP':
         return E_LOOP;
-      case 'EROFS':
-        return E_ROFS;
       case 'EXDEV':
         return E_XDEV;
     }

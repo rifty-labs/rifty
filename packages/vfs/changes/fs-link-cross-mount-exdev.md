@@ -1,1 +1,1 @@
-- `FsSync.assertLinkable?(existing, newPath)`: a store of several mounts throws its own refusal of `link(2)` there (`EROFS`, `EXDEV`); `hardLink` asks it once the walks hold and the new name is free, then answers `EPERM` as before.
+- `FsSync.assertLinkable?(existing, newPath)`: a store of several mounts throws its own refusal of `link(2)` there (`EXDEV`); `hardLink` asks it once the walks hold and the new name is free, then answers `EPERM` as before.

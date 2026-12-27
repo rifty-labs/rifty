@@ -1,1 +1,1 @@
-- `path_link` across two mounts answers `E_XDEV` (75), onto a read-only one `E_ROFS` (69), as uvwasi across two preopens on different filesystems (was `EPERM`). `errToWasiErrno` maps `EXDEV` and `EROFS`.
+- `path_link` across two mounts answers `E_XDEV` (75), as uvwasi across two preopens on different filesystems (was `EPERM`). `errToWasiErrno` maps `EXDEV`.

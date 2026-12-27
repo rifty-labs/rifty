@@ -469,17 +469,21 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     });
   }
 
-  /** vfs `hardLink`: a read-only mount's `EROFS`, then {@link assertOneMount}. */
+  /**
+   * vfs `hardLink`: {@link assertOneMount}. A twin new name keeps `EPERM` (Linux `EROFS`; no CI
+   * row: `backlog/runtime-js/fs-link-onto-read-only-mount-erofs`).
+   */
   assertLinkable(existing: string, newPath: string): void {
     this.run(() => {
-      const target = this.mountOf(newPath, true);
+      const target = this.mountOf(newPath);
+      if (target?.area === 'twin') return;
       assertOneMount('link', existing, newPath, this.mountOf(existing), target);
     });
   }
 
   /** The mount a name is on: a virtual ancestor's covering one; `null` outside every mount. */
-  private mountOf(path: string, write = false): GuestMount | null {
-    const resolved = this.resolve(path, write);
+  private mountOf(path: string): GuestMount | null {
+    const resolved = this.resolve(path);
     if (resolved.kind === 'virtual') return resolved.covering;
     return resolved.kind === 'mount' ? resolved.mount : null;
   }

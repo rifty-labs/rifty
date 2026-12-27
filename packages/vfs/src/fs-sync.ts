@@ -128,8 +128,7 @@ export interface FsSync {
   realpathSync(path: string): string;
   /**
    * `link(2)` of two canonical names, once the walks hold and `newPath` is free (vfs `hardLink`): a
-   * namespace of several mounts throws its refusal there (read-only `EROFS`, then two mounts
-   * `EXDEV`); returning, or absent, leaves the filesystem's (no hard links: `EPERM`).
+   * namespace of several mounts throws its refusal there (two mounts `EXDEV`); returning, or absent, leaves the filesystem's (no hard links: `EPERM`).
    */
   assertLinkable?(existing: string, newPath: string): void;
 }
