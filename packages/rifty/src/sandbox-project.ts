@@ -119,6 +119,9 @@ export function createSandboxProject(
       let stopped = false;
       let answered = false;
       let settled = false;
+      /** Its Worker is on its way out, the program may still run. */
+      let cut = false;
+      let refused = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let replacement: Promise<'replaced' | 'terminated'> | undefined;
       const replace = () => {
@@ -174,9 +177,10 @@ export function createSandboxProject(
           },
         );
       } catch (error) {
+        refused = true;
         call = { result: Promise.reject(error), stop() {} };
       }
-      const completion: Promise<SandboxCommandOutcome> = call.result
+      const outcome: Promise<SandboxCommandOutcome> = call.result
         .then(
           async (result): Promise<SandboxCommandOutcome> => {
             if (!result.requiresTermination) settled = true;
@@ -208,6 +212,7 @@ export function createSandboxProject(
             settled = true;
             if (timer !== undefined) clearTimeout(timer);
             const inspected = serialized(error);
+            cut = inspected.name === 'WorkerTerminated';
             const peerLost =
               inspected.name === 'WorkerTerminated' ||
               inspected.code === 'WORKER_CRASHED' ||
@@ -231,10 +236,13 @@ export function createSandboxProject(
           },
         )
         .finally(() => listeners.clear());
+      // Until then its effects are unknown to a report, as a write's in flight.
+      const completion = refused ? outcome : owner.mutate(() => outcome);
       return Object.freeze({
         completion,
         stop() {
-          if (!settled && !stopped) {
+          if (cut) stopped = true;
+          else if (!settled && !stopped) {
             stopped = true;
             try {
               call.stop();

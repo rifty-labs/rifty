@@ -166,6 +166,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0686 | An ES module is one instance per URL; its path stays its file |
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
+| 0701 | A poll of fs.watch asks how often the store was written |
 
 ### runtime-wasi
 
@@ -205,6 +206,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 | 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 | 0702 | A preview page lives on localhost, at its program's port |
+| 0704 | A request out of the page goes without the headers a browser takes and says which |
 
 ### service-worker
 
@@ -530,6 +532,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
+| 0706 | The page hears every port its no-COI programs have open |
 
 ## Superseded (removed)
 
@@ -598,6 +601,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0643 §2 «`syncFile` (both)» and Consequences «fsync … cost one commit» | 0682 / note 2026-12-26 (§Corrections) | a sync request is no barrier on the replica: the ops before it go at the spacing, a hold notwithstanding |
 | 0576 note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call», the owner realm's `fsyncSync` refusal | 0682 / note 2026-12-26 (§Corrections) | replica with nothing unsaved: `undefined`; after a failed save the async forms wait, `fsyncSync` answers in the call (`EIO` for that file); `files` layout unchanged |
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |

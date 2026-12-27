@@ -128,6 +128,8 @@ export class Redirects {
         put(1, both);
         put(2, both);
       } else fail(this.bash ? `${target.raw}: ambiguous redirect` : 'Syntax error: Bad fd number');
+      // Cancelled while it opened: the next file keeps its content.
+      this.host.checkpoint?.();
     }
     return changed;
   }

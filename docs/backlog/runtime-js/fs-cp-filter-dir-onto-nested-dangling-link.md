@@ -5,7 +5,7 @@ title: "`cpSync` with `filter` copying a directory onto a nested dangling link f
 created: 2026-12-09
 why: rifty creates the dangling link's target and copies into it where Node refuses — a write outside the destination tree
 sources: [docs/adr/vfs/0596-symbolic-links-and-permission-bits-in-the-vfs.md]
-code: [packages/runtime-js/src/builtins/fs-cp.ts]
+code: [packages/runtime-js/src/builtins/fs-cp/copy-paths.ts]
 ---
 
 ## Context

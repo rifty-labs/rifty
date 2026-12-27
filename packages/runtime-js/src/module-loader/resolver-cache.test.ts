@@ -18,7 +18,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { createModuleLoader } from './loader.ts';
+import { type ModuleLoader, createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
 import { createTwinSubstitutionHook } from './twin-substitution.ts';
 import '../builtins/index.ts';
@@ -842,5 +842,63 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     }
     expect(first).toEqual(['real', 'real']);
     expect(cached).toBe('real');
+  });
+});
+
+describe("the asking module's package.json", () => {
+  const ASK = 'exports.ask = (request) => require(request);';
+  const drop = {
+    'invalidate()': (loader: ModuleLoader) => loader.invalidate(),
+    'invalidate(id)': (loader: ModuleLoader) => loader.invalidate('/some/unrelated/id.js'),
+    'forgetAbsent()': (loader: ModuleLoader) => loader.resolver.forgetAbsent(),
+  };
+  it.each(Object.entries(drop))('is kept as absent until %s', (_, forget) => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/none/a.js': ASK,
+      '/none/x.js': 'exports.n = 1',
+    });
+    const loader = createModuleLoader(fs);
+    const ask = (file: string, request: string) =>
+      (loader.require(file, '/') as { ask(request: string): unknown }).ask(request);
+    ask('/none/a.js', './x.js');
+    fs.loadFixture({ '/none/package.json': '{"name":"none","exports":"./x.js"}' });
+    expect(() => ask('/none/a.js', 'none')).toThrow("Cannot find module 'none'");
+    forget(loader);
+    expect(ask('/none/a.js', 'none')).toEqual({ n: 1 });
+  });
+
+  it('forgetAbsent() keeps what was loaded', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/app/x.js': 'exports.n = 1' });
+    const loader = createModuleLoader(fs);
+    const load = () => loader.require('./x.js', '/app/a.js') as { n: number };
+    load().n = 2;
+    loader.resolver.forgetAbsent();
+    expect(load()).toEqual({ n: 2 });
+  });
+
+  it('is not looked for again where there was none, and nothing inside a node_modules that is not there', () => {
+    const { fs, stats } = countingFs();
+    fs.loadFixture({
+      '/app/package.json': '{}',
+      '/app/in/a.js': ASK,
+      '/app/in/x.js': '',
+      '/app/in/y.js': '',
+    });
+    const loader = createModuleLoader(fs);
+    const { ask } = loader.require('/app/in/a.js', '/') as { ask(request: string): unknown };
+    ask('./x.js');
+    stats.clear();
+    ask('./y.js');
+    expect([...stats.keys()]).toEqual(['/app/in/y.js', '/app/package.json']);
+    stats.clear();
+    expect(() => ask('absent')).toThrow();
+    expect([...stats.keys()]).toEqual([
+      '/app/package.json',
+      '/app/in/node_modules',
+      '/app/node_modules',
+      '/node_modules',
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawnRuntime, spawnToolchainRuntime } from './host.ts';
 import * as runtimeJs from './index.ts';
@@ -8,6 +9,7 @@ import {
   type ToolchainHostMessage,
   type ToolchainWorkerMessage,
 } from './protocol.ts';
+import { handleWorkerFsRequest } from './worker-fs-rpc.ts';
 // @ts-expect-error raw sandbox toolchain controller is package-internal
 type RawToolchainRuntimeController = import('./index.ts').ToolchainRuntimeController;
 // @ts-expect-error raw sandbox toolchain interface is package-internal
@@ -979,13 +981,18 @@ describe('spawnToolchainRuntime trust boundary', () => {
     worker.emit({ type: 'toolchain-result', result: { id: 1, ok: true } } as never);
     await restoring;
 
+    const fs = new MemoryFsSync();
     for (const [id, path, data] of [
       [2, '../escape.txt', 'escape'],
       [3, './dot.txt', 'dot'],
       [4, 'nested/../alias.txt', 'alias'],
     ] as const) {
       const writing = runtime.fs.writeFile(path, data);
-      worker.emit({ type: 'fs-result', result: { id, ok: true } });
+      const result = await handleWorkerFsRequest(
+        { op: 'writeFile', path, data, id },
+        { fs, invalidate() {}, changes: true },
+      );
+      worker.emit({ type: 'fs-result', result });
       await writing;
     }
 
@@ -1127,5 +1134,70 @@ describe('spawnToolchainRuntime trust boundary', () => {
       await assertion;
     }
     expect(worker.sent).toEqual([]);
+  });
+});
+
+describe('toolchain close()', () => {
+  it('callers see what dispose() leaves them; only the returned fs reaches the running Worker', async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = admitToolchain(runtime);
+    await runtime.toolchainReady;
+    const events: string[] = [];
+    runtime.on((event) => events.push(event.type));
+    const evaluating = runtime.eval('1');
+    const observer = { started() {}, stopping() {}, output() {} };
+    const command = runtime.command(
+      { project: { root: '/app' }, command: 'true', cwd: '/app', env: {} },
+      observer,
+    );
+    command.result.catch(() => {});
+    const running = runtime.toolchain.runBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+    });
+    const sent = worker.sent.length;
+    const fs = runtime.close();
+    const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
+    const notRunning = {
+      name: 'WorkerTerminated',
+      code: 'RUNTIME_NOT_RUNNING',
+      message: 'Runtime is not running',
+    };
+    await expect(evaluating).rejects.toMatchObject(disposed);
+    await expect(command.result).rejects.toMatchObject(disposed);
+    // Still awaiting readiness at close(): refused as on a terminated controller.
+    await expect(running).rejects.toMatchObject(notRunning);
+    expect(() => runtime.writeStdin('x')).toThrow('Runtime is not running');
+    expect(() => runtime.writeFile('/a', 'a')).toThrow('Runtime is not running');
+    expect(() => command.stop()).toThrow('Runtime is not running');
+    await expect(runtime.fs.stat('/')).rejects.toMatchObject(notRunning);
+    await expect(runtime.projectFs({ root: '/app' }).stat('a')).rejects.toMatchObject(notRunning);
+    await expect(
+      runtime.toolchain.install({ cwd: '/app', registryUrl: '/r' }),
+    ).rejects.toMatchObject(notRunning);
+    expect(() => runtime.connectChildProcesses('/e', new MessageChannel().port1)).toThrow(
+      'toolchain Worker is unavailable',
+    );
+    runtime.installProgram();
+    worker.emit({ type: 'stdout', chunk: 'late\n' });
+    expect(events).toEqual([]);
+    expect(worker.sent.slice(sent)).toEqual([]);
+    const stat = fs.stat('/');
+    const request = worker.sent.at(-1);
+    if (request?.type !== 'fs') throw new Error('the returned fs sent nothing');
+    worker.emit({
+      type: 'fs-result',
+      result: {
+        id: request.request.id,
+        ok: true,
+        value: { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 },
+      },
+    } as never);
+    await expect(stat).resolves.toMatchObject({ isDirectory: true });
+    expect(worker.terminated).toBe(false);
+    runtime.dispose();
+    expect(worker.terminated).toBe(true);
   });
 });

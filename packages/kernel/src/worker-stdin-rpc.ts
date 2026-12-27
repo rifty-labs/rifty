@@ -49,6 +49,7 @@ export function registerWorkerInput(
         return null;
       }
       if (request.op === 'ready') return within(binding.input.ready(), request.ms as number | null);
+      if (request.op === 'file') return binding.input.file();
       if (request.op === 'unwant') {
         binding.input.unwant();
         return null;
@@ -124,6 +125,7 @@ export function workerInputReader(
       const limit = Number.isFinite(ms) ? ms : null;
       return api.ask<StdinState>(METHOD, { op: 'ready', ms: limit }, ms) ?? 'none';
     },
+    file: () => api.call(METHOD, { op: 'file' }),
     unwant() {
       api.call(METHOD, { op: 'unwant' });
     },

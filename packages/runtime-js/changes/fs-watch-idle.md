@@ -1,0 +1,1 @@
+- `fs.watch` and `fs.watchFile` read nothing while nothing in the project is written: a poll asks the owner for one number instead of walking the tree (ADR-0701). An open `vite`, `tsc --watch` or jest costs less. Many files under `fs.watchFile` (chokidar's `usePolling`) win little: each asks for itself.

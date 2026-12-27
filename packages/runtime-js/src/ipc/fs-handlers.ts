@@ -69,16 +69,19 @@ function applyMutation(
  * is called per-request so the owner can swap the mirror after boot without
  * re-registering. `mutationGuard` lets the host serialize writes with its own
  * policy; it receives the shared path-only intent and the real handler body.
+ * `writes` counts the writes of that store (ADR-0701); without it callers look at every poll.
  * TSDoc mirrors `FsSync` — see `@riftydev/vfs` for contracts.
  */
 export function installRuntimeJsFsHandlers(
   dispatcher: Pick<SyncRpcDispatcher, 'register'>,
   realmVfs: VfsAccessor,
   mutationGuard?: VfsMutationGuard,
+  writes: () => number | null = () => null,
 ): void {
   // The store, links unresolved: the caller's realm follows them in its own namespace (ADR-0596).
   const getVfs = (): FsSync => linkStore(realmVfs());
   installFsFdHandlers(dispatcher, getVfs, mutationGuard);
+  dispatcher.register(FS_METHODS.writes, () => writes());
   dispatcher.register(FS_METHODS.exists, (p) => getVfs().existsSync(str(obj(p), 'path')), {
     decodeBinaryRequest: decodeFsPathRequest,
   });

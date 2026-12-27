@@ -31,7 +31,19 @@ export interface WorkerInputSource {
   /** Asked now, taking nothing: the source stays every reader's. */
   ready?(): StdinState | Promise<StdinState>;
   /** It is one (`/dev/null`), which a poll refuses: known without asking {@link ready}. */
-  readonly file?: true;
+  readonly file?: boolean;
+}
+
+/** Asked with its bytes, which the source's holder just gave: a file says so at once. */
+export function isFile(source: WorkerInputSource): boolean {
+  if (source.file !== undefined) return source.file;
+  try {
+    const state = source.ready?.();
+    if (typeof state === 'object') state.catch(() => {});
+    return state === 'file';
+  } catch {
+    return false; // The source's own trouble: its next read tells it.
+  }
 }
 
 interface PendingRead {
@@ -53,6 +65,8 @@ export class WorkerInput {
   /** A polling reader found nothing and keeps reading (Node's readStart): its read length. */
   #want = 0;
   #source: WorkerInputSource | null = null;
+  /** The source is a file, known from its first bytes on: no reader waits for its holder to say. */
+  #file: boolean | undefined;
   #fail: (error: unknown) => void = () => {};
   /** The one source read in flight, and the length it asked. */
   #pull: AbortController | null = null;
@@ -91,6 +105,7 @@ export class WorkerInput {
     if (this.#closed) throw inputError('EBADF');
     if (this.#source) throw new Error('worker stdin: second source');
     this.#source = source;
+    this.#file = source.file;
     this.#fail = fail;
     this.#demand();
     return () => {
@@ -128,13 +143,17 @@ export class WorkerInput {
   ready(): StdinState | Promise<StdinState> {
     if (this.#closed) throw inputError('EBADF');
     const source = this.#source;
-    if (source?.file) return 'file';
+    if (source && this.#file) return 'file';
     if (source && !source.ready)
       throw new NotImplementedError('worker stdin poll', 'this input does not say what it holds');
     const beyond = source?.ready?.() ?? 'none';
     return typeof beyond === 'string'
       ? this.#state(beyond)
       : beyond.then((state) => this.#state(state));
+  }
+
+  file(): boolean {
+    return this.#file === true;
   }
 
   #state(beyond: StdinState): StdinState {
@@ -218,6 +237,7 @@ export class WorkerInput {
         // Released before the withdrawal reached the source: read, as a Node stream's buffer.
         // More than asked (a `< file` source): queued as a write, copied up to the bound.
         if (bytes?.length) {
+          if (this.#source === source) this.#file ??= isFile(source);
           this.#write = { bytes, offset: 0, done: () => {} };
           this.#fill();
           this.#wake();
