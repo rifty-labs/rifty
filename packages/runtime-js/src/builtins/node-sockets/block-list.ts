@@ -9,6 +9,7 @@ const {
   ArrayPrototypePush: push,
   ArrayPrototypeUnshift: unshift,
   BigInt: toBigInt,
+  Error: HostError,
   Number: toNumber,
   NumberPrototypeToString: numberText,
   RegExpPrototypeExec: exec,
@@ -17,6 +18,7 @@ const {
   ArrayPrototypePush<T>(list: T[], ...values: T[]): number;
   ArrayPrototypeUnshift<T>(list: T[], value: T): number;
   BigInt(value: string | number): bigint;
+  Error: ErrorConstructor;
   Number(value: bigint): number;
   NumberPrototypeToString(value: number, radix: number): string;
   RegExpPrototypeExec(pattern: RegExp, text: string): RegExpExecArray | null;
@@ -24,8 +26,11 @@ const {
 };
 
 /** As the native code makes it: no `NodeError`. */
-const invalidAddress = () =>
-  Object.assign(new Error('Invalid socket address'), { code: 'ERR_INVALID_ADDRESS' });
+function invalidAddress(): Error {
+  const error: Error & { code?: string } = new HostError('Invalid socket address');
+  error.code = 'ERR_INVALID_ADDRESS';
+  return error;
+}
 
 export const AF_INET = 2;
 export const AF_INET6 = 10;
@@ -89,7 +94,10 @@ function writeIPv6(bits: bigint): string {
   for (let i = 0; i < 8; i++) {
     let end = i;
     while (end < 8 && words[end] === 0) end++;
-    if (end - i > length) [base, length] = [i, end - i];
+    if (end - i > length) {
+      base = i;
+      length = end - i;
+    }
     i = end;
   }
   if (base === 0 && (length === 6 || (length === 5 && words[5] === 0xffff)))
@@ -178,7 +186,8 @@ export class BlockListHandle {
     unshift(this.#rules, {
       text: `Range: ${familyName(start)} ${start.text}-${end.text}`,
       has(address: AddressHandle) {
-        const [low, high] = [compare(address, start), compare(address, end)];
+        const low = compare(address, start);
+        const high = compare(address, end);
         return (low === 0 || low === 1) && (high === 0 || high === -1);
       },
     });

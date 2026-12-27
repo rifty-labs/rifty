@@ -79,6 +79,7 @@ return {
 const HOST = {
   '@riftydev/io': ['nodeInternals', 'primordials'],
   '../../internal/clone-marks.ts': ['markAsUncloneable'],
+  '../../internal/posix-file-url.ts': ['URLConstructor'],
   '../util.ts': ['inspect'],
 };
 const NODE_FILE = './generated/lib-sockets.js';
@@ -94,22 +95,30 @@ const parts = {
   },
 };
 const { outputFiles, metafile } = await build({
-  entryPoints: ['sockets.ts'],
+  // Not `globalName`: esbuild's export helpers call the realm's `Object.defineProperty` as the file runs.
+  stdin: {
+    contents:
+      "import { nodeSockets } from './sockets.ts';\nmodule.exports = nodeSockets;\nexport {};",
+    resolveDir: dirname(out),
+  },
+  logOverride: { 'commonjs-variable-in-esm': 'silent' },
   absWorkingDir: dirname(out),
   bundle: true,
   write: false,
   metafile: true,
   format: 'iife',
-  globalName: 'file',
   target: 'es2022',
   // Names stay without a helper: Node's stack traces and the classes' own.
   minifySyntax: true,
   minifyWhitespace: true,
   legalComments: 'none',
-  footer: { js: 'module.exports = file.nodeSockets;\n//# sourceURL=node:internal/blocklist' },
+  banner: { js: "'use strict';" },
+  footer: { js: '//# sourceURL=node:internal/blocklist' },
   plugins: [parts],
 });
-const inputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith('part:'));
+const inputs = Object.keys(metafile.inputs).filter(
+  (path) => !path.startsWith('part:') && path !== '<stdin>',
+);
 if (inputs.sort().join() !== 'block-list.ts,sockets.ts')
   throw new Error(`node-sockets.js would carry ${inputs.join(', ')}: add to HOST`);
 const license = await vendored('LICENSE');

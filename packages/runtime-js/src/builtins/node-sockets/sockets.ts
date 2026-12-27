@@ -5,11 +5,11 @@
  */
 import { nodeInternals, primordials } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
+import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { inspect } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
 
-const HostURL = URL;
 const errors = nodeInternals('internal/errors') as {
   codes: Record<string, new (...args: unknown[]) => Error>;
 };
@@ -22,10 +22,12 @@ const { ERR_INVALID_ARG_TYPE, ERR_SOCKET_BAD_PORT } = errors.codes as Record<
 
 const MODULES: Readonly<Record<string, unknown>> = {
   'internal/errors': errors,
-  'internal/url': { URLParse: (text: string) => new HostURL(text) },
+  'internal/url': { URLParse: (text: string) => new URLConstructor(text) },
   'internal/util': {
-    customInspectSymbol: Symbol.for('nodejs.util.inspect.custom'),
-    kEmptyObject: Object.freeze({ __proto__: null }),
+    customInspectSymbol: (primordials.SymbolFor as SymbolConstructor['for'])(
+      'nodejs.util.inspect.custom',
+    ),
+    kEmptyObject: primordials.ObjectFreeze({ __proto__: null }),
   },
   'internal/util/inspect': { inspect },
   'internal/validators': {

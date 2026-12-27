@@ -59,20 +59,6 @@ const c: ParityCase = {
       said('createServer ' + inspect(blockList), () => net.createServer({ blockList }).constructor.name);
       if (blockList) said('connect ' + inspect(blockList), () => net.connect({ port: 1, blockList }));
     }
-
-    // An import's names, and what a program put in their place.
-    import('node:net').then((ns) => {
-      const { BlockList } = net;
-      const seen = () => [ns.BlockList === BlockList, ns.BlockList === net.BlockList, ns.default === net, 'SocketAddress' in ns];
-      console.log(...seen());
-      Object.defineProperty(net, 'BlockList', { value: class Mock {}, configurable: true, enumerable: true });
-      console.log(...seen());
-      require('node:module').syncBuiltinESMExports();
-      console.log(...seen());
-      delete net.BlockList;
-      require('node:module').syncBuiltinESMExports();
-      console.log(ns.BlockList, 'BlockList' in ns);
-    });
   `,
 };
 

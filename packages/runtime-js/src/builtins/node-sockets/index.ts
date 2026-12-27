@@ -1,6 +1,7 @@
 /** `net`'s address classes: `sockets.ts` and Node's own files, one file their first use reads (ADR-0640). */
 import { type NetAddresses, nodeInternals, primordials } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
+import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { inspect } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
@@ -12,6 +13,7 @@ export function netAddressClasses(): NetAddresses {
     nodeInternals,
     markAsUncloneable,
     inspect,
+    URLConstructor,
   }) as NetAddresses;
   return loaded;
 }
