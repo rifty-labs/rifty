@@ -144,7 +144,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; a watched directory removed reports its lost entries, not `rename` with its own name (`backlog/runtime-js/fs-watch-removed-directory-own-rename`); `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway); a poll reads the tree only when the project was written since the last one (ADR-0701; not on the isolate host, it reads each time); one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; a watched directory removed reports its lost entries, not `rename` with its own name (`backlog/runtime-js/fs-watch-removed-directory-own-rename`); `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',

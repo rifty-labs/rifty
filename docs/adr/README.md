@@ -166,6 +166,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0686 | An ES module is one instance per URL; its path stays its file |
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
+| 0701 | A poll of fs.watch asks how often the store was written |
 
 ### runtime-wasi
 
