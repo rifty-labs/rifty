@@ -5,7 +5,14 @@ import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
-import { crc32, deflateSync, gunzipSync, gzipSync, inflateSync } from 'node:zlib';
+import {
+  brotliDecompressSync,
+  crc32,
+  deflateSync,
+  gunzipSync,
+  gzipSync,
+  inflateSync,
+} from 'node:zlib';
 import compression from 'compression';
 import express from 'express';
 
@@ -38,7 +45,8 @@ else {
           response.on('end', () => {
             const coding = response.headers['content-encoding'];
             const body = Buffer.concat(chunks);
-            const open = { gzip: gunzipSync, deflate: inflateSync }[coding] ?? ((bytes) => bytes);
+            const decoders = { br: brotliDecompressSync, gzip: gunzipSync, deflate: inflateSync };
+            const open = decoders[coding] ?? ((bytes) => bytes);
             resolve(`${response.statusCode} ${coding} ${digest(body)} ${digest(open(body))}`);
           });
         })
@@ -46,7 +54,7 @@ else {
           .end();
       });
     for (const path of ['/page', '/data', '/stream'])
-      for (const accept of ['gzip', 'deflate', 'identity'])
+      for (const accept of ['br', 'gzip', 'deflate', 'identity'])
         console.log(path, accept, await get(path, accept));
     const heard = (from) => new Promise((resolve) => from.once('message', resolve));
     console.log('child', await heard(fork(file, ['child'])));
