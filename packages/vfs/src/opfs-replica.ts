@@ -142,6 +142,7 @@ export async function createReplicaPair(
   options: {
     readonly ioReportTimeoutMs?: number;
     readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
+    readonly dirs?: readonly string[];
   },
 ): Promise<{
   readonly vfs: Vfs;
@@ -153,10 +154,17 @@ export async function createReplicaPair(
     options.ioReportTimeoutMs,
     options.onAdmission,
   );
+  const now = Date.now();
+  // Not written: the first mutation of a tree with nothing restored saves the whole of it, and until
+  // then old or damaged bytes stay.
+  const fresh = (options.dirs ?? []).map(
+    (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
+  );
+  const initialImage = images.length === 0 ? fresh : images;
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {
-    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage: images });
+    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage });
   } catch (error) {
     store.closeAfter(Promise.resolve());
     throw error;

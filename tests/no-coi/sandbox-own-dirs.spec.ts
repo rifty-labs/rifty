@@ -192,3 +192,73 @@ test('a saved file in the place of /workspace is named and kept', async ({ page 
   });
   expect(again.opening).toBe('[rifty] cannot make the directory /workspace: EEXIST: /workspace\n');
 });
+
+/** `HEAD` of the namespace's stored tree, as bytes on the disk; `null`: nothing was ever saved. */
+const readHead = (page: Page, namespace: string): Promise<string | null> =>
+  page.evaluate(async (namespace) => {
+    const mount = await (await navigator.storage.getDirectory()).getDirectoryHandle(namespace);
+    const replica = await mount.getDirectoryHandle('.rifty-replica-v1');
+    return await replica.getFileHandle('HEAD').then(
+      async (handle) => (await handle.getFile()).text(),
+      () => null,
+    );
+  }, namespace);
+
+for (const kind of ['new', 'damaged'] as const)
+  test(`opening a ${kind} storage writes nothing; the first write saves the directories`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const namespace = `own-dirs-${kind}`;
+    const before = kind === 'new' ? null : 'DAMAGED';
+    if (before !== null)
+      await page.evaluate(
+        async ({ namespace, before }) => {
+          const origin = await navigator.storage.getDirectory();
+          const mount = await origin.getDirectoryHandle(namespace, { create: true });
+          const replica = await mount.getDirectoryHandle('.rifty-replica-v1', { create: true });
+          const handle = await replica.getFileHandle('HEAD', { create: true });
+          const writer = await handle.createWritable();
+          await writer.write(before);
+          await writer.close();
+        },
+        { namespace, before },
+      );
+    const look = `
+      const fs = require('node:fs');
+      console.log(['/', '/workspace', '/tmp'].map((dir) => fs.readdirSync(dir).join()).join(' '));`;
+    // `open` waits for `fs.flush()`: a write the opening began would be on the disk.
+    const opened = await open(page, { tier: 'no-coi', namespace, program: look });
+    expect(opened.output).toBe('tmp,workspace  \n');
+    expect(await readHead(page, namespace)).toBe(before);
+
+    const wrote = `require('node:fs').writeFileSync('first.txt', 'first');${look}`;
+    const saved = await open(page, { tier: 'no-coi', namespace, program: wrote });
+    expect(saved.output).toBe('tmp,workspace first.txt \n');
+    expect(await readHead(page, namespace)).not.toBe(before);
+    const again = await open(page, { tier: 'no-coi', namespace, program: look });
+    expect(again).toMatchObject({ opening: '', output: saved.output });
+  });
+
+test('a saved tree without the directories gets them', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const namespace = 'own-dirs-older';
+  await open(page, {
+    tier: 'no-coi',
+    namespace,
+    program: `
+      const fs = require('node:fs');
+      fs.writeFileSync('/kept.txt', 'kept');
+      for (const dir of ['/workspace', '/tmp']) fs.rmSync(dir, { recursive: true, force: true });`,
+  });
+  const again = await open(page, {
+    tier: 'no-coi',
+    namespace,
+    program: `console.log(require('node:fs').readFileSync('/kept.txt', 'utf8'))`,
+  });
+  expect(again).toMatchObject({
+    opening: '',
+    entries: ['kept.txt', 'tmp', 'workspace'],
+    output: 'kept\n',
+  });
+});

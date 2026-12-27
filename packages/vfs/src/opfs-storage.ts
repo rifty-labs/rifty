@@ -31,6 +31,7 @@ export function installOpfsFs(
     readonly ioReportTimeoutMs?: number;
     readonly layout: 'replica';
     readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
+    readonly dirs?: readonly string[];
   },
 ): Promise<{ vfs: Vfs; fsSync: OpfsFsSync; layoutIssue?: OpfsLayoutIssue }>;
 export async function installOpfsFs(
@@ -39,6 +40,7 @@ export async function installOpfsFs(
     readonly ioReportTimeoutMs?: number;
     readonly layout?: 'files' | 'replica';
     readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
+    readonly dirs?: readonly string[];
   } = {},
 ): Promise<{ vfs: Vfs; fsSync: OpfsFsSync; layoutIssue?: OpfsLayoutIssue }> {
   const ioReportTimeoutMs = options.ioReportTimeoutMs;
@@ -49,6 +51,7 @@ export async function installOpfsFs(
     const pair = await createReplicaPair(mount, {
       ioReportTimeoutMs,
       onAdmission: options.onAdmission,
+      dirs: options.dirs,
     });
     setSyncMirror(pair.fsSync, { async: pair.vfs });
     return pair;

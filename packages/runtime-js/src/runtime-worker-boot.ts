@@ -58,6 +58,9 @@ type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {
   readonly pageMemory?: unknown;
 };
 
+/** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
+const PROGRAM_DIRS = ['/workspace', '/tmp'];
+
 /** Where a runtime Worker gets what runs a program. */
 export type RuntimeProgramSource =
   /** At start, as the generic worker: Node's globals now, the loader once storage is up. */
@@ -178,6 +181,7 @@ export function bootRuntimeWorker(
         opfs,
         startup.storage ?? (isSandboxToolchainRealm() ? { persistence: 'preferred' } : undefined),
         (event) => post({ type: 'progress', operation: 'boot', ...event }),
+        PROGRAM_DIRS,
       );
       backend = initialized.backend;
       reason = initialized.reason;
@@ -206,8 +210,7 @@ export function bootRuntimeWorker(
     if (backend === 'memory')
       post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
 
-    // The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts.
-    for (const dir of ['/workspace', '/tmp']) {
+    for (const dir of PROGRAM_DIRS) {
       const fs = syncMirror();
       if (fs.statSyncOrNull(dir)?.isDirectory) continue;
       try {

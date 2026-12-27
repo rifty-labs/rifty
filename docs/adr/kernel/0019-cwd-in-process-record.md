@@ -50,4 +50,4 @@ Store `cwd` in the kernel's `ProcessRecord`.
 
 ## Dated
 
-- 2026-12-27: the runtime Worker makes `/workspace` and `/tmp` at boot, once storage is admitted and before `ready` (`runtime-worker-boot.ts`): one place for the COI and the no-COI SDK, as `GUEST_DIRS` for the isolate guest. Before, the default cwd named a directory nothing had made. A file in the place of one: kept, named on stderr, the sandbox opens (a refusal would leave no way to move it). Workbench: ADR-0531 mounts.
+- 2026-12-27: the runtime Worker makes `/workspace` and `/tmp` at boot, once storage is admitted and before `ready` (`runtime-worker-boot.ts`): one place for the COI and the no-COI SDK, as `GUEST_DIRS` for the isolate guest. Before, the default cwd named a directory nothing had made. A file in the place of one: kept, named on stderr, the sandbox opens (a refusal would leave no way to move it). A replica with nothing restored (new, legacy, corrupt) opens with both in its live tree and writes nothing: the first mutation saves them, so opening never replaces damaged bytes. Workbench: ADR-0531 mounts.
