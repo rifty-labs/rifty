@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { TARBALL_CACHE_ROOT } from '@riftydev/npm-client';
 import { RegistryClient } from '@riftydev/npm-client';
-import type { CommandContext } from '@riftydev/shell';
 import { Shell } from '@riftydev/shell';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTestNpmPackageAcquisitionAuthority } from '../glue/npm-shell-command.test-fixture.ts';
+import {
+  createTestNpmPackageAcquisitionAuthority,
+  readInstall,
+} from '../glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand, parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
@@ -149,17 +151,6 @@ async function applied(profile: 'replay' | 'frozen') {
   return { fs, vfs, network, requests: network.requests };
 }
 
-function npm(...specs: string[]) {
-  const parsed = parseNpmInstallRequest(specs, 'install');
-  if (parsed.status !== 'ready') throw new Error(parsed.message);
-  const context = {
-    cwd: '/project',
-    stdout: { write: () => {} },
-    stderr: { write: () => {} },
-  } as unknown as CommandContext;
-  return { request: parsed.request, context };
-}
-
 /** The substitute's tarball as the lock records it. */
 const SUBSTITUTE_URL = `${registryUrl}/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz`;
 
@@ -255,7 +246,11 @@ describe('Vite 7.3.6 after a frozen snapshot on a cold cache, registry reachable
     '%s installs; one substitute tarball, by its recorded `resolved`',
     async (_label, specs) => {
       const { fs, vfs, requests } = await applied('frozen');
-      await installToolchainPackages({ cwd: '/project', registryUrl }, vfs, npm(...specs));
+      await installToolchainPackages(
+        { cwd: '/project', registryUrl },
+        vfs,
+        await readInstall(vfs, '/project', specs),
+      );
       expect(requests.filter((url) => url.endsWith('.tgz') && url.includes('esbuild'))).toEqual([
         SUBSTITUTE_URL,
       ]);

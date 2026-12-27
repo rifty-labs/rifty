@@ -4,7 +4,7 @@
  *
  * Over an {@link FsSync} namespace view only (ADR-0596): links and permission bits are carried —
  * `lstat` reports a link (`120000`, blob = target), `stat`/`lstat` give the real mode,
- * `symlink`/`chmod`/`writeFile({ mode })` write them. An async `Vfs` has no link/mode surface,
+ * `symlink`/`chmod`/`writeFile({ mode })` write them. An async `Vfs` has no `lstat`,
  * so it is not accepted (it would stage every file 100644 and checkout without the x bit).
  *
  * `ino` is derived from the file's mtime (the VFS has no inode concept). This is

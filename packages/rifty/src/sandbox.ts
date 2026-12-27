@@ -462,13 +462,17 @@ async function bootToolchainSandbox(
   let generation = 0;
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
   let residentRequest = current.snapshotResidentRequest();
+  /** By itself: only `restart()` starts it again. */
+  let residentEnded = false;
 
   const attachCurrent = (): void => {
     detachCurrent();
     detachCurrent = current.on((event) => {
-      if (event.type === 'exit' && event.reason === 'error') {
+      if (event.type === 'exit' && event.reason !== 'reset') {
         markCrashed(current);
-        if (pendingWrites > 0) unflushedMarker = true;
+        residentEnded ||= event.reason === 'exited';
+        // Nobody vouches for an OPFS Worker that is gone.
+        if (pendingWrites > 0 || flushBeforeRestart(current) !== true) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;
       }
@@ -558,7 +562,7 @@ async function bootToolchainSandbox(
       try {
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
-          await replaceWorker({ stop: true }).catch((error) => {
+          await replaceWorker({ stop: true, forget: false }).catch((error) => {
             current.dispose();
             throw error;
           });
@@ -570,10 +574,13 @@ async function bootToolchainSandbox(
     },
     async startBin(input) {
       assertOperable();
-      const refusal = previewRefusal(sw);
+      const refusal = previewRefusal(sw, childBridge?.routesPreview);
       if (refusal !== null) throw refusal;
+      // Another start in its place, also one that fails.
+      if (residentEnded && current.isReady()) residentRequest = null;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
+      residentEnded = false;
       return mountResidentPreview(resident.port);
     },
   };
@@ -598,11 +605,14 @@ async function bootToolchainSandbox(
   const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
-    operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
+    operation:
+      | { restart: SandboxRestartOptions; flush?: true }
+      | { readonly stop: true; readonly forget?: false },
   ): Promise<SandboxRestartReport> {
     assertLive();
     if (restarting) throw restartBusyError();
     restarting = true;
+    const explicit = 'flush' in operation;
     try {
       let relaunch: SandboxRestartOptions | null = null;
       if ('restart' in operation) {
@@ -619,11 +629,14 @@ async function bootToolchainSandbox(
           throw new TypeError('sandbox restart beforeStart must be a function');
         }
         relaunch = { preview, beforeStart };
-        const flushed = operation.flush ? flushBeforeRestart(current) : true;
-        if (flushed !== true && !(await flushed)) unflushedMarker = true;
-      } else {
-        residentRequest = null;
       }
+      // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
+      const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
+      if (flushed !== true && !(await flushed)) unflushedMarker = true;
+      // After the wait: a startBin answered during it is stopped too.
+      // `restart()` still knows a server that ended by itself, over a command too.
+      if ('stop' in operation && (operation.forget !== false || !residentEnded))
+        residentRequest = null;
 
       const currentActivation = current.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;
@@ -655,9 +668,13 @@ async function bootToolchainSandbox(
       await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
 
       let resident: SandboxResidentBin | null = null;
-      if (relaunch !== null && residentRequest !== null) {
+      if (relaunch !== null && residentRequest !== null && (explicit || !residentEnded)) {
+        // The handshake above re-read the SW's parts: a relaunch refuses where startBin would.
+        const refusal = previewRefusal(sw, childBridge?.routesPreview);
+        if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
+        residentEnded = false;
         resident = mountResidentPreview(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
@@ -723,7 +740,7 @@ async function bootToolchainSandbox(
                     feature: 'child_process.spawn.service-worker',
                   },
                 }
-              : previewCapability(sw, feature),
+              : previewCapability(sw, feature, childBridge?.routesPreview),
           ),
           options.vmEngine === 'quickjs'
             ? { feature: 'node:vm', status: 'working' as const }

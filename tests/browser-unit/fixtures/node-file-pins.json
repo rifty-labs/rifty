@@ -686,11 +686,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -1501,11 +1497,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",

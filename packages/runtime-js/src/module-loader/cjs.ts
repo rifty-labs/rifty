@@ -1,7 +1,6 @@
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
-import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
   asyncToken,
@@ -12,11 +11,11 @@ import {
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type CjsAnalysis, analyzedCjsSource, cjsHelperNames } from './cjs-source-rewrite.ts';
+import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
-import { dynamicImportAttributes } from './import-attributes.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
@@ -73,7 +72,6 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(
     specifier: string,
@@ -182,22 +180,6 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
   const edits = cjsEdits(sourceText, filename, ...helpers);
   // Own `edits`, `undefined` too: a guest's `Object.prototype` lends none.
   return { helpers, edits: edits.length === 0 ? undefined : edits };
-}
-
-/** `import()` of the CommonJS code in `filename`. */
-export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
-    importStarted();
-    try {
-      const name = toDynamicImportSpecifier(specifier);
-      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
-      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
-      return (await box).namespace;
-    } finally {
-      importSettled();
-    }
-  };
 }
 
 export function compileCjsSource(
@@ -328,17 +310,18 @@ function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
   return entry !== undefined && !objectHasOwn(entry, 'value');
 }
 
+/** The longest `.` suffix of a file's name, or of a suffix: no leading dot counts. */
+function nextSuffix(path: string): string | undefined {
+  const name = stringSlice(path, stringLastIndexOf(path, '/') + 1);
+  const index = stringIndexOf(name, '.', 1);
+  return index === -1 ? undefined : stringSlice(name, index);
+}
+
 function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   // Even a getter returning the default may rewrite the file before dispatch.
   let reuseSource = getPrototypeOf(deps.extensions) === null;
-  const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
   let registered: string | undefined;
-  for (
-    let index = stringIndexOf(name, '.', 1);
-    index !== -1;
-    index = stringIndexOf(name, '.', index + 1)
-  ) {
-    const suffix = stringSlice(name, index);
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix)) {
     reuseSource &&= !hasExtensionAccessor(deps.extensions, suffix);
     if (deps.extensions[suffix]) {
       registered = suffix;
@@ -356,15 +339,28 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-/** Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. */
-export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
-  const { key, hook } = selectCjsExtension(filename, deps);
-  return key !== '.js' || hook !== deps.defaultJsExtension;
+/**
+ * Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. An
+ * accessor counts as one unread: Node reads it once the module is in `require.cache`.
+ */
+export function hasGuestHook(
+  filename: string,
+  { extensions, defaultJsExtension }: CjsLoaderDeps,
+): boolean {
+  if (getPrototypeOf(extensions) !== null) return true; // It may hold accessors too.
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix)) {
+    if (hasExtensionAccessor(extensions, suffix)) return true;
+    if (extensions[suffix]) return suffix !== '.js' || extensions[suffix] !== defaultJsExtension;
+  }
+  return hasExtensionAccessor(extensions, '.js') || extensions['.js'] !== defaultJsExtension;
 }
 
 /** Node `findLongestRegisteredExtension`. */
-export const registeredExtension = (filename: string, deps: CjsLoaderDeps): string =>
-  selectCjsExtension(filename, deps).key;
+export function registeredExtension(filename: string, { extensions }: CjsLoaderDeps): string {
+  for (let suffix = nextSuffix(filename); suffix; suffix = nextSuffix(suffix))
+    if (extensions[suffix]) return suffix;
+  return '.js';
+}
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
@@ -450,11 +446,4 @@ function failCjsRecord(
   detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
   throw error;
-}
-
-function toDynamicImportSpecifier(specifier: unknown): string {
-  if (typeof specifier === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol value to a string');
-  }
-  return String(specifier);
 }

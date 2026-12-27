@@ -4931,13 +4931,365 @@
       }
     },
     {
-      "id": "differs-exported-pwd",
+      "id": "exported-pwd",
       "command": "cd sub; env | grep -c PWD",
       "setup": {
         "sub/in": ""
       },
       "bash": {
         "stdout": "2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: :",
+      "command": "R=$PWD; :; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][]\nPWD=R\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub",
+      "command": "R=$PWD; cd sub; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][R]\nPWD=R/sub\nOLDPWD=R\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; cd ..",
+      "command": "R=$PWD; cd sub; cd ..; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][R/sub]\nPWD=R\nOLDPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; (cd ..; :)",
+      "command": "R=$PWD; cd sub; (cd ..; :); echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][R]\nPWD=R/sub\nOLDPWD=R\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; cd - > /dev/null",
+      "command": "R=$PWD; cd sub; cd - > /dev/null; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][R/sub]\nPWD=R\nOLDPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: OLDPWD=",
+      "command": "R=$PWD; OLDPWD=; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][]\nPWD=R\nOLDPWD=\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: OLDPWD=/manual",
+      "command": "R=$PWD; OLDPWD=/manual; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][/manual]\nPWD=R\nOLDPWD=/manual\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; OLDPWD=",
+      "command": "R=$PWD; cd sub; OLDPWD=; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][]\nPWD=R/sub\nOLDPWD=\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; unset OLDPWD",
+      "command": "R=$PWD; cd sub; unset OLDPWD; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][]\nPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset OLDPWD; cd sub",
+      "command": "R=$PWD; unset OLDPWD; cd sub; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][R]\nPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; export -n OLDPWD",
+      "command": "R=$PWD; cd sub; export -n OLDPWD; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][R]\nPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: cd sub; export -n OLDPWD; cd ..",
+      "command": "R=$PWD; cd sub; export -n OLDPWD; cd ..; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][R/sub]\nPWD=R\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: PWD=",
+      "command": "R=$PWD; PWD=; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[][]\nPWD=\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: PWD=/manual; cd sub",
+      "command": "R=$PWD; PWD=/manual; cd sub; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][/manual]\nPWD=R/sub\nOLDPWD=/manual\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset PWD",
+      "command": "R=$PWD; unset PWD; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[][]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: export -n PWD",
+      "command": "R=$PWD; export -n PWD; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: export -n PWD; cd sub",
+      "command": "R=$PWD; export -n PWD; cd sub; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][R]\nOLDPWD=R\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset PWD; PWD=/manual",
+      "command": "R=$PWD; unset PWD; PWD=/manual; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[/manual][]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset PWD; cd sub",
+      "command": "R=$PWD; unset PWD; cd sub; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset PWD; cd sub; cd ..",
+      "command": "R=$PWD; unset PWD; cd sub; cd ..; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][R/sub]\nOLDPWD=R/sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: unset PWD; cd sub; cd -",
+      "command": "R=$PWD; unset PWD; cd sub; cd -; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R/sub][]\n",
+        "stderr": "bash: cd: OLDPWD not set\n",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "cwd-variables: f() { local PWD; cd sub; }; f",
+      "command": "R=$PWD; f() { local PWD; cd sub; }; f; echo \"[$PWD][$OLDPWD]\" | sed \"s|$R|R|g\"; { env | grep ^PWD=; env | grep ^OLDPWD=; } | sed \"s|$R|R|g\"",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "[R][]\nPWD=R\n",
         "stderr": "",
         "exit": 0,
         "files": {

@@ -69,11 +69,16 @@ interface SwPluginOptions {
    * registration changes.
    */
   format?: 'esm' | 'iife';
+  /**
+   * Other compositions a lane serves: URL path → entry (repo-relative), bundled from source at
+   * each request; a failed bundle answers 500 with esbuild's message.
+   */
+  served?: Readonly<Record<string, string>>;
 }
 
-async function bundleServiceWorker(format: 'esm' | 'iife'): Promise<void> {
+async function bundle(entry: string, format: 'esm' | 'iife'): Promise<string> {
   const options: EsbuildBuildOptions = {
-    entryPoints: [SW_ENTRY],
+    entryPoints: [entry],
     bundle: true,
     format,
     platform: 'browser',
@@ -86,11 +91,16 @@ async function bundleServiceWorker(format: 'esm' | 'iife'): Promise<void> {
   const result = await build(options);
   const output = result.outputFiles?.[0];
   if (!output) {
-    throw new Error('sw-plugin: esbuild produced no output for sw.ts');
+    throw new Error(`sw-plugin: esbuild produced no output for ${entry}`);
   }
+  return output.text;
+}
+
+async function bundleServiceWorker(format: 'esm' | 'iife'): Promise<void> {
+  const text = await bundle(SW_ENTRY, format);
   await mkdir(dirname(SW_OUTPUT), { recursive: true });
   const existing = await readFile(SW_OUTPUT, 'utf8').catch(() => '');
-  const next = HEADER + output.text;
+  const next = HEADER + text;
   if (existing === next) return;
   await writeFile(SW_OUTPUT, next, 'utf8');
 }
@@ -106,6 +116,22 @@ export function rifySwPlugin(options: SwPluginOptions = {}): Plugin {
     },
     configureServer(devServer) {
       server = devServer;
+      for (const [path, entry] of Object.entries(options.served ?? {})) {
+        devServer.middlewares.use(path, (request, response, next) => {
+          if (request.url !== '/' && !request.url?.startsWith('/?')) return next();
+          bundle(resolve(REPO_ROOT, entry), format).then(
+            (text) => {
+              response.setHeader('Content-Type', 'text/javascript');
+              response.setHeader('Cache-Control', 'no-store');
+              response.end(text);
+            },
+            (error: Error) => {
+              response.statusCode = 500;
+              response.end(error.message);
+            },
+          );
+        });
+      }
       // Watch the SW source so dev-mode edits propagate. Vite's watcher
       // already covers workspace packages for HMR; we hook into it instead of
       // spinning up our own chokidar instance.

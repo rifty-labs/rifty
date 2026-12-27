@@ -116,6 +116,38 @@ describe('connectSyncFsBridge without a registration (default scope)', () => {
   });
 });
 
+describe("connectSyncFsBridge reads the SW's parts from the handshake's answer", () => {
+  const answering = (answer: Record<string, unknown>) =>
+    ({
+      postMessage(message: { type: string; token: string }, transfer: MessagePort[]) {
+        if (message.type === OPEN)
+          transfer[0]?.postMessage({ endpoint: `https://h/x/${message.token}`, ...answer });
+      },
+    }) as unknown as ServiceWorker;
+  const open = (answer: Record<string, unknown>) =>
+    connectSyncFsBridge(
+      () => {},
+      container() as unknown as ServiceWorkerContainer,
+      { active: answering(answer) } as ServiceWorkerRegistration,
+    );
+
+  it('routes previews unless it says it does not; an SW from before the split says nothing', async () => {
+    const routes = async (answer: Record<string, unknown>) => {
+      const bridge = await open(answer);
+      bridge.dispose();
+      return bridge.routesPreview;
+    };
+    expect(await routes({})).toBe(true);
+    expect(await routes({ parts: ['sync-fs', 'preview'] })).toBe(true);
+    expect(await routes({ parts: ['sync-fs'] })).toBe(false);
+  });
+
+  it('refuses parts that are not a list of names', async () => {
+    for (const parts of ['preview', [1], null])
+      await expect(open({ parts })).rejects.toThrow('invalid child-process handshake');
+  });
+});
+
 describe('installSyncFsInterceptor marks every answer as the SW', () => {
   const scopeUrl = 'https://h/rifty/';
   function swScope(owner: ((port: MessagePort) => void) | null) {
