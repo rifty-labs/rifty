@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { brotliCompressSync } from 'node:zlib';
 
 let connections = 0;
 const text = async (req) => {
@@ -15,6 +16,10 @@ export const server = createServer(async (req, res) => {
   if (pathname === '/json') json({ method: req.method, url: req.url, id: req.headers['x-id'] });
   else if (pathname === '/echo') req.pipe(res);
   else if (pathname === '/big') res.end(Buffer.alloc(3_000_000, 'rifty'));
+  else if (pathname === '/br')
+    res
+      .writeHead(200, { 'content-encoding': 'br' })
+      .end(brotliCompressSync('привет '.repeat(9999)));
   else if (pathname === '/open') {
     res.write('first');
     res.on('close', () => {

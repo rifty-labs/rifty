@@ -6,6 +6,7 @@ undici 6
   connections 1
   stream "GET"
   its fetch 200 "x"
+  its fetch, br "br" 69993 "привет "
   its fetch, its own agent {"method":"GET","url":"/json"}
   open "first"
   drop "SocketError" "UND_ERR_SOCKET" "other side closed"
@@ -20,6 +21,7 @@ undici 7
   connections 1
   stream "GET"
   its fetch 200 "x"
+  its fetch, br "br" 69993 "привет "
   its fetch, its own agent {"method":"GET","url":"/json"}
   open "first"
   drop "SocketError" "UND_ERR_SOCKET" "other side closed"
@@ -34,6 +36,7 @@ undici 8
   connections 1
   stream "GET"
   its fetch 200 "x"
+  its fetch, br "br" 69993 "привет "
   its fetch, its own agent {"method":"GET","url":"/json"}
   open "first"
   drop "SocketError" "UND_ERR_SOCKET" "other side closed"
