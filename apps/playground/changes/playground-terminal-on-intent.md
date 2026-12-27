@@ -1,1 +1,1 @@
-- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message. Focus requests stay with the project that made them.
+- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message. Agent commands reveal the terminal without taking keyboard focus from an edit. User focus requests stay with their project and tab.

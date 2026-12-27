@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from 'solid-js';
+import { Show, createSignal } from 'solid-js';
 import type { TerminalPanel } from './TerminalPanel.tsx';
 
 type Renderer = typeof TerminalPanel;
@@ -43,14 +43,7 @@ export async function waitForTerminalPanel(signal?: AbortSignal): Promise<void> 
   if (message) throw new Error(message);
 }
 
-type SlotProps = Omit<Parameters<Renderer>[0], 'focusRequest'> & { focusEpoch?: number };
-
-export function TerminalSlot(props: SlotProps) {
-  // Remember where focus was requested, even if the renderer is still loading.
-  const [focusRequest, setFocusRequest] = createSignal<{ from: Element | null }>();
-  createEffect(() => {
-    setFocusRequest(props.focusEpoch ? { from: document.activeElement } : undefined);
-  });
+export function TerminalSlot(props: Parameters<Renderer>[0]) {
   return (
     <Show
       when={renderer()}
@@ -61,7 +54,7 @@ export function TerminalSlot(props: SlotProps) {
         </Show>
       }
     >
-      {(Panel) => <Panel {...props} focusRequest={focusRequest()} />}
+      {(Panel) => <Panel {...props} />}
     </Show>
   );
 }

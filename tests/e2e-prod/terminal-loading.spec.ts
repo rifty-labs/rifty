@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Page, type Route, expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { agentModelServer } from '../e2e/fixtures/agent-model-server.ts';
 import {
   pickStarter,
@@ -51,13 +51,20 @@ test('the idle chooser fetches no terminal renderer JS, opening a starter mounts
   await expect.poll(() => terminalBuffer(page), { timeout: 60_000 }).toMatch(/VITE v.*ready/u);
 });
 
-async function holdPanel(page: Page) {
-  let release!: (route: Route) => void;
-  const request = new Promise<Route>((resolve) => {
+async function holdRequest(page: Page, match: (url: URL) => boolean) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route((url) => url.pathname === panelChunk, release);
-  return async () => (await request).continue();
+  await page.route(match, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+function holdPanel(page: Page) {
+  return holdRequest(page, (url) => url.pathname === panelChunk);
 }
 
 test('a slow renderer mounts only current tabs, drains first stdout and honors new shell focus', async ({
@@ -80,7 +87,7 @@ test('a slow renderer mounts only current tabs, drains first stdout and honors n
   await page.getByRole('button', { name: 'New terminal' }).click();
   await expect(panel.getByText('Loading terminal…').filter({ visible: true })).toBeVisible();
   await expect(panel.locator('.xterm')).toHaveCount(0);
-  await release();
+  release();
   await expect(panel.locator('.xterm')).toHaveCount(2);
   await expect(page.getByTestId('terminal').locator('.xterm-helper-textarea')).toBeFocused();
   await expect.poll(() => terminalBuffer(page, 0)).toMatch(/VITE v.*ready/u);
@@ -91,6 +98,23 @@ test('a slow renderer mounts only current tabs, drains first stdout and honors n
   await page.getByTestId('problems-tab').click();
   await panel.getByRole('tab', { name: 'Terminal 1' }).click();
   expect(await terminalBuffer(page)).toContain(command);
+  const input = page.getByTestId('terminal').locator('.xterm-helper-textarea');
+  await expect(input).toBeFocused();
+  await page.getByRole('button', { name: 'New terminal' }).click();
+  await expect(panel.getByRole('tab', { name: 'Terminal 2' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(input).toBeFocused();
+  await page.getByRole('button', { name: 'Close Terminal 2', exact: true }).click();
+  await expect(panel.getByRole('tab', { name: 'Terminal 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(input).toBeFocused();
+  await page.keyboard.insertText('echo AFTER_CLOSE');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => terminalBuffer(page)).toMatch(/> echo AFTER_CLOSE\s+AFTER_CLOSE\s+>/u);
   expect(errors).toEqual([]);
 });
 
@@ -108,7 +132,7 @@ test('a focus move after mount wins over the next frame', async ({ page }) => {
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await release();
+  release();
   await expect.poll(() => terminalBuffer(page)).toMatch(/>\s*$/u);
   await expect(target).toBeFocused();
 });
@@ -121,50 +145,75 @@ async function openAgent(page: Page, baseUrl: string) {
   await panel.getByLabel('Base URL', { exact: true }).fill(baseUrl);
   await panel.getByLabel('Model', { exact: true }).fill('scripted');
   await panel.getByRole('button', { name: 'Apply and reset chat', exact: true }).click();
-  async function requestShell(message: string) {
+  async function send(message: string) {
     await page.getByTestId('problems-tab').click();
     await panel.getByLabel('Message', { exact: true }).fill(message);
     await panel.getByRole('button', { name: 'Send', exact: true }).click();
+  }
+  async function expectRevealed() {
     // Only showTerminal reveals the tab from Problems.
     await expect(page.getByRole('tab', { name: 'Agent', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
     );
   }
-  return { panel, requestShell };
+  async function requestShell(message: string) {
+    await send(message);
+    await expectRevealed();
+  }
+  return { panel, send, expectRevealed, requestShell };
 }
 
-test('delayed agent presentation leaves a file name edit in progress', async ({ page }) => {
-  test.setTimeout(120_000);
-  const release = await holdPanel(page);
-  const model = await agentModelServer([
-    [{ name: 'shell', args: { command: 'echo STILL_EDITING' } }],
-    'Done.',
-  ]);
-  try {
-    const { panel, requestShell } = await openAgent(page, model.baseUrl);
-    await requestShell('Run a command.');
-    await page.getByRole('button', { name: 'New file', exact: true }).click();
-    const name = page.getByLabel('File name', { exact: true });
-    await name.fill('unfinished-filename');
-    await release();
-    await expect
-      .poll(() => terminalBuffer(page))
-      .toMatch(/> echo STILL_EDITING\s+STILL_EDITING\s+>/u);
-    await expect(panel).toHaveAttribute('data-status', 'done');
-    // Blur submits the name, even if focus is immediately restored.
-    await expect(name).toBeFocused();
-    await expect(name).toHaveValue('unfinished-filename');
-    await page.keyboard.press('Escape');
-    await expect(name).toHaveCount(0);
-    await expect(page.getByRole('treeitem', { name: /unfinished-filename/ })).toHaveCount(0);
-    const check = 'test ! -e unfinished-filename';
-    await runTerminalLineSettled(page, check);
-    expect(await terminalHistoryExitCode(page, check)).toBe(0);
-  } finally {
-    await model.close();
-  }
-});
+for (const timing of ['edit after reveal', 'edit before reveal', 'warm with prior user focus']) {
+  test(`agent leaves a file name editable — ${timing}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const warm = timing === 'warm with prior user focus';
+    const release = warm ? undefined : await holdPanel(page);
+    const model = await agentModelServer([
+      [{ name: 'shell', args: { command: 'echo STILL_EDITING' } }],
+      'Done.',
+    ]);
+    try {
+      const releaseModel = await holdRequest(page, (url) => url.href.startsWith(model.baseUrl));
+      const { panel, send, expectRevealed } = await openAgent(page, model.baseUrl);
+      if (warm) {
+        await page.getByRole('button', { name: 'New terminal' }).click();
+        await expect(page.getByTestId('terminal').locator('.xterm-helper-textarea')).toBeFocused();
+      }
+      await send('Run a command.');
+      if (warm) await page.getByRole('button', { name: 'Collapse panel' }).click();
+      const name = page.getByLabel('File name', { exact: true });
+      const begin = async () => {
+        await page.getByRole('button', { name: 'New file', exact: true }).click();
+        await expect(name).toBeFocused();
+      };
+      if (timing !== 'edit after reveal') await begin();
+      if (warm) await page.keyboard.insertText('unfinished-filename');
+      releaseModel();
+      await expectRevealed();
+      if (timing === 'edit after reveal') await begin();
+      if (!warm) await page.keyboard.insertText('unfinished-filename');
+      release?.();
+      await expect
+        .poll(() => terminalBuffer(page))
+        .toMatch(/> echo STILL_EDITING\s+STILL_EDITING\s+>/u);
+      await expect(panel).toHaveAttribute('data-status', 'done');
+      await expect(page.getByTestId('terminal')).toBeVisible();
+      // Blur submits the name, even if focus is immediately restored.
+      await expect(name).toBeFocused();
+      await page.keyboard.insertText('-more');
+      await expect(name).toHaveValue('unfinished-filename-more');
+      await page.keyboard.press('Escape');
+      await expect(name).toHaveCount(0);
+      await expect(page.getByRole('treeitem', { name: /unfinished-filename/ })).toHaveCount(0);
+      const check = 'test ! -e unfinished-filename && test ! -e unfinished-filename-more';
+      await runTerminalLineSettled(page, check);
+      expect(await terminalHistoryExitCode(page, check)).toBe(0);
+    } finally {
+      await model.close();
+    }
+  });
+}
 
 test('agent shell waits for presentation on a deep-linked project', async ({ page }) => {
   test.setTimeout(120_000);
@@ -183,7 +232,7 @@ test('agent shell waits for presentation on a deep-linked project', async ({ pag
     await page.keyboard.press('Control+k');
     const search = page.getByTestId('command-palette').locator('input');
     await expect(search).toBeFocused();
-    await release();
+    release();
     await expect.poll(() => terminalBuffer(page)).toMatch(/> echo PANEL_READY\s+PANEL_READY\s+>/u);
     expect(await terminalBuffer(page)).not.toContain('CANCELLED_BEFORE_MOUNT');
     await expect(panel).toHaveAttribute('data-status', 'done');

@@ -193,7 +193,7 @@ export function App(props: AppProps) {
   const [agentPreview, setAgentPreview] = createSignal<PreviewPanelTarget>();
   const [sessions, setSessions] = createSignal<readonly TerminalSessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = createSignal('');
-  const [terminalFocusEpoch, setTerminalFocusEpoch] = createSignal(0);
+  const [terminalReveal, setTerminalReveal] = createSignal<{ focusId?: string }>();
   const [terminalHistory, setTerminalHistory] = createSignal<readonly TerminalHistoryRecord[]>(
     props.terminalPersistence.initialHistory,
   );
@@ -529,7 +529,7 @@ export function App(props: AppProps) {
     setSessions([]);
     await project.terminal.dispose();
     project.mirror.dispose();
-    setTerminalFocusEpoch(0);
+    setTerminalReveal(undefined);
     setActiveSessionId('');
     setScmSnapshot({ history: [], changes: [] });
     setPreviewPorts([]);
@@ -594,7 +594,6 @@ export function App(props: AppProps) {
           ? { kind: 'node-cli', displayName: preset.label }
           : undefined,
       );
-      setActiveSessionId(run.id);
       setRunState('starting');
       persistTerminalSession(project, run.id);
       void run.ready.then(
@@ -1187,8 +1186,7 @@ export function App(props: AppProps) {
       flashError('Open a project before creating a terminal');
       return;
     }
-    project.terminal.createSession();
-    setTerminalFocusEpoch((epoch) => epoch + 1);
+    setTerminalReveal({ focusId: project.terminal.createSession().id });
   }
 
   async function stopPrimaryProject(): Promise<void> {
@@ -1695,13 +1693,17 @@ export function App(props: AppProps) {
               collapsed={layout.consoleCollapsed()}
               sessions={sessions()}
               activeSessionId={activeSessionId()}
-              terminalFocusEpoch={terminalFocusEpoch()}
+              terminalReveal={terminalReveal()}
               onToggleCollapse={layout.toggleConsole}
-              onSelectSession={(id) => bound()?.terminal.select(id)}
+              onSelectSession={(id) => {
+                bound()?.terminal.select(id);
+                setTerminalReveal({ focusId: id });
+              }}
               onCreateSession={createTerminal}
-              onCloseSession={(id) => {
+              onCloseSession={(id, active) => {
                 terminalWriters.delete(id);
                 const closing = bound()?.terminal.closeSession(id);
+                if (active) setTerminalReveal({ focusId: activeSessionId() });
                 void closing?.catch((error: unknown) => {
                   flashError(`Terminal close failed: ${errorMessage(error)}`);
                 });
@@ -1734,7 +1736,7 @@ export function App(props: AppProps) {
                 preview={() => (bound() === project ? agentPreview() : undefined)}
                 showTerminal={(signal) => {
                   if (layout.consoleCollapsed()) layout.toggleConsole();
-                  setTerminalFocusEpoch((epoch) => epoch + 1);
+                  setTerminalReveal({});
                   return waitForTerminalPanel(signal);
                 }}
                 onClose={() => setChatOpen(false)}

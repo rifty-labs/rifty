@@ -22,12 +22,12 @@ export function BottomPanel(props: {
   collapsed: boolean;
   sessions: readonly TerminalSessionSnapshot[];
   activeSessionId: string;
-  terminalFocusEpoch?: number;
+  terminalReveal?: { readonly focusId?: string };
   modeHint?: TerminalModeHint;
   onToggleCollapse(): void;
   onSelectSession(id: string): void;
   onCreateSession(): void;
-  onCloseSession(id: string): void;
+  onCloseSession(id: string, active: boolean): void;
   attach(id: string, write: (chunk: string, stream?: 'stdout' | 'stderr') => void): void;
   bindPresenter?(id: string, presenter: TerminalCommandPresenter): () => void;
   onLine(
@@ -63,8 +63,13 @@ export function BottomPanel(props: {
     return n;
   });
 
+  // Agent commands reveal the panel. Only a user action targets a tab for focus.
+  const focusRequest = createMemo(() => {
+    const id = props.terminalReveal?.focusId;
+    return id ? { id, from: document.activeElement } : undefined;
+  });
   createEffect(() => {
-    if ((props.terminalFocusEpoch ?? 0) > 0) setView('terminal');
+    if (props.terminalReveal) setView('terminal');
   });
 
   return (
@@ -148,7 +153,7 @@ export function BottomPanel(props: {
                           title={isRunning() ? 'Close and stop the running command' : undefined}
                           onClick={(event) => {
                             event.stopPropagation();
-                            props.onCloseSession(id);
+                            props.onCloseSession(id, isActive());
                           }}
                         >
                           ×
@@ -195,7 +200,7 @@ export function BottomPanel(props: {
                   onRawInput={(data) => props.onRawInput?.(id, data)}
                   onResize={(dims) => props.onResize?.(id, dims)}
                   onLink={props.onLink}
-                  focusEpoch={id === props.activeSessionId ? props.terminalFocusEpoch : 0}
+                  focusRequest={focusRequest()?.id === id ? focusRequest() : undefined}
                   onLine={(line, dims) => props.onLine(id, line, dims)}
                   modeHint={props.modeHint}
                   completer={
