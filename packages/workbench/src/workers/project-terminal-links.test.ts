@@ -166,6 +166,22 @@ describe('ProjectTerminalFsSync links and modes (ADR-0596)', () => {
       namespace.mutationGuard?.([{ kind: 'symlink', path: '/home/project' }], () => undefined),
     ).toThrow(expect.objectContaining({ code: 'EEXIST' }));
   });
+  it('link between /tmp and the original npm image prefix /usr/local: EXDEV either way', () => {
+    const view = new ProjectTerminalFsSync(
+      installedStore(),
+      createGuestLayout('/home/project', owner, true),
+    );
+    setSyncMirror(view);
+    writeFileSync('/tmp/f', 'F');
+    mkdirSync('/usr/local/lib', { recursive: true });
+    writeFileSync('/usr/local/lib/f', 'F');
+    for (const [from, to] of [
+      ['/tmp/f', '/usr/local/lib/n'],
+      ['/usr/local/lib/f', '/tmp/n'],
+    ] as const)
+      expect(() => fs.linkSync(from, to)).toThrow(expect.objectContaining({ code: 'EXDEV' }));
+  });
+
   it('link onto a twin keeps EPERM; out of one, EXDEV (Linux EROFS onto it: backlog/runtime-js/fs-link-onto-read-only-mount-erofs)', () => {
     const store = installedStore();
     store.mkdirSync('/twin/tw@1', { recursive: true });

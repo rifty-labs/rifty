@@ -19,9 +19,13 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
 
-/** `b`: another mount; `q`: a third, without hard links; `r`/`e`: a read-only mount and an entry of it. */
+/**
+ * `b`: another mount; `q`: a third, without hard links; `r`/`e`: a read-only mount and an entry of it;
+ * `h`: a directory on the root's filesystem (Linux; rifty: above every mount).
+ */
 interface Places {
   readonly b: string;
+  readonly h: string | null;
   readonly q: string | null;
   readonly r: string | null;
   readonly e: string | null;
@@ -60,11 +64,11 @@ const show = `const names=[[E,'<E>'],[R,'<R>'],[Q,'<Q>'],[B,'<B>']].filter(([p])
 const tag=(s)=>names.reduce((t,[p,n])=>t.split(p).join(n),s);
 const show=(e)=>e?tag(JSON.stringify([e.name,Object.entries(e),e.message])):'ok';`;
 
-function linkCase({ b, q, r, e }: Places): ParityCase {
-  const places = JSON.stringify([b, q, r, e]);
+function linkCase({ b, h, q, r, e }: Places): ParityCase {
+  const places = JSON.stringify([b, h, q, r, e]);
   return {
     cwd: '/home/project',
-    code: `const fs=require('fs');const [B,Q,R,E]=${places};const A='a';
+    code: `const fs=require('fs');const [B,H,Q,R,E]=${places};const A='a';
 ${show}
 for(const d of [A,B]){fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/f','F');fs.writeFileSync(d+'/e','E');fs.mkdirSync(d+'/d');
  fs.symlinkSync('nowhere',d+'/dangling');fs.symlinkSync('loop',d+'/loop');}
@@ -77,8 +81,9 @@ for(const [X,Y] of [[A,B],[B,A]])rows.push([X+'/f',Y+'/n'],[X+'/d',Y+'/n'],[X+'/
  [X+'/f',Y],[X+'/d/',Y+'/n']);
 // One mount: a directory's EPERM (Linux on every filesystem), a file's on mqueue below.
 rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
-// Above every mount, both names (Linux: the root's own filesystem): a directory's EPERM.
-rows.push(['/','/rifty-link-new']);
+// Above every mount, both names (Linux: the root's filesystem): EPERM — uid 0 for a directory,
+// others by protected_hardlinks (0: EACCES). Not / itself, which uid 0 in a container reads EACCES.
+if(H)rows.push([H,'/rifty-link-new']);
 // Above every mount against another, either way (Linux: the root's filesystem; a new name in its
 // unwritable directory): EXDEV.
 rows.push([B+'/f','/rifty-link-new'],['/',B+'/n']);
@@ -88,7 +93,7 @@ rows.push([A+'/B/f',A+'/n'],[A+'/B/',A+'/n'],[A+'/f',A+'/B/n'],[B+'/d',A+'/B/n']
 if(Q)rows.push([A+'/f',Q+'-b'],[A+'/f',Q+'-a'],[A+'/f',Q+'-b/'],[Q+'-a',A+'/n'],[Q+'-a',B+'/n'],[Q+'-a',Q+'-b']);
 // A free name on it: Linux EROFS, rifty EPERM (backlog/runtime-js/fs-link-onto-read-only-mount-erofs).
 if(R)rows.push([A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,A+'/n']);
-console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R);
+console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R,'root fs',!!H);
 const sync=(r)=>{try{fs.linkSync(...r);return 'ok'}catch(e){return show(e)}};
 (async()=>{
  for(const r of rows){
@@ -133,12 +138,14 @@ describe.runIf(process.platform === 'linux')('link across mounts answers as Linu
   const readOnly = readOnlyMount();
   const node: Places = {
     b: `/dev/shm/rifty-${id}`,
+    h: statSync('/home').dev === statSync('/').dev ? '/home' : null,
     q: mqueue ? `/dev/mqueue/rifty-${id}` : null,
     r: readOnly?.r ?? null,
     e: readOnly?.e ?? null,
   };
   const rifty: Places = {
     b: '/tmp/b',
+    h: '/home',
     q: mqueue ? '/home/rifty/q' : null,
     r: readOnly ? '/ro' : null,
     e: readOnly ? '/ro/f' : null,

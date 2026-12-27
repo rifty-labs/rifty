@@ -6,7 +6,7 @@
  * `replica-persistence.spec.ts` is) — the store's sync mirror, which every fs call walks, is.
  */
 import { OpfsFsSync } from '@riftydev/vfs';
-import { MemoryFsSync, dirname } from '@riftydev/vfs/internal';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { createGuestLayout } from '../../../packages/workbench/src/workers/guest-layout.ts';
 import { ProjectTerminalFsSync } from '../../../packages/workbench/src/workers/project-terminal-namespace.ts';
 
@@ -24,12 +24,8 @@ class GuestMountsStore extends ProjectTerminalFsSync {
     this.mountTwin('/ro', '/owner/ro');
   }
 
-  loadFixture(files: Readonly<Record<string, string>>): void {
-    for (const [path, text] of Object.entries(files)) {
-      this.mkdirSync(dirname(path), { recursive: true });
-      this.writeFileSync(path, new TextEncoder().encode(text));
-    }
-  }
+  /** No setup: `validateRunOptions` refuses it (rooted at `/`, above every mount). */
+  loadFixture(_files: Readonly<Record<string, string>>): void {}
 }
 
 export function caseStore(
