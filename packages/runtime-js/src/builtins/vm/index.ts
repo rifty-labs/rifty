@@ -214,9 +214,10 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
+  // Before the name is taken: a text it refuses is not kept.
+  const { source, shifts } = rewriteScript(code);
   const sourceURL = named && endlessScriptURL(named, code);
   if (sourceURL !== named) installStackProjection();
-  const { source, shifts } = rewriteScript(code);
   if (sourceURL) {
     setColumnShifts(sourceURL, shifts);
     setScriptFile(sourceURL);

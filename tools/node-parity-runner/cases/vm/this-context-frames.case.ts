@@ -27,6 +27,12 @@ export default {
         try { way === 'compileFunction' ? vm.compileFunction('nope', [], options)() : way === 'runInThisContext' ? vm.runInThisContext(' nope', options) : way === 'Script' ? new vm.Script(' nope', options).runInThisContext() : vm.runInNewContext(' nope', {}, options); }
         catch (e) { console.log('  top', e.stack.split('\\n').find((l) => l.startsWith('    at '))); }
       }
+    // One name, several texts, and one of them again: each run has its own offsets.
+    vm.runInThisContext('0', '/v/same.js');
+    for (const offsets of [{}, { lineOffset: 3 }, {}, { columnOffset: 5 }, { lineOffset: 3 }, {}])
+      for (const again of ['(() => new Error())()', '\\n (() => new Error())()'])
+        for (const filename of ['/v/same.js', '/v/other.js', undefined])
+          console.log(JSON.stringify(offsets), vm.runInThisContext(again, { filename, ...offsets }).stack.split('\\n')[1]);
     const shapes = [
       '(() => new Error())()',
       '({ m: () => new Error() }).m()',
