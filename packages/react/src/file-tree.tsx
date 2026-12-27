@@ -1,6 +1,6 @@
 import { FileConflictError, type ProjectFileEntry, type ProjectFiles } from '@riftydev/workbench';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import type { EditorSession } from './editor-session.ts';
+import { type EditorSession, isExcludedPath } from './editor-session.ts';
 import { useProject } from './provider.tsx';
 
 export interface RiftyFileTreeProps {
@@ -9,6 +9,8 @@ export interface RiftyFileTreeProps {
 }
 
 type Action = { kind: 'create' } | { kind: 'rename' | 'delete'; source: ProjectFileEntry };
+
+const pathStyle = { whiteSpace: 'break-spaces' } as const;
 
 function basename(path: string) {
   return path.slice(path.lastIndexOf('/') + 1);
@@ -68,14 +70,7 @@ function FileTreeView({
 
   useEffect(() => {
     if (!path || selected || disabled || editor.path !== path) return;
-    // Initial paths inside excluded directories aren't represented in the source tree.
-    if (
-      path
-        .split('/')
-        .slice(1, -1)
-        .some((part) => snapshot.excludedDirectoryNames.includes(part))
-    )
-      return;
+    if (isExcludedPath(path, snapshot)) return;
     try {
       editor.selectPath(null);
       setAction(undefined);
@@ -166,7 +161,7 @@ function FileTreeView({
           <li key={path}>
             {kind === 'dir' ? (
               <details open>
-                <summary>{basename(path)}</summary>
+                <summary style={pathStyle}>{basename(path)}</summary>
                 {listing(`${path}/`)}
               </details>
             ) : kind === 'file' ? (
@@ -174,12 +169,13 @@ function FileTreeView({
                 type="button"
                 disabled={disabled}
                 aria-current={editor.path === path || undefined}
+                style={pathStyle}
                 onClick={() => open(path)}
               >
                 {basename(path)}
               </button>
             ) : (
-              <span>{basename(path)} (link)</span>
+              <span style={pathStyle}>{basename(path)} (link)</span>
             )}
           </li>
         ))}
@@ -223,7 +219,7 @@ function FileTreeView({
       {action && (
         <div key={action.kind}>
           {action.kind === 'delete' ? (
-            <>Delete {action.source.path}?</>
+            <span style={pathStyle}>Delete {action.source.path}?</span>
           ) : (
             <input
               aria-label="File name"
@@ -252,8 +248,15 @@ function FileTreeView({
           </button>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
-      {stale && !disabled && <output>{editor.path} changed. Reopen the file to refresh it.</output>}
+      {pending && <output>Updating files…</output>}
+      {error && (
+        <p role="alert" style={pathStyle}>
+          {error}
+        </p>
+      )}
+      {stale && !disabled && (
+        <output style={pathStyle}>{editor.path} changed. Reopen the file to refresh it.</output>
+      )}
       {listing('/')}
     </section>
   );

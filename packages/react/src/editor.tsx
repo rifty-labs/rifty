@@ -107,7 +107,7 @@ function EditorView({
   const error = current?.error ?? editor.error;
   return (
     <section aria-label="Editor" className={className} style={style} ref={themeRef(theme, style)}>
-      <span>{path ?? 'Select a file'}</span>
+      <span style={{ whiteSpace: 'break-spaces' }}>{path ?? 'Select a file'}</span>
       {path && (
         <>
           <output>

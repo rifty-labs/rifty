@@ -177,6 +177,10 @@ async function previewStyles(browser, url) {
   await compare(undefined, false);
   await compare({ border: 'none' }, false);
   await compare(undefined);
+  await compare({ borderWidth: 4, borderColor: 'red' });
+  await compare({ borderWidth: 4 });
+  await expect(page.locator(frame)).toHaveCSS('border-width', '4px');
+  await compare(undefined);
   for (const style of [
     { all: 'unset' },
     { all: 'unset', borderTop: '4px dotted red' },

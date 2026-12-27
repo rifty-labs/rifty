@@ -19,7 +19,8 @@ The packed example verifies all three together. For the components alone,
 Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
 runs on the host origin. Keep sensitive app data off that origin.
 
-1. Run [copy-assets.mjs](../../apps/embed-example/copy-assets.mjs) before
+1. Place [copy-assets.mjs](../../apps/embed-example/copy-assets.mjs) beside
+   `vite.config.ts` in the app root. Run `node copy-assets.mjs` before
    `vite build` or `vite`. It copies the complete Workbench asset directory
    to `build/public/rifty/` and its service worker to `build/public/sw.js`.
    The example sets `publicDir` to `build/public`. Reserve `rifty/` and
@@ -155,7 +156,9 @@ from split views and replay.
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and
 `--rifty-preview-background` override class rules. Inline `style` takes
-precedence. The package adds no global CSS.
+precedence. Avoid mixing conflicting shorthand and longhand styles across
+renders. For example, removing `border` can clear an unchanged `borderTopWidth`
+in React. The package adds no global CSS.
 
 ## Project files
 
@@ -174,6 +177,8 @@ With Monaco mounted, rename and delete wait for the file read and editor
 load. You can rename or delete binary files and files with mixed line
 endings even when Monaco cannot edit them. Hiding the tree during a file
 operation preserves the resulting selection and any error on return.
+Manifest changes can wait for an active install. The tree shows
+**Updating files…** while a change is pending.
 While editing or saving you can still expand folders. Save or discard
 before switching files or changing the tree.
 

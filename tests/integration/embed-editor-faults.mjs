@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { hasWorkbenchClaim } from './embed-dev-loop.mjs';
 import { guestWriteDuringDelete, manageNonTextFiles, unmountDuringCreate } from './embed-files.mjs';
 
-async function closeDuringInstall(browser, url) {
+async function blockInstall(browser, url, query) {
   const page = await browser.newPage();
   let blocked;
   await page.context().route(
@@ -13,8 +13,15 @@ async function closeDuringInstall(browser, url) {
     },
     { times: 1 },
   );
-  await page.goto(new URL('editor.html?manifest', url).href);
+  await page.goto(new URL(`editor.html?${query}`, url).href);
   await expect.poll(() => Boolean(blocked), { timeout: 60_000 }).toBe(true);
+  assert.equal(await hasWorkbenchClaim(page), true);
+  assert.ok(page.workers().length > 0);
+  return page;
+}
+
+async function closeDuringInstall(browser, url) {
+  const page = await blockInstall(browser, url, 'manifest');
   await page.getByText('Toggle editor').click();
   const lines = page.locator('.code .view-lines');
   await expect(lines).toContainText('vite');
@@ -39,7 +46,53 @@ async function closeDuringInstall(browser, url) {
   await page.close();
 }
 
+async function closeDuringRename(browser, url) {
+  const page = await blockInstall(browser, url, 'excluded');
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (entry) => {
+    if (/Workbench close failed|Run close failed/u.test(entry.text())) errors.push(entry.text());
+  });
+  await page.getByText('Workspace files', { exact: true }).press('Enter');
+  await page.getByText('Toggle editor').click();
+  const lines = page.locator('.code .view-lines');
+  const files = page.getByRole('region', { name: 'Project files' });
+  const button = (name) => files.getByRole('button', { name, exact: true });
+  const input = files.getByRole('textbox', { name: 'File name' });
+  await expect(lines).toContainText('generated output');
+  await expect(button('result.txt')).toHaveCount(0);
+  await button('New file').click();
+  await input.fill('index.html');
+  await input.press('Enter');
+  await expect(files.getByRole('alert')).toContainText('/index.html already exists');
+  await expect(lines).toContainText('generated output');
+
+  const names = files.locator('li button').filter({ hasText: /^a +b\.txt$/u });
+  assert.deepEqual((await names.allInnerTexts()).sort(), ['a  b.txt', 'a b.txt']);
+  await names.filter({ hasText: /^a {2}b\.txt$/u }).click();
+  await expect(lines).toContainText('two spaces');
+  assert.equal(await page.locator('.code > span').first().innerText(), '/a  b.txt');
+  await button('Delete').click();
+  assert.ok((await files.innerText()).includes('Delete /a  b.txt?'));
+  await button('Cancel').click();
+
+  await button('package.json').click();
+  await expect(lines).toContainText('vite');
+  await button('Rename').click();
+  await input.fill('saved.json');
+  await input.press('Enter');
+  await expect(files).toHaveAttribute('aria-busy', 'true');
+  await expect(files.getByRole('status')).toHaveText('Updating files…');
+  await expect(button('New file')).toBeDisabled();
+  await page.getByText('Toggle project').click();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 export async function proveEditorFaults(browser, url) {
+  await closeDuringRename(browser, url);
   await closeDuringInstall(browser, url);
   const page = await browser.newPage();
   const downloads = [];

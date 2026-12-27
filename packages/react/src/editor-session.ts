@@ -3,7 +3,16 @@ import {
   type ProjectDocuments,
   ProjectFileOperationError,
   type ProjectFiles,
+  type ProjectFilesSnapshot,
 } from '@riftydev/workbench';
+
+// initialPath may be inside a directory omitted from the source snapshot.
+export function isExcludedPath(path: string, snapshot: ProjectFilesSnapshot) {
+  return path
+    .split('/')
+    .slice(1, -1)
+    .some((part) => snapshot.excludedDirectoryNames.includes(part));
+}
 
 function saveError(cause: unknown) {
   if (!(cause instanceof ProjectFileOperationError)) return String(cause);
@@ -118,11 +127,13 @@ export function createEditorSession(
       } catch (cause) {
         if (closed) return;
         fileFailure = cause;
-        next = files
-          .snapshot()
-          .entries.some((entry) => entry.path === previous && entry.kind === 'file')
-          ? previous
-          : null;
+        const snapshot = files.snapshot();
+        next =
+          previous &&
+          (isExcludedPath(previous, snapshot) ||
+            snapshot.entries.some((entry) => entry.path === previous && entry.kind === 'file'))
+            ? previous
+            : null;
       } finally {
         filePending = false;
       }

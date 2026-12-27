@@ -18,6 +18,9 @@ function project(id: string, text: string | Uint8Array) {
       '/index.html': '<h1>Ready</h1>',
       '/file.txt': text,
       '/mixed.txt': 'one\r\ntwo\n',
+      '/dist/result.txt': 'generated output',
+      '/a b.txt': 'single space',
+      '/a  b.txt': 'two spaces',
       '/vite.config.mjs': `import fs from 'node:fs'
 export default {plugins: [{name:'writer', configureServer(server) {
   server.middlewares.use('/file-bytes', (req,res) => {
@@ -90,7 +93,13 @@ function Host() {
         <RiftyProvider
           options={options}
           project={active}
-          initialPath={location.search === '?manifest' ? '/package.json' : '/file.txt'}
+          initialPath={
+            location.search === '?manifest'
+              ? '/package.json'
+              : location.search === '?excluded'
+                ? '/dist/result.txt'
+                : '/file.txt'
+          }
           onEditorBusyChange={(busy) => setForm({ busy })}
           onUnsavedDocument={setDraft}
         >
