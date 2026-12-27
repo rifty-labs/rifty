@@ -282,12 +282,11 @@ export function createPreviewInterceptor(
 
     if (direct) {
       const frameClientId = resultingClientId || clientId;
-      if (navigates)
-        frames.set(
-          frameClientId,
-          { port: direct.port, copiedTopLevel: isTopLevelPreviewNavigation(request) },
-          false,
-        );
+      if (navigates) {
+        const copiedTopLevel = isTopLevelPreviewNavigation(request);
+        frames.set(frameClientId, { port: direct.port, copiedTopLevel }, false);
+        event.waitUntil(frames.save());
+      }
       const answer = route(direct, () => {
         // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
         // browsers do not expose `request.destination` for later module requests, so a known

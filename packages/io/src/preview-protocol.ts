@@ -143,6 +143,8 @@ export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
 export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
 /** Page → SW: I answer {@link PREVIEW_OPENER_ASK}. */
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
+/** A frame's page that goes → SW: `urls`, the addresses of its history. */
+export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
 
 export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */

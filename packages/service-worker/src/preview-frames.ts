@@ -11,10 +11,12 @@
 import {
   PREVIEW_CHILD_CLAIM,
   PREVIEW_OPENER_ASK,
+  PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   type PreviewOpenerQuestion,
   parsePreviewPath,
 } from '@riftydev/io';
+import { SW_PREVIEW_GOODBYE } from './protocol.ts';
 
 export interface PreviewFrame {
   readonly port: number;
@@ -26,13 +28,18 @@ interface KnownClient {
   readonly at: number;
   /**
    * Its script answers questions: a JSON page, one whose CSP blocks the script, a hung one do not.
-   * Undefined after a SW restart: only asking tells.
+   * Undefined for a page this SW did not serve: only asking tells.
    */
   readonly listens: boolean | undefined;
+  /** It left its frame: the addresses of its history, for "back" from another site. */
+  readonly left?: readonly string[];
 }
 
 /** A navigation the pages are asked about waits this long, then belongs to the host. */
 export const PREVIEW_OPENER_TIMEOUT_MS = 3_000;
+
+/** "Back" to a page that left finds its port for this long. */
+const LEFT_FOR_MS = 30 * 60_000;
 
 /** One record: the pages by client id. The SW is stopped after 30 s without an event. */
 const STORE = 'rifty-preview-frames';
@@ -42,6 +49,8 @@ const PRUNE_ABOVE = 256;
 /** `clients` lists no document before it commits: a younger entry is not a dead one. */
 const COMMIT_GRACE_MS = 60_000;
 
+const isBackable = ({ left, at }: KnownClient): boolean =>
+  left !== undefined && Date.now() - at < LEFT_FOR_MS;
 const isNameless = (client: Client): boolean => !client.url || client.url.startsWith('about:');
 
 export class PreviewFrames {
@@ -51,7 +60,8 @@ export class PreviewFrames {
   /** The page asked under a token: a child's claim names the token, never a port. */
   readonly #asked = new Map<string, PreviewFrame>();
   #pruning = false;
-  /** Pages of the SW's previous run live on, so the host's bridges are about to announce themselves. */
+  #saved = Promise.resolve();
+  /** Pages of the SW's previous run live on, or can be come back to, so the host's bridges are about to announce themselves. */
   restarted = false;
   /** Until the pages of the SW's previous run are known again. */
   restoring: Promise<void> | undefined;
@@ -96,14 +106,16 @@ export class PreviewFrames {
   }
 
   /** Keeps the known pages for the SW's next run; the event waits for it, its answer does not. */
-  async save(): Promise<void> {
+  save(): Promise<void> {
+    this.#saved = this.#saved.then(() => this.#save());
+    return this.#saved;
+  }
+
+  async #save(): Promise<void> {
     await this.restoring;
     try {
       const store = await this.#scope.caches.open(STORE);
-      // Read as it is written: of two saves at once the last one written knows both pages.
-      const pages = [...this.#known].flatMap(([id, { kind }]) =>
-        kind === 'host' ? [] : [[id, kind]],
-      );
+      const pages = [...this.#known].filter(([, { kind }]) => kind !== 'host');
       await store.put(RECORD, Response.json(pages));
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages are not kept over a restart', error);
@@ -111,19 +123,25 @@ export class PreviewFrames {
   }
 
   async #restore(): Promise<void> {
-    let pages = new Map<string, PreviewFrame>();
+    let pages = new Map<string, KnownClient>();
     try {
       const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
       if (record) pages = new Map(await record.json());
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
+    for (const [id, page] of pages) {
+      if (!isBackable(page)) continue;
+      this.restarted = true;
+      this.#known.set(id, page);
+    }
     const clients = await this.#scope.clients.matchAll({ type: 'all', includeUncontrolled: true });
     for (const client of clients) {
-      const frame = pages.get(client.id) ?? this.#frameOf(client);
-      if (frame) {
+      const page = pages.get(client.id);
+      const frame = page?.kind ?? this.#frameOf(client);
+      if (frame && frame !== 'host') {
         this.restarted = true;
-        if (typeof this.get(client.id) !== 'object') this.set(client.id, frame);
+        if (typeof this.get(client.id) !== 'object') this.set(client.id, frame, page?.listens);
       } else if (!isNameless(client)) this.set(client.id, 'host');
     }
   }
@@ -147,18 +165,29 @@ export class PreviewFrames {
       });
       const claimed = this.get(clientId);
       frame = claimed === undefined || claimed === 'host' ? opener : claimed;
+      // No live page's: "back" to one that left. A tab's is the host's, its user can type an address.
+      if (client === undefined && request.destination !== 'document')
+        frame ??= this.#leftAt(request.url);
     }
     if (this.get(clientId) === undefined) this.set(clientId, frame ?? 'host');
     return frame;
   }
 
   readonly onMessage = (event: ExtendableMessageEvent): void => {
-    const data = event.data as { type?: unknown; token?: unknown } | null;
+    const data: Record<string, unknown> = event.data ?? {};
     const source = event.source as Client | null;
     if (!source?.id) return;
-    if (data?.type === PREVIEW_PAGE_LISTENS) {
+    const { type, urls, ports } = data;
+    if (type === PREVIEW_PAGE_LISTENS) {
+      this.#forgetLeft([this.#frameOf(source)?.port]);
       this.#listens(source);
-    } else if (data?.type === PREVIEW_CHILD_CLAIM && typeof data.token === 'string') {
+      event.waitUntil(this.#saved);
+    } else if (type === PREVIEW_PAGE_LEFT && Array.isArray(urls)) {
+      event.waitUntil(this.#leaves(source, urls));
+    } else if (type === SW_PREVIEW_GOODBYE && Array.isArray(ports)) {
+      this.#forgetLeft(ports);
+      event.waitUntil(this.save());
+    } else if (type === PREVIEW_CHILD_CLAIM && typeof data.token === 'string') {
       // The child itself sends it; a client with an address has no parent to be claimed by.
       const frame = this.#asked.get(data.token);
       if (frame && isNameless(source)) this.set(source.id, frame, false);
@@ -168,7 +197,28 @@ export class PreviewFrames {
 
   #listens(client: Client): void {
     const frame = this.#frameOf(client);
-    if (frame) this.set(client.id, frame, true);
+    if (!frame || this.#known.get(client.id)?.listens) return;
+    this.set(client.id, frame, true);
+    void this.save();
+  }
+
+  async #leaves(client: Client, left: readonly string[]): Promise<void> {
+    await this.restoring;
+    const kind = this.#frameOf(client);
+    if (kind) this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
+    await this.save();
+  }
+
+  #forgetLeft(ports: readonly unknown[]): void {
+    for (const [id, { kind, left }] of this.#known)
+      if (left && kind !== 'host' && ports.includes(kind.port)) this.#known.delete(id);
+  }
+
+  #leftAt(url: string): PreviewFrame | null {
+    for (const page of [...this.#known.values()].reverse())
+      if (page.kind !== 'host' && isBackable(page) && page.left?.includes(url.split('#')[0] ?? ''))
+        return page.kind;
+    return null;
   }
 
   #portAt(url: string | undefined): number | undefined {
@@ -206,6 +256,7 @@ export class PreviewFrames {
           // Not waited for again until it answers.
           for (const { client, frame } of pages)
             if (waiting.has(client.id)) this.set(client.id, frame, false);
+          void this.save();
           resolve(null);
         }, PREVIEW_OPENER_TIMEOUT_MS);
         for (const { client, frame } of pages) {

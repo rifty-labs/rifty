@@ -4,7 +4,7 @@
  * 5173 and 3000 through the real Service Worker.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { type Frame, type Page, expect } from '@playwright/test';
+import { type Frame, type Page, expect, test } from '@playwright/test';
 
 const root = new URL('./page-address/', import.meta.url);
 
@@ -360,33 +360,61 @@ export async function proveLinkMenu(page: Page, url: string): Promise<void> {
   await page.mouse.up({ button: 'right' });
 }
 
-/** Back from another site, and a link there that opens no page (a download). */
-export async function proveReturn(page: Page, url: string): Promise<void> {
-  const elsewhere = 'http://elsewhere.test/';
-  const program = () => shown(page, 'program');
-  await page.route(`${elsewhere}*`, (route) =>
-    route.request().url().endsWith('/none')
-      ? route.fulfill({ status: 204 })
-      : route.abort('connectionrefused'),
+const ELSEWHERE = 'http://elsewhere.test/';
+
+/** Another site: a page, and at `/file` a download. */
+async function atElsewhere(page: Page, prove: () => Promise<void>): Promise<void> {
+  const headers = {
+    'cross-origin-embedder-policy': 'require-corp',
+    'cross-origin-resource-policy': 'cross-origin',
+  };
+  await page.route(`${ELSEWHERE}**`, (route) =>
+    route.request().url().endsWith('/file')
+      ? route.fulfill({ headers: { 'content-disposition': 'attachment' }, body: 'file' })
+      : route.fulfill({ headers, contentType: 'text/html', body: '<h1>elsewhere</h1>' }),
   );
-  // The first document of a frame, and one served at its own address.
-  for (const [before, path] of [
-    ["history.replaceState({ mine: 1 }, '', '/x')", '/x'],
-    ["location.href = '/y'", '/y'],
-  ] as const) {
-    await act(await openFrame(page, `${url}x`, 'program'), before);
-    await expect.poll(program).toMatchObject({ at: path });
-    await act(frameOf(page, 'program'), `location.href = '${elsewhere}'`);
-    await expect.poll(() => page.frame({ name: 'program' })?.url()).toContain('chrome-error:');
-    await page.evaluate(() => history.back());
-    await expect.poll(program).toEqual({ seen: `5173 GET ${path}`, at: path });
-    if (path === '/x')
-      expect(await frameOf(page, 'program').evaluate(() => history.state)).toEqual({ mine: 1 });
-  }
-  await act(frameOf(page, 'program'), `location.href = '${elsewhere}none'`);
-  await expect.poll(program).toMatchObject({ at: `${new URL(url, page.url()).pathname}y` });
-  await expect.poll(program, { timeout: 15_000 }).toEqual({ seen: '5173 GET /y', at: '/y' });
-  await page.unroute(`${elsewhere}*`);
+  await prove();
+  await page.unroute(`${ELSEWHERE}**`);
+}
+
+/** Back from another site, however the page went there. */
+export async function proveReturn(page: Page, url: string): Promise<void> {
+  const program = () => shown(page, 'program');
+  const go = (steps: number) => page.evaluate((steps) => history.go(steps), steps);
+  await atElsewhere(page, async () => {
+    for (const [name, leave, steps, restarted] of [
+      ['a link', `location.href = '${ELSEWHERE}'`, -1, false],
+      ['a redirect of the program', "location.href = '/out'", -1, false],
+      ['two pages back', `location.href = '${ELSEWHERE}'`, -2, false],
+      ['a SW restart meanwhile', `location.href = '${ELSEWHERE}'`, -1, true],
+    ] as const)
+      await test.step(name, async () => {
+        const frame = await openFrame(page, `${url}x`, 'program');
+        await frame.evaluate(() => history.pushState({ mine: 1 }, '', '/route'));
+        if (steps === -2) {
+          await act(frame, "location.href = '/y'");
+          await expect.poll(program).toEqual({ seen: '5173 GET /y', at: '/y' });
+        }
+        await act(frameOf(page, 'program'), leave);
+        await expect.poll(program).toEqual({ seen: 'elsewhere', at: '/' });
+        if (restarted) await stopServiceWorker(page);
+        await go(steps);
+        await expect.poll(program).toEqual({ seen: '5173 GET /route', at: '/route' });
+        expect(await frameOf(page, 'program').evaluate(() => history.state)).toEqual({ mine: 1 });
+      });
+    // A page that left keeps no address from the host once the program is back, or its frame is gone.
+    const host = new URL(page.url()).pathname;
+    const isHost = async () =>
+      (await openFrame(page, host, 'own')).evaluate(() => document.querySelector('main') !== null);
+    const frame = await openFrame(page, url, 'program');
+    await frame.evaluate((host) => history.replaceState(null, '', host), host);
+    await act(frame, "location.href = '/y'");
+    await expect.poll(program).toEqual({ seen: '5173 GET /y', at: '/y' });
+    expect(await isHost(), 'the program went to a page of its own').toBe(true);
+    await frameOf(page, 'program').evaluate((host) => history.replaceState(null, '', host), host);
+    await page.evaluate(() => document.querySelector('[name=program]')?.remove());
+    expect(await isHost(), 'the host removed the frame').toBe(true);
+  });
 }
 
 /** A blank frame, a blank window or a click on `#top` of a program says nothing of others' navigations. */
@@ -533,6 +561,44 @@ export async function proveBlockedScript(page: Page, url: string): Promise<void>
 
 type Write = (path: string, text: string) => Promise<void>;
 
+/** A download from another site changes no address a router reads, then or on the way back. */
+async function proveRoutersAfterDownload(
+  page: Page,
+  url: string,
+  shows: (route: string) => Promise<void>,
+): Promise<void> {
+  const program = page.frameLocator('[name=program]');
+  await atElsewhere(page, async () => {
+    await openFrame(page, url, 'program');
+    await shows('home');
+    // Every address the page has, from the click on.
+    await frameOf(page, 'program').evaluate(() => {
+      const at = new Set<string>();
+      Reflect.set(window, 'addresses', at);
+      setInterval(() => at.add(location.pathname), 1);
+    });
+    const download = page.waitForEvent('download');
+    await act(frameOf(page, 'program'), `location.href = '${ELSEWHERE}file'`);
+    await download;
+    await shows('home');
+    for (const router of ['react-router', 'vue-router', 'tanstack-router'])
+      await program.locator(`#${router} a`).click();
+    await shows('about');
+    await page.evaluate(() => history.go(-3));
+    await shows('home');
+    expect(
+      await frameOf(page, 'program').evaluate(() => [...Reflect.get(window, 'addresses')]),
+    ).toEqual(['/', '/about']);
+    // To the other site for good, and back: each router starts at its address.
+    await act(frameOf(page, 'program'), `location.href = '${ELSEWHERE}'`);
+    await expect(program.locator('h1')).toHaveText('elsewhere');
+    await page.evaluate(() => history.back());
+    await shows('home');
+  });
+  await openFrame(page, `${url}about`, 'program');
+  await shows('about');
+}
+
 /** React Router, Vue Router and TanStack Router on one page of a Vite dev server, and a nested HTML. */
 export async function proveRouters(page: Page, url: string, write: Write): Promise<void> {
   const program = page.frameLocator('[name=program]');
@@ -561,6 +627,7 @@ export async function proveRouters(page: Page, url: string, write: Write): Promi
     await expect(program.locator(`#${router}`)).toContainText(`${router}: about`);
   }
   expect(await frameOf(page, 'program').evaluate(() => location.pathname)).toBe('/about');
+  await proveRoutersAfterDownload(page, url, shows);
   // The same document: hot updates, not reloads.
   await frameOf(page, 'program').evaluate(() => Reflect.set(window, 'kept', true));
   await write('/word.js', "export const word = 'second';\n");

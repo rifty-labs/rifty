@@ -25,6 +25,8 @@ createServer(async (request, response) => {
     response.end(text);
   };
   if (url.pathname === '/moved') return response.writeHead(302, { location: '/login' }).end();
+  if (url.pathname === '/out')
+    return response.writeHead(302, { location: 'http://elsewhere.test/' }).end();
   if (url.pathname === '/303') return response.writeHead(303, { location: '/done' }).end();
   const target = url.searchParams.get('to');
   if (url.pathname === '/redirect')
