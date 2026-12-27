@@ -41,7 +41,6 @@ interface Row {
   // still runs in that realm, or fails during stdio setup on a frozen process.
   residue?: string | 'frozen';
   seed?: string;
-  sharedIntrinsic?: true;
   runBinStdin?: string;
 }
 
@@ -57,8 +56,7 @@ const rows: Row[] = [
     read: "console.log(process.listenerCount('exit'))",
   },
   {
-    name: 'descriptor fields inherited at exit (declared CJS namespace failure)',
-    sharedIntrinsic: true,
+    name: 'descriptor fields inherited at exit',
     change: "process.on('exit', () => { Object.prototype.value = 1; delete process._exiting });",
     read: 'console.log(process._exiting)',
   },
@@ -266,20 +264,7 @@ for (const row of rows) {
       );
       const label = JSON.stringify({ node: process.version, native, observed });
       const worker = row.residue ? 'replaced' : 'retained';
-      if (row.sharedIntrinsic) {
-        // As on main, Object.prototype.value breaks the CJS namespace getter after
-        // the next entry prints. Its _exiting value and the first exit must match Node.
-        expect(native[1]!.exitCode).toBe(0);
-        const message = expect.stringContaining('Invalid property descriptor');
-        const last = {
-          stdout: native[1]!.stdout,
-          worker,
-          ...(mode === 'runBin' ? { rejection: message } : { exitCode: 1, stderr: message }),
-        };
-        expect(observed, label).toMatchObject(
-          mode === 'line' ? [last] : [{ ...native[0], worker }, last],
-        );
-      } else if (mode === 'line') {
+      if (mode === 'line') {
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
