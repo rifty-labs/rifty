@@ -83,6 +83,10 @@ export async function proveEditorFaults(browser, url) {
   await button('Toggle border override').click();
   await expect(section).toHaveCSS('border-top-width', '5px');
   await expect(files).toHaveCSS('color', 'rgb(17, 34, 119)');
+  await button('Toggle border removal').click();
+  await expect(section).toHaveCSS('border-top-style', 'none');
+  await button('Toggle border removal').click();
+  await expect(section).toHaveCSS('border-top-width', '5px');
   assert.ok(await mounted.evaluate((element) => element.isConnected));
   await expect(lines).toContainText('Xα');
   await expect(saved).toBeEnabled();

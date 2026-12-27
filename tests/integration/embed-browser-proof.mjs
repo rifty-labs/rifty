@@ -116,6 +116,60 @@ async function invalidGate(browser, url) {
   await page.close();
 }
 
+async function previewStyles(browser, url) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.goto(new URL('preview-style.html', url).href);
+  const heading = page.frameLocator(frame).locator('h1');
+  await expect(heading).toHaveText('Live', { timeout: 120_000 });
+  const guest = await heading.elementHandle();
+  async function compare(style, themed = true) {
+    const [plain, preview] = await page.evaluate(
+      ({ style, themed }) => {
+        window.paint(style, themed);
+        return [...document.querySelectorAll('iframe')].map((node) => {
+          const css = getComputedStyle(node);
+          return [
+            css.borderTop,
+            css.borderRight,
+            css.borderBottom,
+            css.borderLeft,
+            css.backgroundColor,
+            css.padding,
+          ];
+        });
+      },
+      { style, themed },
+    );
+    assert.deepEqual(preview, plain, JSON.stringify({ style, themed }));
+  }
+  await compare(undefined, false);
+  await compare({ border: 'none' }, false);
+  await compare(undefined);
+  for (const style of [
+    { border: 'none', background: 'none' },
+    { border: 0, background: 'transparent' },
+    { border: 'var(--accent)', backgroundColor: 'yellow' },
+    { border: 'none', borderTop: '1px solid red' },
+    { border: '1px solid red', borderBottom: 'none' },
+    { borderTop: 'none', background: 'white' },
+    { borderTopWidth: 9, backgroundColor: 'yellow' },
+    { border: '', background: undefined },
+  ]) {
+    await compare({ padding: 3, ...style });
+    await compare(undefined);
+  }
+  assert.equal(await guest.evaluate((element) => element.isConnected), true);
+  await page.evaluate(() => window.closeProject());
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function strictMode(browser, url) {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -214,6 +268,7 @@ export async function proveEmbed(url, dev, proof) {
   try {
     if (dev) {
       await strictMode(browser, url);
+      await previewStyles(browser, url);
       return await invalidGate(browser, url);
     }
     await unsupported(browser, url, false);
