@@ -74,6 +74,15 @@ throw new Error('x');
 `,
   ),
   // The place: of the `throw`, of a rejection's or a microtask's error where it was made.
+  row('operand-fails', 'throw new Error(\n  null.foo,\n);\n'),
+  row(
+    'operand-calls-none',
+    "const list = { get: null };\nthrow new Error('no ' +\n  list.get());\n",
+  ),
+  row('operand-assign-fails', "throw Object.assign(new Error('a'), {\n  code: null.x });\n"),
+  row('operand-not-defined', 'throw new Error(\n  missing(),\n);\n'),
+  row('message-is-not-a', "throw new Error('x is not a function');\n"),
+  row('assigned-error', "throw Object.assign(new Error('a'), { code: 1 });\n"),
   row(
     'kept-error',
     `const e = new Error('kept');

@@ -35,31 +35,30 @@ function programOf(text: string): Program {
   }
 }
 
-/** The operand makes what is thrown: no error from before. */
-function isFresh(node: Expression): boolean {
+/** What makes the thrown value, where the operand does: no error from before. */
+function makerOf(node: Expression): Expression | undefined {
   switch (node.type) {
     case 'NewExpression':
     case 'ObjectExpression':
     case 'ArrayExpression':
     case 'Literal':
     case 'TemplateLiteral':
-      return true;
+      return node;
     case 'CallExpression': {
       const { callee } = node;
-      if (callee.type === 'Identifier') return NATIVE_ERROR.test(callee.name);
+      if (callee.type === 'Identifier') return NATIVE_ERROR.test(callee.name) ? node : undefined;
       const [first] = node.arguments;
       // `Object.assign(new Error(…), { code })`
-      return (
-        callee.type === 'MemberExpression' &&
+      return callee.type === 'MemberExpression' &&
         callee.object.type === 'Identifier' &&
         callee.object.name === 'Object' &&
         first !== undefined &&
-        first.type !== 'SpreadElement' &&
-        isFresh(first)
-      );
+        first.type !== 'SpreadElement'
+        ? makerOf(first)
+        : undefined;
     }
     default:
-      return false;
+      return undefined;
   }
 }
 
@@ -71,26 +70,36 @@ function makesError({ callee }: { readonly callee: AnyNode }): boolean {
   return name.type === 'Identifier' && ERROR_NAME.test(name.name);
 }
 
+const NOT_A = / is not a /;
+const makesNative = (node: Expression): boolean =>
+  (node.type === 'NewExpression' || node.type === 'CallExpression') &&
+  node.callee.type === 'Identifier' &&
+  NATIVE_ERROR.test(node.callee.name);
+
 /**
  * Blink gives an error made in the script that threw it the place where it was made. The `throw` it
  * left by is known when no other could have thrown it: its own, with none in the script that throws a
  * value from before, or the only such one. Else `undefined`.
  */
 export function throwOffset(text: string, made: number, message: string): number | undefined {
-  /** The `throw` around `made`; `throw`s of a value from before. */
+  /** The `throw` of what `made` makes; `throw`s of a value from before. */
   let own: number | undefined;
   const stale: number[] = [];
   let created = false;
   let known = true;
-  const visit = (node: AnyNode, thrown: number | undefined): void => {
-    let inside = thrown;
-    if (node.start === made && inside !== undefined) own = inside;
+  const visit = (node: AnyNode): void => {
     switch (node.type) {
-      case 'ThrowStatement':
+      case 'ThrowStatement': {
+        const maker = makerOf(node.argument);
+        if (maker === undefined) stale.push(node.start);
         if (node.start === made) own = made;
-        inside = isFresh(node.argument) ? node.start : undefined;
-        if (inside === undefined) stale.push(node.start);
+        else if (maker?.start === made) {
+          own = node.start;
+          // `new x.Missing()` made no error of its own.
+          if (NOT_A.test(message) && !makesNative(maker)) known = false;
+        }
         break;
+      }
       case 'MemberExpression':
       case 'Property': {
         // `generator.throw(error)`, `signal.throwIfAborted()`
@@ -101,7 +110,7 @@ export function throwOffset(text: string, made: number, message: string): number
       }
       case 'NewExpression':
       case 'CallExpression':
-        if (node.start === made && makesError(node)) created = !/ is not a /.test(message);
+        if (node.start === made && makesError(node)) created = !NOT_A.test(message);
         // V8's own place of a failed spread is another.
         if (
           made >= node.start &&
@@ -110,18 +119,13 @@ export function throwOffset(text: string, made: number, message: string): number
         )
           known = false;
         break;
-      case 'FunctionExpression':
-      case 'FunctionDeclaration':
-      case 'ArrowFunctionExpression':
-        inside = undefined;
-        break;
       default:
     }
     for (const child of Object.values(node))
       for (const next of Array.isArray(child) ? child : [child])
-        if (typeof next?.type === 'string') visit(next as AnyNode, inside);
+        if (typeof next?.type === 'string') visit(next as AnyNode);
   };
-  visit(programOf(text), undefined);
+  visit(programOf(text));
   if (own === made) return made;
   if (!known) return undefined;
   if (stale.length === 0) return own ?? (created ? undefined : made);
