@@ -7,7 +7,7 @@ The browser-side playground for rifty. SolidJS + Monaco + xterm.js.
 - `src/App.tsx` — the only Solid component the user sees. Splits into editor (left) + terminal (right).
 - `src/adapters/useRuntime.ts` — thin Solid adapter over `@riftydev/runtime-js`'s framework-agnostic controller.
 - `src/workers/worker-entry.ts` — module Worker entry; re-exports `@riftydev/runtime-js/worker`.
-- `public/sw.js` — Service Worker (static for M0; rebuilds from `@riftydev/service-worker` arrive in M7).
+- `public/sw.js` — Service Worker, built from `packages/service-worker/src/sw.ts` by `build/sw-plugin.ts` with every Vite command; not in git (ADR-0016).
 - `vite.config.ts` — sets COOP/COEP headers required for cross-origin isolation (D-001) and proxies local-dev `/npm-registry` to npmjs.org (D-004). Production keeps the relative `/npm-registry` base; Netlify rewrites it to npmjs.org (`public/_redirects`, ADR-0528).
 
 ## Constraints
