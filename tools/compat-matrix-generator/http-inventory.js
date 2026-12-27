@@ -294,7 +294,7 @@ export const httpMatrix = {
     [
       '`net.BlockList`, `net.SocketAddress`',
       '⚠️',
-      "Node v24.16.0's own classes (`node-sockets.js`, 5 KB gzipped, read by the first use; `pnpm check:node-sockets-drift`) over a port of its native address code: addresses, ranges, subnets, `check`, `rules`, `toJSON`/`fromJSON`, `SocketAddress.parse`, errors (parity `net/block-list`, `net/block-list-random`). dd-trace finds the client's address among its proxies with it, COI and no-COI. `structuredClone` and `postMessage` refuse one with a `DataCloneError`, where Node shares it. The `blockList` option of `net.connect`, `net.createServer` and `net.Socket` is refused by name: no address is known here to check",
+      "Node v24.16.0's own classes (`node-sockets.js`, 5 KB gzipped, read by the first use; `pnpm check:node-sockets-drift`) over a port of its native address code: addresses, ranges, subnets, `check`, `rules`, `toJSON`/`fromJSON`, `SocketAddress.parse`, errors (parity `net/block-list`, `net/block-list-random`). dd-trace finds the client's address among its proxies with it, COI and no-COI. `structuredClone` and `postMessage` refuse one with a `DataCloneError`, where Node shares it. The `blockList` option of `net.connect` to a port, `net.createServer` and `new net.Socket` is refused by name: no address is known here to check. A path has none: the list is kept, as in Node",
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],

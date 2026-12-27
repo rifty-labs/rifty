@@ -37,6 +37,10 @@ test('dd-trace starts and tells a client from its proxies, in the terminal', asy
   );
   await seedRegistryScenario(page, DD_TRACE_LOCK);
   await run('npm install', 180_000);
+  const reads: string[] = [];
+  page.context().on('request', (request) => {
+    if (request.url().includes('/node-sockets.js')) reads.push(request.url());
+  });
 
   for (const [line, output] of DD_TRACE_RUNS) {
     // By a file: the terminal wraps a line at its width.
@@ -47,5 +51,7 @@ test('dd-trace starts and tells a client from its proxies, in the terminal', asy
     const buffer = (await terminalBuffer(page)).replaceAll(/\s+/gu, '');
     const text = buffer.slice(buffer.lastIndexOf('OUT[') + 4).split(']')[0] as string;
     expect([line, decodeURIComponent(text)]).toEqual([line, output]);
+    // `import.mjs`, the first, uses `net` alone.
+    expect([line, reads.length > 0]).toEqual([line, line !== 'node import.mjs']);
   }
 });
