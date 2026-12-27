@@ -331,6 +331,20 @@ export function networkFetchCase(url: string): string {
  Object.defineProperty(Request.prototype,'url',{configurable:true,get(){throw new Error('public url getter');}});
  try {row('private-request',await (await fetch(${JSON.stringify(url)})).text());}
  finally {Object.defineProperty(Request.prototype,'url',urlDescriptor);}
+ {
+   // A DOM library puts its own AbortController on the global: jsdom under vitest 3.0.
+   const kept=globalThis.AbortController,own=new kept(),reason=new Error('dom library');
+   class Signal extends EventTarget {aborted=false;throwIfAborted(){if(this.aborted)throw this.reason;}}
+   globalThis.AbortController=class {
+     signal=new Signal();
+     abort(reason){Object.assign(this.signal,{aborted:true,reason});this.signal.dispatchEvent(new Event('abort'));}
+   };
+   try {
+     row('dom-controller',await fetch(${JSON.stringify(`${url}/redirect`)}).then(r=>r.text()).catch(e=>e.name));
+     setTimeout(()=>own.abort(reason),200);
+     row('dom-controller-abort',await fetch(${JSON.stringify(`${url}/never`)},{signal:own.signal}).then(()=>'answered',e=>e===reason));
+   } finally {globalThis.AbortController=kept;}
+ }
  try {await fetch(${JSON.stringify(`${url}/disconnect`)});} catch(e) {row('connection-error',e.name);}
 })().catch(fail);
 `;
