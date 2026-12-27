@@ -1327,6 +1327,7 @@
     "worker-threads-port-between-hung": "node",
     "worker-threads-port-between-here-closes": "node",
     "worker-threads-port-between-moves": "node",
+    "worker-threads-port-between-closed-already": "node",
     "worker-threads-port-between-two-threads": "node",
     "worker-threads-port-between-made-there": "node",
     "worker-threads-port-close": "node",

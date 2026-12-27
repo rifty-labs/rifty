@@ -189,6 +189,52 @@ process.on('exit', () => console.log('exit'));
 `,
   ),
   row(
+    'closed-already',
+    `const { receiveMessageOnPort } = require('node:worker_threads');
+(async () => {
+  // Read between turns of the loop, down to the last message.
+  {
+    const { port1, port2 } = new MessageChannel();
+    new Worker("const { workerData: port } = require('node:worker_threads'); port.postMessage(1); port.postMessage(2);",
+      { eval: true, workerData: port2, transferList: [port2] });
+    const got = [];
+    port1.on('close', () => got.push('close'));
+    port1.ref();
+    for (let i = 0; i < 100 && got.at(-1) !== 'close'; i++) {
+      const read = receiveMessageOnPort(port1);
+      if (read) got.push(read.message);
+      await turn(30);
+    }
+    console.log(got);
+  }
+  // Sent to a thread that closes, or has closed, its own port.
+  const closes = new Worker("const { parentPort: p } = require('node:worker_threads'); p.ref(); p.postMessage('up'); setTimeout(() => p.close(), 200); setTimeout(() => {}, 1e6);", { eval: true });
+  await once(closes, 'message');
+  for (const wait of [0, 400]) {
+    await turn(wait);
+    const { port1, port2 } = new MessageChannel();
+    closes.postMessage(port2, [port2]);
+    port1.ref();
+    console.log(wait, await Promise.race([once(port1, 'close').then(() => 'close'), turn(3000).then(() => 'silence')]));
+  }
+  await closes.terminate();
+  // Its other end closed before it moves; then the other way: it is closed itself.
+  const { port1, port2 } = new MessageChannel();
+  port1.postMessage('a');
+  port1.close();
+  await turn(100);
+  const { worker } = start('post', 'echo');
+  const other = new Worker('./thread.cjs', { workerData: { port: port2, act: 'echo' }, transferList: [port2] });
+  console.log(await once(other, 'message'));
+  const pair = new MessageChannel();
+  pair.port1.close();
+  await once(pair.port2, 'close');
+  try { worker.postMessage(pair.port2, [pair.port2]); console.log('sent'); } catch (e) { console.log(e.name, e.message); }
+  await worker.terminate();
+})();
+`,
+  ),
+  row(
     'two-threads',
     `(async () => {
   const ways = {

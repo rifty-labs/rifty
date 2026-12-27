@@ -192,7 +192,6 @@ export class KernelThread {
       else cloneAtCall(msg, transfer, POST);
       portLinks()?.sent(this.ends, ports);
     });
-    if (this.ended) this.endPorts();
   }
 
   kill(): void {
@@ -232,11 +231,12 @@ export function kernelThreadPort(
   const { close } = port;
   port.close = () => {
     closed = true;
+    for (const [, ports] of waiting) if (ports) portLinks()?.drop(ports);
     waiting.length = 0;
     close();
   };
   ipc.onMessage((envelope) => {
-    if (closed) return;
+    if (closed) return portLinks()?.drop((envelope as Envelope)[1] ?? []);
     if (waiting.length === 0 && heard()) return give(envelope as Envelope);
     waiting.push(envelope as Envelope);
     if (heard()) hostSetTimeout(deliverWaiting, 0);

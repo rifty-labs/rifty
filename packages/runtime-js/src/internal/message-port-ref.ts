@@ -77,6 +77,8 @@ export interface PortLinks {
   received(ends: ThreadEnds, ports: readonly PortEnd[]): void;
   /** Before the program gets the message they came in. */
   adopt(ports: readonly MovedPort[]): void;
+  /** Nobody takes that message: Node closes its ports. */
+  drop(ports: readonly PortEnd[]): void;
   /** This thread ends, and with it every end here: its creator, which would tell, may be blocked. */
   end(): void;
   /** The thread ended: so did its ends. `then`, once each other end here was told that has its messages coming. */
@@ -434,6 +436,7 @@ export function installMessagePortReference(
       const record = records.get(port);
       if (record === undefined) return;
       release(record);
+      closedEnds.add(port); // no transfer list takes it any more
       // Node's is closed; and what a thread posts while it is stopped comes to nobody.
       if (record.end !== null && !record.moved) apply(closePort, port, []);
     },
@@ -653,6 +656,9 @@ export function installMessagePortReference(
         sync.begin(port, arrived);
         follow(record);
       }
+    },
+    drop(ports) {
+      for (const end of ports) endOver(end);
     },
     end() {
       for (const { end } of here.values()) endOver(end as PortEnd);

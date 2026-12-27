@@ -506,7 +506,11 @@ export function installMessagePortSync(
           RECEIVE,
           "it reads a port whose other end, never posted on before, went into a Worker by the constructor's transferList",
         );
-      if (state.held.length > 0) return { value: state.held.shift()?.data };
+      if (state.held.length > 0) {
+        const { data } = state.held.shift() as MessageEvent;
+        endIfClosed(port);
+        return { value: data };
+      }
       // The port has its own copy of what is read here: started, it lets go of it.
       start.call(port);
       const read = state.inbox.reader.take();
