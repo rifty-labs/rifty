@@ -1,3 +1,4 @@
+import assertMessages from '../../../tools/node-parity-runner/cases/assert/messages.case.ts';
 import sharedGenerators from '../../../tools/node-parity-runner/cases/async_hooks/shared-generators.case.ts';
 import sharedSources from '../../../tools/node-parity-runner/cases/async_hooks/shared-sources.case.ts';
 import alsStreams from '../../../tools/node-parity-runner/cases/async_hooks/streams.case.ts';
@@ -736,6 +737,7 @@ console.log(JSON.stringify(errnos));`,
   // The parity programs of the pnpm walls W1, W7, W11, W12 (W10's case runs in stream-core.test.ts).
   { label: 'util-aborted', code: utilAborted.code },
   { label: 'util-inspect-date', code: inspectDate.code },
+  { label: 'assert-messages', code: assertMessages.setup.files['project/main.cjs'] },
   { label: 'v8-serialize', code: v8Serialize.code },
   { label: 'util-inspect-random', code: inspectRandom.code },
   {

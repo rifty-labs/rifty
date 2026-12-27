@@ -81,7 +81,7 @@ const viteCommandMatrix = {
     [
       "Project without a Vite config (`projects.vite()`, default Vite 8.4.1; the playground's Vite 7, Vite 8 and TypeScript starters)",
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. An edit of an HTML page reloads it, a nested one too (`tests/browser-unit/preview-page-address.spec.ts`). An edit of `.env` leaves the open page stale until it is reloaded by hand, where on Node it reloads itself (backlog `net/preview-ws-bridge-termination`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
     ],
     [
       'Vite 8.4.1 esbuild isolation',
@@ -175,9 +175,14 @@ const matrices = [
         'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
-        'Brotli and zstd',
+        'Brotli',
+        '⚠️',
+        'Node’s bytes and errors on every host, from `brotli.wasm`, a file the first stream reads (ADR-0692). Open compressing streams at the default quality and window share one 4 GiB memory (Node: no limit): 97 fit when each wrote 100 KB twice, 68 at 9 MB, 125 at one small portion. The next one’s write fails with `ERR_BROTLI_COMPRESSION_FAILED`, where Node out of memory ends the process, and the others go on. A window of 2^30 bytes at quality 3 to 9 takes over 2 GiB of it: one such stream at a time. Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made; it decompresses. `brotliCompress` and `brotliDecompress` calls end in the order they were made, where Node’s pool lets small ones overtake. Parity `zlib/brotli`.',
+      ],
+      [
+        'zstd',
         '❌',
-        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`.',
+        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-zstd`.',
       ],
       [
         'A worker entry without zlib (ADR-0616, ADR-0621)',
@@ -190,6 +195,7 @@ const matrices = [
       '`tests/no-coi/zlib-scenario.spec.ts`',
       '`tests/no-coi/no-coi-uncomposed-zlib.spec.ts`',
       '`tests/browser-unit/zlib-engine.spec.ts`',
+      '`packages/runtime-js/tests/zlib-engine/brotli.test.ts`',
       '`tests/conformance/builtins/zlib.test.ts`',
       '`tests/conformance/builtins/zlib-ceiling-reasons.test.ts`',
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',

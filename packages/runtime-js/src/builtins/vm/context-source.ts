@@ -25,6 +25,7 @@ import type {
   VariableDeclaration,
 } from 'acorn';
 import { parse } from 'acorn';
+import { isOneFunction } from './compile-function.ts';
 import {
   boundNames,
   callsEval,
@@ -81,6 +82,13 @@ export function rewriteContextScript(source: string, mark?: string): ContextSour
   return new Rewriter(source, 'script', mark).run();
 }
 
+/** One function (`functionHead` and its body) as a script: its value. */
+export function rewriteContextFunction(source: string, mark?: string): ContextSource {
+  const rewriter = new Rewriter(source, 'script', mark);
+  if (!isOneFunction(rewriter.program, source)) throw new SyntaxError('The body ends its function');
+  return rewriter.run();
+}
+
 /** The code of an indirect `eval`: a script whose `let`, `const` and classes are its own. */
 export function rewriteIndirectEval(source: string, mark?: string): ContextSource {
   return new Rewriter(source, 'eval', mark).run();
@@ -99,7 +107,7 @@ export function rewriteDirectEval(
 class Rewriter {
   readonly #source: string;
   readonly #mark: string | undefined;
-  readonly #program: Program;
+  readonly program: Program;
   /** A direct `eval`'s place; it has no helpers per name. */
   readonly #site: number | undefined;
   readonly #script: boolean;
@@ -130,7 +138,7 @@ class Rewriter {
     this.#mark = mark;
     this.#site = site;
     this.#script = kind === 'script';
-    this.#program = parse(source, {
+    this.program = parse(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowSuperOutsideMethod: site !== undefined,
@@ -139,14 +147,20 @@ class Rewriter {
       ...(((site ?? 0) & EvalSite.inFunction) !== 0 ? { sourceType: 'commonjs' } : {}),
     });
     this.#strict =
-      ((site ?? 0) & EvalSite.strict) !== 0 || hasUseStrict(this.#program.body as AnyNode[]);
+      ((site ?? 0) & EvalSite.strict) !== 0 || hasUseStrict(this.program.body as AnyNode[]);
     this.#global = this.#script || (!this.#strict && ((site ?? 0) & EvalSite.inFunction) === 0);
     this.#mayEval = source.includes('eval');
   }
 
+  /** The last argument of `$rvm.d`: what `eval` declares can be deleted. */
+  get #deletable(): string {
+    return this.#script ? '' : ',1';
+  }
+
   run(): ContextSource {
-    const body = this.#program.body as AnyNode[];
+    const body = this.program.body as AnyNode[];
     const functions = new Set<string>();
+    const blocks = new Set<string>();
     const top: Scope | undefined = this.#script
       ? undefined
       : {
@@ -163,11 +177,12 @@ class Rewriter {
     });
     hoistedNames(body, this.#strict, (name, kind, node) => {
       if (!this.#global) top?.names.add(name);
-      else if (kind === 'function') functions.add(name);
-      else if (kind === 'var') this.#vars.add(name);
-      else {
+      else if (kind !== 'block') {
+        if (kind === 'function') functions.add(name);
+        this.#vars.add(name);
+      } else {
         this.#blockFunctions.set(node, !kept.has(name));
-        if (!kept.has(name)) this.#vars.add(name);
+        if (!kept.has(name)) blocks.add(name);
       }
     });
 
@@ -181,13 +196,16 @@ class Rewriter {
     if (this.#global) {
       // `var`: an empty completion value. The renamed declaration is hoisted, so it exists here.
       for (const name of functions)
-        this.#edits.insert(start, `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name});`);
+        this.#edits.insert(
+          start,
+          `var ${PREFIX}v=${PREFIX}.d("${name}",${PREFIX}f_${name}${this.#deletable});`,
+        );
     }
     this.#edits.separate(body);
     for (const statement of body) this.#topStatement(statement, place);
     return {
       ...this.#edits.apply(),
-      vars: [...this.#vars],
+      vars: [...new Set([...this.#vars, ...blocks])],
       functions: [...functions],
       lexicals: this.#lexicals,
       helpers: [...this.#helpers.values()],
@@ -537,7 +555,8 @@ class Rewriter {
       if (!this.#blockFunctions.get(declared)) continue;
       // Its value is the completion value of a script, as V8 has it.
       const value = this.#script ? '' : `var ${PREFIX}v=`;
-      this.#edits.insert(declared.start, `${value}${PREFIX}.d("${name}",${name});`);
+      // An assignment to the `var` of that name: a setter hears of it.
+      this.#edits.insert(declared.start, `${value}${PREFIX}.S("${name}",${name});`);
     }
     const inner = { ...place, scope: block(place.scope, names) };
     for (const part of parts) this.#walk(part, inner);

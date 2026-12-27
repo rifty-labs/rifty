@@ -10,11 +10,8 @@
  * port-binding state — so it stays a pure adapter between two package
  * boundaries (`@riftydev/service-worker` ↔ `@riftydev/net`).
  */
-import {
-  type CrossRealmPortHandler,
-  dispatchToPort,
-  getPreviewTransportError,
-} from '@riftydev/net';
+import { dispatchToPort } from '@riftydev/net';
+import { type CrossRealmPortHandler, getPreviewTransportError } from '@riftydev/net/page';
 import {
   type SerializedRequest,
   type SerializedResponse,

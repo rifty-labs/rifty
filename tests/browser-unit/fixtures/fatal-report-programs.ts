@@ -510,6 +510,21 @@ const server = http.createServer((req, res) => {
     "const f = () => { for (;;); };\nthrow new Proxy(new Error('x'), { getPrototypeOf: f, getOwnPropertyDescriptor: f })",
   ),
   evalRow('missing-module-in-timer', "setTimeout(() => require('./nope'), 1)"),
+  row(
+    'text-of-a-replaced-module',
+    `const fs = require('fs');
+const file = __dirname + '/dep.js';
+const old = require(file);
+delete require.cache[file];
+fs.writeFileSync(file, "module.exports = () => {\\n  throw new Error('new');\\n};\\n");
+require(file);
+old();
+`,
+    { files: { 'dep.js': "module.exports = () => {\n  throw new Error('old');\n};\n" } },
+  ),
+  row('module-body-reported-later', "import('./dep.mjs');\nsetTimeout(() => {}, 5);\n", {
+    files: { 'dep.mjs': "await null;\nthrow new Error('body');\n" },
+  }),
 ];
 
 /** Told once: by the child or the thread, or by who started it. */

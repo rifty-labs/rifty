@@ -114,6 +114,17 @@ Candidates:
   runs first and marks the controller crashed. `stopResident()` and the runBin/project
   replacements keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
   marker covers unacknowledged public writes only" holds for those paths alone.
+- 2026-12-26 — `stopResident()` and the runBin stop callback (user decision): they take the same
+  bounded flush through the same chokepoint (`replaceWorker` → `flushBeforeRestart`): same bounds,
+  same `unflushedWrites` outcomes, the after-flush window stays declared. A runBin retirement
+  finds the Worker already gone (`host.ts` terminates on the `retire` answer, before the
+  callback): no probe, its outcome is always `true` (gone Worker) and its report is dropped; the
+  realm flushed itself before answering (`runInstalledBin`) and its recovery state carries the
+  tree (marker: backlog `runbin-retirement-clears-unflushed-marker`). `dispose()` and the project
+  replacement keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`); the
+  previous bullet's "for those paths alone" now means those two.
+- 2026-12-27 — ADR-0693: Decision 1's ten seconds are thirty, or `startBin`'s `startupTimeoutMs`. The flush
+  of what an ended bin wrote keeps its ten.
 
 ## Consequences
 

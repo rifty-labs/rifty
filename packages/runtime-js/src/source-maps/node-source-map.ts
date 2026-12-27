@@ -43,6 +43,7 @@ export type SourceMapClass = new (payload: object, options?: object) => SourceMa
 /** The members of `internal/source_map/source_map_cache` rifty calls. */
 interface NodeSourceMaps {
   findSourceMap(sourceURL: unknown): object | undefined;
+  getSourceLine(map: object, source: string, line: number): string | undefined;
   setSourceMapsSupport(enabled: boolean, options: SourceMapsSupport): void;
   maybeCacheSourceMap(
     filename: string,
@@ -92,6 +93,7 @@ type ErrorSource = (file: string, line: number, column: number) => string | unde
 export interface SourceMaps {
   readonly SourceMap: SourceMapClass;
   readonly findSourceMap: NodeSourceMaps['findSourceMap'];
+  readonly getSourceLine: NodeSourceMaps['getSourceLine'];
   readonly prepareStackTrace: StackFormat;
   readonly getErrorSource: ErrorSource;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
@@ -177,6 +179,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
   return {
     SourceMap,
     findSourceMap: node.findSourceMap,
+    getSourceLine: node.getSourceLine,
     prepareStackTrace: prepareStackTraceWithSourceMaps,
     getErrorSource,
     keep(modules, now) {

@@ -510,11 +510,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -777,7 +773,9 @@
     "report-microtask-queued-before-a-throw": "node",
     "report-long-line": "node",
     "report-longer-line": "node",
-    "report-message-cannot-convert": "node"
+    "report-message-cannot-convert": "node",
+    "report-text-of-a-replaced-module": "node",
+    "report-module-body-reported-later": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1308,11 +1306,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -1694,7 +1688,9 @@
     "report-microtask-queued-before-a-throw": "node",
     "report-long-line": "node",
     "report-longer-line": "node",
-    "report-message-cannot-convert": "node"
+    "report-message-cannot-convert": "node",
+    "report-text-of-a-replaced-module": "node",
+    "report-module-body-reported-later": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2440,6 +2436,16 @@
     "report-message-cannot-convert": {
       "stdout": "",
       "stderr": "TypeError: Cannot convert a to b\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at [eval]:1:218\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-text-of-a-replaced-module": {
+      "stdout": "",
+      "stderr": "Error: old\n    at module.exports (<root>/dep.js:2:9)\n    at Object.<anonymous> (<root>/main.js:7:1)\n    at [eval]:1:476\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-module-body-reported-later": {
+      "stdout": "",
+      "stderr": "Error: body\n    at file://<root>/dep.mjs:2:7\n\nNode.js v24.16.0\n",
       "exitCode": 1
     }
   }

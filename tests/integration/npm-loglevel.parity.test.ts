@@ -44,6 +44,8 @@ interface Setting {
   readonly npmrc?: string;
   readonly env?: Env;
   readonly manifest?: string;
+  /** `package.json` of `sub`. */
+  readonly sub?: string;
   /** rifty's fast install is configured, and does not answer. */
   readonly eddy?: true;
 }
@@ -112,11 +114,16 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-async function npm(line: string, { npmrc, env, manifest = MANIFEST }: Setting): Promise<Printed> {
+async function npm(
+  line: string,
+  { npmrc, env, manifest = MANIFEST, sub }: Setting,
+): Promise<Printed> {
   const cwd = join(scratch, `project-${run++}`);
   await mkdir(cwd);
   await writeFile(join(cwd, 'package.json'), manifest);
   if (npmrc !== undefined) await writeFile(join(cwd, '.npmrc'), npmrc);
+  await mkdir(join(cwd, 'sub'));
+  if (sub !== undefined) await writeFile(join(cwd, 'sub/package.json'), sub);
   return new Promise((resolve) => {
     execFile(
       '/bin/sh',
@@ -147,12 +154,14 @@ async function npm(line: string, { npmrc, env, manifest = MANIFEST }: Setting): 
 
 async function rifty(
   line: string,
-  { npmrc, env = {}, manifest = MANIFEST, eddy }: Setting,
+  { npmrc, env = {}, manifest = MANIFEST, sub, eddy }: Setting,
 ): Promise<Printed> {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project');
   await vfs.writeFile('/project/package.json', manifest);
   if (npmrc !== undefined) await vfs.writeFile('/project/.npmrc', npmrc);
+  await vfs.mkdir('/project/sub');
+  if (sub !== undefined) await vfs.writeFile('/project/sub/package.json', sub);
   const shellWithNpm = (cwd: string, shellEnv: Env, shName?: string): Shell => {
     const shell = new Shell({ cwd, env: { ...shellEnv }, shName });
     shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
@@ -406,9 +415,9 @@ describe('npm loglevel', () => {
     const eddy = await rifty('npm install --silent scripted', { eddy: true });
     expect(eddy).toMatchObject({ code: 1, stdout: '' });
     expect(eddy.stderr).toMatch(/^npm: install failed: /);
-    const flag = await rifty('npm install --silent --no-such-flag', {});
+    const flag = await rifty('npm install --silent --global-style', {});
     expect(flag).toMatchObject({ code: 1, stdout: '' });
-    expect(flag.stderr).toContain("flag '--no-such-flag' not supported");
+    expect(flag.stderr).toContain("flag '--global-style' not supported");
   });
 });
 
@@ -448,11 +457,18 @@ describe('the arguments of a script', () => {
   ])('%s', async (line, stdout) => {
     const [node, ours] = await Promise.all([npm(line, { manifest }), rifty(line, { manifest })]);
     expect(marked(node), node.stderr).toMatchObject({ code: 0, stdout });
-    expect(marked(ours), ours.stderr).toMatchObject({ code: 0, stdout, stderr: '' });
+    expect(marked(ours), ours.stderr).toMatchObject({ code: 0, stdout, stderr: node.stderr });
   });
 
-  it('a flag that would run the script elsewhere is refused, not read as an argument', async () => {
-    for (const flag of ['--prefix sub', '--prefix=sub', '-C sub', '-w sub', '--workspace=sub']) {
+  it('--prefix runs the script there, --workspace is refused', async () => {
+    const sub = '{"name":"app","version":"1.0.0","scripts":{"x":"show sub"}}';
+    for (const flag of ['--prefix sub', '--prefix=sub', '-C sub']) {
+      const line = `npm run x ${flag}`;
+      const [node, ours] = [await npm(line, { sub }), await rifty(line, { sub })];
+      expect(marked(node)).toMatchObject({ code: 0, stdout: '<banner>\n<sub>\n' });
+      expect(marked(ours), ours.stderr).toEqual(marked(node));
+    }
+    for (const flag of ['-w sub', '--workspace=sub']) {
       const ours = await rifty(`npm run x ${flag}`, { manifest });
       expect(ours).toMatchObject({ code: 1, stdout: '' });
       expect(ours.stderr).toMatch(/^npm: flag '-[-a-zC]+' not supported for run\n$/);

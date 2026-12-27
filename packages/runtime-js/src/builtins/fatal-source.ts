@@ -3,25 +3,14 @@
  * over V8's message location (`internal/throw-place.ts`). None where the location is not Node's for sure.
  */
 import { primordials } from '@riftydev/io';
-import { syncMirror } from '@riftydev/vfs/internal';
 import { type AnyNode, type Expression, type Program, parse } from 'acorn';
-import { modulePlace, moduleText } from '../internal/error-stack-hook.ts';
-import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
+import { modulePlace, scriptText } from '../internal/error-stack-hook.ts';
 import { placeOf } from '../internal/throw-place.ts';
 import { mappedErrorSource } from '../source-maps/index.ts';
 import { isNativeError } from './util-types.ts';
 
-const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 const LINE = /\r\n|[\n\r\u2028\u2029]/g;
 const NATIVE_ERROR = /^(?:Aggregate|Eval|Range|Reference|Syntax|Type|URI)?Error$/;
-
-function textOf(file: string): string | undefined {
-  return moduleText(file, () =>
-    utf8.decode(
-      syncMirror().readFileBytesSync(file.startsWith('file:') ? fileURLToPathPosix(file) : file),
-    ),
-  );
-}
 
 function programOf(text: string): Program {
   const options = {
@@ -193,7 +182,7 @@ function sourceAbove(error: unknown): string {
   const { file } = own;
   let { line } = place;
   let { column } = own;
-  const text = textOf(file);
+  const text = scriptText(place.url);
   if (text === undefined || column < 1) return '';
   const starts = [0];
   for (const { 0: end, index } of text.matchAll(LINE)) starts.push(index + end.length);

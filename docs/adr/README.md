@@ -163,6 +163,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0681 | process.cpuUsage() sums a program's running time |
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
+| 0686 | An ES module is one instance per URL; its path stays its file |
+| 0687 | The CommonJS lexer is JS text that answers as Node's own |
+| 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 
 ### runtime-wasi
 
@@ -199,6 +202,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
+| 0688 | The preview is a client of the project's ports, over the exchange its processes use |
+| 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 
 ### service-worker
 
@@ -214,6 +219,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
 | 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
+| 0690 | A preview page sees its own address |
 
 ### npm-client
 
@@ -263,6 +269,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
+| 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
 
 ### playground
 
@@ -322,6 +329,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
 | 0635 | A project opens without its packages, and the user restores them |
+| 0695 | Run the first Workbench install in the terminal on request |
 
 ### toolchain-build
 
@@ -518,6 +526,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
+| 0691 | A program of startBin that ends itself ends its Worker with an exit code |
+| 0693 | A port of a startBin program is one its own processes have open |
 
 ## Superseded (removed)
 
@@ -591,12 +601,14 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
 | 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
 | 0601 §Decision 3 `process.version` `v24.0.0` | 0345 / note 2026-12-23 (§Corrections) | v24.16.0 |
 | 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
+| 0573 §7 Brotli stays loud | 0692 | it runs on every host over `brotli.wasm`; zstd stays loud |
 | 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0581 §1 «No source-map branch» | ADR-0670, note 2026-12-26 (§Corrections) | the default maps frames once a program turns source maps on |
 | 0632 §1 `--enable-source-maps` as a missing diagnostic | ADR-0670, note 2026-12-26 (§Corrections) | honoured |
@@ -680,6 +692,7 @@ superseded.
 | 0352 engine code loading | 0352 / note 2026-12-17 | QuickJS code is fetched lazily, together with its WASM; the loaded engine is in the realm table |
 | 0352 dynamic host bootstrap / publish-before-import proof | 0352 / note 2026-08-11 | static sealed entry admits one-shot init only after listener install and host URL publication |
 | 0351 no-other-pre-entry-consumer proof clause | 0351 / note 2026-08-11 | physical node-eval parity wrapper awaits runtime readiness; product registrations remain direct |
+| 0348 §2 second lexer pass, ESM re-export ceiling | 0687 / note 2026-12-27 | Node's lexer keeps a name another assignment gives, and its loader takes no name from an ES module behind a CommonJS re-export |
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |
 | 0009 unconditional async-wrapper assumption | 0348 / note 2026-08-10 | one AST transform feeds async import and synchronous require evaluators |
 | 0030 raw ArrayBuffer copy/deferred clauses | 0350 / note 2026-08-11 | ArrayBuffer and SharedArrayBuffer inputs alias backing storage; typed arrays still copy |
@@ -725,6 +738,9 @@ superseded.
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |
 | 0170 synchronous discovery prerequisite | 0382 | preloadTsconfigPaths before opt-in construction; explicit maps/default paths remain immediate |
 | 0017 A-025 deferral clause | 0147 | cross-realm WebSocket reachability shipped; M12 still owns streaming/backpressure |
+| 0017 cross-realm HTTP response streaming deferral | 0688 | the preview streams over ADR-0676's exchange |
+| 0043 D2 preview frames; 0048; 0183 | 0688 | one exchange for the processes and the page; `ownsPort` in place of the scope |
+| 0671 §1 the owner Worker makes the table | 0688 | the page makes it, before it starts the owner |
 | 0017 A-024 raw TCP clause | 0017 note 2026-06-18 | raw OS TCP is a final browser ceiling; connect APIs throw directed `NotImplementedError`s |
 | 0015 preview1 redirect / `esbuildShimFiles` consolidation clauses | 0316 / note 2026-07-24 | registry remains the substitution owner; catalog-owned esbuild-wasm recipe replaces the legacy esbuild carriers |
 | 0027 third-shim promotion trigger | 0156 | Vite browser shims now use the typed `browserShimFileSets` registry |

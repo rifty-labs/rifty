@@ -170,25 +170,42 @@ If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
 `NotImplementedError`, with the same output). A bin that lives on without the port rejects after
-10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+30 s, or `startBin({ …, startupTimeoutMs })`, with the same `stdout` and `stderr` and the ports it does listen on
+(`next dev` needs 4–9 s on two to eight cores of a desktop, 11 s on one). The port may be opened by a process the bin
+started (`next dev`). A start that fails once
 the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
 them within 10 s. Fix the files in
 `sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
-bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
+
+A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
+
+```ts
+sandbox.runtime.on((event) => {
+  if (event.type === 'exit' && event.reason === 'exited') showStopped(event.exitCode);
+});
+```
+
+`exitCode` is Node's: 0 after `server.close()` with nothing left, 1 after an uncaught error (its report is on
+`stderr`); a bin that kills itself by a signal has the shell's 128+n. A `runtime.eval()` beside the server is part of its
+process: its `process.exit()` or a rejection nobody handles ends both. `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
+Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
+to the next one: a bin that ended is started by `restart()` alone, and no more once another `startBin` ran. Files the bin wrote are kept on OPFS if storage takes
+them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Eight files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
+Ten files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression), `brotli.wasm` (165 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
+`path.matchesGlob`), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
 gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
@@ -205,6 +222,11 @@ if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+
+A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
+starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
+stays too: opening says so on stderr, and programs lack that directory until you move the file and
+make it.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
@@ -444,7 +466,7 @@ not answered (`no-answer` above).
 A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
 `runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
 released on the next request or `release()`; until then `take()` answers `owned`: after
-an `exit` with `reason: 'error'`, call `release()`, then `take()`.
+an `exit` with `reason: 'error'` or `'exited'`, call `release()`, then `take()`.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
 `runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
 has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
@@ -624,28 +646,29 @@ busy. Project methods alongside a resident bin reject resident-concurrency.
 
 To return from preview to project commands, call `await sandbox.stopResident()`.
 It replaces the Worker using the same recovery owner as restart, clears resident
-replay and returns `{unflushedWrites, resident: null}`. The host clears its iframe.
+replay and returns `{unflushedWrites, resident: null}`; on OPFS storage it first waits
+for the old Worker's files as `restart()` does (below). The host clears its iframe.
 It is an explicit realm replacement even without a current resident; acknowledged
 files follow existing recovery guarantees. Ordinary `restart({preview})` still
 relaunches the resident. Both reject overlapping replacement.
 
-On OPFS storage, `restart()` first waits for the files the old Worker holds to reach
-disk, writes no flush covered yet included (`runtime.writeFile`, a running resident
-bin's), and only then replaces the Worker. Two bounds, both counted from the call: the
-Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
+On OPFS storage, `restart()` and `stopResident()` first wait for the files the old
+Worker holds to reach disk, writes no flush covered yet included (`runtime.writeFile`, a
+running resident bin's, one whose `fsync` returned), and only then replace the Worker.
+Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
-`restart()` is called from that listener): restart does not wait for those and replaces
-it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
-for: restart replaces the Worker at once, as before. `stopResident()` does not wait
-either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
+still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
+`'exited'`, also when called from that listener): neither waits for those, both replace it at once, now
+reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
+`preferred` fallback) has nothing to wait for: both replace the Worker at once, as
+before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
 the bounds, unless refused as busy when it arrived (then it never applied); past them
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,
-`toolchain.install`/`open`/`applySnapshot`, a resident bin) does not hold the Worker:
-the flush covers what it had written when the flush was asked, it is terminated after
+`toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
+ends included) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
 the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
 makes from the flush request to the termination (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
@@ -665,9 +688,8 @@ admission by less than 100 ms is admitted into a commit when 100 ms have passed
 since that admission, on the Worker's timer (a busy event loop or a throttled or
 frozen background tab delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
-own commit lands. `restart()` waits for it within its bounds (above);
-`stopResident()`, `dispose()` or a closed page before that loses it without a
-report, reopening at the last committed state. A guest `fsync` is no barrier on
+own commit lands. `restart()` and `stopResident()` wait for it within their bounds
+(above); `dispose()` or a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
 before it go in the next spaced batch, one batch interval after the previous
 admission plus the commits it queues behind (after a failed save it waits for

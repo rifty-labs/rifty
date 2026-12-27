@@ -6,25 +6,26 @@
  * (`tests/e2e/cross-realm-listen-eaddrinuse.spec.ts`).
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { openProgramNet } from '../builtins.ts';
 import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
+import * as portClaims from './port-claim.ts';
 import { __resetPortClaims } from './port-claim.ts';
-import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
 
 /** A raw deny-answerer standing in for a sibling realm that already owns `port`. */
 function siblingOwner(port: number): BroadcastChannel {
-  const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
+  const channel = new BroadcastChannel(
+    channelNameFor(`ws://port-claim.local:${port}/__rifty_claim`),
+  );
   channel.addEventListener('message', (event) => {
     const frame = (event as MessageEvent).data as { type?: string; port?: number; id?: string };
     if (frame.type === 'claim' && frame.port === port) {
       channel.postMessage({
         type: 'claim-deny',
-        v: PREVIEW_PORT_FRAME_VERSION,
         port,
         id: frame.id,
       });
@@ -88,11 +89,20 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
 
   it('a request waiting for a bind its program ended in is one left open', async () => {
     const program = openProgramNet();
+    const windowMs = portClaims.getDefaultClaimWindowMs();
+    onTestFinished(() => {
+      portClaims.setDefaultClaimWindowMs(windowMs);
+      program.end();
+    });
+    portClaims.setDefaultClaimWindowMs(60_000); // past the test's own limit: a slow machine cannot settle the bind
     createServer().listen(7424);
     const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
-    await new Promise((sent) => setTimeout(sent, 10));
+    onTestFinished(() => void asking.destroy());
+    await new Promise<void>((sent) => asking.once('finish', () => sent()));
+    // The timer that takes the request to the bind was set before 'finish'; this one fires after it.
+    await new Promise((asked) => setTimeout(asked, 0));
+    expect(portClaims.isPortClaimed(7424)).toBe(true);
     expect(program.end()).toBe(true);
-    asking.destroy();
   });
 
   it('a request made in the turn of listen() reaches the server, as in Node', async () => {

@@ -21,10 +21,10 @@ export const CEIL: readonly CeilDef[] = [
   },
   {
     id: 'c_tcp',
-    label: 'net.connect (raw TCP)',
-    chip: 'raw TCP connect',
+    label: 'net.connect (raw TCP protocols)',
+    chip: 'raw TCP protocols',
     compat: 'no',
-    role: 'Raw sockets throw. The HttpFramedSocket is HTTP-framed only.',
+    role: 'A socket carries HTTP/1.1, to your servers and, through fetch, outside. Any other protocol throws.',
   },
   {
     id: 'c_native',

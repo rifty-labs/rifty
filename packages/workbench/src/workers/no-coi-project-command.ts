@@ -37,6 +37,7 @@ import {
   shellCommandExitCode,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import type { NpmContext } from '../glue/npm-config.ts';
 import { NPM_CLI, NPM_ROOT, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { routeNpm } from '../glue/npm-route.ts';
@@ -70,7 +71,7 @@ interface CommandHooks {
   effects(): 'no' | 'yes' | 'unknown';
   install?(
     args: readonly string[],
-    context: CommandContext,
+    context: NpmContext,
     command: NpmInstallCommand,
     runPackageScript: PackageScriptStarter['run'],
   ): Promise<number>;
@@ -410,7 +411,7 @@ export async function runNoCoiProjectCommand(
       const route = routeNpm(args);
       if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
-      return ownNpm(route.by === 'rifty' ? [...route.args] : args, ctx);
+      return ownNpm(args, ctx);
     };
     if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {

@@ -1,0 +1,2 @@
+- The installer's async filesystem can create and read symbolic links through the Workbench's existing write guards.
+- Every `SyncMirrorVfs` call resolves `..` after a linked directory as Node does. Removing or writing `linked/../name` no longer touches the same name beside the link. An empty path or `.` is refused as relative. The no-COI installer's own `writeFile` and `mkdir` still resolve it by name.

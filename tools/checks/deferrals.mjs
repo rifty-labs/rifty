@@ -153,7 +153,6 @@ export const UNCLASSIFIED = {
   'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
   'packages/workbench/src/workers/playground-project-authority.ts': 1,
   'packages/workbench/src/workers/pty-server.ts': 1,
-  'packages/workbench/src/workers/resident-node-entry.ts': 1,
   'packages/workbench/src/workers/workbench-project-runtime.ts': 1,
 };
 

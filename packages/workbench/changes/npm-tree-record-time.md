@@ -1,0 +1,1 @@
+- `npm install` and `npm uninstall` without `package-lock.json` keep the installed versions and their addresses, as npm: rifty's own mark in `node_modules` no longer makes npm's record of the tree look out of date.

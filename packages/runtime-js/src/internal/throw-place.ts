@@ -5,13 +5,10 @@
  */
 import { primordials, realmRecord } from '@riftydev/io';
 import { isNativeError, turnEvents, turnThrew } from '@riftydev/io/internal';
-import { firstReadOf } from './error-stack-hook.ts';
+import { type ScriptPlace, thrownPlace } from './error-stack-hook.ts';
 
 /** As V8 names it: the script's `sourceURL`; line and column from 1. */
-export interface ThrowPlace {
-  readonly url: string;
-  readonly line: number;
-  readonly column: number;
+export interface ThrowPlace extends ScriptPlace {
   /** Where the error was made, not thrown: Node tells no other of one it catches and gives out itself. */
   readonly made: boolean;
 }
@@ -190,16 +187,8 @@ export function noteThrow(event: ErrorEventLike): boolean {
 function noteFirstFrame(error: unknown): void {
   if (!isNativeError(error)) return;
   try {
-    const at = firstReadOf(error)?.[0] as NodeJS.CallSite | undefined;
-    const url = at?.getScriptNameOrSourceURL();
-    if (!at || !url) return;
-    const place = {
-      url,
-      line: at.getLineNumber() ?? 0,
-      column: at.getColumnNumber() ?? 0,
-      made: true,
-    } as const;
-    throws.last = { error, place, message: '' };
+    const place = thrownPlace(error);
+    if (place !== undefined) throws.last = { error, place: { ...place, made: true }, message: '' };
   } catch {
     // A program's `stack` or CallSite threw.
   }
