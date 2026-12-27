@@ -6,6 +6,13 @@ const preview = 'iframe[title="Live preview"]';
 const editor = '.monaco-editor .view-lines';
 const initial = 'Hello from rifty';
 
+// A realm lock can outlive the project. Only the Workbench lease must go.
+export function hasWorkbenchClaim(page) {
+  return page.evaluate(async () =>
+    (await navigator.locks.query()).held.some((lock) => lock.name === 'rifty:workbench:v1'),
+  );
+}
+
 async function livePreview(page, open, message) {
   const [response] = await Promise.all([
     page.waitForResponse(

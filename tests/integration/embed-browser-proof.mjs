@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-import { expectMissingTerminal } from './embed-dev-loop.mjs';
+import { expectMissingTerminal, hasWorkbenchClaim } from './embed-dev-loop.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -43,11 +43,12 @@ async function failedInstall(browser, url) {
   });
   await page.goto(url);
   await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
+  assert.equal(await hasWorkbenchClaim(page), true);
   await expect(page.locator('iframe')).toHaveCount(0);
   release.resolve();
   await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
   await expect(page.locator('iframe')).toHaveCount(0);
-  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await page.close();
 }
@@ -99,9 +100,10 @@ async function strictMode(browser, url) {
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
-  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();
 }
