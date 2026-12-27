@@ -38,17 +38,19 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   const openFlag = opts.instrumentation?.openFlag ?? '';
   const lastMessageFlag = opts.instrumentation?.lastMessageFlag ?? '';
   // The build renames the script's local names: a `${…}` puts in a value, never code that names one.
-  return `(function install(pageUrl) {
+  return `(function install() {
   if (typeof BroadcastChannel === 'undefined') return;
   // By property: a Worker's program may have a 'const self' or 'const window' of its own.
   var scope = globalThis.window || globalThis;
-  // Read at each use: pushState changes it.
-  function ownUrl() {
-    return (scope.location && scope.location.href) || 'http://localhost/';
+  // What a relative address is resolved against. Read at each use: pushState changes it.
+  function baseUrl() {
+    return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
   }
-  // A Worker of the page has the page's address from it: its own is a blob's.
+  // No site: a sandboxed page. It has neither locks nor a channel to the project.
+  var opaque = scope.origin === 'null';
+  // By origin: a 'srcdoc' or 'blob:' frame and a Worker have the site's, and no address of it.
   function page() {
-    return new URL(pageUrl || ownUrl());
+    return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
   }
   if (scope.__riftyWebSocketBridgeInstalled) return;
   Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: true });
@@ -78,7 +80,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   function toWsUrl(raw) {
     var url;
     try {
-      url = new URL(String(raw), ownUrl());
+      url = new URL(String(raw), baseUrl());
     } catch (_) {
       throw makeDomException("Failed to construct 'WebSocket': The URL '" + raw + "' is invalid.", 'SyntaxError');
     }
@@ -121,7 +123,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     if (previewPort === null) return null;
     if (url.host === page().host) return previewPort;
     if (!isLoopbackHostname(url.hostname) && page().hostname !== url.hostname) return null;
-    return Number(url.port) || (url.protocol === 'wss:' ? 443 : 80);
+    return url.port === '' ? (url.protocol === 'wss:' ? 443 : 80) : Number(url.port);
   }
   function shouldBridge(url) {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return false;
@@ -143,9 +145,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return clone.href;
   }
   function pageOrigin() {
-    var own = page().origin;
-    if (scope.origin === 'null' || own === 'null') return 'null';
-    return previewPort === null ? own : 'http://localhost:' + previewPort;
+    return previewPort === null ? page().origin : new URL('http://localhost:' + previewPort).origin;
   }
   function makeCloseEvent(code, reason, wasClean) {
     try {
@@ -331,9 +331,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__onMessage = (e) => this.__handleMessage(e);
       this.__over = new AbortController();
       this.__opening = true;
-      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the site's own
-      // address, which a program copies.
-      if (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:') {
+      if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
+      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the page, which
+      // a program copies.
+      if (opaque || (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:')) {
         setTimeout(() => this.__lost());
         return;
       }
@@ -559,7 +560,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       var text = program.responseText.replace(/^#!.*/, '');
       if (!/WebSocket/.test(text)) return url;
-      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')(' + JSON.stringify(page().href) + ');'], { type: 'text/javascript' }));
+      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')();'], { type: 'text/javascript' }));
       var bridge = JSON.stringify(bridgeUrl);
       ours = makeUrl.call(URL, new Blob([
         kind === 'module' ? 'import ' + bridge + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{importScripts(' + bridge + ')}catch(_){}',

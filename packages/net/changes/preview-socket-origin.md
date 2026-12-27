@@ -6,3 +6,6 @@
   if there is none. It reached the page's own server.
 - **Fixed:** `wss://localhost:<port>` from a preview page on an `http:` site is refused, as by Node's
   server without TLS.
+- **Fixed:** a WebSocket of a `srcdoc` or `blob:` frame reaches the project from any site. One of a page
+  without an origin (`sandbox` without `allow-same-origin`) gets `error` and 1006 and a line in the
+  console: it waited for ever.

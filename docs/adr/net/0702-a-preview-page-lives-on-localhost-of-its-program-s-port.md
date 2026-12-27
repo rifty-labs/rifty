@@ -31,8 +31,11 @@ Measured, Chromium 148 beside Node 24.16.0, a page on `localhost:A`:
 
 ## Decision
 
-1. **`Origin`** of a preview page's socket is `http://localhost:<port of the page>`, never of the port it
-   asks; `null` stays `null`. A client of the program (`ws`, `http.request`) sends what it is given
+1. **`Origin`** of a preview page's socket is `http://localhost:<port of the page>` (port 80 unnamed, as
+   a browser writes it), never of the port it asks. A frame the page makes of text (`srcdoc`, `blob:`) is
+   the page's: it has the site's origin. One without an origin (`sandbox` without `allow-same-origin`,
+   and its Workers) would say `null`, but has no channel to the project, no locks and no Service Worker:
+   refused, by name in the console. A client of the program (`ws`, `http.request`) sends what it is given
    (ADR-0354 §2).
 2. **Which server.** The site's own host (`location.host`) is the page's port. A loopback name, or the
    site's name, with another port is that port's server. Others go to the network.
@@ -41,9 +44,10 @@ Measured, Chromium 148 beside Node 24.16.0, a page on `localhost:A`:
    that copies `location.host` must reach itself.
 3. **`Host`** is that address on localhost: the site's name becomes `localhost`, another loopback name
    stays as written.
-4. **`wss:`.** The program's servers speak no TLS (`https.createServer` throws). On an `https:` site it is
-   the scheme of `location.host`, taken as the page's own. On an `http:` one the program wrote it itself:
-   refused as Node's server refuses the handshake.
+4. **`wss:`.** The program's servers speak no TLS (`https.createServer` throws). On an `https:` site a
+   program copies the scheme from its page, for its own address and for another port: both are taken as
+   `ws:`, also where the program wrote `wss:` itself, which Node refuses. On an `http:` site it can only be
+   the program's own word: refused as Node's server refuses the handshake.
 5. The starters carry no `allowedHosts`.
 
 ## Why the earlier refusal falls

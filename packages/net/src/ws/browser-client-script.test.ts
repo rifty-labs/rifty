@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { webSocketBridgeClientScript } from './browser-client-script.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from './channel.ts';
 import { WebSocketServer } from './in-process.ts';
 
 interface BrowserWindowLike {
   WebSocket?: unknown;
+  origin: string;
   location: { href: string; hostname: string; pathname: string; origin: string };
   __riftyWebSocketBridgeInstalled?: boolean;
   __riftyHmrOpen?: boolean;
@@ -59,6 +60,7 @@ function installWindow(
   const pathname = opts.pathname ?? parsedLocation.pathname;
   const win: BrowserWindowLike = {
     WebSocket: opts.nativeWebSocket,
+    origin: parsedLocation.origin,
     location: { href, hostname, pathname, origin: parsedLocation.origin },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
@@ -586,21 +588,42 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('carries an opaque browser document Origin as canonical null', async () => {
-    const { win, restore } = installWindow({
-      href: 'file:///preview/9045/',
-    });
+  it('refuses a page without an origin by name: nothing of the project hears it', async () => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9045/' });
+    win.origin = 'null';
     const peer = ackingPeer(9045);
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-      const script = webSocketBridgeClientScript({ previewPort: 9045 });
-      expect(() => new Function(script)()).not.toThrow();
+      new Function(webSocketBridgeClientScript({ previewPort: 9045 }))();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
       const ws = new BrowserWebSocket('ws://localhost:9045/ws');
+      await expect(openOrClose(ws)).resolves.toBe('close');
+      expect(said).toHaveBeenCalledWith(expect.stringContaining('without an origin'));
+      expect(peer.opens).toEqual([]);
+    } finally {
+      said.mockRestore();
+      peer.close();
+      restore();
+    }
+  });
 
+  it('says port 80 as a browser does, in `Host` and in `Origin`', async () => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/80/' });
+    const peer = ackingPeer(80);
+
+    try {
+      new Function(webSocketBridgeClientScript({ previewPort: 80 }))();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://localhost:5174/ws');
       await expect(openOrClose(ws)).resolves.toBe('open');
-      expect(peer.opens).toEqual([expect.objectContaining({ origin: 'null' })]);
       ws.close();
+      // Port 0 is nobody's, not the default one.
+      const none = new BrowserWebSocket('ws://localhost:0/ws');
+      await expect(openOrClose(none)).resolves.toBe('close');
+      expect(peer.opens).toEqual([
+        expect.objectContaining({ url: 'ws://localhost/ws', origin: 'http://localhost' }),
+      ]);
     } finally {
       peer.close();
       restore();
@@ -640,6 +663,33 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
       expect(new Set([...own.opens, ...other.opens].map((f) => f.origin))).toEqual(
         new Set(['http://localhost:9041']),
       );
+    } finally {
+      own.close();
+      other.close();
+      restore();
+    }
+  });
+
+  it('takes a frame made of text for a page of the site: it has the origin, not the address', async () => {
+    const { win, restore } = installWindow({ href: 'about:srcdoc' });
+    win.origin = 'https://rifty.example';
+    const [own, other] = [ackingPeer(9042), ackingPeer(9052)];
+
+    try {
+      new Function(webSocketBridgeClientScript({ previewPort: 9042 }))();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      for (const url of ['wss://rifty.example/a', 'wss://localhost:9052/b']) {
+        const ws = new BrowserWebSocket(url);
+        await expect(openOrClose(ws), url).resolves.toBe('open');
+        ws.close();
+      }
+      const origin = 'http://localhost:9042';
+      expect(own.opens).toEqual([
+        expect.objectContaining({ url: 'ws://localhost:9042/a', origin }),
+      ]);
+      expect(other.opens).toEqual([
+        expect.objectContaining({ url: 'ws://localhost:9052/b', origin }),
+      ]);
     } finally {
       own.close();
       other.close();

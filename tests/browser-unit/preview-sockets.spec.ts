@@ -2,7 +2,11 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
-import { previewSocketFiles, previewSocketsInNode } from '../fixtures/preview-streams.ts';
+import {
+  previewSocketFiles,
+  previewSocketsInNode,
+  previewSocketsInPreview,
+} from '../fixtures/preview-streams.ts';
 import {
   bootOwner,
   closeOwner,
@@ -49,7 +53,7 @@ test("WebSockets of a page and of its Workers tell what Node's server gives them
       while (view().result === undefined) await new Promise((resolve) => setTimeout(resolve, 50));
       return view().result;
     }, `/preview/${PORT}/`);
-    expect(rifty).toEqual(node);
+    expect(rifty).toEqual(previewSocketsInPreview(node));
   } finally {
     await closeOwner(page);
   }
