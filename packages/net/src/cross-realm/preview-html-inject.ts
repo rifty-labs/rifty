@@ -29,15 +29,20 @@ export function bridgeScriptTag(port: number, previewPrefix?: string): string {
   return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${webSocket}\n${previewAddressClientScript(port, previewPrefix)}</script>`;
 }
 
+const BETWEEN = String.raw`(?:\s|<!--[^]*?-->|<\?[^>]*>)*`;
+const tag = (name: string): string => String.raw`<${name}(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>`;
+/** What may stand before a document's content, in its one order. */
+const START = new RegExp(
+  `^(?:${BETWEEN}<!doctype\\b[^>]*>)?(?:${BETWEEN}${tag('html')})?(?:${BETWEEN}${tag('head')})?`,
+  'i',
+);
+
 /**
- * Where the script goes: head-prepended (ADR-0189), before any framework client script; after `<html>`
+ * Where the script goes: first in the head (ADR-0189), before any framework client script; after `<html>`
  * or the doctype where there is no head, else first of all. `null`: the document has it.
  */
 export function bridgeScriptPlace(html: string): number | null {
-  if (html.includes(PREVIEW_WS_BRIDGE_MARKER)) return null;
-  const tag =
-    /<head\b[^>]*>/i.exec(html) ?? /<html\b[^>]*>/i.exec(html) ?? /<!doctype\b[^>]*>/i.exec(html);
-  return tag ? tag.index + tag[0].length : 0;
+  return html.includes(PREVIEW_WS_BRIDGE_MARKER) ? null : (START.exec(html)?.[0].length ?? 0);
 }
 
 export function injectPreviewWebSocketBridge(
@@ -45,7 +50,7 @@ export function injectPreviewWebSocketBridge(
   port: number,
   previewPrefix?: string,
 ): string {
-  const tag = bridgeScriptTag(port, previewPrefix);
+  const script = bridgeScriptTag(port, previewPrefix);
   const at = bridgeScriptPlace(html);
-  return at === null ? html : `${html.slice(0, at)}${tag}${html.slice(at)}`;
+  return at === null ? html : `${html.slice(0, at)}${script}${html.slice(at)}`;
 }

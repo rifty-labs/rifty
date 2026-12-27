@@ -4,9 +4,9 @@ const text = async (url) => (await (await fetch(url)).text()).replace(SCRIPT, ''
 const shown = (name) => new Promise((resolve) => {
   const child = document.createElement('iframe');
   child.onload = () => {
-    const { compatMode, body } = child.contentDocument;
+    const { compatMode, body, title } = child.contentDocument;
     for (const script of body.querySelectorAll('script')) script.remove();
-    resolve(`${compatMode} ${body.textContent}`);
+    resolve(`${compatMode} ${title} ${body.textContent}`);
     child.remove();
   };
   child.src = `/document?name=${name}`;

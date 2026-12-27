@@ -81,21 +81,34 @@ function decoded(body: Reader, format: 'gzip' | 'deflate'): Reader {
 
 type PageScript = readonly [port: number, prefix: string];
 
+/** How the browser reads the document, if by UTF-16: a mark wins over the header. */
+function utf16(html: Uint8Array, charset: string): string | null {
+  const [a, b, c] = html;
+  if (a === 0xef && b === 0xbb && c === 0xbf) return null;
+  if (a === 0xfe && b === 0xff) return 'utf-16be';
+  if (a === 0xff && b === 0xfe) return 'utf-16le';
+  try {
+    // It has several names.
+    const { encoding } = new TextDecoder(charset);
+    return encoding.startsWith('utf-16') ? encoding : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The script is ASCII but for its comments, and goes between the bytes of the document, which keeps its charset. */
 function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: PageScript): Blob {
-  const [a, b] = html;
-  const bom = a === 0xfe && b === 0xff ? 'utf-16be' : a === 0xff && b === 0xfe ? 'utf-16le' : null;
-  const wide = bom ?? /^utf-16(le|be)?$/i.exec(charset)?.[0];
-  if (wide) {
-    // A mark wins over the header's charset, in a browser too.
-    const text = new TextDecoder(wide).decode(html);
-    return new Blob(['\ufeff', injectPreviewWebSocketBridge(text, ...script)]);
-  }
+  const wide = utf16(html, charset);
+  if (wide)
+    return new Blob([
+      '\ufeff',
+      injectPreviewWebSocketBridge(new TextDecoder(wide).decode(html), ...script),
+    ]);
+  const mark = html[0] === 0xef && html[1] === 0xbb && html[2] === 0xbf ? 3 : 0;
   // One character a byte.
-  const at = bridgeScriptPlace(new TextDecoder('latin1').decode(html));
+  const at = bridgeScriptPlace(new TextDecoder('latin1').decode(html.subarray(mark)));
   if (at === null) return new Blob([html]);
-  const mark = a === 0xef && b === 0xbb ? 3 : 0;
-  const place = Math.max(at, mark);
+  const place = mark + at;
   return new Blob([html.subarray(0, place), bridgeScriptTag(...script), html.subarray(place)]);
 }
 
@@ -126,7 +139,7 @@ export function withPageScript(response: Response, ...script: PageScript): Respo
   // Not known before the end.
   headers.delete('content-length');
   const charset =
-    /;\s*charset=["']?([^;"'\s]+)/i.exec(headers.get('content-type') ?? '')?.[1] ?? '';
+    /;\s*charset=["']?([^;"'\s]+)/i.exec(headers.get('content-type') ?? '')?.[1] ?? 'utf-8';
   const bytes = (response.body as ReadableStream<Uint8Array>).getReader();
   const reader = format === null ? bytes : decoded(bytes, format);
   const parts: Uint8Array<ArrayBuffer>[] = [];
