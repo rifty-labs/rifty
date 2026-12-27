@@ -23,6 +23,7 @@ import {
   hasPortTable,
   isLoopbackHost,
   primordials,
+  resistingOnceOptions,
   takePort,
   unpooledConcat,
   unpooledCopy,
@@ -262,7 +263,7 @@ function closeOnAbort(server: Server, signal: AbortSignal | undefined): void {
     deferTick(onAborted);
     return;
   }
-  signal.addEventListener('abort', onAborted, { once: true });
+  signal.addEventListener('abort', onAborted, resistingOnceOptions());
   server.once('close', () => signal.removeEventListener('abort', onAborted));
 }
 
