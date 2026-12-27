@@ -297,7 +297,7 @@ export function refuseNodeCoverage(env: Record<string, string | undefined>): voi
   if (!env.NODE_V8_COVERAGE) return;
   const gap = new NotImplementedError(
     'NODE_V8_COVERAGE',
-    'V8 coverage is unavailable here. Run the program without c8',
+    'V8 coverage is unavailable here, run without c8',
   );
   gap.stack = gap.toString();
   throw gap;

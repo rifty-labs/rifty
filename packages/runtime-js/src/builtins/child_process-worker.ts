@@ -210,16 +210,18 @@ export function snapshotChildEnvironment(
   return snapshot;
 }
 
+function chunkBytes(chunk: unknown): Uint8Array {
+  if (typeof chunk === 'string') return new TextEncoder().encode(chunk);
+  if (chunk instanceof Uint8Array) return chunk;
+  throw new TypeError('stdio chunk must be bytes or string');
+}
+
 /** A fd of this process as a child's: Node shares the fd itself, this program's stream is no part. */
 function sharedOutput(source: OutputFdSource): WritableTarget {
   const target: WritableTarget & { readonly [OUTPUT_FD]: OutputFdSource } = {
     [OUTPUT_FD]: source,
     [OPEN_ON]: source.on,
-    write(chunk) {
-      if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
-        throw new TypeError('stdio chunk must be bytes or string');
-      source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
-    },
+    write: (chunk) => source.write(chunkBytes(chunk)),
   };
   return target;
 }
@@ -379,7 +381,7 @@ function sharedFile(file: FdRecord): WritableTarget {
   const path = file.file.pathSync();
   return {
     [OPEN_ON]: path === null ? 0 : [path, file.file.ino],
-    write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, onHeldFile),
+    write: (chunk) => writeBytesAt(file, chunkBytes(chunk), null, onHeldFile),
     hold() {
       file.holders++;
       return () => letGo(file);

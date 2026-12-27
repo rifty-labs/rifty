@@ -529,13 +529,7 @@ function spawnViaSameRealm(
     ['stderr', stderr, stdio.stderr],
   ] as const) {
     // At once: both outputs can be one file, in the order the child wrote.
-    handle.on(
-      name,
-      target
-        ? (chunk) =>
-            target.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk)
-        : pushInto(source),
-    );
+    handle.on(name, target ? (chunk) => target.write(chunk) : pushInto(source));
     if (target?.hold) source.once('close', target.hold());
   }
   return child;
