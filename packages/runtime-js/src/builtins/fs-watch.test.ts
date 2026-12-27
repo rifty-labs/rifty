@@ -2,6 +2,7 @@ import { OpfsFsSync } from '@riftydev/vfs';
 import { countWrites, setWriteCount } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { createNoCoiChildSyncApi } from '../ipc/no-coi-child-transport.ts';
 import { Stats } from './fs-stats.ts';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from './fs-sync-mirror.ts';
 import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
@@ -616,14 +617,33 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
 
   describe('the owner gives no answer to one read, the file stays', () => {
     const FILE = '/w/deep/a.txt';
+    /** The transport's own error for the Service Worker's 504. */
+    const noAnswer = (): unknown => {
+      class Blocked {
+        status = 504;
+        open() {}
+        send() {}
+        getResponseHeader = () => 'v1';
+      }
+      vi.stubGlobal('XMLHttpRequest', Blocked);
+      try {
+        return createNoCoiChildSyncApi('https://rifty.test/sync?answers=marked').call(
+          'fs.stat',
+          {},
+        );
+      } catch (error) {
+        return error;
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
     /** The nth read of `path` from now gets no answer: a child without isolation, its owner blocked. */
     const silence = (name: 'readdirSync' | 'statSync' | 'lstatSync', path: string, nth = 1) => {
       const read = store[name].bind(store) as (path: string) => never;
       let asked = 0;
       store[name] = (asking: string) => {
         if (asking === path) asked += 1;
-        if (asking === path && asked === nth)
-          throw new Error('child filesystem transport failed (504)');
+        if (asking === path && asked === nth) throw noAnswer();
         return read(asking);
       };
       return () => asked;
@@ -690,23 +710,29 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       ]);
     });
 
-    it('a directory whose reads never get an answer silences no other watcher', () => {
-      store.mkdirSync('/huge', {});
-      open.push(watch('/huge', { interval: 100 }, () => {}));
+    const gone = ['dir rename a.txt', 'file rename a.txt', 'size 0', 'tree rename deep/a.txt'];
+
+    it('a watcher without an answer holds no other back', () => {
+      store.mkdirSync('/other', {});
+      open.push(watch('/other', { interval: 100 }, () => {}));
       const seen = start();
+      silence('readdirSync', '/other');
+      store.rmSync(FILE, {});
+      vi.advanceTimersByTime(101);
+      expect(seen.sort()).toEqual(gone);
+    });
+
+    it('a directory the owner can never list, an answer too, silences nothing', () => {
+      store.mkdirSync('/w/huge', {});
       const read = store.readdirSync.bind(store);
       store.readdirSync = (path) => {
-        if (path === '/huge') throw new Error('response is larger than the ring');
+        if (path === '/w/huge') throw new Error('the reply is larger than the ring');
         return read(path);
       };
+      const seen = start();
       store.rmSync(FILE, {});
-      vi.advanceTimersByTime(400);
-      expect(seen.sort()).toEqual([
-        'dir rename a.txt',
-        'file rename a.txt',
-        'size 0',
-        'tree rename deep/a.txt',
-      ]);
+      vi.advanceTimersByTime(101);
+      expect(seen.sort()).toEqual(gone);
     });
 
     it('the first read of a watcher: the first answer is what it compares with', () => {

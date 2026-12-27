@@ -12,7 +12,8 @@
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { VfsError, basename, joinPath, writeCount } from '@riftydev/vfs/internal';
+import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
+import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
@@ -121,14 +122,15 @@ interface Watched {
 function answered<T>(look: () => T): T | undefined {
   try {
     return look();
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (noCoiOwnerUnanswered(error)) return undefined;
+    throw error;
   }
 }
 
-/** A `VfsError` is an answer: there is no such file. */
+/** Every other error is an answer, one that may repeat for ever: a list too large for the ring. */
 function absent(error: unknown): void {
-  if (!(error instanceof VfsError)) throw error;
+  if (noCoiOwnerUnanswered(error)) throw error;
 }
 
 /**
