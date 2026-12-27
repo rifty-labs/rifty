@@ -110,5 +110,5 @@ check in `hardLink`: vfs is below the namespace that knows the mounts. WASI `pat
 `E_XDEV`, as uvwasi across two preopens. The no-COI SDK and the isolate are one filesystem.
 Oracle: Node 24.16.0 and uvwasi on Linux, live: the temp dir, `/dev/shm`, `/dev/mqueue`, a
 read-only mount when there is one (`hard-link-cross-mount.test.ts`). pnpm's store (`/home/rifty`)
-and project are two mounts: it copies after one failed link per worker, as Node with its store on
+and project are two mounts: it copies after two failed links per importing worker (pnpm 11.5.2), as Node with its store on
 another device.

@@ -267,17 +267,19 @@ for(const [n,t] of Object.entries(${JSON.stringify(counter)}))fs.writeFileSync(n
       // Memory VFS copies store content (backlog/runtime-js/fs-hard-links.md), as Node on two devices.
       expect(nativeLinks).toBe(phase === 'stale' ? 0 : 563);
       expect([linked, copied]).toEqual([0, 0]);
-      // Each worker that imports: its first link answers EXDEV, it copies the rest (as Node there);
-      // how many workers import is the machine's (pnpm: CPUs - 1).
-      expect(Object.keys(links.workers), phase).toEqual(Object.keys(nativeCalls.workers));
-      // pnpm's store-path probes (Node: none, its store dir is explicit): HOME, then each directory
-      // from `/` down to the project's, each refused.
-      const probes = ['/home/rifty', '/', '/home', '/home/project', '/home/project/app'];
-      expect(links.main.length, phase).toBeLessThanOrEqual(probes.length);
-      expect(
-        links.main.filter((call: string) => call.endsWith(' ok')),
-        phase,
-      ).toEqual([]);
+      // Each worker that imports: its first two links answer EXDEV, it copies the rest (as Node
+      // there); how many workers import is the machine's (pnpm: CPUs - 1).
+      const importing = phase === 'cold' || phase === 'frozen' ? ['sync EXDEV ×2'] : [];
+      expect([Object.keys(links.workers), Object.keys(nativeCalls.workers)], phase).toEqual([
+        importing,
+        importing,
+      ]);
+      // pnpm's store-path probes (Node: none, its store dir is explicit): HOME, `/`, `/home` off the
+      // project's mount (`EXDEV`), `/home/project` and `/home/project/app` on it (`EPERM`).
+      expect([links.main.toSorted(), nativeCalls.main], phase).toEqual([
+        [...Array(2).fill('promise EPERM'), ...Array(3).fill('promise EXDEV')],
+        [],
+      ]);
     }
   } finally {
     process.umask(mask);

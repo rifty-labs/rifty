@@ -1312,6 +1312,10 @@ function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): v
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
     }
   }
+  // One store per case: an eval case's is its observer's.
+  if (options.guestMounts && (options.opfsStore || testCase.kind === 'node-cli-eval')) {
+    throw new TypeError('RunInRiftyOptions.guestMounts excludes opfsStore and kind node-cli-eval');
+  }
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(
       'RunInRiftyOptions.physicalStdioDeliveryFault requires a physical Worker case',
@@ -1653,6 +1657,7 @@ async function runInDisposableWorker(
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
   opfsStore?: true,
+  guestMounts?: true,
 ): Promise<string> {
   const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
     ? (await workerBundle('kernel')).href
@@ -1671,6 +1676,7 @@ async function runInDisposableWorker(
         nodeCliEvalPreEntryFault,
         physicalStdioDeliveryFault,
         opfsStore,
+        guestMounts,
       },
     });
     let settling = false;
@@ -1765,6 +1771,7 @@ export async function runInRifty(
       options.nodeCliEvalPreEntryFault,
       options.physicalStdioDeliveryFault,
       options.opfsStore,
+      options.guestMounts,
     );
   }
   return runInRiftyInCurrentRealm(testCase, options);

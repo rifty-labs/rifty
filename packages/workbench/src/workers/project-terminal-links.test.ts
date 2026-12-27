@@ -185,5 +185,9 @@ describe('ProjectTerminalFsSync links and modes (ADR-0596)', () => {
     );
     expect(code('/tmp/f', '/home/project/node_modules/tw/n')).toBe('EPERM');
     expect(code('/home/project/node_modules/tw/t', '/tmp/n')).toBe('EXDEV');
+    // A twin's virtual ancestor is on the mount covering it (Linux: a directory holding a mount
+    // point, on its parent's filesystem): a directory, `EPERM` there, `EXDEV` off it.
+    expect(code('/home/project/node_modules', '/home/project/n')).toBe('EPERM');
+    expect(code('/home/project/node_modules', '/tmp/n')).toBe('EXDEV');
   });
 });

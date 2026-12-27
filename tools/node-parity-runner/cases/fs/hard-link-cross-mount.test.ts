@@ -79,6 +79,9 @@ for(const [X,Y] of [[A,B],[B,A]])rows.push([X+'/f',Y+'/n'],[X+'/d',Y+'/n'],[X+'/
 rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
 // A name in an unwritable directory of a third filesystem (Linux: the root; rifty: above every mount).
 rows.push([B+'/f','/rifty-link-new']);
+// A symlinked directory onto the other mount: the walks, not the names asked, choose the mount.
+fs.symlinkSync(B,A+'/B');
+rows.push([A+'/B/f',A+'/n'],[A+'/B/',A+'/n'],[A+'/f',A+'/B/n'],[B+'/d',A+'/B/n'],[A+'/B',B+'/n']);
 if(Q)rows.push([A+'/f',Q+'-b'],[A+'/f',Q+'-a'],[A+'/f',Q+'-b/'],[Q+'-a',A+'/n'],[Q+'-a',B+'/n'],[Q+'-a',Q+'-b']);
 // A free name on it: Linux EROFS, rifty EPERM (backlog/runtime-js/fs-link-onto-read-only-mount-erofs).
 if(R)rows.push([A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,A+'/n']);
@@ -113,14 +116,15 @@ const put=(at,t)=>{bytes.set(new TextEncoder().encode(t),at);return [at,t.length
 const link=(fa,a,fb,b)=>wasi.wasiImport.path_link(fa,0,...put(12000,a),fb,...put(13000,b));
 const rows=[[3,'f',4,'n'],[3,'missing',4,'n'],[3,'f',4,'e'],[3,'f',4,'x/n'],[3,'loop',4,'n'],[3,'loop/x',4,'n'],[4,'f',3,'n']];
 for(const r of rows)console.log(JSON.stringify(r),link(...r));
+console.log('rename',wasi.wasiImport.path_rename(3,...put(12000,'f'),4,...put(13000,'n')));
 console.log(fs.readdirSync('a').sort().join(),fs.readdirSync(B).sort().join());`,
   };
 }
 
-const linux = process.platform === 'linux' && writable('/dev/shm');
-const twoMounts = linux && statSync(tmpdir()).dev !== statSync('/dev/shm').dev;
+// Linux's oracle needs two devices: one is a loud red, never a skip.
+const twoMounts = () => writable('/dev/shm') && statSync(tmpdir()).dev !== statSync('/dev/shm').dev;
 
-describe.runIf(twoMounts)('link across mounts answers as Linux', () => {
+describe.runIf(process.platform === 'linux')('link across mounts answers as Linux', () => {
   const id = randomUUID();
   const mqueue = writable('/dev/mqueue');
   const readOnly = readOnlyMount();
@@ -137,11 +141,15 @@ describe.runIf(twoMounts)('link across mounts answers as Linux', () => {
     e: readOnly ? '/ro/f' : null,
   };
 
-  async function both(make: (places: Places) => ParityCase): Promise<[string, string]> {
+  /** Node's answer, then rifty's in this realm and in a disposable Worker's (`patchesSharedRealm`). */
+  async function both(make: (places: Places) => ParityCase): Promise<[string, string, string]> {
+    expect(twoMounts(), `${tmpdir()} and a writable /dev/shm on two devices`).toBe(true);
     mkdirSync(node.b);
     try {
       const expected = normalise(await runInNode(make(node)));
-      return [expected, normalise(await runInRifty(make(rifty), { guestMounts: true }))];
+      const here = normalise(await runInRifty(make(rifty), { guestMounts: true }));
+      const worker: ParityCase = { ...make(rifty), patchesSharedRealm: true };
+      return [expected, here, normalise(await runInRifty(worker, { guestMounts: true }))];
     } finally {
       rmSync(node.b, { recursive: true, force: true });
       if (node.q) for (const name of ['-a', '-b']) rmSync(`${node.q}${name}`, { force: true });
@@ -149,15 +157,15 @@ describe.runIf(twoMounts)('link across mounts answers as Linux', () => {
   }
 
   it('fs.link, fs.linkSync, fs.promises.link', async () => {
-    const [expected, actual] = await both(linkCase);
+    const [expected, ...actual] = await both(linkCase);
     console.log(`rows ran: mqueue ${mqueue}, read-only ${readOnly?.r ?? 'none'}`);
     expect(expected).toContain('EXDEV');
-    expect(actual).toBe(expected);
+    expect(actual).toEqual([expected, expected]);
   }, 90_000);
 
   it('WASI path_link across two preopens', async () => {
-    const [expected, actual] = await both(wasiCase);
+    const [expected, ...actual] = await both(wasiCase);
     expect(expected).toContain(' 75');
-    expect(actual).toBe(expected);
+    expect(actual).toEqual([expected, expected]);
   }, 90_000);
 });

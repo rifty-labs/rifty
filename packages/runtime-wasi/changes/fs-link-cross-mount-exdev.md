@@ -1,1 +1,1 @@
-- `path_link` across two mounts answers `E_XDEV` (75), as uvwasi across two preopens on different filesystems (was `EPERM`). `errToWasiErrno` maps `EXDEV`.
+- `path_link` across two mounts answers `E_XDEV` (75), as uvwasi across two preopens on different filesystems (was `EPERM`). `errToWasiErrno` maps `EXDEV`, so `path_rename` across two mounts answers `E_XDEV` too, as uvwasi (was `E_INVAL`, 28).
