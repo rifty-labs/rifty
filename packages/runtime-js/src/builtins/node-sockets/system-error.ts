@@ -4,8 +4,10 @@ import { NotImplementedError, primordials } from '@riftydev/io';
 const HostError = primordials.Error as ErrorConstructor;
 
 export const EBADF = -9;
+export const EACCES = -13;
 export const EINVAL = -22;
 export const EMSGSIZE = -90;
+export const EADDRINUSE = -98;
 export const ENETUNREACH = -101;
 export const ECONNREFUSED = -111;
 /** No errno: an error made of it is the refusal by name. */
@@ -16,8 +18,10 @@ export const refusal = (method: string): Error =>
 
 const NAMES: Readonly<Record<number, string>> = {
   [EBADF]: 'EBADF',
+  [EACCES]: 'EACCES',
   [EINVAL]: 'EINVAL',
   [EMSGSIZE]: 'EMSGSIZE',
+  [EADDRINUSE]: 'EADDRINUSE',
   [ENETUNREACH]: 'ENETUNREACH',
   [ECONNREFUSED]: 'ECONNREFUSED',
 };

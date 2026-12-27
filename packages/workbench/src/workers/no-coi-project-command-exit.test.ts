@@ -83,6 +83,24 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
   });
 
+  it.each(['process.exit(0)', 'socket.unref()'])(
+    'closes the UDP socket a program leaves at %s: the next one starts, its port is free',
+    async (end) => {
+      const { run } = fixture({
+        '/project/leave.cjs': `const socket = require('node:dgram').createSocket('udp4');
+socket.send('x', 8125, () => { require('node:fs').writeFileSync('port', String(socket.address().port)); ${end}; });`,
+        '/project/next.cjs': `const socket = require('node:dgram').createSocket('udp4');
+socket.send('x', Number(require('node:fs').readFileSync('port', 'utf8')), (...args) => { console.log(...args); socket.close(); });`,
+      });
+      expect(await run('node leave.cjs && node next.cjs')).toMatchObject({
+        exitCode: 0,
+        stdout: 'null 1\n',
+        stderr: '',
+      });
+      expect(activeRefs()).toBe(0);
+    },
+  );
+
   it('a process.exit ends no other process of `xargs -P`, nor xargs', async () => {
     const { run } = fixture({
       '/project/busy.cjs':

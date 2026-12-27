@@ -84,7 +84,7 @@ export function connectOptions(args: unknown[], tls: boolean): Options {
 }
 
 /** Whom the options name; what a browser cannot do for them refuses here, before anything opens. */
-function peerOf(options: Options, tls: boolean): Peer {
+function peerOf(options: Options, tls: boolean, unread?: string): Peer {
   const name = tls ? 'tls.connect' : 'net.connect';
   const scheme = tls ? 'https:' : 'http:';
   if ((options.protocol && options.protocol !== scheme) || (!tls && options.secureEndpoint))
@@ -120,6 +120,7 @@ function peerOf(options: Options, tls: boolean): Peer {
     tls,
     options,
     kRequest in options ? undefined : kind,
+    unread,
   );
   if (refusal) throw refusal;
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
@@ -253,8 +254,7 @@ export class Socket extends ClientSocket {
         'net.connect(path) opens a path socket',
       );
     // Node asks `blockList` of the constructor alone.
-    const asked = Object.create(options, { blockList: { value: undefined } }) as Options;
-    return this.#dial(peerOf(asked, false), args.at(-1));
+    return this.#dial(peerOf(options, false, 'blockList'), args.at(-1));
   }
 
   /** `net.connect` and `tls.connect`. */

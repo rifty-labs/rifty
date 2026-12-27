@@ -13,15 +13,24 @@ import {
   nodeInternals,
   primordials,
 } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { nodeError } from '../../internal/node-validators.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
-import { isIP, lookupService, promises, reverse, validatePort } from './name-service.ts';
+import { lookupService, promises, reverse, validatePort } from './name-service.ts';
 import { ErrnoException, REFUSED, refusal } from './system-error.ts';
-import { SendWrap, UDP, nextTick } from './udp.ts';
+import {
+  SendWrap,
+  UDP,
+  closeSockets,
+  nextTick,
+  openSockets,
+  owner_symbol,
+  programsOwn,
+} from './udp.ts';
 
 type ErrorClass = new (...args: unknown[]) => Error;
 const {
@@ -46,7 +55,6 @@ function ExceptionWithHostPort(errno: number, syscall: string, address: string, 
   if (port) error.port = port;
   return error;
 }
-const owner_symbol = HostSymbol('owner_symbol');
 const text = (message: string) => () => message;
 /** Of Node's `lib/internal/errors.js`, which io's set does not carry. */
 const codes = {
@@ -166,13 +174,26 @@ export const nodeSockets = {
   BlockList: node.BlockList,
   SocketAddress: node.SocketAddress,
   /** `node:dgram`, made as it is first loaded. */
-  dgram: () => ({
-    ...node.dgram(),
-    _createSocketHandle() {
-      throw new NotImplementedError('dgram._createSocketHandle');
-    },
-  }),
-  isIP,
+  dgram() {
+    const dgram = node.dgram();
+    const { prototype } = dgram.Socket;
+    const { bind } = prototype;
+    prototype.bind = function (this: object, _port: unknown, address: unknown) {
+      // `send` and `connect` bind with a null no program writes.
+      if (address === null) programsOwn.delete(this);
+      else programsOwn.add(this);
+      // biome-ignore lint/style/noArguments: Node's `bind` takes its last argument for the callback.
+      return primordials.ReflectApply(bind, this, arguments);
+    };
+    return {
+      ...dgram,
+      _createSocketHandle() {
+        throw new NotImplementedError('dgram._createSocketHandle');
+      },
+    };
+  },
+  openSockets,
+  closeSockets,
   lookupService,
   reverse,
   promises,

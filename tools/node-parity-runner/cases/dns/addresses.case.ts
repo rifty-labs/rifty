@@ -20,8 +20,30 @@ const c: ParityCase = {
       for (const options of [4, 6, { family: 4 }, { family: 6 }, { family: 'IPv4' }, { family: 'IPv6' }, { family: 6, all: true }])
         await said('localhost ' + JSON.stringify(options), (done) => dns.lookup('localhost', options, done));
 
+      for (const options of ['IPv4', true, 8, null, { family: 5 }, { family: '4' }, { family: 'IPv6' }, { hints: 1 }, { hints: 'x' }, { hints: 0x38 },
+        { all: 'no' }, { all: null }, { verbatim: 0 }, { order: 'bad' }, { order: 'ipv4first', verbatim: true }]) {
+        await said('127.0.0.1 ' + JSON.stringify(options), (done) => { dns.lookup('127.0.0.1', options, done); });
+        await said('promise', () => dns.promises.lookup('127.0.0.1', options));
+      }
+      for (const name of ['', undefined, null, 0, 5, {}]) for (const options of [{}, 6, { all: true }]) {
+        await said('name ' + name, (done) => { dns.lookup(name, options, done); });
+        await said('promise', () => dns.promises.lookup(name, options));
+      }
+      for (const args of [['127.0.0.1'], ['127.0.0.1', 'IPv4'], ['127.0.0.1', {}], ['127.0.0.1', 4], ['127.0.0.1', {}, 5]])
+        await said('no callback ' + JSON.stringify(args), () => { dns.lookup(...args); });
+      const changed = { all: true };
+      await said('changed after', (done) => { dns.lookup('localhost', changed, done); changed.all = false; });
+      const { test } = RegExp.prototype;
+      RegExp.prototype.test = () => { throw new Error('the program\\'s'); };
+      const replaced = [];
+      dns.lookup('0.0.0.0', (...args) => replaced.push(args));
+      try { dns.lookupService('::1%!', 80, () => {}); } catch (e) { replaced.push(e.code); }
+      RegExp.prototype.test = test;
+      await null; await new Promise(setImmediate);
+      console.log(replaced, dns.lookup.length);
+
       // Not \`::1\`: its name is the hosts file's.
-      for (const args of [['127.0.0.1', 8125], ['127.0.0.1', '8125'], ['::ffff:127.0.0.1', 8125], ['localhost', 80], [5, 80], [undefined, 80], ['127.0.0.1', 70000], ['127.0.0.1', 'q'], ['127.0.0.1', -1]]) {
+      for (const args of [['127.0.0.1', 8125], ['127.0.0.1', '8125'], ['::ffff:127.0.0.1', 8125], ['::1%', 80], ['::1%!', 80], ['127.0.0.1\\0extra', 80], ['01.2.3.4', 80], ['localhost', 80], [5, 80], [undefined, 80], ['127.0.0.1', 70000], ['127.0.0.1', 'q'], ['127.0.0.1', -1]]) {
         await said('lookupService ' + args, (done) => { dns.lookupService(...args, done); });
         await said('promise', () => dns.promises.lookupService(...args));
       }

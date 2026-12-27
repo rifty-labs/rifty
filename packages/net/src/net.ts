@@ -19,7 +19,15 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bindFrame,
+  isIP,
+  isIPv4,
+  isIPv6,
+  runInFrame,
+  runTurn,
+} from '@riftydev/io/internal';
 import { Headers, Response } from '@riftydev/io/internal/web-classes';
 import { checkBlockList, defineAddressClasses } from './address-classes.ts';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
@@ -35,7 +43,6 @@ import { connResetException } from './http/client-connection.ts';
 import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
 import { handleCompletion, loopTask, peerEOF, responseTick } from './http/client-socket.ts';
 import { Socket, connectOptions } from './http/socket.ts';
-import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { PathSocket, connectPath, listenPath } from './path-socket.ts';
 import { kHttpServer } from './port-registrations.ts';
 import {

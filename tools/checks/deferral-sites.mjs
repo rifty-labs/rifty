@@ -15,6 +15,7 @@
 const ST = "const stream = require('stream');";
 const C = "require('crypto')";
 const DNS = "require('dns')";
+const UDP = "require('dgram').createSocket('udp4')";
 const RL = "require('readline')";
 const FS = "require('fs')";
 const OTHER_HOSTS = 'the module is a declared gap on the isolate host; browser hosts only';
@@ -114,6 +115,32 @@ export const SITES = [
       promiseName: `settled(${DNS}.promises.lookup('localhost'))`,
       promiseAddress4: `settled(${DNS}.promises.lookup('127.0.0.1'))`,
       promiseAddress6: `settled(${DNS}.promises.lookup('::1'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
+    site: 'dns.lookupService, dns.reverse and their promises',
+    node: 'the pool, the resolver’s sockets; arguments and a bad address are refused in the call',
+    gates: 3,
+    cells: {
+      service: `${DNS}.lookupService('127.0.0.1', 80, cb)`,
+      serviceBadAddress: `attempt(() => ${DNS}.lookupService('localhost', 80, cb))`,
+      servicePromise: `settled(${DNS}.promises.lookupService('127.0.0.1', 80))`,
+      reverseLoopback: `${DNS}.reverse('127.0.0.1', cb)`,
+      reverseBadName: `attempt(() => ${DNS}.reverse('localhost', cb))`,
+      reversePromise: `settled(${DNS}.promises.reverse('127.0.0.1'))`,
+      reversePromiseBadName: `settled(${DNS}.promises.reverse('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-sockets/udp.ts',
+    site: 'a datagram and what comes of it (Node’s lib/dgram.js over the poll phase)',
+    node: 'the bind on a tick, the send and the refusal from the socket',
+    gates: 0,
+    cells: {
+      send: `${UDP}.send('x', 8125, cb)`,
+      sendBadPort: `attempt(() => ${UDP}.send('x', 0, cb))`,
+      connect: `${UDP}.connect(8125, cb)`,
     },
   },
   {

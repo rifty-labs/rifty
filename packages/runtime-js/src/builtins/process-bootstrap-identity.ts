@@ -10,6 +10,8 @@ export interface SameRealmCallbacks {
   readonly run: <T>(fn: () => T) => T;
   readonly wake: () => void;
   readonly retired: () => boolean;
+  /** Its loop goes on. */
+  readonly holdsLoop: () => boolean;
 }
 
 interface NodeProcessBootstrapIdentity {

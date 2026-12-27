@@ -56,6 +56,28 @@ const c: ParityCase = {
         socket.close();
       }
 
+      const views = dgram.createSocket({ type: 'udp4', recvBufferSize: 4096, sendBufferSize: 1 });
+      for (const data of [new Uint16Array(4), new DataView(new ArrayBuffer(12)), new Uint32Array(20000), [new Uint16Array(2), 'x']])
+        await back((done) => views.send(data, nobody, done)).then(([error, size]) => console.log(E(error), size));
+      console.log(views.getRecvBufferSize(), views.getSendBufferSize());
+      views.setRecvBufferSize(5000);
+      views.setSendBufferSize(5001);
+      console.log(views.getRecvBufferSize(), views.getSendBufferSize());
+      for (const wide of [false, true]) {
+        if (wide) views.setBroadcast(true);
+        await back((done) => views.send('x', nobody, '127.255.255.255', done)).then(([error, size]) => console.log(E(error), size));
+        const one = dgram.createSocket('udp4');
+        await back((done) => one.connect(nobody, '127.255.255.255', done)).then(([error]) => console.log(E(error)));
+        one.close();
+      }
+      heard(views, 'views');
+      await views[Symbol.asyncDispose]();
+      console.log('disposed');
+      const only = heard(dgram.createSocket({ type: 'udp4', ipv6Only: true }), 'only');
+      only.send('x', nobody, () => console.log('never'));
+      await sleep(50);
+      only.close();
+
       // Nobody has it: the socket hears so with the next send, or by itself.
       const connected = heard(dgram.createSocket('udp4'), 'connected');
       console.log(await back((done) => connected.connect(nobody, '127.0.0.1', done)));

@@ -10,22 +10,23 @@ import {
   nodeInternals,
   primordials,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
-import { commandHttpEnd } from '../../internal/command-http.ts';
+import { readByLoop } from '../../internal/event-loop-keepalive.ts';
 import { nodeError } from '../../internal/node-validators.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import { setImmediate } from '../timers.ts';
+import { pollCallbackQueue } from '../timers-poll.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { nodeSocketsOver } from './from-file.ts';
 
 type Call = (...args: unknown[]) => unknown;
 export interface NodeSockets extends NetAddresses {
   dgram(): Record<string, unknown>;
-  isIP(text: string): number;
+  openSockets(): ReadonlySet<object>;
+  closeSockets(before?: ReadonlySet<object>): void;
   readonly lookupService: Call;
   readonly reverse: Call;
   readonly promises: { readonly lookupService: Call; readonly reverse: Call };
@@ -38,23 +39,30 @@ export function nodeSockets(): NodeSockets {
     Buffer,
     NotImplementedError,
     bindFrame,
-    commandHttpEnd,
     deferPool,
     deprecate,
     holdHostIo,
     inspect,
+    isIP,
     loadBuiltin,
     markAsUncloneable,
     markTransferMode,
     nodeError,
     nodeEventsShared,
     nodeInternals,
+    pollCallbackQueue,
     primordials,
     promisify,
     publicNodeProcess,
+    readByLoop,
     sameRealmCallbacks,
-    setImmediate,
     URLConstructor,
   }) as NodeSockets;
   return loaded;
+}
+
+/** Closes the UDP sockets opened after this call: a realm goes on to its next program. */
+export function captureDatagramSockets(): () => void {
+  const before = loaded?.openSockets();
+  return () => loaded?.closeSockets(before);
 }

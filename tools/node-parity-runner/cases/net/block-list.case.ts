@@ -62,7 +62,9 @@ const c: ParityCase = {
       said('connect a path ' + inspect(blockList), () => net.connect({ path: 'nobody', blockList }));
       said('Socket ' + inspect(blockList), () => new net.Socket({ blockList }));
     }
-    // \`socket.connect\` does not read the option.
+    // \`socket.connect\` does not read the option, and reads the others off the program's object.
+    class Address { #port = 1; get port() { return this.#port; } get blockList() { console.log('read'); return {}; } }
+    said('socket.connect an instance', () => new net.Socket().on('error', () => {}).connect(new Address()).destroy().destroyed);
     for (const blockList of [{}, 'x', list]) {
       const socket = new net.Socket().on('error', () => {});
       said('socket.connect ' + inspect(blockList), () => [socket.connect({ port: 1, blockList }) === socket, socket.blockList]);

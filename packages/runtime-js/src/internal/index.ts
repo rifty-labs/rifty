@@ -40,6 +40,7 @@ export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
+export { captureDatagramSockets } from '../builtins/node-sockets/index.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';

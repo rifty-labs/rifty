@@ -6,13 +6,15 @@
  */
 import { primordials } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
-import { commandHttpEnd } from '../../internal/command-http.ts';
+import { readByLoop } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import { setImmediate } from '../timers.ts';
+import { pollCallbackQueue } from '../timers-poll.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import {
+  EACCES,
+  EADDRINUSE,
   EBADF,
   ECONNREFUSED,
   EINVAL,
@@ -22,11 +24,18 @@ import {
   refusal,
 } from './system-error.ts';
 
-const { MathFloor, MathRandom, SafeSet } = primordials as unknown as {
-  MathFloor(value: number): number;
-  MathRandom(): number;
-  SafeSet: SetConstructor;
-};
+const { MathFloor, MathMax, MathMin, MathRandom, SafeSet, SafeWeakSet } =
+  primordials as unknown as {
+    MathFloor(value: number): number;
+    MathMax(...values: number[]): number;
+    MathMin(...values: number[]): number;
+    MathRandom(): number;
+    SafeSet: SetConstructor;
+    SafeWeakSet: WeakSetConstructor;
+  };
+export const owner_symbol: unique symbol = (primordials.Symbol as SymbolConstructor)(
+  'owner_symbol',
+) as never;
 
 export function nextTick(run: (...args: unknown[]) => void, ...args: unknown[]): void {
   (publicNodeProcess() as { nextTick: typeof nextTick }).nextTick(run, ...args);
@@ -39,18 +48,36 @@ interface Name {
   port?: number;
 }
 
-/** The ports this realm's sockets have. */
+/** The ports this realm's sockets have: Linux's range. */
 const ports = new SafeSet<number>();
+const FIRST_PORT = 32768;
+const PORTS = 28232;
+/** 0: none is left. */
 function takePort(): number {
-  let port: number;
-  // Linux's range.
-  do port = 32768 + MathFloor(MathRandom() * 28232);
-  while (ports.has(port));
-  ports.add(port);
-  return port;
+  if (ports.size === PORTS) return 0;
+  let port = MathFloor(MathRandom() * PORTS);
+  while (ports.has(FIRST_PORT + port)) port = (port + 1) % PORTS;
+  ports.add(FIRST_PORT + port);
+  return FIRST_PORT + port;
 }
 
+/** The bound sockets, for a realm that goes on to another program. */
+const open = new SafeSet<UDP>();
+export const openSockets = (): ReadonlySet<UDP> => new SafeSet(open);
+export function closeSockets(before?: ReadonlySet<UDP>): void {
+  for (const socket of open) if (!before?.has(socket)) socket.close();
+}
+
+/** The sockets whose last `bind` was the program's own call, not `send`'s or `connect`'s. */
+export const programsOwn = new SafeWeakSet<object>();
+
+/** Callbacks of the loop's poll phase. */
+const poll = pollCallbackQueue();
+
 const LOOPBACK6 = 1n;
+const BROADCAST = 0xffff7fffffffn;
+/** Of a socket's buffers, in bytes: Linux keeps twice what is asked for. */
+const DEFAULT_BUFFER = 212992;
 const mapped = (bits: bigint): boolean => bits >> 32n === 0xffffn;
 
 function read(text: string, port: number, family: Family): AddressHandle | undefined {
@@ -83,13 +110,15 @@ export class UDP {
   /** The last datagram of a connected socket found nobody. */
   #failed = false;
   #refed = true;
+  #broadcast = false;
+  #receiveBuffer = DEFAULT_BUFFER;
+  #sendBuffer = DEFAULT_BUFFER;
   #receiving = false;
   #release: (() => void) | undefined;
   /** The program that made it. */
   readonly #owner = sameRealmCallbacks();
-  /** Its end: a realm goes on to the next program. */
-  readonly #end = this.#owner?.end ?? commandHttpEnd();
   readonly #closed = (): void => this.close();
+  declare [owner_symbol]: object;
   declare onmessage: (nread: number, handle: UDP) => void;
   declare onerror: (nread: number, handle: UDP, error: Error) => void;
   /** In the async context the socket was made in, as a handle's callbacks. */
@@ -105,11 +134,14 @@ export class UDP {
   }
 
   #bind(port: number, flags: number, family: Family): number {
-    if (port !== 0) return REFUSED;
-    this.#family = family;
+    if (port !== 0 || programsOwn.has(this[owner_symbol])) return REFUSED;
     this.#only = (flags & 1) !== 0;
+    if (this.#only && family === AF_INET) return EINVAL;
     this.#port = takePort();
-    this.#end?.addEventListener('abort', this.#closed, { once: true });
+    if (this.#port === 0) return EADDRINUSE;
+    this.#family = family;
+    open.add(this);
+    this.#owner?.end.addEventListener('abort', this.#closed, { once: true });
     return 0;
   }
   bind(_ip: string, port: number, flags: number): number {
@@ -125,6 +157,7 @@ export class UDP {
     const loopback = onLoopback(to, family);
     if (loopback === undefined || ports.has(port)) return REFUSED;
     if (this.#only && mapped(to.bits)) return ENETUNREACH;
+    if (to.bits === BROADCAST && !this.#broadcast) return EACCES;
     if (this.#port === 0) this.#port = takePort();
     return loopback;
   }
@@ -152,7 +185,7 @@ export class UDP {
 
   /** `(req, list, count, port, ip, hasCallback)`; connected: without the address. The size sent, plus one. */
   #send(args: unknown[], family: Family): number {
-    const [, list, count, port, ip] = args as [unknown, Uint8Array[], number, number, string];
+    const [, list, count, port, ip] = args as [unknown, ArrayBufferView[], number, number, string];
     const connected = this.#peer;
     const to = connected ?? this.#reach(ip, port, family);
     if (typeof to === 'number') {
@@ -162,7 +195,7 @@ export class UDP {
       return to;
     }
     let size = 0;
-    for (let i = 0; i < count; i++) size += (list[i] as Uint8Array).length;
+    for (let i = 0; i < count; i++) size += (list[i] as ArrayBufferView).byteLength;
     const ipv4 = family === AF_INET || mapped((read(to, 0, family) as AddressHandle).bits);
     if (size > (ipv4 ? 65507 : 65527)) return EMSGSIZE;
     if (this.#failed) {
@@ -171,8 +204,16 @@ export class UDP {
     }
     if (connected !== undefined) {
       this.#failed = true;
-      // The loop's next poll; it holds no process its socket does not.
-      setImmediate(this.#receive).unref();
+      // The loop's next poll, if it comes to one: this holds no process.
+      const owner = this.#owner;
+      poll(
+        owner
+          ? () => {
+              if (owner.holdsLoop()) owner.invoke(this.#receive);
+            }
+          : () => readByLoop(this.#receive),
+        false,
+      );
     }
     return size + 1;
   }
@@ -208,8 +249,10 @@ export class UDP {
   #option(valid: boolean): number {
     return valid ? (this.#family === undefined ? EBADF : 0) : EINVAL;
   }
-  setBroadcast(): number {
-    return this.#option(true);
+  setBroadcast(on: number): number {
+    const error = this.#option(true);
+    if (error === 0) this.#broadcast = on !== 0;
+    return error;
   }
   setTTL(ttl: number): number {
     return this.#option((ttl | 0) >= 1 && (ttl | 0) <= 255);
@@ -220,7 +263,7 @@ export class UDP {
   setMulticastLoopback(): number {
     return this.#option(true);
   }
-  // Another machine's side of them, and the buffers there are none of.
+  // Another machine's side of them.
   setMulticastInterface(): never {
     throw refusal('setMulticastInterface');
   }
@@ -236,8 +279,13 @@ export class UDP {
   dropSourceSpecificMembership(): never {
     throw refusal('dropSourceSpecificMembership');
   }
-  bufferSize(size: number, receive: boolean): never {
-    throw refusal(`${size === 0 ? 'get' : 'set'}${receive ? 'Recv' : 'Send'}BufferSize`);
+  bufferSize(size: number, receive: boolean): number {
+    if (this.#family === undefined)
+      throw refusal(`${size === 0 ? 'get' : 'set'}${receive ? 'Recv' : 'Send'}BufferSize`);
+    const kept = MathMin(MathMax(size * 2, receive ? 2304 : 4608), DEFAULT_BUFFER * 2);
+    if (size !== 0 && receive) this.#receiveBuffer = kept;
+    if (size !== 0 && !receive) this.#sendBuffer = kept;
+    return receive ? this.#receiveBuffer : this.#sendBuffer;
   }
   getSendQueueSize(): number {
     return 0;
@@ -276,6 +324,7 @@ export class UDP {
   close(): void {
     this.recvStop();
     ports.delete(this.#port);
-    this.#end?.removeEventListener('abort', this.#closed);
+    open.delete(this);
+    this.#owner?.end.removeEventListener('abort', this.#closed);
   }
 }

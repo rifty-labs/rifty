@@ -12,66 +12,117 @@ import {
   connectHttpTls,
   deferPool,
   deferTick,
+  nodeInternals,
   noteDnsLookup,
 } from '@riftydev/io';
-import { invalidCallback } from '../internal/node-received.ts';
+import { isIP } from '@riftydev/io/internal';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 import { nodeSockets } from './node-sockets/index.ts';
+import { publicNodeProcess } from './process-public.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
 };
 
-/** `net.isIP`: the file's, for what may be an address. */
-const isIP = (host: string): number =>
-  host === '127.0.0.1'
-    ? 4
-    : host === '::1'
-      ? 6
-      : /^[\d.]+$|:/.test(host)
-        ? nodeSockets().isIP(host)
-        : 0;
+type Validate = (value: unknown, name: string, oneOf?: readonly unknown[]) => void;
+const validators = () =>
+  nodeInternals('internal/validators') as unknown as Record<
+    'validateBoolean' | 'validateFunction' | 'validateNumber' | 'validateOneOf' | 'validateString',
+    Validate
+  >;
 
-type Found = { address: string; family: number };
+type ErrorClasses = Record<
+  'ERR_INVALID_ARG_TYPE' | 'ERR_INVALID_ARG_VALUE',
+  new (
+    ...args: unknown[]
+  ) => Error
+>;
+
+type Found = { address: string | null; family: number };
+interface Asked {
+  readonly family: number;
+  readonly all: boolean;
+}
+const FAMILIES = [0, 4, 6];
+/** Node's reading of `lookup`'s options (`lib/dns.js`), in its order. `names`: 'IPv4' and 'IPv6' too. */
+function lookupOptions(options: unknown, names: boolean): Asked {
+  const { validateBoolean, validateNumber, validateOneOf } = validators();
+  const { codes } = nodeInternals('internal/errors') as unknown as { codes: ErrorClasses };
+  if (typeof options === 'number') {
+    validateOneOf(options, 'family', FAMILIES);
+    return { family: options, all: false };
+  }
+  if (options !== undefined && typeof options !== 'object')
+    throw new codes.ERR_INVALID_ARG_TYPE('options', ['integer', 'object'], options);
+  const { hints, family, all, verbatim, order } = (options ?? {}) as Record<string, unknown>;
+  if (hints != null) {
+    validateNumber(hints, 'options.hints');
+    // AI_ADDRCONFIG, AI_ALL, AI_V4MAPPED.
+    if (((hints as number) & ~0x38) !== 0)
+      throw new codes.ERR_INVALID_ARG_VALUE('hints', (hints as number) >>> 0);
+  }
+  const asked = names && family === 'IPv4' ? 4 : names && family === 'IPv6' ? 6 : (family ?? 0);
+  validateOneOf(asked, 'options.family', FAMILIES);
+  if (all != null) validateBoolean(all, 'options.all');
+  if (verbatim != null) validateBoolean(verbatim, 'options.verbatim');
+  if (order != null) validateOneOf(order, 'options.order', ['verbatim', 'ipv4first', 'ipv6first']);
+  return { family: asked as number, all: all === true };
+}
+
+let warned = false;
 /**
  * This machine's name and an address, which is its own answer; any other name nobody here can be asked
- * (Vite's `server.listen()` looks `localhost` up). `options`: Node's, or its bare `family`.
+ * (Vite's `server.listen()` looks `localhost` up).
  */
-function lookupLocal(hostname: string, options: unknown): Found | Found[] {
-  const { family, all } = (
-    typeof options === 'object' && options ? options : { family: options }
-  ) as { family?: unknown; all?: unknown };
-  const six = family === 6 || family === 'IPv6';
-  const found =
-    hostname === 'localhost'
-      ? { address: six ? '::1' : '127.0.0.1', family: six ? 6 : 4 }
-      : { address: hostname, family: isIP(hostname) };
+function lookupLocal(hostname: string, { family, all }: Asked): Found | Found[] {
+  const own = { address: family === 6 ? '::1' : '127.0.0.1', family: family === 6 ? 6 : 4 };
+  if (!hostname) return all ? [] : { address: null, family: own.family };
+  const found = hostname === 'localhost' ? own : { address: hostname, family: isIP(hostname) };
   if (!found.family) throw new NotImplementedError(`dns.lookup('${hostname}')`);
   return all ? [found] : found;
 }
 
-/** Node asks nobody: an address, or no name (here a gap, called back as ever). */
-const asksNobody = (hostname: string): boolean => !hostname || isIP(hostname) !== 0;
+/** Node asks nobody: an address, or no name, which it warns of. */
+function asksNobody(hostname: string): boolean {
+  if (!hostname && !warned) {
+    warned = true;
+    (publicNodeProcess() as { emitWarning(...args: string[]): void }).emitWarning(
+      `The provided hostname "${hostname}" is not a valid hostname, and is supported in the dns module solely for compatibility.`,
+      'DeprecationWarning',
+      'DEP0118',
+    );
+  }
+  return !hostname || isIP(hostname) !== 0;
+}
 
-type DnsLookupCallback = (err: Error | null, address?: string | Found[], family?: number) => void;
+type DnsLookupCallback = (
+  err: Error | null,
+  address?: string | null | Found[],
+  family?: number,
+) => void;
 
 export const dns = {
-  lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
-    const callback = (typeof options === 'function' ? options : cb) as DnsLookupCallback;
-    if (typeof callback !== 'function') throw invalidCallback(callback);
+  lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
+    if (hostname) validators().validateString(hostname, 'hostname');
+    const callback = typeof options === 'function' ? options : cb;
+    // Node names what stands in the callback's place.
+    const named = cb === undefined && typeof options !== 'object' && typeof options !== 'number';
+    validators().validateFunction(named ? options : callback, 'callback');
+    const asked = lookupOptions(typeof options === 'function' ? undefined : options, true);
     noteDnsLookup(hostname);
     const answer = (): void => {
+      const tell = callback as DnsLookupCallback;
       let found: ReturnType<typeof lookupLocal>;
       try {
-        found = lookupLocal(hostname, options);
+        found = lookupLocal(hostname, asked);
       } catch (err) {
-        callback(err as Error);
+        tell(err as Error);
         return;
       }
-      if (Array.isArray(found)) callback(null, found);
-      else callback(null, found.address, found.family);
+      if (Array.isArray(found)) tell(null, found);
+      else tell(null, found.address, found.family);
     };
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) deferTick(answer);
@@ -83,13 +134,17 @@ export const dns = {
   lookupService: (...args: unknown[]) => nodeSockets().lookupService(...args),
   reverse: (...args: unknown[]) => nodeSockets().reverse(...args),
   promises: {
-    async lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
+    lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
+      if (hostname) validators().validateString(hostname, 'hostname');
+      const asked = lookupOptions(options, false);
       // Node: an address resolves in the call, a name asks the pool.
-      let asked = asksNobody(hostname);
+      let answered = asksNobody(hostname);
       admitPool(() => {
-        asked = true;
+        answered = true;
       });
-      return asked ? lookupLocal(hostname, options) : new Promise(() => {});
+      return new Promise((resolve) => {
+        if (answered) resolve(lookupLocal(hostname, asked));
+      });
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),

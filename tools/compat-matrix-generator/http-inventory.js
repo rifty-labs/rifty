@@ -299,12 +299,12 @@ export const httpMatrix = {
     [
       '`node:dgram`',
       '⚠️',
-      "Node v24.16.0's own `lib/dgram.js` on a machine with nobody on its loopback: no UDP between the project's programs. `send` to `localhost`, `127.*`, `::1`, `0.0.0.0` succeeds as on Linux when no one listens; the first one binds (`'listening'`, `address()`), a connected socket hears `ECONNREFUSED`; `connect`, `disconnect`, `close`, `ref`/`unref`, `setTTL` and its like, `sendBlockList`, argument errors (parity `dgram/*`). So `hot-shots` counts into the void, as with no agent (`dd-trace.spec.ts`, COI and no-COI). `NotImplementedError`, in the callback or as `'error'` (uncaught, it ends the program): `bind`, `send` or `connect` to another host or to a port of one of the program's own sockets, multicast groups, buffer sizes, `_createSocketHandle` (backlog `net/udp-between-programs`)",
+      "Node v24.16.0's own `lib/dgram.js` on a machine with nobody on its loopback: no UDP between the project's programs. `send` to `localhost`, `127.*`, `::1`, `0.0.0.0` succeeds as on Linux when no one listens; the first one binds (`'listening'`, `address()`), a connected socket hears `ECONNREFUSED`; `connect`, `disconnect`, `close`, `ref`/`unref`, `setTTL` and its like, buffer sizes once bound, `sendBlockList`, argument errors (parity `dgram/*`). So `hot-shots` counts into the void, as with no agent (`dd-trace.spec.ts`, COI and no-COI). `NotImplementedError`, in the callback or as `'error'` (uncaught, it ends the program): `bind`, `send` or `connect` to another host or to a port of one of the program's own sockets; thrown at the call, as Node throws there: multicast groups, buffer sizes before the port, `_createSocketHandle` (backlog `net/udp-between-programs`)",
     ],
     [
       '`node:dns`',
       '⚠️',
-      "`lookup` answers `localhost` and any IP literal, by `family` and `all`; `lookupService` answers this machine's two addresses, `localhost` and the port as a number. Another name or address there, and every `reverse`, is a `NotImplementedError` in the callback or the promise: the browser resolves names itself and tells no address (parity `dns/addresses`). `resolve`, `resolve4` and `resolve6` throw it; `Resolver`, the other `resolve*` and the error constants are missing",
+      "`lookup` answers `localhost`, any IP literal and an empty name, with Node's option checks; `lookupService` answers this machine's two addresses, `localhost` and the port as a number. Another name or address there, and every `reverse`, is a `NotImplementedError` in the callback or the promise: the browser resolves names itself and tells no address (parity `dns/addresses`). `resolve`, `resolve4` and `resolve6` throw it; `Resolver`, the other `resolve*` and the error constants are missing",
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],

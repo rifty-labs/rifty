@@ -8,5 +8,5 @@ export default function createNodeSockets(
 ): {
   readonly BlockList: { isBlockList(value: unknown): boolean };
   readonly SocketAddress: object;
-  dgram(): object;
+  dgram(): { readonly Socket: { readonly prototype: { bind: (...args: unknown[]) => unknown } } };
 };

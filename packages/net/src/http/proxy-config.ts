@@ -1,11 +1,11 @@
+import { Buffer } from '@riftydev/io';
 /**
  * An agent's `proxyEnv` as Node v24.16.0 reads it (`lib/internal/http.js`
  * `ProxyConfig`, `parseProxyConfigFromEnv`, `checkShouldUseProxy`): which
  * requests it proxies. rifty refuses those at the connection (ADR-0600); the
  * rest connect directly, as in Node.
  */
-import { Buffer } from '@riftydev/io';
-import { isIP } from '../ip-address.ts';
+import { isIP } from '@riftydev/io/internal';
 import type { ClientRequest } from './client-request.ts';
 
 type Env = Record<string, unknown>;

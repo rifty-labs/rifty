@@ -60,6 +60,8 @@ describe('dgram refuses by name what needs another party', () => {
     [0],
     [undefined],
     [{ port: 5353, exclusive: true }],
+    [{ port: 0, exclusive: true }],
+    [{ exclusive: true, address: '127.0.0.1' }],
     [{ port: 5353, address: '127.0.0.1' }],
     [{ fd: 3 }],
   ])('bind(%j): no one can send to it', async (port) => {
@@ -69,6 +71,30 @@ describe('dgram refuses by name what needs another party', () => {
     expect(socket.bind(port, listening)).toBe(socket);
     expect(await failed).toEqual(refused('dgram.Socket.bind'));
     socket.close();
+  });
+
+  it('bind of a shared port; a datagram sent later still leaves', async () => {
+    const socket = dgram.createSocket({ type: 'udp4', reusePort: true });
+    const failed = failure(socket);
+    socket.bind(0);
+    expect(await failed).toEqual(refused('dgram.Socket.bind'));
+    expect(await answer((done) => socket.send('x', 8125, done))).toEqual([null, 1]);
+    socket.close();
+  });
+
+  it('no port is left: as Linux', async () => {
+    const all: Socket[] = [];
+    for (let i = 0; i < 28232; i++) {
+      const socket = dgram.createSocket('udp4');
+      socket.send('x', 8125);
+      all.push(socket);
+    }
+    const last = dgram.createSocket('udp4');
+    const failed = failure(last);
+    last.send('x', 8125);
+    expect(await failed).toMatchObject({ code: 'EADDRINUSE', syscall: 'bind' });
+    last.close();
+    for (const socket of all) socket.close();
   });
 
   it('a port one of these sockets has', async () => {
@@ -84,7 +110,7 @@ describe('dgram refuses by name what needs another party', () => {
     sender.close();
   });
 
-  it('multicast, buffers, a bare handle', () => {
+  it('multicast, the buffers of no socket yet, a bare handle', () => {
     const socket = dgram.createSocket('udp4') as unknown as Record<
       string,
       (...a: unknown[]) => void

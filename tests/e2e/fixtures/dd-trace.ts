@@ -1,8 +1,9 @@
 /**
  * dd-trace 6.32.0: starts with a program (it reads `process.config`), and finds a request's client among
  * the addresses proxies wrote (`net.BlockList`). hot-shots 19.0.0, a StatsD client, sends its metrics
- * where no agent listens (`node:dgram`), and `ends.cjs` ends with a socket still open. `import.mjs`: `net`
- * alone loads no `node-sockets.js`. What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
+ * where no agent listens (`node:dgram`); `ends.cjs` ends with a socket still open, `order.cjs` hears of the
+ * refused datagram before its immediates. `import.mjs`: `net` alone loads no `node-sockets.js`. What they
+ * print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
  */
 export const DD_TRACE_LOCK = 'e2e-dd-trace';
 
@@ -15,6 +16,12 @@ console.log(isIP('::1'), 'BlockList' in all, all.default === net);
 `,
   'ends.cjs': `const socket = require('node:dgram').createSocket('udp4');
 socket.send('up', 8125, (error, size) => { console.log(error, size, socket.address().port > 0); process.exit(0); });
+`,
+  'order.cjs': `const socket = require('node:dgram').createSocket('udp4').on('error', (error) => console.log(error.code));
+socket.on('close', () => console.log('close')).connect(8125, () => {
+  setImmediate(() => { console.log('immediate'); socket.close(); });
+  socket.send('up', () => console.log('sent'));
+});
 `,
   'metrics.cjs': `const { StatsD } = require('hot-shots');
 const errorHandler = (error) => console.log('error', error.message);
@@ -41,6 +48,7 @@ process.exit(0);
 export const DD_TRACE_RUNS: readonly (readonly [line: string, output: string])[] = [
   ['node import.mjs', '6 true true\n'],
   ['node ends.cjs', 'null 2 true\n'],
+  ['node order.cjs', 'sent\nECONNREFUSED\nimmediate\nclose\n'],
   ['node metrics.cjs', 'null undefined\nclosed undefined undefined\n'],
   ['node client.cjs', '8.8.8.8 2001:4860:4860::8888\n1.1.1.1 169.254.10.1\ntraced\n'],
 ];

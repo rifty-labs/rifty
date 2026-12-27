@@ -2,6 +2,7 @@ import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io'
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
+  captureDatagramSockets,
   captureInvocationEnvironment,
   captureSubmittedIo,
   captureTimerBoundary,
@@ -15,7 +16,7 @@ import {
  * Open before guest code.
  */
 export interface NoCoiInvocationScope {
-  /** Its timers and the `fs` requests its end did not join. */
+  /** Its timers, its UDP sockets and the `fs` requests its end did not join. */
   clearWork(): void;
   /** Ends the processes it started: each releases its hold of the loop before this returns. */
   killChildren(): void;
@@ -28,6 +29,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const endEnvironment = captureInvocationEnvironment();
   const timerBoundary = captureTimerBoundary();
   const dropSubmittedIo = captureSubmittedIo();
+  const closeSockets = captureDatagramSockets();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
     riftyProcess,
@@ -45,6 +47,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const clearWork = (): void => {
     dropSubmittedIo();
     clearTimersSince(timerBoundary);
+    closeSockets();
   };
   return {
     clearWork,

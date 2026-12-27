@@ -4,6 +4,7 @@
  * refusal by name for the rest.
  */
 import { NotImplementedError, deferPool, nodeInternals, primordials } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import { EINVAL, ErrnoException } from './system-error.ts';
 
@@ -41,12 +42,6 @@ function addressOf(text: unknown): AddressHandle | undefined {
   return undefined;
 }
 
-/** `net.isIP`. */
-export function isIP(text: string): number {
-  const address = addressOf(text);
-  return address === undefined ? 0 : address.family === AF_INET ? 4 : 6;
-}
-
 type Answer = (error: Error | null, ...values: string[]) => void;
 
 function askService(address: unknown, port: unknown, answer: Answer): void {
@@ -58,7 +53,7 @@ function askService(address: unknown, port: unknown, answer: Answer): void {
   });
 }
 function checkService(address: unknown, port: unknown): void {
-  if (addressOf(address) === undefined) throw new codes.ERR_INVALID_ARG_VALUE('address', address);
+  if (isIP(address as string) === 0) throw new codes.ERR_INVALID_ARG_VALUE('address', address);
   validatePort(port);
 }
 

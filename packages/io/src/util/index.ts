@@ -44,3 +44,4 @@ export {
   nativeViewBytes,
 } from './view-bytes.ts';
 export * from './async-context.ts';
+export { isIP, isIPv4, isIPv6 } from './ip-address.ts';

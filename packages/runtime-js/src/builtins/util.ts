@@ -250,19 +250,18 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
   }
 
   const names = Reflect.get(fn, kCustomPromisifyArgs) as readonly string[] | undefined;
-  const promisified = (...args: unknown[]): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      (fn as unknown as (...a: unknown[]) => void)(
-        ...args,
-        (err: unknown, ...values: unknown[]) => {
-          if (err) return reject(err);
-          if (names === undefined || values.length <= 1) return resolve(values[0]);
-          const named: Record<string, unknown> = {};
-          for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
-          resolve(named);
-        },
-      );
+  const promisified = function (this: unknown, ...args: unknown[]): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const settle = (err: unknown, ...values: unknown[]) => {
+        if (err) return reject(err);
+        if (names === undefined || values.length <= 1) return resolve(values[0]);
+        const named: Record<string, unknown> = {};
+        for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
+        resolve(named);
+      };
+      Reflect.apply(fn, this, [...args, settle]);
     });
+  };
   Object.defineProperties(promisified, {
     name: { configurable: true, value: (fn as { readonly name?: string }).name ?? '' },
     length: { configurable: true, value: fn.length },

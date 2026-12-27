@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
 const c: ParityCase = {
   kind: 'child-worker',
   cwd: '/project',
-  expectedPhysicalWorkers: 5,
+  expectedPhysicalWorkers: 8,
   setup: {
     files: {
       'project/main.cjs': `
@@ -18,6 +18,16 @@ const sent = () => console.log('sent');
   'unref first': () => socket.unref().send('x', 8125, sent),
   unbound: () => console.log('made'),
   refused: () => socket.connect(8125, () => socket.send('x', sent)),
+  // The loop never comes to read it.
+  'refused, unref': () => socket.connect(8125, () => { socket.unref(); socket.send('x', sent); }),
+  'refused, unref, a timer': () => {
+    socket.on('error', (error) => console.log(error.code));
+    socket.connect(8125, () => { socket.unref(); socket.send('x', sent); setTimeout(() => console.log('timer'), 200); });
+  },
+  caught: () => {
+    process.on('uncaughtException', (error) => { console.log('caught', error.code); socket.close(); });
+    socket.connect(8125, () => socket.send('x', sent));
+  },
 })[process.argv[2]]();
 `,
     },
@@ -34,7 +44,7 @@ const run = (how) => new Promise((done) => {
   child.stderr.on('data', (data) => { error += data; });
   child.on('close', (code, signal) => done([how, out, code, signal, /recvmsg ECONNREFUSED/.test(error)].join(' ')));
 });
-Promise.all(['bound', 'unref', 'unref first', 'unbound', 'refused'].map(run)).then((all) => console.log(all.join('\\n')));
+Promise.all(['bound', 'unref', 'unref first', 'unbound', 'refused', 'refused, unref', 'refused, unref, a timer', 'caught'].map(run)).then((all) => console.log(all.join('\\n')));
 `,
 };
 export default c;

@@ -119,15 +119,15 @@ const HOST = {
     'nodeInternals',
     'primordials',
   ],
-  '@riftydev/io/internal': ['bindFrame'],
-  '../../internal/command-http.ts': ['commandHttpEnd'],
+  '@riftydev/io/internal': ['bindFrame', 'isIP'],
+  '../../internal/event-loop-keepalive.ts': ['readByLoop'],
   '../../internal/clone-marks.ts': ['markAsUncloneable'],
   '../../internal/node-validators.ts': ['nodeError'],
   '../../internal/posix-file-url.ts': ['URLConstructor'],
   '../host-async-hold.ts': ['holdHostIo'],
   '../process-bootstrap-identity.ts': ['sameRealmCallbacks'],
   '../process-public.ts': ['publicNodeProcess'],
-  '../timers.ts': ['setImmediate'],
+  '../timers-poll.ts': ['pollCallbackQueue'],
   '../util.ts': ['deprecate', 'inspect', 'promisify'],
 };
 const NODE_FILE = './generated/lib-sockets.js';
@@ -187,7 +187,7 @@ export default function createNodeSockets(
 ): {
   readonly BlockList: { isBlockList(value: unknown): boolean };
   readonly SocketAddress: object;
-  dgram(): object;
+  dgram(): { readonly Socket: { readonly prototype: { bind: (...args: unknown[]) => unknown } } };
 };
 `,
   'node.LICENSE': `${nodeLicensePart(license).trimEnd()}\n`,
