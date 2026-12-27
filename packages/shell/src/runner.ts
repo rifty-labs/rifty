@@ -22,8 +22,8 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
-import { Exit, Interrupted, Jump, type State, Unassignable, endOf } from './shell-state.ts';
-import { INT, afterCommand, finish } from './traps.ts';
+import { Exit, INT, Interrupted, Jump, type State, Unassignable, endOf } from './shell-state.ts';
+import { afterCommand, finish } from './traps.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
@@ -763,6 +763,7 @@ export class Runner {
     const exit = await this.subshell(state, inner, async (own) => {
       // bash starts it without `set -e`; dash without the test around it.
       own.forked = false;
+      own.top.listens();
       if (this.bash) {
         own.errexit = false;
         own.exitTrap = state.exitTrap;
@@ -783,6 +784,7 @@ export class Runner {
       throw error;
     });
     await this.released(output.output);
+    state.self.died();
     const status = shellCommandExitCode(exit);
     if (track) track.status = status;
     // bash: a `$?` later in the same command is the substitution's.

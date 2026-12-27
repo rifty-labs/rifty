@@ -244,6 +244,14 @@ console.error('READY'); setInterval(() => {}, 1000)`,
         ),
       )
       .toEqual(['got\nafter:130:\nkeep\n', 0]);
+    // A key in the words of a stage: its command never starts, its file stays.
+    expect
+      .soft(
+        await interrupt(
+          `trap 'echo got' INT; echo SAFE > kept; echo a | grep "$(node wait.cjs)" > kept; echo after:$?; trap - INT; cat kept`,
+        ),
+      )
+      .toEqual(['after:130\nSAFE\n', 0]);
     // The ( ) goes on where its program handled the key.
     for (const code of [0, 3])
       expect

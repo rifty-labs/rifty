@@ -7,6 +7,8 @@ import { Jobs } from './jobs.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
 
+export const INT: ProcessExit = { code: null, signal: 'SIGINT' };
+
 /** `exit`, or an error that ends the (sub)shell. */
 export class Exit {
   constructor(
@@ -109,7 +111,8 @@ export class State {
   /** One of the running shells acts on INT or ignores it: the key does not just end the line. */
   get catchesInt(): boolean {
     for (let at: State | undefined = this.top.leaf; at; at = at.within)
-      if (at.deaf || at.onInt !== undefined || (at.within && at.waits && at.onExit)) return true;
+      if (at.deaf || at.onInt !== undefined || (at.within && at.waits && (at.onExit || !at.forked)))
+        return true;
     return false;
   }
   setTrap(on: 'onInt' | 'onExit', action: string | undefined): void {
@@ -129,11 +132,22 @@ export class State {
     this.childDied = signal === 'SIGINT';
     if (this.waits && this.onInt === undefined && !this.childDied) this.pendingInt = false;
   }
-  /** Interactive bash runs no EXIT of a $( ) that a key ends with its child, unless in a ( ). */
+  /** A $( ) in its words ended. A key meanwhile ends a shell without an action: no command runs. */
+  died(): void {
+    if (!this.pendingInt || this.onInt !== undefined) return;
+    this.pendingInt = false;
+    this.childDied = false;
+    throw new Exit(130, false, INT);
+  }
+  /** The interactive bash itself, if this is one. */
+  get interactive(): boolean {
+    return !this.within && !this.waits;
+  }
+  /** It runs no EXIT of a $( ) that a key ends with its child, unless a ( ) is around that. */
   get skipsExit(): boolean {
     let at: State | undefined = this.childDied ? this : undefined;
-    while (at?.within && !at.forked) at = at.within;
-    return at !== undefined && !at.within;
+    while (at?.within && (!at.forked || at.sheds === 'stage')) at = at.within;
+    return at?.interactive === true;
   }
   listens(): void {
     const hearing = this.catchesInt || this.carries;
@@ -152,7 +166,7 @@ export class State {
     for (let at = program ? undefined : leaf; at; ) {
       if (!at.ignoresInt) at.pendingInt = true;
       const { forked, within }: State = at;
-      at = forked && !within?.within ? undefined : within;
+      at = forked && within?.interactive ? undefined : within;
     }
     if (leaf.ignoresInt) return;
     this.top.keys++;

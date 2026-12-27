@@ -30,13 +30,15 @@ Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
   `npm run lock` with `echo > lk.$$; trap 'rm lk.$$' EXIT; trap 'exit 4' INT; sleep 3`, Ctrl-C: npm 11
   with dash removes the file and ends with 4, rifty leaves `lk.1` and ends with 130. A normal end
   runs EXIT in both.
-- `echo $(kill -INT $$; echo in)`: bash and dash die before `echo` runs, rifty after it printed `in`.
 - `(sleep .1; kill -INT $$) & sleep 1; echo after`: `bash -c` prints `after`,
   `Shell.run(…, { last: true })` ends with 130. No `project.run` reaches it: that refuses `&`
   (`shell.background`).
 - A typed `( )` whose pipeline ends of the key in its last stage alone (`node server.cjs | cat`):
   bash goes on in it, rifty ends the line.
-- A typed `echo a | x=$(trap 'x' EXIT; sleep 5)`: bash runs no EXIT there on Ctrl-C, rifty does.
+- `trap 'x' INT; node a.cjs > "$(sleep 5)name"`, Ctrl-C: bash reads the name in the program's own
+  process, which dies; rifty runs the program with what the `$( )` printed. A command without a
+  process of its own starts in both.
+- A typed `echo a | echo b > "$(trap 'x' EXIT; sleep 5)name"`: bash runs that EXIT, rifty does not.
 - A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
 - `break` in an INT action leaves the loop's status 0, dash 130.
 - A `( )` that TERM ends (`kill $!`): bash runs its EXIT, rifty does not.

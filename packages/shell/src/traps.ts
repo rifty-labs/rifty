@@ -6,11 +6,10 @@ import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { writerOf } from './fds.ts';
 import { bashSignal, dashSignal } from './job-builtins.ts';
-import { Exit, Interrupted, Return, type State } from './shell-state.ts';
+import { Exit, INT, Interrupted, Return, type State } from './shell-state.ts';
 import type { Scope } from './shell.ts';
 import type { ForegroundSignals, ProcessExit, RunOptions, ShellCommandResult } from './types.ts';
 
-export const INT: ProcessExit = { code: null, signal: 'SIGINT' };
 const USAGE = 'trap: usage: trap [-Plp] [[action] signal_spec ...]\n';
 
 /** Invalid operands are shell errors. Only valid, unsupported signals are refusals. */
@@ -194,7 +193,7 @@ export async function interruptibleCommand(
   run: (inner: Scope) => Promise<ShellCommandResult>,
 ): Promise<ShellCommandResult> {
   const { state } = call;
-  const typed = bash && !state.within;
+  const typed = bash && state.interactive;
   const program = runsProgram([call.name, ...call.args]);
   const own = reads(call);
   for (;;) {

@@ -9,7 +9,13 @@ import { Shell } from '../src/shell.ts';
 import type { ForegroundSignals, RunOptions } from '../src/types.ts';
 
 /** `terminal`: the key goes to what joined the foreground. `process`: the sh is a Worker, its process gets it. */
-async function press(line: string, by: 'terminal' | 'process', sh: boolean, wait = 20) {
+async function press(
+  line: string,
+  by: 'terminal' | 'process',
+  sh: boolean,
+  wait = 20,
+  last = false,
+) {
   const programs = new Set<(signal: SignalName) => void>();
   const run = new AbortController();
   const foreground: ForegroundSignals = {
@@ -42,6 +48,7 @@ async function press(line: string, by: 'terminal' | 'process', sh: boolean, wait
   let keys = 0;
   const result = await shell.run(nested ? 'sh -c "$LINE"' : line, {
     signal: run.signal,
+    last,
     awaitAbortSettlement: true,
     ...(by === 'terminal' ? { foreground } : { listenInt }),
     onChunk: (chunk) => {
@@ -71,6 +78,8 @@ const SH: readonly [string, string, number | string][] = [
     'READY\ngot:130\nafter:130\n',
     0,
   ],
+  [`${GOT}echo a | echo ran:$(echo READY >&2; sleep .3); echo $?`, 'READY\ngot:130\n130\n', 0],
+  ['(echo ran:$(echo READY >&2; sleep .3); echo no); echo no', 'READY\n', 'SIGINT'],
   [`${GOT}( (echo READY; sleep .3); echo no); echo after:$?`, 'READY\ngot:130\nafter:130\n', 0],
   [
     `${GOT}(trap - INT; echo READY; sleep .3; echo no); echo after:$?`,
@@ -201,6 +210,54 @@ it.each([
   ],
 ] as const)('a typed bash line: %s', async (line, out, end) => {
   expect(await press(line, 'terminal', false)).toEqual([out, end]);
+});
+
+/** A key while a shell reads its command's words. `bash -c` runs the EXIT a typed line skips. */
+const WORDS = '$(echo READY >&2; sleep .3; echo no)';
+const LOCKED = '$(trap "echo cap >&2; rm lock" EXIT; echo READY >&2; sleep .3; echo no)';
+const KEPT = 'echo after:$?; cat f; [ -f lock ]; echo $?';
+it.each([
+  [
+    `${GOT}echo SAFE > f; echo > lock; echo a | grep "${LOCKED}" > f; ${KEPT}`,
+    ['READY\nafter:130\nSAFE\n0\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\nSAFE\n1\n', 0],
+  ],
+  [
+    `${GOT}echo SAFE > f; echo > lock; { echo a; } | echo "${LOCKED}" "$(echo no >&2)" > f; ${KEPT}`,
+    ['READY\nafter:130\nSAFE\n0\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\nSAFE\n1\n', 0],
+  ],
+  [
+    `${GOT}echo SAFE > f; echo > lock; echo a | x=${LOCKED}; ${KEPT}`,
+    ['READY\nafter:130\nSAFE\n0\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\nSAFE\n1\n', 0],
+  ],
+  [
+    `${GOT}echo SAFE > f; echo > lock; echo a | { echo "${LOCKED}" > f; echo no; }; ${KEPT}`,
+    ['READY\ncap\nafter:130\nSAFE\n1\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\nSAFE\n1\n', 0],
+  ],
+  // Its own redirect goes on: the shell has an action.
+  [
+    `${GOT}echo SAFE > f; echo > lock; echo "${LOCKED}" > f; ${KEPT}`,
+    ['READY\ngot:0\nafter:0\n\n0\n', 0],
+    ['READY\ncap\ngot:0\nafter:0\n\n1\n', 0],
+  ],
+  [
+    `${GOT}echo > lock; x=${LOCKED}; echo after:$?; [ -f lock ]; echo $?`,
+    ['READY\ngot:130\nafter:130\n0\n', 0],
+    ['READY\ncap\ngot:130\nafter:130\n1\n', 0],
+  ],
+  // Without an action it dies, whatever the program made of the key.
+  ...[`echo ran:${WORDS}`, `echo ran:$(${HANDLES(3)})`, `x=$(${HANDLES(0)})`].flatMap((words) =>
+    [words, `(${words}; echo no)`, `echo a | { ${words}; echo no; }`].map(
+      (line) => [`${line}; echo no`, ['READY\n', 'SIGINT'], ['READY\n', 'SIGINT']] as const,
+    ),
+  ),
+  [`echo a | cat > "${WORDS}f"; echo no`, ['READY\n', 'SIGINT'], ['READY\n', 'SIGINT']],
+] as const)('a key in the words of a command: %s', async (line, typed, last) => {
+  expect(await press(line, 'terminal', false)).toEqual(typed);
+  expect(await press(line, 'terminal', false, 20, true)).toEqual(last);
 });
 
 it('a key between two commands of a nested sh', async () => {

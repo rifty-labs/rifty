@@ -107,7 +107,9 @@ export class Redirects {
       const goesOn = forked !== undefined || (op === '<<' && !this.bash);
       const read = (reading: Promise<string>): Promise<string> =>
         reading.catch((error: unknown) => {
-          throw goesOn && error instanceof Exit ? new RedirectFailed(error.code) : error;
+          throw goesOn && error instanceof Exit && !error.by
+            ? new RedirectFailed(error.code)
+            : error;
         });
       if (op === '<<' || op === '<<<') {
         const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));

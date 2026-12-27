@@ -67,6 +67,7 @@ const SENT: readonly string[] = [
   "trap 'echo got' INT; (trap 'echo mine' INT; kill -INT $$; echo in); echo after:$?",
   '( (kill -INT $$; echo in); echo mid); echo after:$?',
   "trap 'echo main:$?' EXIT; x=$(kill -INT $$; echo in); echo after:$?",
+  'echo $(kill -INT $$; echo in); echo after:$?',
   "trap 'echo main:$?; exit 5' EXIT; false; kill -INT $$; echo after",
   "trap 'echo main:$?' EXIT; f() { kill -INT $$; echo in; }; f || echo or; echo after",
 ];
