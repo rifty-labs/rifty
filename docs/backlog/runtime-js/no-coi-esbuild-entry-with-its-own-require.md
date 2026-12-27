@@ -19,7 +19,7 @@ a `child_process` with `execFileSync` in place and has `worker_threads` throw un
 ## Context
 
 Review of #1824, both reviewers proposed it. Today the recipe wraps the package's exports and replaces the shared
-`childProcess.execFileSync` while a call runs. Observed in no-COI Chromium (`createSandbox`), Node v24.16.0 answers each:
+`childProcess.execFileSync` while a call runs. Observed in no-COI Chromium (`createSandbox`), Node v24.16.0 answers the first three:
 
 - `build.esbuild.transformSync(…)` in a plugin: `Not implemented: child_process.execFileSync`; upstream hands plugins its own exports.
 - `require('esbuild-wasm')`, then `require('esbuild').transformSync(…)`: `Not implemented: worker_threads.Worker`; the module is cached
@@ -27,11 +27,16 @@ Review of #1824, both reviewers proposed it. Today the recipe wraps the package'
 - `buildSync`: `Not implemented: child_process.execFileSync`.
 - Seen only from a loader hook or an option's getter: `process.env.ESBUILD_WORKER_THREADS` is `0` while `esbuild-wasm` loads; the program's
   own `execFileSync` inside a call is refused as `esbuild.transformSync`, and `buildSync` there answers; `esbuild.default === esbuild`.
-- Any run without an exit is refused as "its run waits for something", a Go failure too (`NODE_PATH` of 10 KB).
+- Two `esbuild` packages over one `esbuild-wasm` share its service and its first choice: `stop()` of one ends a `context` of the other,
+  and with `ESBUILD_WORKER_THREADS=1` at the first load both refuse. Node's two packages are apart.
+- Any run without an exit is refused as "its run waits for something", a Go failure too (`NODE_PATH` of 10 KB; Node fails there as
+  well, by another text). Go gets the program's `TMPDIR`, upstream's process `/tmp`: a `TMPDIR` of 2.4 KB with a `NODE_PATH` of 6 KB
+  is refused, in Node it answers. A relative `TMPDIR` with an input over 1 MB after `process.chdir` answers, in Node it fails.
+- No test sees the four variables and the `cwd` given to Go; for these three calls they may be code to drop.
 
-The prototype (`reference/no-coi-esbuild-own-require-prototype.cjs`) has none of the first two, writes no `process.env`, leaves the shared
-`child_process` alone and is shorter (130 lines, 151 now). By its author's run in no-COI Chromium: the plugin and the `esbuild-wasm`-first
-program print Node's output, 53 compared calls are equal, `tsx` and `tsx watch` run. `buildSync` starts to answer: three
+The prototype (`reference/no-coi-esbuild-own-require-prototype.cjs`) has none of the first two nor the shared service, writes no `process.env`, leaves the shared
+`child_process` alone. By both reviewers' runs in no-COI Chromium: the plugin and the `esbuild-wasm`-first
+program print Node's output, 53 compared calls are equal (one reviewer), `tsx` and `tsx watch` run. `buildSync` starts to answer: three
 probes (in memory, to a directory, an error in the entry) equal Node's.
 
 Open:

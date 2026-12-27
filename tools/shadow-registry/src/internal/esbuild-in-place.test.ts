@@ -14,21 +14,30 @@ const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/pa
 const roots: string[] = [];
 
 /** A project with the no-COI `esbuild`, over the published esbuild-wasm or `twin`'s files. */
-function project(twin?: Record<string, string>): { load(id: string): Esbuild; bin: string } {
+function project(twin?: Record<string, string>): {
+  load(id: string): Esbuild;
+  /** The `esbuild` tsx brings of its own, over the same esbuild-wasm. */
+  brought(): Esbuild;
+  bin: string;
+} {
   const root = mkdtempSync(join(tmpdir(), 'esbuild-in-place-'));
   roots.push(root);
   const modules = join(root, 'node_modules');
-  mkdirSync(join(modules, 'esbuild/lib'), { recursive: true });
-  writeFileSync(join(modules, 'esbuild/package.json'), ESBUILD_ALIAS_PACKAGE);
-  writeFileSync(join(modules, 'esbuild/lib/main.cjs'), ESBUILD_ALIAS_MAIN);
-  writeFileSync(join(modules, 'esbuild/lib/in-place.cjs'), ESBUILD_IN_PLACE);
+  const nested = join(modules, 'tsx/node_modules/esbuild');
+  for (const esbuild of [join(modules, 'esbuild'), nested]) {
+    mkdirSync(join(esbuild, 'lib'), { recursive: true });
+    writeFileSync(join(esbuild, 'package.json'), ESBUILD_ALIAS_PACKAGE);
+    writeFileSync(join(esbuild, 'lib/main.cjs'), ESBUILD_ALIAS_MAIN);
+    writeFileSync(join(esbuild, 'lib/in-place.cjs'), ESBUILD_IN_PLACE);
+  }
   const wasm = join(modules, 'esbuild-wasm');
   if (twin === undefined) cpSync(upstream, wasm, { recursive: true, dereference: true });
   for (const [name, text] of Object.entries(twin ?? {})) {
     mkdirSync(dirname(join(wasm, name)), { recursive: true });
     writeFileSync(join(wasm, name), text);
   }
-  return { load: createRequire(join(root, 'main.cjs')), bin: join(wasm, 'bin/esbuild') };
+  const load = createRequire(join(root, 'main.cjs'));
+  return { load, brought: () => load(nested), bin: join(wasm, 'bin/esbuild') };
 }
 
 beforeAll(() => {
@@ -103,8 +112,9 @@ describe("esbuild's synchronous calls without cross-origin isolation", () => {
   }, 60_000);
 
   it('answer inside each other and after an error inside, with two esbuild modules', () => {
-    // As a project's own esbuild and the one tsx brings.
-    const own = [project().load('esbuild'), project().load('esbuild')] as const;
+    const { load, brought } = project();
+    const own = [load('esbuild'), brought()] as const;
+    expect(own[0]).not.toBe(own[1]);
     vi.stubEnv(ROUTE, '0');
     const real = [project().load('esbuild-wasm'), project().load('esbuild-wasm')] as const;
     /** `outer` reads an option that has `inner` compile a file: a broken one, then a good one. */
@@ -195,12 +205,34 @@ describe("esbuild's synchronous calls without cross-origin isolation", () => {
     'lib/main.js': `
 const cp = require('child_process');
 exports.version = '9.9.9';
+exports.route = process.env.${ROUTE};
 exports.transformSync = () => cp.execFileSync(${start});
 exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync;`,
   });
   const known =
     "'node', [require('path').join(__dirname, '..', 'bin', 'esbuild'), '--service=9.9.9'], { input: new Uint8Array(), cwd: '/' }";
   const empty = [0, 97, 115, 109, 1, 0, 0, 0];
+
+  it.each([
+    [undefined, '0'],
+    ['0', '0'],
+    ['1', '1'],
+  ])('take the way the program chose: %s', (chosen, route) => {
+    vi.stubEnv(ROUTE, chosen);
+    expect(project(twin(known)).load('esbuild')).toMatchObject({ route });
+    expect(process.env[ROUTE]).toBe(chosen);
+  });
+
+  it('fail as the process does when Go ends with a status', () => {
+    const go =
+      'globalThis.Go = class { importObject = {}; async run() { fs.writeSync(2, [98, 97, 100]); this.exit(2); } };';
+    const { load, bin } = project(twin(known, go));
+    writeFileSync(join(dirname(dirname(bin)), 'esbuild.wasm'), new Uint8Array(empty));
+    expect(outcome((e) => e.transformSync('a'), load('esbuild'))).toMatchObject({
+      message: 'Command failed: node bin/esbuild --service=9.9.9\nbad',
+      printed: 'bad',
+    });
+  });
 
   it.each([
     ['another program', "'esbuild', ['--service=9.9.9']", undefined, 'unknown way'],
