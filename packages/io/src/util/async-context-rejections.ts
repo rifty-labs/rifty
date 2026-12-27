@@ -41,11 +41,8 @@ export function noteRejection(reason: unknown, frame: object | null): void {
     of = { frame, count: 0, over: 0, unsure: false };
     reasons.set(reason, of);
   }
-  if (of.frame === undefined) return;
-  if (of.frame !== frame) {
-    // Passed on through another store; else two have it at once.
-    of.frame = of.count === 0 && !of.unsure ? frame : undefined;
-  }
+  // Two stores have it at once. One that passed it on had its own taken before, and that forgotten.
+  if (of.frame !== frame) of.frame = undefined;
   of.count++;
   const noted = of;
   enqueueMicrotask(() => {
@@ -59,23 +56,24 @@ export function handled(reason: unknown, promise: unknown): void {
   const again = met.has(promise);
   met.set(promise, true);
   const of = reasons.get(reason);
-  if (of === undefined) return;
-  if (again) of.unsure ||= of.count > 0;
+  if (of === undefined || of.frame === undefined) return;
   // Its frame is its own.
-  else if (rejected.has(promise)) return;
-  // The program's own `reject`: nobody told of it.
-  else if (of.over === 0) of.unsure = true;
-  else {
-    of.over--;
-    of.count--;
-  }
+  if (rejected.has(promise)) return;
+  // Else the program's own `reject`: nobody told of it.
+  if (!again && of.over > 0) less(of, reason);
+  else of.unsure = true;
+}
+
+/** Nothing is kept for a reason whose every rejection was taken or told. */
+function less(of: Rejections, reason: object): void {
+  if (of.over > 0) of.over--;
+  if (--of.count === 0 && !of.unsure) reasons.delete(reason);
 }
 
 /** The frame of a promise rejected with `reason` that nobody took, for its event. */
 export function told(reason: unknown): object | null | undefined {
   const of = reasons.get(reason as object);
-  if (of === undefined || of.count === 0) return undefined;
-  if (of.over > 0) of.over--;
-  of.count--;
+  if (of === undefined || of.frame === undefined || of.count === 0) return undefined;
+  less(of, reason as object);
   return of.frame;
 }

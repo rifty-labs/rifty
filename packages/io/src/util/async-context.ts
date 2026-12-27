@@ -107,7 +107,7 @@ class State {
   f: object | null | 0 | undefined = undefined;
   /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
-  /** The promise it returns, unless a `finally` does otherwise. */
+  /** The promise it returns: nothing of the program runs between that and its end. */
   q: object | undefined = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
@@ -142,7 +142,6 @@ class State {
   /** The function throws: its promise is rejected in this frame. */
   o(reason: unknown): unknown {
     this.d(reason);
-    this.q = undefined;
     return rejects(reason);
   }
   /** The function is over, however it ended. */
@@ -188,6 +187,7 @@ function yielded(state: GeneratorState, value: unknown): void {
   if (cell.active && isPromise(value) && value.constructor === NativePromise)
     primordials.PromisePrototypeThen(value, undefined, () => {
       state.given = true;
+      state.v = value;
     });
 }
 
@@ -226,7 +226,8 @@ class Operand {
   ª: unknown;
   constructor(value: unknown, state: State, yields?: 1) {
     this.ª = cell.active ? inFrame(value, undefined, true) : value;
-    state.v = value;
+    // A `yield` may be thrown at by whoever resumes it: told by its own reaction.
+    state.v = yields ? undefined : value;
     suspend(state);
     if (yields) yielded(state as GeneratorState, this.ª);
   }
@@ -234,14 +235,12 @@ class Operand {
 
 /**
  * What an async function returns: a native promise too, the engine calls its `then` in a job. With
- * `state` the function may have suspended, so it may be its own promise, which the engine tells: it
- * gets it as it is. A class apart: one for both
- * and V8 inlines neither.
+ * `state` it has suspended and ends right here: this may be its own promise, which the engine tells,
+ * so it gets it as it is. A class apart: one for both and V8 inlines neither.
  */
 class Given {
   ª: unknown;
   constructor(value: unknown, state?: State) {
-    if (state !== undefined) state.q = undefined;
     if (!cell.active) this.ª = value;
     else if (!isPromise(value) || getPrototypeOf(value) !== NativePromise.prototype)
       this.ª = inFrame(value);
@@ -561,6 +560,8 @@ export function rejectionFrame(promise: unknown, reason: unknown): object | null
   if (cell.domains) return undefined;
   const frame = rejected.get(promise as object);
   if (frame !== undefined) return frame;
+  // Who takes it from here on took none of those left.
+  rejected.set(promise as object, null);
   return told(reason);
 }
 
@@ -610,11 +611,16 @@ function returns(p: object, f: object | null): void {
 
 /** The engine's own call for such a promise: the function's is rejected with it. */
 function adopted(then: Callback, promise: unknown, resolve: unknown, reject: unknown): unknown {
-  if (adopts === undefined || adopts.p !== promise) return;
+  if (
+    adopts === undefined ||
+    adopts.p !== promise ||
+    typeof resolve !== 'function' ||
+    typeof reject !== 'function'
+  )
+    return;
   cell.c = adopts.f;
   adopts = undefined;
-  const settle = reject as Callback;
-  const derived = chain(then, promise, resolve, (reason: unknown) => settle(rejects(reason)));
+  const derived = chain(then, promise, resolve, (reason: unknown) => reject(rejects(reason)));
   cell.c = null;
   return derived;
 }

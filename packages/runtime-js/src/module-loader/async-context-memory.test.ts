@@ -64,6 +64,22 @@ it.each(Object.entries(handled))(
   },
 );
 
+it('a handled error that is kept holds no store', async () => {
+  const errors: Error[] = [];
+  const stores: WeakRef<object>[] = [];
+  for (let id = 0; id < 3; id++)
+    await (async () => {
+      const store = { id };
+      const error = new Error('kept');
+      errors.push(error);
+      stores.push(new WeakRef(store));
+      await als.run(store, () => program.passed(() => program.own(error)).catch(() => {}));
+    })();
+  await heap();
+  expect(stores.map((ref) => ref.deref())).toEqual([undefined, undefined, undefined]);
+  expect(errors).toHaveLength(3);
+});
+
 it('neither the error nor its store is held', async () => {
   const refs: WeakRef<object>[] = [];
   await (async () => {

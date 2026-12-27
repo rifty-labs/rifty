@@ -142,8 +142,8 @@ interface Scope {
   suspends: boolean;
   /** The wraps of what its `return`s give. */
   readonly returns?: number[];
-  /** It holds a `return`, `break` or `continue`. */
-  jumps?: boolean;
+  /** Around here a `finally`, an iterator or a disposer runs after a `return`, and may overrule it. */
+  held?: boolean;
   /** Its body cannot be a block: not rewritten, so it loses the store. */
   readonly skipped?: boolean;
 }
@@ -364,7 +364,7 @@ export function collectAsyncContextWraps(
     wraps.push({ start: body.start, end: body.end, open: '', close: '' });
     walk(block ? statements : body, scope);
     if (scope.suspends) for (const at of scope.returns ?? []) suspended(at);
-    if (scope.suspends || (scope.async && statements.length > 0)) {
+    if (scope.suspends || (scope.async && start < body.end - 1)) {
       const open = !scope.suspends ? THROWS : scope.generator ? GENERATOR_OPEN : OPEN;
       wraps[at] = {
         start,
@@ -442,19 +442,14 @@ export function collectAsyncContextWraps(
           }
         }
         break;
-      case 'BreakStatement':
-      case 'ContinueStatement':
-        scope.jumps = true;
-        break;
       case 'ReturnStatement': {
-        scope.jumps = true;
         const argument = node.argument as Node | null;
         if (scope.async && argument) {
           if (scope.generator) {
             suspend(scope);
             returned(node, argument, ',ªc).ª');
           } else if (!neverThenable(argument)) {
-            scope.returns?.push(wraps.length);
+            if (!scope.held) scope.returns?.push(wraps.length);
             returned(node, argument, ').ª', GIVEN);
           }
         }
@@ -466,7 +461,8 @@ export function collectAsyncContextWraps(
         const handler = node.handler as Node | null;
         const finalizer = node.finalizer as Node | null;
         const outer = scope.suspends;
-        const before = scope.returns?.length ?? 0;
+        const { held } = scope;
+        scope.held ||= finalizer !== null;
         scope.suspends = false;
         // Placeholders, as a function's: what the `try` with its handler threw, what its block did.
         const at = wraps.length;
@@ -493,12 +489,8 @@ export function collectAsyncContextWraps(
               : { ...none, close: TELL };
             enter(finalizer);
           }
-          const within = scope.returns?.length;
-          const { jumps } = scope;
-          scope.jumps = false;
+          scope.held = held;
           walk(finalizer, scope);
-          if (scope.jumps) scope.returns?.splice(before, (within ?? 0) - before);
-          scope.jumps ||= jumps;
         }
         scope.suspends ||= outer;
         return;
@@ -508,6 +500,7 @@ export function collectAsyncContextWraps(
           wrap(node.start, node.end, HOLD, `finally{${RECOVER}}}`);
         break;
       case 'VariableDeclaration':
+        scope.held ||= node.kind === 'using' || node.kind === 'await using';
         // Suspends where its block ends, however it is left.
         if (node.kind === 'await using' && !scope.skipped) {
           suspend(scope);
@@ -523,6 +516,12 @@ export function collectAsyncContextWraps(
         }
         return;
       case 'ForOfStatement': {
+        if (!scope.held) {
+          scope.held = true;
+          walk(node, scope, label);
+          scope.held = false;
+          return;
+        }
         iterable = node.right;
         const left = node.left as Node;
         const using = left.kind === 'await using';

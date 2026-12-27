@@ -106,6 +106,7 @@ T('kept', async () => { const kept = inner('kept'); await null; await kept; });
 T('twice', async () => { await T('middle', async () => { await inner('twice'); }); });
 T('at once', async () => { await T('inner', async () => fail('at once')); });
 T('generator', async () => { for await (const _ of T('inner', async function* () { yield 1; await inner('generator'); })); });
+T('yielded', async () => { for await (const _ of T('stream', async function* () { yield T('inner', async () => fail('yielded')); })); });
 const one = new Error('one error, caught unnamed first');
 T('unnamed', async () => {
   try { await T('inner', async () => { await null; throw one; }); } catch {}
@@ -282,13 +283,22 @@ const returns = {
   'finally return': (p) => async () => { try { await 0; return p; } finally { return; } },
   'finally break': (p) => async () => { while (true) try { await 0; return p; } finally { break; } },
   'finally throws': (p) => async () => { try { await 0; return p; } finally { throws(); } },
+  'cleanup fails': (p) => async () => { try { try { await 0; return p; } finally { throws(); } } catch {} },
+  'iterator fails': (p) => async () => { await 0; try { for (const x of { [Symbol.iterator]: () => ({ next: () => ({ value: 1 }), return: throws }) }) return p; } catch {} },
+  'disposer fails': (p) => async () => { await 0; try { using it = { [Symbol.dispose]: throws }; return p; } catch {} },
   'finally throws, returned': (p, one = 1) => async () => { try { try { await 0; return p; } finally { throws(); } } catch { return one; } },
 };
 // Asked by others in every job around the function's end, and long after it. From callbacks made before any run: they have no frame.
 for (const name in returns) for (let turns = 0; turns < 8; turns++) for (const other of [undefined, 'other']) setImmediate(() => {
-  const p = Promise.resolve(), ask = () => { p.then(reads(name + ' asked by ' + other)); };
+  const p = Promise.resolve(), ask = () => { p.then(reads(name + ' asked by ' + other), () => {}); };
   later(turns, other ? () => T(other, ask) : ask);
   T('function', returns[name](p)).catch(() => {});
+});
+// One whose own \`then\` the engine calls: nothing of it is left for whom asks next.
+const own = Object.assign(Promise.resolve(), { then(resolve) { resolve(); } });
+turns.push(() => {
+  T('function', async () => { await 0; return own; });
+  later(8, () => { delete own.then; own.then(reads('own then'), reads('own then')); });
 });
 const kept = Promise.resolve();
 setTimeout(() => kept.then(reads('finally throws, caught')), 50);
@@ -344,6 +354,24 @@ N('twice A', T('A', async () => { await waits(); }));
 T('B', async () => { try { await waits(); } catch {} });
 N('twice C', T('C', async () => { await passes(() => passes(waits)); }));
 setTimeout(() => { const e = new Error('gone'); for (const reject of more) reject(e); }, 5);
+// Thrown into a generator that waits at a promise it yielded.
+const thrown = new Error('thrown'), g = (async function* () { yield Promise.resolve(1); })();
+g.next().then(() => {
+  N('failed A', T('A', async () => { throw thrown; }));
+  queueMicrotask(() => N('failed B', T('B', () => g.throw(thrown))));
+});
+// One promise that three wait for: one catches, one passes it on.
+let single;
+const only = () => single ??= (async () => { await 0; throw new Error('only'); })();
+T('A', async () => { try { await only(); } catch {} });
+N('only B', T('B', async () => { await Promise.resolve().then(only); }));
+N('only C', T('C', async () => { await only(); }));
+// Each asks a pool that is lost: one drops a query, one passes his on twice.
+const last = [], begs = () => new Promise((_, reject) => last.push(reject));
+N('dropped A', T('A', async () => { await begs(); }));
+T('B', async () => { N('dropped B', begs()); try { await begs(); } catch {} });
+T('C', async () => { try { await passes(() => passes(begs)); } catch {} });
+setTimeout(() => { const e = new Error('gone'); for (const reject of last) reject(e); }, 5);
 const stopped = new Error('stopped'), stop = async () => { throw stopped; };
 N('stopped A', T('A', stop));
 T('B', async () => Promise.allSettled([T('inner', stop)]));
@@ -355,7 +383,11 @@ T('B', async () => Promise.allSettled([T('inner', stop)]));
     'of-itself',
     `const p = T('caught', async () => { await 0; return p; });
 p.catch((e) => console.log('caught', e.message));
+const mine = T('own', async () => { await 0; return mine; });
+T('asked', async () => { await 0; await 0; mine.catch(() => console.log('asked by', als.getStore())); });
 const q = T('itself', async () => { await 0; return q; });
+const after = T('itself', async () => { try { await 0; } finally {} return after; });
+after.catch((e) => console.log('after a finally', e.message));
 T('outer', async () => { try { return T('overruled', async () => fail('overruled')); } finally { return; } });
 const jobs = [];
 T('jobs', async () => {
@@ -365,6 +397,87 @@ T('jobs', async () => {
   console.log(jobs.join());
 });
 `,
+  ),
+  // rifty hands the engine what a `finally`, a loop or a `using` may still overrule by a `then` of its own.
+  store(
+    'of-itself-overruled',
+    `const forms = {
+  finally: (own) => async () => { try { await 0; return own(); } finally {} },
+  loop: (own) => async () => { for (const x of [1]) { await 0; return own(); } },
+  using: (own) => async () => { using x = null; await 0; return own(); },
+};
+for (const name in forms) { const own = T(name, forms[name](() => own)); own.catch((e) => console.log(name, e.message)); }
+`,
+  ),
+  // The jobs around a returned promise, with a store: as many as the engine's.
+  file(
+    'rejection-return-in-order',
+    `const { AsyncLocalStorage } = require('async_hooks');
+const als = new AsyncLocalStorage(), log = [];
+const forms = {
+  plain: (p) => async () => { await 0; return p(); },
+  'at once': (p) => async () => p(),
+  finally: (p) => async () => { try { await 0; return p(); } finally { log.push('over'); } },
+  'finally at once': (p) => async () => { try { return p(); } finally { log.push('over'); } },
+  'finally waits': (p) => async () => { try { await 0; return p(); } finally { await 0; log.push('over'); } },
+  loop: (p) => async () => { for (const x of [1]) { await 0; return p(); } },
+  'loop waits': (p) => async () => { for await (const x of [1]) return p(); },
+  using: (p) => async () => { using x = { [Symbol.dispose]() { log.push('over'); } }; await 0; return p(); },
+  'await using': (p) => async () => { await using x = { async [Symbol.asyncDispose]() { log.push('over'); } }; await 0; return p(); },
+};
+const later = (settle) => { queueMicrotask(() => queueMicrotask(() => queueMicrotask(settle))); };
+const states = {
+  done: () => Promise.resolve(),
+  failed: () => Promise.reject(new Error('x')),
+  'done later': () => new Promise((resolve) => later(resolve)),
+  'failed later': () => new Promise((_, reject) => later(() => reject(new Error('x')))),
+  chained: () => Promise.resolve().then(() => {}).then(() => {}),
+  called: () => (async () => { await 0; })(),
+};
+const all = Object.keys(forms).flatMap((form) => Object.keys(states).map((state) => [form, state]));
+setImmediate(function next() {
+  if (all.length === 0) return;
+  const [form, state] = all.shift();
+  log.length = 0;
+  als.run('before', () => { let p = Promise.resolve(); for (let i = 0; i < 9; i++) p = p.then(() => { log.push(i); }); });
+  als.run('function', forms[form](states[state])).then(() => log.push('ok'), () => log.push('failed'));
+  als.run('after', async () => { for (let i = 0; i < 9; i++) { await 0; log.push('abcdefghi'[i]); } });
+  setImmediate(() => { console.log(form + ', ' + state + ': ' + log.join(' ')); next(); });
+});
+`,
+  ),
+  // Told once, then taken; a new error on its way through `new Promise`.
+  store(
+    'of-one-error-late',
+    `const cached = new Error('cached'), bad = async () => { throw cached; };
+const first = N('late A', T('A', bad));
+turns.push(() => {
+  N('late B', T('B', bad));
+  queueMicrotask(() => queueMicrotask(() => { first.catch(() => {}); Promise.resolve().then(() => { N('late C', T('C', bad)); }); }));
+});
+const connect = async () => { await 0; throw new Error('new'); };
+const ready = N('ready', T('start', connect));
+turns.push(() => N('waits for it', T('request', async () => { await ready; })));
+N('resolved with', T('A', async () => { await new Promise((resolve) => resolve(T('span', connect))); }));
+N('passed on', T('A', async () => { await new Promise((resolve, reject) => { T('span', connect).then(resolve, reject); }); }));
+const jobs = [];
+N('job', T('request', async () => { await new Promise((resolve, reject) => jobs.push({ resolve, reject })); }));
+T('worker', async () => { await 0; for (const { resolve, reject } of jobs) try { resolve(await connect()); } catch (e) { reject(e); } });
+`,
+    NAMED,
+  ),
+  // Declared (compat modules.md): A is rejected by what is no async function's body and no `await`, which
+  // rifty does not see; with B failing by the same object in the same turn, A is told B's store.
+  store(
+    'of-one-error-unseen',
+    `const with_ = (name, fn) => { const e = new Error(name), stop = () => { throw e; }; N(name + ' A', T('A', () => fn(stop, e))); N(name + ' B', T('B', async () => stop())); };
+with_('parameter', (stop) => (async (x = stop()) => {})());
+with_('allSettled', (stop) => Promise.allSettled((function* () { stop(); })()));
+with_('then', (stop) => (async () => ({ get then() { return stop(); } }))());
+with_('generator', (stop, e) => (async function* () { yield 1; })().throw(e));
+with_('new Promise', (stop, e) => new Promise((_, reject) => reject(e)));
+`,
+    NAMED,
   ),
   // One error in two stores: rifty may lose the store, and never tells one of the others.
   store(
@@ -433,6 +546,7 @@ const parens = async (a) => (a, { b: a });
 const nested = async () => async () => { throw new Error('nested'); };
 const o = { async m() { try { await never(1); } catch (e) { show(e); throw e; } }, async ['c' + 1]() { return super.toString === Object.prototype.toString; }, async *g() { yield this === o; } };
 async function empty() {}
+async function directive(){'use strict'}
 async function strict() { 'use strict'; return this === undefined; }
 async function sloppy() { return this === globalThis; }
 async function* gen() { yield 1; throw new Error('gen'); }
@@ -441,7 +555,7 @@ async function mapped(a) { arguments[0] = 'mapped'; return a; }
 async function own(e) { var ª = 1; let late = e; return [late, typeof ª]; }
 class K { static async s() { return new.target; } async #p() { throw new Error('private'); } p() { return this.#p(); } }
 class L extends K { static async s() { return [await super.s(), this === L]; } }
-for (const f of [never, late, arrow, parens, nested, o.m, o.c1, o.g, empty, strict, sloppy, gen, args, own, K, L.s]) console.log(f.toString(), f.length, f.name, Object.getOwnPropertyNames(f).join());
+for (const f of [never, late, arrow, parens, nested, o.m, o.c1, o.g, empty, directive, async()=>{"use server";}, strict, sloppy, gen, args, own, K, L.s]) console.log(f.toString(), f.length, f.name, Object.getOwnPropertyNames(f).join());
 async function minified(){return(1)}async function waits(e){await 1;return[e]}async function tries(){;try{await 1}catch(e){}finally{};try{await 1}catch({}){}try{await 1}catch{ /* nothing */ }}
 for (const f of [minified, waits, tries, async()=>{return(1)}, async()=>{return\`1\`}, async()=>(1), { async m(){return/1/} }.m]) console.log(f.toString());
 for (const text of ['async function f(a = await 1) {}', 'async (a = await 1) => a', "async function f(a = 1) { 'use strict'; }", 'async () => { let a; var a; }', 'async function f(a) { let a; }', '(async () => { const f = (a = await 1) => a; })()'])

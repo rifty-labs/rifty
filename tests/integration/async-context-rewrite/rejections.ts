@@ -136,6 +136,10 @@ function* random(seed: number): Generator<string> {
             () =>
               `for(let i=0;i<2;i++){${statements(deep - 1)}${pick(['', 'break;', 'continue;'])}}`,
             () => `for await(const y of [${call(deep - 1)},1]){${statements(deep - 1)}}`,
+            () =>
+              `for(const y of{[Symbol.iterator]:(n=0)=>({next:()=>({done:n++>1}),return(){${pick(['throw e', 'return{}'])}}})}){${statements(deep - 1)}}`,
+            () =>
+              `{using y={[Symbol.dispose](){${pick(['throw e', ''])}}};${statements(deep - 1)}}`,
           ]
         : []),
     ])();

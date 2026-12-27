@@ -19,7 +19,8 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
   `unhandledRejection` handlers of a promise the program's own `reject` rejected
   (`runtime-js/new-promise-rejection-context`), of `fs.promises.open` and a `FileHandle`'s methods, of a
-  primitive an async function threw or a throw in its parameters (node-file rows
+  primitive an async function threw or a throw in its parameters, of a function that returns its own promise
+  from a `try` with a `finally`, a loop or beside a `using` (it never settles; row `-of-itself-overruled`) (node-file rows
   `rejection-store-of-a-thrown-primitive`, `-of-parameters`), and all in the isolate host
   (`distribution/isolate-host-rejection-reason-copy`) and in a program that made a domain, `'drain'` of an HTTP
   message whose buffer was full (Node: the first writer's);
