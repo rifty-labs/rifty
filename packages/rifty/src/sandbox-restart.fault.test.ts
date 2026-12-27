@@ -1115,6 +1115,42 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
   });
 
+  it('a preview whose src setter disposes: the disposal reports the marker, the restart rejects', async () => {
+    const sandbox = await withResident(5200);
+    // A write in flight at the restart: the marker the report owes.
+    const writing = sandbox.fs.writeFile('/a', 'a').catch(() => undefined);
+    let disposing: Promise<DisposeReport> | undefined;
+    const preview = {
+      set src(_value: string) {
+        disposing ??= dispose(sandbox);
+      },
+      get src() {
+        return '';
+      },
+    };
+    const restarting = sandbox.restart({ preview });
+    const outcome = restarting.then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await idle();
+    worker(1).ready();
+    await idle();
+    answerToolchain(1, { port: 5200 });
+    await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
+    if (disposing === undefined) throw new Error('the setter never ran');
+    await idle();
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    await writing;
+  });
+
   it("a restart's relaunch answered in dispose()'s tick: no preview is mounted, the restart rejects", async () => {
     const sandbox = await withResident(5199);
     const restarting = sandbox.restart({ preview: { src: '' } });
