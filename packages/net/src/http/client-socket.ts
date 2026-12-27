@@ -16,7 +16,8 @@ import {
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { AbortController, asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {

@@ -19,14 +19,8 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import {
-  Headers,
-  Response,
-  asyncContext,
-  bindFrame,
-  runInFrame,
-  runTurn,
-} from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
+import { Headers, Response } from '@riftydev/io/internal/web-classes';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,

@@ -76,6 +76,8 @@ const SPEC = {
       // Node's web streams over the root core, for the 'web-streams' group only (ADR-0621): no entry a
       // program's other code loads holds them.
       './internal/web-streams': './src/streams/web-streams.ts',
+      // The realm's web classes: of a page only its lazy preview half reads them, `internal` its start too.
+      './internal/web-classes': './src/util/realm-web-classes.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },

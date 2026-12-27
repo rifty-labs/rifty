@@ -7,7 +7,8 @@ import {
   primordials,
   uploadingFetch,
 } from '@riftydev/io';
-import { AbortController, cpuResumes } from '@riftydev/io/internal';
+import { cpuResumes } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';

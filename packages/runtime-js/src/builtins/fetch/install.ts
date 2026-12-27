@@ -6,7 +6,7 @@ import {
   registerBuiltins,
   webStreams,
 } from '@riftydev/io';
-import { captureRealmWebClasses } from '@riftydev/io/internal';
+import { captureRealmWebClasses } from '@riftydev/io/internal/web-classes';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { Buffer } from '../buffer.ts';
 import { type FetchTarget, installFetchGlobals } from '../fetch-globals.ts';

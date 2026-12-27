@@ -3,7 +3,8 @@
  * the head resolves it, the body streams under backpressure, framing is taken off.
  */
 import { NotImplementedError, bytesToString, unpooledConcat, unpooledCopy } from '@riftydev/io';
-import { Headers, Response, runTurn } from '@riftydev/io/internal';
+import { runTurn } from '@riftydev/io/internal';
+import { Headers, Response } from '@riftydev/io/internal/web-classes';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });

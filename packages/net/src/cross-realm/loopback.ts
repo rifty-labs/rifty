@@ -12,7 +12,7 @@ import {
   portOwner,
   registerSocketEnd,
 } from '@riftydev/io';
-import { AbortController, Request, Response } from '@riftydev/io/internal';
+import { AbortController, Request, Response } from '@riftydev/io/internal/web-classes';
 import { type PortHandler, bridgeHold, connectionClosed, holdLoop } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
 import {

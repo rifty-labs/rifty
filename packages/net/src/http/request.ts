@@ -10,7 +10,8 @@
  */
 
 import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
-import { Headers, Request, asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
+import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
+import { Headers, Request } from '@riftydev/io/internal/web-classes';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 

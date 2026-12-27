@@ -17,8 +17,9 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { AbortController, bindFrame } from '@riftydev/io/internal';
+import { bindFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
