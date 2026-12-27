@@ -42,7 +42,8 @@ function isAssigned(realm: object, name: string, property: PropertyDescriptor): 
 /**
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
  * moves to {@link browserGlobals}, so a name a later Chromium adds goes too. One the embedder put there
- * goes as well, or stays with `keepAssigned`.
+ * goes as well, or stays with `keepAssigned`. Node's names a prototype has (`queueMicrotask`, `crypto`) become
+ * the global's own, as in Node: fake timers and jest's environments take own names only.
  */
 export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned = false): void {
   const realm = globalThis;
@@ -50,23 +51,27 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned 
   // An operation or accessor of the global runs on it; a constructor stays itself.
   const bound = <T>(value: T): T =>
     typeof value === 'function' && !Object.hasOwn(value, 'prototype') ? value.bind(realm) : value;
+  const onRealm = ({ value, get, set }: PropertyDescriptor): PropertyDescriptor => ({
+    ...(get === undefined
+      ? { value: bound(value), writable: true }
+      : { get: bound(get), set: bound(set) }),
+    configurable: true,
+  });
   // Over the realm: what Node has too is read where it is.
   const hidden = Object.create(realm) as typeof globalThis;
   let owner: object = realm;
   while (owner !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(owner)) {
-      if (nodeNames.has(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
+      if (nodeNames.has(name)) {
+        if (!Object.hasOwn(realm, name))
+          Object.defineProperty(realm, name, { ...onRealm(descriptor), enumerable: true });
+        continue;
+      }
       if (keepAssigned && owner === realm && isAssigned(realm, name, descriptor)) continue;
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
-      const { value, get, set } = descriptor;
-      Object.defineProperty(hidden, name, {
-        ...(get === undefined
-          ? { value: bound(value), writable: true }
-          : { get: bound(get), set: bound(set) }),
-        configurable: true,
-      });
+      Object.defineProperty(hidden, name, onRealm(descriptor));
       if (everyTargets)
         Object.defineProperty(realm, name, {
           value: NODE_EVENT_TARGET.get(name),

@@ -199,8 +199,8 @@ the hashed files as well makes each child process wait for one more round trip.
 
 Once this Worker can run a program its global has none of the browser's names, as in Node: no `self`,
 `postMessage`, `XMLHttpRequest` or `scheduler`. Every `runtime.eval` here waits for that, so it never sees
-them. A Worker file of your own that imports rifty's entry takes what it needs in its own lines,
-which run before:
+them. A Worker file of your own that imports rifty's entry takes what it needs in its own lines, before
+any `await`:
 
 ```js
 import '@riftydev/workbench/no-coi-toolchain-worker';
@@ -208,8 +208,8 @@ const { location, XMLHttpRequest } = self;
 ```
 
 What your file puts on `globalThis` under a name of its own (`globalThis.hostCall = …`) the main program and
-`runtime.eval` see; a child process does not. Assign it:
-a new name that `defineProperty` makes not enumerable is hidden. A browser name stays hidden though your file set it.
+`runtime.eval` see; a child process does not. Assign it: a new name that `defineProperty` makes not enumerable
+is hidden. A browser name your file assigned to is hidden too.
 A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use
@@ -625,8 +625,7 @@ existing retirement rules for lost process identity and Error stack slots
 still apply (ADR-0601, ADR-0581).
 Configurable globals, builtin patches, intrinsics and nested state can persist
 across commands (compat process.md, "Shared realm across no-COI `node` invocations"). They
-see the browser's names (`self`, `XMLHttpRequest`, …) of your Worker, whose global rifty leaves as it was; their
-children see Node's only ("Global names" there). Relative file paths,
+and their children see Node's global names only, not the browser's ("Global names" there). Relative file paths,
 cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands
 permits only exact names at Shell dispatch, including nested npm scripts.

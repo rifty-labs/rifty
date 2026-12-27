@@ -20,7 +20,7 @@ const projects = [
     title: 'jest 30 and ts-jest: node and jsdom environments',
     fixtures: 'tests/browser-unit/fixtures/jest-30',
     lock: 'bu-jest-30',
-    total: 'Tests:       5 failed, 7 passed, 12 total',
+    total: 'Tests:       5 failed, 8 passed, 13 total',
   },
 ];
 const commands = ['npx jest', 'npx jest --runInBand'];

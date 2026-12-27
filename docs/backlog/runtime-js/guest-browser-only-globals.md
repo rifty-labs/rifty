@@ -26,8 +26,7 @@ scope (`runtime.eval`'s text, `new Function`, `vm.runInThisContext`).
 In every browser realm (2026-12-25, #1533, Playwright's Chromium): `node main.js` with `console.log(globalThis)` shows the
 enumerable part. Node v24.16.0: `<ref *1> Object [global] {` and 15 names. rifty: `Buffer`, and no-COI `process`, are
 enumerable (Node's are not); COI also `__RIFTY_QUICKJS_WASM_URL`, no-COI `__riftyImport` and
-`Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`. Not enumerable, so not printed: `queueMicrotask`,
-`structuredClone`, `atob`, `btoa`, `crypto`, `navigator` (Node prints them).
+`Symbol(rifty.runtime-js.sandbox-toolchain.resident-transition.v1)`.
 
 ## Next
 

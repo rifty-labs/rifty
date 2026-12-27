@@ -29,6 +29,11 @@ const nodes = Object.getOwnPropertyNames(globalThis);
 class DedicatedWorkerGlobalScope {}
 Object.defineProperty(DedicatedWorkerGlobalScope.prototype, 'location', { value: 1, configurable: true, writable: true });
 Object.setPrototypeOf(globalThis, DedicatedWorkerGlobalScope.prototype);
+const { atob } = globalThis;
+delete globalThis.atob;
+Object.defineProperty(DedicatedWorkerGlobalScope.prototype, 'atob', {
+  value(text) { if (this !== globalThis) throw new TypeError('Illegal invocation'); return atob(text); },
+  configurable: true, enumerable: true, writable: true });
 const own = (name, value, enumerable) =>
   Object.defineProperty(globalThis, name, { value, enumerable, writable: true, configurable: true });
 own('WorkerGlobalScope', class {}, false);
@@ -46,11 +51,20 @@ Object.assign(globalThis, {
 });
 const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
 installGuestRealm(true);
-console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name))));`;
+if (({ atob: globalThis.atob }).atob('dGV4dA==') !== 'text') throw new Error('atob');
+console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name) || name === 'atob')));`;
   const out = execFileSync(
     process.execPath,
     ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-'],
     { input: program, encoding: 'utf8' },
   );
-  expect(JSON.parse(out)).toEqual(['hostCall', 'HostClass', 'HostProxy', 'max', 'hostValue', 'ª']);
+  expect(JSON.parse(out)).toEqual([
+    'hostCall',
+    'HostClass',
+    'HostProxy',
+    'max',
+    'hostValue',
+    'ª',
+    'atob',
+  ]);
 });

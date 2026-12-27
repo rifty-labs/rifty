@@ -1,1 +1,2 @@
 - Internal: the runtime Worker takes `postMessage` at start, as a program's realm may have none by name.
+- `queueMicrotask`, `structuredClone`, `atob`, `btoa`, `crypto` and `navigator` are the global's own, enumerable properties in a program, as in Node: jest's fake timers replace `queueMicrotask`, and `global.structuredClone(…)` works in a jest test.

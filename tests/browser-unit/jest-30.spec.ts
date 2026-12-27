@@ -20,6 +20,6 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
     'syntax-const.test.cjs': 'const answer\nexpect(answer).toBe(1);\n',
   };
   const expected = await runsInNode(files, LINES, baseURL);
-  expect(expected[0]?.err.at(-1)).toContain('Tests:       5 failed, 7 passed, 12 total');
+  expect(expected[0]?.err.at(-1)).toContain('Tests:       5 failed, 8 passed, 13 total');
   expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
 });

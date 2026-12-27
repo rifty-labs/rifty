@@ -9,6 +9,8 @@ interface Lists {
   readonly builtins: readonly string[];
   /** Every name a program can read off its global, a Worker's prototypes included. */
   readonly globals: readonly string[];
+  /** Those not its own: jest's environments and fake timers take own names only. */
+  readonly inherited: readonly string[];
   /** Node's global inherits it from `Object.prototype`. */
   readonly plainConstructor: boolean;
 }
@@ -20,7 +22,7 @@ const names = `(() => {
 })()`;
 const print = `{
   const { builtinModules: builtins } = require('node:module');
-  process.stdout.write(JSON.stringify({ builtins, globals: ${names}, plainConstructor: globalThis.constructor === Object }) + '\\n');
+  process.stdout.write(JSON.stringify({ builtins, globals: ${names}, inherited: ${names}.filter((name) => name in globalThis && !Object.hasOwn(globalThis, name)), plainConstructor: globalThis.constructor === Object }) + '\\n');
 }`;
 
 // Declared (compat process.md, "Global names"): what a program has and Node's does not. The whole set
@@ -53,15 +55,21 @@ test.beforeAll(() => {
   nodeGlobals = (JSON.parse(out) as Lists).globals;
 });
 const expectGlobals = (
-  { globals, plainConstructor }: Lists,
+  { globals, inherited, plainConstructor }: Lists,
   extra: readonly string[],
   missing: readonly string[],
 ): void =>
   expect({
     extra: globals.filter((name) => !nodeGlobals.includes(name)),
     missing: nodeGlobals.filter((name) => !globals.includes(name)),
+    inherited,
     plainConstructor,
-  }).toEqual({ extra: [...EXTRA_GLOBALS, ...extra].sort(), missing, plainConstructor: true });
+  }).toEqual({
+    extra: [...EXTRA_GLOBALS, ...extra].sort(),
+    missing,
+    inherited: ['PERSISTENT', 'TEMPORARY'],
+    plainConstructor: true,
+  });
 
 /** A realm of the embedder's: rifty takes no name off its global, and adds the declared ones only. */
 const expectKept = (

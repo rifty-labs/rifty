@@ -28,6 +28,9 @@ of its own (`Illegal invocation`).
    go, and a Worker of its own; the main program shares the Worker the embedder set up, and has no other way to a function
    of its. Unchanged: a page, `createModuleLoader`, `runNodeEntry` and the plain runtime Worker (`spawnRuntime`) keep
    their names, with ADR-0675 §7 for `XMLHttpRequest`.
+4. In every realm of ADR-0675 §1 a name Node has and a Worker keeps on a prototype (`queueMicrotask`, `structuredClone`,
+   `atob`, `btoa`, `crypto`, `navigator`) becomes the global's own, enumerable, run on the global whatever its `this`:
+   jest's environments and fake timers read own names only.
 
 ## Consequences
 
