@@ -21,7 +21,8 @@ of its own (`Illegal invocation`).
    what they put on the global stays for rifty (`__RIFTY_ASSETS_URL`) and for the main program: the browser's names go,
    the embedder's do not. Its lines may run before rifty loads, so the property tells whose it is
    (`isAssigned`, `@riftydev/io`): the browser's names are on the prototypes, not enumerable (an interface, after an
-   assignment to it too), or native by that very name. Of the global's own members an assignment replaces five are listed.
+   assignment to it too), or native accessors. Its own functions there and `name` are enumerable data as an assignment
+   is, so these nine are named; one a later Chromium adds stays visible and `builtin-lists.spec.ts` tells.
    Measured in Chromium 148; where another engine's name has none of these signs it stays visible, as before.
 3. A child's global loses the embedder's names too, as before (ADR-0675 §5): a child is started with an `env`, where values
    go, and a Worker of its own; the main program shares the Worker the embedder set up, and has no other way to a function

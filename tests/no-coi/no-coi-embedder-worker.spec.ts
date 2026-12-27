@@ -91,10 +91,14 @@ test("a program sees the embedder's own global names, and the browser's not even
 globalThis.HostClass = class {};
 globalThis.hostValue = { version: 1 };
 globalThis.hostPost = self.postMessage; // the browser's function, a name of the embedder's
+globalThis.max = Math.max;
+globalThis.HostProxy = new Proxy(function HostProxy() {}, {});
 Object.defineProperty(globalThis, 'hostGetter', { get: () => 'read', configurable: true });
 const post = self.postMessage.bind(self);
 self.postMessage = (...args) => post(...args);
 self.onmessageerror = () => {};
+self.webkitRequestFileSystem = () => {};
+self.WorkerGlobalScope = undefined;
 self.OffscreenCanvas = class {};
 self.XMLHttpRequest = class extends XMLHttpRequest {};
 Object.defineProperty(self, 'location', { value: new URL(location.href), configurable: true });
@@ -115,8 +119,9 @@ await import('/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker
       const project = sandbox.project({ root: '/app' });
       await project.fs.writeFile(
         'names.cjs',
-        `console.log(hostCall('called'), typeof HostClass, hostValue.version, typeof hostPost, hostGetter);
-console.log(...['postMessage', 'onmessageerror', 'OffscreenCanvas', 'XMLHttpRequest', 'location', 'self']
+        `console.log(hostCall('called'), typeof HostClass, hostValue.version, typeof hostPost, hostGetter, typeof max, typeof HostProxy);
+console.log(...['postMessage', 'onmessageerror', 'OffscreenCanvas', 'XMLHttpRequest', 'location', 'self',
+  'webkitRequestFileSystem', 'WorkerGlobalScope']
   .filter((name) => name in globalThis));`,
       );
       return await project.run('node names.cjs').completion;
@@ -125,7 +130,7 @@ console.log(...['postMessage', 'onmessageerror', 'OffscreenCanvas', 'XMLHttpRequ
     }
   }, root);
   expect(outcome.stdout, outcome.stderr || JSON.stringify(outcome)).toBe(
-    'host called function 1 function read\n\n',
+    'host called function 1 function read function function\n\n',
   );
 });
 

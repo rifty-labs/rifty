@@ -20,31 +20,23 @@ export function browserGlobals(): typeof globalThis {
 
 /** A Worker's realm, before and after {@link hideBrowserGlobals}. */
 export function isWorker(): boolean {
-  return (browserGlobals() as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== undefined;
+  return 'WorkerGlobalScope' in browserGlobals();
 }
 
-/** A dedicated Worker's own members an assignment replaces: the value there is no sign of whose the name is. */
-const REPLACED = new Set([
-  'name',
-  'postMessage',
-  'close',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-]);
+/** A dedicated Worker's own members an assignment replaces: nothing tells it from a new name. */
+const REPLACED = /^(?:name|postMessage|close|(?:request|cancel)AnimationFrame|webkit.*)$/u;
 const sourceOf = Function.prototype.toString;
-const isNative = (value: unknown, name: string): boolean =>
-  typeof value === 'function' &&
-  [name, `get ${name}`, `set ${name}`].includes(value.name) &&
-  /\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(value));
 
 /**
- * Whether an own property of the global is somebody's assignment, not the browser's: that has its names
- * on the prototypes, not enumerable (an interface; so after an assignment too) or native by that name.
+ * Whether an own property of the global is somebody's assignment, not the browser's: that has its other
+ * names on the prototypes, not enumerable (an interface; so after an assignment too) or as native accessors.
  */
 function isAssigned(realm: object, name: string, property: PropertyDescriptor): boolean {
-  if (REPLACED.has(name) || name in Object.getPrototypeOf(realm)) return false;
-  const { get, set, value, enumerable } = property;
-  return get || set ? !isNative(get ?? set, name) : !!enumerable && !isNative(value, name);
+  if (REPLACED.test(name) || name in Object.getPrototypeOf(realm)) return false;
+  const accessor = property.get ?? property.set;
+  return accessor === undefined
+    ? !!property.enumerable
+    : !/\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(accessor));
 }
 
 /**

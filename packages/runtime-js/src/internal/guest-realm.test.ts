@@ -33,10 +33,17 @@ const own = (name, value, enumerable) =>
   Object.defineProperty(globalThis, name, { value, enumerable, writable: true, configurable: true });
 own('WorkerGlobalScope', class {}, false);
 own('Request2D', class {}, false);
-own('join', Array.prototype.join, true);
 own('location', 2, true);
 own('postMessage', () => {}, true);
-Object.assign(globalThis, { hostCall() {}, HostClass: class { static name = 1; }, hostJoin: Array.prototype.join, hostValue: 1 });
+own('webkitRequestFileSystem', () => {}, true);
+globalThis.WorkerGlobalScope = undefined;
+Object.assign(globalThis, {
+  hostCall() {},
+  HostClass: class { static get name() { throw new Error('read'); } },
+  HostProxy: new Proxy(function HostProxy() {}, {}),
+  max: Math.max,
+  hostValue: 1,
+});
 const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
 installGuestRealm(true);
 console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name))));`;
@@ -45,5 +52,5 @@ console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) 
     ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-'],
     { input: program, encoding: 'utf8' },
   );
-  expect(JSON.parse(out)).toEqual(['hostCall', 'HostClass', 'hostJoin', 'hostValue', 'ª']);
+  expect(JSON.parse(out)).toEqual(['hostCall', 'HostClass', 'HostProxy', 'max', 'hostValue', 'ª']);
 });
