@@ -188,7 +188,7 @@ Its functions (`timers.promises` is the same object) use the parent's timers, PR
 `write` runs (Node: not); `util.promisify(setImmediate)('ok')` ends the child with a `TypeError` (Node resolves `ok`).
 Fix: one `timers/promises` object per child over its `createTimerScope`.
 After an `await` the warnings of `util.deprecate` and `util.promisify` (`DEP0174`), `util.debuglog` and
-`util.styleText`'s stream are the parent's too (PR #1833 review; before one they are the child's,
+`util.styleText`'s stream are the parent's too, and what a `callbackify` callback throws misses the child's `uncaughtException` (PR #1833 review; before one they are the child's,
 parity `child_process/same-realm-util`).
 A same-realm child's pending `setImmediate` also holds the parent (`holdLoop` counts both): after `spawn('node', …).unref()` of
 a child that queues immediates for 400 ms, the parent's unref'd 100 ms timer fires (Node: not; the child's `setTimeout` does not hold it).

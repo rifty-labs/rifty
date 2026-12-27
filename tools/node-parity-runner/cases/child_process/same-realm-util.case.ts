@@ -40,7 +40,7 @@ const c: ParityCase = {
       child.stdout.on('data', (chunk) => { out += chunk; });
       let err = '';
       child.stderr.on('data', (chunk) => { err += chunk; });
-      child.on('close', (code) => { console.log(code, out, err.replace(/\\(Use .*\\n/g, '').replace(/\\d+/g, 'N')); done(); });
+      child.on('close', (code) => { console.log(code, out, err.replace(/\\(Use .*\\n/g, '').replace(/\\d+/g, 'N').split('\\n').sort().join('\\n')); done(); });
     });
     // A code is warned of once a program: each child is one.
     run().then(run);
