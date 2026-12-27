@@ -441,7 +441,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 242 → 243 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
     // a prepared twin and twin preparation's absence share.
     // 243 → 242: workers/no-coi-served-ports.ts went, every bound port answers the other realms.
-    expect(packageProductionFiles).toHaveLength(242);
+    // 242 → 243 (ADR-0693): workers/owner-package-restore.ts, saved and deferred install recovery.
+    expect(packageProductionFiles).toHaveLength(243);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
