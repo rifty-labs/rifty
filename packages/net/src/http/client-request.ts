@@ -63,7 +63,7 @@ import {
   keepsAlive,
   requestUrl,
 } from './client-transport.ts';
-import { HeldWrites, type RequestOutput, type Told, sendsChunks } from './held-writes.ts';
+import { HeldWrites, type RequestOutput, type Told, hasBody, sendsChunks } from './held-writes.ts';
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
@@ -75,9 +75,6 @@ const HIGH_WATER_MARK = 64 * 1024;
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
-
-/** Node's `useChunkedEncodingByDefault === false` methods: no body unless written. */
-const BODYLESS_BY_DEFAULT = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
 export class ClientRequest extends EventEmitter {
   readonly method: string;
@@ -339,7 +336,7 @@ export class ClientRequest extends EventEmitter {
   #render(wire: [string, string][], given: unknown): void {
     this.#wirePath = String(this.path);
     this.#wire = this.#withConnection(wire);
-    this.#held.chunked = sendsChunks(wire, !BODYLESS_BY_DEFAULT.has(this.method));
+    this.#held.chunked = sendsChunks(wire, this.method);
     this.#head = [
       `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
       snapshot(given),
@@ -416,7 +413,7 @@ export class ClientRequest extends EventEmitter {
 
   #sendHead(): void {
     this.#renderHeaders();
-    if (!BODYLESS_BY_DEFAULT.has(this.method) || this.#tellsBody()) this.#ensureBody();
+    if (hasBody(this.#wire, this.method)) this.#ensureBody();
     this.#sent = true;
     this.#startDispatch();
   }
@@ -445,9 +442,10 @@ export class ClientRequest extends EventEmitter {
     return this.#held.hold(bytes, told, this.#sent) ?? this.#pass(bytes, told);
   }
 
-  #pass = (bytes: Uint8Array, told: Told): boolean => {
+  #pass = (bytes: Uint8Array, told: Told, full = false): boolean => {
     if (this.destroyed) return false;
     this.#held.release(this.#pass);
+    this.#needDrain ||= full;
     const ok = this.#enqueue(bytes);
     this.#send(told);
     this.#startDispatch();
@@ -650,13 +648,6 @@ export class ClientRequest extends EventEmitter {
     return wire;
   }
 
-  #tellsBody(): boolean {
-    return (this.#wire ?? []).some(
-      ([name, value]) =>
-        /^transfer-encoding$/i.test(name) || (/^content-length$/i.test(name) && Number(value) > 0),
-    );
-  }
-
   #ensureBody(): ReadableStream<Uint8Array> {
     if (this.#body !== null) return this.#body;
     this.#body = new ReadableStream<Uint8Array>(
@@ -665,9 +656,12 @@ export class ClientRequest extends EventEmitter {
           this.#bodyController = controller;
         },
         pull: () => {
-          if ((!this.#held.drained() && !this.#needDrain) || this.finished) return;
-          this.#needDrain = false;
-          deferTask(() => this.emit('drain'));
+          if (!this.#needDrain) return;
+          deferTask(() => {
+            if (!this.#needDrain || this.finished || !this.socket?.writable) return;
+            this.#needDrain = false;
+            this.emit('drain');
+          });
         },
         cancel: () => {
           this.#bodyClosed = true;
