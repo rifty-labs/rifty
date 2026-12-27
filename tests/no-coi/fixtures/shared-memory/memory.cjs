@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const vm = require('node:vm');
 const util = require('node:util');
 
 const own = Object.getOwnPropertyDescriptor(globalThis, 'SharedArrayBuffer');
@@ -16,6 +17,11 @@ fs.writeFileSync('memory.bin', bytes);
 console.log(fs.readFileSync('memory.bin').toString('hex'));
 const wasm = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
 console.log(wasm.buffer instanceof SharedArrayBuffer);
+
+console.log(
+  vm.runInNewContext(`const { value, ...rest } = Object.getOwnPropertyDescriptor(globalThis, 'SharedArrayBuffer');
+JSON.stringify([new value(4).byteLength, new SharedArrayBuffer(4) instanceof value, rest])`),
+);
 
 // `sleep-sync` and packages like it.
 process.on('exit', (code) => console.log('exit', code));

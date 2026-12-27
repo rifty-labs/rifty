@@ -19,7 +19,6 @@ import { installMessagePortReference } from './internal/message-port-ref.ts';
 import { installSymbolDisposePolyfill } from './internal/symbol-dispose-polyfill.ts';
 import { setRuntimeWorkerModuleInvalidation } from './internal/worker-fs-composition.ts';
 import { publishRuntimeGlobal } from './internal/worker-globals.ts';
-import { installSharedMemoryTolerantTextDecoder } from './ipc/worker-realm-compat.ts';
 import { createModuleLoader } from './module-loader/loader.ts';
 import { installRealmFunction } from './module-loader/realm-function.ts';
 import type { EvalRequest, EvalResult, WorkerMessage } from './protocol.ts';
@@ -48,7 +47,6 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
   installProcessGlobals();
   installTimerGlobals();
   installWebGlobals(fetch);
-  installSharedMemoryTolerantTextDecoder();
   installAbortSignalPatch();
   // Record closed/moved ports before web stream transfer admission, as in Node workers.
   installMessagePortReference(sameRealmCallbacks);
