@@ -1,14 +1,7 @@
-/**
- * Node-compatible `node:diagnostics_channel`.
- *
- * Pure-JS re-implementation of Node's named publish/subscribe diagnostics bus
- * and its `TracingChannel` helper. Node has no native binding here either — it
- * is a JS-level registry — so we mirror the observable contract rather than
- * stub it (CLAUDE.md "no silent stubs").
- *
- * `runStores` depends on an `AsyncLocalStorage`-shaped object exposing
- * `run(store, callback)`; the callback runs inside each bound store's `run`.
- */
+/** Named diagnostics channels and Node's five tracing events. */
+import { invalidCallback } from '../internal/node-received.ts';
+
+const reflectApply = Reflect.apply;
 
 type OnMessage = (message: unknown, name: string | symbol) => void;
 
@@ -40,7 +33,7 @@ export class Channel {
   }
 
   get hasSubscribers(): boolean {
-    return this.#subscribers.length > 0;
+    return this.#subscribers.length > 0 || this.#stores.size > 0;
   }
 
   subscribe(onMessage: OnMessage): void {
@@ -88,9 +81,15 @@ export class Channel {
     thisArg?: unknown,
     ...args: unknown[]
   ): R {
-    // Node publishes the message before entering the bound stores.
-    this.publish(message);
-    let run = (): R => fn.apply(thisArg, args);
+    if (this.#stores.size === 0) {
+      if (this.#subscribers.length) this.publish(message);
+      return reflectApply(fn, thisArg, args);
+    }
+
+    let run = (): R => {
+      this.publish(message);
+      return reflectApply(fn, thisArg, args);
+    };
     for (const [store, transform] of this.#stores) {
       const inner = run;
       run = (): R => store.run(transform(message), inner);
@@ -206,19 +205,21 @@ export class TracingChannel {
     thisArg?: unknown,
     ...args: unknown[]
   ): R {
-    // `start.runStores` already publishes `start`; calling `start.publish`
-    // again would fire it twice.
-    try {
-      const result = this.start.runStores(context, () => fn.apply(thisArg, args));
-      context.result = result;
-      return result;
-    } catch (err) {
-      context.error = err;
-      this.error.publish(context);
-      throw err;
-    } finally {
-      this.end.publish(context);
-    }
+    if (!this.hasSubscribers) return reflectApply(fn, thisArg, args);
+
+    return this.start.runStores(context, () => {
+      try {
+        const result = reflectApply(fn, thisArg, args);
+        context.result = result;
+        return result;
+      } catch (err) {
+        context.error = err;
+        this.error.publish(context);
+        throw err;
+      } finally {
+        this.end.publish(context);
+      }
+    });
   }
 
   tracePromise<R>(
@@ -227,33 +228,35 @@ export class TracingChannel {
     thisArg?: unknown,
     ...args: unknown[]
   ): Promise<R> {
-    let promise: Promise<R>;
-    try {
-      promise = this.start.runStores(context, () => fn.apply(thisArg, args));
-    } catch (err) {
-      context.error = err;
-      this.error.publish(context);
-      this.end.publish(context);
-      throw err;
-    }
-    this.end.publish(context);
-    // `asyncStart`/`asyncEnd` fire at settlement (after the await) with the
-    // settled `result`/`error` on the context — not while the promise pends.
-    return Promise.resolve(promise).then(
-      (result) => {
-        context.result = result;
-        this.asyncStart.publish(context);
-        this.asyncEnd.publish(context);
-        return result;
-      },
-      (err) => {
+    if (!this.hasSubscribers) return reflectApply(fn, thisArg, args);
+
+    // Register settlement handlers inside the start stores so they inherit the frame.
+    return this.start.runStores(context, () => {
+      try {
+        const promise = reflectApply(fn, thisArg, args);
+        return Promise.resolve(promise).then(
+          (result) => {
+            context.result = result;
+            this.asyncStart.publish(context);
+            this.asyncEnd.publish(context);
+            return result;
+          },
+          (err) => {
+            context.error = err;
+            this.error.publish(context);
+            this.asyncStart.publish(context);
+            this.asyncEnd.publish(context);
+            return Promise.reject(err);
+          },
+        );
+      } catch (err) {
         context.error = err;
         this.error.publish(context);
-        this.asyncStart.publish(context);
-        this.asyncEnd.publish(context);
         throw err;
-      },
-    );
+      } finally {
+        this.end.publish(context);
+      }
+    });
   }
 
   traceCallback<R>(
@@ -263,43 +266,44 @@ export class TracingChannel {
     thisArg?: unknown,
     ...args: unknown[]
   ): R {
-    const self = this;
-    const wrappedArgs = args.slice();
-    const original = position >= 0 ? wrappedArgs[position] : wrappedArgs[wrappedArgs.length - 1];
-    const wrapped = function wrappedCallback(this: unknown, ...cbArgs: unknown[]): unknown {
-      const err = cbArgs[0];
-      if (err != null) {
-        context.error = err;
-        self.error.publish(context);
-      } else {
-        context.result = cbArgs[1];
-      }
-      self.asyncStart.publish(context);
-      try {
-        if (typeof original === 'function') {
-          return (original as (...a: unknown[]) => unknown).apply(this, cbArgs);
-        }
-        return undefined;
-      } finally {
-        self.asyncEnd.publish(context);
-      }
-    };
-    if (position >= 0) {
-      wrappedArgs[position] = wrapped;
-    } else {
-      wrappedArgs[wrappedArgs.length - 1] = wrapped;
-    }
+    if (!this.hasSubscribers) return reflectApply(fn, thisArg, args);
 
-    // `start.runStores` already publishes `start`; do not publish it again.
-    try {
-      return this.start.runStores(context, () => fn.apply(thisArg, wrappedArgs));
-    } catch (err) {
-      context.error = err;
-      this.error.publish(context);
-      throw err;
-    } finally {
-      this.end.publish(context);
-    }
+    const callback = args.at(position);
+    if (typeof callback !== 'function') throw invalidCallback(callback);
+
+    const { start, end, asyncStart, asyncEnd, error } = this;
+    args.splice(
+      position,
+      1,
+      function wrappedCallback(this: unknown, err: unknown, result: unknown) {
+        if (err) {
+          context.error = err;
+          error.publish(context);
+        } else {
+          context.result = result;
+        }
+        asyncStart.runStores(context, () => {
+          try {
+            // biome-ignore lint/style/noArguments: Node exposes length 2 and forwards exactly the supplied arguments.
+            return reflectApply(callback, this, arguments);
+          } finally {
+            asyncEnd.publish(context);
+          }
+        });
+      },
+    );
+
+    return start.runStores(context, () => {
+      try {
+        return reflectApply(fn, thisArg, args);
+      } catch (err) {
+        context.error = err;
+        error.publish(context);
+        throw err;
+      } finally {
+        end.publish(context);
+      }
+    });
   }
 }
 

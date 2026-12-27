@@ -1,0 +1,2 @@
+- `node:diagnostics_channel` skips tracing when no subscriber or store is bound. It passes callbacks and promises through unchanged and leaves the trace context untouched.
+- Bound stores count toward `hasSubscribers` and reach tracing subscribers. A traced callback runs inside `asyncStart` stores and its wrapper returns `undefined`, as in Node 24.
