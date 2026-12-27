@@ -204,7 +204,7 @@ export const httpMatrix = {
     [
       'TLS observations and overrides on fetch',
       '❌',
-      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized`, `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`.',
+      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized`, `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`: `yarn install` of yarn 1 stops there (`backlog/net/tls-socket-authorized`).',
     ],
     [
       'HTTP, HTTPS and SOCKS proxy agents',

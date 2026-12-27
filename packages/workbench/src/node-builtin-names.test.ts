@@ -16,14 +16,18 @@ import { nodeBuiltinNamesProgram } from './node-builtin-names.test-fixture.ts';
 
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
-async function program(): Promise<{ differ: string[]; missing: Record<string, string[]> }> {
+async function program() {
   const files: Record<string, string> = { '/work/package.json': '{}' };
   for (const [name, text] of Object.entries(nodeBuiltinNamesProgram(listBuiltins()))) {
     files[`/work/${name}`] = text;
   }
   const vfs = new MemoryFsSync();
   vfs.loadFixture(files);
-  return createModuleLoader(vfs, { cwd: '/work' }).import('./main.mjs', '/work/entry.mjs');
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  return (await loader.import('./main.mjs', '/work/entry.mjs')) as {
+    differ: string[];
+    missing: Record<string, string[]>;
+  };
 }
 
 it("every shipped builtin links Node's names; each reads what its property reads", async () => {
