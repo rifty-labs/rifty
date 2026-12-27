@@ -252,7 +252,9 @@ export class Socket extends ClientSocket {
         'net.Socket.connect.path',
         'net.connect(path) opens a path socket',
       );
-    return this.#dial(peerOf(options, false), args.at(-1));
+    // Node asks `blockList` of the constructor alone.
+    const asked = Object.create(options, { blockList: { value: undefined } }) as Options;
+    return this.#dial(peerOf(asked, false), args.at(-1));
   }
 
   /** `net.connect` and `tls.connect`. */
