@@ -1259,10 +1259,9 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
-  await cp(
-    resolve(repoRoot, 'tests/integration/fixtures/invalid-gate.html'),
-    resolve(consumerRoot, 'invalid-gate.html'),
-  );
+  for (const name of ['invalid-gate.html', 'preview-style.html']) {
+    await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
+  }
   const packages = await browserRegistryPackages(repoRoot);
   // Exercise Workbench's registry rewrite with the real upstream origin.
   const registry = await startBrowserRegistry(
