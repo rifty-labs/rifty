@@ -3,8 +3,8 @@
 Status: Accepted
 Date: 2026-12-23
 
-> TL;DR: a port moved into a Worker by the constructor's `transferList` posts twice: through the
-> port, and as v8-serialized bytes into shared memory, where `receiveMessageOnPort` reads them.
+> TL;DR: a port of a pair that a thread splits posts twice: through the port, and as v8-serialized
+> bytes into shared memory, where `receiveMessageOnPort` of the other end reads them.
 
 ## Context
 
@@ -15,10 +15,11 @@ since ADR-0647; the answer sat in a port no one could read.
 
 ## Decision
 
-1. Only that shape has a log: a port of a pair made in this realm, never posted on here, listed in
-   the constructor's `transferList`, whose kept end stays here. Any other port: `receiveMessageOnPort` throws
+1. Since 2026-12-27 every pair that `worker_threads` splits has a log each way (before: one, for the constructor's
+   `transferList`): `@babel/register` 8 posts a fresh port with each request, piscina's thread reads its own end.
+   A side that had posted before the split has none, the counts would not match; nor a pair still here whole:
    `NotImplementedError('worker_threads.receiveMessageOnPort')`; events work as before.
-2. The log is a growable `SharedArrayBuffer`: one writer, one reader, no lock. 20 bytes until the
+2. The log is a growable `SharedArrayBuffer`: one writer, one reader, no lock. 28 bytes until the
    first message; a ring, so what is read is written over.
 3. Both ways carry every message in one order, so counts decide: a message read synchronously is
    dropped from the events, one delivered as an event is skipped in the log. The first synchronous
@@ -36,20 +37,29 @@ since ADR-0647; the answer sat in a port no one could read.
 6. Who hears that an end closed: ADR-0447 §6, since 2026-12-27 for every port `worker_threads` moves (before, a
    last message with a token only the two ends knew, and one end had to stay here). A port that had posted
    here before moves the same way, without a log.
-7. The log is of one hop: a thread that passes its end on to a third one closes it, and the kept end reads
-   `….unread` by name; events go on.
+7. All a log knows lies in its shared memory, so an end takes its logs along wherever `worker_threads` moves it: to a
+   third thread, back, both ends in one message. One that leaves another way (through a port, `structuredClone`) ends
+   them: the other end reads `….unread` by name; events go on.
+8. A port may refuse what was just recorded (a value too deep for the browser). The record is taken back and the log ends:
+   the reader may have seen it already.
 
 ## Alternatives
 
 - Bytes only, the port emptied: a kept end that listens for events would need a waker per message.
-- A log for every port: each post pays a serialization no one reads.
+- A log only where somebody reads: a getter on `receiveMessageOnPort` would tell, but an ES import of the module reads
+  every export, and the first read comes after the messages it asks for.
 - A log written from its start only when empty: a queue never empty hits the limit on read bytes.
 - Reading in parts through a fixed ring: the writer would block on a reader that may never read.
 
 ## Consequences
 
-- A post on such a port costs one more clone and one serialization.
+- A post on such a port costs one serialization; and one more clone, so that a getter runs once, unless the value is
+  plain data: arrays, object literals and bytes with no getter among them. Chromium, µs without → with: 94 B 2 → 6, 2 KB
+  6 → 33, 50 KB 16 → 107, 1 MB of objects 270 → 600; an `ArrayBuffer` 1 MB copied 320 → 710, transferred 70 → 520, 10 MB
+  2 600 → 5 800 and 30 → 2 800: its bytes go straight into the log, a transferred one leaves its sender at the call as before. Whole programs, with against without, medians of 5–7 pairs in turns: Vitest 3.2.4
+  `--pool=threads` −6 %, piscina `atomics: 'disabled'` −1 %, comlink 1000 calls −3 %, 10 000 calls without a pause +4 % (mean +8 %).
 - A creator that never returns to its event loop keeps every message it read, in the port's own queue.
+- Shared memory only grows: a log keeps what it once committed (12–30 MB after 10 MB buffers) until both ends drop it.
 - A message in the log is Node's v8 format, decoded by our deserializer: the same kinds as
   `v8.deserialize`.
 - Kill condition: a synchronous `MessagePort` read in the platform.

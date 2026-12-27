@@ -1,7 +1,8 @@
 /**
  * The messages of one direction of a split `MessagePort` pair as bytes in shared memory, for
- * `receiveMessageOnPort` (ADR-0653): a browser has no synchronous port read. One writer (the moved
- * end's thread), one reader (the kept end's), no lock: each word has one writer, bar `CLOSED`.
+ * `receiveMessageOnPort` (ADR-0653): a browser has no synchronous port read. One writer (an end's
+ * thread), one reader (the other end's), no lock: each word has one writer, bar `CLOSED`. All it knows
+ * lies here, so an end that moves on takes it along.
  *
  * Reserved at 64 MiB (more is GC pressure: ADR-0628 §Limit), committed as messages come: the first
  * one grows it. A ring: what is read is written over, so only unread bytes count.
@@ -17,8 +18,13 @@ const READ = 2;
 const GAP = 3;
 /** The reader left, or the writer's port did: nobody reads the other's word any more. */
 const CLOSED = 4;
-const HEADER_BYTES = 20;
+/** Bytes of records written; by the writer. */
+const WRITTEN = 5;
+/** `'message'` events that came, those of messages already taken too; by the reader, or by the writer for one that never will. */
+const DELIVERED = 6;
+const HEADER_BYTES = 28;
 const MAX_BYTES = HEADER_BYTES + (1 << 26);
+const GROWTH = 1 << 16;
 /** The length word of a message bytes cannot carry. */
 const OPAQUE = -1;
 
@@ -28,7 +34,11 @@ interface GrowableSharedArrayBuffer extends SharedArrayBuffer {
   grow(byteLength: number): void;
 }
 
-/** `null` = the host has no growable shared memory. */
+/** Logs, two a pair. A tab holds some 16 000; a refusal costs the engine several full collections: the next ones do not ask. */
+const REST = 1000;
+let resting = 0;
+
+/** `null` = the host has no growable shared memory, or had no room to reserve it. */
 export function createPortLog(maxBytes = MAX_BYTES): SharedArrayBuffer | null {
   const Ctor = globalThis.SharedArrayBuffer as unknown as
     | (new (
@@ -36,9 +46,14 @@ export function createPortLog(maxBytes = MAX_BYTES): SharedArrayBuffer | null {
         options: { maxByteLength: number },
       ) => GrowableSharedArrayBuffer)
     | undefined;
-  if (Ctor === undefined) return null;
-  const buffer = new Ctor(HEADER_BYTES, { maxByteLength: maxBytes });
-  return buffer.growable === true ? buffer : null;
+  if (Ctor === undefined || (resting > 0 && resting-- > 0)) return null;
+  try {
+    const buffer = new Ctor(HEADER_BYTES, { maxByteLength: maxBytes });
+    return buffer.growable === true ? buffer : null;
+  } catch {
+    resting = REST;
+    return null;
+  }
 }
 
 /** A record's place after `count` bytes: 64 MiB divides the count's own 2^32. */
@@ -50,57 +65,75 @@ const recordBytes = (length: number): number => 4 + ((Math.max(length, 0) + 3) &
 export class PortLogWriter {
   readonly #buffer: GrowableSharedArrayBuffer;
   readonly #head: Int32Array;
-  /** Bytes of records written. */
-  #written = 0;
 
-  constructor(buffer: SharedArrayBuffer) {
+  constructor(readonly buffer: SharedArrayBuffer) {
     this.#buffer = buffer as GrowableSharedArrayBuffer;
     this.#head = new Int32Array(buffer, 0, HEADER_BYTES / 4);
   }
 
-  /** `null`: a message bytes cannot carry. Call before the message is posted on the port itself. */
-  append(bytes: Uint8Array | null): void {
+  /** A message's bytes in parts; `null`: bytes cannot carry it. Call before it is posted on the port itself. */
+  append(...parts: (Uint8Array | null)[]): void {
     const head = this.#head;
     if (Atomics.load(head, CLOSED) === 1) return;
     const posted = Atomics.load(head, POSTED);
     if (Atomics.load(head, TAKEN) === posted) {
-      this.#written = 0;
+      head[WRITTEN] = 0;
       Atomics.store(head, READ, 0);
       Atomics.store(head, GAP, 0);
     }
-    if (Atomics.load(head, GAP) === 0 && !this.#write(bytes)) Atomics.store(head, GAP, posted + 1);
+    if (Atomics.load(head, GAP) === 0 && !this.#write(parts)) Atomics.store(head, GAP, posted + 1);
     Atomics.add(head, POSTED, 1);
   }
 
-  /** The port moves on to another thread: what it posts there has no record. */
+  /**
+   * The port refused what was just written. The reader may have taken it: then its event, which never comes,
+   * counts as come. Nothing more is written.
+   */
+  undo(): void {
+    const posted = Atomics.sub(this.#head, POSTED, 1) - 1;
+    if (Atomics.load(this.#head, TAKEN) > posted) {
+      Atomics.add(this.#head, POSTED, 1);
+      Atomics.add(this.#head, DELIVERED, 1);
+    }
+    this.end();
+  }
+
+  /** The port went out of sight: what it posts there has no record. */
   end(): void {
     Atomics.compareExchange(this.#head, GAP, 0, Atomics.load(this.#head, POSTED) + 1);
     Atomics.store(this.#head, CLOSED, 1);
   }
 
-  #write(bytes: Uint8Array | null): boolean {
+  #write(parts: readonly (Uint8Array | null)[]): boolean {
     const buffer = this.#buffer;
+    const head = this.#head;
+    const written = head[WRITTEN] as number;
     const max = buffer.maxByteLength;
-    const size = recordBytes(bytes?.length ?? 0);
-    const unread = (this.#written - Atomics.load(this.#head, READ)) | 0;
+    const length = parts.reduce((sum: number, part) => sum + (part?.length ?? 0), 0);
+    const size = recordBytes(length);
+    const unread = (written - Atomics.load(head, READ)) | 0;
     if (unread + size > max - HEADER_BYTES) return false;
-    const at = placeOf(buffer, this.#written);
+    const at = placeOf(buffer, written);
     const end = Math.min(at + size, max);
     if (end > buffer.byteLength) {
       try {
-        buffer.grow(Math.min(Math.max(end, buffer.byteLength * 2), max));
+        // Copies nothing: small ones double, a port that says one word keeps a page.
+        buffer.grow(Math.min(end + Math.min(end, GROWTH), max));
       } catch {
         return false; // no memory to commit
       }
     }
-    new Int32Array(buffer, at, 1)[0] = bytes?.length ?? OPAQUE;
-    if (bytes !== null) {
-      const cut = Math.min(bytes.length, max - at - 4); // the rest is at the ring's start
-      const ring = new Uint8Array(buffer);
-      ring.set(bytes.subarray(0, cut), at + 4);
-      ring.set(bytes.subarray(cut), HEADER_BYTES);
+    new Int32Array(buffer, at, 1)[0] = parts[0] === null ? OPAQUE : length;
+    const ring = new Uint8Array(buffer);
+    let to = at + 4;
+    for (const part of parts) {
+      if (part === null) break;
+      const cut = Math.min(part.length, max - to); // the rest is at the ring's start
+      ring.set(part.subarray(0, cut), to);
+      ring.set(part.subarray(cut), HEADER_BYTES);
+      to = cut < part.length ? HEADER_BYTES + part.length - cut : to + cut;
     }
-    this.#written = (this.#written + size) | 0;
+    head[WRITTEN] = (written + size) | 0;
     return true;
   }
 }
@@ -112,17 +145,14 @@ export class PortLogReader {
   readonly #buffer: GrowableSharedArrayBuffer;
   readonly #head: Int32Array;
 
-  constructor(buffer: SharedArrayBuffer) {
+  constructor(readonly buffer: SharedArrayBuffer) {
     this.#buffer = buffer as GrowableSharedArrayBuffer;
     this.#head = new Int32Array(buffer, 0, HEADER_BYTES / 4);
   }
 
-  get taken(): number {
-    return Atomics.load(this.#head, TAKEN);
-  }
-
-  get closed(): boolean {
-    return Atomics.load(this.#head, CLOSED) === 1;
+  /** Nothing is unread, nor was anything left out. */
+  get empty(): boolean {
+    return this.#next() === 'none';
   }
 
   /** The oldest unread message; it is consumed only if its bytes are here. */
@@ -140,10 +170,13 @@ export class PortLogReader {
     return bytes;
   }
 
-  /** The oldest unread message arrived as a `'message'` event. */
-  skip(): void {
+  /** A `'message'` event came. `false`: its message was taken already. Otherwise it is the oldest unread one, now taken. */
+  delivered(): boolean {
+    const count = Atomics.add(this.#head, DELIVERED, 1) + 1;
+    if (count <= Atomics.load(this.#head, TAKEN)) return false;
     const length = this.#next();
     this.#consume(typeof length === 'number' ? length : null);
+    return true;
   }
 
   close(): void {
@@ -156,7 +189,7 @@ export class PortLogReader {
 
   #next(): number | 'none' | 'gap' {
     const head = this.#head;
-    const taken = this.taken;
+    const taken = Atomics.load(head, TAKEN);
     if (Atomics.load(head, POSTED) === taken)
       return Atomics.load(head, GAP) === taken + 1 ? 'gap' : 'none';
     const gap = Atomics.load(head, GAP);

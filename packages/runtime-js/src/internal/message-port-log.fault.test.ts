@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PortLogReader, PortLogWriter, createPortLog } from './message-port-log.ts';
 
 const pair = (maxBytes?: number) => {
@@ -11,21 +11,30 @@ const read = (reader: PortLogReader): string => {
   return typeof taken === 'string' ? taken : new TextDecoder().decode(taken);
 };
 
+/** The 'message' event of the oldest unread message, behind those of what was read synchronously. */
+const skip = (reader: PortLogReader): void => {
+  while (!reader.delivered());
+};
+
 describe('port log', () => {
   it('commits nothing for messages before the first one', () => {
     const { log, writer } = pair();
-    expect(log.byteLength).toBe(20);
+    expect(log.byteLength).toBe(28);
     writer.append(text('x'));
-    expect(log.byteLength).toBeGreaterThan(20);
+    expect(log.byteLength).toBeGreaterThan(28);
   });
 
   it('reads in order, whichever way each message was consumed', () => {
     const { writer, reader } = pair();
     for (const value of ['a', 'bcdef', '', 'gh']) writer.append(text(value));
     expect(read(reader)).toBe('a');
-    reader.skip(); // its 'message' event
+    skip(reader); // its 'message' event
     expect([read(reader), read(reader), read(reader)]).toEqual(['', 'gh', 'none']);
-    expect(reader.taken).toBe(4);
+    // The events of the three read ones say so.
+    expect([reader.delivered(), reader.delivered()]).toEqual([false, false]);
+    writer.append(text('i'));
+    expect(reader.delivered()).toBe(true);
+    expect(reader.empty).toBe(true);
   });
 
   it('is written from its start again once everything is consumed', () => {
@@ -55,15 +64,25 @@ describe('port log', () => {
         if (oldest !== null && i % 5 !== 0) expect(read(reader)).toBe(oldest);
         else {
           if (oldest === null) expect(read(reader)).toBe('opaque');
-          reader.skip();
+          skip(reader);
         }
       }
     }
     expect(log.byteLength).toBeLessThanOrEqual(256);
   });
 
+  it('a message in parts is one record, wherever the ring ends', () => {
+    const { writer, reader } = pair(72); // 44 bytes of records
+    for (let i = 0; i < 60; i++) {
+      const parts = ['', 'ab', 'x'.repeat(i % 17), '', 'cde'];
+      writer.append(...parts.map(text));
+      writer.append(text('+'));
+      expect([read(reader), read(reader)]).toEqual([parts.join(''), '+']);
+    }
+  });
+
   it('fills to the last byte across its end, and never writes over an unread message', () => {
-    const { writer, reader } = pair(64); // 44 bytes of records
+    const { writer, reader } = pair(72); // 44 bytes of records
     for (const value of ['a'.repeat(20), 'b'.repeat(12)]) writer.append(text(value));
     expect(read(reader)).toBe('a'.repeat(20));
     for (const value of ['c'.repeat(16), 'd', '']) writer.append(text(value)); // 20 + 8, full
@@ -76,11 +95,11 @@ describe('port log', () => {
   });
 
   it('keeps the count when full, says so, and records again once consumed', () => {
-    const { writer, reader } = pair(64);
+    const { writer, reader } = pair(72);
     for (const value of ['fits', 'x'.repeat(100), 'after']) writer.append(text(value));
     expect([read(reader), read(reader), read(reader)]).toEqual(['fits', 'gap', 'gap']);
-    reader.skip();
-    reader.skip();
+    skip(reader);
+    skip(reader);
     expect(read(reader)).toBe('none');
     writer.append(text('again'));
     expect(read(reader)).toBe('again');
@@ -95,7 +114,7 @@ describe('port log', () => {
     expect((reader.take() as Uint8Array).length).toBe(half.length);
     expect((reader.take() as Uint8Array).length).toBe(half.length);
     expect(reader.take()).toBe('gap');
-    reader.skip();
+    skip(reader);
     writer.append(new Uint8Array((1 << 26) - 3));
     expect(reader.take()).toBe('gap');
   });
@@ -105,21 +124,60 @@ describe('port log', () => {
     writer.append(null);
     writer.append(text('next'));
     expect([read(reader), read(reader)]).toEqual(['opaque', 'opaque']);
-    reader.skip();
+    skip(reader);
     expect(read(reader)).toBe('next');
   });
 
-  it('says that the writing port moved on, once what it wrote is consumed', () => {
+  it('goes on for a writer and a reader made anew over it', () => {
+    const { log, writer, reader } = pair(256);
+    for (const value of ['a', 'b', 'c']) writer.append(text(value));
+    expect(read(reader)).toBe('a');
+    const [moved, there] = [new PortLogWriter(log), new PortLogReader(log)];
+    moved.append(text('d'));
+    expect([there.delivered(), there.delivered()]).toEqual([false, true]); // 'a' again, 'b'
+    expect([read(there), read(there), read(there)]).toEqual(['c', 'd', 'none']);
+  });
+
+  it('does not show a message its port refused, nor any after it', () => {
+    const { writer, reader } = pair();
+    writer.append(text('sent'));
+    writer.append(text('refused'));
+    writer.undo();
+    writer.append(text('after'));
+    expect([read(reader), read(reader)]).toEqual(['sent', 'gap']);
+    expect([reader.delivered(), reader.delivered(), read(reader)]).toEqual([false, true, 'gap']);
+  });
+
+  it('counts the event of a refused message that was read already: the next one still comes', () => {
+    const { writer, reader } = pair();
+    writer.append(text('refused'));
+    expect(read(reader)).toBe('refused');
+    writer.undo();
+    writer.append(text('after'));
+    expect(read(reader)).toBe('gap');
+    expect([reader.delivered(), read(reader)]).toEqual([true, 'gap']);
+  });
+
+  it('says that the writing port went out of sight, once what it wrote is consumed', () => {
     const { writer, reader } = pair();
     writer.append(text('mine'));
     writer.end();
     expect([read(reader), read(reader)]).toEqual(['mine', 'gap']);
   });
 
+  it('is none where nothing is left to reserve, and the next pairs do not ask', async () => {
+    vi.resetModules();
+    const { createPortLog } = await import('./message-port-log.ts');
+    expect(createPortLog()).not.toBeNull();
+    expect(createPortLog(Number.MAX_SAFE_INTEGER)).toBeNull();
+    for (let i = 0; i < 1000; i++) expect(createPortLog()).toBeNull();
+    expect(createPortLog()).not.toBeNull();
+  });
+
   it('takes nothing for a reader that left', () => {
     const { log, writer, reader } = pair();
     reader.close();
     writer.append(new Uint8Array(1 << 20));
-    expect(log.byteLength).toBe(20);
+    expect(log.byteLength).toBe(28);
   });
 });

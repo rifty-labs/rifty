@@ -98,6 +98,7 @@ import {
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
+import { portLogPrograms } from './port-log-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
@@ -902,6 +903,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
   ...portBetweenThreadsPrograms,
+  ...portLogPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,

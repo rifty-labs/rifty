@@ -12,21 +12,17 @@ import {
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
-import { type MovedPort, PortEnds, postedBy } from '../internal/message-port-link.ts';
-import { createPortLog } from '../internal/message-port-log.ts';
+import { type MovedPort, PortEnds } from '../internal/message-port-link.ts';
 import {
   type ThreadEnds,
   cloneLeaving,
-  isDetachedMessagePort,
   keptPeer,
-  messagePortSync,
   portLinks,
 } from '../internal/message-port-ref.ts';
 import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import { evalModuleGap, isModuleSource } from './node-entry-eval-name.ts';
 import {
-  type NodeEntryThreadPort,
   buildConfiguredNodeEntryWorkerEntry,
   getConfiguredNodeEntryWorkerUrl,
 } from './node-entry-runtime-config.ts';
@@ -37,6 +33,7 @@ import { outputsOf } from './stdio-fd-source.ts';
 import type { WorkerErrorWire } from './worker-error-serdes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerPort, createWorkerPort } from './worker_threads-port.ts';
+import { portMessageCodec } from './worker_threads-receive.ts';
 import { WorkerStdio } from './worker_threads-stdio.ts';
 import {
   readConstructorTransferList,
@@ -88,7 +85,7 @@ export class KernelThread {
   /** The structured clone taken at construction, carried to the thread as is. */
   private workerData: KernelMessage<ThreadData> | undefined;
   /** The ports it starts with. */
-  private ports: readonly NodeEntryThreadPort[] = [];
+  private ports: readonly MovedPort[] = [];
   private readonly ends: ThreadEnds = new PortEnds();
 
   constructor(owner: unknown, capture: { readonly stdout: boolean; readonly stderr: boolean }) {
@@ -118,7 +115,6 @@ export class KernelThread {
     )
       throw evalModuleGap();
     if (value === undefined && transfer.length === 0 && environment.size === 0) return;
-    const peers = transfer.map((item) => keptPeer(item)?.port);
     const { data, ports } = moving(transfer, (ports) => ({
       data: cloneAtCall<ThreadData>(
         {
@@ -131,15 +127,10 @@ export class KernelThread {
       ports,
     }));
     this.workerData = data;
-    this.ports = ports.map((moved) => {
-      const at = transfer.indexOf(moved.port);
-      // After the clone: a getter of the data may have posted on the port, or closed its peer.
-      const peer = peers[at];
-      const fresh = peer !== undefined && !isDetachedMessagePort(peer) && postedBy(moved) === 0;
-      const log = fresh ? createPortLog() : null;
-      if (fresh && log !== null) messagePortSync()?.keep(peer, log);
-      return { ...moved, port: data.transfer[at] as MessagePort, log };
-    });
+    this.ports = ports.map((moved) => ({
+      ...moved,
+      port: data.transfer[transfer.indexOf(moved.port)] as MessagePort,
+    }));
     portLinks()?.sent(this.ends, ports);
   }
 
@@ -184,7 +175,7 @@ export class KernelThread {
       handle.on('message', (envelope) => {
         const [message, ports = []] = envelope as Envelope;
         portLinks()?.received(this.ends, ports);
-        events.message(message, () => portLinks()?.adopt(ports));
+        events.message(message, () => portLinks()?.adopt(ports, portMessageCodec));
       });
       handle.on('ipc:error', (wire) => events.error(wire as WorkerErrorWire));
       events.online();
@@ -237,7 +228,7 @@ export function kernelThreadPort(
   const heard = (): boolean =>
     port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
   const give = ([message, ports = []]: Envelope): void => {
-    portLinks()?.adopt(ports);
+    portLinks()?.adopt(ports, portMessageCodec);
     deliver(port, message);
   };
   const deliverWaiting = (): void => {
@@ -267,7 +258,7 @@ export function kernelThreadPort(
 /** `send` with the ends of the listed ports. */
 function moving<T>(transfer: readonly Transferable[], send: (ports: readonly MovedPort[]) => T): T {
   const links = transfer.length === 0 ? undefined : portLinks();
-  return links === undefined ? send([]) : links.move(transfer, send);
+  return links === undefined ? send([]) : links.move(transfer, portMessageCodec, send);
 }
 
 /** The list is read and checked first (its refusal is Node's first), then the value's clone. */
