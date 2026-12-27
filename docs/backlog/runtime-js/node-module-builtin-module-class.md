@@ -44,7 +44,8 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
    `import` in `Module._cache` already (Node); in rifty it is there once loaded. `module.exports` a
    wrapper assigns behind Node's `load`: the `import` still gives what the file exported, rifty the
    assigned value. The names a CommonJS file re-exports are read before it runs; rifty reads them
-   behind the run for an `import()`, so a file that takes its own alias away loses them.
+   behind the run for an `import()`, so a file that takes its own alias away loses them. A `_load`
+   that loads nothing: Node's `import` gives `{}`, rifty what an earlier load of the file left.
 9. `require` inside a CommonJS TypeScript file that `import` loaded: Node's goes past a replaced
    `_load`; rifty's by it.
 10. `_findPath`'s default conditions changed in place (`conditions.add('x')`; a `Set` of the wrapper's
