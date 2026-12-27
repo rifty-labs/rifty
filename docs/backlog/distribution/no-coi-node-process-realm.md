@@ -64,6 +64,8 @@ a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above
 (PR #408 outside finding 6).
 
+(Since ADR-0703 a program here has no `addEventListener` on its global, as in Node: the next
+paragraph's program is a `TypeError`.)
 2026-11-23, PR #421 external review round 4 (observed by the review, not
 reproduced here): a guest listener on the Worker global
 (`globalThis.addEventListener('error', …)` in one `project.run` command)

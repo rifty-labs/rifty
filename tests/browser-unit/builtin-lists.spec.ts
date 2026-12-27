@@ -37,7 +37,7 @@ const EXTRA_GLOBALS = [
 ];
 /** What importing rifty adds to a page or a Worker of the embedder's. */
 const IMPORT_GLOBALS = ['Symbol(rifty.realm.v1)', 'ª'];
-/** What Node has and a browser's Worker lacks: a program run in the embedder's Worker needs them there. */
+/** What Node has and a browser's Worker lacks: `runtime.eval` needs them there. */
 const NODE_ONLY_GLOBALS = ['Buffer', 'clearImmediate', 'global', 'process', 'setImmediate'];
 /** Of `runtime.eval`, the host's console. */
 const CONSOLE_GLOBALS = ['__riftyImport', 'require'];
@@ -194,7 +194,7 @@ exec('node list.cjs', (error, out) => {
   next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' })).then(() => next(() => fork('./list.cjs')));
 });`;
 
-/** The no-COI toolchain's realms: the program's, the embedder's Worker, then exec, spawn, fork. */
+/** The no-COI toolchain's realms: the program's, then exec, spawn, fork. */
 async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: Lists[] }> {
   return await page.evaluate(
     async ({ root, list, realms }) => {
@@ -232,7 +232,7 @@ async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: Lists[] }>
  * without `sqlite`, which no-COI does not carry. A program can read the order:
  * `module.builtinModules`.
  */
-test("the no-COI toolchain carries the builtins of a COI project in the same order; its children have the global names of Node, its program the embedder Worker's", async ({
+test('the no-COI toolchain carries the builtins of a COI project in the same order; its program and its children have the global names of Node', async ({
   page,
   context,
 }) => {
@@ -254,7 +254,7 @@ test("the no-COI toolchain carries the builtins of a COI project in the same ord
   expect(coiList.at(-1)).toBe('sqlite');
   const expected = coiList.slice(0, -1);
 
-  const onCoiHost = { ...(await noCoiLists(page)), before: await plainWorker(page) };
+  const onCoiHost = await noCoiLists(page);
   expect(onCoiHost.coi).toBe(true);
 
   const headerless = await context.newPage();
@@ -269,27 +269,19 @@ test("the no-COI toolchain carries the builtins of a COI project in the same ord
     await route.fulfill({ response: upstream, headers });
   });
   await headerless.goto('/unit-harness.html?no-coi=1');
-  const onNoCoiHost = {
-    ...(await noCoiLists(headerless)),
-    before: await plainWorker(headerless),
-  };
+  const onNoCoiHost = await noCoiLists(headerless);
   expect(onNoCoiHost.coi).toBe(false);
 
-  for (const { coi, lists, before } of [onCoiHost, onNoCoiHost]) {
+  for (const { coi, lists } of [onCoiHost, onNoCoiHost]) {
     expect(lists).toHaveLength(4);
-    for (const list of lists) expect(list.builtins).toEqual(expected);
-    const [program, ...children] = lists;
-    expectKept(before, program?.globals ?? [], [
-      ...IMPORT_GLOBALS,
-      ...NODE_ONLY_GLOBALS,
-      ...TOOLCHAIN_GLOBALS,
-    ]);
-    for (const list of children)
+    for (const list of lists) {
+      expect(list.builtins).toEqual(expected);
       expectGlobals(
         list,
         TOOLCHAIN_GLOBALS,
         // The page has none without cross-origin isolation.
         coi ? ['Navigator'] : ['Navigator', 'SharedArrayBuffer'],
       );
+    }
   }
 });

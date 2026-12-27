@@ -1,0 +1,1 @@
+- Internal: the runtime Worker takes `postMessage` at start, as a program's realm may have none by name.

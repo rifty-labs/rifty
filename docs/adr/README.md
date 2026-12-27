@@ -201,6 +201,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
+| 0703 | A main program without isolation has Node's global names only |
 
 ### service-worker
 

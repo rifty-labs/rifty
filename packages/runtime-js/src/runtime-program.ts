@@ -4,7 +4,7 @@
  * loader, the REPL, the global console. The generic worker takes it at start; the no-COI owner
  * after opening.
  */
-import { installAbortSignalPatch } from '@riftydev/io';
+import { browserGlobals, installAbortSignalPatch } from '@riftydev/io';
 import { startCpuTime } from '@riftydev/io/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
@@ -26,8 +26,6 @@ import { installConsole } from './repl/console.ts';
 import { evalInRepl } from './repl/eval.ts';
 import { inspect } from './repl/inspect.ts';
 import { captureNotImplemented, snapshotTelemetry } from './telemetry/divergence-sink.ts';
-
-declare const self: DedicatedWorkerGlobalScope;
 
 /** A program realm: its loader, its REPL, its stdin. */
 export interface RuntimeProgram {
@@ -58,7 +56,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
 export function createRuntimeProgram(): RuntimeProgram {
   // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
   // the one OPFS (or memory) tree for this realm.
-  // The Worker is the embedder's: its global keeps the browser's names (ADR-0675 §6).
+  // The names stay here (ADR-0675 §6); the no-COI owner has taken them (ADR-0703).
   installRealmFunction();
   const loader = createModuleLoader(syncMirror(), { cwd: '/' });
   setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
@@ -74,8 +72,9 @@ export function createRuntimeProgram(): RuntimeProgram {
 
   // Node's global console over the realm's stdout/stderr messages: what runs a program, which
   // ready never waits for (ADR-0620), installs it before the program's first line.
-  // Taken now: a program's realm has no `postMessage` (ADR-0675).
-  const post: (message: WorkerMessage) => void = self.postMessage.bind(self);
+  const { postMessage: post } = browserGlobals() as unknown as {
+    postMessage(message: WorkerMessage): void;
+  };
   installConsole({
     stdout: (chunk) => post({ type: 'stdout', chunk }),
     stderr: (chunk) => post({ type: 'stderr', chunk }),

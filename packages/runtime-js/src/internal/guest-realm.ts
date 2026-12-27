@@ -36,8 +36,8 @@ const KEPT = `
   .split(/\s+/u);
 
 /**
- * Once, before the first program of a realm: its `Function` (ADR-0641) and its names. For a
- * Worker rifty makes; never in one of the embedder's (the runtime Worker, the no-COI toolchain's, a page).
+ * Once, before the first program of a realm: its `Function` (ADR-0641) and its names. For a Worker
+ * rifty starts to run programs (ADR-0703); never in a page or the plain runtime Worker.
  */
 export function installGuestRealm(): void {
   installRealmFunction();

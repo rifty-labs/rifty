@@ -1,0 +1,1 @@
+- `toolchain` sandboxes: `runtime.eval` and later code of your own Worker file no longer see the browser's global names (`self`, `postMessage`, `XMLHttpRequest`); see README, "The global names in the Worker".

@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 
-// ADR-0675 §7: `runtime.eval`, a project command and `runBin` run programs in the embedder's Worker,
-// whose global keeps the browser's names. A module that asks for `XMLHttpRequest` by its bare name
-// gets Node's answer there: axios took its browser adapter, past the project's own server.
+// ADR-0703: `runtime.eval`, a project command and `runBin` run programs in the toolchain Worker, which
+// has no browser names once it runs programs: axios took its browser adapter there, past the project's
+// own server. ADR-0675 §7: a page keeps its names, a module there that asks for `XMLHttpRequest` by its
+// bare name gets Node's answer.
 
 const detect = `const seen = () => typeof XMLHttpRequest;
 console.log(seen(), 'undefined' != typeof XMLHttpRequest, String(seen));
@@ -82,7 +83,7 @@ console.log(XMLHttpRequest.name, globalThis.XMLHttpRequest.name, read());
 const programs = Object.keys(files).filter((name) => name !== 'read.cjs');
 const manifest = JSON.stringify({ name: 'nocoi-axios', dependencies: { axios: '1.16.0' } });
 
-test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which keeps its own; axios reaches the project's server", async ({
+test("a program without isolation has no XMLHttpRequest; axios reaches the project's server", async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -110,9 +111,13 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
           const result = await run;
           return { result, text };
         };
-        // The host's own code in that Worker.
+        // The first `runtime.eval` waits for what runs programs, so it has Node's names too.
         const host = () =>
-          printed(sandbox.runtime.eval('console.log(typeof XMLHttpRequest, XMLHttpRequest.name)'));
+          printed(
+            sandbox.runtime.eval(
+              'console.log(typeof XMLHttpRequest, typeof self, typeof postMessage)',
+            ),
+          );
         const before = await host();
         const evaluated = await printed(
           sandbox.runtime.eval("await require('/app/axios.cjs'); void 0"),
@@ -167,7 +172,7 @@ test("a module's bare XMLHttpRequest is Node's in the embedder's Worker, which k
     commands: [AXIOS_IN_NODE, AXIOS_IN_NODE],
   });
   expect(commands).toEqual(native);
-  expect([seen.before, seen.after]).toEqual(Array(2).fill('function XMLHttpRequest\n'));
+  expect([seen.before, seen.after]).toEqual(Array(2).fill('undefined undefined undefined\n'));
 });
 
 test("a module's bare XMLHttpRequest is Node's on a page that runs programs by `createModuleLoader`", async ({

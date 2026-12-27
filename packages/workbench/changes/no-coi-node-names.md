@@ -1,0 +1,1 @@
+- Without cross-origin isolation the main program's global object has Node's names only, as its child processes' has: no `self`, `scheduler`, `XMLHttpRequest`, `postMessage` (ADR-0703). jest 30 runs its default environment there. The embedder's own Worker file takes what it needs in its own lines.

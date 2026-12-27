@@ -180,6 +180,20 @@ without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.was
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
+### The global names in the Worker
+
+Once this Worker can run a program its global has Node's names only, as in Node: no `self`,
+`postMessage`, `XMLHttpRequest` or `scheduler`. Every `runtime.eval` here waits for that, so it never sees
+them. A Worker file of your own that imports rifty's entry takes what it needs in its own lines,
+which run before:
+
+```js
+import '@riftydev/workbench/no-coi-toolchain-worker';
+const { location, XMLHttpRequest } = self;
+```
+
+A sandbox without `toolchain` keeps the browser's names.
+
 ### Files read on first use
 
 Eight files are read by the first call that needs them, from beside the Worker's own:
