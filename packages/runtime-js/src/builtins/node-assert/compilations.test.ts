@@ -87,6 +87,15 @@ it('keeps nothing of the 300 loads whose functions are gone, all of the one that
   expect(error.stack).toMatch(/\/work\/b\.js:1:82\)?\n/);
 });
 
+it('names the file, not its own name for the script, where a second load gave a text to `eval`', () => {
+  const { vfs, load } = files(`const file = require.resolve('./b.js');
+const load = () => { delete require.cache[file]; return require(file); };
+module.exports = [load(), load()].map((make) => make().stack.replaceAll(/\\n    at (?!eval).*/g, ''));`);
+  vfs.loadFixture({ '/work/b.js': "module.exports = () => eval('new Error(1)');" });
+  const stack = 'Error: 1\n    at eval (eval at module.exports (/work/b.js), <anonymous>:1:1)';
+  expect(load()).toEqual([stack, stack]);
+});
+
 it('keeps 16 M characters of what `vm.runInThisContext` ran, and the name of the rest', () => {
   const { load } = files(`const vm = require('vm');
 globalThis.assert = require('assert');

@@ -44,8 +44,8 @@ export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE =
   /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:~\d+)?(?:#(\d+))?$/;
 
-/** A context script's identity inside an eval origin. */
-const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*#\d+/g;
+/** The identity of a context script, or of a second script of a name, inside an eval origin. */
+const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*[#~]\d+/g;
 
 /** `Object.eval [as name] (`, `new eval (`. */
 const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
