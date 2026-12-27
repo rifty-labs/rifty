@@ -18,3 +18,4 @@ Verified against live Node v24.16.0 and `packages/runtime-js/src/builtins/fs-wat
 - `@parcel/watcher-wasm@2.5.1` loads on real Node 24.16.0 but emits a spurious `"update"` event vs native `@parcel/watcher`, and in rifty hits `NotImplementedError("fs.watch.encoding:'buffer'")` (`packages/runtime-js/src/builtins/fs-watch.ts:290`).
 - Registry check (2026-12-11): no other `@parcel/watcher` wasm twin exists on npm.
 - **Fault-classes inventory record:** Class `upstream-edge` (2.6.0/2.5.6 broken on real Node 24) + `platform-gap` (`fs.watch.encoding:'buffer'` in rifty); Authority live Node 24.16.0 reproduction + `packages/runtime-js/src/builtins/fs-watch.ts:290`; Kill condition: upstream ships a Node-24-working `@parcel/watcher-wasm` without extra events AND rifty implements `fs.watch({ encoding: 'buffer' })`. Keep compat ❌ until both land.
+- 2026-12-26: jest 30.5.2 `--watch` / `--watchAll` stop on it (`jest-haste-map/build/index.js:2522`, `Failed to start watch mode.`).

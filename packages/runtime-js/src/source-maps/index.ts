@@ -166,6 +166,10 @@ export function findSourceMap(sourceURL: unknown): object | undefined {
   return known === undefined && pending.size === 0 ? undefined : node().findSourceMap(sourceURL);
 }
 
+/** A line of a source of `map`, {@link findSourceMap}'s. */
+export const getSourceLine: SourceMaps['getSourceLine'] = (map, source, line) =>
+  node().getSourceLine(map, source, line);
+
 /** A program starts: with the option's choice, without the maps of one that ran in this realm before. */
 export function startSourceMaps(enabled: boolean): void {
   Object.assign(record(), newRecord());

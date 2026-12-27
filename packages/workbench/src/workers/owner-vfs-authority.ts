@@ -1,12 +1,14 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FlushOptions, FsStat, FsSync, OpenFile, PersistFailureReport } from '@riftydev/vfs';
 import {
+  type ReplicaRetry,
   VfsError,
   dirname,
   isAbsolute,
   joinPath,
   layeredFile,
   normalizePath,
+  replicaRetry,
 } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
@@ -36,6 +38,7 @@ import {
   applyCopyEntry,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
+import { claimsKeepingTreeTime } from './install-claim-time.ts';
 import { createOwnerEpoch } from './owner-epoch.ts';
 import {
   type OwnerVfsAppliedJournal,
@@ -63,6 +66,7 @@ export interface OwnerVfsAuthorityOptions {
  * entry, a link too, is tracked by its own (`lstat`) kind. The realm's view follows.
  */
 export interface OwnerVfsAuthority extends FsSync {
+  readonly retryReplica?: ReplicaRetry;
   readonly ownerEpoch: OwnerEpoch;
   readonly treeRevision: TreeRevision;
   versionOf(path: string): PathVersion | null;
@@ -91,10 +95,8 @@ export interface OwnerVfsAuthority extends FsSync {
   fence?(): Promise<void>;
 }
 
-export interface OwnerVfsAuthorityComposition {
+export interface OwnerVfsAuthorityComposition extends OwnerVfsCompositionCapabilities {
   readonly authority: OwnerVfsAuthority;
-  readonly installStampClaims: InstallStampClaimIo;
-  readonly appliedMutations: OwnerVfsAppliedMutations;
 }
 
 interface OwnerVfsCompositionCapabilities {
@@ -139,7 +141,8 @@ export function createOwnerVfsAuthorityComposition(
 }
 
 class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
-  readonly #fs: FsSync;
+  readonly #fs: FlushableFsSync;
+  readonly retryReplica?: ReplicaRetry;
   readonly #claimGuard: InstallClaimGuard;
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   readonly #initialRoots: readonly string[];
@@ -155,6 +158,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     receiveCompositionCapabilities?: (capabilities: OwnerVfsCompositionCapabilities) => void,
   ) {
     this.#fs = fs;
+    this.retryReplica = replicaRetry(fs);
     this.#claimGuard = new InstallClaimGuard(fs);
     this.withPathPreflight = this.#claimGuard.withPreflight.bind(this.#claimGuard);
     this.ownerEpoch = options.ownerEpoch ?? createOwnerEpoch();
@@ -171,7 +175,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
         this.#assignSubtree(root, this.#treeRevision, assigned);
       }
     }
-    const installStampClaims: InstallStampClaimIo = Object.freeze({
+    const installStampClaims = claimsKeepingTreeTime(this.#fs, {
       read: (root: string) => this.#readInstallStampClaim(root),
       write: (root: string, data: Uint8Array, claimOptions: { readonly mkdirTree: boolean }) =>
         this.#writeInstallStampClaim(root, data, claimOptions),
@@ -227,17 +231,15 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   async flush(options?: FlushOptions): Promise<PersistFailureReport | undefined> {
-    const flush = (this.#fs as FlushableFsSync).flush;
-    return typeof flush === 'function' ? await flush.call(this.#fs, options) : undefined;
+    return this.#fs.flush ? await this.#fs.flush(options) : undefined;
   }
 
   holdSaving(): () => void {
-    return (this.#fs as FlushableFsSync).holdSaving?.() ?? (() => {});
+    return this.#fs.holdSaving?.() ?? (() => {});
   }
 
   async fence(): Promise<void> {
-    const fence = (this.#fs as FlushableFsSync).fence;
-    if (typeof fence === 'function') await fence.call(this.#fs);
+    if (this.#fs.fence) await this.#fs.fence();
   }
 
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {

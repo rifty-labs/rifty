@@ -125,6 +125,16 @@ export interface RegistryRequestOptions {
   readonly maxBytes?: number;
 }
 
+/** Where an install gets packages. `packageName`: whose tarball (of an
+ * alias, its own name), for a registry chosen by name. */
+export interface PackageRegistry {
+  getPackument(name: string, options?: { readonly signal?: AbortSignal }): Promise<Packument>;
+  getTarball(
+    url: string,
+    options?: { readonly signal?: AbortSignal; readonly packageName?: string },
+  ): Promise<Uint8Array>;
+}
+
 function registryAbort(signal: AbortSignal, label: string): Error {
   return signal.reason instanceof Error ? signal.reason : new Error(`${label}: aborted`);
 }
@@ -165,7 +175,27 @@ function retryDelayMs(attempt: number, response: Response | undefined): number {
 
 const packumentDecoder = new TextDecoder('utf-8');
 
-export class RegistryClient {
+/** `origin`: whose answer it is, after redirects; the whole address may be signed. */
+const refused = (what: string, { status, url }: Response) =>
+  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), {
+    code: `E${status}`,
+    ...(url && { origin: new URL(url).origin }),
+  });
+
+/** Refused, and the project's settings have a key that was not sent: npm would have the package. An
+ * install that goes on without it warns. */
+export class KeyNotSentError extends Error {
+  override readonly name = 'KeyNotSentError';
+  constructor(
+    readonly packageName: string,
+    message: string,
+    options: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+export class RegistryClient implements PackageRegistry {
   readonly baseUrl: string;
   private readonly fetch: Fetcher;
   private readonly maxRetries: number;
@@ -247,7 +277,7 @@ export class RegistryClient {
   ): Promise<Packument> {
     const url = `${this.baseUrl}/${encodeURIComponent(name).replace('%40', '@')}`;
     const result = await this.fetchBytesWithRetry(url, `packument ${url}`, options);
-    if (!result.ok) throw new Error(`Failed to fetch packument ${name}: ${result.response.status}`);
+    if (!result.ok) throw refused(`packument ${name}`, result.response);
     return JSON.parse(packumentDecoder.decode(result.bytes)) as Packument;
   }
 
@@ -258,9 +288,10 @@ export class RegistryClient {
     ) {
       throw new TypeError('registry tarball maxBytes must be a positive safe integer');
     }
-    const result = await this.fetchBytesWithRetry(tarballUrl, `tarball ${tarballUrl}`, options);
-    if (!result.ok)
-      throw new Error(`Failed to fetch tarball ${tarballUrl}: ${result.response.status}`);
+    // A signed address has its key in the query.
+    const what = `tarball ${tarballUrl.replace(/[?#].*/s, '')}`;
+    const result = await this.fetchBytesWithRetry(tarballUrl, what, options);
+    if (!result.ok) throw refused(what, result.response);
     return result.bytes;
   }
 }

@@ -10,6 +10,7 @@ import {
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -18,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity } from '@riftydev/npm-client';
 import { type ProcessExit, Shell } from '@riftydev/shell';
 import { createMemoryFs } from '@riftydev/vfs/internal';
+import { registerBuiltins } from '../../../packages/io/src/index.ts';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -25,10 +27,16 @@ import {
   gzip,
   padToBlock,
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
+import { createInstallStampAuthority } from '../../../packages/workbench/src/glue/install-stamp-authority.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../../packages/workbench/src/glue/run-nested-shell-command.ts';
+import { createInstallClaimFs } from '../../../packages/workbench/src/workers/install-claim-fs.ts';
 import { extractNpm } from '../../browser-unit/fixtures/npm-express/oracle.ts';
+
+// As every worker entry does.
+registerBuiltins([baseBuiltins]);
 
 /** package.json fields by name and version; `latest` is the last one. */
 export type Published = Readonly<Record<string, Readonly<Record<string, object>>>>;
@@ -51,6 +59,8 @@ export type Run = (files: Files, line: string) => Promise<Outcome>;
 export interface Project {
   write(files: Files): Promise<void>;
   run(line: string): Promise<Outcome>;
+  /** When `path` and all below it were written. */
+  date(path: string, at: Date): Promise<void>;
 }
 export interface NpmProject extends Project {
   /** Remembers the project; the result puts it back. */
@@ -87,15 +97,19 @@ export interface NpmBesideRifty {
   close(): Promise<void>;
 }
 
-/** `archives`, by `name@version`, are served as they are; null: the tarball is gone. */
+/** `archives`, by `name@version`, are served as they are; null: the tarball is gone. `needsKey`: the
+ * paths that need a key, and what they answer without one. */
 export async function npmBesideRifty(
   published: Published,
   archives: Readonly<Record<string, Uint8Array | null>> = {},
+  needsKey: Readonly<Record<string, number>> = {},
 ): Promise<NpmBesideRifty> {
   const tarballs = new Map<string, Uint8Array>();
   const packuments = new Map<string, object>();
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/').slice(1);
+    const refused = request.headers.authorization ? undefined : needsKey[path];
+    if (refused) return response.writeHead(refused).end('{}');
     const tarball = tarballs.get(path);
     if (tarball) return response.end(tarball);
     const found = packuments.get(path);
@@ -181,7 +195,12 @@ export async function npmBesideRifty(
         await rename(kept, cwd);
       };
     };
-    return { write, run, keep };
+    const date = async (path: string, at: Date) => {
+      const top = join(cwd, path);
+      for (const below of ['', ...(await readdir(top, { recursive: true }))])
+        await utimes(join(top, below), at, at);
+    };
+    return { write, run, date, keep };
   };
   const npmAsking =
     (urls: string[]): Run =>
@@ -238,8 +257,12 @@ export async function npmBesideRifty(
           toGuestPath: (path: string) => path,
         },
       };
-      const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
-      const shell = new Shell({ cwd: '/project' });
+      // As in the owner's worker.
+      const { fs: fsSync, claims: claimIo } = createInstallClaimFs(fileSystem);
+      const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps, {
+        stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }),
+      });
+      const shell = new Shell({ cwd: '/project', fileSystem });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};
@@ -261,12 +284,19 @@ export async function npmBesideRifty(
           .map(([path, shim]) => [path, LAUNCHED.exec(shim)?.[1] ?? '?']);
         return outcome(exitCode, `${stdout}${stderr}`, after, Object.fromEntries(commands));
       };
-      return { write, read, run };
+      const date = async (path: string, at: Date): Promise<void> => {
+        const top = `/project/${path}`;
+        if ((await vfs.stat(top)).isDirectory)
+          for (const { name } of await vfs.readdir(top)) await date(`${path}/${name}`, at);
+        await vfs.utimes(top, +at, +at);
+      };
+      return { write, read, run, date };
     };
     let session = await open({});
     return {
       write: (files) => session.write(files),
       run: (line) => session.run(line),
+      date: (path, at) => session.date(path, at),
       async reopen() {
         session = await open(await session.read());
       },
@@ -295,7 +325,7 @@ type Manifest = Readonly<Record<string, unknown>> & {
 };
 
 /** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it. */
-function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
+export function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
   const files: Record<string, string> = {
     'package.json': JSON.stringify(manifest),
     'index.js': `// ${manifest.version}\n`,

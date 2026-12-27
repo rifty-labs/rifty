@@ -44,6 +44,7 @@ export type {
   SandboxCapabilityFeature,
   SandboxCapabilityReport,
   SandboxDeps,
+  SandboxDisposeReport,
   SandboxPreviewTarget,
   SandboxResidentBin,
   SandboxRestartOptions,

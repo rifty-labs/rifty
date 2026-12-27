@@ -420,6 +420,42 @@ setTimeout(() => process.exit(0), 1);`,
     },
     nodeArgv: ['xs-fatal-parent.cjs'],
   },
+  // Nothing a fatal error left queued runs; what was written before arrives whole. The parent is busy
+  // from the child's first output on, so a child that only unwinds prints its queue before it is ended.
+  {
+    name: 'fatal-ends-the-queue',
+    files: {
+      'fatal-parent.cjs': `const { spawn } = require('node:child_process');
+const run = (route) => new Promise((resolve) => {
+  const child = spawn('node', ['fatal-child.cjs', route], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  child.stdout.once('data', () => { const end = Date.now() + 200; while (Date.now() < end); });
+  child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+  child.stderr.setEncoding('utf8').on('data', (d) => { err += d; });
+  child.on('close', (code) => {
+    console.log(['L|' + route, code, out.length, out.trim().split('\\n').slice(1).join(), err.split('Error: failed').length - 1].join(' '));
+    resolve();
+  });
+});
+(async () => { for (const route of ['entry', 'timer', 'tick', 'listener', 'exit listener', 'rejection', 'promise']) await run(route); })();`,
+      'fatal-child.cjs': `const route = process.argv[2];
+const queue = () => {
+  process.nextTick(() => console.log('tick'));
+  queueMicrotask(() => console.log('microtask'));
+  setImmediate(() => console.log('immediate'));
+};
+const fail = () => { queue(); throw new Error('failed'); };
+process.on('exit', (code) => { console.log('exit ' + code); if (route === 'exit listener') queue(); });
+console.log('x'.repeat(40_000));
+if (route === 'timer') setTimeout(fail, 1);
+else if (route === 'tick') process.nextTick(fail);
+else if (route === 'listener') { process.on('uncaughtException', fail); throw new Error('first'); }
+else if (route === 'rejection') { process.on('unhandledRejection', fail); Promise.reject(1); }
+else if (route === 'promise') Promise.reject(new Error('failed'));
+else fail();`,
+    },
+    nodeArgv: ['fatal-parent.cjs'],
+  },
   {
     name: 'exec-sync-child',
     files: {

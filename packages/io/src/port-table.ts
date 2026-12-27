@@ -118,6 +118,12 @@ export function portOwner(port: number): number {
   return owner !== 0 && lives(cells as Cells, owner) ? owner : 0;
 }
 
+/** `false`: this run is dead, or another one has it. Without a table nobody can tell. */
+export function ownsPort(port: number): boolean {
+  const cells = own();
+  return cells === undefined || portOwner(port) === cells.run;
+}
+
 /** `false`: a live run has it, this one included. */
 export function takePort(port: number): boolean {
   const cells = own();

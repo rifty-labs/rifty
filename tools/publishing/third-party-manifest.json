@@ -51,6 +51,14 @@
       "licenseFiles": ["packages/npm-client/src/internal/arborist/generated/LICENSE"],
       "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
     },
+    "packages/workbench/src/glue/npm-config/generated": {
+      "files": ["npm-config.js", "LICENSE"],
+      "name": "@npmcli/config, npm-registry-fetch and what they load, from npm",
+      "version": "11.21.3",
+      "license": "ISC AND MIT",
+      "licenseFiles": ["packages/workbench/src/glue/npm-config/generated/LICENSE"],
+      "changes": "@npmcli/config, npm-registry-fetch's lib/auth.js and @npmcli/redact bundled and minified by esbuild with workspaces and semver left out, the settings' prose removed, fs, os, url, buffer and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0685)"
+    },
     "packages/runtime-js/src/builtins/fetch/generated": {
       "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
@@ -75,6 +83,15 @@
       "license": "MIT",
       "licenseFiles": ["packages/runtime-js/src/builtins/path-node/generated/node.LICENSE"],
       "changes": "lib/path.js and lib/internal/constants.js bundled and minified by esbuild over rifty validator bindings, tools/publishing/generate-node-path.mjs",
+      "sourcesKey": "node"
+    },
+    "packages/runtime-js/src/builtins/node-assert/generated": {
+      "files": ["node-assert.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-assert/generated/node.LICENSE"],
+      "changes": "lib/assert.js, lib/internal/assert/{assertion_error,calltracker,myers_diff,utils}.js, lib/internal/errors/error_source.js and lib/internal/util/colors.js whole, the statements read of lib/internal/util.js, printed by esbuild with keepNames before rifty's own bindings, read by the first require('assert'), tools/publishing/generate-node-assert.mjs (ADR-0580, ADR-0640)",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/builtins/node-domain/generated": {
@@ -225,6 +242,14 @@
       "resolveFrom": ".",
       "changes": "lib/typescript.js wrapped in a browser-scoped module (process, require undefined) and minified by esbuild, tools/publishing/generate-eval-compiler.mjs"
     },
+    "packages/runtime-js/src/module-loader/cjs-lexer/generated": {
+      "files": ["cjs-lexer.js", "LICENSE"],
+      "name": "cjs-module-lexer",
+      "version": "2.2.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/module-loader/cjs-lexer/generated/LICENSE"],
+      "changes": "lexer.js as an ES module minified by esbuild, edited to the answers of merve 1.2.2 (MIT, Node v24.16.0 deps/merve), whose rules it carries, by tools/publishing/generate-cjs-lexer.mjs (ADR-0687)"
+    },
     "packages/runtime-js/src/typescript/generated": {
       "files": ["amaro.wasm", "LICENSE"],
       "name": "amaro",
@@ -244,12 +269,12 @@
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/zlib-engine/generated": {
-      "files": ["zlib.wasm", "zlib-wasm.js", "LICENSE"],
-      "name": "node/deps/zlib",
+      "files": ["zlib.wasm", "zlib-wasm.js", "brotli.wasm", "LICENSE"],
+      "name": "node/deps/zlib, node/deps/brotli",
       "version": "v24.16.0",
       "license": "Zlib AND BSD-3-Clause AND MIT AND CC0-1.0",
       "licenseFiles": ["packages/runtime-js/src/zlib-engine/generated/LICENSE"],
-      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; statically links wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handle in zlib-engine/context.ts and handle.ts ports src/node_zlib.cc (MIT) (ADR-0573, ADR-0640)",
+      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; deps/brotli/c (Google, MIT) compiled unchanged to brotli.wasm (binaryen wasm-opt -Oz), a file everywhere; both statically link wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handles in zlib-engine/{context,brotli-context,caller-memory,handle}.ts port src/node_zlib.cc (MIT) (ADR-0573, ADR-0640, ADR-0692)",
       "sourcesKey": "node.version"
     },
     "packages/ts-language-service/vendor": {
@@ -289,6 +314,7 @@
   },
   "firstParty": [
     "packages/npm-client/src/internal/arborist/generated/arborist.d.ts",
+    "packages/workbench/src/glue/npm-config/generated/npm-config.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",
@@ -337,6 +363,7 @@
     "packages/runtime-js/src/builtins/vm/generated/vm-engine.js",
     "packages/runtime-js/src/internal/generated/proxy-identity.d.ts",
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
+    "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.d.ts",
     "packages/runtime-js/src/module-loader/generated/README.md",
     "packages/runtime-js/src/module-loader/generated/asset-url.ts",
     "packages/runtime-js/src/module-loader/generated/module-hooks.js",
@@ -351,6 +378,8 @@
     "packages/runtime-js/src/source-maps/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
+    "packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-assert/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",

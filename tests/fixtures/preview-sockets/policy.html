@@ -1,0 +1,22 @@
+<!doctype html>
+<script>
+  // Policies that let a Worker start from a blob and forbid more than that.
+  (async () => {
+    const ran = [];
+    for (const [type, text] of [
+      ['classic', `postMessage('ran')`],
+      ['module', `postMessage('ran')`],
+      ['classic', `postMessage('ran') // WebSocket`],
+      ['module', `postMessage('ran') // WebSocket`],
+    ]) {
+      const worker = new Worker(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })), { type });
+      ran.push(
+        await new Promise((resolve) => {
+          worker.onmessage = ({ data }) => resolve(data);
+          worker.onerror = ({ message }) => resolve(`error ${message}`);
+        }),
+      );
+    }
+    parent.postMessage(ran, '*');
+  })();
+</script>

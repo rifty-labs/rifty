@@ -18,6 +18,9 @@
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -32,11 +35,7 @@
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
@@ -510,11 +509,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -778,6 +773,11 @@
     "report-long-line": "node",
     "report-longer-line": "node",
     "report-message-cannot-convert": "node",
+    "report-text-of-a-replaced-module": "node",
+    "report-module-body-reported-later": "node",
+    "report-built-beside-its-map": "node",
+    "report-mapped-source-absent": "node",
+    "report-mapped-source-in-the-map": "node",
     "uncaught-store-timer": "node",
     "uncaught-store-immediate": "node",
     "uncaught-store-tick": "node",
@@ -917,6 +917,9 @@
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -928,11 +931,7 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
@@ -1427,11 +1426,7 @@
     "esm-tla-declaration-end": "node",
     "esm-then-export": "node",
     "package-self-import": "node",
-    "esm-file-url-query": {
-      "stdout": "true 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "esm-file-url-query": "node",
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -1814,6 +1809,11 @@
     "report-long-line": "node",
     "report-longer-line": "node",
     "report-message-cannot-convert": "node",
+    "report-text-of-a-replaced-module": "node",
+    "report-module-body-reported-later": "node",
+    "report-built-beside-its-map": "node",
+    "report-mapped-source-absent": "node",
+    "report-mapped-source-in-the-map": "node",
     "uncaught-store-timer": "node",
     "uncaught-store-immediate": "node",
     "uncaught-store-tick": "node",
@@ -2658,6 +2658,21 @@
     "report-message-cannot-convert": {
       "stdout": "",
       "stderr": "TypeError: Cannot convert a to b\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at [eval]:1:218\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-text-of-a-replaced-module": {
+      "stdout": "",
+      "stderr": "Error: old\n    at module.exports (<root>/dep.js:2:9)\n    at Object.<anonymous> (<root>/main.js:7:1)\n    at [eval]:1:476\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-module-body-reported-later": {
+      "stdout": "",
+      "stderr": "Error: body\n    at file://<root>/dep.mjs:2:7\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-built-beside-its-map": {
+      "stdout": "",
+      "stderr": "Error: built1\n    at Object.<anonymous> (<root>/main.js:1:20)\n    at [eval]:1:457\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "uncaught-store-timer": "node",

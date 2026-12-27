@@ -254,7 +254,7 @@ describe('webSocketBridgeClientScript', () => {
 
       expect(errorSeen).toBe(true);
       expect(closeEvent.code).toBe(1006);
-      expect(closeEvent.reason).toBe('connection refused');
+      expect(closeEvent.reason).toBe('');
     } finally {
       restore();
     }
@@ -509,7 +509,7 @@ describe('webSocketBridgeClientScript', () => {
       );
 
       expect(closeEvent.code).toBe(1006);
-      expect(closeEvent.reason).toBe('socket destroyed');
+      expect(closeEvent.reason).toBe('');
       expect(closeEvent.wasClean).toBe(false);
     } finally {
       server.close();
@@ -518,7 +518,7 @@ describe('webSocketBridgeClientScript', () => {
   });
 });
 
-describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () => {
+describe('webSocketBridgeClientScript previewPort remap (ADR-0189)', () => {
   interface OpenFrame {
     readonly type?: string;
     readonly cid?: string;
@@ -557,16 +557,16 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     });
   }
 
-  it('bridges a loopback URL to the guest port from /preview/<port>/ regardless of the URL port', async () => {
+  it('bridges a loopback URL to the guest port regardless of the URL port', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9040/' });
     const peer = ackingPeer(9040);
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9040 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
       // Stock dev-client shape: aims at the page origin (playground host:port),
-      // NOT the guest port — only the /preview/<port>/ prefix knows the guest.
+      // NOT the guest port.
       const ws = new BrowserWebSocket('ws://localhost:5174/ws', 'vite-hmr');
 
       await expect(openOrClose(ws)).resolves.toBe('open');
@@ -593,7 +593,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     const peer = ackingPeer(9045);
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9045 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
       const ws = new BrowserWebSocket('ws://localhost:5174/ws');
@@ -607,7 +607,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     }
   });
 
-  it('bridges 127.0.0.1 and the page hostname; deep preview paths still resolve the prefix port', async () => {
+  it('bridges 127.0.0.1 and the page hostname; deep preview paths too', async () => {
     const { win, restore } = installWindow({
       hostname: 'rifty.example',
       pathname: '/preview/9041/nested/page',
@@ -615,7 +615,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     const peer = ackingPeer(9041);
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9041 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
@@ -645,7 +645,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     const peer = ackingPeer(9044);
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9044 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
@@ -670,7 +670,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     const peer = ackingPeer(9043);
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9043 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
@@ -691,6 +691,25 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
         'ws://localhost:5174/ws',
         'ws://localhost:5174/api/socket',
       ]);
+    } finally {
+      peer.close();
+      restore();
+    }
+  });
+
+  it('resolves a relative URL against the address the page has now', async () => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9049/' });
+    const peer = ackingPeer(9049);
+
+    try {
+      new Function(webSocketBridgeClientScript({ previewPort: 9049 }))();
+      // As history.pushState does.
+      win.location.pathname = '/preview/9049/chat/room';
+      win.location.href = `http://localhost:5174${win.location.pathname}`;
+      const ws = new (win.WebSocket as BrowserWebSocketConstructor)('ws');
+      await expect(openOrClose(ws)).resolves.toBe('open');
+      ws.close();
+      expect(peer.opens.map((f) => f.url)).toEqual(['ws://localhost:5174/chat/ws']);
     } finally {
       peer.close();
       restore();
@@ -720,7 +739,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     });
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: 9042 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
       const ws = new BrowserWebSocket('wss://echo.example.com/socket');
@@ -732,7 +751,7 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     }
   });
 
-  it('does not remap outside a /preview/<port>/ path (loopback falls through to native)', () => {
+  it('does not remap without a preview port (loopback falls through to native)', () => {
     const constructed: string[] = [];
     class NativeWebSocket extends EventTarget {
       static readonly CONNECTING = 0;
@@ -750,12 +769,12 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
     }
     const { win, restore } = installWindow({
       hostname: 'localhost',
-      pathname: '/not-preview/9043/',
+      pathname: '/preview/9043/',
       nativeWebSocket: NativeWebSocket,
     });
 
     try {
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript();
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
       const ws = new BrowserWebSocket('ws://localhost:9043/ws');

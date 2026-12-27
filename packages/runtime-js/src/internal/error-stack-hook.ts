@@ -18,13 +18,16 @@
  * to it. A guest can reach that object too: it holds nothing a guest cannot do
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
-import { primordials, realmRecord } from '@riftydev/io';
+import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFiles,
   type ShiftedScripts,
   type SourceColumn,
+  isSameNameURL,
+  parseIdentity,
   projectTrace,
+  sameNameURL,
   sourceColumn,
   sourceURLOf,
   traceText,
@@ -33,6 +36,23 @@ import { withoutNames } from './async-context-text.ts';
 
 /** An error's text over its CallSites; `undefined`: the default's. */
 export type StackFormat = (error: object, trace: readonly unknown[]) => string | undefined;
+/** What a script ran: its text, or a way to it while the script lives. */
+export type ScriptText = string | (() => string | undefined);
+/** One compilation of a module: its closures hold this, the realm does not. */
+export interface Compilation {
+  readonly text: string | (() => string);
+}
+/** A place as V8 tells it, line and column from 1. */
+export interface ScriptPlace {
+  readonly url: string;
+  readonly line: number;
+  readonly column: number;
+}
+/** A place in a script's source. */
+export interface ErrorPlace extends ScriptPlace {
+  /** A module's file, an ES module's URL. */
+  readonly name: string;
+}
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
 interface StackHookOwner {
@@ -47,10 +67,11 @@ interface StackHookOwner {
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
-  /** By the module's file, its text's `checksum`; the text itself where the file has another (types stripped). */
-  readonly texts: Map<string, number | string>;
-  /** Told of a stack the default hook writes, inside `firstReadOf`. */
-  readonly watch: { written: ((error: object, trace: readonly unknown[]) => void) | null };
+  readonly texts: Map<string, ScriptText>;
+  readonly placeOf: (error: object) => ScriptPlace | undefined;
+  readonly thrownPlaceOf: (error: object) => ScriptPlace | undefined;
+  /** Whether the engine calls `Error.prepareStackTrace`: no other place gives a script's own name back. */
+  readonly hooked: boolean;
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -117,9 +138,6 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   setSourceColumn(url, columnsOf(shifts));
 }
 
-const { imul } = Math;
-const charCodeAt = primordials.StringPrototypeCharCodeAt as (text: string, at: number) => number;
-
 const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/)){0,1000}\*\/|\/\/.{0,1000}[\n\r\u2028\u2029]`;
 /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; comments may stand between. */
 const ASSIGNS_HOOK = new RegExp(
@@ -160,6 +178,78 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
+/** The text of the script named `url`; none: it is gone. */
+export function setScriptText(url: string, text: ScriptText | undefined): void {
+  if (text === undefined) owner.texts.delete(url);
+  else owner.texts.set(url, text);
+}
+
+/** The text the script named `url` ran. */
+export function scriptText(url: string): string | undefined {
+  const known = owner.texts.get(url);
+  return typeof known === 'function' ? known() : known;
+}
+
+/**
+ * The `sourceURL` of a script about to run `text` as `url`: V8 tells a frame's script by that name
+ * alone, so while another text has it this one gets its own, which the projection reads back.
+ */
+export function ownScriptURL(url: string, text?: string): string {
+  const known = owner.texts.get(url);
+  return known === undefined || known === text ? url : sameNameURL(url, owner.scriptId());
+}
+
+const noText = (): undefined => undefined;
+/** Characters of text kept for the scripts below; each counts as 200 more. */
+const ENDLESS_TEXTS = 1 << 24;
+const endless = new Map<string, number>();
+let endlessSize = 0;
+
+/**
+ * As {@link setScriptText}, of a script the realm's own global ran: no scope of it can hold a thing, so
+ * nothing tells when its last closure ends. The newest texts are kept, of the others none is quoted.
+ */
+export function setEndlessText(url: string, text: string): void {
+  if (!owner.hooked) return;
+  setScriptText(url, text);
+  endlessSize += text.length + 200 - (endless.get(url) ?? 0);
+  endless.delete(url);
+  endless.set(url, text.length + 200);
+  for (const [old, size] of endless) {
+    if (endlessSize <= ENDLESS_TEXTS) return;
+    endless.delete(old);
+    endlessSize -= size;
+    // A name of the program's stays taken: another text under it is another script.
+    setScriptText(old, isSameNameURL(old) ? undefined : noText);
+  }
+}
+
+const ended = new FinalizationRegistry<string>((url) => {
+  setColumns(url, undefined);
+  owner.modules.delete(url);
+  owner.texts.delete(url);
+});
+
+/** What the realm knows of the module compiled as `url` ends with the module's last closure. */
+export function setCompilation(url: string, compilation: Compilation): void {
+  if (!owner.hooked) return;
+  const held = new WeakRef(compilation);
+  setScriptText(url, () => {
+    const text = held.deref()?.text;
+    return typeof text === 'function' ? text() : text;
+  });
+  ended.register(compilation, url);
+}
+
+/**
+ * Around the text of a function that makes a module's: called with its {@link Compilation}, gives that
+ * function. V8 keeps a context with a captured name for every closure made inside.
+ */
+export const HOLDS_COMPILATION = ['(function($rvheld){()=>$rvheld;return', '})'] as const;
+
+const sourceColumnOf = (url: string, line: number, column: number): number =>
+  owner.shifted.get(url)?.(line, column) ?? column;
+
 /** The module's file and the source's column of a place V8 names by the script; none: no module's. */
 export function modulePlace(
   url: string,
@@ -168,45 +258,31 @@ export function modulePlace(
 ): { readonly file: string; readonly column: number } | undefined {
   const file = owner.modules.get(url);
   if (file === undefined) return undefined;
-  return { file, column: owner.shifted.get(url)?.(line, column) ?? column };
+  return { file, column: sourceColumnOf(url, line, column) };
 }
 
-const TYPESCRIPT = /\.[cm]?ts$/;
-
-/** Tells one text from another; 1 ms for 1 MB. */
-function checksum(text: string): number {
-  let sum = text.length;
-  for (let i = 0; i < text.length; i++) sum = (imul(sum, 31) + charCodeAt(text, i)) | 0;
-  return sum;
-}
-
-/** The module `file` was compiled from `source`: for the line above a fatal report. */
-export function keepModuleText(file: string, source: string): void {
-  owner.texts.set(file, TYPESCRIPT.test(file) ? source : checksum(source));
-}
-
-/** The text the module `file` was compiled from, where the file (`read`) still has it. */
-export function moduleText(file: string, read: () => string): string | undefined {
-  const known = owner.texts.get(file);
-  if (typeof known !== 'number') return known;
-  const text = read();
-  return [text, text.replace(/^#!.*/, '')].some((own) => checksum(own) === known)
-    ? text
-    : undefined;
-}
-
-/** The CallSites of `error`, where this is the first read of its stack and the default hook writes it. */
-export function firstReadOf(error: { readonly stack?: unknown }): readonly unknown[] | undefined {
-  let found: readonly unknown[] | undefined;
-  owner.watch.written = (read, trace) => {
-    if (read === error) found = trace;
+/** V8's `getErrorSourcePositions`: the first frame of `error`, whose stack nothing has read. */
+export function errorPlace(error: object): ErrorPlace | undefined {
+  const place = owner.placeOf(error);
+  if (place === undefined) return undefined;
+  const { url, line, column } = place;
+  // V8 counts a script's `columnOffset` in, on its first line, for the text it does not move.
+  const offset = line === 1 ? (parseIdentity(url)?.columnOffset ?? 0) : 0;
+  const own = modulePlace(url, line, column);
+  return {
+    url,
+    line,
+    name: own?.file ?? url,
+    column: (own?.column ?? sourceColumnOf(url, line, column)) + offset,
   };
-  try {
-    void error.stack;
-  } finally {
-    owner.watch.written = null;
-  }
-  return found;
+}
+
+/**
+ * As V8 names it, the first frame of a program's `error`, which keeps its `stack`; none where that was
+ * read before or is a hook's of the program's.
+ */
+export function thrownPlace(error: object): ScriptPlace | undefined {
+  return owner.thrownPlaceOf(error);
 }
 
 /**
@@ -249,9 +325,9 @@ export const nextScriptId = (): number => owner.scriptId();
 
 /** `node -e`'s text, compiled from a rewrite that moved these columns: its `sourceURL`. */
 export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
-  const url = sourceURLOf(name);
+  const url = ownScriptURL(sourceURLOf(name), source);
   setModuleFrames(url, name, source, 0, shifts);
-  owner.texts.set(name, source);
+  setEndlessText(url, source);
   return url;
 }
 
@@ -275,10 +351,10 @@ function createOwner(): StackHookOwner {
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
+  const texts = new Map<string, ScriptText>();
   const messages: ((message: string) => string)[] = [];
   const hostHook: unknown = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value;
   let lastScript = 0;
-  const watch: StackHookOwner['watch'] = { written: null };
 
   function restoreMessage(error: unknown): void {
     if (messages.length === 0 || typeof error !== 'object' || error === null) return;
@@ -297,7 +373,6 @@ function createOwner(): StackHookOwner {
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` with `projectTrace`'s frames. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    watch.written?.(error, rawTrace);
     restoreMessage(error);
     let trace = rawTrace;
     if (mapped !== undefined) {
@@ -327,6 +402,34 @@ function createOwner(): StackHookOwner {
     configurable: true,
     value: ErrorPrepareStackTrace,
   } as PropertyDescriptor;
+
+  /** `write`: what the error keeps as its `stack`; without it, nothing. */
+  function siteOf(error: object, write?: StackHookOwner['format']): NodeJS.CallSite | undefined {
+    const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+    let site: NodeJS.CallSite | undefined;
+    // V8's own CallSite: the text is the running one's, line for line the source's.
+    const take: StackHook = (read, trace) => {
+      site = (trace as readonly NodeJS.CallSite[])[0];
+      return write?.(read as object, trace as readonly unknown[]);
+    };
+    if (!defineProperty(ErrorCtor, 'prepareStackTrace', { ...defaultSlot, value: take }))
+      return undefined;
+    try {
+      void (error as Error).stack;
+    } finally {
+      if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
+      else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
+    }
+    return site;
+  }
+
+  function placeOf(error: object, write?: StackHookOwner['format']): ScriptPlace | undefined {
+    const site = siteOf(error, write);
+    const url = site?.getScriptNameOrSourceURL();
+    const line = site?.getLineNumber();
+    const column = site?.getColumnNumber();
+    return url && line && column ? { url, line, column } : undefined;
+  }
 
   // --- ADR-0450: the accessor an offset script installs ---
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
@@ -388,8 +491,13 @@ function createOwner(): StackHookOwner {
   return {
     shifted,
     modules,
-    texts: new Map(),
-    watch,
+    texts,
+    placeOf: (error) => placeOf(error),
+    thrownPlaceOf: (error) =>
+      (isAccessorInstalled() ? assigned : unwrap(ErrorCtor.prepareStackTrace)) === undefined
+        ? placeOf(error, defaultPrepareStackTrace)
+        : undefined,
+    hooked: siteOf(new Error()) !== undefined,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

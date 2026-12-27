@@ -227,10 +227,8 @@ export async function runWebpackDevServerScenario(page: Page): Promise<void> {
     });
   }, identity);
 
-  const previewFrame = page
-    .frames()
-    .find((candidate) => candidate.url().includes(`/preview/${String(PORT)}/`));
-  if (previewFrame === undefined) throw new Error(`preview frame for :${String(PORT)} is missing`);
+  const previewFrame = await (await iframe.elementHandle())?.contentFrame();
+  if (!previewFrame) throw new Error(`preview frame for :${String(PORT)} is missing`);
   let previewNavigations = 0;
   page.on('framenavigated', (candidate) => {
     if (candidate === previewFrame) previewNavigations += 1;

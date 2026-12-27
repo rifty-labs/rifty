@@ -51,17 +51,17 @@ export async function runNpmHere(
   proc: NodeJS.Process,
   owner: NpmInstallCall,
 ): Promise<number> {
+  const given = { cwd: proc.cwd(), env: { ...(proc.env as Record<string, string>) } };
   const npm = createNpmScriptShellCommand(
     {
       vfs: new SyncMirrorVfs(),
       runScript: (_name, line, ctx) => runLine(line, ctx.cwd, { ...ctx.env }, proc),
     },
-    (specs, ctx, command) =>
-      installInOwner({ args: [command, ...specs], cwd: ctx.cwd, env: ctx.env }, proc, owner),
+    // The owner reads what this npm was given, as a typed one.
+    () => installInOwner({ args, cwd: given.cwd, env: given.env }, proc, owner),
   );
   const exit = await npm([...args], {
-    cwd: proc.cwd(),
-    env: { ...(proc.env as Record<string, string>) },
+    ...given,
     stdout: { write: (chunk) => void proc.stdout.write(chunk) },
     stderr: { write: (chunk) => void proc.stderr.write(chunk) },
   });

@@ -252,6 +252,17 @@ describe('Workbench owner protocol', () => {
     };
     expect(ownerMessage(unrestored)).toEqual(unrestored);
     expect(() => ownerMessage({ ...unrestored, packageFailure: '' })).toThrow(TypeError);
+    const { packageFailure, ...opened } = unrestored;
+    const pending = { ...opened, installPending: true };
+    expect(ownerMessage(structuredClone(pending))).toEqual(pending);
+    expect(() => ownerMessage({ ...pending, packageFailure })).toThrow(/pending install/);
+    for (const installPending of [false, 1, 'true', null, undefined])
+      expect(() => ownerMessage({ ...opened, installPending })).toThrow(/pending install/);
+    const decision = { type: 'workbench:project-install-pending', projectToken: TOKEN };
+    for (const pending of [true, false])
+      expect(ownerMessage({ ...decision, pending })).toEqual({ ...decision, pending });
+    for (const pending of [1, 'true', null, undefined])
+      expect(() => ownerMessage({ ...decision, pending })).toThrow(/pending install/);
     const restored = { type: 'workbench:project-packages-restored', projectToken: TOKEN };
     expect(ownerMessage(restored)).toEqual(restored);
     expect(
@@ -878,6 +889,7 @@ describe('Workbench owner protocol', () => {
       projectToken: TOKEN,
       projectRoot: '/projects/project-a',
     },
+    { type: 'workbench:project-install-pending', projectToken: TOKEN, pending: false },
     { type: 'workbench:project-packages-restored', projectToken: TOKEN },
     { type: 'workbench:project-pty', projectToken: TOKEN, frame: OWNER_PTY_FRAMES[0] },
     {

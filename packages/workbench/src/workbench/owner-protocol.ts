@@ -138,8 +138,14 @@ export type WorkbenchOwnerToPageMessage =
       readonly projectRoot: string;
       /** The project opened without its packages; why, for the user (ADR-0635). */
       readonly packageFailure?: string;
+      readonly installPending?: true;
     }
-  /** An install completed in a project opened with a `packageFailure`. */
+  | {
+      readonly type: 'workbench:project-install-pending';
+      readonly projectToken: OwnerProjectToken;
+      readonly pending: boolean;
+    }
+  /** Storage kept an install in a project opened with a package failure. */
   | {
       readonly type: 'workbench:project-packages-restored';
       readonly projectToken: OwnerProjectToken;
@@ -398,17 +404,34 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
     case 'workbench:project-opened': {
       exact(
         message,
-        optionalKeys(message, ['type', 'opId', 'projectToken', 'projectRoot'], ['packageFailure']),
+        optionalKeys(
+          message,
+          ['type', 'opId', 'projectToken', 'projectRoot'],
+          ['packageFailure', 'installPending'],
+        ),
         'project-opened message',
       );
+      const pending = own(message, 'installPending');
+      if (pending && (message.installPending !== true || own(message, 'packageFailure')))
+        throw invalid('pending install');
       return Object.freeze({
         type: message.type,
+        ...(pending ? { installPending: true as const } : {}),
         opId: nonEmptyString(message.opId, 'project-opened opId'),
         projectToken: ownerProjectToken(message.projectToken),
         projectRoot: absoluteProjectRoot(message.projectRoot),
         ...(own(message, 'packageFailure')
           ? { packageFailure: nonEmptyString(message.packageFailure, 'project package failure') }
           : {}),
+      });
+    }
+    case 'workbench:project-install-pending': {
+      exact(message, ['type', 'projectToken', 'pending'], 'project-install-pending message');
+      if (typeof message.pending !== 'boolean') throw invalid('pending install');
+      return Object.freeze({
+        type: message.type,
+        projectToken: ownerProjectToken(message.projectToken),
+        pending: message.pending,
       });
     }
     case 'workbench:project-packages-restored': {

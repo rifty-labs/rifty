@@ -24,16 +24,19 @@ export const runningEsmText = new WeakSet<object>();
 
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
-// Speculative lookup must not run a guest cache accessor twice.
+/** What `require.cache` shows, not through a guest's getter: Node asks once, to load the module. */
+export function visibleModule(cache: Record<string, CjsModule>, id: string): CjsModule | undefined {
+  const entry = ownDescriptor(cache, id);
+  return entry && objectHasOwn(entry, 'value') ? (entry.value as CjsModule) : undefined;
+}
+
 export function tryLoadCachedCjs(
   id: string,
   registry: ModuleRegistry,
   cache: Record<string, CjsModule>,
   parent?: CjsModule,
 ): unknown {
-  const entry = ownDescriptor(cache, id);
-  if (!entry || !objectHasOwn(entry, 'value')) return CJS_CACHE_MISS;
-  return cachedExports(entry.value as CjsModule | undefined, registry.get(id), parent);
+  return cachedExports(visibleModule(cache, id), registry.get(id), parent);
 }
 
 export function cachedExports(

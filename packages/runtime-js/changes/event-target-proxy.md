@@ -1,0 +1,1 @@
+- An `EventTarget` or an `AbortSignal` works through a `Proxy`, as in Node: listeners, `dispatchEvent`, `signal.aborted`, `AbortSignal.any()`, and every API that takes a `signal`. So does an object that only inherits from `AbortSignal`, as graphql-yoga's `request.signal`. A graphql-yoga server no longer ends when a client closes its connection.

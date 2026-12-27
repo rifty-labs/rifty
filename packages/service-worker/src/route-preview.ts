@@ -19,6 +19,7 @@
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
+import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -42,6 +43,30 @@ function previewErrorResponse(body: string, status: number, transportErrorToken:
 }
 
 /**
+ * An `EventSource` connects again after a lost connection, not after a broken answer of a service
+ * worker (Chromium: canceled) or one that is no event stream. So a server that is gone is a failed
+ * connection, and one that goes ends its stream. A `fetch` that asks for both as an `EventSource`
+ * does cannot be told from it here.
+ */
+export function forEventSource(request: Request, answer: Response, token: string): Response {
+  if (request.headers.get('accept') !== 'text/event-stream' || request.cache !== 'no-store')
+    return answer;
+  if (answer.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === token) return Response.error();
+  const type = answer.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  const reader = type === 'text/event-stream' ? answer.body?.getReader() : undefined;
+  if (reader === undefined) return answer;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done || value === undefined) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, answer);
+}
+
+/**
  * Forward a matched preview fetch to the owning client and translate the
  * reply back into a {@link Response}. Returns 503 when the owner cannot be
  * resolved, the handshake times out, the client posts a mismatched protocol
@@ -51,6 +76,7 @@ function previewErrorResponse(body: string, status: number, transportErrorToken:
  * `binding.resolveOwner` handles window vs worker dispatch. `readiness` is the
  * live signal from `binding.subscribeReadiness(scope)` — owned by
  * `createPreviewInterceptor` and shared across every in-flight fetch it handles.
+ * `addressOf` is where a redirect to a port of the same owner leads.
  */
 export async function routePreview(
   scope: ServiceWorkerGlobalScope,
@@ -61,6 +87,7 @@ export async function routePreview(
   clientId: string | null,
   binding: PreviewOwnerBinding,
   transportErrorToken: string,
+  addressOf: PreviewAddressOf,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -119,7 +146,7 @@ export async function routePreview(
     body: bodyBytes,
   };
 
-  return new Promise<Response>((resolve) => {
+  const response = await new Promise<Response>((resolve) => {
     channel.port1.onmessage = (e): void => {
       const data = e.data as
         | SerializedResponse
@@ -188,4 +215,12 @@ export async function routePreview(
       [channel.port2],
     );
   });
+  return redirectIntoPreview(
+    response,
+    serialised.url,
+    async (port) =>
+      port === match.port ||
+      ((await binding.ownsTogether?.(scope, client.id, match.port, port)) ?? false),
+    addressOf,
+  );
 }

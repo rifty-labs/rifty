@@ -1,3 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FirstWindowOwnerBinding } from '../src/owner-binding-window.ts';
+import { FirstWindowOwnerResolver, type PreviewOwnerResolver } from '../src/owner-resolver.ts';
+import { createPreviewInterceptor } from '../src/preview-bridge.ts';
+import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
 /**
  * Tests for `PreviewOwnerResolver` strategy — the legacy window-resolver seam
  * that still backs `FirstWindowOwnerBinding`.
@@ -8,11 +13,7 @@
  * default port-aware, but callers can still inject an explicit binding when
  * they need lower-level resolver behaviour.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FirstWindowOwnerBinding } from '../src/owner-binding-window.ts';
-import { FirstWindowOwnerResolver, type PreviewOwnerResolver } from '../src/owner-resolver.ts';
-import { createPreviewInterceptor } from '../src/preview-bridge.ts';
-import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockClient {
   id: string;
@@ -124,6 +125,7 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
     };
     const listeners: Record<string, ((event: unknown) => void)[]> = {};
     const scope = {
+      caches: memoryCaches(),
       clients: makeMockClients([workerClient]),
       addEventListener(type: string, fn: (event: unknown) => void): void {
         const arr = listeners[type] ?? [];
@@ -168,12 +170,13 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
       request: new Request('http://x/preview/3000/'),
       clientId: '',
       resultingClientId: '',
+      waitUntil: () => {},
       respondWith(p: Promise<Response>): void {
         respPromise = p;
       },
     });
     expect(respPromise).toBeDefined();
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 24; i += 1) {
       await Promise.resolve();
     }
 

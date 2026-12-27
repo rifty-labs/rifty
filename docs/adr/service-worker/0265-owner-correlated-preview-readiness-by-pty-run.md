@@ -56,3 +56,6 @@ server (`verifyPreviewUpstreamResponse` / `isPreviewUpstreamResponse`, including
 rifty-synthesized `502`/`503` responses carrying the active SW's proven
 per-SW-instance `transportErrorToken` (refreshed via `SW_PING` across SW idle
 restarts) fail routed HTTP proof.
+
+2026-12-27 (#1757): such a `502` is "not yet": the proof asks again every 100 ms and fails at its bound. Vite 8
+closes its port and opens it again before it serves.
