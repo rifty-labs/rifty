@@ -1,13 +1,15 @@
-import { create as createEditor } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneEditor.js';
 import { EditorScopedLayoutService } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneLayoutService.js';
+import { StandaloneServices } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js';
+import { IConfigurationService } from 'monaco-editor/esm/vs/platform/configuration/common/configuration.js';
 import { SyncDescriptor } from 'monaco-editor/esm/vs/platform/instantiation/common/descriptors.js';
+export { create } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneEditor.js';
 
 // Monaco initializes services once, before it knows the first editor. Give them
 // a private root that follows the view instead of falling back to document.body.
 export const layoutRoot = document.createElement('div');
 layoutRoot.style.height = '100%';
-const services = { layoutService: new SyncDescriptor(EditorScopedLayoutService, [layoutRoot]) };
-
-export function create(node, options) {
-  return createEditor(node, options, services);
-}
+StandaloneServices.initialize({
+  layoutService: new SyncDescriptor(EditorScopedLayoutService, [layoutRoot]),
+});
+// Standalone lacks the workbench default that follows prefers-reduced-motion.
+await StandaloneServices.get(IConfigurationService).updateValue('workbench.reduceMotion', 'auto');

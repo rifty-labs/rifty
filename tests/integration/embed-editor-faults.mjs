@@ -166,6 +166,22 @@ export async function proveEditorFaults(browser, url) {
   await toggle.click();
   await (await chunk.promise).continue();
   await expect(lines).toHaveCount(0);
+  // Fail the first editor construction at the browser's automatic layout boundary.
+  const observer = await page.evaluateHandle(() =>
+    Object.getOwnPropertyDescriptor(window, 'ResizeObserver'),
+  );
+  await page.evaluate(() => Reflect.deleteProperty(window, 'ResizeObserver'));
+  try {
+    await toggle.click();
+    await expect(page.locator('.code > [role=alert]')).toContainText('ResizeObserver');
+    await expectHostStyles(page);
+    await toggle.click();
+  } finally {
+    await page.evaluate((descriptor) => {
+      Object.defineProperty(window, 'ResizeObserver', descriptor);
+    }, observer);
+    await observer.dispose();
+  }
   await toggle.click();
   await expect(lines).toContainText('α');
   await expectHostStyles(page);
@@ -247,6 +263,7 @@ export async function proveEditorFaults(browser, url) {
   await expectHostStyles(page);
   await toggle.click();
   await expect(lines).toContainText('Xα');
+  await expect(section.locator('.reduce-motion .monaco-editor')).toHaveCount(1);
   await expect(section.locator('.monaco-aria-container')).toHaveCount(1);
   await expectHostStyles(page);
   // One task. No owner ACK can arrive between the click and the next edit.
