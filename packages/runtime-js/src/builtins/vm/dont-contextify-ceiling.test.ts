@@ -1,14 +1,15 @@
 /**
- * Rifty ceiling contract, not Node parity: Node's `DONT_CONTEXTIFY` returns
- * the global object of a fresh, non-contextified V8 context; rifty's engines
- * contextify a given object only (ADR-0142, ADR-0464), so every entry that would build
- * such a context throws `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`
- * — jsdom 30 under vitest `environment: 'jsdom'` (epic
- * `jsdom-environment-in-browser`). `vm.constants` itself is parity
- * (`tools/node-parity-runner/cases/vm/constants.case.ts`).
+ * Rifty ceiling contract of the QuickJS engine, not Node parity: it contextifies a given object only
+ * (ADR-0142, ADR-0464), so every entry that would build a `DONT_CONTEXTIFY` context throws
+ * `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`. The `host` engine gives what Node gives
+ * (`tools/node-parity-runner/cases/vm/dont-contextify.case.ts`); here, its same entries against Node's `vm`.
  */
-import { describe, expect, it } from 'vitest';
+import * as nodeVm from 'node:vm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setVmEngineOverride } from './engine-config.ts';
 import vm from './index.ts';
+
+afterEach(() => setVmEngineOverride(undefined));
 
 function thrownBy(call: () => unknown): unknown {
   try {
@@ -29,8 +30,9 @@ function expectCeiling(call: () => unknown): void {
   expect((error as Error).message).toMatch(/^Not implemented: vm\.createContext\.DONT_CONTEXTIFY/u);
 }
 
-describe('vm.constants.DONT_CONTEXTIFY is a named ceiling', () => {
+describe('quickjs: vm.constants.DONT_CONTEXTIFY is a named ceiling', () => {
   const { DONT_CONTEXTIFY } = vm.constants;
+  beforeEach(() => setVmEngineOverride('quickjs'));
 
   it('createContext(DONT_CONTEXTIFY) throws, with or without valid options', () => {
     expectCeiling(() => vm.createContext(DONT_CONTEXTIFY));
@@ -45,5 +47,27 @@ describe('vm.constants.DONT_CONTEXTIFY is a named ceiling', () => {
   it('a symbol that is not DONT_CONTEXTIFY is not the ceiling', () => {
     const error = thrownBy(() => vm.createContext(Symbol('vm_context_no_contextify')));
     expect(error).not.toMatchObject({ name: 'NotImplementedError' });
+  });
+});
+
+describe('host: the same entries as in Node', () => {
+  beforeEach(() => setVmEngineOverride('host'));
+  const both = (row: (api: typeof nodeVm) => unknown) =>
+    expect(row(vm as unknown as typeof nodeVm)).toEqual(row(nodeVm));
+
+  it('createContext(DONT_CONTEXTIFY), with or without valid options', () => {
+    both(({ createContext, constants, isContext, runInContext }) =>
+      [undefined, { name: 'jsdom' }].map((options) => {
+        const made = createContext(constants.DONT_CONTEXTIFY, options);
+        return [isContext(made), runInContext('globalThis', made) === made, Object.keys(made)];
+      }),
+    );
+  });
+
+  it('runInNewContext and Script.runInNewContext with DONT_CONTEXTIFY', () => {
+    both(({ runInNewContext, Script, constants }) => [
+      runInNewContext('1 + 1', constants.DONT_CONTEXTIFY),
+      new Script('1 + 1').runInNewContext(constants.DONT_CONTEXTIFY),
+    ]);
   });
 });

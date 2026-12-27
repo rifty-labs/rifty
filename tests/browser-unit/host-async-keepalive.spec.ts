@@ -88,7 +88,9 @@ test('zlib yields as in Node and uncounted bodies settle with no host task', asy
 });
 
 // `http` upgrade over the host's WebSocket: rifty takes the message in a promise job of its own.
+// A test environment (vitest's jsdom) puts its own on the global.
 const upgradeOrder = (host: string, port: number): string => `const out = [];
+if (process.argv[2] === 'replaced') globalThis.WebSocket = class {};
 const pair = (name) => {
   Promise.resolve().then(() => out.push(name + ':p'));
   process.nextTick(() => out.push(name + ':t'));
@@ -151,6 +153,8 @@ test('an outside WebSocket holds the loop until it closes, its events are turns,
         'HA|upgrade:t,upgrade:p,data:t,data:p',
       ]);
       expect(rows(order.out), order.out).toEqual(rows(nodeOrder.stdout));
+      const replaced = await runOwnerCommand(page, 'node order.cjs replaced', 20_000);
+      expect(rows(replaced.out), replaced.out).toEqual(rows(nodeOrder.stdout));
     } finally {
       await closeOwner(page);
     }
