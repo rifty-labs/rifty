@@ -18,6 +18,13 @@ export const registrations = new Map<number, PortRegistration>();
 // Preview bridges dispatch HTTP but cannot establish same-realm readiness.
 export const kPreviewBridge = Symbol('previewBridge');
 
+/** The page's own calls of a port (`httpGet`, `dispatchToPort`) take its preview's bridge. */
+export function registerPreview(port: number, handler: PortHandler): () => void {
+  const entry = { handler };
+  registrations.set(port, entry);
+  return () => void (registrations.get(port) === entry && registrations.delete(port));
+}
+
 export function localServer(port: number): PortRegistration | undefined {
   const entry = registrations.get(port);
   return entry && !(kPreviewBridge in entry.handler) ? entry : undefined;

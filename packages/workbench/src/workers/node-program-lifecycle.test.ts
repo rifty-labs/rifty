@@ -30,7 +30,6 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
     onPortsChange: reg.onPortsChange,
     awaitDrain: vi.fn(async () => {}),
     drainFromLaunch: false,
-    servePreview: vi.fn(() => () => {}),
     postListening: vi.fn(),
     exit: vi.fn(),
     exitNaturally: vi.fn(),
@@ -52,19 +51,15 @@ describe('runNodeProgramLifecycle', () => {
     await runNodeProgramLifecycle(d);
     expect(d.runEntry).toHaveBeenCalledOnce();
     expect(d.awaitDrain).toHaveBeenCalledOnce();
-    expect(d.servePreview).not.toHaveBeenCalled();
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exitNaturally).toHaveBeenCalledOnce();
     expect(d.exit).not.toHaveBeenCalled();
   });
 
-  it('server (listened): serves each port while its single drain remains pending', async () => {
+  it('server (listened): reports its ports while its single drain remains pending', async () => {
     const { d } = deps({}, fakeRegistry([3000, 8080]));
     void runNodeProgramLifecycle(d);
     await settle();
-    expect(d.servePreview).toHaveBeenCalledTimes(2);
-    expect(d.servePreview).toHaveBeenCalledWith(3000);
-    expect(d.servePreview).toHaveBeenCalledWith(8080);
     expect(d.postListening).toHaveBeenCalledWith([3000, 8080]);
     expect(d.awaitDrain).toHaveBeenCalledOnce();
     expect(d.exit).not.toHaveBeenCalled();
@@ -78,7 +73,6 @@ describe('runNodeProgramLifecycle', () => {
     );
     void runNodeProgramLifecycle(d);
     await settle();
-    expect(d.servePreview).toHaveBeenCalledWith(5174);
     expect(d.postListening).toHaveBeenCalledWith([5174]);
     expect(d.awaitDrain).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
@@ -99,32 +93,22 @@ describe('runNodeProgramLifecycle', () => {
     reg.listen(4000); // a LATE listen event wakes the loop → server branch
     await settle();
     expect(settled).toBe(false);
-    expect(d.servePreview).toHaveBeenCalledWith(4000);
     expect(d.postListening).toHaveBeenCalledWith([4000]);
   });
 
-  it('after served: close() reposts [] and tears the preview; re-listen re-serves', async () => {
+  it('after listen: close() reposts []; re-listen reposts its port', async () => {
     const reg = fakeRegistry([3000]);
-    const teardown = vi.fn();
-    const { d } = deps(
-      {
-        runEntry: vi.fn(() => new Promise<void>(() => {})),
-        servePreview: vi.fn(() => teardown),
-      },
-      reg,
-    );
+    const { d } = deps({ runEntry: vi.fn(() => new Promise<void>(() => {})) }, reg);
     void runNodeProgramLifecycle(d);
     await settle();
     expect(d.postListening).toHaveBeenLastCalledWith([3000]);
     reg.close(3000);
-    expect(teardown).toHaveBeenCalledOnce();
     expect(d.postListening).toHaveBeenLastCalledWith([]);
     reg.listen(3001);
-    expect(d.servePreview).toHaveBeenCalledWith(3001);
     expect(d.postListening).toHaveBeenLastCalledWith([3001]);
   });
 
-  it('entry process.exit code propagates (drain + preview skipped)', async () => {
+  it('entry process.exit code propagates (drain skipped)', async () => {
     const err = Object.assign(new Error('x'), { code: 'RIFTY_PROCESS_EXIT', exitCode: 3 });
     const { d } = deps({
       runEntry: vi.fn(async () => {
@@ -133,7 +117,6 @@ describe('runNodeProgramLifecycle', () => {
     });
     await runNodeProgramLifecycle(d);
     expect(d.exit).toHaveBeenCalledWith(3);
-    expect(d.servePreview).not.toHaveBeenCalled();
     expect(d.awaitDrain).not.toHaveBeenCalled();
   });
 
@@ -161,41 +144,15 @@ describe('runNodeProgramLifecycle', () => {
       fakeRegistry([3000]),
     );
     await expect(runNodeProgramLifecycle(d)).rejects.toThrow('late');
-    expect(d.servePreview).not.toHaveBeenCalled();
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
     expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
-  it('a port answers other processes from the turn it opened in, until the turn it closed in', async () => {
-    const reg = fakeRegistry();
-    const teardown = vi.fn();
-    const { d } = deps(
-      {
-        runEntry: vi.fn(async () => {
-          await Promise.resolve();
-          reg.listen(3000);
-          expect(d.servePreview).toHaveBeenCalledWith(3000); // The program may keep its thread now.
-          reg.close(3000);
-          expect(teardown).toHaveBeenCalledOnce();
-        }),
-        servePreview: vi.fn(() => teardown),
-      },
-      reg,
-    );
-    await runNodeProgramLifecycle(d);
-    expect(d.exitNaturally).toHaveBeenCalledOnce();
-  });
-
-  it('an unref()ed server is served, and the drained process exits', async () => {
-    const teardown = vi.fn();
-    const { d } = deps(
-      { portsHoldLoop: () => false, servePreview: vi.fn(() => teardown) },
-      fakeRegistry([3000]),
-    );
+  it('an unref()ed server is reported, and the drained process exits', async () => {
+    const { d } = deps({ portsHoldLoop: () => false }, fakeRegistry([3000]));
     await runNodeProgramLifecycle(d);
     expect(d.postListening).toHaveBeenCalledWith([3000]);
-    expect(teardown).toHaveBeenCalledOnce();
     expect(d.exitNaturally).toHaveBeenCalledOnce();
   });
 
@@ -267,7 +224,7 @@ describe('runNodeProgramLifecycle', () => {
       expect(d.exitNaturally).not.toHaveBeenCalled();
     });
 
-    it('a listened server whose entry never settles is served, not ended', async () => {
+    it('a listened server whose entry never settles is reported, not ended', async () => {
       const { d } = deps(
         {
           drainFromLaunch: true,
@@ -278,7 +235,7 @@ describe('runNodeProgramLifecycle', () => {
       );
       void runNodeProgramLifecycle(d);
       await settle();
-      expect(d.servePreview).toHaveBeenCalledWith(3000);
+      expect(d.postListening).toHaveBeenCalledWith([3000]);
       expect(d.exitNaturally).not.toHaveBeenCalled();
     });
   });

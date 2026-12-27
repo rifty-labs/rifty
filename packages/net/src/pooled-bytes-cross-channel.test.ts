@@ -4,11 +4,7 @@
  */
 import { Buffer } from '@riftydev/io';
 import { afterEach, expect, it } from 'vitest';
-import {
-  bridgeCrossRealmPreview,
-  previewPortChannelUrl,
-  serveCrossRealmPreview,
-} from './cross-realm/preview-port.ts';
+import { portName, serveSiblingRealms } from './cross-realm/loopback.ts';
 import { WebSocketClientSocket, WebSocketUpgradeSocket } from './http/upgrade-socket.ts';
 import {
   BridgedWebSocket,
@@ -139,27 +135,20 @@ it('a WebSocket frame payload rifty parses is its own store, never the pool', ()
   expect(data?.buffer.byteLength).toBe(3);
 });
 
-it('a streamed preview reply chunk crosses as its own bytes', async () => {
-  const port = 5291;
-  const frames = listen(channelNameFor(previewPortChannelUrl(port)));
-  teardown.push(
-    serveCrossRealmPreview(port, async () => {
-      const body = new ReadableStream<Uint8Array>({
-        start(c) {
-          c.enqueue(pooled('ok'));
-          c.close();
-        },
-      });
-      return new Response(body, { headers: { 'content-type': 'application/octet-stream' } });
-    }),
-  );
-  const handler = bridgeCrossRealmPreview(port);
-  teardown.push(handler.dispose);
-  const res = await handler(new Request('http://preview.local/x'));
-  expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x6f, 0x6b]));
-  const chunks: Uint8Array[] = [];
-  for (const f of await Promise.all(frames.slice(0, 4)))
-    if ((f as { type?: string }).type === 'reply-stream-chunk')
-      chunks.push((f as { data: Uint8Array }).data);
-  expect(chunks.map((c) => [c.byteLength, c.buffer.byteLength])).toEqual([[2, 2]]);
+it('a chunk of an answer to another realm crosses as its own bytes', async () => {
+  const frames = listen('rifty:loopback:pooled');
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(pooled('ok'));
+      c.close();
+    },
+  });
+  teardown.push(serveSiblingRealms(5291, async () => new Response(body)));
+  const client = new BroadcastChannel(portName(5291));
+  teardown.push(() => client.close());
+  const url = 'http://localhost:5291/';
+  client.postMessage({ requestId: 'pooled', url, method: 'GET', headers: [], body: false });
+  const [, , chunk] = (await Promise.all(frames.slice(0, 3))) as { data: Uint8Array }[];
+  expect([...(chunk?.data ?? [])]).toEqual([0x6f, 0x6b]);
+  expect(chunk?.data.buffer.byteLength).toBe(2);
 });
