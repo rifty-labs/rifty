@@ -41,6 +41,8 @@ export interface AsyncContextCell {
   active: boolean;
   /** Ends that, for a realm whose next program is another process; `false`: a slot cannot go back. */
   off?: () => boolean;
+  /** An eval of the embedder ran: its code lives beside every program after it, so none ends that. */
+  evals?: true;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
@@ -451,10 +453,11 @@ function carriedThen(then: Callback): Callback {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  const slots: [object, string, PropertyDescriptor][] = [];
+  const slots: [object, string, PropertyDescriptor | undefined][] = [];
   const define = (target: object, name: string, value: unknown): void => {
-    const slot = getOwnPropertyDescriptor(target, name) as PropertyDescriptor;
-    setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
+    // None: `queueMicrotask` of a Worker is its prototype's, and the wrapper, not configurable, cannot go.
+    const slot = getOwnPropertyDescriptor(target, name);
+    if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
     slots.push([target, name, slot]);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
@@ -464,7 +467,7 @@ export function activateAsyncContext(): void {
     let back = true;
     for (let i = 0; i < slots.length; i++) {
       const [target, name, slot] = slots[i] as (typeof slots)[number];
-      back = reflectDefineProperty(target, name, slot) && back;
+      back = slot !== undefined && reflectDefineProperty(target, name, slot) && back;
     }
     return back;
   };

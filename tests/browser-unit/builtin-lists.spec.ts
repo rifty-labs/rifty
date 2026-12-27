@@ -242,6 +242,47 @@ test("node:buffer's atob and btoa work in the embedder's page and Worker", async
   expect(calls).toEqual({ inPage: nodeCalls, inWorker: nodeCalls });
 });
 
+test("an AsyncLocalStorage keeps its store in the embedder's page and Worker", async ({ page }) => {
+  await gotoHarness(page);
+  const stores = await page.evaluate(
+    async ({ root, source }) => {
+      const src = `/@fs${root}/packages/runtime-js/src`;
+      const { createModuleLoader } = await import(`${src}/module-loader/index.ts`);
+      const { spawnRuntime } = await import(`${src}/index.ts`);
+      const { MemoryFsSync } = await import(`/@fs${root}/packages/vfs/src/internal/index.ts`);
+      const fs = new MemoryFsSync();
+      fs.loadFixture({ '/store.cjs': `module.exports = ${source}` });
+      const inPage = await (createModuleLoader(fs).require('/store.cjs') as Promise<string>);
+      const runtime = spawnRuntime({ workerUrl: `${src}/worker-entry.ts` });
+      try {
+        const inWorker = new Promise((resolve) =>
+          runtime.on((event: { type: string; chunk: string }) => {
+            if (event.type === 'stdout') resolve(event.chunk.trim());
+          }),
+        );
+        const result = await runtime.eval(
+          `${source}.then((stores) => process.stdout.write(stores)); undefined`,
+        );
+        return { inPage, inWorker: result.ok ? await inWorker : result.error.message };
+      } finally {
+        runtime.dispose();
+      }
+    },
+    {
+      root: workspacePath,
+      source: `(() => {
+        const als = new (require('node:async_hooks').AsyncLocalStorage)();
+        const seen = [];
+        const see = () => seen.push(als.getStore());
+        return als.run('kept', () => Promise.resolve().then(see)
+          .then(() => new Promise((done) => queueMicrotask(() => { see(); done(); })))
+          .then(() => seen.join()));
+      })()`,
+    },
+  );
+  expect(stores).toEqual({ inPage: 'kept,kept', inWorker: 'kept,kept' });
+});
+
 const noCoiRealms = `${print}
 const { exec, fork, spawn } = require('node:child_process');
 const next = (start) => new Promise((done) => start().on('exit', done));

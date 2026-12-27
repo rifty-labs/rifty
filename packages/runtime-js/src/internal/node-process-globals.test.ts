@@ -149,8 +149,18 @@ process.stdout.write(JSON.stringify({ result, restored: before === slots() }));`
 
 // ADR-0636 §5: the program that reads `AsyncLocalStorage` pays, not the next one of its realm.
 it.each([
-  ['the first program that reads it', '', [true, false, true]],
-  ['one started while another has it', 'asyncLocalStorage();', [true, true, true]],
+  ['the first program that reads it', '', [true, false, true, true]],
+  [
+    "a realm whose queueMicrotask is its prototype's: the Worker goes",
+    'Object.setPrototypeOf(globalThis, { queueMicrotask }); delete globalThis.queueMicrotask;',
+    [true, false, false, true],
+  ],
+  ['one started while another has it', 'asyncLocalStorage();', [true, true, true, true]],
+  [
+    'one beside an eval, whose code outlives it',
+    'asyncContext.evals = true;',
+    [true, true, true, false],
+  ],
 ])('AsyncLocalStorage of %s', (_, before, expected) => {
   const code = `import { asyncContext, asyncLocalStorage } from '@riftydev/io/internal';
 import { NodeProcess } from './src/builtins/process.ts';
@@ -167,8 +177,8 @@ const during = asyncContext.active;
 ${before === '' ? 'Promise.prototype.then = start[1].value; globalThis.queueMicrotask = () => {}; Object.prototype.get = () => {};' : ''}
 const { retire } = restore();
 delete Object.prototype.get;
-const back = slots().every((slot, i) => Object.keys(slot).every((key) => slot[key] === start[i][key]));
-process.stdout.write(JSON.stringify([during, asyncContext.active, back && !retire]));`;
+const back = slots().every((slot, i) => Object.keys(start[i] ?? {}).every((key) => slot[key] === start[i][key]));
+process.stdout.write(JSON.stringify([during, asyncContext.active, !retire, back]));`;
   const child = spawnSync(TSX, ['--input-type=module', '--eval', code], {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
     encoding: 'utf8',

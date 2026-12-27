@@ -157,7 +157,7 @@ export function captureNodeProcessIdentity(process: object) {
   return () => {
     const result = restore();
     // The next program pays for no `AsyncLocalStorage` of this one, and gets none of what it put over it.
-    if (!active && asyncContext.off?.() === false) result.retire = true;
+    if (!active && !asyncContext.evals && asyncContext.off?.() === false) result.retire = true;
     if (!setPrototype(process, prototype)) result.retire = true;
     if (chdirPrototype !== undefined && !setPrototype(chdir, chdirPrototype)) result.retire = true;
     if (extensible && !reflectIsExtensiblePrimordial(process)) result.retire = true;
