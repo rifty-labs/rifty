@@ -27,6 +27,7 @@ import { type Row, SECRETS } from './rows.ts';
 const PUBLIC = '/home/project';
 const ROOT = '/projects/app/tree';
 const PROXY = 'https://proxy.test/npm';
+const RESOLVER = 'https://eddy.test/resolve';
 const NPMJS = 'https://registry.npmjs.org';
 const GUEST = { project: PUBLIC, home: '/home/rifty', usr: '/usr/local' } as const;
 const encoder = new TextEncoder();
@@ -41,9 +42,15 @@ const quoted = (word: string) => `'${guest(word)}'`;
 /** The network of a page; `refusal`: its answer to an address, when it is not the package. */
 export function createNetwork(refusal?: (address: string) => Response | undefined) {
   const asked: string[] = [];
+  /** Of Eddy, which is down. */
+  const resolved: string[] = [];
   const respond = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     // Of one path the same address.
     const address = String(input).replace(PROXY, NPMJS).replace('%2F', '%2f');
+    if (address.startsWith(RESOLVER)) {
+      resolved.push(address);
+      return new Response('', { status: 503 });
+    }
     const key = new Headers(init?.headers).get('authorization') ?? '-';
     asked.push(`${address} ${key}`);
     const refused = refusal?.(address);
@@ -51,7 +58,7 @@ export function createNetwork(refusal?: (address: string) => Response | undefine
     const body = answer(address);
     return new Response(body as BodyInit | null, { status: body === null ? 404 : 200 });
   };
-  return { asked, fetch: respond };
+  return { asked, resolved, fetch: respond };
 }
 
 function write(fs: FsSync, path: string, text: string) {
@@ -170,7 +177,7 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
     },
     log: say,
     registry: createProxiedRegistryClient({ proxyPrefix: PROXY }),
-    resolverUrl: () => undefined,
+    resolverUrl: () => RESOLVER,
     resolverBundleBaseUrl: () => undefined,
     resolverPin: () => undefined,
   });

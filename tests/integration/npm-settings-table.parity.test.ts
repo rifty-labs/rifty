@@ -35,6 +35,8 @@ const byRifty = ({ error, ...rest }: Reading) => ({
       : (Object.keys(SAYS).find((code) => SAYS[code]!.test(error)) ?? error),
 });
 
+const NPMJS = 'https://registry.npmjs.org/';
+let eddy = 0;
 const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
 afterAll(() => vi.unstubAllGlobals());
@@ -57,8 +59,13 @@ describe.each(Object.entries(WAYS))('%s', (way, rows) => {
   it.each([...groups])('%s', async (_group, members) => {
     const differs: string[] = [];
     for (const id of members) {
+      network.resolved.length = 0;
       const ours = byRifty(await riftyReading(way as Way, ROWS[id]!, network.asked));
       const npm = byNpm(npmDid(id));
+      // Eddy knows the common registry alone.
+      if (network.resolved.length > 0 && npm.asked.some((one) => !one.startsWith(NPMJS)))
+        differs.push(`${id}: asks Eddy`);
+      eddy += network.resolved.length;
       for (const key of ['asked', 'said', 'lock', 'fails'] as const) {
         const [mine, its] = [ours[key], npm[key]].map((one) => [one].flat().join('\n    '));
         if (mine !== its) differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);
@@ -70,6 +77,10 @@ describe.each(Object.entries(WAYS))('%s', (way, rows) => {
 
 const ofTarball = (body: string, status: number) => (address: string) =>
   address.endsWith('.tgz') ? new Response(body, { status }) : undefined;
+it('Eddy is asked where it may be', () => {
+  expect(eddy).toBeGreaterThan(0);
+});
+
 /** `riftyReading` throws when what is printed or written has a key. */
 it.each<[string, (address: string) => Response | undefined]>([
   ['401', () => new Response('{}', { status: 401 })],
