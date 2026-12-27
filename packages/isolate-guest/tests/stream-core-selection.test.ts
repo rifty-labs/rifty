@@ -151,10 +151,7 @@ globalThis.probe = () => {
         "((setPrimordials) => {\n'use strict';\n".length,
         -'return { createNodeStreamCore, evaluateNodeZlib };\n})'.length,
       )
-      .replace(
-        /^const (?=(?:BINDINGS|INTERNAL_BINDINGS|PROCESS_MEMBERS) = )/gm,
-        'export const ',
-      )
+      .replace(/^const (?=(?:BINDINGS|INTERNAL_BINDINGS|PROCESS_MEMBERS) = )/gm, 'export const ')
       .replace(/^(?=function createNodeStreamCore\()/m, 'export default ')
       .replace(/^(?=function evaluateNodeZlib\()/m, 'export ')
       .split(
