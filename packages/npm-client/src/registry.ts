@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Registry client. Pluggable fetcher so tests can mock.
  *
@@ -133,6 +133,14 @@ export interface PackageRegistry {
     url: string,
     options?: { readonly signal?: AbortSignal; readonly packageName?: string },
   ): Promise<Uint8Array>;
+}
+
+/** npm would send a login there. The gap is rifty's, not the registry's: it stops an install that can
+ * do without the package too. */
+export class RegistryKeyRefusal extends NotImplementedError {
+  constructor(hint: string) {
+    super('npm.registry-key', hint);
+  }
 }
 
 function registryAbort(signal: AbortSignal, label: string): Error {

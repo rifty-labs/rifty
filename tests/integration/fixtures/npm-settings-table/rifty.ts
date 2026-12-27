@@ -21,7 +21,7 @@ import { createOwnerPackageState } from '../../../../packages/workbench/src/work
 import { createOwnerVfsAuthorityComposition } from '../../../../packages/workbench/src/workers/owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from '../../../../packages/workbench/src/workers/project-terminal-namespace.ts';
 import { createWorkbenchProjectRuntime } from '../../../../packages/workbench/src/workers/workbench-project-runtime.ts';
-import { MANIFEST, type Reading, answer, reading } from './registry.ts';
+import { type Reading, answer, manifestOf, reading } from './registry.ts';
 import { type Row, SECRETS, TERMINAL } from './rows.ts';
 
 const PUBLIC = '/home/project';
@@ -65,8 +65,8 @@ function write(fs: FsSync, path: string, text: string) {
   fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(path, encoder.encode(text));
 }
-function fill(fs: FsSync, { files, cwd = '', lock }: Row) {
-  write(fs, `${PUBLIC}/package.json`, MANIFEST);
+function fill(fs: FsSync, { files, cwd = '', lock, optional }: Row) {
+  write(fs, `${PUBLIC}/package.json`, manifestOf({ optional }));
   if (lock !== undefined) write(fs, `${PUBLIC}/package-lock.json`, lock);
   for (const [path, text] of Object.entries(files)) write(fs, guest(path), guest(text));
   fs.mkdirSync(`${PUBLIC}/${cwd}`, { recursive: true });
@@ -160,7 +160,7 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
     cfg: {
       ...{ runtime: 'node-cli' as const, root: ROOT, entryPath: `${ROOT}/index.js` },
       ...{ packageName: 'app', packageVersion: '1.0.0', installDeps: {}, seedFiles: {} },
-      packageJson: MANIFEST,
+      packageJson: manifestOf(row),
     },
     ...{ templateId: 'app', slug: 'app', fromScratch: !!row.fromScratch },
   };

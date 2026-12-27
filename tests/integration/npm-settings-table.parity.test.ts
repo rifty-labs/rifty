@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { npmReader } from './fixtures/npm-settings-table/npm.ts';
 import type { Reading } from './fixtures/npm-settings-table/registry.ts';
 import { type Way, createNetwork, riftyReading } from './fixtures/npm-settings-table/rifty.ts';
-import { ROWS, type Row, TERMINAL } from './fixtures/npm-settings-table/rows.ts';
+import { ROWS, type Row, TERMINAL, installedFrom } from './fixtures/npm-settings-table/rows.ts';
 
 const recorded = JSON.parse(
   await readFile(new URL('fixtures/npm-settings-table/recorded.json', import.meta.url), 'utf8'),
@@ -39,22 +39,32 @@ const byRifty = ({ error, ...rest }: Reading) => ({
 
 const NPMJS = 'https://registry.npmjs.org/';
 let eddy = 0;
+/** Whether `setting` is given there, with a login: a key, or an address that has one. */
+function hasLogin({ files, env, args, lock }: Row, setting: string, from: string): boolean {
+  if (from === 'package-lock.json') return /"resolved":"https:\/\/[^/"]+@/.test(lock ?? '');
+  const lines =
+    from === 'environment'
+      ? Object.entries(env).map((one) => one.join('=').replace(/^npm_config_/i, ''))
+      : from === 'command line options'
+        ? args.map((one) => one.replace(/^--/, ''))
+        : (files[from] ?? '').split('\n');
+  const isLogin = setting.startsWith('//') ? /./ : /^(?:https?:\/\/)?[^/@]+@/;
+  return lines.some(
+    (line) => line.startsWith(`${setting}=`) && isLogin.test(line.slice(setting.length + 1)),
+  );
+}
 /** Where npm sends a key, rifty stops: it names the setting and where it is, and asks no such address. */
 function refusesKey(id: string, ours: Reading): boolean {
   const npm = npmDid(id);
-  const { files, lock } = ROWS[id]!;
   const said = /npm\.registry-key \((\S+) in (.+): npm would send a login to (\S+), /.exec(
     ours.error ?? '',
   );
   // Of two failures either comes first.
   if (said === null) return !!npm.error && byRifty(ours).fails === npm.error;
   const [, setting, from, address] = said;
-  const text = from === 'package-lock.json' ? lock : files[from!];
-  const isThere =
-    ['environment', 'command line options'].includes(from!) || text?.includes(setting!);
   const unkeyed = byNpm(npm).asked.filter((one) => one.endsWith(' -'));
   return (
-    !!isThere &&
+    hasLogin(ROWS[id]!, setting!, from!) &&
     npm.asked.some((one) => one.startsWith(address!)) &&
     ours.asked.every((one) => unkeyed.includes(one))
   );
@@ -114,6 +124,21 @@ const ofTarball = (body: string, status: number) => (address: string) =>
   address.endsWith('.tgz') ? new Response(body, { status }) : undefined;
 it('Eddy is asked where it may be', () => {
   expect(eddy).toBeGreaterThan(0);
+});
+
+it.each([
+  ['the common registry', 'https://registry.npmjs.org'],
+  ['another', 'https://other.test'],
+])('no lock, node_modules from %s: the new lock keeps it', async (_name, base) => {
+  const npm = await npmReader();
+  const row = installedFrom(base);
+  const its = await npm.read(row);
+  await npm.close();
+  expect(its.lock).toHaveLength(2);
+  network.resolved.length = 0;
+  expect((await riftyReading('typed', row, network.asked)).lock).toEqual(its.lock);
+  // The resolver has the common registry's alone.
+  expect(network.resolved.length > 0).toBe(base.includes('npmjs'));
 });
 
 /** `riftyReading` throws when what is printed or written has a key. */

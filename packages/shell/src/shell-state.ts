@@ -1,12 +1,30 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
 import type { ChildCommandFound } from './exec-commands.ts';
 import { Jobs } from './jobs.ts';
+import { physicalCwd, reach } from './program-dirs.ts';
 import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
+
+/** What a shell started with `given` has: its own `PWD`, and `OLDPWD`, are its programs' too. */
+export function inherited(
+  given: { readonly env: Readonly<Record<string, string>>; readonly cwd: string },
+  bash: boolean,
+  fs: () => FsSync,
+) {
+  const { PWD = '', OLDPWD, ...rest } = given.env;
+  const at = (path: string) => physicalCwd(fs(), path);
+  // An inherited `PWD` stays when it names the cwd, which is getcwd's to dash.
+  const cwd =
+    PWD.startsWith('/') && at(PWD) === at(given.cwd) ? PWD : bash ? given.cwd : at(given.cwd);
+  const isOld = bash ? OLDPWD && reach(fs(), cwd, OLDPWD).kind === 'dir' : OLDPWD !== undefined;
+  const env: Record<string, string> = { ...rest, PWD: cwd, ...(isOld && { OLDPWD }) };
+  return { cwd, env, exported: [...Object.keys(env), ...(bash ? ['OLDPWD'] : [])] };
+}
 
 /** `exit`, or an error that ends the (sub)shell. */
 export class Exit {
@@ -114,6 +132,16 @@ export class State {
     public params: readonly string[] = [],
     readonly jobs = new Jobs(),
   ) {}
+
+  /** `cd`. */
+  move(path: string, bash: boolean): void {
+    const from = this.vars.get('PWD') ?? (bash ? undefined : this.cwd);
+    if (from === undefined) this.vars.delete('OLDPWD');
+    else this.vars.set('OLDPWD', from);
+    this.vars.set('PWD', path);
+    if (!bash) this.exported.add('OLDPWD').add('PWD');
+    this.cwd = path;
+  }
 
   /** The variables bash keeps itself, a terminal's shell among them; `uid`: whose it is. */
   keep(uid?: number): this {

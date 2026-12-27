@@ -1,1 +1,1 @@
-- A program started by a typed line has `PWD`, and `OLDPWD` after a `cd`, as from bash.
+- `PWD` and `OLDPWD` are exported variables of a typed line's shell, as in bash: its programs have them, and `unset`, `export -n`, an empty value and `local` count. An inherited `PWD` of another directory is not taken.

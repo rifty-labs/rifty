@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractNpm } from '../../../browser-unit/fixtures/npm-express/oracle.ts';
-import { MANIFEST, type Reading, answer, reading } from './registry.ts';
+import { type Reading, answer, manifestOf, reading } from './registry.ts';
 import type { Row } from './rows.ts';
 
 const redirect = (port: number) => `
@@ -41,7 +41,7 @@ export async function npmReader(): Promise<{
   await writeFile(preload, redirect((server.address() as AddressInfo).port));
   let runs = 0;
   return {
-    async read({ files, env, args, cwd = '', lock }) {
+    async read({ files, env, args, cwd = '', lock, optional }) {
       const run = `run-${++runs}`;
       const root = join(scratch, run);
       const real = (text: string) => text.replace(/<(project|home|usr)>/g, `${root}/$1`);
@@ -49,7 +49,7 @@ export async function npmReader(): Promise<{
         await mkdir(dirname(real(path)), { recursive: true });
         await writeFile(real(path), real(text));
       };
-      await write('<project>/package.json', MANIFEST);
+      await write('<project>/package.json', manifestOf({ optional }));
       if (lock !== undefined) await write('<project>/package-lock.json', lock);
       for (const [path, text] of Object.entries(files)) await write(path, text);
       for (const path of ['<home>', '<usr>', `<project>/${cwd}`])

@@ -19,7 +19,7 @@ proxy of the embedder has no such limit, and is someone else's server.
 
 - One composition by the package's name (`glue/npm-registries.ts`) over two clients. The proxy's
   client is never handed a key. Where npm's `auth.js` picks one for another registry, the install stops
-  before the request with `npm.registry-key`, the setting's name and its file: no key leaves the page
+  before the request with `npm.registry-key`, the setting's name and its file, whoever can do without the package: no key leaves the page
   yet (`backlog/npm-client/npm-registry-keys.md`). A key of no asked registry changes nothing.
 - The proxy serves npm's registry and `registryOrigin`, in any directory of it. All the rest is direct.
 - A refusal names the registry and the reason. It never goes on to the common registry.
@@ -39,7 +39,7 @@ proxy of the embedder has no such limit, and is someone else's server.
   was wrong each time: three reviews found a registry or a key that npm would not have used. What the
   settings come to is compared with npm over every combination
   (`tests/integration/npm-settings-table.parity.test.ts`).
-- A project's packages are asked from the resolver only once its settings and its lock are read, and only
+- A project's packages are asked from the resolver only once its settings and its lock (without one, npm's record in `node_modules`) are read, and only
   when all of them are in the connected registry.
 - The settings are read where they lie, on each command; a key is in no lock, log, error or environment
   that npm keeps it out of.

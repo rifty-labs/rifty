@@ -254,3 +254,27 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
     expect(stdout).toBe('[] 0\n3\n');
   });
 });
+
+describe('an inherited PWD and OLDPWD: as live bash', () => {
+  const dirs = 'echo "[$PWD][$OLDPWD]"; env | grep ^PWD=; env | grep ^OLDPWD=';
+  it.each([
+    { PWD: '/not-the-cwd' },
+    { PWD: 'relative' },
+    { PWD: '/usr' },
+    { OLDPWD: '/not-present' },
+    { OLDPWD: 'relative' },
+    { OLDPWD: '/usr/bin' },
+    { PWD: '/usr', OLDPWD: '' },
+  ] as Record<string, string>[])('%j', async (env) => {
+    for (const line of [dirs, `cd bin; ${dirs}`]) {
+      const fileSystem = new MemoryFsSync();
+      fileSystem.mkdirSync('/usr/bin', { recursive: true });
+      const shell = new Shell({ cwd: '/usr', env: { ...ENV, ...env }, fileSystem });
+      const live = spawnSync('bash', ['-c', line], {
+        ...{ cwd: '/usr', encoding: 'utf8' },
+        env: { ...ENV, ...env },
+      });
+      expect((await shell.run(line)).stdout, line).toBe(live.stdout);
+    }
+  });
+});

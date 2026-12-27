@@ -41,12 +41,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   exported one.
 - **`set -x`: what a command itself assigns** (`x=7 cmd`, in `sh -c` too) is not yet seen by its trace's
   `PS4='$x '`; `export A=1 2> log` traces `A=1` outside the log.
-- **`local PWD` in a function that runs `cd`**: `$PWD` is the new directory after it, too; bash and dash
-  give the caller's back.
 - **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
 - **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
   the outer value.
-- **`PWD` after an `unset`** still expands, and a program has it.
 - **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).

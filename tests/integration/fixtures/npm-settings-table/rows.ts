@@ -1,4 +1,5 @@
 /** Combinations of npm's settings: each source of a registry and of a key with each other one. */
+import { requests } from './registry.ts';
 
 /** `<project>`, `<home>`, `<usr>` in any text are the directories of whoever runs it. */
 export interface Row {
@@ -8,6 +9,8 @@ export interface Row {
   /** Below the project; default: its root. */
   readonly cwd?: string;
   readonly lock?: string;
+  /** `@acme/scoped` is one of `optionalDependencies`. */
+  readonly optional?: boolean;
   /** The project is made from a template; npm knows nothing of it. */
   readonly fromScratch?: boolean;
 }
@@ -211,14 +214,13 @@ const GLOBAL_PREFIX = product(
 );
 
 /** A lock whose packages are at `base`. */
-function lockAt(base: string): string {
-  const dependencies = { '@acme/scoped': '1.0.0', plain: '1.0.0' };
-  const packages: Record<string, object> = {
-    '': { name: 'app', version: '1.0.0', dependencies },
-  };
-  for (const name of Object.keys(dependencies))
+function lockAt(base: string, optional = false): string {
+  const asked = requests(optional);
+  const packages: Record<string, object> = { '': { name: 'app', version: '1.0.0', ...asked } };
+  for (const name of ['@acme/scoped', 'plain'])
     packages[`node_modules/${name}`] = {
       version: '1.0.0',
+      ...(asked.optionalDependencies?.[name] && { optional: true }),
       resolved: `${base}/${name}/-/${name.split('/').at(-1)}-1.0.0.tgz`,
     };
   return JSON.stringify({ name: 'app', version: '1.0.0', lockfileVersion: 3, packages });
@@ -301,6 +303,36 @@ const LOCKED_INSTALL = product('install over a lock', {}, [
     'replace always': file(PROJECT, 'replace-registry-host=always'),
   },
 ]);
+/** node_modules whose packages came from `base`, and no lock: npm takes it as it is. */
+export function installedFrom(base: string): Row {
+  const { packages } = JSON.parse(lockAt(base)) as { packages: Record<string, object> };
+  const { '': _root, ...installed } = packages;
+  const files = Object.keys(installed).map((path) => {
+    const manifest = { name: path.replace('node_modules/', ''), version: '1.0.0' };
+    return [`<project>/${path}/package.json`, JSON.stringify(manifest)];
+  });
+  const record = { name: 'app', version: '1.0.0', lockfileVersion: 3, packages: installed };
+  files.push(['<project>/node_modules/.package-lock.json', JSON.stringify(record)]);
+  return { files: Object.fromEntries(files), env: {}, args: ['install'] };
+}
+/** A package the project can do without: a registry rifty may not ask is not one that has it not. */
+const OPTIONAL = product('an optional package', { optional: true, args: [] }, [
+  {
+    install: { args: ['install'] },
+    'install over a lock': { args: ['install'], lock: lockAt('https://own.test', true) },
+    ci: { args: ['ci'], lock: lockAt('https://own.test', true) },
+  },
+  {
+    '-': {},
+    'a scope': file(PROJECT, '@acme:registry=https://own.test/'),
+    'the common one': file(PROJECT, 'registry=https://own.test/'),
+  },
+  {
+    '-': {},
+    'a key': file(PROJECT, '//own.test/:_authToken=t0ken'),
+    'a key of another host': file(PROJECT, '//other.test/:_authToken=t0ken'),
+  },
+]);
 /** A value npm does not take. */
 const WRONG = product('a wrong value', {}, [
   Object.fromEntries(
@@ -355,6 +387,7 @@ export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...LOCKED,
   ...VARIABLES,
   ...LOCKED_INSTALL,
+  ...OPTIONAL,
   ...WRONG,
   ...WORDS,
 ]);

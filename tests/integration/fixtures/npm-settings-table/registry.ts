@@ -9,10 +9,15 @@ import {
 } from '../../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
 const NAMES = ['@acme/scoped', 'plain'];
-export const MANIFEST = `${JSON.stringify({
-  ...{ name: 'app', version: '1.0.0' },
-  dependencies: Object.fromEntries(NAMES.map((name) => [name, '1.0.0'])),
-})}\n`;
+/** `optional`: the project can do without the scoped one. */
+export function requests(optional = false) {
+  const [scoped, plain] = NAMES.map((name) => ({ [name]: '1.0.0' }));
+  return optional
+    ? { dependencies: plain, optionalDependencies: scoped }
+    : { dependencies: { ...scoped, ...plain } };
+}
+export const manifestOf = ({ optional }: { readonly optional?: boolean }) =>
+  `${JSON.stringify({ name: 'app', version: '1.0.0', ...requests(optional) })}\n`;
 
 const tarballs = new Map<string, Uint8Array>();
 for (const name of NAMES) {

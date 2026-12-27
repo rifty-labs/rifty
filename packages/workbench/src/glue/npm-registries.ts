@@ -3,8 +3,8 @@
  * What the registry proxy serves goes through it; any other registry is asked from here. No request
  * carries a key: where npm would send one (npm-registry-fetch `auth.js`) there is a refusal.
  */
-import { NotImplementedError, fetchHost } from '@riftydev/io/internal/primitives';
-import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
+import { fetchHost } from '@riftydev/io/internal/primitives';
+import { type PackageRegistry, RegistryClient, RegistryKeyRefusal } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
 
@@ -69,7 +69,7 @@ export function projectRegistry(
 
   /** Arborist's, then pacote's `remote.js`: a lock names npm's registry for whichever is the common
    * one. Each has its login or leaves it as npm does. */
-  const replaced = (resolved: string): string => {
+  const replaced = (resolved: string): Address => {
     addressOf(common, 'registry');
     const registry = new URL(common);
     const set = setting('replace-registry-host') ?? 'npmjs';
@@ -87,15 +87,15 @@ export function projectRegistry(
       if (prefix) url.pathname = path + url.pathname.slice(prefix.length);
       else if (path && !under(url.pathname, path)) url.pathname = path + url.pathname;
     }
-    if (set === 'never' || (set !== 'always' && host !== url.host)) return url.href;
-    return new URL(url.pathname, registry).href;
+    if (set === 'never' || (set !== 'always' && host !== url.host))
+      return addressOf(url.href, 'resolved');
+    return addressOf(new URL(url.pathname, registry).href, 'registry');
   };
 
   const direct = (baseUrl: string, key?: string) => {
     if (key !== undefined) {
       const from = config.data.get(config.find(key) ?? '')?.source ?? 'package-lock.json';
-      throw new NotImplementedError(
-        'npm.registry-key',
+      throw new RegistryKeyRefusal(
         `${key} in ${from}: npm would send a login to ${new URL(baseUrl).origin}/, rifty does not yet`,
       );
     }
@@ -138,7 +138,7 @@ export function projectRegistry(
     },
     async getTarball(resolved, options = {}) {
       const { url } = addressOf(resolved, 'package address');
-      const { url: at, login } = addressOf(replaced(resolved), 'resolved');
+      const { url: at, login } = replaced(resolved);
       const from = registryOf(options.packageName ?? '').url;
       const key = keyOf({ url: at, login }, options.packageName);
       // An address the connected registry itself names: its client knows the way there.
@@ -156,7 +156,7 @@ export function projectRegistry(
     const address = /^@.+:registry$/.test(key) ? setting(key) : undefined;
     own ||= address !== undefined && isOwn(address);
   }
-  const isForeign = (resolved: string) => proxied(new URL(replaced(resolved))) === undefined;
+  const isForeign = (resolved: string) => proxied(replaced(resolved).url) === undefined;
   return { registry, own, isForeign };
 }
 
@@ -168,8 +168,11 @@ export async function installRegistry(
   connected: RegistryClient,
 ): Promise<{ readonly registry: PackageRegistry; readonly common: boolean }> {
   const { registry, own, isForeign } = projectRegistry(config, connected);
-  const lock = `${cwd}/package-lock.json`;
-  if (own || !(await vfs.exists(lock))) return { registry, common: !own };
+  if (own) return { registry, common: false };
+  // npm takes a tree without a lock from what node_modules says it is.
+  let lock = `${cwd}/package-lock.json`;
+  if (!(await vfs.exists(lock))) lock = `${cwd}/node_modules/.package-lock.json`;
+  if (!(await vfs.exists(lock))) return { registry, common: true };
   try {
     const { packages } = JSON.parse(await vfs.readFileText(lock)) as {
       readonly packages?: Readonly<Record<string, { readonly resolved?: unknown }>>;
