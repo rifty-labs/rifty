@@ -62,7 +62,6 @@ export class ServerSocket extends Duplex implements MessageSocket {
   /** The response is closed; the program may read its upload on. */
   #released = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #expire = (): void => {};
   #unread: ReturnType<typeof setTimeout> | undefined;
   /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
   readonly #held: { run: Done }[] = [];
@@ -235,23 +234,25 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   setTimeout(msecs: unknown, callback?: () => void): this {
     this.timeout = timerDuration(msecs, 'msecs');
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.timeout !== 0 && !this.destroyed) {
+      this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+      this.#timer.unref?.();
+    }
     if (callback) {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    // In the async context of this call, whoever moves the bytes.
-    this.#expire = bindFrame(() => void this.emit('timeout'));
-    ServerSocket.activity(this);
     return this;
   }
 
-  /** Body bytes moved in either direction: the idle timer starts over. `false`: nobody gets them. */
+  /**
+   * Body bytes moved in either direction: the idle timer starts over, in the
+   * async context of its `setTimeout()` (as Node). `false`: nobody gets them.
+   */
   static activity(socket: ServerSocket): boolean {
-    clearTimeout(socket.#timer);
-    if (socket.timeout && !socket.destroyed) {
-      socket.#timer = setTimeout(socket.#expire, socket.timeout);
-      socket.#timer.unref?.();
-    }
+    socket.#timer?.refresh();
     return !socket.destroyed;
   }
 

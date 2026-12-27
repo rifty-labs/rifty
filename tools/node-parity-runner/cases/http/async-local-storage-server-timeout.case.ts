@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // `'timeout'` of a request, its response and their socket is heard in the store of the `setTimeout()`,
-// though a write of another store started the wait again.
+// though a write of another store started the wait again. Once it fired, in that of the write.
 export default {
   kind: 'http',
   patchesSharedRealm: true,
@@ -14,6 +14,14 @@ export default {
       '/request': (req, res, heard) => req.setTimeout(60, heard),
       '/response': (req, res, heard) => res.setTimeout(60, heard),
       '/socket': (req, res, heard) => req.socket.setTimeout(60, heard),
+      '/twice': (req, res, heard) => {
+        res.once('timeout', () => {
+          console.log(req.url, 'first', S.getStore());
+          res.once('timeout', heard);
+          setTimeout(() => S.run('second writer', () => res.write('y')), 20);
+        });
+        res.setTimeout(60);
+      },
     };
     const server = http.createServer((req, res) => {
       S.run('setter', () => setters[req.url](req, res, () => {

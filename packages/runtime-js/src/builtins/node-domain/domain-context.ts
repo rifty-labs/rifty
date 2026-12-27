@@ -100,6 +100,13 @@ export function carryDomains(
     // Its own frame again is a callback rifty bound twice.
     const domain = frame === found ? undefined : domainOf(frame as Frame | null);
     enter(domain);
+    // Called by a run in a domain, for a frame that has none: not in that one.
+    const around: Domain[] = [];
+    if (depth > 0 && domain === undefined && frame !== found)
+      for (let entered = active(); entered; entered = active()) {
+        around.push(entered);
+        entered.exit();
+      }
     current = frame as Frame | null;
     depth++;
     let result: unknown;
@@ -111,6 +118,7 @@ export function carryDomains(
       throw error;
     } finally {
       depth--;
+      for (let i = around.length - 1; i >= 0; i--) (around[i] as Domain).enter();
       current = found;
     }
     domain?.exit();

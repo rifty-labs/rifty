@@ -36,6 +36,20 @@ export default {
         S.run('server setter', () => c.setTimeout(10, () => {}));
         S.run('writer', () => { s.write('x'); c.write('x'); });
       },
+      // A timer that fired is a new one, of whoever starts it again.
+      'timed out twice': (s) => {
+        let times = 0;
+        s.on('timeout', () => {
+          s.seen('timeout ' + ++times);
+          if (times > 1) s.destroy();
+          else later(() => S.run('writer', () => s.write('')));
+        });
+        S.run('setter', () => s.setTimeout(30));
+      },
+      'timed out by a call inside the call': (s) => {
+        s.on('newListener', (name) => name === 'timeout' && S.run('inner', () => s.setTimeout(20)));
+        S.run('setter', () => s.setTimeout(60, () => s.destroy()));
+      },
       'timed out under a write that got on': (s, c) => {
         c.on('data', () => c.bytesRead > 125000 && c.pause());
         S.run('setter', () => s.setTimeout(100, () => { s.destroy(); c.destroy(); }));

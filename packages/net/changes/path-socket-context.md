@@ -1,2 +1,2 @@
-- Events of a socket connected by path run in Node's `AsyncLocalStorage` store: a late write's callback, `'drain'` and `'finish'` in the writer's, `'close'` in that of the `connect()`, `'timeout'` in that of the `setTimeout()`. They read the store of whoever connected, destroyed it or wrote last.
+- Events of a socket connected by path run in Node's `AsyncLocalStorage` store: a late write's callback, `'drain'` and `'finish'` in the writer's, `'close'` in that of the `connect()`, `'timeout'` in that of the `setTimeout()`, the innermost if they nest. They read the store of whoever connected, destroyed it or wrote last.
 - `'timeout'` of an HTTP server's response and socket runs in the store of its `setTimeout()`. It read the store of the last write.
