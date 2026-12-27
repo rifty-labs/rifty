@@ -1160,7 +1160,7 @@ async function installConsumer(plan, tempRoot, workspaceTarballs, externalTarbal
     recursive: true,
     filter: (path) =>
       plan.proof !== 'embed' ||
-      !/^(node_modules|dist|public|\.env.*)$/u.test(relative(fixture, path)),
+      !/^(node_modules|dist|build|\.env.*)$/u.test(relative(fixture, path)),
   });
   // Only this proof's closure: the same first-party deps and registry it had installing alone.
   const tarballs = new Map(

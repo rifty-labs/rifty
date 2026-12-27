@@ -18,6 +18,7 @@ const host = {
 };
 
 export default defineConfig({
+  publicDir: 'build/public',
   server: host,
   preview: host,
   build: { target: 'es2022' },

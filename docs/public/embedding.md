@@ -15,7 +15,9 @@ runs on the host origin. Keep sensitive app data off that origin.
 
 1. Run [copy-assets.mjs](../../apps/embed-example/copy-assets.mjs) before
    `vite build` or `vite`. It copies the complete Workbench asset directory
-   to `public/rifty/` and its service worker to `public/sw.js`. Serve JS and
+   to `build/public/rifty/` and its service worker to `build/public/sw.js`.
+   The example sets `publicDir` to `build/public`. In an app with an existing
+   public directory, copy to that directory instead. Serve JS and
    WASM with their proper MIME types. Revalidate stable filenames on upgrades.
    QuickJS and the lazy runtime assets load beside their workers. SQLite is
    optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
