@@ -161,6 +161,21 @@ it('is silent of a directory that is itself ignored, and of one made again after
   await parcelWatcher.unsubscribe('/w', callback, options);
 });
 
+// Natively the thread pool decides: 1 run of 10 ends the second `subscribe` before the `unsubscribe`.
+it('calls made at once end in their order, and the last one holds', async () => {
+  const order: string[] = [];
+  const calls = (['subscribe', 'unsubscribe', 'subscribe'] as const).map((name) =>
+    parcelWatcher[name]('/w', callback, options).then(() => order.push(name)),
+  );
+  order.push('called');
+  await Promise.all(calls);
+  expect(order).toEqual(['called', 'subscribe', 'unsubscribe', 'subscribe']);
+  store.writeFileSync('/w/a.js', new Uint8Array([1, 2]));
+  await pass(300);
+  expect(heard.splice(0)).toEqual(['update /w/a.js']);
+  await parcelWatcher.unsubscribe('/w', callback, options);
+});
+
 it('calls no function once its `unsubscribe` is over', async () => {
   await parcelWatcher.subscribe('/w', callback, options);
   await pass(300);
