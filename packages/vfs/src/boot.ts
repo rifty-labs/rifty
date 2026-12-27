@@ -39,7 +39,7 @@ export async function initializeBackend(
   opfs: OpfsStorage | undefined,
   options?: VfsStorageOptions,
   onAdmission?: (event: ReplicaAdmissionEvent) => void,
-  /** Directories a replica with nothing restored opens with: no write, saved by its first mutation. */
+  /** Directories a replica opens with where it restored nothing at their paths: no write. */
   dirs?: readonly string[],
 ): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue; reason?: string }> {
   const storage = captureVfsStorageOptions(options);

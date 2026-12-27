@@ -23,7 +23,13 @@ import {
 } from './internal/sandbox-toolchain-realm.ts';
 import { composeRuntimeWorkerFs } from './internal/worker-fs-composition.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
-import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
+import {
+  type EvalRequest,
+  type EvalResult,
+  type HostMessage,
+  PROGRAM_DIRS,
+  type ToolchainWorkerMessage,
+} from './protocol.ts';
 import type { RuntimeProgram } from './runtime-program.ts';
 import {
   checkedRuntimeFsFlush,
@@ -57,9 +63,6 @@ export { checkedRuntimeFsFlush, handleWorkerFsRequest, serializeRuntimeError };
 type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {
   readonly pageMemory?: unknown;
 };
-
-/** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
-const PROGRAM_DIRS = ['/workspace', '/tmp'];
 
 /** Where a runtime Worker gets what runs a program. */
 export type RuntimeProgramSource =
@@ -213,9 +216,9 @@ export function bootRuntimeWorker(
     for (const dir of PROGRAM_DIRS) {
       try {
         if (!syncMirror().statSyncOrNull(dir)?.isDirectory) syncMirror().mkdirSync(dir, {});
-      } catch (err) {
+      } catch {
         // Saved bytes in its place stay the user's: the sandbox opens, so they can be moved.
-        post({ type: 'stderr', chunk: `[rifty] no directory ${dir}: ${(err as Error).message}\n` });
+        post({ type: 'stderr', chunk: `[rifty] ${dir} is not a directory\n` });
       }
     }
 

@@ -432,6 +432,8 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
     for (const file of state.files) {
       if (file.path.endsWith(suffix)) continue;
       fs.mkdirSync(dirname(file.path), { recursive: true });
+      // The boot's empty directory, where the image has a file.
+      if (runtimeBackend === 'memory') fs.rmSync(file.path, { recursive: true, force: true });
       fs.writeFileSync(file.path, file.data);
     }
     applyRecoveryLinksAndModes(fs, state);

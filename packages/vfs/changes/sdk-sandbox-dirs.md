@@ -1,1 +1,1 @@
-- `initializeBackend(opfs, options, onAdmission, dirs)` (internal): directories a replica with nothing restored opens with. Opening writes nothing; the first mutation saves them with the rest of the tree.
+- `initializeBackend(opfs, options, onAdmission, dirs)` (internal): directories a replica opens with where it restored nothing at their paths. Opening writes nothing.

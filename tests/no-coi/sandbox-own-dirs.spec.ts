@@ -190,7 +190,7 @@ test('a saved file in the place of /workspace is named and kept', async ({ page 
     entries: ['tmp', 'workspace'],
     output: 'mine\n',
   });
-  expect(again.opening).toBe('[rifty] no directory /workspace: EEXIST: /workspace\n');
+  expect(again.opening).toBe('[rifty] /workspace is not a directory\n');
 });
 
 /** `HEAD` of the namespace's stored tree, as bytes on the disk; `null`: nothing was ever saved. */
@@ -204,26 +204,31 @@ const readHead = (page: Page, namespace: string): Promise<string | null> =>
     );
   }, namespace);
 
-for (const kind of ['new', 'damaged'] as const)
-  test(`opening a ${kind} storage writes nothing; the first write saves the directories`, async ({
-    page,
-  }) => {
+for (const kind of ['new', 'damaged', 'saved without them'] as const)
+  test(`opening a storage writes nothing, its directories are there: ${kind}`, async ({ page }) => {
     await page.goto('/no-coi-harness.html');
     const namespace = `own-dirs-${kind}`;
-    const before = kind === 'new' ? null : 'DAMAGED';
-    if (before !== null)
-      await page.evaluate(
-        async ({ namespace, before }) => {
-          const origin = await navigator.storage.getDirectory();
-          const mount = await origin.getDirectoryHandle(namespace, { create: true });
-          const replica = await mount.getDirectoryHandle('.rifty-replica-v1', { create: true });
-          const handle = await replica.getFileHandle('HEAD', { create: true });
-          const writer = await handle.createWritable();
-          await writer.write(before);
-          await writer.close();
-        },
-        { namespace, before },
-      );
+    if (kind === 'damaged')
+      await page.evaluate(async (namespace) => {
+        const origin = await navigator.storage.getDirectory();
+        const mount = await origin.getDirectoryHandle(namespace, { create: true });
+        const replica = await mount.getDirectoryHandle('.rifty-replica-v1', { create: true });
+        const handle = await replica.getFileHandle('HEAD', { create: true });
+        const writer = await handle.createWritable();
+        await writer.write('DAMAGED');
+        await writer.close();
+      }, namespace);
+    if (kind === 'saved without them')
+      await open(page, {
+        tier: 'no-coi',
+        namespace,
+        program: `
+          const fs = require('node:fs');
+          for (const dir of ['/workspace', '/tmp']) fs.rmSync(dir, { recursive: true });`,
+      });
+    const before =
+      kind === 'new' ? null : kind === 'damaged' ? 'DAMAGED' : await readHead(page, namespace);
+    if (kind === 'saved without them') expect(before).not.toBeNull();
     const look = `
       const fs = require('node:fs');
       console.log(['/', '/workspace', '/tmp'].map((dir) => fs.readdirSync(dir).join()).join(' '));`;
@@ -240,25 +245,42 @@ for (const kind of ['new', 'damaged'] as const)
     expect(again).toMatchObject({ opening: '', output: saved.output });
   });
 
-test('a saved tree without the directories gets them', async ({ page }) => {
+test('a restart in memory keeps a file in the place of /workspace and a moved /tmp', async ({
+  page,
+}) => {
   await page.goto('/no-coi-harness.html');
-  const namespace = 'own-dirs-older';
-  await open(page, {
-    tier: 'no-coi',
-    namespace,
-    program: `
-      const fs = require('node:fs');
-      fs.writeFileSync('/kept.txt', 'kept');
-      for (const dir of ['/workspace', '/tmp']) fs.rmSync(dir, { recursive: true, force: true });`,
-  });
-  const again = await open(page, {
-    tier: 'no-coi',
-    namespace,
-    program: `console.log(require('node:fs').readFileSync('/kept.txt', 'utf8'))`,
-  });
-  expect(again).toMatchObject({
-    opening: '',
-    entries: ['kept.txt', 'tmp', 'workspace'],
-    output: 'kept\n',
+  const after = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    try {
+      await sandbox.fs.rm('/workspace', { recursive: true });
+      await sandbox.fs.writeFile('/workspace', 'mine');
+      await sandbox.fs.rename('/tmp', '/moved');
+      const restarted = await sandbox.restart({ preview: { src: '' } }).then(
+        () => 'restarted',
+        (error: Error) => error.message,
+      );
+      return {
+        restarted,
+        file: await sandbox.fs
+          .readFile('/workspace', 'utf8')
+          .catch((error: Error) => error.message),
+        entries: (await sandbox.fs.readdir('/')).map((e: { name: string }) => e.name).sort(),
+      };
+    } finally {
+      sandbox.dispose();
+    }
+  }, root);
+  expect(after).toEqual({
+    restarted: 'restarted',
+    file: 'mine',
+    entries: ['moved', 'tmp', 'workspace'],
   });
 });
