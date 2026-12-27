@@ -38,8 +38,8 @@ export interface OwnerNpmOperation {
 
 export interface OwnerNpmCommandOptions
   extends Pick<NpmShellCommandDeps, 'packageScripts' | 'toGuestPath' | 'relayed'> {
-  /** This shell belongs to another install's lifecycle. */
-  readonly insideInstallScript?: boolean;
+  /** Only the project terminal can complete a deferred install (ADR-0693). */
+  readonly shellOrigin?: 'terminal' | 'npm-script';
   readonly observeOperation?: (operation: OwnerNpmOperation) => Promise<ShellCommandResult>;
   readonly mapInvocationContext?: (context: CommandContext) => CommandContext;
 }
