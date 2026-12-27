@@ -460,7 +460,7 @@ stale/config proof, not a new generic handshake coordinator.
 - ADR0278 preview registry/ownership and ADR0160/0123/0125 isolation: keep the
   existing registration/owner/route-operation authorities, copied-tab isolation,
   lifecycle settlement and port claims.
-- Separate existing residuals: service-worker/preview-frame-context-lifecycle
+- Separate existing residuals: service-worker/preview-frame-context-lifecycle (closed by ADR-0690)
   documents fixed-cap context eviction/referrer downgrade; fault-honest-sw-preview
   owns broader transport termination/403/reconnect work. I5 must not quietly
   promise to repair all of either epic; keep relevant real failure visible.

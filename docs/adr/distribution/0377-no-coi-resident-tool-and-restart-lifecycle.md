@@ -123,6 +123,8 @@ Candidates:
   tree (marker: backlog `runbin-retirement-clears-unflushed-marker`). `dispose()` and the project
   replacement keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`); the
   previous bullet's "for those paths alone" now means those two.
+- 2026-12-27 — ADR-0693: Decision 1's ten seconds are thirty, or `startBin`'s `startupTimeoutMs`. The flush
+  of what an ended bin wrote keeps its ten.
 - 2026-12-27 — `dispose()` (user decision 2026-12-26; shape: epic manager): same chokepoint, same
   bounds, now `Promise<{unflushedWrites}>` by the same marker rules (was `void`). What a caller saw
   within the call stays there: refusal, preview, events; the controller's `close()` (ahead of the

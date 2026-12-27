@@ -2,30 +2,20 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Diagnostic, DiagnosticSeverity } from '@riftydev/ts-language-service/lsp-types';
 import { renderToString } from 'solid-js/web';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { BottomPanel } from './BottomPanel.tsx';
 import { ProblemsPanel, flattenProblems } from './ProblemsPanel.tsx';
+import { warmTerminalPanel } from './TerminalSlot.tsx';
 
-vi.mock('@riftydev/terminal', () => ({
-  RiftyTerminal: class {
-    cols = 80;
-    rows = 24;
-    mount() {}
-    write() {}
-    dispose() {}
-  },
-  applyAutocompleteItem: () => ({ line: '', cursor: 0 }),
-  commandBlockAtViewport: () => null,
-  commandBlockRailItems: () => [],
-  createAutocompleteState: (items: unknown) => ({ items, index: 0, start: 0, end: 0 }),
-  makeTerminalHtmlExport: (content: string) => ({
-    content,
-    filename: 'terminal.html',
-    mimeType: 'text/html',
-  }),
-  moveAutocompleteIndex: (state: unknown) => state,
-  searchTerminalHistory: () => [],
-}));
+beforeAll(async () => {
+  // xterm addons read the browser global at module evaluation.
+  vi.stubGlobal('self', globalThis);
+  try {
+    await warmTerminalPanel();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 const sessions = [
   { id: 'terminal-1', title: 'Terminal 1', cwd: '/workspace', env: {}, status: 'idle' as const },
