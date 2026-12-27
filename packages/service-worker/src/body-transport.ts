@@ -66,6 +66,7 @@ export async function packSerializedResponse(resp: SerializedResponse): Promise<
     // guard lives here. Content-type is the proxy for "unending": `text/event-
     // stream` is the known case. Fail loud naming the ceiling instead of hanging.
     if (isEventStream(resp.headers)) {
+      await body.cancel();
       throw new NotImplementedError(
         'service-worker.preview.sse-drain-fallback',
         'text/event-stream requires transferable ReadableStream support',

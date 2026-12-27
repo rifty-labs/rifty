@@ -194,8 +194,8 @@ function unbracket(host: string): string {
 
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
- * 3-arg form). Outgoing bodies stream, so `req.write()` chunk boundaries reach
- * a local server's `IncomingMessage`.
+ * 3-arg form). A body streams, so `req.write()` chunk boundaries reach a local
+ * server's `IncomingMessage`; a browser sends it outside once the program ended it.
  */
 export function request(
   urlOrOpts: RequestUrlInput | RequestOptions,

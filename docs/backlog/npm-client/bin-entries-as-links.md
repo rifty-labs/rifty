@@ -23,6 +23,8 @@ target loads by `import()` (npm: the target is the main module at its real path,
 set for a CJS bin). A real npm tree already has links and runs. pnpm shell launchers:
 `shell/shell-script-support-surface`.
 
+Checked 2026-12-27: with `/p/alias -> real/sub`, `InstallMirrorVfs.writeFile` and `mkdir` take `/p/alias/../name` as `/p/name`, not `/p/real/name` (`normalizePath` before `super`; the base `SyncMirrorVfs` is right).
+
 ## Challenge
 
 challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)

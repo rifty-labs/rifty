@@ -30,15 +30,9 @@ separate loader ceiling; this cache facade cannot relabel or silently bypass it.
 ## Landed — 2026-11-22
 
 ADR-0571: `require.cache` is the loader's CJS record
-object (delete reloads, an assigned entry is returned). Remaining: ES modules
-loaded by `require(esm)` are absent from it, and the failed-require
+object (delete reloads, an assigned entry is returned). Since ADR-0686 it holds ES modules
+`require` loaded too (parity `modules/require-esm-cache`). Remaining: the failed-require
 self-import ceiling above.
-
-A visible entry is ignored on a cold `require` of an ES module file (PR #971 review, 2026-12-20,
-Node v24.16.0): `require.cache[__dirname + '/x.mjs'] = { exports: 'synthetic' }; require('./x.mjs')`
-— Node `synthetic`; rifty (base `7e50610dc` and HEAD) the ES module namespace. Same for `x.js` under
-`"type": "module"` and an extensionless ESM file; a `require.resolve` first masks it (the canonical
-path then takes the cache check in `makeRequire`).
 
 A module that deletes itself from `require.cache` while loading and then `import()`s its own file
 (Node v24.16.0): `delete require.cache[__filename]; exports.p = import('./self.cjs')` — Node runs the

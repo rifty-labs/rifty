@@ -57,8 +57,6 @@ export async function fetchHttp(
     base.pathname = base.pathname.replace(/\/$/, '') + target.pathname;
     base.search = target.search;
     destination = base.href;
-    // Chromium cannot send a streaming body to an HTTP/1.1 registry proxy.
-    if (init.body != null && !lifetime) init.body = await new Response(init.body).arrayBuffer();
     init.credentials = 'omit';
     init.referrerPolicy = 'no-referrer';
     init.redirect = 'manual';

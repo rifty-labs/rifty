@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildSupportAssets, supportAssets } from './build-support-assets.mjs';
+import { minifyPageScript } from './minify-page-script.mjs';
 import { buildNpmImage, npmAsset, npmSource } from './npm-image.mjs';
 import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.mjs';
 import { hostBuiltinAliases } from './workbench-asset-builtins.mjs';
@@ -128,7 +129,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
-    plugins,
+    plugins: [minifyPageScript, ...plugins],
     metafile: true,
     write: false,
   });
