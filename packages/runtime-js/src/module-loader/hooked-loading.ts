@@ -631,9 +631,15 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const known = reexports.get(key);
       if (known !== undefined) return known;
       let found: ResolvedModule | null = null;
+      let target: HookResolveResult | undefined;
       try {
         const parent = { path: '', filename: from.id } as CjsModule;
-        const { url, format } = resolveCjs(specifier, parent, locateFrom(from.id), true);
+        target = resolveCjs(specifier, parent, locateFrom(from.id), true);
+      } catch {
+        // Node skips a re-export it cannot resolve; a failed load is the import's error.
+      }
+      if (target !== undefined) {
+        const { url, format } = target;
         const filename = urlToFilename(url);
         const named = format ?? requireFormatByName(filename, typeOf(filename));
         const script = registeredExtension(filename, seams.deps()) === '.js';
@@ -644,8 +650,6 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
           const source = state.source as string;
           found = { id: filename, kind, source, packageRoot: null, hooked: false };
         }
-      } catch {
-        // Node skips a re-export it cannot resolve or read.
       }
       reexports.set(key, found);
       return found;

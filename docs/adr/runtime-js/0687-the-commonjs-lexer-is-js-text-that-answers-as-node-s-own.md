@@ -30,16 +30,20 @@ Node's `deps/merve`, MIT), a C++ port of the same lexer with rules of its own. T
    - Babel's `export *` follows the first binding of a name;
    - a getter the lexer cannot follow takes no name away from another assignment;
    - every character past ASCII belongs to an identifier, so acorn's identifier tables are gone.
-3. The loader follows: a re-export that does not resolve is skipped, one of an ES module gives no name
-   (`module-loader.cjs-static-named-exports` is gone; a missing name is Node's `SyntaxError`). The second
-   lexer pass over acorn's tokens (ADR-0348) is gone: Node's rule for getters made it unnecessary.
+3. The loader follows Node's `cjsPreparseModuleExports` and `createCJSModuleWrap`. A file's names are kept
+   before its re-exports are read, so in a cycle the one read last has the names found so far. A re-export
+   that does not resolve is skipped; a load that fails (a hook's, a gap of rifty's) fails the import. ES
+   module text gives no name (`module-loader.cjs-static-named-exports` is gone; a missing name is Node's
+   `SyntaxError`). A name takes an own property of the exports alone. The second lexer pass over acorn's
+   tokens (ADR-0348) is gone: Node's rule for getters made it unnecessary.
 4. The package becomes a devDependency: the source of the text.
 5. An asset that inlines the wasm fails `check:esbuild-legacy-retirement`: ADR-0391's exemption is gone.
 
 Differences left: Node's lexer keeps 2 048 open brackets and writes over its own memory past them (at 6 000
-the process crashes), and crashes on a line that starts with a regular expression after
-`Object.defineProperty(exports, 'a', { get() { return b; } })` with no `;`. The JS answers both. A text no
-engine compiles may lose its names on a malformed `\u{…}` escape.
+the process crashes), and crashes on a `/` right after a `require('./a')` or `Object.defineProperty(exports, …)`
+it has read, when no bracket opened before (`exports.half = require('./size') / 2`). The JS answers both. A
+text no engine compiles may lose a name or get one on a malformed `\x`, `\u` or `\u{…}` escape. The loader
+hands the lexer a text without its hashbang line, so a regular expression first after it is read as one.
 
 Rejected: the wasm as latin1 text instead of base64 (−1.7 KB); an alias to `lexer.js` in each bundler's
 configuration (an embedder's bundler has none); merve compiled to wasm (what this removes).

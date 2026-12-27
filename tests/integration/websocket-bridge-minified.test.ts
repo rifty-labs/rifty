@@ -48,4 +48,6 @@ it('keeps a script it is given: escapes, and each value once', async () => {
   await expect(minifyPageScripts(dropped, 'script.ts')).rejects.toThrow(
     '${value} is not one value',
   );
+  const tagged = `const text = String.raw\`${filler} /\\d/;\`;`;
+  await expect(minifyPageScripts(tagged, 'script.ts')).rejects.toThrow('has a tag');
 });

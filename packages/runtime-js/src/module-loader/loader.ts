@@ -225,13 +225,7 @@ function createModuleLoaderCore(
         ? { id, kind: 'esm', source: '', packageRoot: null }
         : resolveModuleUnhooked(id, id, true),
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
-    staticNames(resolved) {
-      try {
-        cjsInterop.staticImportNames(resolved);
-      } catch {
-        // The import that needs the names reports it.
-      }
-    },
+    staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
   });
   const nodeModule = createLoaderModule({
     vfs,
