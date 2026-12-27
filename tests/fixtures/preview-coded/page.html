@@ -75,6 +75,7 @@ await loaded('script', { src: url('script') });
 await loaded('link', { rel: 'stylesheet', href: url('style') });
 const image = await loaded('img', { src: url('image') });
 const frame = await loaded('iframe', { src: url('plain') });
+const address = async (name) => (await loaded('iframe', { src: url(name) })).contentDocument?.querySelector('p')?.textContent;
 globalThis.result = {
   answers,
   xhr: { gzip: await soon(xhr('gzip')), 'gzip twice': await soon(xhr('gzip twice')), 'text said to be gzip': await soon(xhr('text said to be gzip')), cut: await soon(xhr('cut', '/cut')), 'cut, not coded': await soon(xhr('cut', '/cut?plain')) },
@@ -88,5 +89,6 @@ globalThis.result = {
   style: getComputedStyle(document.body).color,
   image: image.naturalWidth,
   document: frame.contentDocument?.body.textContent,
+  addresses: [await address('document in gzip'), await address('document in both')],
 };
 </script></body></html>

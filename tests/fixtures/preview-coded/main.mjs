@@ -17,6 +17,9 @@ const long = JSON.stringify([digits(300_000), digits(300_000)]);
 const JSON_TYPE = { 'content-type': 'application/json' };
 const base64 = (body) => Buffer.from(body, 'base64');
 const whole = gzipSync(long);
+// The preview's script shows it the address it has on localhost (ADR-0690).
+const where =
+  '<!doctype html><p></p><script>document.querySelector("p").textContent = location.href.slice(location.origin.length)</script>';
 
 /** Name: coding, body, other headers, status. */
 const answers = {
@@ -44,6 +47,12 @@ const answers = {
   bytes: ['gzip', gzipSync(text), { 'content-type': 'application/octet-stream' }],
   'no type': ['gzip', gzipSync(text), { 'content-type': '' }],
   html: ['gzip', gzipSync('<p>é</p>'), { 'content-type': 'text/html; charset=utf-8' }],
+  'document in gzip': ['gzip', gzipSync(where), { 'content-type': 'text/html' }],
+  'document in both': [
+    'deflate, gzip',
+    gzipSync(deflateSync(where)),
+    { 'content-type': 'text/html' },
+  ],
   'not found': ['gzip', gzipSync(text), {}, 404],
   'a range': ['gzip', gzipSync(text), { 'content-range': 'bytes 0-32/33' }, 206],
   'a range from the middle': [

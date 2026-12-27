@@ -51,7 +51,8 @@ export async function previewCodedExpected(browser: Browser): Promise<unknown> {
   // So Chromium tells of a service worker's answer that broke, coded or not.
   for (const name of ['text said to be gzip', 'cut', 'cut, not coded']) node.xhr[name] = 'abort';
   // The script goes into fetched HTML too (`tests/browser-unit/preview-documents.spec.ts`).
-  differs('html', expect.anything());
+  for (const name of ['html', 'document in gzip', 'document in both'])
+    differs(name, expect.anything());
   return node;
 }
 
