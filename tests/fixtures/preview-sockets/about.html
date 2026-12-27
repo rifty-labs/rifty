@@ -1,0 +1,17 @@
+<!doctype html>
+<script>
+  // A Worker's sockets do not depend on the address of its page: the one it came at, then one it took.
+  const echo = () =>
+    new Promise((resolve) => {
+      const text = `const ws = new WebSocket(${JSON.stringify(`ws://${location.host}/`)});
+        ws.onopen = () => ws.send('hi'); ws.onerror = () => postMessage('error');
+        ws.onmessage = ({ data }) => { postMessage(data); ws.close(); };`;
+      const worker = new Worker(URL.createObjectURL(new Blob([text])));
+      worker.onmessage = ({ data }) => resolve(`${location.pathname} ${data}`);
+    });
+  (async () => {
+    const came = await echo();
+    history.pushState(null, '', '/about/us');
+    parent.postMessage([came, await echo()]);
+  })();
+</script>

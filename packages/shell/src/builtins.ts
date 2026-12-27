@@ -19,7 +19,6 @@ import { clear } from './commands/clear.ts';
 import { cp } from './commands/cp.ts';
 import { dirname } from './commands/dirname.ts';
 import { echo } from './commands/echo.ts';
-import { git } from './commands/git.ts';
 import { grep } from './commands/grep.ts';
 import { head } from './commands/head.ts';
 import { help } from './commands/help.ts';
@@ -61,7 +60,6 @@ export function builtinCommands(
     mkdir,
     rm,
     grep,
-    git,
     which: which(resolveCommand),
     clear,
     touch,

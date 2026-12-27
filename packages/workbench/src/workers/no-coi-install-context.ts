@@ -1,6 +1,6 @@
 import { bindHostFetch } from '@riftydev/io/internal/primitives';
 import { asyncVfs } from '@riftydev/vfs/internal';
-import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { countWrites, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import type { NoCoiInstallClaims } from './no-coi-install-claims.ts';
@@ -9,6 +9,7 @@ import type { NoCoiInstallClaims } from './no-coi-install-claims.ts';
 export function createNoCoiInstallContext() {
   // The store, not the realm's view: guards sit under the view so each followed path is checked.
   const raw = syncStore();
+  countWrites(raw);
   const native = asyncVfs();
   if (!native) throw new Error('toolchain paired VFS is not ready');
   const guarded = createInstallClaimFs(raw);

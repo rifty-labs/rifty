@@ -9,6 +9,7 @@ import {
   isLoopbackUrl,
 } from '@riftydev/io';
 import { wholeBody } from '@riftydev/io/internal/primitives';
+import { Request } from '@riftydev/io/internal/web-classes';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';

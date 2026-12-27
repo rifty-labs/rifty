@@ -1,0 +1,1 @@
+- A link with `download` in the preview is answered by the program: the answer is saved under the server's file name or the link's, and an error of the server is a failed download. `SerializedRequest.browser` (optional) says what the browser asks for: a document, a file to save, an image (ADR-0690).

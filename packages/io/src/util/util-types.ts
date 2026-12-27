@@ -66,7 +66,7 @@ const errorIsError = (Error as { isError?: (value: unknown) => boolean }).isErro
 const ErrorCtor = Error;
 
 const hasArrayBufferSlot = slot(getterOf(ArrayBuffer.prototype, 'byteLength'));
-/** No `SharedArrayBuffer` in the realm (no-COI): none exists. */
+/** No `SharedArrayBuffer` in the realm (a page without isolation): none exists. */
 const hasSharedArrayBufferSlot = slot(getterOf(SharedArrayBufferCtor?.prototype, 'byteLength'));
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {

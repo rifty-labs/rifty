@@ -5,10 +5,17 @@ import type { FsOpsTarget } from '../glue/fs-ops.ts';
 
 type Entry = { readonly isDirectory: boolean; readonly data?: Uint8Array };
 
-export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
+export function mountFileExplorerInlineEditHarness(
+  root: HTMLElement,
+  options: {
+    readonly mutations?: Partial<FileExplorerMutations>;
+    readonly onNotify?: (message: string, tone: 'error' | 'success') => void;
+  } = {},
+): void {
   const enc = new TextEncoder();
   const entries = new Map<string, Entry>([
     ['/workspace', { isDirectory: true }],
+    ['/workspace/src', { isDirectory: true }],
     ['/workspace/main.ts', { isDirectory: false, data: enc.encode('console.log(1)\n') }],
   ]);
 
@@ -69,6 +76,7 @@ export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
       entries.delete(from);
       entries.set(to, entry);
     },
+    ...options.mutations,
   };
 
   render(
@@ -80,6 +88,7 @@ export function mountFileExplorerInlineEditHarness(root: HTMLElement): void {
         mutations,
         onOpenFile: () => {},
         onOpenLater: () => () => {},
+        onNotify: options.onNotify,
       }),
     root,
   );

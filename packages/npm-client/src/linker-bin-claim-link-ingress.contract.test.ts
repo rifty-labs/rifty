@@ -48,9 +48,7 @@ it.each([
       ]) {
         const { vfs } = await project();
         await linkThrough(entrypoint, vfs, packages(scope, ...owners));
-        expect(await vfs.readFileText(`/project/${scope}/.bin/shared`)).toBe(
-          "#!/usr/bin/env node\nimport('../a-cli/bin/a-cli.js');\n",
-        );
+        expect(await vfs.readlink(`/project/${scope}/.bin/shared`)).toBe('../a-cli/bin/a-cli.js');
       }
     }
   },
@@ -75,9 +73,7 @@ it('[fault: sibling-drift] links independent scopes', async () => {
     const observed = await project();
     await linkThrough(entrypoint, observed.vfs, packages);
     for (const [path, target] of launchers) {
-      expect(await observed.vfs.readFileText(path)).toBe(
-        `#!/usr/bin/env node\nimport('${target}');\n`,
-      );
+      expect(await observed.vfs.readlink(path)).toBe(target);
     }
   }
 });

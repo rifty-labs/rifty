@@ -10,6 +10,7 @@ import '../../src/zlib-engine/handle';
 import '../../src/zlib-engine/wasm-bytes';
 import './dropped-handles.mjs?raw';
 import './finished-one-shot.mjs?raw';
+import './kept-dictionary.mjs?raw';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -51,4 +52,15 @@ describe('zlib-engine lets a finished one-shot Brotli call go', () => {
       ]);
     },
   );
+});
+
+describe('a Brotli handle', () => {
+  it('keeps no hold of the dictionary it copied (kept-dictionary.mjs)', { timeout: 60_000 }, () => {
+    const script = fileURLToPath(new URL('./kept-dictionary.mjs', import.meta.url));
+    const kept = execFileSync(process.execPath, ['--expose-gc', '--import', 'tsx', script], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    expect(JSON.parse(kept)).toEqual([false, false]);
+  });
 });

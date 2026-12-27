@@ -12,13 +12,14 @@ import {
   hasPortTable,
   isLoopbackHost,
   loadBuiltin,
-  nodeNetworkLoop,
+  nodeNetwork,
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
@@ -170,7 +171,7 @@ export class Socket extends ClientSocket {
   #preAborted = false;
   #processEnd: AbortSignal | undefined;
   readonly #retire = (): void => void this.destroy();
-  readonly #loop = nodeNetworkLoop();
+  readonly #loop = nodeNetwork()?.loop;
   /** Behind the TLS handshake, as a write from a `'connect'` listener. */
   #secured: (() => void) | undefined;
   declare secureConnecting?: boolean;
@@ -504,6 +505,7 @@ export class Socket extends ClientSocket {
           served: () => this.#asked && servedRequests.get(this.#asked),
         },
         {
+          AbortController,
           bytes: (text) => unpooledFromString(text, 'latin1'),
           concat: unpooledConcat,
           copy: unpooledCopy,

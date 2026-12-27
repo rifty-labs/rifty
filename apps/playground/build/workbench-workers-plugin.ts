@@ -140,10 +140,12 @@ export function workbenchWorkersPlugin(
         'node-crypto.wasm',
         'zlib.wasm',
         'brotli.wasm',
+        'node-assert.js',
         'node-domain.js',
         'node-glob.js',
         'vm-engine.js',
         'module-hooks.js',
+        'fs-cp.js',
         'node-source-map.js',
       ] as const) {
         this.emitFile({

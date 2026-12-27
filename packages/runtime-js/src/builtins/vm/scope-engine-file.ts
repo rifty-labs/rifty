@@ -9,6 +9,7 @@ import { parse } from 'acorn';
 import {
   addMessageRewrite,
   restoreMessage,
+  setScriptText,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
@@ -39,6 +40,7 @@ const host = {
   addMessageRewrite,
   restoreMessage,
   setSourceColumn,
+  setScriptText,
   nodeError,
   ERR_INVALID_ARG_TYPE,
   validators,

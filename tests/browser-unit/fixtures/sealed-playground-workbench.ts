@@ -485,10 +485,23 @@ export async function executeProjectLineOutcome(line: string): Promise<{
   }
 }
 
-/** A key typed, or the terminal resized, once the output since the last step shows `after`. */
+/** A key typed, the terminal resized, or a file of the project written (`null`: removed) by the page, once the output since the last step shows `after`. */
 export type TerminalStep =
   | { readonly after: string; readonly key: string }
-  | { readonly after: string; readonly resize: readonly [cols: number, rows: number] };
+  | { readonly after: string; readonly resize: readonly [cols: number, rows: number] }
+  | { readonly after: string; readonly file: string; readonly text: string | null };
+
+function takeStep(
+  terminal: {
+    write(key: string): Promise<void>;
+    resize(cols: number, rows: number): Promise<void>;
+  },
+  step: TerminalStep,
+): Promise<void> {
+  if ('key' in step) return terminal.write(step.key);
+  if ('resize' in step) return terminal.resize(step.resize[0], step.resize[1]);
+  return step.text === null ? removeProjectPath(step.file) : writeProjectText(step.file, step.text);
+}
 
 /**
  * Takes each step once the output since the previous one shows its `after` (parity
@@ -512,9 +525,7 @@ export async function executeProjectLineKeys(
       if (at === -1) break;
       cursor = at + step.after.length;
       sent++;
-      writes.push(
-        'key' in step ? terminal.write(step.key) : terminal.resize(step.resize[0], step.resize[1]),
-      );
+      writes.push(takeStep(terminal, step));
     }
   });
   try {

@@ -7,9 +7,11 @@ import {
   type Dropped,
   type InstallPackages,
   type PackagePolicy,
+  aliasOf,
   askedOnlyBy,
   installPackages,
   isSubstituted,
+  omissionOf,
   refusedPackages,
   warnLeftOut,
 } from './install-packages.ts';
@@ -27,7 +29,7 @@ import { admittedPackument, assertAdmitted, isOutOfReach } from './internal/shad
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { namesPackage, replacements, withNpmOverrides } from './overrides.ts';
-import { type Packument, RegistryKeyRefusal, type VersionManifest } from './registry.ts';
+import { KeyNotSentError, type Packument, type VersionManifest } from './registry.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 const PACKUMENT_CONCURRENCY = 8;
@@ -170,7 +172,6 @@ export function openProject({
           return files;
         },
       ).catch(explainNative);
-      for (const error of unread.values()) if (error instanceof RegistryKeyRefusal) throw error;
       // Those a bundled package needs have not been asked about.
       refused = new Map([...refused, ...refusedPackages(tree.root, policy, npm)]);
       if (refused.size > 0) tree.leaveOut();
@@ -185,7 +186,14 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
-      warnLeftOut(tree, policy, packages.dropped, unread);
+      const omissions = { dropped: packages.dropped, unread };
+      // npm with the key would have what the command names, and save it.
+      for (const name of named) {
+        const edge = tree.root.edgesOut.get(name);
+        const error = edge && omissionOf(edge, omissions);
+        if (error instanceof KeyNotSentError) throw error;
+      }
+      warnLeftOut(tree, policy, omissions, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {
@@ -238,8 +246,8 @@ function dependenciesOf(
 /** Where each request goes, and the registry's name and range of it; no other kind of spec. */
 function registryRequests(wanted: Readonly<Record<string, string>>) {
   return Object.entries(wanted).flatMap(([at, spec]): [string, string, string][] => {
-    const alias = /^npm:(@?[^@]+)(?:@(.*))?$/.exec(spec);
-    if (alias) return [[at, alias[1]!, alias[2] || '*']];
+    const alias = aliasOf(spec);
+    if (alias) return [[at, ...alias]];
     return /[:/]/.test(spec) ? [] : [[at, at, spec]];
   });
 }

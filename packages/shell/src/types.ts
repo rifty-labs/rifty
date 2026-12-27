@@ -79,8 +79,11 @@ export interface CommandContext {
   env: Record<string, string>;
   /** File namespace owned by this shell invocation. */
   readonly fileSystem?: FsSync;
+  /** Lost by a handler that threw or was left behind; one that returned may still report. */
   stdout: Writer;
   stderr: Writer;
+  /** A `sh` writes through them from here on: its jobs outlive a handler left behind. */
+  readonly lendOutput?: () => void;
   /** Present when input is connected (pipe RHS, `<` redirect, interactive). */
   readonly stdin?: StdinReader;
   /**
@@ -170,6 +173,10 @@ export interface RunOptions {
   readonly terminalInput?: TerminalInput;
   /** The terminal's signals to this run's foreground programs. */
   readonly foreground?: ForegroundSignals;
+  /** The shell ends with this run, as `bash -c`'s: its EXIT action is part of the run. */
+  readonly last?: boolean;
+  /** Install or remove the shell process's SIGINT listener. */
+  readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** The process this shell is, when it is not the terminal's own. */
   readonly process?: number;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */

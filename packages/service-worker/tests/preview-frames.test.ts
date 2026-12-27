@@ -25,25 +25,25 @@ type Asked = (ask: Ask, port: MessagePort) => void;
 
 interface FakeClient {
   readonly id: string;
-  readonly type: 'window';
+  readonly type: 'window' | 'worker';
   readonly url: string;
   readonly frameType: 'top-level' | 'nested';
   postMessage(message: unknown, transfer?: Transferable[]): void;
 }
 
 /** The program's answer names what reached it. */
-function host(): FakeClient {
+function host(id = 'host', location?: string): FakeClient {
   return {
-    id: 'host',
+    id,
     type: 'window',
     url: 'http://x/',
     frameType: 'top-level',
     postMessage(message, transfer = []) {
       const { request } = message as { request: { port: number; url: string } };
       (transfer[0] as MessagePort).postMessage({
-        status: 200,
+        status: location === undefined ? 200 : 302,
         statusText: '',
-        headers: {},
+        headers: location === undefined ? {} : { location },
         body: new TextEncoder().encode(`${request.port} ${new URL(request.url).pathname}`),
       });
     },
@@ -106,13 +106,14 @@ function install(
   const send = (data: unknown, source: FakeClient | undefined, ports: MessagePort[] = []): void => {
     for (const listener of listeners.message ?? []) listener({ data, source, ports, waitUntil });
   };
-  const ready = (source: FakeClient, ports: number[]): void =>
+  const ready = (source: FakeClient, ports: number[], ownerToken?: string): void =>
     send(
       {
         type: SW_PREVIEW_READY,
         frameVersion: SW_FRAME_VERSION,
         routingVersion: SW_ROUTING_VERSION,
         ports,
+        ownerToken,
       },
       source,
     );
@@ -238,6 +239,19 @@ describe('a client the SW does not know (it restarted)', () => {
     const gone = after.fetchEvent('/preview/4000/', { mode: 'navigate', destination: 'iframe' });
     await vi.advanceTimersByTimeAsync(2_000);
     expect((await gone)?.status).toBe(503);
+  });
+
+  it('is not waited for when it is a Worker of the host: it serves no port', async () => {
+    const worker = { ...host('worker'), type: 'worker' as const };
+    const after = install([host(), worker, page('guest', 'http://x/preview/5173/')]);
+    vi.useFakeTimers();
+    const answer = after.fetchEvent('/preview/5173/', { clientId: 'worker' });
+    let status: number | undefined;
+    void answer?.then((response) => {
+      status = response.status;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toBe(503);
   });
 
   it('has its port waited for when it is gone and the host opens another', async () => {
@@ -417,7 +431,7 @@ describe('a navigation without a client', () => {
     expect(await (await sw.fetchEvent('/inner?q=1', opened()))?.text()).toBe('5173 /inner');
     expect(asked.mock.calls[0]?.[0]).toMatchObject({
       navigation: { url: 'http://x/inner?q=1', newWindow: false },
-      nameless: false,
+      nameless: null,
     });
   });
 
@@ -657,12 +671,25 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const shell = host();
     const child = page('child', 'about:srcdoc');
     const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
-      expect(ask).toMatchObject({ navigation: null, nameless: true });
+      expect(ask).toMatchObject({ navigation: null, nameless: 'about:srcdoc' });
       claim(sw, child, ask.token);
       port.postMessage(false);
     });
     const sw = install([shell, guest, child]);
     sw.ready(shell, [5173, 3000]);
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
+    expect(await answer?.text()).toBe('5173 /api/x');
+  });
+
+  it('is named by its address, a blank one too: Firefox gives it a `controller`', async () => {
+    const shell = host();
+    const child = page('child', 'about:blank');
+    const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
+      if (ask.nameless === 'about:blank') claim(sw, child, ask.token);
+      port.postMessage(false);
+    });
+    const sw = install([shell, guest, child]);
+    sw.ready(shell, [5173]);
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('5173 /api/x');
   });
@@ -680,6 +707,102 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('network');
     expect(sw.fetchEvent('/api/x', { clientId: 'host' })).toBeUndefined();
+  });
+});
+
+describe('a redirect to `http://localhost:3000/x` by the program at 5173', () => {
+  const byGuest = { clientId: 'guest', referrer: 'http://x/preview/5173/' };
+  const location = async (answer: Promise<Response> | undefined) =>
+    (await answer)?.headers.get('location');
+
+  it('leads to that port in the preview once its own host names it', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const sw = install([shell, page('guest', 'http://x/live/5173/')], undefined, '/live/');
+    sw.ready(shell, [5173]);
+    const waits = vi.spyOn(globalThis, 'setTimeout');
+    const answer = location(sw.fetchEvent('/api', byGuest));
+    // A SW that has just restarted asks again until the port is named.
+    await vi.waitFor(() => expect(waits).toHaveBeenCalledWith(expect.any(Function), 50));
+    sw.ready(shell, [3000]);
+    expect(await answer).toBe('http://x/live/3000/x');
+  });
+
+  it('is left as it is when only a project of another tab listens there', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const other = host('other');
+    const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    sw.ready(other, [3000]);
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://localhost:3000/x');
+  });
+
+  it('keeps the form of address the request had when it leads to its own port', async () => {
+    const shell = host('host', '/login');
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://x/login');
+    expect(await location(sw.fetchEvent('/preview/5173/', { clientId: 'host' }))).toBe(
+      'http://x/preview/5173/login',
+    );
+  });
+
+  it('leads there when another tab listens on that port too', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const other = host('other');
+    const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    sw.ready(shell, [3000]);
+    sw.ready(other, [3000]);
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://x/preview/3000/x');
+  });
+
+  it('is left as it is when another project of the same page listens there', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173], 'left');
+    sw.ready(shell, [3000], 'right');
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://localhost:3000/x');
+    sw.ready(shell, [3000], 'left');
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://x/preview/3000/x');
+  });
+
+  it.each([
+    // A tab and a page whose CSP blocks the script cannot take a prefix off.
+    ['http://x/', '/login', '/login'],
+    ['http://x/', 'http://localhost:5173/login', 'http://x/login'],
+    // Out of the scope the next page would leave the SW.
+    ['http://x/preview/', '/login', 'http://x/preview/5173/login'],
+    ['http://x/preview/', 'http://localhost:5173/login', 'http://x/preview/5173/login'],
+  ])(
+    'gives a navigation in the scope %s no prefix it can do without: %s',
+    async (scope, sent, led) => {
+      const shell = host('host', sent);
+      const sw = install([shell], scope);
+      sw.ready(shell, [5173]);
+      for (const destination of ['document', 'iframe'] as const)
+        expect(await location(sw.fetchEvent('/preview/5173/', opened(destination)))).toBe(led);
+    },
+  );
+
+  it('adds no second prefix to a path that has one, unless the path is of its own port', async () => {
+    const led = async (sent: string, path: string, init: Navigation): Promise<unknown> => {
+      const shell = host('host', sent);
+      const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+      sw.ready(shell, [5173]);
+      return location(sw.fetchEvent(path, init));
+    };
+    expect(await led('/preview/3000/x', '/preview/5173/', { clientId: 'host' })).toBe(
+      '/preview/3000/x',
+    );
+    expect(await led('/preview/3000/x', '/api', byGuest)).toBe('http://x/preview/3000/x');
+    // On localhost 5173 is asked for it, whoever listens on 3000.
+    for (const [path, init] of [
+      ['/api', byGuest],
+      ['/preview/5173/', opened()],
+    ] as const)
+      expect(await led('http://localhost:5173/preview/3000/x', path, init)).toBe(
+        'http://x/preview/5173/preview/3000/x',
+      );
   });
 });
 

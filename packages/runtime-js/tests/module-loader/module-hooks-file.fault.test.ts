@@ -71,7 +71,11 @@ it.each([
   ['an HTML fallback page', '<!doctype html>', 'Unexpected token'],
   ['a cut file', 'var engine=(()=>{', ''],
   ['another script', '1;', 'not the file'],
-  ['the file cut in its last statement', TEXT.slice(0, TEXT.lastIndexOf('engine.') + 6), ''],
+  [
+    'the file cut in its last statement',
+    TEXT.slice(0, TEXT.lastIndexOf('module.exports') + 16),
+    'Unexpected end of input',
+  ],
 ])('%s fails by name', (_name, text, reason) => {
   const hooks = loader.require('./hooks.cjs') as Hooks;
   writeFileSync(join(directory, 'module-hooks.js'), text);
