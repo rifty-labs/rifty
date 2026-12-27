@@ -65,6 +65,13 @@ const LINES = [
 
 afterEach(() => vi.restoreAllMocks());
 
+it('sed stopped while loading never opens the missing input', async () => {
+  const { run, stop, out } = typed('sed -n 1p missing');
+  stop();
+  expect(await run).toMatchObject({ exitCode: 130, stdout: '', stderr: '' });
+  expect(out).toEqual([]);
+});
+
 describe('a command waiting for input', () => {
   it('sed 1q returns with the terminal still open and skips the next file', async () => {
     const { run, keys, stop } = typed("sed '1q' - missing");

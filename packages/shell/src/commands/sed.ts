@@ -1,5 +1,5 @@
 /** Load the editor on first use. Pass the shell's shared code as in timeout.ts. */
-import type { ShellCommand } from '../types.ts';
+import { lazyCommand } from '../interruptible.ts';
 import { decodeText, encodeText } from './_line-text.ts';
 import { PatternError, parsePattern } from './_posix-regex.ts';
 import { lineMatcher } from './_regex-match.ts';
@@ -18,5 +18,7 @@ const parts = {
 };
 export type SedParts = typeof parts;
 
-export const sed: ShellCommand = async (args, ctx) =>
-  (await import('./_sed.ts')).sed(args, ctx, parts);
+export const sed = lazyCommand(async () => {
+  const { sed } = await import('./_sed.ts');
+  return (args, ctx) => sed(args, ctx, parts);
+});
