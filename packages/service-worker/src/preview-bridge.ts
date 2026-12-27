@@ -71,7 +71,7 @@ import {
   type SwProtocolVersionMismatchError,
   createTransportErrorToken,
 } from './protocol.ts';
-import { routePreview } from './route-preview.ts';
+import { forEventSource, routePreview } from './route-preview.ts';
 
 export { canTransferReadableStream, packSerializedResponse } from './body-transport.ts';
 export { FirstWindowOwnerBinding } from './owner-binding-window.ts';
@@ -262,7 +262,7 @@ export function createPreviewInterceptor(
           ownerClientId,
           binding,
           transportErrorToken,
-        );
+        ).then((response) => forEventSource(request, response, transportErrorToken));
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
     };

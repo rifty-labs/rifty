@@ -8,6 +8,7 @@ import {
   type HttpExchangeRequest,
   hasPortTable,
   openHostBroadcastChannel,
+  ownsPort,
   portOwner,
   registerSocketEnd,
 } from '@riftydev/io';
@@ -362,6 +363,8 @@ class RealmExchange {
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
   const channel = openHostBroadcastChannel(portName(port));
   channel.onmessage = ({ data }: MessageEvent<OpenFrame | ProbeFrame>) => {
+    // The thread of an ended process may run on: the port is another's.
+    if (!ownsPort(port)) return;
     if ('probe' in data) void unseen(data);
     else void answer(data, handler);
   };
@@ -369,6 +372,32 @@ export function serveSiblingRealms(port: number, handler: PortHandler): () => vo
   return () => {
     channel.close();
     release();
+  };
+}
+
+const clients = new Map<number, { readonly channel: BroadcastChannel; requests: number }>();
+
+/**
+ * A port's channel, one for all requests of this realm it has not accepted yet: each hears the
+ * others', so one per request costs their square (500 modules of a page: twice the time).
+ */
+function portClient(port: number): { post(frame: OpenFrame | ProbeFrame): void; close(): void } {
+  const shared = clients.get(port) ?? {
+    channel: openHostBroadcastChannel(portName(port)),
+    requests: 0,
+  };
+  clients.set(port, shared);
+  shared.requests++;
+  let open = true;
+  return {
+    post: (frame) => shared.channel.postMessage(frame),
+    close: () => {
+      if (!open) return;
+      open = false;
+      if (--shared.requests > 0) return;
+      clients.delete(port);
+      shared.channel.close();
+    },
   };
 }
 
@@ -466,7 +495,7 @@ export async function requestSiblingRealm(
   }
   return new Promise((resolve, reject) => {
     const requestId = randomId();
-    const portChannel = openHostBroadcastChannel(portName(port));
+    const portChannel = portClient(port);
     let broken = false;
     let owner: string | undefined;
     let sent = 0;
@@ -480,7 +509,7 @@ export async function requestSiblingRealm(
         headers,
         body: body !== null,
       };
-      portChannel.postMessage(open);
+      portChannel.post(open);
     };
     const lost = (err: Error): void => {
       broken = true;
@@ -514,7 +543,7 @@ export async function requestSiblingRealm(
       } else if (holder === 0) exchange.reset(refused);
       else if ((await portHolder(port)) !== holder) letGo();
       else if (owner === undefined && !exchange.over.aborted)
-        portChannel.postMessage({ probe: requestId, sent } satisfies ProbeFrame);
+        portChannel.post({ probe: requestId, sent });
     };
     exchange.onAccept = (realm) => {
       owner = realm;

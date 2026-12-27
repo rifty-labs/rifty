@@ -1,5 +1,5 @@
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
-import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
+import { registerPort, unregisterPort } from '@riftydev/net';
 import {
   SW_FRAME_VERSION,
   SW_PREVIEW_REQUEST,
@@ -40,26 +40,22 @@ describe('[fault: false-fallback] mountToolchainPreview out-of-band transportErr
     });
 
     const port = 5289;
-    let mode: '403' | 'no-listener' | 'spoof-503' = '403';
-    cleanups.push(
-      serveCrossRealmPreview(port, async (req) => {
-        if (mode === 'no-listener') return dispatchToPort(59999, req);
-        if (mode === 'spoof-503') {
-          return new Response('guest maintenance', {
-            status: 503,
-            headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
-          });
-        }
-        return new Response('Blocked request.', {
-          status: 403,
-          statusText: 'Forbidden',
-          headers: { 'content-type': 'text/plain' },
+    let mode: '403' | 'spoof-503' = '403';
+    cleanups.push(mountToolchainPreview(port, 'owner-toolchain'));
+    // The server is another realm's: here it takes the bridge's place in the registry.
+    registerPort(port, async () => {
+      if (mode === 'spoof-503') {
+        return new Response('guest maintenance', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
         });
-      }),
-    );
-
-    const tearDown = mountToolchainPreview(port, 'owner-toolchain');
-    cleanups.push(tearDown);
+      }
+      return new Response('Blocked request.', {
+        status: 403,
+        statusText: 'Forbidden',
+        headers: { 'content-type': 'text/plain' },
+      });
+    });
 
     const sendSwRequest = async (): Promise<SerializedResponse> => {
       const channel = new MessageChannel();
@@ -100,10 +96,10 @@ describe('[fault: false-fallback] mountToolchainPreview out-of-band transportErr
     expect(spoofed503.transportError).toBeUndefined();
     expect(spoofed503.headers[PREVIEW_TRANSPORT_ERROR_HEADER]).toBe('bridge');
 
-    mode = 'no-listener';
-    const noListener502 = await sendSwRequest();
-    expect(noListener502.status).toBe(502);
-    expect(noListener502.transportError).toBe('no-listener');
-    expect(noListener502.headers[PREVIEW_TRANSPORT_ERROR_HEADER]).toBeUndefined();
+    unregisterPort(port);
+    const nobody502 = await sendSwRequest();
+    expect(nobody502.status).toBe(502);
+    expect(nobody502.transportError).toBe('bridge');
+    expect(nobody502.headers[PREVIEW_TRANSPORT_ERROR_HEADER]).toBeUndefined();
   });
 });

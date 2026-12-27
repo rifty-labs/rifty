@@ -1,29 +1,18 @@
 import { Worker } from 'node:worker_threads';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { HttpServer } from '../http/server.ts';
 import { createServer } from '../http/server.ts';
 import type { WebSocketUpgradeSocket } from '../http/upgrade-socket.ts';
 import { createServer as createNetServer } from '../net.ts';
-import { dispatchToPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
-import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
-import { requestSiblingRealm } from './loopback.ts';
-import {
-  bridgeCrossRealmPreview,
-  previewPortChannelUrl,
-  serveCrossRealmPreview,
-} from './preview-port.ts';
+import { portChannelNameForPort } from '../ws/channel.ts';
+import { portName, requestSiblingRealm } from './loopback.ts';
+import { bridgeCrossRealmPreview } from './preview-port.ts';
 import { REALM_LOCK_PREFIX } from './realm-life.ts';
-
-const teardowns: Array<() => void> = [];
-afterEach(() => {
-  for (const teardown of teardowns.splice(0)) teardown();
-});
 
 async function listen(server: Pick<HttpServer, 'listen' | 'address'>): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
   const { port } = server.address() as { port: number };
-  teardowns.push(serveCrossRealmPreview(port, (request) => dispatchToPort(port, request)));
   return port;
 }
 
@@ -62,7 +51,6 @@ describe('a client of another realm that leaves ends its connection', () => {
     await reader?.read();
     // The port is given up first: its client must still be heard.
     const over = closed(server);
-    for (const teardown of teardowns.splice(0)) teardown();
     await reader?.cancel();
     await left;
     await over;
@@ -83,7 +71,6 @@ describe('a client of another realm that leaves ends its connection', () => {
   });
 
   it.each([
-    ['server-sent events', { 'content-type': 'text/event-stream' }],
     ['html in a coding', { 'content-type': 'text/html', 'content-encoding': 'br' }],
     ['html in an unknown charset', { 'content-type': 'text/html; charset=nope' }],
   ])('a preview answer the bridge refuses: %s', async (_name, headers) => {
@@ -92,16 +79,6 @@ describe('a client of another realm that leaves ends its connection', () => {
     });
     const port = await listen(server);
     const preview = bridgeCrossRealmPreview(port);
-    teardowns.push(preview.dispose);
-    expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
-    await closed(server);
-  });
-
-  it('a preview page that stops waiting', async () => {
-    const server = createServer(() => {});
-    const port = await listen(server);
-    const preview = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
-    teardowns.push(preview.dispose);
     expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
     await closed(server);
   });
@@ -183,15 +160,8 @@ describe('a client whose realm dies', () => {
     });
     const port = await listen(server);
     const url = `http://localhost:${port}/`;
-    const request = {
-      type: 'request',
-      requestId: 'r',
-      method: 'GET',
-      url,
-      headers: {},
-      body: null,
-    };
-    const worker = client(channelNameFor(previewPortChannelUrl(port)), request);
+    const request = { requestId: 'r', method: 'GET', url, headers: [], body: false };
+    const worker = client(portName(port), request);
     await left;
     await closed(server);
   });
@@ -202,19 +172,11 @@ describe('a client whose realm dies', () => {
     });
     const port = await listen(server);
     const url = `http://localhost:${port}/`;
-    const name = channelNameFor(previewPortChannelUrl(port));
-    const request = {
-      type: 'request',
-      requestId: 'r',
-      method: 'GET',
-      url,
-      headers: {},
-      body: null,
-    };
-    const answers = new BroadcastChannel(name);
-    const worker = client(name, request);
+    const request = { requestId: 'r', method: 'GET', url, headers: [], body: false };
+    const answers = new BroadcastChannel('rifty:loopback:r');
+    const worker = client(portName(port), request);
     await new Promise<void>((resolve) => {
-      answers.onmessage = ({ data }: MessageEvent) => data.type === 'reply' && resolve();
+      answers.onmessage = ({ data }: MessageEvent) => data.type === 'head' && resolve();
     });
     answers.close();
     void kill(worker);

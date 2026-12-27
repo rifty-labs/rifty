@@ -1,0 +1,32 @@
+# ADR 0688: The preview is a client of the project's ports, over the exchange its processes use
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: the page asks a server of the project as another process does (ADR-0676). Bodies stream with backpressure, whoever leaves is told, a dead process ends its answers, and no clock ends a live one. The preview's own frames (ADR-0048, ADR-0183) are gone.
+
+## Context
+
+The preview had its own exchange from before the processes had one: every answer was collected in the page and handed over at its end. So SSE was refused with a 502, an NDJSON answer with no end was cut after 30 s, an answer slower than 30 s was a 502, a page that left was not heard, 200 MB lay in the page, and a server that closed its port right after its answer could lose it. A chat, a dev server's event stream and a long poll do all of that. ADR-0017 had deferred this to a later milestone.
+
+## Decision
+
+1. **One exchange.** `bridgeCrossRealmPreview` calls `requestSiblingRealm`; the server answers as it does any process (`registerPort` serves every bound port to the other realms). The frames, their version, scope, sequence numbers and both timers are deleted, and each entry's second serving of its ports with them. `claim` frames (ADR-0186, no-COI) have a channel of their own.
+2. **The page makes the table of ports** (ADR-0671 §1: the owner Worker did), before it starts the owner. So it knows at once whether anybody has the port, waits for a server that is busy, and marks the whole project dead when it ends the owner. In no-COI the port's Web Lock tells, as between processes.
+3. **A run that is not the port's owner does not answer for it** (`ownsPort`). ADR-0183's scope kept an ended run's thread, still running, from answering for its successor; the table says the same without a frame field.
+4. **What was asked is answered.** `dispose()` of the bridge refuses new requests only: a server may close its port with an answer under way. That its process died, the realm's lock tells (ADR-0676 §4), 2 s after `process.exit()`: Chromium keeps a parked thread's locks that long, and the last chunk of an answer may leave in that time.
+5. **No clock ends a request.** One that never gets an answer waits, as in a browser, until its page, its server or the project goes.
+6. **An `EventSource` gets a network error and an end of stream** where others get a 502 and a broken body (`forEventSource`, service worker). Chromium does not connect again after either of those from a service worker, where it does after a lost connection.
+7. An HTML answer still waits for its end: the WebSocket bridge script goes into the whole document (ADR-0189).
+
+Rejected:
+
+- A third version of the preview's frames with credit and cancel: a second copy of ADR-0676's, with its own faults to find.
+- Telling the death of a process by its port leaving the owner's list, which is sooner: the same event is a `server.close()` with an answer under way.
+
+## Consequences
+
+- Chromium gives a service worker about 5 minutes to answer with a head; then the page's request fails. A body that has begun has no such limit (measured: 6 minutes, 340 s of it silent).
+- Chromium does not tell a service worker that a page gave up before the head (`net/preview-leaves-before-the-head`).
+- A server that is gone is a 502 of ours, not a failed connection: the browser cannot be told to show its own page.
+- Proof: `tests/browser-unit/preview-streams.spec.ts` and its no-COI twin run one page and its server in live Node and in rifty.
