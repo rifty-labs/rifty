@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -30,6 +30,11 @@ Node v24.16.0 prints `42 42`. Rifty's parity runner (same code, `patchesSharedRe
 `dep.cjs` in `setup.files`) throws `Error: guest iterator` on the second require.
 Before the cache lookup, the caller stat reaches `MemoryFsSync.statSyncOrNull` →
 `normalizeAbsolute` → `packages/vfs/src/path.ts:19` (`normalizePath` iterates the split path).
+
+**Module resolution** (PR #1755, 2026-12-27): `require` and `import` call the live `String.prototype.startsWith` on the
+request (`module-loader/resolver.ts` `resolveFile`, `isRelativeSpecifier`) and the live `endsWith`/`includes` on every path
+looked up (`packages/vfs/src/links.ts` `physical`): a guest's replacement runs before the file is read and can move
+another onto it. The `package.json` lookup and the resolver's caches call none.
 
 COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural exit of a direct guest leaf, as on explicit exit before #825.
 
