@@ -19,6 +19,10 @@ and 600 ms after, no runtime event. Node v24.16.0: the process exits 3.
 
 Silent: the resident reports no status and keeps serving.
 
+The preview (PR #1722 review, 2026-12-27): an answer under way as the program exits never ends, and a request it had
+not answered waits, until the host stops the resident. On Node both fail at once. Before ADR-0688 a clock of 30 s made
+them a 502. An uncaught exception does end them (0.6 s).
+
 ## Next
 
 Own the resident's lifetime with the existing drain (`awaitDrain` with the
