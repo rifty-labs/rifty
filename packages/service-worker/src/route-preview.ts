@@ -12,9 +12,7 @@
  * `event.clientId`. The legacy "first controlled window" path is a defensive
  * fallback for navigation-preload edge cases (and tests simulating fetches
  * without an owning client); each fallback warns once via `console.warn` so
- * misroutes are visible in production. ADR-0046 lands the
- * {@link WorkerOwnerBinding} consumer for A-023 (SW→Worker direct routing);
- * route-preview is the single seam both bindings flow through.
+ * misroutes are visible in production.
  */
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
@@ -74,8 +72,7 @@ export function forEventSource(request: Request, answer: Response, token: string
  * version, the owner is detected gone mid-wait, or the main thread replies
  * with a `PROTOCOL_VERSION_MISMATCH` error frame.
  *
- * `binding.resolveOwner` handles window vs worker dispatch. `readiness` is the
- * live signal from `binding.subscribeReadiness(scope)` — owned by
+ * `readiness` is the live signal from `binding.subscribeReadiness(scope)` — owned by
  * `createPreviewInterceptor` and shared across every in-flight fetch it handles.
  * `addressOf` is where a redirect to a port of the same owner leads.
  */

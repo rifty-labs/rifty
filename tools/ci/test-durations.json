@@ -1062,7 +1062,7 @@
     "[unit] › packages/service-worker/tests/preview-bridge.test.ts": 0.2,
     "[unit] › packages/service-worker/tests/preview-handshake-main.test.ts": 0.2,
     "[unit] › packages/service-worker/tests/preview-handshake-sw.test.ts": 0.4,
-    "[unit] › packages/service-worker/tests/preview-owner-binding-parity.test.ts": 0.1,
+    "[unit] › packages/service-worker/tests/preview-owner-binding.test.ts": 0.1,
     "[unit] › packages/service-worker/tests/preview-prefix-configuration.contract.test.ts": 0.2,
     "[unit] › packages/service-worker/tests/preview-prefix-owner-refusal.test.ts": 0.2,
     "[unit] › packages/service-worker/tests/preview-prefix-query-refusal.test.ts": 0.2,

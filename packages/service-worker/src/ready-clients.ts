@@ -29,8 +29,6 @@ export interface ReadyClientsRegistry {
   isReady(id: string): boolean;
   /** Has the client posted a mismatched protocol version? */
   isMismatched(id: string): boolean;
-  /** Stable owner token declared by the client, if any. */
-  ownerToken(id: string): string | undefined;
   /**
    * Ready window clientIds whose advertised `ports` set includes `port`
    * (ADR-0160). Used to port-key falsy-clientId preview traffic to the window
@@ -96,7 +94,6 @@ export function createReadyClientsRegistry(
   const waiters = new Map<string, Set<ReadyWaiter>>();
   const mismatched = new Set<string>();
   const warned = new Set<string>();
-  const ownerTokens = new Map<string, string>();
   // ADR-0160: per-clientId advertised preview ports, so falsy-clientId traffic
   // routes to the window owning the requested port. A page may hold several projects: each port
   // keeps the token it was named under.
@@ -114,7 +111,6 @@ export function createReadyClientsRegistry(
 
   function markGoodbye(id: string): void {
     ready.delete(id);
-    ownerTokens.delete(id);
     portsByClient.delete(id);
     const waiterSet = waiters.get(id);
     if (waiterSet) {
@@ -139,9 +135,6 @@ export function createReadyClientsRegistry(
     },
     isMismatched(id): boolean {
       return mismatched.has(id);
-    },
-    ownerToken(id): string | undefined {
-      return ownerTokens.get(id);
     },
     readyOwnersOfPort(port): string[] {
       const owners: string[] = [];
@@ -227,7 +220,6 @@ export function createReadyClientsRegistry(
           typeof data.ownerToken === 'string' && data.ownerToken.length > 0
             ? data.ownerToken
             : undefined;
-        if (token !== undefined) ownerTokens.set(clientId, token);
         if (ports.length > 0) {
           const named = portsByClient.get(clientId) ?? new Map<number, string | undefined>();
           for (const p of ports) named.set(p, token);

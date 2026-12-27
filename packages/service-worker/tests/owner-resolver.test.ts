@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FirstWindowOwnerBinding } from '../src/owner-binding-window.ts';
-import { FirstWindowOwnerResolver, type PreviewOwnerResolver } from '../src/owner-resolver.ts';
+import { FirstWindowOwnerResolver } from '../src/owner-resolver.ts';
 import { createPreviewInterceptor } from '../src/preview-bridge.ts';
+import type { PreviewOwnerBinding } from '../src/preview-owner-binding.ts';
 import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
 /**
  * Tests for `PreviewOwnerResolver` strategy — the legacy window-resolver seam
@@ -116,12 +117,14 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
   });
 
   it('routes preview fetches through the explicit binding the caller supplied', async () => {
-    // A resolver that returns a non-window client, proving the seam: the
-    // route-preview path uses whatever the resolver returns, not its own
+    // A binding that returns a non-window client, proving the seam: the
+    // route-preview path uses whatever the binding returns, not its own
     // baked-in client lookup.
     const workerClient = makeMockClient('worker-1', 'worker');
-    const customResolver: PreviewOwnerResolver = {
+    const readiness = new FirstWindowOwnerBinding();
+    const binding: PreviewOwnerBinding = {
       resolveOwner: vi.fn(async () => workerClient as unknown as Client),
+      subscribeReadiness: (sw) => readiness.subscribeReadiness(sw),
     };
     const listeners: Record<string, ((event: unknown) => void)[]> = {};
     const scope = {
@@ -142,7 +145,7 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
 
     const interceptor = createPreviewInterceptor(scope, {
       timeoutMs: 3_000,
-      binding: new FirstWindowOwnerBinding({ resolver: customResolver }),
+      binding,
     });
 
     // The registry-internal ready-handshake path needs the worker client to
@@ -162,7 +165,7 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
     }
 
     // Fire a /preview/* fetch, give the routePreview promise chain time to
-    // run the caller-supplied binding resolver.
+    // run the caller-supplied binding.
     const fetchHandler = listeners.fetch?.[0];
     expect(fetchHandler).toBeDefined();
     let respPromise: Promise<Response> | undefined;
@@ -180,8 +183,8 @@ describe('createPreviewInterceptor with custom PreviewOwnerBinding', () => {
       await Promise.resolve();
     }
 
-    // The custom resolver was consulted exactly once for this fetch.
-    expect(customResolver.resolveOwner).toHaveBeenCalledTimes(1);
+    // The binding was consulted exactly once for this fetch.
+    expect(binding.resolveOwner).toHaveBeenCalledTimes(1);
     // The seam fed our non-window client to routePreview, which then
     // postMessage'd it. The strategy works regardless of `Client.type`.
     expect(workerClient.postMessage).toHaveBeenCalledTimes(1);
