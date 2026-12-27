@@ -110,6 +110,23 @@ describe('a window that wasm32 memory cannot hold', () => {
     expect(digest(zlib.brotliCompressSync(input, { params }))).toBe(right);
   });
 
+  it('2^30 after a 2^29 stream that ended below one still open', { timeout: 60_000 }, async () => {
+    const input = Buffer.alloc(3_000_000, 'hello world ');
+    const params = (window: number) => ({ [LARGE]: 1, [LGWIN]: window, [QUALITY]: 5 });
+    const written = async (window: number) => {
+      const stream = zlib.createBrotliCompress({ params: params(window) }).resume();
+      await new Promise<void>((resolve) => stream.write(input, () => stream.flush(resolve)));
+      return stream;
+    };
+    const below = await written(29);
+    const open = await written(22);
+    await new Promise<void>((resolve) => below.close(resolve));
+    expect(digest(zlib.brotliCompressSync(input, { params: params(30) }))).toBe(
+      digest(native.brotliCompressSync(input, { params: params(30) })),
+    );
+    open.close();
+  });
+
   it('is decompressed', { timeout: 60_000 }, () => {
     const input = text(20_000);
     const large = { params: { [C.BROTLI_DECODER_PARAM_LARGE_WINDOW]: 1 } };

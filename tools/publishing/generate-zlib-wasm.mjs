@@ -100,7 +100,7 @@ const BROTLI_FLAGS = [
  *   call ends well with an empty stream. The state remembers it.
  * - wasi-libc's malloc does not grow the memory by 2 GiB or more at once, and the ring buffer of a 2^30
  *   window is a little over that: grown by 1 GiB first, it fits. Before the request: once one failed, a
- *   retry fails too.
+ *   retry fails too. Twice, as the first may take a free piece and grow nothing.
  */
 const BROTLI_PORT = `#include <stdlib.h>
 #include "c/enc/state.h"
@@ -108,7 +108,11 @@ _Noreturn void exit(int code) { (void)code; __builtin_trap(); }
 int rifty_encoder_out_of_memory(const BrotliEncoderState* s) { return s->memory_manager_.is_oom; }
 void* __real_malloc(size_t size);
 __attribute__((export_name("malloc"))) void* __wrap_malloc(size_t size) {
-  if (size >= 1u << 31) free(__real_malloc(1u << 30));
+  if (size >= 1u << 31) {
+    void* hole = __real_malloc(1u << 30);
+    free(__real_malloc(1u << 30));
+    free(hole);
+  }
   return __real_malloc(size);
 }
 `;

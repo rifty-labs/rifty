@@ -236,8 +236,8 @@
       ]
     },
     "wasm": {
-      "bytes": 453666,
-      "sha256": "00fead0ae01b0767c6fb5ed19cd5ca0511028a8a9e4e1e92d72f2ed396caf07d"
+      "bytes": 453680,
+      "sha256": "971dbba55a193992cfb437ddaaced8ada70fdc86223482501187c1c34b4b783e"
     }
   }
 }

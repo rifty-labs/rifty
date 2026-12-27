@@ -73,7 +73,7 @@ failed; vite-plugin-compression exited 0 with a `.br` of 6916 B where Node write
   module's `malloc` now grows by 1 GiB before such a request (not after it: a retry fails too): Node's bytes.
   In the module, not in the handle: no start bundle grows. One such stream fits at a time; a second one fails
   by point 6.
-- 2026-12-27 — point 6 names the codes of a write only. Where the stream is made: `ERR_ZLIB_INITIALIZATION_FAILED`, and
-  `ERR_ZLIB_DICTIONARY_LOAD_FAILED` for its dictionary's copy. The decoder has one code for each of its
+- 2026-12-27 — point 6 names the codes of a write only. Where the stream is made, its dictionary included:
+  `ERR_ZLIB_INITIALIZATION_FAILED`. The decoder has one code for each of its
   allocations: `ERR__ERROR_ALLOC_RING_BUFFER_1` and `_2`, `ERR__ERROR_ALLOC_TREE_GROUPS`,
   `ERR__ERROR_ALLOC_BLOCK_TYPE_TREES`, `ERR__ERROR_ALLOC_CONTEXT_MODES`, `ERR__ERROR_ALLOC_CONTEXT_MAP`.
