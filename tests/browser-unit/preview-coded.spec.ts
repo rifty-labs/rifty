@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { previewCodedFiles, previewCodedInNode } from '../fixtures/preview-streams.ts';
+import { previewCodedExpected, previewCodedFiles } from '../fixtures/preview-streams.ts';
 import {
   bootOwner,
   closeOwner,
@@ -12,7 +12,7 @@ const PORT = 4714;
 
 test('a page reads what a server compressed unasked, as from Node', async ({ page, browser }) => {
   test.setTimeout(90_000);
-  const node = await previewCodedInNode(browser);
+  const expected = await previewCodedExpected(browser);
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-preview-coded',
@@ -42,7 +42,7 @@ test('a page reads what a server compressed unasked, as from Node', async ({ pag
       while (view().result === undefined) await new Promise((resolve) => setTimeout(resolve, 50));
       return view().result;
     }, `/preview/${PORT}/`);
-    expect(rifty).toEqual(node);
+    expect(rifty).toEqual(expected);
   } finally {
     await closeOwner(page);
   }

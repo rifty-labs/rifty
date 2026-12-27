@@ -1,4 +1,4 @@
-import { previewCodedFiles, previewCodedInNode } from '../fixtures/preview-streams.ts';
+import { previewCodedExpected, previewCodedFiles } from '../fixtures/preview-streams.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const PORT = 5198;
@@ -11,7 +11,7 @@ test('no-COI: a page reads what a server compressed unasked, as from Node', asyn
 }) => {
   test.skip(browserName !== 'chromium', 'a page of another browser may not hand over a stream');
   test.setTimeout(90_000);
-  const node = await previewCodedInNode(browser);
+  const expected = await previewCodedExpected(browser);
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
     async ({ root, files, port }) => {
@@ -48,5 +48,5 @@ test('no-COI: a page reads what a server compressed unasked, as from Node', asyn
     },
     { root: process.cwd().replaceAll('\\', '/'), files: previewCodedFiles, port: PORT },
   );
-  expect(rifty).toEqual(node);
+  expect(rifty).toEqual(expected);
 });

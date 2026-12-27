@@ -232,10 +232,10 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
   });
 
   it('a page that leaves a coded answer ends it at the server', async () => {
-    const left = Promise.withResolvers<unknown>();
+    const cancel = vi.fn();
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => controller.enqueue(new Uint8Array(gzipSync('one'))),
-      cancel: left.resolve,
+      cancel,
     });
     const headers = { 'content-type': 'text/plain', 'content-encoding': 'gzip' };
     cleanup.add(serveSiblingRealms(5125, async () => new Response(body, { headers })));
@@ -243,7 +243,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe('one');
     await reader.cancel();
-    await left.promise;
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
   });
 
   it('does not double-inject an already-marked document', async () => {

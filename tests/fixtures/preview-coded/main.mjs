@@ -134,8 +134,10 @@ http
       wait();
     } else if (pathname === '/cut') {
       // The server breaks half way.
-      res.writeHead(200, { ...JSON_TYPE, 'content-encoding': 'gzip' });
-      res.write(whole.subarray(0, whole.length >> 1), () => setTimeout(() => res.destroy(), 200));
+      const plain = searchParams.has('plain');
+      res.writeHead(200, plain ? JSON_TYPE : { ...JSON_TYPE, 'content-encoding': 'gzip' });
+      const body = plain ? Buffer.from(long) : whole;
+      res.write(body.subarray(0, body.length >> 1), () => setTimeout(() => res.destroy(), 200));
     } else res.writeHead(404).end();
   })
   .listen(Number(process.argv[2]), () => console.log('up'));

@@ -44,7 +44,11 @@ export function bridgeCrossRealmPreview(
   let torn = false;
   // A page starts without them (`../page.ts`). Not with the first request: Chromium keeps an `import()`
   // that failed until the page is loaded again.
-  const loaded = Promise.all([import('./loopback.ts'), import('./preview-html.ts')]);
+  const loaded = Promise.all([
+    import('./loopback.ts'),
+    import('./preview-coding.ts'),
+    import('./preview-html.ts'),
+  ]);
   loaded.catch(() => {});
 
   const send = async (
@@ -55,7 +59,7 @@ export function bridgeCrossRealmPreview(
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
     let response: Response | undefined;
     try {
-      const [{ requestSiblingRealm }, { withWebSocketBridge }] = await loaded;
+      const [{ requestSiblingRealm }, { withoutCoding }, { withWebSocketBridge }] = await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
       response = await requestSiblingRealm(
@@ -63,7 +67,7 @@ export function bridgeCrossRealmPreview(
         {
           url,
           method,
-          // The browser decodes no answer of a service worker.
+          // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
           headers: [...headers].filter(([name]) => name !== 'accept-encoding'),
           body: bytes && new Response(bytes as BodyInit).body,
           signal,
@@ -72,6 +76,7 @@ export function bridgeCrossRealmPreview(
         new Error(`nothing listens on port ${port}`),
         opts.table,
       );
+      response = withoutCoding(response);
       if (!response.body || mediaType(response.headers) !== 'text/html') return response;
       return withWebSocketBridge(response, prefix);
     } catch (err) {

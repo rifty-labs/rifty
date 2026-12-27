@@ -24,11 +24,12 @@ const asked = async (name, init) => {
   if (answer instanceof Error) return answer.name;
   return [answer.status, headers((header) => answer.headers.get(header)), await read(answer)];
 };
-const xhr = (name) => new Promise((resolve) => {
+const xhr = (name, address = url(name)) => new Promise((resolve) => {
   const request = new XMLHttpRequest();
-  request.open('GET', url(name));
+  request.open('GET', address);
   request.onload = () => resolve([request.status, headers((header) => request.getResponseHeader(header)), request.responseText]);
   request.onerror = () => resolve('error');
+  request.onabort = () => resolve('abort');
   request.send();
 });
 const loaded = (name, attributes) => soon(new Promise((resolve) => {
@@ -72,7 +73,7 @@ const image = await loaded('img', { src: url('image') });
 const frame = await loaded('iframe', { src: url('plain') });
 globalThis.result = {
   answers,
-  xhr: { gzip: await soon(xhr('gzip')), 'gzip twice': await soon(xhr('gzip twice')), 'text said to be gzip': await soon(xhr('text said to be gzip')) },
+  xhr: { gzip: await soon(xhr('gzip')), 'gzip twice': await soon(xhr('gzip twice')), 'text said to be gzip': await soon(xhr('text said to be gzip')), cut: await soon(xhr('cut', '/cut')), 'cut, not coded': await soon(xhr('cut', '/cut?plain')) },
   lines: await soon(lines()),
   events: await soon(events()),
   left: await soon(left()),
