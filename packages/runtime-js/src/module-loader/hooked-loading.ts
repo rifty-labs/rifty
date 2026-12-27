@@ -6,7 +6,7 @@
  * and records (ADR-0652). In `module-hooks.js`, the file the first registration reads
  * (`hooked-loading-file.ts`).
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
@@ -625,9 +625,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
           const source = state.source as string;
           found = { id: filename, kind, source, packageRoot: null, hooked: false };
         }
-      } catch (error) {
-        // Node skips a re-export it cannot resolve or read; a gap of rifty's own is named.
-        if (error instanceof NotImplementedError) throw error;
+      } catch {
+        // Node skips a re-export it cannot resolve or read.
       }
       reexports.set(key, found);
       return found;

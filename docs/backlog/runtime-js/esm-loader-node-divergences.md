@@ -129,6 +129,8 @@ Loud (throws where Node loads, or Node's error under another text):
   `"type"` among them, or the whole file; `{"scripts":"a":"b"},"type":"module"}` and `{}{}` it takes; a key written with an
   escape (`"\u0074ype"`) is not that key; of a key given twice each reading counts (`{"name":null,"name":"app"}` is
   refused, the first `main` stands); `"\ud800"` in `name` is refused; `"exports":"{x"` is a `SyntaxError`.
+- under hooks, `import { transform }` through a CommonJS file that re-exports a native package without a WASM twin:
+  `SyntaxError` of a missing export, not the gap's name. Idea: keep the gap, name it only where an absent name is asked for.
 - `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
   `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
 - an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.

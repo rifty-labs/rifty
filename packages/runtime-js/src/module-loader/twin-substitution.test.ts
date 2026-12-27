@@ -360,25 +360,26 @@ describe('generic load-time twin substitution hook', () => {
   });
 
   for (const hooked of [false, true])
-    it(`names the gap where only a re-export asks for the package${hooked ? ', under hooks' : ''}`, async () => {
+    it(`a file that re-exports the package${hooked ? ', under hooks: as Node where not reached' : ''}`, async () => {
       const { vfs, twinRootFor } = createTrees('npm', '2.0.0');
-      writeText(
-        vfs,
-        '/project/own.cjs',
-        hooked ? "require('node:module').registerHooks({ load: (u, c, next) => next(u, c) });" : '',
-      );
-      writeText(vfs, '/project/again.cjs', "if (false) module.exports = require('pkg-native');\n");
-      writeText(vfs, '/project/absent.cjs', "if (false) module.exports = require('./none.cjs');\n");
-      writeText(vfs, '/project/main.mjs', "import { kind } from './again.cjs';\n");
+      const files = {
+        'hook.cjs': "require('node:module').registerHooks({ load: (u, c, next) => next(u, c) });",
+        'unreached.cjs': "exports.own = 1;\nif (false) module.exports = require('pkg-native');",
+        'reached.cjs': "module.exports = require('pkg-native');",
+        'absent.cjs': "exports.own = 1;\nif (false) module.exports = require('./none.cjs');",
+      };
+      for (const [name, text] of Object.entries(files)) writeText(vfs, `/project/${name}`, text);
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
         twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
       });
-      loader.require('./own.cjs', '/project/entry.js');
-      await expect(loader.import('./main.mjs', '/project/entry.js')).rejects.toBeInstanceOf(
-        NotImplementedError,
-      );
-      await loader.import('./absent.cjs', '/project/entry.js');
+      if (hooked) loader.require('./hook.cjs');
+      const own = expect.objectContaining({ own: 1 });
+      const unreached = expect(loader.import('./unreached.cjs'));
+      if (hooked) await unreached.resolves.toEqual(own);
+      else await unreached.rejects.toBeInstanceOf(NotImplementedError);
+      await expect(loader.import('./reached.cjs')).rejects.toBeInstanceOf(NotImplementedError);
+      await expect(loader.import('./absent.cjs')).resolves.toEqual(own);
     });
 
   it('refuses absent twin loudly with missing-twin', () => {
