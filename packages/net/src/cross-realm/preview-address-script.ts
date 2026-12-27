@@ -36,8 +36,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
- * neither sees it nor forbids it by a CSP, and may leave. `navigateerror` comes when every listener of
- * the program has had its chance to cancel; ours is not the program's to see.
+ * neither sees it nor forbids it by a CSP, and may leave: then the next download removes the frame, as
+ * Chromium runs no timer a page that is gone has set, on the host's window neither. `navigateerror`
+ * comes when every listener of the program has had its chance to cancel; ours is not the program's to see.
  *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
@@ -71,11 +72,13 @@ const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
 const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (Date.now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
-const frame = host.document.createElement('iframe'), path = url.slice(location.origin.length);
+const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_MARK}';
+let path = url.slice(location.origin.length);
+if (!${previewPrefixPattern(previewPrefix)}.test(path.split('?')[0])) path = own + path;
 frame.hidden = true;
 frame.referrerPolicy = 'no-referrer';
 frame.dataset.riftyDownload = Date.now();
-frame.src = (${previewPrefixPattern(previewPrefix)}.test(path.split('?')[0]) ? '' : own) + path + '${PREVIEW_DOWNLOAD_MARK}' + encodeURIComponent(name);
+frame.src = name ? own + '/' + encodeURIComponent(name) + mark + path : path + mark;
 old();
 host.document.documentElement.append(frame);
 setTimeout(old, ${DOWNLOAD_HEAD_MS});

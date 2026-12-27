@@ -1,51 +1,41 @@
 /**
  * A link with `download` (ADR-0690): the browser shows no Service Worker its request. So the page's
- * script asks for the file through a hidden frame, at the address it has here with the link's name
- * behind {@link PREVIEW_DOWNLOAD_MARK}, and the browser saves what is answered here.
+ * script asks for the file through a hidden frame, and the browser saves what is answered here.
  */
 import { PREVIEW_DOWNLOAD_MARK } from '@riftydev/io';
+import { REDIRECTS } from './preview-redirect.ts';
 
-/** The name the link gives, `''` for none; null: no such request. */
-function downloadName({ mode, destination, url }: Request): string | null {
-  const { hash } = new URL(url);
-  if (mode !== 'navigate' || destination !== 'iframe' || !hash.startsWith(PREVIEW_DOWNLOAD_MARK))
-    return null;
-  try {
-    return decodeURIComponent(hash.slice(PREVIEW_DOWNLOAD_MARK.length));
-  } catch {
-    return null; // not the script's
-  }
-}
-
-export const isDownload = (request: Request): boolean => downloadName(request) !== null;
-
-/** The server's file name goes before the link's, even beside `inline`. */
-function disposition(sent: string | null, name: string): string {
-  const parameters = sent?.replace(/^[^;]*/, '') ?? '';
-  return `attachment${parameters}${
-    name === '' || /;\s*filename\*?\s*=/i.test(parameters)
-      ? ''
-      : `; filename*=UTF-8''${encodeURIComponent(name).replaceAll("'", '%27')}`
-  }`;
+/** What to save, for a request of such a frame; null for any other. */
+export function downloadUrl({ mode, destination, url }: Request): URL | null {
+  const [named, path] = url.split(PREVIEW_DOWNLOAD_MARK);
+  return mode === 'navigate' && destination === 'iframe' && /^(\/|$)/.test(path ?? '-')
+    ? new URL(path || (named as string), url)
+    : null;
 }
 
 /** What makes the browser save `response`, or fail as it does with an error of the server. */
 export function asDownload(request: Request, response: Response): Response {
-  const name = downloadName(request);
-  if (name === null) return response;
-  const { body, ok, status } = response;
-  const headers = new Headers(response.headers);
+  const asked = downloadUrl(request);
+  if (!asked) return response;
+  const { body, headers, status } = response;
   const location = headers.get('location');
-  if (location !== null && status >= 300 && status < 400) {
-    // To an address without a fragment of its own the browser takes the mark along.
-    headers.set(
-      'location',
-      location.replace(/#.*/s, () => new URL(request.url).hash),
-    );
-    return new Response(null, { status, headers });
+  if (location !== null && REDIRECTS.has(status)) {
+    const { origin, pathname, search } = new URL(location, asked);
+    const [named, path] = request.url.split(PREVIEW_DOWNLOAD_MARK);
+    const to = pathname + search;
+    if (origin === asked.origin)
+      headers.set(
+        'location',
+        path ? named + PREVIEW_DOWNLOAD_MARK + to : to + PREVIEW_DOWNLOAD_MARK,
+      );
+    return response;
   }
-  headers.set('content-disposition', disposition(headers.get('content-disposition'), name));
-  if (ok && status !== 204 && status !== 205) return new Response(body, { headers });
+  // The server's file name goes before the link's, even beside `inline`.
+  headers.set(
+    'content-disposition',
+    `attachment;${headers.get('content-disposition')?.replace(/^[^;=]*(;|$)/, '') ?? ''}`,
+  );
+  if (status < 204) return response;
   body?.cancel().catch(() => {});
   return new Response(
     new ReadableStream({

@@ -18,7 +18,7 @@
  */
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
-import { isDownload } from './preview-download.ts';
+import { downloadUrl } from './preview-download.ts';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
 import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
 import {
@@ -129,11 +129,12 @@ export async function routePreview(
       ? null
       : new Uint8Array(await request.arrayBuffer());
   const requestId = readiness.nextRequestId();
-  const saves = isDownload(request);
+  const file = downloadUrl(request);
   // The frame that asks for a file sends a document's.
-  const foreign = saves ? ['accept', 'upgrade-insecure-requests'] : [];
   const headers = Object.fromEntries(
-    [...request.headers].filter(([name]) => !foreign.includes(name)),
+    [...request.headers].filter(
+      ([name]) => !file || !/^(accept|upgrade-insecure-requests)$/.test(name),
+    ),
   );
   // fetch Request headers never expose content-length (the network layer adds
   // it on the wire); re-derive it from the drained bytes so worker-side body
@@ -146,11 +147,11 @@ export async function routePreview(
   // scheme on both peers in lockstep.
   const serialised: SerializedRequest = {
     port: match.port,
-    url: `${synthesizePreviewUrl(match.path, match.port)}${new URL(request.url).search}`,
+    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? new URL(request.url)).search}`,
     method: request.method,
     headers,
     body: bodyBytes,
-    browser: { mode: request.mode, destination: saves ? '' : request.destination },
+    browser: { mode: request.mode, destination: file ? '' : request.destination },
   };
 
   const response = await new Promise<Response>((resolve) => {

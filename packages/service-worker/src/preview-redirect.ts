@@ -5,7 +5,7 @@
  */
 import { isLoopbackUrl } from '@riftydev/io';
 
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 /**
  * The address of `path` of `port` in the preview, up to the path; null: leave the answer as sent.

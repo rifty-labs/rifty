@@ -80,9 +80,11 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   to the browser: a client inside the project reads the server's own header.
 - **A link with `download`**: the browser shows the SW no request of it, and the network has the host's
   page at that address. `navigate` tells of it (`downloadRequest`), so the script cancels it and the
-  host's page asks for the same through a hidden frame; the link's name goes in the fragment, which no
-  server sees and a redirect keeps, and the SW alone makes the answer an attachment. In the host's page,
-  not the program's: nothing for its `MutationObserver` or its CSP, and it may leave meanwhile.
+  host's page asks for the same through a hidden frame. The frame's address ends in the link's name, the
+  path to ask for is in its fragment, and the SW alone makes the answer an attachment: so the browser
+  names the file (a `filename` made of the link's name gets no extension of the answer's type). In the
+  host's page, not the program's: nothing for its `MutationObserver` or its CSP, and it may leave
+  meanwhile.
   `SerializedRequest.browser` says it is no document, so no script goes into it. Rejected: a `fetch`
   into a `blob:` (a file held whole), a navigation of the page itself (`beforeunload`, one at a time).
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
