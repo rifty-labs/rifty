@@ -93,6 +93,12 @@ one Workbench can be open across tabs on an origin. Unmounting closes the
 project and releases the claim. A following mount waits for cleanup. React
 cannot await unmount, so close failures go to the console.
 
+For a failed startup, the optional provider callback `onStartupFailureOutput`
+receives the last 2,048 characters of available terminal output, even if
+the view is closed. Treat it as private, untrusted guest text. The example
+displays it alongside the error and clears it on close. Keep it out of logs
+and exception reports. Errors still reach the host boundary.
+
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.

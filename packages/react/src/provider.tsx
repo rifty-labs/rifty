@@ -6,11 +6,21 @@ import {
   type WorkbenchOptions,
   openWorkbench,
 } from '@riftydev/workbench';
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 export interface RiftyProviderProps {
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
+  /** Optional local display of untrusted terminal output when startup fails. */
+  onStartupFailureOutput?: (output: string) => void;
   children: ReactNode;
 }
 
@@ -36,10 +46,19 @@ let closing = Promise.resolve();
 type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
   ({ value: Project } | { error: unknown });
 
-export function RiftyProvider({ options, project, children }: RiftyProviderProps) {
+export function RiftyProvider({
+  options,
+  project,
+  onStartupFailureOutput,
+  children,
+}: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  const reportOutput = useRef(onStartupFailureOutput);
+  useLayoutEffect(() => {
+    reportOutput.current = onStartupFailureOutput;
+  }, [onStartupFailureOutput]);
   useEffect(() => {
     let disposed = false;
     let detach: (() => void) | undefined;
@@ -63,7 +82,17 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
       });
       const value = { session, run, output: () => history };
       setResult({ options, project, value: { ...value, preview: null } });
-      const preview = await run.ready;
+      const preview = await run.ready.catch((error: unknown) => {
+        // Keep guest data separate from exceptions sent to error reporting.
+        if (!disposed && history) {
+          try {
+            reportOutput.current?.(history.slice(-2048));
+          } catch {
+            console.error('onStartupFailureOutput failed');
+          }
+        }
+        throw error;
+      });
       if (disposed) return;
       setResult({ options, project, value: { ...value, preview } });
       const exit = await run.exited;

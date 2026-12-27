@@ -51,8 +51,14 @@ async function failedInstall(browser, url) {
   await expect(page.locator('.xterm-rows')).toContainText('npm: installing all from package.json', {
     timeout: 30_000,
   });
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
   release.resolve();
-  await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(/exited/i, { timeout: 60_000 });
+  await expect(alert.locator('pre')).toContainText(/vite.*404/iu);
+  await expect(alert.locator('p')).not.toContainText('npm:');
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
@@ -111,6 +117,8 @@ async function strictMode(browser, url) {
   await page.goto(url);
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
   await expect(button(page, 'Wide preview')).toBeVisible();
+  await expect(button(page, 'Close terminal')).toBeVisible();
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -134,6 +142,15 @@ async function strictMode(browser, url) {
   await expect(other.locator('iframe')).toHaveCount(0);
   await expect(app).toHaveText('Hello from rifty');
   await other.close();
+
+  const layout = await button(page, 'Wide preview').elementHandle();
+  const terminal = await page.locator('.xterm').elementHandle();
+  await button(page, 'Restart project').click();
+  await expect.poll(() => terminal.evaluate((node) => node.isConnected)).toBe(false);
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator('.xterm-rows')).toContainText(/ready in/iu);
+  await expect(page.locator('.xterm-rows')).not.toContainText('npm:');
+  assert.ok(await layout.evaluate((node) => node.isConnected));
 
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
