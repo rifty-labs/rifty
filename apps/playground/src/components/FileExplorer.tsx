@@ -55,6 +55,7 @@ import {
   contextMenuItems,
   dropTargetForRow,
   ensureMovablePaths,
+  entryGone,
   explorerPathText,
   isCutSource,
   parseDragPayload,
@@ -250,7 +251,8 @@ export function FileExplorer(props: {
     }
     return out;
   });
-  const typing = keepTyping(() => editInputEl, rows, cancelEdit);
+  const typing = keepTyping(() => editInputEl, rows);
+  createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());
 
   function currentSignature(): string {
     const out: Row[] = [];

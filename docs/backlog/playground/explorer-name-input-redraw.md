@@ -22,6 +22,13 @@ The root create field stands outside `<For>`, is not recreated and has neither f
 Reusing the unchanged `Row` objects does not suffice: Solid still detaches a kept row when files
 appear on both sides of it (`file-explorer-name-input.spec.ts`, that row was red with it).
 
+Also older than the redraw fix, seen in Chromium in review of #1812:
+
+- An upload dropped while a name is typed disables the field; at its end the field keeps the name but
+  not the focus, so what is typed next goes nowhere.
+- `main.ts` replaced by a folder of that name between two polls: the edit goes by path alone, so Enter
+  renames the folder (`ExplorerEditState.rowKind` is recorded, not compared).
+
 ## Challenge
 
 challenge: 2026-12-27 — finding capture; no premise critic (README §Challenge)

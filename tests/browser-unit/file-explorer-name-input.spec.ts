@@ -9,6 +9,7 @@ interface Held {
   finish(): void;
   refuse(): void;
   create(...paths: string[]): Promise<void>;
+  createDir(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   remove(path: string): Promise<void>;
 }
@@ -58,6 +59,7 @@ async function mount(page: Page): Promise<void> {
       create: async (...paths) => {
         for (const path of paths) await own.createFile(path);
       },
+      createDir: own.createDir,
       rename: own.renamePath,
       remove: own.deletePath,
     };
@@ -163,6 +165,34 @@ test.describe('FileExplorer keeps the name being typed', () => {
     await expect(input(page)).toHaveCount(0);
     expect(await renames(page)).toEqual([]);
     expect(await page.evaluate(() => window.held.notes)).toEqual([]);
+  });
+
+  test('and drops the name of a new entry with its folder', async ({ page }) => {
+    await mount(page);
+    await row(page, 'src').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'New File' }).click();
+    await expect(input(page)).toBeFocused();
+
+    await page.evaluate(() => window.held.remove('/workspace/src'));
+    await expect(row(page, 'src')).toHaveCount(0);
+    await page.evaluate(() => window.held.createDir('/workspace/src'));
+    await expect(row(page, 'src')).toBeVisible();
+    await expect(input(page)).toHaveCount(0);
+  });
+
+  test('when its folder is closed and opened after a refusal', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => window.held.create('/workspace/src/child.ts'));
+    await row(page, 'src').click();
+    await typeName(page, 'child.ts', 'taken');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.held.refuse());
+    await expect(input(page)).toBeEnabled();
+
+    await row(page, 'src').click();
+    await expect(input(page)).toHaveCount(0);
+    await row(page, 'src').click();
+    await expect(input(page)).toHaveValue('taken');
   });
 
   test('in the field of a new entry, which is not redrawn: a selection stays as it was made', async ({
