@@ -211,14 +211,11 @@ export function bootRuntimeWorker(
       post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
 
     for (const dir of PROGRAM_DIRS) {
-      const fs = syncMirror();
-      if (fs.statSyncOrNull(dir)?.isDirectory) continue;
       try {
-        fs.mkdirSync(dir, {});
+        if (!syncMirror().statSyncOrNull(dir)?.isDirectory) syncMirror().mkdirSync(dir, {});
       } catch (err) {
         // Saved bytes in its place stay the user's: the sandbox opens, so they can be moved.
-        const reason = err instanceof Error ? err.message : String(err);
-        post({ type: 'stderr', chunk: `[rifty] cannot make the directory ${dir}: ${reason}\n` });
+        post({ type: 'stderr', chunk: `[rifty] no directory ${dir}: ${(err as Error).message}\n` });
       }
     }
 

@@ -48,11 +48,7 @@ export async function installOpfsFs(
   if (layout !== 'files' && layout !== 'replica') throw new TypeError('Unknown OPFS layout');
   const mount = root ?? (await acquireOpfsRoot());
   if (layout === 'replica') {
-    const pair = await createReplicaPair(mount, {
-      ioReportTimeoutMs,
-      onAdmission: options.onAdmission,
-      dirs: options.dirs,
-    });
+    const pair = await createReplicaPair(mount, options);
     setSyncMirror(pair.fsSync, { async: pair.vfs });
     return pair;
   }

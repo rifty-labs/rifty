@@ -155,12 +155,13 @@ export async function createReplicaPair(
     options.onAdmission,
   );
   const now = Date.now();
-  // Not written: the first mutation of a tree with nothing restored saves the whole of it, and until
-  // then old or damaged bytes stay.
-  const fresh = (options.dirs ?? []).map(
-    (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
-  );
-  const initialImage = images.length === 0 ? fresh : images;
+  // `dirs` are not written: the first mutation of a tree with nothing restored saves the whole of it,
+  // and until then old or damaged bytes stay.
+  const initialImage = images.length
+    ? images
+    : options.dirs?.map(
+        (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
+      );
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {

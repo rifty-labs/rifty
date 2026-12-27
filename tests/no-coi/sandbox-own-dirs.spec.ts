@@ -190,7 +190,7 @@ test('a saved file in the place of /workspace is named and kept', async ({ page 
     entries: ['tmp', 'workspace'],
     output: 'mine\n',
   });
-  expect(again.opening).toBe('[rifty] cannot make the directory /workspace: EEXIST: /workspace\n');
+  expect(again.opening).toBe('[rifty] no directory /workspace: EEXIST: /workspace\n');
 });
 
 /** `HEAD` of the namespace's stored tree, as bytes on the disk; `null`: nothing was ever saved. */
