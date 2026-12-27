@@ -181,9 +181,11 @@ describe('the packed export (ADR-0558 §1)', () => {
       });
       expect(JSON.parse(out)).toEqual({
         // ADR-0558 dated lines 2026-11-22: the snapshot exports (ADR-0567), GUEST_DIRS (ADR-0568);
-        // 2026-12-01: the template layer's (ADR-0572); 2026-12-09: the host-value codec (ADR-0591).
+        // 2026-12-01: the template layer's (ADR-0572); 2026-12-09: the host-value codec (ADR-0591);
+        // 2026-12-27: GUEST_ASSETS (ADR-0692).
         exports: [
           'FsSnapshotError',
+          'GUEST_ASSETS',
           'GUEST_DIRS',
           'HostValueMalformed',
           'HostValueRefusal',
@@ -280,6 +282,23 @@ describe('the README embedder ends each call (ADR-0558 §2, §3)', () => {
       const code = "setInterval(() => {}, 5); console.log('x'); process.exit(0)";
       expect((await runEmbedder('corpus', [code], 20_000))[code]).toEqual({
         stdout: 'x\n',
+        stderr: '',
+        exitCode: 0,
+      });
+    },
+    240_000,
+  );
+});
+
+describe('the README embedder compresses with Brotli (ADR-0692)', () => {
+  // brotli.wasm comes from the installed package; the embedder writes nothing for it.
+  carrier(
+    'the bytes are Node’s',
+    async () => {
+      const code =
+        "const z = require('zlib'); const b = z.brotliCompressSync('rifty '.repeat(99)); console.log(b.toString('hex'), z.brotliDecompressSync(b).length)";
+      expect((await runEmbedder('corpus', [code]))[code]).toEqual({
+        stdout: (await nodeEval(code)).stdout,
         stderr: '',
         exitCode: 0,
       });

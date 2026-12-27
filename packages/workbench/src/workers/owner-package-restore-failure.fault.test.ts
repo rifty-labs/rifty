@@ -661,18 +661,20 @@ it('a later manual storage refusal cannot rearm a completed first install', asyn
   expect(project.onInstallPending.mock.calls).toEqual([[false]]);
 });
 
-it.each(['npm install kleur@4.1.5', 'npm uninstall ms'])(
-  '%s leaves the whole-project install pending',
-  async (line) => {
-    const project = await savedProject({ defer: true, runsScripts: true });
-    expect((await project.shell.run(line)).exitCode).toBe(0);
-    await project.state.quiesce();
-    expect(project.onInstallPending).not.toHaveBeenCalled();
-    expect((await project.shell.run('npm i')).exitCode).toBe(0);
-    await project.state.quiesce();
-    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
-  },
-);
+it.each([
+  'npm install kleur@4.1.5',
+  'npm install --force=kleur@4.1.5',
+  'npm uninstall ms',
+  'npm uninstall --ignore-scripts ms',
+])('%s leaves the whole-project install pending', async (line) => {
+  const project = await savedProject({ defer: true, runsScripts: true });
+  expect((await project.shell.run(line)).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect((await project.shell.run('npm i')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
 
 it.each(['npm i --ignore-scripts', 'npm install'])(
   '%s honors script settings for a whole-project install',
@@ -684,6 +686,28 @@ it.each(['npm i --ignore-scripts', 'npm install'])(
     );
     if (line === 'npm install') project.write('/.npmrc', 'ignore-scripts=true\n');
     expect((await project.shell.run(line)).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  },
+);
+
+it.each(['--legacy-peer-deps true', '--force true', '--ignore-scripts=false'])(
+  'npm install %s keeps Run pending when the root hook fails, then ci can skip scripts',
+  async (flags) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    project.write(
+      '/package.json',
+      JSON.stringify({
+        dependencies: { ms: '2.0.0' },
+        scripts: { postinstall: 'false' },
+      }),
+    );
+    const first = await project.shell.run(`npm install ${flags}`);
+    expect(first.exitCode, first.stderr).toBe(1);
+    expect(first.stdout).toContain('postinstall');
+    await project.state.quiesce();
+    expect(project.onInstallPending).not.toHaveBeenCalled();
+    expect((await project.shell.run('npm ci --ignore-scripts')).exitCode).toBe(0);
     await project.state.quiesce();
     expect(project.onInstallPending.mock.calls).toEqual([[false]]);
   },

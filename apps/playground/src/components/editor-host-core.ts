@@ -708,6 +708,20 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     }
   }
 
+  function disposePreviousDiff(id: string): void {
+    const previous = diffModels.get(id);
+    if (!previous) return;
+    if (activeId() === id) host.getDiffEditor('existing')?.setModel(null);
+    previous.original.dispose();
+    if (previous.disposeModified) previous.modified.dispose();
+  }
+
+  function activateDiff(id: string): void {
+    // Replacing the active pair does not change activeId or rerun its effect.
+    if (activeId() === id) syncActiveEditor();
+    else setActiveId(id);
+  }
+
   function openWorkingDiff(input: EditorWorkingDiffInput): void {
     const path = input.path;
     const tabId = tabIdForPath(path);
@@ -745,9 +759,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         const pending = pendingDiffOpens.get(id);
         if (!pending || pending.token !== token) return;
         pendingDiffOpens.delete(id);
-        const previous = diffModels.get(id);
-        previous?.original.dispose();
-        if (previous?.disposeModified) previous.modified.dispose();
+        disposePreviousDiff(id);
         const original = monaco.editor.createModel(
           text,
           languageForPath(path),
@@ -758,15 +770,13 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
         setTabs((t) =>
           openDiffTab(t, {
             id,
-            kind: 'diff',
             path,
             title,
             originalTitle: input.ref,
             modifiedTitle: basename(path),
-            dirty: false,
           }),
         );
-        setActiveId(id);
+        activateDiff(id);
       },
       (err: unknown) => {
         const pending = pendingDiffOpens.get(id);
@@ -779,9 +789,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
   }
 
   function openTextDiff(input: EditorTextDiffInput): void {
-    const previous = diffModels.get(input.id);
-    previous?.original.dispose();
-    if (previous?.disposeModified) previous.modified.dispose();
+    disposePreviousDiff(input.id);
     const original = monaco.editor.createModel(
       input.original,
       languageForPath(input.path),
@@ -811,15 +819,13 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     setTabs((t) =>
       openDiffTab(t, {
         id: input.id,
-        kind: 'diff',
         path: input.path,
         title: input.title,
         originalTitle: input.originalTitle,
         modifiedTitle: input.modifiedTitle,
-        dirty: false,
       }),
     );
-    setActiveId(input.id);
+    activateDiff(input.id);
   }
 
   function closeFile(path: string, opts: { readonly flushPending?: boolean } = {}): void {
@@ -877,13 +883,8 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     discardAllWriteStates();
     for (const unsubscribe of snapshotAwaits.values()) unsubscribe();
     snapshotAwaits.clear();
-    for (const id of [...pendingDiffOpens.keys()]) cancelPendingDiffOpen(id);
-    for (const diff of diffModels.values()) {
-      diff.original.dispose();
-      if (diff.disposeModified) diff.modified.dispose();
-    }
-    diffModels.clear();
-    host.getDiffEditor()?.setModel(null);
+    host.getDiffEditor('existing')?.setModel(null);
+    disposeAllDiffModels();
     for (const id of [...models.keys()]) {
       emitDocument(id, 'close');
       unregisterModel(id)?.dispose();
@@ -927,18 +928,20 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
     untrack(() => openInitialFiles(paths));
   }
 
-  function clearGitDiffTabs(): void {
+  function disposeAllDiffModels(): void {
     for (const id of [...pendingDiffOpens.keys()]) cancelPendingDiffOpen(id);
-    const ids = [...diffModels.keys()];
-    if (ids.length === 0) return;
-    host.getDiffEditor()?.setModel(null);
-    for (const id of ids) {
-      const diff = diffModels.get(id);
-      if (!diff) continue;
+    for (const diff of diffModels.values()) {
       diff.original.dispose();
       if (diff.disposeModified) diff.modified.dispose();
-      diffModels.delete(id);
     }
+    diffModels.clear();
+  }
+
+  function clearGitDiffTabs(): void {
+    const ids = [...diffModels.keys()];
+    host.getDiffEditor('existing')?.setModel(null);
+    disposeAllDiffModels();
+    if (ids.length === 0) return;
     setTabs((t) => t.filter((tab) => tab.kind !== 'diff'));
     if (ids.includes(activeId())) setActiveId(tabs()[0]?.id ?? NO_ACTIVE_TAB_ID);
   }
@@ -978,9 +981,9 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
    *  widgets at the active tab's model(s). */
   function syncActiveEditor(): void {
     const editor = host.getEditor();
-    const diffEditor = host.getDiffEditor();
     const id = activeId();
     const diff = diffModels.get(id);
+    const diffEditor = host.getDiffEditor(diff ? 'ensure' : 'existing');
     if (diff && diffEditor) {
       const { original, modified } = diff;
       diffEditor.updateOptions({ readOnly: diff.readOnly });
@@ -1042,12 +1045,7 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
 
   /** onCleanup part 2: dispose every model + listener (after widget disposal). */
   function teardownModels(): void {
-    for (const id of [...pendingDiffOpens.keys()]) cancelPendingDiffOpen(id);
-    for (const diff of diffModels.values()) {
-      diff.original.dispose();
-      if (diff.disposeModified) diff.modified.dispose();
-    }
-    diffModels.clear();
+    disposeAllDiffModels();
     for (const disposable of modelContentDisposables.values()) disposable.dispose();
     modelContentDisposables.clear();
     for (const m of models.values()) m.dispose();

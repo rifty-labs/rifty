@@ -49,7 +49,7 @@ import { type ShellCompletionResult, createShellCompleter } from './language-ser
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
-import { physicalCwd, programDirName } from './program-dirs.ts';
+import { programDirName } from './program-dirs.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -61,7 +61,7 @@ import {
 import type { Command, Source } from './script-tree.ts';
 import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Replaced, Return, State, inherited } from './shell-state.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -210,18 +210,11 @@ export class Shell {
     this.shName = options.shName;
     this.process = options.process ?? false;
     this.name = options.shName ?? 'bash';
-    const env = options.env ?? {};
+    const given = { env: options.env ?? {}, cwd: normalizePath(options.cwd ?? '/') };
+    const { env, cwd, exported } = this.program
+      ? { ...given, exported: Object.keys(given.env) }
+      : inherited(given, this.shName === undefined, () => this.activeFileSystem());
     const vars = Object.entries(this.vars(env));
-    const exported = Object.keys(env);
-    let cwd = normalizePath(options.cwd ?? '/');
-    if (this.shName !== undefined) {
-      // dash keeps an inherited `PWD` that names the cwd (getcwd's); its programs get it either way.
-      const at = (path: string) => physicalCwd(this.activeFileSystem(), path);
-      cwd = at(cwd);
-      if (env.PWD?.startsWith('/') && at(env.PWD) === cwd) cwd = env.PWD;
-      vars.push(['PWD', cwd]);
-      exported.push('PWD');
-    }
     const { params, options: flags = [] } = options.sh ?? {};
     const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
@@ -246,9 +239,7 @@ export class Shell {
       {
         move: (path, ctx) => {
           const state = this.states.get(ctx) ?? this.state;
-          state.vars.set('OLDPWD', state.vars.get('PWD') ?? state.cwd).set('PWD', path);
-          if (this.shName !== undefined) state.exported.add('OLDPWD').add('PWD');
-          state.cwd = path;
+          state.move(path, this.shName === undefined);
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
         previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
@@ -310,8 +301,10 @@ export class Shell {
     return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
+  /** What a terminal keeps of its session; where it is it keeps by itself. */
   envSnapshot(): Record<string, string> {
-    return this.state.env();
+    const { PWD, ...own } = this.state.env();
+    return own;
   }
 
   registerCommand(name: string, cmd: ShellCommand): void {

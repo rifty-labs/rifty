@@ -306,6 +306,8 @@ export type ToolchainWorkerMessage =
       readonly type: 'toolchain-terminal';
       readonly reason: 'closed';
       readonly error?: SerializedRuntimeError;
+      /** Its resident program ended by itself. */
+      readonly exitCode?: number;
     }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
   /** Answers a stop at once: this Worker's thread is not stuck. */
