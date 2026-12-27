@@ -18,14 +18,16 @@
  * to it. A guest can reach that object too: it holds nothing a guest cannot do
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
-import { primordials, realmRecord } from '@riftydev/io';
+import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFiles,
   type ShiftedScripts,
   type SourceColumn,
+  isSameNameURL,
   parseIdentity,
   projectTrace,
+  sameNameURL,
   sourceColumn,
   sourceURLOf,
   traceText,
@@ -34,8 +36,12 @@ import { withoutNames } from './async-context-text.ts';
 
 /** An error's text over its CallSites; `undefined`: the default's. */
 export type StackFormat = (error: object, trace: readonly unknown[]) => string | undefined;
-/** What a script ran: its text, the `checksum` of its file's, or a way to the text while the script lives. */
-export type ScriptText = string | number | (() => string | undefined);
+/** What a script ran: its text, or a way to it while the script lives. */
+export type ScriptText = string | (() => string | undefined);
+/** One compilation of a module: its closures hold this, the realm does not. */
+export interface Compilation {
+  text: string | (() => string);
+}
 /** A place as V8 tells it, line and column from 1. */
 interface ScriptPlace {
   readonly url: string;
@@ -129,15 +135,6 @@ export function setColumnShifts(url: string, shifts: readonly number[]): void {
   setSourceColumn(url, columnsOf(shifts));
 }
 
-const { imul } = Math;
-const charCodeAt = primordials.StringPrototypeCharCodeAt as (text: string, at: number) => number;
-const replaceFirst = primordials.RegExpPrototypeSymbolReplace as (
-  re: RegExp,
-  text: string,
-  to: string,
-) => string;
-const withoutHashbang = (text: string) => replaceFirst(/^#!.*/, text, '');
-
 const COMMENT = String.raw`\/\*(?:[^*]|\*(?!\/)){0,1000}\*\/|\/\/.{0,1000}[\n\r\u2028\u2029]`;
 /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] ??= …`; comments may stand between. */
 const ASSIGNS_HOOK = new RegExp(
@@ -178,27 +175,82 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
-/** Tells one text from another; 1.5 ms for 1 MB. */
-export function checksum(text: string): number {
-  let sum = text.length;
-  for (let i = 0; i < text.length; i++) sum = (imul(sum, 31) + charCodeAt(text, i)) | 0;
-  return sum;
-}
-
 /** The text of the script named `url`; none: it is gone. */
 export function setScriptText(url: string, text: ScriptText | undefined): void {
   if (text === undefined) owner.texts.delete(url);
   else owner.texts.set(url, text);
 }
 
-/** The text the script named `url` ran, `read` of its file where that still has it. */
-export function scriptText(url: string, read: (file: string) => string): string | undefined {
+/** The text the script named `url` ran. */
+export function scriptText(url: string): string | undefined {
   const known = owner.texts.get(url);
-  if (typeof known === 'function') return known();
-  if (typeof known !== 'number') return known;
-  const text = withoutHashbang(read(owner.modules.get(url) ?? url));
-  return checksum(text) === known ? text : undefined;
+  return typeof known === 'function' ? known() : known;
 }
+
+const noText = (): undefined => undefined;
+
+/**
+ * The `sourceURL` of a script about to run `text` as `url`: V8 tells a frame's script by that name
+ * alone, so while another text has it this one gets its own. A program never sees the difference:
+ * the projection gives the name back.
+ */
+export function ownScriptURL(url: string, text?: string): string {
+  const known = owner.texts.get(url);
+  if (known === undefined || known === text) return url;
+  if (owner.installProjection()) return sameNameURL(url, owner.scriptId());
+  // `Error` is frozen: one name for both, so the text of neither.
+  owner.texts.set(url, noText);
+  return url;
+}
+
+/** Characters of text kept for the scripts below; each counts as 200 more. */
+const ENDLESS_TEXTS = 1 << 24;
+const endless = new Map<string, number>();
+let endlessSize = 0;
+
+/**
+ * As {@link setScriptText}, of a script the realm's own global ran: no scope of it can hold a thing, so
+ * nothing tells when its last closure ends. The newest texts are kept, of the others none is quoted.
+ */
+export function setEndlessText(url: string, text: string): void {
+  if (owner.texts.get(url) === noText) return;
+  setScriptText(url, text);
+  endlessSize += text.length + 200 - (endless.get(url) ?? 0);
+  endless.delete(url);
+  endless.set(url, text.length + 200);
+  for (const [old, size] of endless) {
+    if (endlessSize <= ENDLESS_TEXTS) return;
+    endless.delete(old);
+    endlessSize -= size;
+    // A name of the program's stays taken: another text under it is another script.
+    setScriptText(old, isSameNameURL(old) ? undefined : noText);
+  }
+}
+
+const ended = new FinalizationRegistry<string>((url) => {
+  // Two of one name (`ownScriptURL`): the other may live.
+  if (owner.texts.get(url) === noText) return;
+  setColumns(url, undefined);
+  owner.modules.delete(url);
+  owner.texts.delete(url);
+});
+
+/** What the realm knows of the module compiled as `url` ends with the module's last closure. */
+export function setCompilation(url: string, compilation: Compilation): void {
+  if (owner.texts.get(url) === noText) return;
+  const held = new WeakRef(compilation);
+  setScriptText(url, () => {
+    const text = held.deref()?.text;
+    return typeof text === 'function' ? text() : text;
+  });
+  ended.register(compilation, url);
+}
+
+/**
+ * Around the text of a function that makes a module's: called with its {@link Compilation}, gives that
+ * function. V8 keeps a context with a captured name for every closure made inside.
+ */
+export const HOLDS_COMPILATION = ['(function($rvheld){()=>$rvheld;return', '})'] as const;
 
 const sourceColumnOf = (url: string, line: number, column: number): number =>
   owner.shifted.get(url)?.(line, column) ?? column;
@@ -270,7 +322,7 @@ export const nextScriptId = (): number => owner.scriptId();
 
 /** `node -e`'s text, compiled from a rewrite that moved these columns: its `sourceURL`. */
 export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
-  const url = sourceURLOf(name);
+  const url = ownScriptURL(sourceURLOf(name), source);
   setModuleFrames(url, name, source, 0, shifts);
   setScriptText(url, source);
   return url;

@@ -1,6 +1,5 @@
 /** `require('assert')`: Node's own files, one file its first load reads (ADR-0640). */
 import { nodeInternals, primordials } from '@riftydev/io';
-import { syncMirror } from '@riftydev/vfs/internal';
 import { Parser } from 'acorn';
 import { errorPlace, scriptText } from '../../internal/error-stack-hook.ts';
 import { findSourceMap, getSourceLine, getSourceMapsSupport } from '../../source-maps/index.ts';
@@ -12,8 +11,7 @@ import { inspect } from '../util.ts';
 import { nodeAssertOver } from './from-file.ts';
 import type { AssertHost, AssertModule } from './node-assert.ts';
 
-// Made at load, before a program's globals.
-const utf8 = new TextDecoder();
+// Taken at load, before a program's globals.
 const HostObject = Object;
 
 let loaded: AssertModule | undefined;
@@ -31,8 +29,7 @@ export function nodeAssert(): AssertModule {
     Parser,
     getColorDepth: () => getColorDepth(),
     errorPlace,
-    scriptText: (url) =>
-      scriptText(url, (file) => utf8.decode(syncMirror().readFileBytesSync(file))),
+    scriptText,
     sourceMaps: { getSourceMapsSupport, findSourceMap, getSourceLine },
   });
   return loaded;

@@ -39,3 +39,12 @@ one line per edit with a line table (a frame between two edits has no exact answ
   (Node 2.5 µs; the CallSites of a guest's hook 35 µs).
 - V8 still writes what no hook sees: the origin of a guest's `eval`, the text after `delete Error.prepareStackTrace`
   (compat modules.md "CJS stack positions", "ESM stack positions").
+
+## Corrections
+
+- 2026-12-27: the record is a compilation's, not a name's, and has its text for `assert(x)`. V8 tells a frame's script
+  by `sourceURL` alone, so while a compilation of that name lives another one gets a name of its own, read back as the
+  file (`ownScriptURL`): a function of a reloaded file kept neither its columns nor its text. The record ends with the
+  module's last closure: an outer function captures an object the realm holds weakly. CommonJS text is read from that
+  function (`toString`), no copy: `require('jsdom')`, 669 files, 13.7 → 15.7 MB of heap. `vm.runInThisContext` has no
+  such scope: its newest 16 M characters are kept. Rejected: a checksum and the file read again (a reload has no old file).

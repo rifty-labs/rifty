@@ -1,1 +1,1 @@
-- New asset `node-assert.js` (12 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:assert` reads it.
+- New asset `node-assert.js` (12 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:assert` reads it, Vite 5 and 7 at every start: without the file they do not run.

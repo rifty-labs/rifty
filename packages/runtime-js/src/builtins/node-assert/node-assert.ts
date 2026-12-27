@@ -58,14 +58,6 @@ export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertMo
     TextPrimordials;
   const { sourceMaps } = host;
 
-  function textOf({ url }: ErrorPlace): string | undefined {
-    try {
-      return host.scriptText(url);
-    } catch {
-      return undefined; // Its file is gone.
-    }
-  }
-
   /** Whether the place of the last error is known. */
   let known = false;
   const internalBindings: Readonly<Record<string, unknown>> = {
@@ -77,7 +69,7 @@ export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertMo
         if (place === undefined) return {};
         let sourceLine: string | undefined;
         if (!sourceMaps.getSourceMapsSupport().enabled) {
-          const text = textOf(place);
+          const text = host.scriptText(place.url);
           if (text === undefined) return {};
           const lines = RegExpPrototypeSymbolSplit(/\r\n|[\n\r\u2028\u2029]/, text);
           sourceLine = lines[place.line - 1];

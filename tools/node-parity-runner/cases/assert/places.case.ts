@@ -40,6 +40,28 @@ say(() => assert(Error.prepareStackTrace() !== 'mine'));
     "const assert = require('assert');\r\ntry { assert(0 && 1); } catch (e) { console.log(JSON.stringify(e.message)); }\r\n",
   'hashbang.cjs':
     "#!/usr/bin/env node\ntry { require('assert')(0 && 2); } catch (e) { console.log(JSON.stringify(e.message)); }\n",
+  'bom.cjs':
+    "\uFEFFconst assert = require('assert');\ntry { assert(0 && 3); } catch (e) { console.log(JSON.stringify(e.message)); }\n",
+  // Two texts under one name: each function's own text and columns.
+  'again.cjs': `const fs = require('node:fs');
+const vm = require('node:vm');
+const Module = require('node:module');
+const assert = require('assert');
+const say = (label, fn) => {
+  try { fn(assert); } catch (e) { console.log(label, JSON.stringify(e.message), /twice\\.c?js:\\d+:\\d+/.exec(e.stack)?.[0]); }
+};
+const call = (n) => '(assert) => assert(' + n + ' > 9)';
+const moved = (n) => "const late = () => import('node:fs'); module.exports = " + call(n);
+const file = __dirname + '/twice.cjs';
+const load = (text) => { fs.writeFileSync(file, text); delete require.cache[file]; return require(file); };
+const loaded = [load(moved(1)), load('module.exports = ' + call(2)), load(moved(3))];
+fs.unlinkSync(file);
+const compile = (text) => { const made = new Module('/x/twice.js'); made.paths = []; made._compile(text, '/x/twice.js'); return made.exports; };
+const compiled = [compile(moved(4)), compile('module.exports = ' + call(5))];
+const run = (n, options) => vm.runInThisContext(call(n), { filename: 'twice.js', ...options });
+const ran = [run(6), run(7), run(6), run(8, { lineOffset: 3, columnOffset: 5 }), run(9, { lineOffset: 3, columnOffset: 5 })];
+for (const [name, list] of Object.entries({ loaded, compiled, ran })) list.forEach((fn, i) => say(name + i, fn));
+`,
   'main.mjs': `import assert, { ok as check, strict } from 'node:assert'; import other from './other.mjs';
 ${say}say(() => assert(check === null));
 say(() => check(import.meta.url === ''));  say(() => { strict(1); strict.ok(/* a */ [].length); });
@@ -102,7 +124,7 @@ say(() => new vm.Script('const own = 0; assert(own)', { filename: 'own.js', line
 export default {
   kind: 'child-worker',
   cwd: '/project',
-  expectedPhysicalWorkers: 12,
+  expectedPhysicalWorkers: 14,
   setup: {
     files: Object.fromEntries(
       Object.entries(files).map(([name, text]) => [`project/${name}`, text]),
@@ -112,7 +134,7 @@ export default {
 const run = (...argv) => new Promise((done) => execFile('node', argv, (e, out, err) =>
   done([argv[0], out + (/AssertionError.*?:([^]*?)\\n +at /.exec(err)?.[1] ?? err), e?.code ?? 0].join('\\n'))));
 Promise.all([
-  ...['main.cjs', 'crlf.cjs', 'hashbang.cjs', 'main.mjs', 'types.ts', 'types.cts', 'hooks.cjs', 'vm.cjs'].map((name) => run(name)),
+  ...['main.cjs', 'crlf.cjs', 'hashbang.cjs', 'bom.cjs', 'again.cjs', 'main.mjs', 'types.ts', 'types.cts', 'hooks.cjs', 'vm.cjs'].map((name) => run(name)),
   run('--enable-source-maps', 'built.cjs'), run('built.cjs'), run('--enable-source-maps', 'unmapped.cjs'),
   run('-e', 'try { require("assert")(1 === 2) } catch (e) { console.log(e.message) }'),
 ]).then((all) => console.log(all.join('\\n')));

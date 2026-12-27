@@ -76,6 +76,9 @@ async function build() {
     expected: EXPECTED,
   });
   const license = await common.vendored('LICENSE');
+  // `lib/assert.js` opens with the notice of its first author, which the print drops.
+  const origin = /^(?:\/\/.*\n)+/.exec(await own.vendored('lib/assert.js'))?.[0];
+  if (!origin?.includes('Copyright')) throw new Error('node-assert anchor drift: the notice');
   const loader = await printNamedLoader('node-assert', 'createNodeAssert', set);
   const body = loader.split(/^export \{[^}]*createNodeAssert as default[^}]*\};\n/m);
   if (body.length !== 2) throw new Error('node-assert anchor drift: the exports');
@@ -101,7 +104,7 @@ async function build() {
     code,
     sha: own.digest(),
     sources: { ...own.sources, ...common.sources },
-    license: `${nodeLicensePart(license).trimEnd()}\n`,
+    license: `${nodeLicensePart(license).trimEnd()}\n\nlib/assert.js:\n\n${origin.replace(/^\/\/ ?/gm, '')}`,
   };
 }
 
