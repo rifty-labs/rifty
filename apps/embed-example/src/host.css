@@ -16,3 +16,15 @@
   max-width: none;
   --rifty-preview-border: 4px solid #4757ad;
 }
+
+.workspace .source {
+  --rifty-editor-height: 14rem;
+  --rifty-editor-border: 1px solid #4757ad;
+  margin-top: 1rem;
+}
+
+.workspace .source > span,
+.workspace .source > output,
+.workspace .source > button {
+  margin: 0.5rem;
+}

@@ -1,0 +1,170 @@
+import type { ProjectDocument, ProjectDocuments } from '@riftydev/workbench';
+
+function warnOnExit(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+// React can't veto provider replacement or wait for a host dialog. Keep the
+// draft separate from the project, including after a failed conditional save.
+function downloadDraft(path: string, text: string) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = `${path.split('/').at(-1)}.unsaved.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+export function createEditorSession(
+  documents: ProjectDocuments,
+  initialPath: string | null,
+  refresh: () => void,
+) {
+  let selection = { path: initialPath };
+  let file: ProjectDocument | undefined;
+  let text = '';
+  let dirty = false;
+  let saving: Promise<void> | undefined;
+  let error: string | undefined;
+  let ready = false;
+  let mounted = false;
+  let closed = false;
+
+  function notify() {
+    if (closed) return;
+    if (dirty) window.addEventListener('beforeunload', warnOnExit);
+    else window.removeEventListener('beforeunload', warnOnExit);
+    refresh();
+  }
+
+  function selectPath(path: string | null, discard = false) {
+    if (closed || saving || (dirty && !discard))
+      throw new Error('Save or discard changes before switching files.');
+    if (file) void file.close({ dirty: 'discard' });
+    ready = false;
+    selection = { path };
+    file = undefined;
+    dirty = false;
+    error = undefined;
+    text = '';
+    notify();
+  }
+
+  return {
+    mount() {
+      if (mounted) throw new Error('Mount only one RiftyEditor per project.');
+      ready = false;
+      mounted = true;
+      notify();
+      return () => {
+        mounted = false;
+        notify();
+      };
+    },
+    get mounted() {
+      return mounted;
+    },
+    get selection() {
+      return selection;
+    },
+    get path() {
+      return selection.path;
+    },
+    ready(target: typeof selection) {
+      if (target !== selection) return;
+      ready = true;
+      notify();
+    },
+    get version() {
+      if (mounted && !ready) return null;
+      return file?.snapshot().version ?? null;
+    },
+    get busy() {
+      return dirty || !!saving;
+    },
+    get saving() {
+      return !!saving;
+    },
+    get error() {
+      return error;
+    },
+    selectPath(path: string | null) {
+      selectPath(path);
+    },
+    discard() {
+      selectPath(selection.path, true);
+    },
+
+    async open(target: typeof selection, signal: AbortSignal) {
+      if (!target.path || closed || target !== selection || signal.aborted) return;
+      if (!file) {
+        const opened = await documents.open(target.path);
+        if (signal.aborted || closed || target !== selection || file) {
+          await opened.close();
+          return;
+        }
+        try {
+          text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+            opened.snapshot().bytes,
+          );
+        } catch {
+          await opened.close();
+          throw new Error('Cannot edit this file as UTF-8.');
+        }
+        file = opened;
+        notify();
+      }
+      return text;
+    },
+
+    edit(target: typeof selection, value: string) {
+      if (closed || target !== selection || !file) return;
+      text = value;
+      dirty = true;
+      try {
+        file.replace(value);
+      } catch (cause) {
+        error = String(cause);
+      }
+      notify();
+    },
+
+    save() {
+      if (closed || saving || !dirty || !file) return;
+      const document = file;
+      const submitted = text;
+      saving = document
+        .save()
+        .then(
+          () => {
+            dirty = submitted !== text || document.snapshot().dirty;
+            if (!dirty) error = undefined;
+          },
+          (cause: unknown) => {
+            error = document.snapshot().conflict
+              ? 'Save conflict. The file changed. Copy your edits before discarding.'
+              : String(cause);
+          },
+        )
+        .finally(() => {
+          saving = undefined;
+          notify();
+        });
+      notify();
+    },
+
+    async close() {
+      closed = true;
+      window.removeEventListener('beforeunload', warnOnExit);
+      await saving;
+      if (!file) return;
+      try {
+        if (dirty) downloadDraft(file.path, text);
+      } finally {
+        await file.close({ dirty: 'discard' });
+      }
+    },
+  };
+}
+
+export type EditorSession = ReturnType<typeof createEditorSession>;

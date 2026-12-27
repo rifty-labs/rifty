@@ -8,13 +8,17 @@ import {
 } from '@riftydev/workbench';
 import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
 
+import { type EditorSession, createEditorSession } from './editor-session.ts';
+
 export interface RiftyProviderProps {
+  initialPath?: string;
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
   children: ReactNode;
 }
 
 interface Project {
+  editor: EditorSession;
   session: ProjectSession<PreviewHandle>;
   run: ProjectRun<PreviewHandle>;
   preview: PreviewHandle | null;
@@ -35,12 +39,14 @@ let closing = Promise.resolve();
 type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
   ({ value: Project } | { error: unknown });
 
-export function RiftyProvider({ options, project, children }: RiftyProviderProps) {
+export function RiftyProvider({ options, project, initialPath, children }: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: initialPath only seeds a new session.
   useEffect(() => {
     let disposed = false;
+    let editor: EditorSession | undefined;
     setResult(undefined);
     const opening = closing.then(() => (disposed ? undefined : openWorkbench(options)));
     async function start() {
@@ -49,10 +55,18 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
       const session = await workbench.openProject(project);
       if (disposed) return;
       const run = session.run();
-      setResult({ options, project, value: { session, run, preview: null } });
+      editor = createEditorSession(session.documents, initialPath ?? null, () => {
+        if (disposed) return;
+        setResult((current) =>
+          current && 'value' in current && current.value.editor === editor
+            ? { ...current, value: { ...current.value } }
+            : current,
+        );
+      });
+      setResult({ options, project, value: { session, run, editor, preview: null } });
       const preview = await run.ready;
       if (disposed) return;
-      setResult({ options, project, value: { session, run, preview } });
+      setResult({ options, project, value: { session, run, editor, preview } });
       const exit = await run.exited;
       throw new Error(`Preview process exited (code ${exit.code})`);
     }
@@ -63,7 +77,13 @@ export function RiftyProvider({ options, project, children }: RiftyProviderProps
       disposed = true;
       // close() drains even an opening project and cancels install/readiness.
       const release = opening.then(
-        (workbench) => workbench?.close(),
+        async (workbench) => {
+          try {
+            await editor?.close();
+          } finally {
+            await workbench?.close();
+          }
+        },
         () => undefined,
       );
       closing = Promise.all([

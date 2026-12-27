@@ -43,6 +43,8 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 const SPEC = {
   '@riftydev/react': {
     dir: 'packages/react',
+    build: 'tsup && node ../../tools/publishing/build-react-editor.mjs',
+    external: ['#monaco'],
     sideEffects: false,
     keywords: ['react', 'workbench', 'live-preview'],
   },
@@ -461,7 +463,7 @@ ${entryBody(entries)}
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: [/^@riftydev\\//],${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
+  external: [/^@riftydev\\//${(spec.external ?? []).map((id) => `, '${id}'`).join('')}],${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
 });
 `;
 }

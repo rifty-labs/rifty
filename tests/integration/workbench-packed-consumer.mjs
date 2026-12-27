@@ -1258,6 +1258,12 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  await cp(resolve(repoRoot, 'tests/integration/fixtures/embed-editor'), consumerRoot, {
+    recursive: true,
+  });
+  await run('npm', ['exec', '--', 'vite', 'build', '--config', 'editor.config.ts'], {
+    cwd: consumerRoot,
+  });
   const registry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
   try {
     // React replays effects only in development. Exercise both from the same install.

@@ -3,8 +3,8 @@
 [Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
 
 Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
-runs the guest install and Vite server and shows the live page. Terminal,
-editor and file tree components are outside this slice.
+runs the guest install and Vite server and supports editing the live project.
+Terminal and file tree components are outside this slice.
 
 ## Serve the runtime
 
@@ -45,7 +45,7 @@ Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
 ```tsx
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyEditor, RiftyPreview, RiftyProvider } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -72,7 +72,8 @@ export function Workspace() {
   return (
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
-      <RiftyProvider options={options} project={project}>
+      <RiftyProvider options={options} project={project} initialPath="/index.html">
+        <RiftyEditor className="source" />
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -95,6 +96,27 @@ for different initial files in the same persistent namespace.
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className`, `style` or inherited `--rifty-preview-border` and
 `--rifty-preview-background`. The package adds no global CSS.
+
+## Edit a project file
+
+Set `initialPath` to an absolute project path when opening the provider.
+Place one `RiftyEditor` anywhere beneath it. Style its section with
+`className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
+Monaco loads on demand in a shadow root with its own styles and theme.
+Serve Vite’s emitted JS chunks alongside the app. Plain text editing needs
+no separate Monaco worker, CDN, global configuration or language service.
+
+Save commits the version opened by the editor. The [example](../../apps/embed-example/src/main.tsx)
+accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
+A conflict leaves your text in place. Copy it before choosing Discard changes,
+which reloads the current project file. Invalid UTF-8 and line endings Monaco
+would normalize on open report an error.
+
+Hiding the editor retains its draft in the provider. Save or discard before
+closing or switching projects. On provider teardown the binding waits for
+an active save and requests a browser download of any remaining edits as
+`<filename>.unsaved.txt`. Allow downloads on the host. Leaving the page
+with unsaved changes requests the browser’s unload warning.
 
 ## Run the repository example
 
