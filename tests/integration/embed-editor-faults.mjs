@@ -115,6 +115,33 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
   await ready();
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
+
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('retained');
+  const cdp = await page.context().newCDPSession(page);
+  const origin = new URL(page.url()).origin;
+  const alert = page.locator('.code > [role=alert]');
+  try {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+    await saved.click();
+    await expect(alert).toHaveText(
+      'Save could not be confirmed. The project may already show this edit. Your draft is still here. Try Save again.',
+    );
+    await expect(page.getByRole('status')).toHaveText('Unsaved changes');
+    await expect(lines).toHaveText('retained');
+    await expect(saved).toBeEnabled();
+  } finally {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  }
+  await saved.click();
+  await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(alert).toHaveCount(0);
+  await button('Toggle project').click();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await button('Toggle project').click();
+  await ready();
+  assert.deepEqual(await bytes(), [...Buffer.from('retained')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);

@@ -1,4 +1,15 @@
-import type { ProjectDocument, ProjectDocuments } from '@riftydev/workbench';
+import {
+  type ProjectDocument,
+  type ProjectDocuments,
+  ProjectFileOperationError,
+} from '@riftydev/workbench';
+
+function saveError(cause: unknown) {
+  if (!(cause instanceof ProjectFileOperationError)) return String(cause);
+  const applied =
+    cause.mutationOutcome === 'applied' ? ' The project may already show this edit.' : '';
+  return `Save could not be confirmed.${applied} Your draft is still here. Try Save again.`;
+}
 
 function warnOnExit(event: BeforeUnloadEvent) {
   event.preventDefault();
@@ -147,7 +158,7 @@ export function createEditorSession(
           (cause: unknown) => {
             error = document.snapshot().conflict
               ? 'Save conflict. The file changed. Copy your edits before discarding.'
-              : String(cause);
+              : saveError(cause);
           },
         )
         .finally(() => {
