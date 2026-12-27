@@ -39,7 +39,16 @@ export interface HostFunctions {
    * `heapTotal`, `heapUsed`, `external`, `arrayBuffers`. Undefined: the embedder reads none.
    */
   memoryUsage?(): Float64Array | undefined;
+  /**
+   * A fresh copy of one of rifty's own files (`GUEST_ASSETS`), read at the guest's first use of it
+   * (ADR-0692); any other name is refused. Undefined: the embedder serves none, and what needs the
+   * file throws `NotImplementedError`.
+   */
+  asset?(name: string): Uint8Array;
 }
+
+/** What `asset` serves, each beside the bridge's own module in `dist`. */
+export const GUEST_ASSETS = ['brotli.wasm'] as const;
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */
 export interface GuestHost extends HostFunctions {

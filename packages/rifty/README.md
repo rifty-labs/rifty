@@ -174,9 +174,24 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
 `restart`.
 
+A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
+
+```ts
+sandbox.runtime.on((event) => {
+  if (event.type === 'exit' && event.reason === 'exited') showStopped(event.exitCode);
+});
+```
+
+`exitCode` is Node's: 0 after `server.close()` with nothing left, 1 after an uncaught error (its report is on
+`stderr`); a bin that kills itself by a signal has the shell's 128+n. A `runtime.eval()` beside the server is part of its
+process: its `process.exit()` or a rejection nobody handles ends both. `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
+Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
+to the next one: a bin that ended is started by `restart()` alone, and no more once another `startBin` ran. Files the bin wrote are kept on OPFS if storage takes
+them within 10 s, else `stderr` tells; in memory storage they go with it.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
@@ -199,8 +214,8 @@ A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use
 
-Eight files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
+Nine files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (26 KB gzipped, the first compression), `brotli.wasm` (165 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
 `path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
 gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
@@ -458,7 +473,7 @@ not answered (`no-answer` above).
 A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
 `runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
 released on the next request or `release()`; until then `take()` answers `owned`: after
-an `exit` with `reason: 'error'`, call `release()`, then `take()`.
+an `exit` with `reason: 'error'` or `'exited'`, call `release()`, then `take()`.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
 `runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
 has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
@@ -651,8 +666,8 @@ Two bounds, both counted from the call: the Worker must answer within 1 s (one s
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
-called from that listener): neither waits for those, both replace it at once, now
+still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
+`'exited'`, also when called from that listener): neither waits for those, both replace it at once, now
 reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
 `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
 before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within

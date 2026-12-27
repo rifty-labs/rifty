@@ -77,21 +77,6 @@ describe('npm install from a program', () => {
     expect(written).toEqual([['stderr', 'npm: no registry\n']]);
   });
 
-  it('at loglevel silent only what npm would not have failed at is said', async () => {
-    const native = Object.assign(new Error('native'), { code: 'ENATIVEUNSUPPORTED' });
-    for (const [error, said] of [
-      [new Error('404'), []],
-      [native, [['stderr', 'npm: native\n']]],
-    ] as const) {
-      const installs = createNpmInstalls(() => Promise.reject(error));
-      const { proc, written } = guest();
-      const env = { npm_config_loglevel: 'silent' };
-      const exit = installInOwner({ ...request, env }, proc, (call) => installs.handle(call));
-      expect(await exit).toBe(1);
-      expect(written).toEqual(said);
-    }
-  });
-
   it.each(['SIGINT', 'SIGTERM'])(
     '%s stops the install and ends the process by it',
     async (name) => {

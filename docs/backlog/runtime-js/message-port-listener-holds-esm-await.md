@@ -35,7 +35,8 @@ hangs on both trees (Node prints).
 
 Also without an await (2026-12-23, no-COI `startBin`, PR #1019 review): a CommonJS bin that only
 `port1.onmessage` keeps alive (`port2.postMessage` from an unref'd timer) and that listens in it is
-reported ended, 0; Node serves.
+reported ended, 0; Node serves. Since ADR-0691 (2026-12-27) also one that listened, closed its server and
+listens again in that message: it ends with 0 between the two.
 
 ## Next
 
