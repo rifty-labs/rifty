@@ -157,57 +157,6 @@
     },
     "main": "differs"
   },
-  "site:cleared/null-net-stubs:lookupEmpty [e]": {
-    "observed": {
-      "stdout": "CB\n",
-      "stderr": "",
-      "exitCode": 9
-    },
-    "main": "same"
-  },
-  "site:exit/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:exit/null-net-stubs:lookupUncaught [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1,
-      "files": {
-        "q": "q"
-      }
-    },
-    "main": "differs"
-  },
-  "site:cleared/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:awaited/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:explicit/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
   "stream:cleared:iterating/pushEnd [e]": {
     "observed": {
       "stdout": "END\nCLOSE\nit false x\n",

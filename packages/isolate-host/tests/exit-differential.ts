@@ -42,8 +42,6 @@ const FORGED =
   "an exit-shaped value a guest throws is taken for rifty's exit signal, as on main (backlog/runtime-js/forgeable-process-exit-brand)";
 const READ =
   "rifty reads a thrown value (its brand, its report) through a Proxy's traps and getters, or cannot read a revoked one (backlog/runtime-js/process-exit-signal-check-runs-guest-getter, fatal-report-proxy-traps)";
-const NO_NAME =
-  "dns.lookup('') calls back a NotImplementedError, as ever (the hostnames rifty answers: localhost and the two literal addresses); Node answers null and warns DEP0118";
 const HOOK =
   "a guest Error.prepareStackTrace runs at a fatal's report where Node does not run it, or not where Node does (backlog/runtime-js/fatal-report-prepare-stack-trace-moment)";
 
@@ -55,9 +53,7 @@ function owner(key: string): string | undefined {
   if (place.startsWith('thrown:') && action.startsWith('forged')) return FORGED;
   if (place.startsWith('thrown:')) return READ;
   if (place === 'stream:cleared:iterating' && /^(?:resumeP|p)ushEnd$/.test(action)) return TICK;
-  if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
-  if (action === 'null-net-stubs:lookupUncaught' || action === 'util:callbackifyNullUncaught')
-    return LABEL;
+  if (action === 'util:callbackifyNullUncaught') return LABEL;
   if (place.startsWith('late:hook:')) return HOOK;
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('poison:')) return POISONED_REPORT;
