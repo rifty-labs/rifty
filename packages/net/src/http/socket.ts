@@ -150,6 +150,8 @@ export class Socket extends ClientSocket {
   #peer: Peer | undefined;
   /** The server of this realm it connected to: a `ClientRequest` goes to no other. */
   #server: PortRegistration | undefined;
+  /** Who has the port where another process does. */
+  #holder = 0;
   #sent = false;
   #received = 0;
   #written = 0;
@@ -265,15 +267,17 @@ export class Socket extends ClientSocket {
     this.#hold();
     const { kind, port, url } = peer;
     this.#server = kind === 'loopback' ? localServer(port) : undefined;
-    const connected = bindFrame((answers: boolean) => {
+    const connected = bindFrame((holder: number) => {
       if (this.destroyed) return;
-      if (!answers) this.destroy(connRefusedError(loopbackAddress(url.hostname), port));
+      this.#holder = holder;
+      if (kind === 'loopback') this.#server ??= localServer(port);
+      if (!holder) this.destroy(connRefusedError(loopbackAddress(url.hostname), port));
       else if (this.#server && localServer(port) !== this.#server)
         this.destroy(connResetException('socket hang up'));
       else this.#connected();
     });
-    if (kind !== 'loopback' || this.#server) loopTask(() => connected(true));
-    else void portAnswers(port).then((answers) => loopTask(() => connected(answers)));
+    if (kind !== 'loopback' || this.#server) loopTask(() => connected(1));
+    else void portAnswers(port).then((holder) => loopTask(() => connected(holder)));
     return this;
   }
 
@@ -472,7 +476,9 @@ export class Socket extends ClientSocket {
             (this.#server ? kHttpServer in this.#server.handler : kind === 'outside' && !url.port),
           onServerClose: (closed) => {
             if (kind !== 'loopback') return () => {};
-            return this.#server ? onPortClose(peer.port, closed) : onHolderGone(peer.port, closed);
+            return this.#server
+              ? onPortClose(peer.port, closed)
+              : onHolderGone(peer.port, this.#holder, closed);
           },
         },
         {
@@ -527,10 +533,9 @@ function onPortClose(port: number, closed: (gone: boolean) => void): () => void 
 }
 
 /** A server of another process: nothing tells of its end, so a connection that waits asks. */
-function onHolderGone(port: number, closed: (gone: boolean) => void): () => void {
-  const holder = portHolder(port);
+function onHolderGone(port: number, holder: number, closed: (gone: boolean) => void): () => void {
   const timer = setInterval(async () => {
-    if ((await portHolder(port)) !== (await holder)) closed(true);
+    if ((await portHolder(port)) !== holder) closed(true);
   }, CROSS_REALM_PROBE_MS);
   timer.unref?.();
   return () => clearInterval(timer);

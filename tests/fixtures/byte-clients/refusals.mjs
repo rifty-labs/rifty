@@ -28,7 +28,10 @@ const redis = new Redis(port, { retryStrategy: null, enableReadyCheck: false });
 await failed('ioredis', redis);
 await new pg.Client({ host: 'localhost', port }).connect().catch((error) => say('pg', error));
 // SMTP, FTP, MySQL: the server speaks first.
-await failed('silent', net.connect(port).resume());
+const mail = net.createServer((socket) => socket.end('220 ready\r\n'));
+await new Promise((resolve) => mail.listen(0, resolve));
+await failed('silent', net.connect(mail.address().port).resume());
+mail.close();
 await failed(
   'smtp',
   net

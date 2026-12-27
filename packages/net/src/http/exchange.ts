@@ -52,13 +52,16 @@ export async function exchangeWithPort(
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }
 
-/** Whether a server of the project has `port`, for a socket that connects before it asks anything. */
-export async function portAnswers(port: number): Promise<boolean> {
-  if (await claimWon(port)) return localServer(port) !== undefined;
+/**
+ * Who has `port` in the project (`portHolder`; 0: nobody), for a socket that connects before it asks
+ * anything.
+ */
+export async function portAnswers(port: number): Promise<number> {
+  if (await claimWon(port)) return localServer(port) ? 1 : 0;
   const until = Date.now() + CROSS_REALM_PROBE_MS;
   for (;;) {
-    if (await portHolder(port)) return true;
-    if (hasPortTable() || Date.now() > until) return false;
+    const holder = await portHolder(port);
+    if (holder || hasPortTable() || Date.now() > until) return holder;
     await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
   }
 }

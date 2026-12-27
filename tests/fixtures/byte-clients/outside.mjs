@@ -3,7 +3,7 @@ import { REST, Routes } from 'discord.js';
 import { Agent, request } from 'undici';
 
 const origin = process.argv[2];
-const { hostname, port } = new URL(origin);
+const { host, hostname, port } = new URL(origin);
 const dispatcher = new Agent();
 const got = await request(`${origin}/json`, { dispatcher });
 console.log(`undici ${got.statusCode} ${await got.body.text()}`);
@@ -30,6 +30,6 @@ for (const connection of ['keep-alive', 'close'])
       socket.off('data', data);
       resolve();
     });
-    socket.write(`GET /json HTTP/1.1\r\nHost: ${hostname}\r\nConnection: ${connection}\r\n\r\n`);
+    socket.write(`GET /json HTTP/1.1\r\nHost: ${host}\r\nConnection: ${connection}\r\n\r\n`);
   });
 console.log(`bytes ${statuses.join(', ')}`);
