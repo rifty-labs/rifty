@@ -159,7 +159,7 @@ async function savedProject(
             async () => {
               throw new Error('nested install must use --ignore-scripts');
             },
-            { insideInstallScript: true },
+            { shellOrigin: 'npm-script' },
           ),
         );
         const result = await nested.run(line);
@@ -167,6 +167,7 @@ async function savedProject(
         return result.exitCode;
       },
       {
+        shellOrigin: 'terminal',
         // With it an install writes npm's record of the tree.
         ...(runsScripts && {
           packageScripts: {
