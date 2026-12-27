@@ -39,6 +39,26 @@ const byRifty = ({ error, ...rest }: Reading) => ({
 
 const NPMJS = 'https://registry.npmjs.org/';
 let eddy = 0;
+/** Where npm sends a key, rifty stops: it names the setting and where it is, and asks no such address. */
+function refusesKey(id: string, ours: Reading): boolean {
+  const npm = npmDid(id);
+  const { files, lock } = ROWS[id]!;
+  const said = /npm\.registry-key \((\S+) in (.+): npm would send a login to (\S+), /.exec(
+    ours.error ?? '',
+  );
+  // Of two failures either comes first.
+  if (said === null) return !!npm.error && byRifty(ours).fails === npm.error;
+  const [, setting, from, address] = said;
+  const text = from === 'package-lock.json' ? lock : files[from!];
+  const isThere =
+    ['environment', 'command line options'].includes(from!) || text?.includes(setting!);
+  const unkeyed = byNpm(npm).asked.filter((one) => one.endsWith(' -'));
+  return (
+    !!isThere &&
+    npm.asked.some((one) => one.startsWith(address!)) &&
+    ours.asked.every((one) => unkeyed.includes(one))
+  );
+}
 const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
 afterAll(() => vi.unstubAllGlobals());
@@ -70,12 +90,17 @@ describe.each(Object.entries(WAYS))('%s', (way, rows) => {
     const differs: string[] = [];
     for (const id of members) {
       network.resolved.length = 0;
-      const ours = byRifty(await riftyReading(way as Way, ROWS[id]!, network.asked));
-      const npm = byNpm(npmDid(id));
+      const read = await riftyReading(way as Way, ROWS[id]!, network.asked);
+      const elsewhere = npmDid(id).asked.filter((one) => !one.startsWith(NPMJS));
       // Eddy knows the common registry alone.
-      if (network.resolved.length > 0 && npm.asked.some((one) => !one.startsWith(NPMJS)))
-        differs.push(`${id}: asks Eddy`);
+      if (network.resolved.length > 0 && elsewhere.length > 0) differs.push(`${id}: asks Eddy`);
       eddy += network.resolved.length;
+      if (elsewhere.some((one) => !one.endsWith(' -'))) {
+        if (!refusesKey(id, read)) differs.push(`${id}: key\n    ${read.error}\n    ${read.asked}`);
+        continue;
+      }
+      const ours = byRifty(read);
+      const npm = byNpm(npmDid(id));
       for (const key of ['asked', 'said', 'lock', 'fails'] as const) {
         const [mine, its] = [ours[key], npm[key]].map((one) => [one].flat().join('\n    '));
         if (mine !== its) differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);

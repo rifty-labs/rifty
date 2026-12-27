@@ -21,6 +21,10 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   record is not saved. npm installs into the target.
 - `npm --prefix ms install ms` in a fresh directory: npm drops the word that is its own prefix and exits with
   254; rifty installs `ms`.
+- `npm config get registry --workspace=one` (`--workspaces` too): npm exits with 1, `ENOWORKSPACES`; rifty prints
+  the registry. Found by a review of #1712.
+- The title of a running npm in `ps`: `npm run dev -- --watch` is `npm run dev --watch` in npm, `npm run dev` here;
+  `npm run dev --prefix .` is `npm run dev` in npm, `npm run dev .` here (`npmTitle`). The same review.
 
 ## Next
 

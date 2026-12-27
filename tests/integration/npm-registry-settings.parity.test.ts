@@ -19,7 +19,7 @@ const DEPENDENCIES = { '@acme/secret': '1.0.0', plain: '1.0.0' };
 /** The fixture gives npm the common registry by this variable, which is over any file. */
 const FROM_FILES = 'npm_config_registry= ';
 
-type Name = 'own' | 'files' | 'split' | 'moved';
+type Name = 'own' | 'files' | 'free' | 'split' | 'moved';
 /** Each by its address; `asked` gets `<name> <path> <key>`. */
 const at = {} as Record<Name, string>;
 const asked: string[] = [];
@@ -67,8 +67,9 @@ beforeAll(async () => {
   beside = await npmBesideRifty({ '@acme/secret': common, plain: common });
   await serve('own', { needsKey: true });
   await serve('files', {});
-  await serve('split', { needsKey: true, tarballs: 'files' });
-  await serve('moved', { needsKey: true, movedTo: 'files' });
+  await serve('free', {});
+  await serve('split', { tarballs: 'files' });
+  await serve('moved', { movedTo: 'files' });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -111,6 +112,10 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     lines: [`TOKEN=${TOKEN} npm install`, `rm -rf node_modules; TOKEN=${TOKEN} npm ci`],
   }),
   'the common registry': () => ({
+    files: { '.npmrc': `registry=${at.free}/npm/\n` },
+    lines: [`${FROM_FILES}npm install`],
+  }),
+  'the common registry, with a key': () => ({
     files: {
       '.npmrc': `registry=${at.own}/npm/\n${keyed('own', `_authToken=${TOKEN}`, '/')}`,
     },
@@ -126,13 +131,8 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     },
     lines: ['npm install'],
   }),
-  'user:pass@ in the address is not for the tarball': () => ({
+  'user:pass@ in the address': () => ({
     files: { '.npmrc': withLogin('own') },
-    lines: ['npm install'],
-    says: /401: there is no key for <own>\/$/m,
-  }),
-  'user:pass@ stays out of the lock': () => ({
-    files: { '.npmrc': withLogin('split') },
     lines: ['npm install'],
   }),
   'a key of another path': () => ({
@@ -148,7 +148,6 @@ const ROWS: Readonly<Record<string, () => Row>> = {
   'a wrong key': () => ({
     files: { '.npmrc': scope('own') + keyed('own', `_authToken=bad_${TOKEN}`) },
     lines: ['npm install'],
-    says: /401: <own>\/npm\/ refused the key it was given$/m,
   }),
   ...Object.fromEntries(
     ['_authToken', '_auth', 'username=joe\n_password', 'username', '_password'].map((key) => [
@@ -176,6 +175,14 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     files: { '.npmrc': `@acme:registry=${at.files}/page/\n` },
     lines: ['npm install'],
     says: /is not valid JSON: <files>\/page\/$/m,
+  }),
+  'the lock has another directory of the registry’s host': () => ({
+    files: {
+      '.npmrc': scope('free'),
+      'package.json': JSON.stringify({ dependencies: { '@acme/secret': '1.0.0' } }),
+      'package-lock.json': lockAt(`${at.free}/old`, 'free', ['@acme/secret']),
+    },
+    lines: ['npm ci'],
   }),
   'the tarball is beside the registry on its host': () => ({
     files: {
@@ -208,7 +215,7 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     says: /401: there is no key for <own>\/npm\/$/m,
   }),
   uninstall: () => ({
-    files: { '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`) },
+    files: { '.npmrc': scope('free') },
     lines: ['npm install', 'rm -rf node_modules; npm uninstall plain'],
   }),
   'the registry is down': () => ({
@@ -217,17 +224,17 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     says: /http:\/\/127\.0\.0\.1:9\/ is down, or does not let this page read it \(CORS\)$/m,
   }),
   'the tarballs are on another host': () => ({
-    files: { '.npmrc': scope('split') + keyed('split', `_authToken=${TOKEN}`) },
+    files: { '.npmrc': scope('split') },
     lines: ['npm install'],
   }),
   'the registry sends to another host': () => ({
-    files: { '.npmrc': scope('moved') + keyed('moved', `_authToken=${TOKEN}`) },
+    files: { '.npmrc': scope('moved') },
     lines: ['npm install'],
   }),
   'the scope by a variable and by a flag': () => ({
     lines: [
       `env npm_config_@acme:registry=${at.files}/npm/ npm install`,
-      `${REINSTALL}; npm install --@acme:registry=${at.split}/npm/ --${keyed('split', `_authToken=${TOKEN}`)}`,
+      `${REINSTALL}; npm install --@acme:registry=${at.free}/npm/`,
     ],
   }),
   'the variable is over the file': () => ({
@@ -239,7 +246,7 @@ const ROWS: Readonly<Record<string, () => Row>> = {
   }),
   'the user’s .npmrc, under the project’s': () => ({
     files: {
-      'home/.npmrc': `registry=${at.own}/\n${scope('own')}${keyed('own', `_authToken=${TOKEN}`)}`,
+      'home/.npmrc': `registry=${at.own}/\n${scope('free')}`,
       '.npmrc': `registry=${at.files}/npm/\n`,
     },
     lines: [`HOME=$PWD/home ${FROM_FILES}npm install`],
@@ -249,7 +256,7 @@ const ROWS: Readonly<Record<string, () => Row>> = {
       '.npmrc': 'userconfig=./user.npmrc\n',
       'user.npmrc': scope('files'),
       'home/user.npmrc': scope('files'),
-      'sub/user.npmrc': scope('split') + keyed('split', `_authToken=${TOKEN}`),
+      'sub/user.npmrc': scope('free'),
       'package.json': JSON.stringify({ dependencies: DEPENDENCIES, scripts: { prepare: 'env' } }),
     },
     lines: [
@@ -264,6 +271,10 @@ const ROWS: Readonly<Record<string, () => Row>> = {
       'npm_config_userconfig=./home/user.npmrc npm install',
       `${REINSTALL}; HOME=$PWD/home npm_config_userconfig='~/user.npmrc' npm install`,
     ],
+  }),
+  'a registry without a slash at the end': () => ({
+    files: { '.npmrc': scope('free').replace('/npm/', '/npm') },
+    lines: ['npm install'],
   }),
   'a registry without a slash at the end, a key with it': () => ({
     files: {
@@ -346,7 +357,7 @@ const ROWS: Readonly<Record<string, () => Row>> = {
   }),
   'scope= names the registry of any package': () => ({
     files: {
-      '.npmrc': `scope=acme\n${scope('own')}${keyed('own', `_authToken=${TOKEN}`)}`,
+      '.npmrc': `scope=acme\n${scope('free')}`,
     },
     lines: ['npm install', `${REINSTALL}; npm install --scope @none`],
   }),
@@ -404,6 +415,11 @@ const hide = (text: string) =>
     .reduce((hidden, [from, to]) => hidden.replaceAll(from!, to!), text)
     .replaceAll(beside.origin, '<common>');
 
+interface Step {
+  readonly code: number;
+  readonly asked: readonly string[];
+  readonly leaks: readonly string[];
+}
 async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
   const common: string[] = [];
   const project =
@@ -412,7 +428,7 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
     'package.json': JSON.stringify({ name: 'app', version: '1.0.0', dependencies: DEPENDENCIES }),
     ...files,
   });
-  const steps: object[] = [];
+  const steps: Step[] = [];
   const outputs: string[] = [];
   let earlier = 0;
   for (const line of lines) {
@@ -452,42 +468,29 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
     await play('coi', row),
     await play('no-coi', row),
   ];
-  if (!row.isKeyInLock)
-    expect(npm.steps.flatMap((step) => (step as { leaks: string[] }).leaks)).toEqual([]);
-  expect(coi.steps).toEqual(npm.steps);
-  expect(noCoi.steps).toEqual(npm.steps);
+  if (!row.isKeyInLock) expect(npm.steps.flatMap((step) => step.leaks)).toEqual([]);
+  // rifty stops where npm sends a login, and says which.
+  const keyed = npm.steps.findIndex((step) =>
+    step.asked.some((it) => / (?:Bearer|Basic) /.test(it)),
+  );
+  for (const { steps, output } of [coi, noCoi]) {
+    if (keyed < 0) {
+      expect(steps).toEqual(npm.steps);
+      continue;
+    }
+    expect(steps.slice(0, keyed)).toEqual(npm.steps.slice(0, keyed));
+    const { code, asked, leaks } = steps[keyed]!;
+    expect({ code, leaks }).toEqual({ code: 1, leaks: [] });
+    expect(npm.steps[keyed]!.asked).toEqual(expect.arrayContaining(asked));
+    expect(asked.join('\n')).not.toMatch(/ (?:Bearer|Basic) /);
+    expect(output).toMatch(
+      /npm\.registry-key \((?:\/\/<\w+>\/\S*:(?:_authToken|_auth|username)|@acme:registry) in \S+\/\.npmrc: npm would send a login to <own>\/, rifty does not yet\)/,
+    );
+  }
   if (row.says) {
     expect(coi.output).toMatch(row.says);
     expect(noCoi.output).toMatch(row.says);
   }
-});
-
-const base64 = (text: string) => Buffer.from(text).toString('base64');
-it.each([
-  ['user:pass@ stays percent-encoded', 'joe:p%40s%25@', []],
-  ['user:pass@ outside ASCII', 'joe:пароль@', []],
-  ['username and _password outside ASCII', '', ['username=я', `_password=${base64('пароль')}`]],
-  [
-    '_password that is not UTF-8',
-    '',
-    ['username=joe', `_password=${Buffer.from([0xe9]).toString('base64')}`],
-  ],
-  ['_password as base64url, unpadded', '', ['username=joe', '_password=Pz8-_w']],
-  ['_password that is not base64', '', ['username=joe', '_password=a$b!c d=e']],
-])('Basic is written as npm writes it: %s', async (_name, login, keys) => {
-  const npmrc =
-    scope('own').replace('//', `//${login}`) + keys.map((key) => keyed('own', key)).join('');
-  const sent = async (run: (files: Files, line: string) => Promise<unknown>) => {
-    asked.length = 0;
-    await run(
-      { '.npmrc': npmrc, 'package.json': JSON.stringify({ dependencies: DEPENDENCIES }) },
-      'npm install',
-    );
-    return [...new Set(asked)];
-  };
-  const npm = await sent(beside.npm);
-  expect(npm).toEqual([expect.stringMatching(/^own npm\/@acme\/secret Basic \S+$/)]);
-  expect(await sent(beside.riftyOn('coi'))).toEqual(npm);
 });
 
 it.each([

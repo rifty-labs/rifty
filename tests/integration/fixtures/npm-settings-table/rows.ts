@@ -44,7 +44,7 @@ function product(name: string, base: Part, axes: readonly Axis[]): [string, Row]
 
 const HOSTS = ['project', 'user', 'global', 'env', 'cli', 'scope', 'registry.npmjs.org'];
 const KEYS = HOSTS.map((host) => key(host.includes('.') ? host : `${host}.test`)).join('');
-const COMMON = product('registry', { files: { [PROJECT]: KEYS } }, [
+const REGISTRIES: readonly Axis[] = [
   {
     '-': {},
     project: file(PROJECT, 'registry=https://project.test/'),
@@ -65,7 +65,11 @@ const COMMON = product('registry', { files: { [PROJECT]: KEYS } }, [
     'cli, a bad port': { args: ['--registry=http://cli.test:99999/'] },
     'cli, none': { args: ['--no-registry'] },
   },
-]);
+];
+const COMMON = [
+  ...product('registry', {}, REGISTRIES),
+  ...product('registry, each with a key', { files: { [PROJECT]: KEYS } }, REGISTRIES),
+];
 
 const at = (value: string): Axis => ({
   project: file(PROJECT, `@acme:registry=${value}`),
@@ -75,7 +79,7 @@ const at = (value: string): Axis => ({
 });
 const named = (name: string, axis: Axis): Axis =>
   Object.fromEntries(Object.entries(axis).map(([part, it]) => [`${part}, ${name}`, it]));
-const SCOPED = product('@acme:registry', { files: { [PROJECT]: KEYS } }, [
+const SCOPES: readonly Axis[] = [
   {
     '-': {},
     ...named('an address', at('https://scope.test/npm/')),
@@ -96,7 +100,11 @@ const SCOPED = product('@acme:registry', { files: { [PROJECT]: KEYS } }, [
       args: ['--registry', 'https://cli.test/'],
     },
   },
-]);
+];
+const SCOPED = [
+  ...product('@acme:registry', {}, SCOPES),
+  ...product('@acme:registry, each with a key', { files: { [PROJECT]: KEYS } }, SCOPES),
+];
 
 const LOGINS: Readonly<Record<string, readonly string[]>> = {
   _authToken: ['_authToken=t0ken'],
@@ -172,7 +180,7 @@ const pointed = (setting: string, path: string): Axis => ({
   env: { env: { [`npm_config_${setting}`]: path } },
   cli: { args: [`--${setting}`, path] },
 });
-const NAMED_FILE = 'registry=https://named.test/\n//named.test/:_authToken=key-of-named.test\n';
+const NAMED_FILE = 'registry=https://named.test/\n';
 const FILES = ['userconfig', 'globalconfig'].flatMap((setting) =>
   Object.entries({
     relative: ['./named.npmrc', '<project>/named.npmrc'],
@@ -215,7 +223,7 @@ function lockAt(base: string): string {
     };
   return JSON.stringify({ name: 'app', version: '1.0.0', lockfileVersion: 3, packages });
 }
-const LOCKED = product('npm ci', { files: { [PROJECT]: KEYS }, args: ['ci'] }, [
+const LOCKED = product('npm ci', { args: ['ci'] }, [
   Object.fromEntries(
     Object.entries({
       npmjs: 'https://registry.npmjs.org',
@@ -315,7 +323,7 @@ const WRONG = product('a wrong value', {}, [
 ]);
 
 /** Its words, wherever they stand. */
-const WORDS = product('words', { files: { [PROJECT]: KEYS }, args: [] }, [
+const WORDS = product('words', { args: [] }, [
   Object.fromEntries(
     [
       'install -- plain',

@@ -1,17 +1,17 @@
 /**
- * The registries of npm's settings: which one has a package, and which key of `.npmrc` a request
- * carries (npm-registry-fetch `auth.js`, Arborist `#registryResolved`, 11.21.3). What the registry
- * proxy serves goes through it and carries no key; any other registry is asked from here.
+ * The registries of npm's settings: which one has a package (Arborist `#registryResolved`, 11.21.3).
+ * What the registry proxy serves goes through it; any other registry is asked from here. No request
+ * carries a key: where npm would send one (npm-registry-fetch `auth.js`) there is a refusal.
  */
-import { fetchHost } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, fetchHost } from '@riftydev/io/internal/primitives';
 import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
 
 interface Address {
   readonly url: URL;
-  /** Its `user:pass@`, which goes nowhere but into the header. */
-  readonly basic?: string;
+  /** The setting, or the lock, whose address has a `user:pass@`. */
+  readonly login?: string;
 }
 
 function addressOf(text: string, setting: string): Address {
@@ -19,11 +19,9 @@ function addressOf(text: string, setting: string): Address {
   const url = new URL(text);
   if (!/^https?:$/.test(url.protocol))
     throw new Error(`the ${setting} of npm's settings is not an HTTP(S) address`);
-  const { username, password } = url;
+  const login = (url.username || url.password) && setting;
   url.username = url.password = '';
-  return username || password
-    ? { url, basic: `Basic ${btoa(`${username}:${password}`)}` }
-    : { url };
+  return login ? { url, login } : { url };
 }
 
 export function projectRegistry(
@@ -59,16 +57,14 @@ export function projectRegistry(
     return addressOf(common, 'registry');
   };
 
-  /** A key no header can carry is refused here, by node-fetch's rule: the browser's error may quote it. */
-  const authorizationOf = ({ url, basic }: Address, name = ''): string | undefined => {
+  /** The setting of the login npm would send there. */
+  const keyOf = ({ url, login }: Address, name = ''): string | undefined => {
     const spec = { scope: name.startsWith('@') ? name.split('/')[0] : undefined };
-    const { token, auth } = config.npm.getAuth(
+    const { token, auth, regKey, authKey } = config.npm.getAuth(
       url.href,
       Object.assign(Object.create(settings), { spec }),
     );
-    const key = token ? `Bearer ${token}` : auth ? `Basic ${auth}` : basic;
-    if (key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)) return key;
-    throw new Error(`the key for ${url.origin}/ has a character no HTTP header can carry`);
+    return token || auth ? `${regKey}:${authKey}` : login;
   };
 
   /** Arborist's, then pacote's `remote.js`: a lock names npm's registry for whichever is the common
@@ -95,16 +91,20 @@ export function projectRegistry(
     return new URL(url.pathname, registry).href;
   };
 
-  const direct = (baseUrl: string, authorization: string | undefined) =>
-    new RegistryClient({
+  const direct = (baseUrl: string, key?: string) => {
+    if (key !== undefined) {
+      const from = config.data.get(config.find(key) ?? '')?.source ?? 'package-lock.json';
+      throw new NotImplementedError(
+        'npm.registry-key',
+        `${key} in ${from}: npm would send a login to ${new URL(baseUrl).origin}/, rifty does not yet`,
+      );
+    }
+    return new RegistryClient({
       baseUrl,
       fetch: (address, init) =>
-        fetchHost(address, {
-          ...init,
-          ...{ credentials: 'omit', referrerPolicy: 'no-referrer' },
-          ...(authorization && { headers: { authorization } }),
-        }),
+        fetchHost(address, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer' }),
     });
+  };
   const explained = (error: Error, registry: URL, key?: string, viaProxy?: string): Error => {
     const { code = '' } = error as { readonly code?: string };
     const at = registry.href;
@@ -114,20 +114,18 @@ export function projectRegistry(
       return key && /^E40[134]$/.test(code)
         ? because(`the key for ${at} was not sent, it would pass through the registry proxy`)
         : error;
-    // Not the browser's own words: they may quote the header.
     if (error.name === 'TypeError')
       return new Error(`${at} is down, or does not let this page read it (CORS)`);
-    if (code === 'E401' || code === 'E403')
-      return because(key ? `${at} refused the key it was given` : `there is no key for ${at}`);
+    if (code === 'E401' || code === 'E403') return because(`there is no key for ${at}`);
     // An answer that is not JSON.
     return code || error.name === 'SyntaxError' ? because(at) : error;
   };
 
   const registry: PackageRegistry = {
     async getPackument(name, options) {
-      const { url, basic } = registryOf(name);
+      const { url, login } = registryOf(name);
       const asked = `${url.href.replace(/\/+$/, '')}/${name.replace('/', '%2f')}`;
-      const key = authorizationOf({ url: new URL(asked), basic }, name);
+      const key = keyOf({ url: new URL(asked), login }, name);
       const viaProxy = proxied(url);
       const client = isConnected(url)
         ? connected
@@ -140,9 +138,9 @@ export function projectRegistry(
     },
     async getTarball(resolved, options = {}) {
       const { url } = addressOf(resolved, 'package address');
-      const { url: at, basic } = addressOf(replaced(resolved), 'registry');
+      const { url: at, login } = addressOf(replaced(resolved), 'resolved');
       const from = registryOf(options.packageName ?? '').url;
-      const key = authorizationOf({ url: at, basic }, options.packageName);
+      const key = keyOf({ url: at, login }, options.packageName);
       // An address the connected registry itself names: its client knows the way there.
       const isItsOwn = !key && isConnected(from) && at.href === url.href;
       const viaProxy = isItsOwn ? at.href : proxied(at);

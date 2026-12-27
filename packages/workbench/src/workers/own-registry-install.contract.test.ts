@@ -16,7 +16,7 @@ registerBuiltins([baseBuiltins]);
 
 const ROOT = '/work/project';
 const registryUrl = 'https://host.test/npm-registry';
-const NPMRC = 'registry=https://own.test/\n//own.test/:_authToken=npm_S3cret\n';
+const NPMRC = 'registry=https://own.test/\n';
 const manifest = '{"name":"app","version":"1.0.0","dependencies":{"ms":"2.0.0"}}\n';
 const fixtures = new URL('../../../../tests/integration/fixtures/registry/', import.meta.url);
 let asked: string[];
@@ -39,7 +39,7 @@ afterEach(() => {
   resetSyncMirror();
 });
 
-const FROM_OWN = ['own.test/ms Bearer npm_S3cret', 'own.test/ms/-/ms-2.0.0.tgz Bearer npm_S3cret'];
+const FROM_OWN = ['own.test/ms no key', 'own.test/ms/-/ms-2.0.0.tgz no key'];
 
 it.each([
   ['the project’s', `${ROOT}/.npmrc`, undefined],

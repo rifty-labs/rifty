@@ -98,16 +98,24 @@ it('an address that is not one is named without its text', async () => {
   );
 });
 
-it.each([`_authToken=${SECRET}я`, `_authToken=${SECRET}\u0001`])(
-  'a key that cannot be sent is refused without its text: %j',
-  async (key) => {
-    const { registry } = await registryWith(
-      `registry=http://127.0.0.1:9/\n//127.0.0.1:9/:${key}\n`,
+it.each([
+  ['a key', '', `//127.0.0.1:9/:_authToken=${SECRET}\n`, '//127.0.0.1:9/:_authToken'],
+  ['a login in the address', `joe:${SECRET}@`, '', 'registry'],
+])(
+  '%s is refused by its name and its file, before any request',
+  async (_name, login, key, says) => {
+    const { registry } = await registryWith(`registry=http://${login}127.0.0.1:9/\n${key}`);
+    const words = `Not implemented: npm.registry-key (${says} in /app/.npmrc: npm would send a login to http://127.0.0.1:9/, rifty does not yet)`;
+    await expect(registry.getPackument('open')).rejects.toThrow(words);
+    await expect(registry.getTarball('http://127.0.0.1:9/open.tgz')).rejects.toThrow(
+      key === '' ? 'is down' : words,
     );
-    const error = await registry.getPackument('open').catch((failure) => failure);
-    expect(error.message).toBe(
-      'the key for http://127.0.0.1:9/ has a character no HTTP header can carry',
-    );
-    expect(error.cause).toBeUndefined();
   },
 );
+
+it('a login in the address of the lock is refused by its file', async () => {
+  const { registry } = await registryWith('');
+  await expect(registry.getTarball(`http://joe:${SECRET}@127.0.0.1:9/open.tgz`)).rejects.toThrow(
+    '(resolved in package-lock.json: npm would send a login to http://127.0.0.1:9/, rifty does not yet)',
+  );
+});
