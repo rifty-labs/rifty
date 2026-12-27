@@ -272,3 +272,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   overturned for `syncFile` by ADR-0682. A sync request is no barrier: the ops before it go at the
   spacing (a `hold()` notwithstanding), nothing sooner; an earlier failed save is `EIO` at the call.
   `flush`, `fence`, `closeAll` and `persistMutation` keep §2.
+- 2026-12-26 — §6 «`stopResident()`/`dispose()` keep their behavior (no flush)» and Consequences
+  «SDK `dispose`/`stopResident` … reopens without those writes»: `stopResident()` now flushes
+  before replacing, with `restart()`'s bounds (ADR-0377 correction 2026-12-26); `dispose()` keeps §6.
+- 2026-12-27 — same §6 and Consequences, for `dispose()`: it flushes too, with the same bounds, before
+  letting the Worker go (ADR-0377 correction 2026-12-27); past those bounds, on a failed write, a busy
+  owned op or a crash it reopens without them, reported `unflushedWrites`; a closed page, unreported.

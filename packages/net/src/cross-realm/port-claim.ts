@@ -4,8 +4,7 @@ import { leavePort, openHostBroadcastChannel } from '@riftydev/io';
  *
  * The port registry is realm-local, so two Worker realms can each bind the same
  * port. At `listen(port)` (explicit port only — ephemeral `listen(0)` is skipped,
- * ADR-0186 D5) a realm broadcasts a `claim` on the per-port preview
- * `BroadcastChannel` (the SAME channel ADR-0043/0048/0180 use) and waits a
+ * ADR-0186 D5) a realm broadcasts a `claim` on the port's claim channel and waits a
  * bounded window:
  *   - an existing OWNER replies `claim-deny` (echoing the claimant's `id`) → the
  *     claimant loses → `EADDRINUSE`;
@@ -16,17 +15,22 @@ import { leavePort, openHostBroadcastChannel } from '@riftydev/io';
  *
  * Relies on the WHATWG `BroadcastChannel` "a channel never receives its own
  * posts" rule: a claimant never self-denies, while sibling realms' channel
- * instances DO receive its claim. No new transport, no `PREVIEW_PORT_FRAME_VERSION`
- * bump (the `claim`/`claim-deny` frames are additive — ADR-0031).
+ * instances DO receive its claim.
  */
 
 import type { PortHandler } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
-import {
-  PREVIEW_PORT_FRAME_VERSION,
-  type PreviewPortFrame,
-  previewPortChannelUrl,
-} from './preview-port.ts';
+
+/** `claim-deny` echoes the `id` of the claim it refuses. */
+interface ClaimFrame {
+  readonly type: 'claim' | 'claim-deny';
+  readonly port: number;
+  /** Unique per claim; of two at one time the lower wins. */
+  readonly id: string;
+}
+
+const claimChannel = (port: number): BroadcastChannel =>
+  openHostBroadcastChannel(channelNameFor(`ws://port-claim.local:${port}/__rifty_claim`));
 
 /**
  * Bounded window a claimant waits for a deny / competing claim before binding.
@@ -59,14 +63,13 @@ const owned = new Map<number, BroadcastChannel>();
 
 function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   const onClaim = (event: MessageEvent): void => {
-    const frame = event.data as PreviewPortFrame;
+    const frame = event.data as ClaimFrame;
     if (frame.type === 'claim' && frame.port === port) {
       channel.postMessage({
         type: 'claim-deny',
-        v: PREVIEW_PORT_FRAME_VERSION,
         port,
         id: frame.id,
-      } satisfies PreviewPortFrame);
+      } satisfies ClaimFrame);
     }
   };
   channel.addEventListener('message', onClaim as EventListener);
@@ -139,7 +142,7 @@ export function claimPort(
   opts: { readonly windowMs?: number; readonly handler?: PortHandler } = {},
 ): Promise<boolean> {
   const windowMs = opts.windowMs ?? defaultClaimWindowMs;
-  const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
+  const channel = claimChannel(port);
   const myId = nextClaimId();
 
   let abandon!: () => void;
@@ -164,7 +167,7 @@ export function claimPort(
     };
 
     const onMessage = (event: MessageEvent): void => {
-      const frame = event.data as PreviewPortFrame;
+      const frame = event.data as ClaimFrame;
       if (frame.type === 'claim-deny' && frame.port === port && frame.id === myId) {
         finish(false); // an existing owner refused this claim
       } else if (frame.type === 'claim' && frame.port === port && frame.id !== myId) {
@@ -183,10 +186,9 @@ export function claimPort(
     const timer = setTimeout(() => finish(true), windowMs);
     channel.postMessage({
       type: 'claim',
-      v: PREVIEW_PORT_FRAME_VERSION,
       port,
       id: myId,
-    } satisfies PreviewPortFrame);
+    } satisfies ClaimFrame);
   });
   claiming.set(port, { won, abandon, drop, onDrop, asked: false, handler: opts.handler });
   return won;

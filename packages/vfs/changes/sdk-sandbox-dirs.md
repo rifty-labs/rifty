@@ -1,0 +1,1 @@
+- `initializeBackend(opfs, options, onAdmission, dirs)` (internal): directories a replica opens with where it restored nothing at their paths. Opening writes nothing.

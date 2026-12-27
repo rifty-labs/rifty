@@ -1,11 +1,12 @@
+import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
 /**
  * Fault rows: a preview request that meets a closing or closed server always settles.
  * Real interceptor + real page bridge; only the two browser message queues are supplied,
  * so a row holds one frame and closes the port between two steps.
  */
-import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 type Listener = (event: unknown) => void;
 
@@ -59,9 +60,12 @@ async function harness() {
   const worker = listeners();
   const toPage = hop((data, ports) => page.emit('message', { data, ports }));
   const client = { id: 'page', type: 'window', postMessage: toPage.postMessage };
-  const toWorker = hop((data, ports) => worker.emit('message', { data, ports, source: client }));
+  const toWorker = hop((data, ports) =>
+    worker.emit('message', { data, ports, source: client, waitUntil: () => {} }),
+  );
   const scope = {
     location: { origin: 'http://x' },
+    caches: memoryCaches(),
     clients: { get: async () => client, matchAll: async () => [client] },
     addEventListener: worker.add,
     removeEventListener: worker.remove,
@@ -101,6 +105,7 @@ async function harness() {
         request: new Request(`http://x/preview/${String(port)}/`, init),
         clientId: 'page',
         resultingClientId: '',
+        waitUntil: () => {},
         respondWith: (value: Promise<Response>) => {
           response = value;
         },

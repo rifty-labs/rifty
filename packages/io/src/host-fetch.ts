@@ -1,3 +1,5 @@
+import { browserGlobals } from './browser-globals.ts';
+import { NotImplementedError } from './errors.ts';
 import { realmRecord } from './realm-record.ts';
 
 // Resource codecs must keep working between guest invocations, even when
@@ -131,6 +133,41 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
   return Reflect.apply(native, globalThis, args) as Promise<Response>;
 }
 
+/**
+ * The realm's `fetch` as `node:http`'s transport. Chromium streams no upload over HTTP/1.1: in a browser
+ * a streamed body goes once it ended, with the length it has.
+ */
+export function uploadingFetch(native: typeof fetch): typeof fetch {
+  // Read once, before a program can define one.
+  if (browserGlobals().location === undefined) return native;
+  return async (url, { duplex, ...init }: RequestInit & { duplex?: string } = {}) => {
+    const { body, headers, method = 'GET', signal } = init;
+    const whole = duplex && body ? await wholeBody(body, signal) : undefined;
+    const header = (name: string): string | undefined =>
+      Array.isArray(headers)
+        ? headers.find(([key]) => key?.toLowerCase() === name)?.[1]
+        : undefined;
+    const told = header('transfer-encoding') ? undefined : header('content-length');
+    const written = whole?.byteLength ?? 0;
+    const upload = whole || (!body && ['POST', 'PUT', 'PATCH'].includes(method));
+    if (upload && told !== undefined && Number(told) !== written)
+      throw new NotImplementedError(
+        'http.request.content-length',
+        `fetch sends the body's own length: ${written} bytes were written, the header says ${told}`,
+      );
+    return native(url, whole ? { ...init, body: whole } : init);
+  };
+}
+
+/** An abort does not wait for the rest of it. */
+export async function wholeBody(body: BodyInit, signal?: AbortSignal | null): Promise<ArrayBuffer> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    createHostResponse(body).arrayBuffer().then(resolve, reject);
+  });
+}
+
 /** Native-compatible node:http transport; guest Fetch admission does not narrow it. */
 export function fetchNodeNetwork(
   url: string,
@@ -140,7 +177,9 @@ export function fetchNodeNetwork(
   const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
     NODE_NETWORK_FETCH
   ];
-  return transport === undefined ? globalThis.fetch(url, init) : transport(url, init, lifetime);
+  return transport === undefined
+    ? uploadingFetch(globalThis.fetch)(url, init)
+    : transport(url, init, lifetime);
 }
 
 /** A socket can hold the guest loop between requests, or unref even during fetch. */

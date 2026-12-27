@@ -1,0 +1,1 @@
+- Without cross-origin isolation a program has Node's `SharedArrayBuffer`, for the memory of its own thread: vitest with jsdom 31 runs there. Threads stay refused by name (ADR-0694).

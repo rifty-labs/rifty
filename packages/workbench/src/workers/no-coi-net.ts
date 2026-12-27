@@ -14,14 +14,12 @@ import {
   setDefaultProcessOutputSink,
 } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { serveProgramPorts } from './no-coi-served-ports.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 export const noCoiNet = {
   installHttpRegistry,
   openProgramNet,
   realmHeld,
-  serveProgramPorts,
   startBin,
 };
 
@@ -32,13 +30,13 @@ async function startBin(
   twinSubstitution: RunNodeEntryOptions['twinSubstitution'],
   owner: {
     onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
-    saveWrites(): Promise<void>;
+    saveWrites(limit: Promise<never>): Promise<void>;
   },
 ) {
   // What the bin prints until it listens or fails; the error carries it.
   let printed: { stdout: string; stderr: string } | null = { stdout: '', stderr: '' };
   // `main().catch(print)` catches rifty's `exit()` signal: Node's process is gone, prints nothing.
-  const gone = () => printed !== null && readNodeProcessTerminal(riftyProcess) !== null;
+  const gone = () => readNodeProcessTerminal(riftyProcess) !== null;
   const show = (chunk: string, stream: 'stdout' | 'stderr') => {
     if (chunk === '') return;
     if (printed !== null) printed[stream] += chunk;
@@ -64,6 +62,7 @@ async function startBin(
       cwd: input.cwd,
       args: input.args,
       requestedPort: input.port,
+      timeoutMs: input.startupTimeoutMs,
       twinSubstitution,
       saveWrites: owner.saveWrites,
     });
@@ -77,5 +76,11 @@ async function startBin(
     throw Object.assign(error, printed);
   }
   printed = null;
-  return started;
+  return {
+    port: started.port,
+    exited: started.exited.finally(() => {
+      show(decoders.stdout.decode(), 'stdout');
+      show(decoders.stderr.decode(), 'stderr');
+    }),
+  };
 }

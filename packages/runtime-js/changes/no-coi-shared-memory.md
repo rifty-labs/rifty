@@ -1,0 +1,1 @@
+- `TextDecoder` reads shared memory in the no-COI toolchain too.

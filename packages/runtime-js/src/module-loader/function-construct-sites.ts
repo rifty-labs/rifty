@@ -197,7 +197,7 @@ export interface RoutingHelpers {
   /** Renames routed `Function` sites to this (same length: later columns stay). */
   readonly functionConstructor?: string;
   /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
-  readonly dynamicImport?: string;
+  readonly dynamicImport?: string | undefined;
   /** The source, to rewrite what its `eval` calls compile (`evalWrap`). */
   readonly evalIn?: string;
   readonly sloppy: boolean;

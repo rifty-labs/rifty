@@ -63,20 +63,20 @@ function filesDisk() {
 }
 
 /** `replica` layout: each committed batch's images land in `disk`; a commit waits for its gate. */
-function replicaDisk() {
+function replicaDisk(admission = () => performance.now()) {
   const disk = new Map<string, ReplicaImage>();
   const gates: Gate[] = [];
   const commits: string[][] = [];
   /** Each commit's segment header paths. */
   const heads: string[][] = [];
-  /** `performance.now()` at each commit's admission. */
+  /** Each commit's admission. */
   const admitted: number[] = [];
   const sink: ReplicaPersistence = {
     assertWritable: () => {},
     commit: async (ops: readonly PersistOperation[], records: readonly ReplicaRecord[]) => {
       const g = gate();
       gates.push(g);
-      admitted.push(performance.now());
+      admitted.push(admission());
       heads.push([...new Set(ops.flatMap((op) => op.paths))]);
       commits.push(records.map((r) => r.path));
       await g.promise;
@@ -337,6 +337,28 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(commits[2]).toEqual(['/', '/d', '/d/f', '/d/g', '/other']);
   });
 
+  it('a directory whose entry was not saved, its time set beside it: EIO in both forms until the entry is saved; one above it is answered', async () => {
+    const { disk, gates, fs } = await spacedReplica();
+    fs.mkdirSync('/a/d', { recursive: true });
+    const saved = fs.flush();
+    gates[1]?.open();
+    await saved;
+    fs.writeFileSync('/a/d/new', new Uint8Array([1]));
+    fs.utimes('/a/d', 1000, 2000);
+    const refused = fs.flush();
+    gates[2]?.fail(new Error('QuotaExceededError'));
+    await refused;
+    expect(codeOf(() => fs.syncFile('/a', true))).toBe('answered undefined');
+    expect(codeOf(() => fs.syncFile('/a/d', true))).toBe("threw EIO EIO: i/o error, fsync '/a/d'");
+    await expect(fs.syncFile('/a/d')).rejects.toMatchObject({ code: 'EIO' });
+    fs.writeFileSync('/a/d/new', new Uint8Array([1]));
+    const landed = fs.flush();
+    gates[3]?.open();
+    await landed;
+    expect(disk.get('/a/d')).toMatchObject({ atime: 1000, mtime: 2000 });
+    expect(codeOf(() => fs.syncFile('/a/d'))).toBe('answered undefined');
+  });
+
   it('a caller that cannot wait, under an install hold: the rewrite that heals a failed file is EIO in the call and still goes at the spacing, the hold notwithstanding', async () => {
     const { commits, gates, fs } = await spacedReplica();
     fs.writeFileSync('/f', new Uint8Array([1]));
@@ -470,8 +492,15 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const replica = () => {
-    const disk = replicaDisk();
-    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink }) };
+    // The drain's own clock readings, passed through: the last one before a commit is its admission.
+    let read = 0;
+    const now = () => {
+      read = performance.now();
+      return read;
+    };
+    const disk = replicaDisk(() => read);
+    const timers = { now, setTimeout, clearTimeout };
+    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink, timers }) };
   };
 
   it('a request commits nothing by itself; a failed batch of the file is EIO at the next one', async () => {
@@ -540,7 +569,7 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
     fs.writeFileSync('/b', new Uint8Array([2]));
     fs.syncFile('/b');
     expect(await within(() => commits.length === 2)).toBe(true);
-    expect((admitted[1] ?? 0) - (admitted[0] ?? 0)).toBeGreaterThanOrEqual(REPLICA_GATHER_MS - 1);
+    expect((admitted[1] ?? 0) - (admitted[0] ?? 0)).toBeGreaterThanOrEqual(REPLICA_GATHER_MS);
     gates[1]?.open();
     const release = fs.holdSaving();
     fs.writeFileSync('/c', new Uint8Array([3]));

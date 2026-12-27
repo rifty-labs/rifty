@@ -169,7 +169,8 @@ test('npm’s files skip the three passes; a guest file and a node_modules file 
 /**
  * In a held npm process's own Worker, over the image files it loaded (its `Module._cache`): the
  * table's request + parse + record build (with one digest), its SHA-512 per file (every lookup), and
- * the three passes the records stand for, each timed alone (`performance.now`, same modules).
+ * the three passes the records stand for, each timed alone (`performance.now`, same modules). An ES
+ * module npm `require`s is in `_cache` too (supports-color, in Node v24.16.0 as well): syntax alone.
  */
 const MEASURE = (root: string) => `(async () => {
   const mod = globalThis.process?.mainModule;
@@ -193,22 +194,23 @@ const MEASURE = (root: string) => `(async () => {
   const hit = lookup(bytes[0], files[0]) !== undefined;
   const request = performance.now() - t;
   t = performance.now();
-  let hits = 0;
-  for (let i = 0; i < files.length; i++) if (lookup(bytes[i], files[i]) !== undefined) hits++;
+  const records = files.map((path, i) => lookup(bytes[i], path));
   const digests = performance.now() - t;
+  const hits = records.filter((record) => record !== undefined).length;
   const texts = bytes.map((b) => read.moduleTexts(b));
+  const commonjs = files.map((_, i) => i).filter((i) => records[i]?.cjs !== undefined);
   t = performance.now();
   for (let i = 0; i < files.length; i++) if (files[i].endsWith('.js')) profile.detectSyntax(texts[i].compiled);
   const detect = performance.now() - t;
   t = performance.now();
-  const analyses = texts.map((x, i) => cjs.analyzeCjsSource(x.cjs, files[i]));
+  const analyses = commonjs.map((i) => cjs.analyzeCjsSource(texts[i].cjs, files[i]));
   const analyze = performance.now() - t;
   t = performance.now();
-  for (let i = 0; i < files.length; i++)
-    factory.assertCjsFunctionBody(rewrite.analyzedCjsSource(texts[i].cjs, analyses[i]).source, files[i]);
+  commonjs.forEach((i, n) =>
+    factory.assertCjsFunctionBody(rewrite.analyzedCjsSource(texts[i].cjs, analyses[n]).source, files[i]));
   const body = performance.now() - t;
   const size = bytes.reduce((n, b) => n + b.length, 0);
-  return { files: files.length, bytes: size, hit, hits, request, digests, detect, analyze, body };
+  return { files: files.length, commonjs: commonjs.length, bytes: size, hit, hits, request, digests, detect, analyze, body };
 })()`;
 
 test('measured: what the table costs an npm process and the pass time it removes', async ({
@@ -234,6 +236,8 @@ test('measured: what the table costs an npm process and the pass time it removes
       expect(others).toEqual([]);
       expect(row).toMatchObject({ hit: true });
       expect(row!.hits).toBe(row!.files);
+      // All but supports-color.
+      expect(row!.commonjs).toBe((row!.files as number) - 1);
       rows.push(row!);
     }
     const description = rows

@@ -35,6 +35,8 @@ process.env.RIFTY_BROWSER_UNIT_T0 ??= String(Date.now());
 
 export default defineConfig({
   testDir: './tests/browser-unit',
+  // A guest project's own `*.test.*` files are not this lane's.
+  testIgnore: '**/fixtures/**',
   grepInvert: registryNightlyGrepInvert(),
   globalSetup: './tests/browser-unit/global-setup.ts',
   fullyParallel: false,

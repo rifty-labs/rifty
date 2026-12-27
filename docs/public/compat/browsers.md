@@ -21,18 +21,18 @@ Default `preferred` uses OPFS when available, otherwise memory with the reason i
 
 | Mode / persistence | Chrome | Edge | Firefox | Safari macOS | Chrome Android | Safari iOS | Samsung Internet | Yandex |
 |---|---|---|---|---|---|---|---|---|
-| Non-COI / ephemeral | 98 · clone · ❌108 sdk-import | 98 · clone | 114 · modules | 16.4 · decompress | 98 · clone | 16.4 · decompress | 18 · clone | ❓ exact build needed |
-| Non-COI / persistent | 108 · sync OPFS · ❌108 sdk-import | 108 · sync OPFS | 114 · modules | 26 · writable | 109 · OPFS | 26 · writable | 21 · OPFS | ❓ exact build needed |
-| COI / ephemeral | 98 · clone · ❌108 sdk-import (inferred) · ⚠108 Workbench | 98 · clone | 145 · waitAsync | ❌ credentialless | 98 · clone | ❌ credentialless | 18 · clone | ❓ exact build needed |
-| COI / persistent | 108 · sync OPFS · ❌108 sdk-import (inferred) · ⚠108 Workbench | 108 · sync OPFS | 145 · waitAsync | ❌ credentialless | 109 · OPFS | ❌ credentialless | 21 · OPFS | ❓ exact build needed |
+| Non-COI / ephemeral | 98 · clone | 98 · clone | 114 · modules | 16.4 · decompress | 98 · clone | 16.4 · decompress | 18 · clone | ❓ exact build needed |
+| Non-COI / persistent | 108 · sync OPFS · ⚠108 SDK | 108 · sync OPFS | 114 · modules | 26 · writable | 109 · OPFS | 26 · writable | 21 · OPFS | ❓ exact build needed |
+| COI / ephemeral | 98 · clone · ⚠108 Workbench | 98 · clone | 145 · waitAsync | ❌ credentialless | 98 · clone | ❌ credentialless | 18 · clone | ❓ exact build needed |
+| COI / persistent | 108 · sync OPFS · ⚠108 Workbench | 108 · sync OPFS | 145 · waitAsync | ❌ credentialless | 109 · OPFS | ❌ credentialless | 21 · OPFS | ❓ exact build needed |
 
-`❌108 sdk-import`: executed on Playwright Chromium 108.0.5359.29, headerless (non-COI)
-protocol page; `@riftydev/sdk` import itself throws (main-thread sync WASM >4KB
-refused): bundled cjs-module-lexer `initSync` runs at import, before mode or storage
-choice. `(inferred)`: COI marks follow from that SDK import graph; no COI SDK run.
-Only 108 itself failed; affected version range unmeasured;
-[finding](../../backlog/runtime-js/chromium108-sdk-sync-wasm-import.md). Edge shares
-that Chromium base, but no Edge build was run: no mark.
+`⚠108 SDK`: executed 2026-12-26 on Playwright 1.28.1's Chromium 108.0.5359.29 (linux x64), headerless
+(non-COI) protocol page, `persistence: 'required'`: `@riftydev/sdk` imports, a sandbox boots on OPFS, npm
+installs Vite 7. `vite build` exits 1 there and on Chromium 148 alike (on 148 because the page registers no
+Service Worker, which esbuild's child process needs; on 108 the reason was not read), so nothing past it is
+measured
+([finding](../../backlog/runtime-js/chromium108-sdk-sync-wasm-import.md)). Until 2026-12-26 the import itself
+threw on 108: a wasm lexer compiled on the main thread (ADR-0687). Edge: not run, no mark.
 
 `⚠108 Workbench`: executed 2026-11-26 on Playwright 1.28.1's Chromium 108.0.5359.29 (driven by
 Playwright 1.60, macOS arm64), whole COI browser-unit lane (ephemeral and persistent cases), PR #470
@@ -176,7 +176,7 @@ harness failure stays `❓`, never a product `❌`. Firefox's pinned available
 
 | Floor / real hardware | Dated observation | Storage / memory / eviction |
 |---|---|---|
-| Chromium 108.0.5359.29 | ❌ 2026-09-28: SDK import throws on main-thread sync WASM >4KB; ⚠ 2026-11-26 (COI browser-unit lane, not the floor lane): owner boots with #470; 373/424 passed | SDK: no boot; Workbench: OPFS durable on the default namespace, a space-padded namespace refused (`Name is not allowed.`) |
+| Chromium 108.0.5359.29 | ⚠ 2026-12-26 (linux x64): SDK import, boot, install pass; `vite build` exits 1, as on Chromium 148 (above); ⚠ 2026-11-26 (COI browser-unit lane, not the floor lane): owner boots with #470; 373/424 passed | SDK: boots on OPFS; Workbench: OPFS durable on the default namespace, a space-padded namespace refused (`Name is not allowed.`) |
 | Firefox 114.0b3 beta (UA114.0) | ❌ 2026-09-28: install/build/flush pass, saved source ENOENT after reload | OPFS selected both boots; namespace unchanged; stable114 still uncharacterized |
 | WebKit 26.0, macOS26.6 | ❓ 2026-09-28: pinned runner fails `Playwright.setDownloadBehavior`: no default context | harness cannot launch; not a product failure or Safari result |
 | Safari26.6.2 macOS, real device | ⚠26.6.2 · 2026-09-28: native Safari WebDriver; support probe DataCloneError, all ten subsequent SDK steps pass | quota82,463,372,084 B; usage37,721,687 B; memory/eviction unknown |

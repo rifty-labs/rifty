@@ -48,10 +48,17 @@
  * natively.
  */
 
-import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix, parsePreviewPath } from '@riftydev/io';
+import {
+  DEFAULT_PREVIEW_PREFIX,
+  PREVIEW_ADDRESS_TIMING,
+  buildPreviewPath,
+  normalizePreviewPrefix,
+  parsePreviewPath,
+} from '@riftydev/io';
 import { packSerializedResponse } from './body-transport.ts';
 import { PortAwareOwnerBinding } from './owner-binding-port-aware.ts';
 import type { PreviewOwnerResolver } from './owner-resolver.ts';
+import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
@@ -65,7 +72,7 @@ import {
   type SwProtocolVersionMismatchError,
   createTransportErrorToken,
 } from './protocol.ts';
-import { routePreview } from './route-preview.ts';
+import { forEventSource, routePreview } from './route-preview.ts';
 
 export { canTransferReadableStream, packSerializedResponse } from './body-transport.ts';
 export { FirstWindowOwnerBinding } from './owner-binding-window.ts';
@@ -91,7 +98,6 @@ export type { SerializedRequest, SerializedResponse } from './protocol.ts';
 export type PreviewHandler = (req: SerializedRequest) => Promise<SerializedResponse>;
 
 const PREVIEW_READY_HEARTBEAT_MS = 1_000;
-const MAX_PREVIEW_FRAME_CONTEXTS = 256;
 
 export interface PreviewBridgeOptions {
   readonly ports?: readonly number[];
@@ -138,11 +144,6 @@ function isTopLevelPreviewNavigation(request: Request): boolean {
   return request.mode === 'navigate' && request.destination === 'document';
 }
 
-interface PreviewFrameContext {
-  readonly port: number;
-  readonly copiedTopLevel: boolean;
-}
-
 function matchPreviewReferrer(
   request: Request,
   origin: string,
@@ -154,27 +155,10 @@ function matchPreviewReferrer(
   return matchPreviewUrl(referrer.pathname, previewPrefix);
 }
 
-function rememberPreviewFrameContext(
-  contexts: Map<string, PreviewFrameContext>,
-  docClients: Set<string>,
-  clientId: string | null,
-  context: PreviewFrameContext,
-): void {
-  if (!clientId) return;
-  // ADR-0160 anti-hijack: membership lives in `docClients` (pruned by liveness,
-  // never insertion-evicted) so eviction of the routing `contexts` below cannot
-  // re-expose a live preview document as a trustable bridge owner.
-  docClients.add(clientId);
-  // TODO(backlog: service-worker/preview-frame-context-lifecycle): replace the
-  // fixed cap with explicit client-lifetime cleanup once browser support is
-  // mapped. Until then, insertion-order eviction bounds reload churn.
-  if (contexts.has(clientId)) contexts.delete(clientId);
-  contexts.set(clientId, context);
-  while (contexts.size > MAX_PREVIEW_FRAME_CONTEXTS) {
-    const oldest = contexts.keys().next().value;
-    if (oldest === undefined) return;
-    contexts.delete(oldest);
-  }
+/** Tells the page's script, before any other runs, that its document may take its prefix off. */
+function markPreviewAddress(response: Response): Response {
+  response.headers.append('server-timing', PREVIEW_ADDRESS_TIMING);
+  return response;
 }
 
 function getScopeOrigin(scope: ServiceWorkerGlobalScope, requestUrl: URL): string {
@@ -227,7 +211,7 @@ export interface PreviewInterceptor {
   /** Removes the fetch and message listeners. */
   teardown(): void;
   /** True when `clientId` was served a `/preview/<port>/` document (ADR-0160 untrusted guest). */
-  isPreviewDocumentClient(clientId: string): boolean;
+  isPreviewDocumentClient(clientId: string, url?: string): boolean | Promise<boolean>;
 }
 
 /**
@@ -247,133 +231,135 @@ export function createPreviewInterceptor(
   );
   const transportErrorToken = hooks.transportErrorToken ?? createTransportErrorToken();
   const timeoutMs = hooks.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
-  // ADR-0160: routing frame-context (LRU-bounded) — recovers a preview iframe's
-  // port for its subresources.
-  const previewFrameContexts = new Map<string, PreviewFrameContext>();
-  // ADR-0160 anti-hijack: clientIds the SW has served a `/preview/<port>/`
-  // document to. SEPARATE from the routing LRU and pruned by LIVENESS (below),
-  // not insertion order — a live preview document is NEVER dropped, so it can
-  // never reclaim the bridge after churn (closes preview-owner-window-auth).
-  // Declared above `binding` so the predicate can close over it.
-  const previewDocumentClients = new Set<string>();
-  let pruningDocClients = false;
-  const prunePreviewDocumentClients = async (): Promise<void> => {
-    if (pruningDocClients) return;
-    pruningDocClients = true;
-    try {
-      const live = await scope.clients.matchAll({ type: 'window', includeUncontrolled: false });
-      const liveIds = new Set(live.map((c) => c.id));
-      for (const id of previewDocumentClients) {
-        if (!liveIds.has(id)) previewDocumentClients.delete(id);
-      }
-    } finally {
-      pruningDocClients = false;
-    }
-  };
+  const frames = new PreviewFrames(scope, previewPrefix);
+  const settledAt = Date.now() + 2 * PREVIEW_READY_HEARTBEAT_MS;
   const binding =
     hooks.binding ??
     new PortAwareOwnerBinding({
       window: {
         ...(hooks.resolver !== undefined ? { resolver: hooks.resolver } : {}),
-        isUntrustedSource: (id: string) => previewDocumentClients.has(id),
+        isUntrustedSource: (id, url) => frames.isPreviewDocument(id, url),
+        isSettling: () => frames.restarted && Date.now() < settledAt,
       },
     });
   const subscription = binding.subscribeReadiness(scope);
 
   const fetchHandler = (event: FetchEvent): void => {
-    const url = new URL(event.request.url);
+    const { clientId, request } = event;
+    const resultingClientId = event.resultingClientId || '';
+    const url = new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
-    const sameOrigin = url.origin === scopeOrigin;
-    const directMatch = sameOrigin ? matchPreviewUrl(url.pathname, previewPrefix) : null;
-    const frameRequest = isPreviewFrameRequest(event.request);
-    const knownPreviewContext = event.clientId
-      ? previewFrameContexts.get(event.clientId)
-      : undefined;
-    const knownPreviewClient = knownPreviewContext !== undefined;
-    let match = directMatch;
-    let clientId = event.resultingClientId || event.clientId || null;
+    if (url.origin !== scopeOrigin) return;
+    const direct = matchPreviewUrl(url.pathname, previewPrefix);
+    const navigates = request.mode === 'navigate';
+    // Under a narrower scope a page without its prefix leaves the SW with its first navigation.
+    const wholeOrigin = scope.registration?.scope === `${scopeOrigin}/`;
+    const route = (
+      match: { port: number; path: string },
+      ownerClientId: () => string | null,
+    ): Promise<Response> => {
+      const answer = (): Promise<Response> =>
+        routePreview(
+          scope,
+          request,
+          match,
+          subscription.readiness,
+          timeoutMs,
+          ownerClientId(),
+          binding,
+          transportErrorToken,
+          (port, path, relative) => {
+            const names = matchPreviewUrl(path, previewPrefix) !== null;
+            if (direct && relative && (names || (navigates && wholeOrigin))) return null;
+            // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
+            const bare =
+              port === match.port &&
+              (relative || !names) &&
+              (!direct || (navigates && wholeOrigin));
+            return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
+          },
+        ).then((response) => forEventSource(request, response, transportErrorToken));
+      // An owner's `ready` may be waiting for the same: the request does not overtake it.
+      return frames.restoring?.then(answer) ?? answer();
+    };
+    // A redirected navigation keeps the client it will result in.
+    const known = frames.get(clientId) ?? frames.get(resultingClientId);
+    const knownFrame = known === 'host' ? undefined : known;
 
-    if (directMatch && (frameRequest || knownPreviewClient)) {
-      const frameClientId = event.resultingClientId || event.clientId || null;
-      const createsFrameContext = event.request.mode === 'navigate' && frameClientId !== null;
-      const context = createsFrameContext
-        ? {
-            port: directMatch.port,
-            copiedTopLevel: isTopLevelPreviewNavigation(event.request),
-          }
-        : knownPreviewContext;
-      if (createsFrameContext && context) {
-        rememberPreviewFrameContext(
-          previewFrameContexts,
-          previewDocumentClients,
-          frameClientId,
-          context,
-        );
+    if (direct) {
+      const frameClientId = resultingClientId || clientId;
+      if (navigates) {
+        const copiedTopLevel = isTopLevelPreviewNavigation(request);
+        frames.set(frameClientId, { port: direct.port, copiedTopLevel }, false);
+        event.waitUntil(frames.save());
       }
-      // ADR-0097 extends ADR-0074: remember the iframe's port context, then
-      // route this navigation through the controlling window. Some browsers do
-      // not expose `request.destination` for later module requests, so a known
-      // preview client id also keeps preview-prefixed subresources on this path.
-      clientId = context ? (context.copiedTopLevel ? null : '') : null;
-    } else if (!directMatch && sameOrigin) {
-      const frameClientId = event.clientId || null;
-      let context = frameClientId ? previewFrameContexts.get(frameClientId) : undefined;
-      let port = context?.port;
-      if (port === undefined) {
-        port = matchPreviewReferrer(event.request, scopeOrigin, previewPrefix)?.port;
-        if (port !== undefined && frameClientId) {
-          context = { port, copiedTopLevel: false };
-          rememberPreviewFrameContext(
-            previewFrameContexts,
-            previewDocumentClients,
-            frameClientId,
-            context,
-          );
-        }
-      }
-      if (port === undefined) return;
-      const nextFrameClientId = event.resultingClientId || null;
-      if (nextFrameClientId) {
-        rememberPreviewFrameContext(
-          previewFrameContexts,
-          previewDocumentClients,
-          nextFrameClientId,
-          context ?? { port, copiedTopLevel: false },
-        );
-      }
-      match = { port, path: url.pathname };
-      clientId = context?.copiedTopLevel ? null : '';
+      const answer = route(direct, () => {
+        // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
+        // browsers do not expose `request.destination` for later module requests, so a known
+        // preview client id also keeps preview-prefixed subresources on this path.
+        const frame = frames.get(navigates ? frameClientId : clientId);
+        if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
+        return isPreviewFrameRequest(request) ? null : frameClientId || null;
+      });
+      const takesOff = navigates && request.destination !== 'document' && wholeOrigin;
+      event.respondWith(takesOff ? answer.then(markPreviewAddress) : answer);
+      return;
     }
 
-    // ADR-0160: bound the anti-hijack set to live clients — a liveness prune
-    // never drops a live preview document, so the rejection holds under churn.
-    if (previewDocumentClients.size > MAX_PREVIEW_FRAME_CONTEXTS) {
-      void prunePreviewDocumentClients();
+    /**
+     * A document or a Worker. Served where it is: a redirect would cost a reloaded document its
+     * `history.state` (ADR-0690).
+     */
+    const serve = (frame: PreviewFrame): Promise<Response> => {
+      if (resultingClientId !== '') {
+        frames.set(resultingClientId, frame, false);
+        event.waitUntil(frames.save());
+      }
+      return route({ port: frame.port, path: url.pathname }, () =>
+        frame.copiedTopLevel ? null : '',
+      );
+    };
+    if (known === 'host') {
+      frames.set(resultingClientId, 'host');
+      return;
     }
-    if (!match) return;
+    const referrerPort = matchPreviewReferrer(request, scopeOrigin, previewPrefix)?.port;
+    if (knownFrame || referrerPort !== undefined) {
+      const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
+      if (!knownFrame) frames.set(clientId, frame);
+      event.respondWith(serve(frame));
+      return;
+    }
+    // One without a referrer may be a `noreferrer` link of the program.
+    const fromElsewhere =
+      request.referrer !== '' && !request.referrer.startsWith(`${scopeOrigin}/`);
+    if (frames.none || (!clientId && (!navigates || fromElsewhere))) {
+      frames.set(clientId, 'host');
+      frames.set(resultingClientId, 'host');
+      return;
+    }
+    // Once a client, and only while a program's page is open: the host's later requests pass by.
     event.respondWith(
-      routePreview(
-        scope,
-        event.request,
-        match,
-        subscription.readiness,
-        timeoutMs,
-        clientId,
-        binding,
-        transportErrorToken,
-      ),
+      frames.identify(event).then((frame) => {
+        if (frame) return serve(frame);
+        frames.set(resultingClientId, 'host');
+        return fetch(request);
+      }),
     );
   };
 
+  scope.addEventListener('message', frames.onMessage);
   scope.addEventListener('fetch', fetchHandler);
+  const activate = (event: ExtendableEvent): void => event.waitUntil(frames.restore());
+  scope.addEventListener('activate', activate);
   return {
     teardown(): void {
+      scope.removeEventListener('activate', activate);
       scope.removeEventListener('fetch', fetchHandler);
+      scope.removeEventListener('message', frames.onMessage);
       subscription.teardown();
     },
-    isPreviewDocumentClient(clientId: string): boolean {
-      return previewDocumentClients.has(clientId);
-    },
+    isPreviewDocumentClient: (clientId, url) => frames.isPreviewDocument(clientId, url),
   };
 }
 
