@@ -26,10 +26,16 @@ export type PipeFrame =
   | { readonly data: Uint8Array }
   | { readonly read: number }
   | { readonly end: true }
-  /** `at`: when (`PipeTools.order`). */
-  | { readonly gone: true; readonly reset: boolean; readonly at: number }
+  /** `at`: when (`PipeTools.order`). `took`: of a reader. */
+  | { readonly gone: true; readonly reset: boolean; readonly at: number; readonly took?: Took }
   /** The client's last over the port's channel: the rest comes over the connection's. */
   | { readonly moved: true };
+
+/** A last read: when, and what one of libuv's had room for still. */
+interface Took {
+  readonly at: number;
+  readonly room: number;
+}
 
 /** The socket's side of it. */
 export interface PipeLine {
@@ -114,8 +120,9 @@ export class Pipe {
   #unsaid: PipeFrame[] | undefined;
   /** What the peer has room for. */
   #room: number;
-  /** When each part went out that the peer has not read: those of one write are one. */
-  readonly #sent: number[] = [];
+  /** The parts the peer has not read, and when each went out: those of one write at once. */
+  readonly #sent: { readonly at: number; readonly size: number }[] = [];
+  #took: Took = { at: 0, room: 0 };
   #blocked: Done | undefined;
   readonly #unread: Uint8Array[] = [];
   /** Reading: the stream asked and has not said stop. What comes, an end too, waits for that. */
@@ -267,7 +274,7 @@ export class Pipe {
   #sayGone(): void {
     this.#closedAt ??= this.#tools.order();
     if (this.#unsaid && this.resets) this.#unsaid = [{ refuse: true }];
-    else this.#post({ gone: true, reset: this.resets, at: this.#closedAt });
+    else this.#post({ gone: true, reset: this.resets, at: this.#closedAt, took: this.#took });
   }
 
   /** `met: false`: of a client that never heard its server; its end is ahead of all that one said. */
@@ -290,13 +297,19 @@ export class Pipe {
       // Closed with bytes of ours unread: a reset too. TCP hears one behind a FIN as a broken pipe,
       // and what goes out past the close brings that.
       const { tcp, socket } = this.#line;
-      const [first] = met ? this.#sent : [];
+      // A read of libuv's takes all that has come, up to its size; here it is a part.
+      let { at: read, room } = frame.took ?? { at: 0, room: 0 };
+      const unread = this.#sent.find(({ at, size }) => {
+        room -= size;
+        return at > read || room < 0;
+      });
+      const first = met ? unread?.at : undefined;
       const late = tcp && first !== undefined && first > frame.at;
       if (frame.reset || first !== undefined)
         this.#error = tcp && (this.#peerEnded || (late && !frame.reset)) ? 'EPIPE' : 'ECONNRESET';
       this.#peerGone = this.#peerEnded = true;
       // The first write past the close brings a reset, the next one fails by it: its bytes are lost.
-      if (late && !frame.reset && first !== this.#sent.at(-1))
+      if (late && !frame.reset && first !== this.#sent.at(-1)?.at)
         socket.destroy(this.#fail('write', 'EPIPE'));
       this.#turn();
     }
@@ -341,6 +354,7 @@ export class Pipe {
   #take(): void {
     const bytes = this.#unread.shift() as Uint8Array;
     this.#line.activity();
+    this.#took = { at: this.#tools.order(), room: READ - bytes.length };
     this.#post({ read: bytes.length });
     this.#wants = this.#line.socket.push(this.#tools.buffer(bytes));
   }
@@ -367,7 +381,7 @@ export class Pipe {
     while (this.#room > 0 && sent < bytes.length) {
       const part = Math.min(this.#room, bytes.length - sent, READ);
       this.#room -= part;
-      this.#sent.push(at);
+      this.#sent.push({ at, size: part });
       // A clone carries the whole buffer under a view.
       this.#post({ data: this.#tools.copy(bytes.subarray(sent, sent + part)) });
       sent += part;

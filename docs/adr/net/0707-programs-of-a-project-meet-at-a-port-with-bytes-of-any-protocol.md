@@ -39,7 +39,8 @@ class of their own.
    destroyed after that moment is a connection its server has.
 8. **Closes and sends have one order in a project:** the browser's monotonic clock, one for its realms to within its step
    (measured: 0.015 ms, 0.1 ms without isolation), strict in one realm. Bytes that went out before the peer's close,
-   unread, are a reset; those after it are not, as in TCP. Neither end can tell alone.
+   unread, are a reset; those after it are not, as in TCP. Neither end can tell alone. What had gone out by the reader's
+   last read, and fits into 64 KiB with it, is read: one read of libuv's takes all that has come. A path's too.
 
 Rejected: to keep what a client writes until the server answers, and hand it over as its program ends (a write's callback
 waits for a busy server, each way to end needs its own rule, and each had a bug); guessing the protocol by the first bytes (a server that speaks first has none; SMTP's `EHLO` and a request line

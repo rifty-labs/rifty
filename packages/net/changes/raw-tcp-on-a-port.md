@@ -4,3 +4,4 @@
 - A request over a program's own socket to a server that was closed and listens anew is reset, as in Node. It reached the new server.
 - A socket destroyed under a write whose callback throws still tells `'close'`.
 - Without cross-origin isolation `listen(0)` picks at random: two processes got the same port each time.
+- A socket closed in its first `'data'`, with more of the same moment on the way, ends the other side; that one got `ECONNRESET`, at a path too.
