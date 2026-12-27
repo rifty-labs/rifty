@@ -132,3 +132,16 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   A Worker that does not answer is stuck in synchronous code: nothing in the realm can read its
   memory storage, so its program's own writes go; an image at each command's start would cost every
   command a copy of the tree. The host records its own memory writes from the first one.
+- 2026-12-27 — §3, §6: raw FS (`sandbox.fs`, `runtime.writeFile`) and `project.fs` go on beside a
+  project command. The preview of `npm run dev` (ADR-0694) is of no use to a page that cannot edit
+  its files. §6 kept them out of the command's policy and receipt; they have their own now, a second
+  view of the same store: the command's `readonlyPaths` and `effects` never see them, `project.fs`
+  is held to its own project's `readonlyPaths`. The module cache is not dropped amid a command (Node:
+  an edit leaves `require.cache`), its end drops it. Eval, `startBin`, a second command and
+  install/open/restore stay busy; a Worker being given up after a Stop refuses files too.
+  An install amid which the page writes: `package.json` as npm (names asked for go into the edited
+  file), a changed identity is not claimed (existing drift rule).
+  `flush()` no longer tells a running command by its `busy`: a host that gives a namespace away
+  (README recipe, ADR-0428) keeps its commands by `isBusy`, as its installs and `runBin`s.
+  `restart()` and `stopResident()` amid a command flush first, as beside a resident; they still
+  report `unflushedWrites: true`.

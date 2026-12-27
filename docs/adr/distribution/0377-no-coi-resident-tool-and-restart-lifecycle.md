@@ -125,6 +125,10 @@ Candidates:
   previous bullet's "for those paths alone" now means those two.
 - 2026-12-27 — ADR-0693: Decision 1's ten seconds are thirty, or `startBin`'s `startupTimeoutMs`. The flush
   of what an ended bin wrote keeps its ten.
+- 2026-12-27 — a project command and a `project.fs` call no longer refuse fs (ADR-0418, same
+  date): amid a command `restart()` and `stopResident()` take the bounded flush too, so what it
+  wrote is kept. The report is still `true`: the command ended with unknown effects. Only a
+  start-bin launch refuses.
 
 ## Consequences
 

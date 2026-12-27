@@ -390,7 +390,7 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
     if (isBusy()) return 'busy'; // the host's own turn
     sandbox = null; // nothing new starts on it
     try {
-      await owned.fs.flush(); // refuses busy only during a project command
+      await owned.fs.flush(); // refuses busy only while a resident starts
     } catch (error) {
       const kind = sandboxErrorKind(error);
       if (kind !== undefined) {
@@ -467,10 +467,10 @@ finishes, then release; a loop that never yields holds the namespace, and this t
 later calls, until its page goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
 
 The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
-only while a project command (`project.run`, its `npm install` included), a `project.fs`
-call or a resident's launch runs; not during `toolchain.install`, `runBin`,
-`runtime.eval` or a running resident from `startBin`: release kills what awaits I/O or
-timers there (the taker starts its own resident).
+only while a resident starts; not during a project command (`project.run`, its
+`npm install` included), `toolchain.install`, `runBin`, `runtime.eval` or a running
+resident from `startBin`: release kills what awaits I/O or timers there (the taker
+starts its own resident).
 Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
 back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
 answers; ending ownership with `release()`; the UI of a tab that released
@@ -634,7 +634,10 @@ after Stop. Failed or unknown persistence of a settled command is also reported
 as `unflushedWrites` by the next `restart`.
 Recovery never replays a command or promises rollback. Memory recovery uses the
 retained image; unknown effects can be lost. Concurrent finite operations reject
-busy. Project methods alongside a resident bin reject resident-concurrency.
+busy. `sandbox.fs`, `runtime.writeFile` and `project.fs` go on beside a command: its
+`readonlyPaths` and `effects` are not theirs, `project.fs` keeps to its own project's,
+and what the program has `require`d stays as loaded. A `runtime.eval` there is refused.
+Project methods alongside a resident bin reject resident-concurrency.
 
 To return from preview to project commands, call `await sandbox.stopResident()`.
 It replaces the Worker using the same recovery owner as restart, clears resident
@@ -650,10 +653,9 @@ running resident bin's, one whose `fsync` returned), and only then replace the W
 Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
-reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
-`'exited'`, also when called from that listener): neither waits for those, both replace it at once, now
-reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
+reports a failed write, a project command still runs, a `startBin` launch
+owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
+`'exited'`, also when called from that listener): neither waits for the last two, both replace it at once. Memory storage (`ephemeral`, or the
 `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
 before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
 the bounds, unless refused as busy when it arrived (then it never applied); past them

@@ -1,0 +1,1 @@
+- `bootRuntimeWorker` takes `besideCommand`: the files root fs works on while a project command runs (ADR-0418).

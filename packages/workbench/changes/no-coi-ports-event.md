@@ -1,0 +1,1 @@
+- The no-COI toolchain Worker answers the page's file calls while a project command runs (ADR-0418).

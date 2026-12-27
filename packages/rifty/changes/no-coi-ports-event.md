@@ -1,0 +1,1 @@
+- no-COI: `sandbox.fs`, `runtime.writeFile` and `project.fs` work while a project command runs (were: busy), so the page can edit what `npm run dev` serves. A host that relied on `flush()` being busy then, as the README's namespace recipe did, marks its commands in `isBusy` (ADR-0418).
