@@ -80,6 +80,9 @@ const ONLY: Readonly<Record<string, boolean | RegExp>> = {
 const BOOLEAN =
   /^(?:core\.(?:filemode|ignorecase|quotepath|warnambiguousrefs)|advice\.(?:detachedhead|nestedtag|ignoredhook))$/;
 
+/** A new one needs its row in `git-accepted-settings.integration.test.ts`. */
+export const ACCEPTED: readonly string[] = [...READ, ...Object.keys(ONLY)];
+
 function supported(key: string, value = 'true') {
   if (READ.has(key) || NAMED.test(key) || IDLE.test(key)) return true;
   const only = Object.hasOwn(ONLY, key) ? ONLY[key] : undefined;

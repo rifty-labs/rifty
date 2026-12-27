@@ -27,6 +27,9 @@ Hooks written by hand call `git diff --cached --name-only --diff-filter=ACM -- "
 (`git.diff.glob-pathspec`), `xargs` gets an empty list and the commit goes through unchecked. `ls-files` needs the same
 patterns: one matcher for both.
 
+Settings git stops at and rifty passes: a bad `core.abbrev` in `.git/config` under a good one of `-c`; a bad
+`-c diff.renameLimit` or `diff.renames` for a `commit`. A hook that sets `core.abbrev` changes the summary of its own commit.
+
 `-c submodule.recurse` stays refused until lint-staged 16 and 17 can recover both files and index after `reset --hard`.
 Both need `ls-files` with config globs, staged raw diff, stash store, apply --index and quiet drop.
 16 also reads `ls-files --deleted`. 17 passes NUL paths on stdin to add/restore and reads both intent-to-add lists.
