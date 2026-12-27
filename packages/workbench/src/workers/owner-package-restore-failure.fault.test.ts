@@ -368,6 +368,98 @@ for (const when of ['before', 'after']) {
   );
 }
 
+async function interruptAtLock(project: Saved) {
+  const lock = `${ROOT}/package-lock.json`;
+  const original = project.authority.versionOf(lock);
+  const cursor = project.appliedMutations.openCursor();
+  const controller = new AbortController();
+  const cancel = async () => {
+    while (project.authority.versionOf(lock) === original) {
+      await cursor.wait();
+      for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
+    }
+    controller.abort();
+    cursor.close();
+  };
+  const [first] = await Promise.all([
+    project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
+    cancel(),
+  ]);
+  return first;
+}
+
+it.each(['success', 'SIGINT', 'late refusal'])(
+  'npm retry settles while a native write is held: %s',
+  async (scenario) => {
+    const late = scenario === 'late refusal';
+    const path = `${ROOT}/${late ? 'package-lock.json' : 'src/main.js'}`;
+    const batches: string[][] = [];
+    let started!: () => void;
+    let release!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let armed = false;
+    const directory = nativeReplica(async (step) => {
+      if (!armed || step !== 'segment.write' || !batches.at(-1)?.includes(path)) return;
+      armed = false;
+      started();
+      await held;
+      if (late) throw new DOMException('full', 'QuotaExceededError');
+    }, batches);
+    const { fsSync } = await installOpfsFs(directory, { layout: 'replica' });
+    try {
+      const project = await savedProject({ defer: true, runsScripts: true }, fsSync);
+      const { shell, state, faults, claims, authority, onInstallPending } = project;
+      if (late) {
+        expect((await shell.run('npm --prefix /warmup install ms@2.0.0')).exitCode).toBe(0);
+        await state.quiesce();
+        armed = true;
+        expect((await interruptAtLock(project)).exitCode).toBe(130);
+      } else {
+        faults.offline = true;
+        expect((await shell.run('npm install')).stderr).toContain('503');
+        faults.offline = false;
+        expect(authority.existsSync(`${ROOT}/package-lock.json`)).toBe(false);
+        armed = true;
+        project.write('/src/main.js', 'edit');
+      }
+      await state.quiesce();
+      let reported = false;
+      const saving = fsSync.flush().then((report) => {
+        reported = true;
+        return report;
+      });
+      await writing;
+      const outcome = await (scenario === 'SIGINT'
+        ? interruptAtLock(project)
+        : shell.run('npm install'));
+      // Exit precedes even the storage watchdog's report.
+      expect(reported).toBe(false);
+      expect(outcome.exitCode).toBe(scenario === 'SIGINT' ? 130 : 0);
+      release();
+      await state.quiesce();
+      if (late) {
+        expect((await saving).total).toBeGreaterThan(0);
+        expect(stampTrusted(JSON.parse(decode(claims.read(ROOT)!)), 'coi')).toBe(false);
+        expect(onInstallPending.mock.calls.at(-1)).toEqual([true]);
+        expect((await shell.run('npm install')).exitCode).toBe(0);
+        await state.quiesce();
+        expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      } else {
+        expect((await saving).total).toBe(0);
+      }
+    } finally {
+      release();
+      fsSync.closeAll();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it.each(['install', 'nested uninstall'])(
   'a refused replica batch during %s recovers on the next healthy install and survives a disk reopen',
   async (operation) => {
@@ -544,21 +636,7 @@ it.each([false, true])(
       project.write('/package.json', manifest({ ms: '2.0.0', kleur: '4.1.5' }));
     }
     project.faults.fullAt = lock;
-    const original = project.authority.versionOf(lock);
-    const cursor = project.appliedMutations.openCursor();
-    const controller = new AbortController();
-    const cancel = async () => {
-      while (project.authority.versionOf(lock) === original) {
-        await cursor.wait();
-        for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
-      }
-      controller.abort();
-      cursor.close();
-    };
-    const [first] = await Promise.all([
-      project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
-      cancel(),
-    ]);
+    const first = await interruptAtLock(project);
     expect(first.exitCode).not.toBe(0);
     await project.state.quiesce();
     const version = project.authority.versionOf(lock);

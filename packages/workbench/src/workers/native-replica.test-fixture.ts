@@ -2,12 +2,15 @@ import { vi } from 'vitest';
 
 // Supply only the missing native OPFS handles. The shipped replica owns batching,
 // segment encoding, HEAD commits, recovery and the persistence ledger.
-export function nativeReplica(fault: (step: string) => void, batches: string[][] = []) {
+export function nativeReplica(
+  fault: (step: string) => void | Promise<void>,
+  batches: string[][] = [],
+) {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   class NativeFile {
     constructor(readonly name: string) {}
     step(op: string) {
-      fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`);
+      return fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`);
     }
     async getFile() {
       return new File([files.get(this.name) ?? new Uint8Array()], this.name);
@@ -16,7 +19,7 @@ export function nativeReplica(fault: (step: string) => void, batches: string[][]
       return { close() {} };
     }
     async createWritable() {
-      this.step('open');
+      await this.step('open');
       let next: Uint8Array<ArrayBuffer>;
       return {
         write: async (data: Uint8Array<ArrayBuffer>) => {
@@ -27,13 +30,13 @@ export function nativeReplica(fault: (step: string) => void, batches: string[][]
             const header = JSON.parse(new TextDecoder().decode(data.subarray(12, 12 + length)));
             batches.push(header.paths);
           }
-          this.step('write');
+          await this.step('write');
           next = data;
         },
         close: async () => {
-          this.step('close');
+          await this.step('close');
           files.set(this.name, next);
-          this.step('committed');
+          await this.step('committed');
         },
         abort: async () => {},
       };
@@ -48,7 +51,7 @@ export function nativeReplica(fault: (step: string) => void, batches: string[][]
     async getFileHandle(file: string, options?: { create?: boolean }) {
       if (!files.has(file) && !options?.create) throw new DOMException('missing', 'NotFoundError');
       const handle = new NativeFile(file);
-      if (options?.create) handle.step('handle');
+      if (options?.create) await handle.step('handle');
       return handle;
     },
     removeEntry: async (file: string) => files.delete(file),
