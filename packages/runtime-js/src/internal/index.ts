@@ -14,6 +14,7 @@ export {
   noCoiSandboxId,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
+export { noCoiChildPorts } from '../ipc/no-coi-child-host.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
 // Node's error text pieces, for host-side Node-shaped modules (isolate guest, ADR-0557 §6).

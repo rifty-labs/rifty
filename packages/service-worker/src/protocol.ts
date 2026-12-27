@@ -60,12 +60,14 @@ export const SW_FRAME_VERSION = '1';
  *     legacy ready-window fallback.
  *   - Window `rifty:preview:ready` frames are rejected when the SW has served
  *     that clientId a `/preview/<port>/` document (ADR-0160 anti-hijack; keyed
- *     on the SW-served-nav fact, not `client.url`, so `history.pushState`
- *     cannot defeat it).
+ *     on the SW-served-nav fact and the client's creation URL, so
+ *     `history.pushState` cannot defeat it).
  *   - Preview-frame port context in `./preview-bridge.ts` (ADR-0097): once an
  *     iframe commits `/preview/<port>/`, same-origin root requests from that
  *     iframe's `FetchEvent.clientId` (or a same-origin `/preview/<port>/`
- *     request referrer after reload) route to the same port.
+ *     request referrer after reload) route to the same port. A page takes the
+ *     prefix off its own address, so an unknown client is told by its creation
+ *     URL and a navigation without a client by the page that started it (ADR-0690).
  *
  * Bump on: changes to the URL regex shape, the `synthesizePreviewUrl` return
  * shape / synthesized Host, the resolver fallback order, the Worker
@@ -78,7 +80,8 @@ export const SW_FRAME_VERSION = '1';
  */
 // '7': one configurable preview pathname across producers/consumers (ADR-0409).
 // '8': per-SW-instance transportErrorToken on SW_PONG (refreshed across SW idle restarts) + out-of-band SerializedResponse.transportError provenance.
-export const SW_ROUTING_VERSION = '8';
+// '9': a preview page's address has no prefix; the SW asks pages for their navigations (ADR-0690).
+export const SW_ROUTING_VERSION = '9';
 
 export const SW_PING = '__rifty_sw_ping__';
 export const SW_PONG = '__rifty_sw_pong__';

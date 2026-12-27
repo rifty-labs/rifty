@@ -1,7 +1,7 @@
 /**
  * The page's client of a server in the project (ADR-0688): one exchange per request, as another process
  * has it, so an answer streams, a server busy or slow is waited for, and its death is told. An upload
- * is whole before it goes out. A `text/html` answer gets the WebSocket bridge script (ADR-0189): its
+ * is whole before it goes out. A `text/html` answer gets the page's script (ADR-0189, ADR-0690): its
  * head goes at once, its body at its end.
  */
 import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
@@ -55,7 +55,7 @@ export function bridgeCrossRealmPreview(
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
     let response: Response | undefined;
     try {
-      const [{ requestSiblingRealm }, { withWebSocketBridge }] = await loaded;
+      const [{ requestSiblingRealm }, { withPageScript }] = await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
       response = await requestSiblingRealm(
@@ -73,7 +73,7 @@ export function bridgeCrossRealmPreview(
         opts.table,
       );
       if (!response.body || mediaType(response.headers) !== 'text/html') return response;
-      return withWebSocketBridge(response, prefix);
+      return withPageScript(response, port, prefix);
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});

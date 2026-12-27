@@ -22,7 +22,7 @@ keep today's streams until AL's mechanism is chosen (8c-b).
   `packages/isolate-host/tests/fixtures/streams-scenario/`. Declared skips: none since PR #728
   (`WORKBENCH_SKIPPED`, `BROWSER_SKIPPED_ROWS` empty; before it `c-transform-big` on Workbench and
   the `m5` 16 MiB WriteStream row on Workbench and SDK, tied to 4c). Chromium
-  108: SDK import fails by name (`runtime-js/chromium108-sdk-sync-wasm-import`); the Workbench owner
+  108: the SDK imports, boots and installs since ADR-0687 (`runtime-js/chromium108-sdk-sync-wasm-import`); the Workbench owner
   boots with #470 (Chromium 108.0.5359.29, 2026-11-26) and the Workbench carrier passes there (21 + 1 declared skip); the lane's other 108
   reds: `distribution/chromium108-coi-browser-unit-reds`. → I8.
 

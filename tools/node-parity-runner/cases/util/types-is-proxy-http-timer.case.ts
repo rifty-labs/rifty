@@ -5,9 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
  * got 11's timer path: original `@szmarczak/http-timer` 4.0.6 (`fixtures/npm/http-timer`)
  * calls `util.types.isProxy(socket)` in `onSocket` (from `request.socket` or the `'socket'`
  * event), then hooks `'lookup'` and `defer-to-connect`; a Proxy socket returns early (nock's
- * case). Threw before isProxy answered. The socket is a `Duplex` (what `net.Socket` is):
- * `net.connect` is ❌ in rifty and its unconnected `net.Socket` is not Node's (backlog
- * `net/net-socket-not-a-duplex`), neither is what this row guards.
+ * case). Threw before isProxy answered. The socket is a `Duplex` (what `net.Socket` is).
  */
 const c: ParityCase = {
   setup: { files: npmTreeFiles(new URL('../../fixtures/npm/http-timer/', import.meta.url), 'v4') },

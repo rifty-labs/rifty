@@ -158,14 +158,12 @@ export function PreviewPanel(props: {
     else props.onNotify?.('Could not copy the preview URL', 'error');
   }
 
-  // Did the iframe commit a document at the preview URL? A committed same-origin
-  // nav exposes `/preview/<port>/` on its location; an aborted one stays on
-  // `about:blank`. A thrown SecurityError means it went cross-origin (committed).
+  // Did the iframe commit a document? An aborted nav stays on `about:blank`; the page's own address
+  // has no `/preview/<port>/` (ADR-0690). A thrown SecurityError means it went cross-origin (committed).
   function committed(): boolean {
-    const url = previewUrl();
-    if (url === undefined) return false;
+    if (previewUrl() === undefined) return false;
     try {
-      return (frame?.contentWindow?.location.href ?? 'about:blank').includes(url);
+      return (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank';
     } catch {
       return true;
     }
