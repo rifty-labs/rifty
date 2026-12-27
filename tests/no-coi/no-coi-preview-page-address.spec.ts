@@ -119,28 +119,22 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
   }
 });
 
-// `react-router dev` serves from a child, whose port `startBin` does not preview
-// (backlog/distribution/no-coi-command-port-preview.md): its Vite plugin under `vite` itself.
 test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    await proveFramework(page, await project.serve('vite', [], 5173), REACT_ROUTER);
+    await proveFramework(page, await project.serve('react-router', ['dev'], 5173), REACT_ROUTER);
   } finally {
     await project.dispose();
   }
 });
 
-// `react-router-serve` is refused by `startBin` (“port 3000 is not live”): a server of the app's own.
 test('a React Router framework app hydrates at it, built', async ({ page }) => {
   test.setTimeout(240_000);
-  const project = await openProject(page, {
-    ...pageAddressFiles('framework/'),
-    '/node_modules/.bin/serve': "#!/usr/bin/env node\nimport('../../serve.mjs');\n",
-  });
+  const project = await openProject(page, pageAddressFiles('framework/'));
   try {
     await project.run('react-router', ['build']);
-    const url = await project.serve('serve', [], 3000);
+    const url = await project.serve('react-router-serve', ['./build/server/index.js'], 3000);
     await proveFramework(page, url, REACT_ROUTER);
   } finally {
     await project.dispose();
