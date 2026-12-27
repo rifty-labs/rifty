@@ -79,7 +79,7 @@ if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))
 frame.style.display = 'none';
 frame.referrerPolicy = 'no-referrer';
 frame.dataset.riftyDownload = Date.now();
-frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name) + mark + path : path + mark);
+frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name.replace(/\\p{Surrogate}/gu, '\\ufffd')) + mark + path : path + mark);
 old();
 host.document.documentElement.append(frame);
 setTimeout(old, ${DOWNLOAD_HEAD_MS});
@@ -108,7 +108,7 @@ Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preven
 on('navigateerror', (e) => {
 const file = download;
 went = download = 0;
-if (!file || file.off || file.e.eventPhase) return;
+if (!file || file.off || (file.e.eventPhase && (file.off = 1))) return;
 e.stopImmediatePropagation();
 save(file);
 }, win.navigation);

@@ -271,11 +271,11 @@ export function createPreviewInterceptor(
           binding,
           transportErrorToken,
           (port, path, relative) => {
-            if (file) return scopeOrigin + buildPreviewPath(port, previewPrefix).slice(0, -1);
             const names = matchPreviewUrl(path, previewPrefix) !== null;
-            if (direct && relative && (names || (navigates && wholeOrigin))) return null;
+            if (!file && direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
             const bare =
+              !file &&
               port === match.port &&
               (relative || !names) &&
               (!direct || (navigates && wholeOrigin));
