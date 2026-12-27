@@ -10,6 +10,7 @@ interface Held {
   refuse(): void;
   create(...paths: string[]): Promise<void>;
   rename(from: string, to: string): Promise<void>;
+  remove(path: string): Promise<void>;
 }
 
 declare global {
@@ -29,7 +30,9 @@ async function mount(page: Page): Promise<void> {
       '/src/browser-unit/file-explorer-inline-edit-harness.tsx'
     );
     const root = document.createElement('div');
-    document.body.append(root);
+    const elsewhere = document.createElement('input');
+    elsewhere.ariaLabel = 'elsewhere';
+    document.body.append(root, elsewhere);
     const hold = () =>
       new Promise<void>((resolve, reject) => {
         window.held.finish = resolve;
@@ -42,6 +45,7 @@ async function mount(page: Page): Promise<void> {
           await hold();
           await own.renamePath(from, to);
         },
+        writeFiles: hold,
       },
       onNotify: (message) => window.held.notes.push(message),
     });
@@ -55,6 +59,7 @@ async function mount(page: Page): Promise<void> {
         for (const path of paths) await own.createFile(path);
       },
       rename: own.renamePath,
+      remove: own.deletePath,
     };
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: hold } });
   });
@@ -79,24 +84,26 @@ async function expectStillTyped(page: Page, name: string): Promise<void> {
 const renames = (page: Page) => page.evaluate(() => window.held.renames);
 
 test.describe('FileExplorer keeps the name being typed', () => {
-  test('when the rename before it ends', async ({ page }) => {
+  test('no second name is begun while the first is being saved', async ({ page }) => {
     await mount(page);
     await typeName(page, 'main.ts', 'renamed.ts');
     await page.keyboard.press('Enter');
+    await row(page, 'src').focus();
+    await page.keyboard.press('F2');
+    await expect(input(page)).toHaveValue('renamed.ts');
     await expect(input(page)).toBeDisabled();
-    await typeName(page, 'src', 'lib');
 
     await page.evaluate(() => window.held.finish());
     await expect(row(page, 'renamed.ts')).toBeVisible();
-    await expectStillTyped(page, 'lib');
+    await expect(input(page)).toHaveCount(0);
 
+    await typeName(page, 'src', 'lib');
     await page.keyboard.press('Enter');
     await page.evaluate(() => window.held.finish());
-    await expect(row(page, 'li+b')).toBeVisible();
-    await expect(input(page)).toHaveCount(0);
+    await expect(row(page, 'lib')).toBeVisible();
     expect(await renames(page)).toEqual([
       ['/workspace/main.ts', '/workspace/renamed.ts'],
-      ['/workspace/src', '/workspace/li+b'],
+      ['/workspace/src', '/workspace/lib'],
     ]);
   });
 
@@ -130,12 +137,72 @@ test.describe('FileExplorer keeps the name being typed', () => {
   test('when files appear on both sides of it', async ({ page }) => {
     await mount(page);
     await typeName(page, 'main.ts', 'half');
+    await page.keyboard.press('Shift+ArrowLeft');
 
     await page.evaluate(() =>
       window.held.create('/workspace/a.ts', '/workspace/b.ts', '/workspace/x.ts'),
     );
     await expect(row(page, 'x.ts')).toBeVisible();
-    await expectStillTyped(page, 'half');
+    await expect(input(page)).toBeFocused();
+    // The selection grows from the end it was growing from.
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.type('+');
+    await expect(input(page)).toHaveValue('h+f');
+    expect(await renames(page)).toEqual([]);
+  });
+
+  test('and drops it with its entry: the entry that comes back has no field', async ({ page }) => {
+    await mount(page);
+    await typeName(page, 'main.ts', 'half');
+
+    await page.evaluate(() => window.held.remove('/workspace/main.ts'));
+    await expect(row(page, 'main.ts')).toHaveCount(0);
+    await expect(input(page)).toHaveCount(0);
+    await page.evaluate(() => window.held.create('/workspace/main.ts'));
+    await expect(row(page, 'main.ts')).toBeVisible();
+    await expect(input(page)).toHaveCount(0);
+    expect(await renames(page)).toEqual([]);
+    expect(await page.evaluate(() => window.held.notes)).toEqual([]);
+  });
+
+  test('in the field of a new entry, which is not redrawn: a selection stays as it was made', async ({
+    page,
+  }) => {
+    await mount(page);
+    await page.getByRole('button', { name: 'New file', exact: true }).click();
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.type('half');
+    await page.keyboard.press('Shift+ArrowLeft');
+    const field = await input(page).elementHandle();
+
+    await page.evaluate(() => window.held.create('/workspace/a.ts'));
+    await expect(row(page, 'a.ts')).toBeVisible();
+    await expect(input(page)).toBeFocused();
+    expect(await field?.evaluate((el) => el.isConnected)).toBe(true);
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.type('+');
+    await expect(input(page)).toHaveValue('ha+');
+  });
+
+  test('after an upload, without taking the focus from where the user went', async ({ page }) => {
+    await mount(page);
+    await typeName(page, 'main.ts', 'half');
+    const dataTransfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'new.txt'));
+      return data;
+    });
+    await row(page, 'src').dispatchEvent('drop', { dataTransfer });
+    await expect(input(page)).toBeDisabled();
+    const elsewhere = page.getByRole('textbox', { name: 'elsewhere' });
+    await elsewhere.focus();
+
+    await page.evaluate(() => window.held.finish());
+    await expect(input(page)).toBeEnabled();
+    await page.evaluate(() => window.held.create('/workspace/a.ts'));
+    await expect(row(page, 'a.ts')).toBeVisible();
+    await expect(elsewhere).toBeFocused();
+    await expect(input(page)).toHaveValue('half');
     expect(await renames(page)).toEqual([]);
   });
 });

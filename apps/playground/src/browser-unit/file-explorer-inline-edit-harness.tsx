@@ -67,7 +67,9 @@ export function mountFileExplorerInlineEditHarness(
       entries.set(path, { isDirectory: false, data: enc.encode('') });
     },
     createDir: async () => {},
-    deletePath: async () => {},
+    deletePath: async (path) => {
+      entries.delete(path);
+    },
     renameMany: async () => {},
     copyTree: async () => {},
     writeFile: async () => {},
