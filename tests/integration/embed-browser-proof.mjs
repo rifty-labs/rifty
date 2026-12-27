@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-import { expectMissingTerminal, hasWorkbenchClaim } from './embed-dev-loop.mjs';
+import {
+  expectMissingTerminal,
+  hasWorkbenchClaim,
+  trackProjectWorkers,
+} from './embed-dev-loop.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -33,6 +37,7 @@ async function unsupported(browser, url, isolated) {
 
 async function failedInstall(browser, url) {
   const page = await browser.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
   const context = page.context();
   const release = Promise.withResolvers();
   let requested = false;
@@ -49,7 +54,7 @@ async function failedInstall(browser, url) {
   await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
-  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expectWorkersClosed();
   await page.close();
 }
 
@@ -118,6 +123,7 @@ async function previewStyles(browser, url) {
 async function strictMode(browser, url) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -175,7 +181,7 @@ async function strictMode(browser, url) {
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
-  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expectWorkersClosed();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();
