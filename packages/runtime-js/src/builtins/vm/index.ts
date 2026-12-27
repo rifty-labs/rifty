@@ -231,9 +231,9 @@ export function createContext<T extends Record<string, unknown> = Record<string,
   options?: CreateContextOptions,
 ): T {
   if (isVmContext(contextObject)) return contextObject as T;
-  const codeGeneration = normalizeContextCodeGeneration(options);
   const ordinary = contextObject === DONT_CONTEXTIFY;
   if (!ordinary && contextObject !== undefined) assertObject(contextObject);
+  const codeGeneration = normalizeContextCodeGeneration(options);
   const engine = selectEngine();
   if (ordinary && !engine.createGlobal)
     throw new NotImplementedError(

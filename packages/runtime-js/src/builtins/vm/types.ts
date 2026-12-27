@@ -24,7 +24,7 @@ export function isVmContext(value: unknown): boolean {
   return (
     (typeof value === 'object' || typeof value === 'function') &&
     value !== null &&
-    (value as ContextObject)[VM_CONTEXT] === true
+    Object.hasOwn(value, VM_CONTEXT)
   );
 }
 
