@@ -597,22 +597,17 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
     watcher.close();
   });
 
-  it('an owner that does not answer ends no program: the next poll asks again', () => {
+  it('a count the owner did not answer ends no program: the poll looks', () => {
     const seen: string[] = [];
     const watcher = watch('/w/deep', { interval: 100 }, (event, name) =>
       seen.push(`${event} ${name}`),
     );
     watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
     vi.advanceTimersByTime(200);
-    let silent = true;
     setWriteCount(() => {
-      if (silent) throw new Error('child filesystem transport failed (504)');
-      return 1;
+      throw new Error('child filesystem transport failed (504)');
     });
     store.writeFileSync('/w/deep/a.txt', new Uint8Array([1, 2]));
-    vi.advanceTimersByTime(300);
-    expect(seen).toEqual([]);
-    silent = false;
     vi.advanceTimersByTime(101);
     expect(seen.sort()).toEqual(['change a.txt', 'size 2']);
     watcher.close();

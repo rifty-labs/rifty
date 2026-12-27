@@ -123,17 +123,17 @@ function missed(error: unknown): void {
 /**
  * For one poll: `null` = nothing in the store changed since the last look that ended in the returned
  * call, so there is nothing to read (ADR-0701). The count is taken before the look: what is written
- * during it shows at the next. An owner that does not answer (without isolation: busy for 30 s) is
- * asked again by the next poll, and a look it left a read of unanswered does not count.
+ * during it shows at the next. An owner may give no answer (without isolation: busy for 30 s): to
+ * the count, and the poll looks; to a read of a look, and that look does not count.
  */
 function writesSince(): () => (() => void) | null {
   let seen: number | null = null;
   return () => {
-    let count: number | null;
+    let count: number | null = null;
     try {
       count = writeCount();
     } catch {
-      return null;
+      // Look, as where nobody counts.
     }
     if (count !== null && count === seen) return null;
     const before = unanswered;
