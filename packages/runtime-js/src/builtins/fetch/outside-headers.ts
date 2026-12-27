@@ -61,8 +61,10 @@ export function outsideHeaders(
   for (const [originalName, sentValue] of entries) {
     const name = originalName.toLowerCase();
     const value = sentValue.trim();
-    const lost = (what: string): void =>
-      warnOnce(name, `${caller}: the '${name}' header is not sent outside the sandbox: ${what}`);
+    const lost = (what: string): void => {
+      if (value)
+        warnOnce(name, `${caller}: the '${name}' header is not sent outside the sandbox: ${what}`);
+    };
     if (name === 'host') {
       if (!ownHost(url, value))
         lost(`asked for '${value}', the browser sends '${url.host}', the URL's`);
@@ -83,15 +85,20 @@ export function outsideHeaders(
 
 /** An upgrade goes over the host's `WebSocket`: of the program's headers it takes the subprotocols. */
 export function upgradeHeaders(url: string, headers: Readonly<Record<string, string>>): void {
-  for (const [name, value] of Object.entries(headers))
-    if (
-      !/^(connection|upgrade|sec-websocket-.*)$/.test(name) &&
-      !(name === 'host' && ownHost(new URL(url), value))
-    )
-      warnOnce(
-        `upgrade ${name}`,
-        `http.request: the '${name}' header is not sent outside the sandbox: a WebSocket takes none`,
-      );
+  const target = new URL(url);
+  for (const [name, sentValue] of Object.entries(headers)) {
+    const value = sentValue.trim();
+    if (!value || /^(accept-encoding|connection|upgrade|sec-websocket-.*)$/.test(name)) continue;
+    if (name === 'host' && ownHost(target, value)) continue;
+    const what =
+      name === 'host'
+        ? `asked for '${value}', the WebSocket sends '${target.host}', the URL's`
+        : 'a WebSocket sends its own or none';
+    warnOnce(
+      `upgrade ${name}`,
+      `http.request: the '${name}' header is not sent outside the sandbox: ${what}`,
+    );
+  }
 }
 
 function ownHost(url: URL, value: string): boolean {

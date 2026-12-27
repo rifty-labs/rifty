@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { outsideHeaders } from './fetch/outside-headers.ts';
+import { outsideHeaders, upgradeHeaders } from './fetch/outside-headers.ts';
 import { riftyProcess } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 
@@ -38,6 +38,28 @@ describe('headers of http.request outside the page', () => {
   ])('leaves %s: %s to the browser without a word', (name, value) => {
     expect(sent([[name, value]])).toEqual([[name, value]]);
     expect(emitWarning).not.toHaveBeenCalled();
+  });
+
+  it.each(['cookie', 'origin', 'host', 'expect'])('says nothing of an empty %s', (name) => {
+    expect(sent([[name, ' ']])).toEqual([]);
+    upgradeHeaders(url.href, { [name]: '' });
+    expect(emitWarning).not.toHaveBeenCalled();
+  });
+
+  it('names what a WebSocket upgrade leaves behind, a secret without its value', () => {
+    const own = { host: ' API.example ', connection: 'Upgrade', upgrade: 'websocket' };
+    const secrets = { authorization: 'Bearer s3cret', cookie: 'sid=s3cret' };
+    upgradeHeaders(url.href, { ...own, ...secrets, 'sec-websocket-key': 'k' });
+    upgradeHeaders('http://api.example/x', { host: 'localhost:5173' });
+    sent([['cookie', 'sid=s3cret']]);
+    const told = emitWarning.mock.calls.map(([message]) => String(message));
+    expect(told.map((text) => text.match(/'([\w-]+)' header/)?.[1])).toEqual([
+      'authorization',
+      'cookie',
+      'host',
+      'cookie',
+    ]);
+    expect(told.join()).not.toContain('s3cret');
   });
 
   it('tells of a method override the browser takes', () => {

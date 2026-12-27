@@ -419,10 +419,10 @@ export class ClientRequest extends EventEmitter {
     if (name.toLowerCase() === 'connection') this.#removedConnection = true;
   }
 
-  /** Sends the headers now; a bodied method's body streams after them, as `write()` does. */
+  /** Sends the headers now; a body the method or the head tells of streams after them, as `write()` does. */
   flushHeaders(): void {
     this.#renderHeaders();
-    if (!BODYLESS_BY_DEFAULT.has(this.method)) this.#ensureBody();
+    if (!BODYLESS_BY_DEFAULT.has(this.method) || this.#tellsBody()) this.#ensureBody();
     this.#sent = true;
     this.#startDispatch();
   }
@@ -612,6 +612,13 @@ export class ClientRequest extends EventEmitter {
     if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
     return wire;
+  }
+
+  #tellsBody(): boolean {
+    return (this.#wire ?? []).some(
+      ([name, value]) =>
+        /^transfer-encoding$/i.test(name) || (/^content-length$/i.test(name) && Number(value) > 0),
+    );
   }
 
   #ensureBody(): ReadableStream<Uint8Array> {
