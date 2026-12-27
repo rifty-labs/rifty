@@ -63,20 +63,20 @@ function filesDisk() {
 }
 
 /** `replica` layout: each committed batch's images land in `disk`; a commit waits for its gate. */
-function replicaDisk() {
+function replicaDisk(admission = () => performance.now()) {
   const disk = new Map<string, ReplicaImage>();
   const gates: Gate[] = [];
   const commits: string[][] = [];
   /** Each commit's segment header paths. */
   const heads: string[][] = [];
-  /** `performance.now()` at each commit: on the real clock later than the drain's admission. */
+  /** Each commit's admission. */
   const admitted: number[] = [];
   const sink: ReplicaPersistence = {
     assertWritable: () => {},
     commit: async (ops: readonly PersistOperation[], records: readonly ReplicaRecord[]) => {
       const g = gate();
       gates.push(g);
-      admitted.push(performance.now());
+      admitted.push(admission());
       heads.push([...new Set(ops.flatMap((op) => op.paths))]);
       commits.push(records.map((r) => r.path));
       await g.promise;
@@ -492,8 +492,15 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const replica = () => {
-    const disk = replicaDisk();
-    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink }) };
+    // The drain's own clock readings, passed through: the last one before a commit is its admission.
+    let read = 0;
+    const now = () => {
+      read = performance.now();
+      return read;
+    };
+    const disk = replicaDisk(() => read);
+    const timers = { now, setTimeout, clearTimeout };
+    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink, timers }) };
   };
 
   it('a request commits nothing by itself; a failed batch of the file is EIO at the next one', async () => {
@@ -557,16 +564,12 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
     const { admitted, commits, gates, fs } = replica();
     fs.writeFileSync('/a', new Uint8Array([1]));
     fs.syncFile('/a');
-    expect(commits).toHaveLength(0);
-    // Not `admitted[0]`: the sink sees a batch after the drain has stamped its admission.
-    const beforeAdmission = performance.now();
     expect(await within(() => commits.length === 1)).toBe(true);
     gates[0]?.open();
     fs.writeFileSync('/b', new Uint8Array([2]));
     fs.syncFile('/b');
     expect(await within(() => commits.length === 2)).toBe(true);
-    const elapsedMs = (admitted[1] ?? 0) - beforeAdmission;
-    expect(elapsedMs).toBeGreaterThanOrEqual(REPLICA_GATHER_MS);
+    expect((admitted[1] ?? 0) - (admitted[0] ?? 0)).toBeGreaterThanOrEqual(REPLICA_GATHER_MS);
     gates[1]?.open();
     const release = fs.holdSaving();
     fs.writeFileSync('/c', new Uint8Array([3]));
