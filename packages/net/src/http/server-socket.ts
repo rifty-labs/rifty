@@ -301,7 +301,11 @@ export function socketOnError(this: ServerSocket, err: unknown): void {
 }
 
 function canceled(): Error {
-  return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
+  return Object.assign(new Error('write ECANCELED'), {
+    errno: -125,
+    code: 'ECANCELED',
+    syscall: 'write',
+  });
 }
 
 /** A connection event with a socket the program made itself: Node parses HTTP off it. */

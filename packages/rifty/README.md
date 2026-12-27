@@ -218,6 +218,11 @@ Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es202
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
 
+A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
+starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
+stays too: opening says so on stderr, and programs lack that directory until you move the file and
+make it.
+
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
 files. Empty, dot, slash, backslash and NUL components reject before effects.

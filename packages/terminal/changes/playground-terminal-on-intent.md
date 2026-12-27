@@ -1,0 +1,1 @@
+- `executeLine` accepts `{ focus: false }` to present a command without moving keyboard focus. It still focuses the terminal by default.
