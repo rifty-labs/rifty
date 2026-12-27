@@ -247,7 +247,7 @@ const dependencyPolicyRules = [
         '(?:^|/)workbench/src/',
         '(?:^|/)apps/playground/tools/(?:bake-dep-snapshots|write-preset-locks)\\.ts$',
         '(?:^|/)tools/shadow-registry/tools/(?:check-dep-snapshot-artifacts|generate-install-artifact-identity)\\.ts$',
-        '(?:^|/)tools/node-parity-runner/src/worker-env-kernel-worker\\.ts$',
+        '(?:^|/)tools/node-parity-runner/src/(?:worker-env-kernel-worker|run-in-rifty-store)\\.ts$',
       ],
     },
     to: {

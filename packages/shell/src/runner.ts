@@ -610,7 +610,7 @@ export class Runner {
       return;
     }
     try {
-      if (whole) this.host.checkpoint?.();
+      this.host.checkpoint?.();
       // bash's `jobs | …` lists the shell's.
       const asks = !called && fields.find((field) => field !== 'command') === 'jobs';
       if (state.sheds && !(asks && state.sheds === 'stage')) state.jobs.clear();

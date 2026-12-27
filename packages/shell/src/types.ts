@@ -79,8 +79,11 @@ export interface CommandContext {
   env: Record<string, string>;
   /** File namespace owned by this shell invocation. */
   readonly fileSystem?: FsSync;
+  /** Lost by a handler that threw or was left behind; one that returned may still report. */
   stdout: Writer;
   stderr: Writer;
+  /** A `sh` writes through them from here on: its jobs outlive a handler left behind. */
+  readonly lendOutput?: () => void;
   /** Present when input is connected (pipe RHS, `<` redirect, interactive). */
   readonly stdin?: StdinReader;
   /**

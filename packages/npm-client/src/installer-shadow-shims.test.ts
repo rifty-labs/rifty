@@ -160,7 +160,7 @@ afterEach(() => {
 describe('install-time shadow shims — rollup internals patch + companion', () => {
   const BIN_TARGET = 'dist/bin/rollup';
   const ROLLUP_BIN = { rollup: BIN_TARGET };
-  const launcher = (owner: string) => `#!/usr/bin/env node\nimport('../${owner}/${BIN_TARGET}');\n`;
+  const launcher = (owner: string) => `../${owner}/${BIN_TARGET}`;
 
   async function cliEntry(
     name: string,
@@ -374,7 +374,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       ).toBe(version);
     }
     // One command, two claimants: npm 11 gives it to the first path (ADR-0633).
-    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('r'));
+    expect(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(launcher('r'));
   });
 
   // Vite 5 and rollup 4 to rollup 5, or one of two rollups brought to the other's version.
@@ -491,13 +491,13 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     const entries = await claimDb('rollup', { helper: '1.0.0' });
     putEntry(entries, 'helper', await cliEntry('helper', '1.0.0', {}, 'helper'));
     const vfs = new MemoryVfs();
-    const writes = vi.spyOn(vfs, 'writeFile');
+    const writes = vi.spyOn(vfs, 'symlink');
     const { result: fresh } = await installFixture(entries, { rollup: '4.62.2' }, vfs);
     const rollupWrites = () =>
-      writes.mock.calls.filter(([path]) => path === '/proj/node_modules/.bin/rollup');
+      writes.mock.calls.filter(([, path]) => path === '/proj/node_modules/.bin/rollup');
     expect.soft(rollupWrites()).toHaveLength(1);
-    expect.soft(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
-    expect(await readText(vfs, '/proj/node_modules/.bin/helper')).toBe(launcher('helper'));
+    expect.soft(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
+    expect(await vfs.readlink('/proj/node_modules/.bin/helper')).toBe(launcher('helper'));
     const packageNames = ['rollup', '@rollup/wasm-node'] as const;
     const commandsOf = ({ packages }: typeof fresh) =>
       packageNames.map((name) => packages.find((pkg) => pkg.name === name)?.bin);
@@ -522,7 +522,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     );
     expect([replayRegistry.packumentReads, replayRegistry.tarballReads]).toEqual([0, 0]);
     expect.soft(rollupWrites()).toHaveLength(1);
-    expect.soft(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
+    expect.soft(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
     expect(replay.lockfile).toEqual(fresh.lockfile);
     expect(await Promise.all(metadataPaths.map((path) => readText(vfs, path)))).toEqual(
       freshMetadata,
@@ -535,7 +535,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       vfs,
     );
     expect([ordinaryRegistry.packumentReads, ordinaryRegistry.tarballReads]).toEqual([0, 0]);
-    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(
+    expect(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(
       launcher('@rollup/wasm-node'),
     );
     expect(ordinary.packages[0]?.bin).toEqual(ROLLUP_BIN);
@@ -549,7 +549,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
   ])('a companion the project asks for %s takes the command', async (_, steps) => {
     const vfs = new MemoryVfs();
     for (const step of steps) await installFixture(await claimDb(), step, vfs);
-    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(
+    expect(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(
       launcher('@rollup/wasm-node'),
     );
   });
@@ -576,8 +576,8 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         ),
       );
       const { result, vfs } = await installFixture(entries, roots);
-      expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
-      expect(await readText(vfs, '/proj/node_modules/.bin/wasm-rollup')).toBe(
+      expect(await vfs.readlink('/proj/node_modules/.bin/rollup')).toBe(launcher('rollup'));
+      expect(await vfs.readlink('/proj/node_modules/.bin/wasm-rollup')).toBe(
         launcher('@rollup/wasm-node'),
       );
       expect(result.packages.filter(({ name }) => name === '@rollup/wasm-node')).toHaveLength(1);
@@ -600,7 +600,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     for (const _ of ['fresh', 'replay']) {
       const { result } = await installFixture(entries, roots, vfs);
       // npm hoists the one `host` asks for; the other goes under the rollup it is for.
-      expect(await readText(vfs, '/proj/node_modules/.bin/wasm-rollup')).toBe(
+      expect(await vfs.readlink('/proj/node_modules/.bin/wasm-rollup')).toBe(
         launcher('@rollup/wasm-node'),
       );
       expect(await vfs.exists('/proj/node_modules/rollup/node_modules/.bin')).toBe(false);

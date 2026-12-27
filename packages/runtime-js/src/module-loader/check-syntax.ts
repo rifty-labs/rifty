@@ -15,7 +15,7 @@ import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { isTypeScriptFile, nodeExtname, packageTypeOf } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
-import { findPackageScope } from './resolver.ts';
+import { createPkgCache, findPackageScope } from './resolver.ts';
 
 type Format = 'module' | 'commonjs' | undefined;
 
@@ -33,7 +33,8 @@ const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirnam
  */
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
-  const scopeType = () => packageTypeOf(findPackageScope(vfs, new Map(), path), path, 'import');
+  const scopeType = () =>
+    packageTypeOf(findPackageScope(vfs, createPkgCache(), path), path, 'import');
   if (extension === '.mjs') return 'module';
   if (extension === '.js' || extension === '') {
     const type = scopeType();

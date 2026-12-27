@@ -177,8 +177,8 @@ async function expectBinfulLinkBytes(vfs: MemoryVfs): Promise<void> {
       .toBe(JSON.stringify({ name: value.name, version: '1.0.0' }));
     const command = value.name.replace('@', '').replace('/', '-');
     expect
-      .soft(await vfs.readFileText(`/project/${value.nodeModulesDir}/.bin/${command}`))
-      .toBe(`#!/usr/bin/env node\nimport('../${value.name}/bin/cli.js');\n`);
+      .soft(await vfs.readlink(`/project/${value.nodeModulesDir}/.bin/${command}`))
+      .toBe(`../${value.name}/bin/cli.js`);
   }
 }
 

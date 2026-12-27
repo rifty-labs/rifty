@@ -100,6 +100,15 @@ export function outputsOf(fds: Fds): Outputs {
 }
 export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
 
+/** Retire a command's writers without closing the descriptors shared with other commands. */
+export const untilClosed =
+  (closed: () => boolean) =>
+  (writer: Writer): Writer => ({
+    write: (chunk) => {
+      if (!closed()) writer.write(chunk);
+    },
+  });
+
 /** A pipe: its bytes are read once the writing side ended. */
 export function pipe(): { readonly input: Fd; readonly output: Fd; bytes(): Uint8Array } {
   const chunks: Uint8Array[] = [];
