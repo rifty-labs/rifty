@@ -53,6 +53,8 @@ rifty a holder of its users' keys; an own registry can allow the page's origin i
 ## Consequences
 
 - A private registry works once it answers CORS preflights for `Authorization`.
+- Before Chromium 119 a redirect to another origin takes the key along. `fetch` shows no address of a
+  redirect, so it is not followed by hand; README and compat say it.
 - Private packages of registry.npmjs.org cannot be installed; the error says that the key was not sent.
   An optional one is left out, as npm does with what it cannot get, and a warning says why: npm with
   the key would have it.
