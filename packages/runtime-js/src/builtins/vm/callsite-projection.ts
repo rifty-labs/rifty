@@ -36,7 +36,7 @@ interface ScriptIdentity {
   /** Enclosing getters; V8 keeps them under an own `sourceURL`. */
   readonly enclosingLineOffset: number;
   readonly enclosingColumnOffset: number;
-  /** A context script, run through `eval` by rifty and as itself by Node. */
+  /** A context script: its global is a proxy, its text has names of rifty's. */
   readonly context: boolean;
 }
 
@@ -44,8 +44,8 @@ export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE =
   /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:~\d+)?(?:#(\d+))?$/;
 
-/** The identity of a context script, or of a second script of a name, inside an eval origin. */
-const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*[#~]\d+/g;
+/** A script's identity inside an eval origin. */
+const IDENTITY_IN_ORIGIN_RE = /rifty-vm:\/\/[^\s,)]*/g;
 
 /** `Object.eval [as name] (`, `new eval (`. */
 const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
@@ -326,7 +326,7 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
 function evaluatedText(text: string): string {
   const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
   const named = apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
-    CONTEXT_URL_RE,
+    IDENTITY_IN_ORIGIN_RE,
     (url: string) => parseIdentity(url)?.name ?? url,
   ]) as string;
   return withoutOwnNames(named);
@@ -362,13 +362,11 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'getScriptNameOrSourceURL':
           return () => identity.name;
         case 'getFileName':
-          if (identity.context) return () => identity.filename;
-          break;
+          return () => identity.filename;
         case 'getEvalOrigin':
-          return () => (identity.context ? undefined : identity.filename);
+          return () => undefined;
         case 'isEval':
-          if (identity.context) return () => false;
-          break;
+          return () => false;
         case 'getTypeName':
           return () => (isBareFrame(identity, target) ? null : typeName(identity, target));
         case 'isToplevel':
@@ -381,11 +379,11 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
   };
 }
 
-/** V8 names every nameless function of `eval`'d code `eval`; a context script is not that in Node. */
+/** Node's name: V8 calls a nameless function of `eval`'d code, as rifty runs a script, `eval`. */
 function functionName(identity: ScriptIdentity, target: CallSiteLike): string | null {
   const name = target.getFunctionName();
-  if (!identity.context || name === null) return name;
-  return name === 'eval' ? null : withoutOwnNames(name);
+  if (name === null || isNameless(target, name)) return null;
+  return identity.context ? withoutOwnNames(name) : name;
 }
 
 /** `$rvmf_`: a script's top-level function; `$rvm.T.`: a function put on `this` (`context-source.ts`). */
@@ -406,10 +404,9 @@ function typeName(identity: ScriptIdentity, target: CallSiteLike): string | null
 
 /** A script's own top level, or a nameless function called on nothing: a bare location in Node. */
 function isBareFrame(identity: ScriptIdentity, target: CallSiteLike): boolean {
-  if (!identity.context || functionName(identity, target) !== null || target.isConstructor())
-    return false;
+  if (functionName(identity, target) !== null || target.isConstructor()) return false;
   // The global of a context is a proxy.
-  return target.isToplevel() || target.getTypeName() === 'Proxy';
+  return target.isToplevel() || (identity.context && target.getTypeName() === 'Proxy');
 }
 
 // Node: line + lineOffset; column + columnOffset on physical line 1 only;

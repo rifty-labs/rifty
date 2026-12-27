@@ -8,6 +8,7 @@
 import {
   installStackProjection,
   nextScriptId,
+  projectGuestHook,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { SCHEME, type SourceColumn, encodeFilename, sourceURLOf } from './callsite-projection.ts';
@@ -31,16 +32,13 @@ export function hostScriptSourceURL(
   contextColumns?: SourceColumn,
 ): string | undefined {
   const own = ownSourceURL(code);
-  const plain = filename === undefined ? undefined : String(filename);
-  if (!contextColumns && lineOffset === 0 && columnOffset === 0) {
-    if (own !== undefined && !own.startsWith(SCHEME)) return own;
-    if (own === undefined) {
-      if (!plain) return undefined;
-      const named = sourceURLOf(plain);
-      // A frozen `Error` reads no identity back: V8's cut of the name, not a refusal.
-      if (!plain.startsWith(SCHEME))
-        return named === plain || installStackProjection() ? named : plain;
-    }
+  const plain = filename === undefined ? DEFAULT_FILENAME : String(filename);
+  if (!contextColumns && lineOffset === 0 && columnOffset === 0 && !own?.startsWith(SCHEME)) {
+    if (own === undefined && !plain.startsWith(SCHEME) && plain && sourceURLOf(plain) === plain)
+      return plain;
+    // Where no identity is read back (a frozen `Error`): V8's own reading of the name, not a refusal.
+    if (own !== undefined && !projectGuestHook()) return own;
+    if (!plain.startsWith(SCHEME) && !installStackProjection()) return plain || undefined;
   }
   if (!installStackProjection()) {
     // Without the hook a context script's frames keep the name and lose the columns.
@@ -48,7 +46,7 @@ export function hostScriptSourceURL(
     throw frozenErrorGap('prepareStackTrace');
   }
   const ownPart = own === undefined ? '' : `/${encodeFilename(own)}`;
-  const url = `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain ?? DEFAULT_FILENAME)}${ownPart}`;
+  const url = `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain)}${ownPart}`;
   if (!contextColumns) return url;
   const script = `${url}#${nextScriptId()}`;
   setSourceColumn(script, contextColumns);

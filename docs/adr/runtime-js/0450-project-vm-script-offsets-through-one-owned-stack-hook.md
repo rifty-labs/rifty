@@ -209,3 +209,11 @@ format, receiver `Error`), and freezes every `CallSite.prototype` method
   identity kept across the first offset script), and the Consequences line
   «Chromium's `undefined` default hook before any offset script» no longer
   holds. Projection, identity and validation (§1, §2, §4–§6) unchanged.
+- 2026-12-27 — every `runInThisContext` script is projected as Node's own script,
+  not as `eval` code, with zero offsets too (Consequences' "eval-shaped
+  host-realm frames" no longer holds). A plain name stays the `sourceURL` and is
+  noted beside the modules' (ADR-0638), so the realm's default writes it without
+  the accessor; an empty or spaced name, or an own `sourceURL`, goes by identity.
+  No filename: `evalmachine.<anonymous>`, as Node's. A guest's own accessor on the
+  slot is not touched for zero offsets: its frames keep V8's shape. Left: the
+  place in an eval origin, which V8 drops for a script with a `sourceURL`.

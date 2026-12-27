@@ -60,6 +60,7 @@ interface StackHookOwner {
   readonly format: (error: object, trace: readonly unknown[]) => string;
   readonly read: () => unknown;
   readonly installProjection: () => boolean;
+  readonly projecting: () => boolean;
   readonly projects: (slot: PropertyDescriptor | undefined, value: unknown) => boolean;
   /** The in-process host's own default, Node's, reads modules as rifty's does. */
   readonly projectHostHook: () => void;
@@ -143,10 +144,14 @@ const ASSIGNS_HOOK = new RegExp(
   String.raw`[.'"\x60](?:\s|${COMMENT})*prepareStackTrace(?:['"\x60\])\s]|${COMMENT})*(?:\?\?|\|\||&&)?=(?![=>])`,
 );
 
-/** A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node. */
-function projectGuestHook(): void {
+/**
+ * A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node: `false`, its
+ * hook reads V8's CallSites.
+ */
+export function projectGuestHook(): boolean {
   const slot = Reflect.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
-  if (slot === undefined || slot.writable === true) owner.installProjection();
+  if (slot === undefined || slot.writable === true) return owner.installProjection();
+  return owner.projecting();
 }
 
 /**
@@ -175,6 +180,12 @@ export function setModuleFrames(
   if (shifts.length > 0) noteRewrite();
   if (shifts.length > 0 || (source.includes('prepareStackTrace') && ASSIGNS_HOOK.test(source)))
     projectGuestHook();
+}
+
+/** A script Node runs under this name and rifty through `eval`; an identity tells it by itself. */
+export function setScriptFile(url: string): void {
+  if (parseIdentity(url) === undefined) owner.modules.set(url, url);
+  owner.projectHostHook();
 }
 
 /** The text of the script named `url`; none: it is gone. */
@@ -524,6 +535,7 @@ function createOwner(): StackHookOwner {
       };
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
+    projecting: isAccessorInstalled,
     installProjection() {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);

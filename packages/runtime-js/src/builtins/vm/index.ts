@@ -13,6 +13,7 @@ import {
   ownScriptURL,
   setColumnShifts,
   setEndlessText,
+  setScriptFile,
 } from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
@@ -218,6 +219,7 @@ function runScriptInThisContext(
   const { source, shifts } = rewriteScript(code);
   if (sourceURL) {
     setColumnShifts(sourceURL, shifts);
+    setScriptFile(sourceURL);
     setEndlessText(sourceURL, code);
   }
   return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);
