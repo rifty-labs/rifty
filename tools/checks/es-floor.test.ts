@@ -168,7 +168,7 @@ describe('shipped ES2022 floor', () => {
   });
 
   it("a script file is a whole program: webpack's build parses the .js files it emits (ADR-0640)", () => {
-    for (const name of ['node-glob', 'node-domain']) {
+    for (const name of ['node-glob', 'node-domain', 'node-sockets']) {
       const file = `../../packages/runtime-js/src/builtins/${name}/generated/${name}.js`;
       expect(violations(readFileSync(new URL(file, import.meta.url), 'utf8'))).toEqual([]);
     }

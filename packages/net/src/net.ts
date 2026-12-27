@@ -21,6 +21,7 @@ import {
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers, Response } from '@riftydev/io/internal/web-classes';
+import { addressClasses, defineAddressClasses } from './address-classes.ts';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
@@ -402,6 +403,7 @@ function defineServer(): ServerConstructor {
       if (opts[key] !== undefined && typeof opts[key] !== 'number')
         throw invalidArgType(`options.${key}`, 'of type number', opts[key]);
     }
+    if (opts.blockList) addressClasses().checkBlockList(opts.blockList);
     for (const key of ['pauseOnConnect', 'blockList']) {
       if (opts[key])
         throw new NotImplementedError(
@@ -645,16 +647,17 @@ export const createConnection = connect;
 export { Socket };
 
 // A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
-const net = /* @__PURE__ */ (() => ({
-  ...autoSelectFamilyDefaults,
-  createServer,
-  connect,
-  createConnection,
-  isIP,
-  isIPv4,
-  isIPv6,
-  Server,
-  Socket,
-  HttpFramedSocket,
-}))();
+const net = /* @__PURE__ */ (() =>
+  defineAddressClasses({
+    ...autoSelectFamilyDefaults,
+    createServer,
+    connect,
+    createConnection,
+    isIP,
+    isIPv4,
+    isIPv6,
+    Server,
+    Socket,
+    HttpFramedSocket,
+  }))();
 export default net;

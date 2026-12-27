@@ -1,0 +1,1 @@
+- `net.BlockList` and `net.SocketAddress` are Node's; they were missing. `net.createServer({ blockList })` checks the value as Node, and one that is right is refused by name, as in `net.connect`.

@@ -1,23 +1,31 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, fileGetters, primordials } from '@riftydev/io';
 import { markModuleNamespace } from '@riftydev/io/internal';
 import type { ModuleRecord } from './registry.ts';
+
+// Kept from the guest: a builtin's names are read with no replaceable intrinsic.
+const { ObjectGetOwnPropertyDescriptor: getOwnPropertyDescriptor } = primordials as unknown as {
+  ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+};
 
 interface PrimedCjsNamespaceState {
   outer: unknown;
   hydrated: boolean;
   namedValues: Map<string, unknown>;
+  /** {@link LateValues}'s. */
+  late?: Map<string, unknown>;
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
 
 /**
- * `namedValues` of a namespace one of whose reads threw a rifty gap (ADR-0621): that name never
- * yields a value. Only such a namespace has one: every other name's read costs what it did.
+ * `namedValues` of a namespace with a name read at its use: `late` holds a getter that loads a file, or
+ * the rifty gap (ADR-0621) a read threw: that name never yields a value. Only such a namespace has one:
+ * every other name's read costs what it did.
  */
-class ThrewValues extends Map<string, unknown> {
+class LateValues extends Map<string, unknown> {
   constructor(
     values: Map<string, unknown>,
-    private readonly threw: Map<string, unknown>,
+    private readonly late: Map<string, unknown>,
     private readonly outer: unknown,
   ) {
     super(values);
@@ -25,12 +33,21 @@ class ThrewValues extends Map<string, unknown> {
 
   override get(name: string): unknown {
     // Keyed by name: the guest's value is never inspected.
-    if (!this.threw.has(name)) return super.get(name);
+    if (!this.late.has(name)) return super.get(name);
+    const late = this.late.get(name);
+    if (isFileGetter(late)) return late();
     // Read again so the error names this use site; a read that no longer throws yields no value.
     void (this.outer as Record<string, unknown>)[name];
-    throw this.threw.get(name);
+    throw late;
   }
 }
+
+const isFileGetter = (value: unknown): value is () => unknown => fileGetters.has(value as object);
+/** The getter of a builtin's name, if its read loads a file. */
+const fileGetter = (outer: unknown, name: string) => {
+  const get = getOwnPropertyDescriptor(outer as object, name)?.get;
+  return isFileGetter(get) ? get : undefined;
+};
 
 /** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
 export function isGap(error: unknown): boolean {
@@ -86,24 +103,26 @@ export function cjsNamespaceFor(
   addStaticNames(namespace, state, record.kind, staticNames);
   state.outer = outer;
 
-  let threw: Map<string, unknown> | undefined;
+  // Swapped at the first one: a read later in this loop (a cycle) meets it too.
+  const readLate = (name: string, what: unknown) => {
+    if (state.late === undefined) {
+      state.late = new Map();
+      state.namedValues = new LateValues(state.namedValues, state.late, outer);
+    }
+    state.late.set(name, what);
+  };
   for (const name of state.namedValues.keys()) {
     let value: unknown;
     // Node's snapshot takes own properties alone, and asking `null` for one is its TypeError.
     const own = record.kind === 'builtin' || Object.hasOwn(outer as object, name);
     try {
-      if (own) value = (outer as Record<string, unknown>)[name];
+      const get = record.kind === 'builtin' && fileGetter(outer, name);
+      if (get) readLate(name, get);
+      else if (own) value = (outer as Record<string, unknown>)[name];
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
-      if (record.kind === 'builtin' || isGap(error)) {
-        // Swapped at the first throw: a read later in this loop (a cycle) throws too.
-        if (threw === undefined) {
-          threw = new Map();
-          state.namedValues = new ThrewValues(state.namedValues, threw, outer);
-        }
-        threw.set(name, error);
-      }
+      if (record.kind === 'builtin' || isGap(error)) readLate(name, error);
     }
     state.namedValues.set(name, value);
   }
@@ -124,7 +143,9 @@ export function syncBuiltinNamespace(namespace: Record<string, unknown>): void {
   const outer = state.outer as Record<string, unknown>;
   for (const name of state.namedValues.keys()) {
     try {
+      if (fileGetter(outer, name)) continue;
       state.namedValues.set(name, Object.hasOwn(outer, name) ? outer[name] : undefined);
+      state.late?.delete(name);
     } catch (error) {
       // A guest getter's throw is Node's; a gap of rifty's keeps the earlier outcome.
       if (!isGap(error)) throw error;

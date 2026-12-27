@@ -125,6 +125,7 @@ function getBundledRunner(): string {
     'zlib-engine/generated/zlib.wasm',
     'zlib-engine/generated/brotli.wasm',
     'builtins/node-domain/generated/node-domain.js',
+    'builtins/node-sockets/generated/node-sockets.js',
     'builtins/node-glob/generated/node-glob.js',
   ])
     copyFileSync(

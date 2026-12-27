@@ -135,6 +135,7 @@ const SPEC = {
       './brotli.wasm',
       './node-assert.js',
       './node-domain.js',
+      './node-sockets.js',
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
@@ -177,6 +178,10 @@ const SPEC = {
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',
         published: './dist/node-domain.js',
+      },
+      './node-sockets.js': {
+        dev: './src/builtins/node-sockets/generated/node-sockets.js',
+        published: './dist/node-sockets.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',
