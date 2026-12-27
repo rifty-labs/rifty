@@ -5,6 +5,7 @@ import {
   browserGlobals,
   isLoopbackUrl,
   primordials,
+  sendWhole,
 } from '@riftydev/io';
 import { cpuResumes } from '@riftydev/io/internal';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
@@ -409,7 +410,7 @@ export function createNodeNetworkFetch(
             end ?? childEnd,
             holdRead,
           );
-        if (!end) return receive(await nativeFetch(url, init), release);
+        if (!end) return receive(await sendWhole(nativeFetch, url, init), release);
         const controller = new AbortController();
         const abort = () => controller.abort(init.signal?.reason);
         const close = () => {
@@ -425,7 +426,7 @@ export function createNodeNetworkFetch(
           end.addEventListener('abort', close, { once: true });
           init.signal?.addEventListener('abort', abort, { once: true });
           if (init.signal?.aborted) abort();
-          nativeFetch(url, { ...init, signal: controller.signal }).then(
+          sendWhole(nativeFetch, url, { ...init, signal: controller.signal }).then(
             (value) => {
               if (!end.aborted) resolve(value);
             },

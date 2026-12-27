@@ -51,6 +51,15 @@ await show('drain', async () => {
   });
   return `${text} ${drains > 0} ${told}`;
 });
+await show('a buffer used again', () =>
+  post((req) => {
+    const buffer = Buffer.from('hello');
+    req.write(buffer, () => {
+      buffer.fill(97);
+      req.end('!');
+    });
+  }),
+);
 const form = new FormData();
 form.append('name', 'value');
 form.append('file', createReadStream('big'), 'big');
@@ -67,3 +76,9 @@ await new Promise((resolve) => setTimeout(resolve, 50));
 never.destroy();
 await new Promise((resolve) => never.on('close', resolve));
 console.log('left before its end');
+
+// Nothing but the request holds the process now.
+const last = http.request(`${origin}/echo`, { method: 'POST', agent: false }, (res) =>
+  res.on('data', (text) => console.log('held', String(text))),
+);
+last.write('a', () => setTimeout(() => last.end('b'), 100).unref());

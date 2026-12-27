@@ -1,4 +1,4 @@
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import { type NodeNetworkInit, NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
 
 type Mapping = { origin: string; base: string };
 let mapping: Mapping | undefined;
@@ -30,7 +30,7 @@ const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie'
 /** Only the host can opt a public origin into its registry route. */
 export async function fetchHttp(
   url: string,
-  init: RequestInit,
+  init: NodeNetworkInit,
   lifetime?: 'socket',
 ): Promise<Response> {
   const target = new URL(url);

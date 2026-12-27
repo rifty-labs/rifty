@@ -15,6 +15,7 @@ import {
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
+  unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
@@ -77,7 +78,8 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
     // Node writes the string itself (`decodeStrings: false`): never the pool.
     return unpooledFromString(chunk, enc);
   }
-  if (chunk instanceof Uint8Array) return chunk;
+  // The program may use its buffer again once the write is told done.
+  if (chunk instanceof Uint8Array) return unpooledCopy(chunk);
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
 

@@ -99,8 +99,12 @@ export function createHostResponse(body: BodyInit, init?: ResponseInit) {
 /** Browser resource I/O, independent of the guest's Node Fetch globals. */
 export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
+/** `body`, a function: gathered first, the process held meanwhile. */
+export type NodeNetworkInit = Omit<RequestInit, 'body'> & {
+  body?: BodyInit | null | (() => Promise<BodyInit>);
+};
 export interface NodeNetworkFetch {
-  (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  (url: string, init: NodeNetworkInit, lifetime?: 'socket'): Promise<Response>;
   readonly loop?: {
     ref(): void;
     unref(): void;
@@ -134,13 +138,24 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
 /** Native-compatible node:http transport; guest Fetch admission does not narrow it. */
 export function fetchNodeNetwork(
   url: string,
-  init: RequestInit,
+  init: NodeNetworkInit,
   lifetime?: 'socket',
 ): Promise<Response> {
   const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
     NODE_NETWORK_FETCH
   ];
-  return transport === undefined ? globalThis.fetch(url, init) : transport(url, init, lifetime);
+  return transport === undefined
+    ? sendWhole(globalThis.fetch, url, init)
+    : transport(url, init, lifetime);
+}
+
+export async function sendWhole(
+  send: typeof fetch,
+  url: string,
+  { body, ...init }: NodeNetworkInit,
+): Promise<Response> {
+  const whole = typeof body === 'function' ? await body() : body;
+  return send(url, whole == null ? init : { ...init, body: whole });
 }
 
 /** A socket can hold the guest loop between requests, or unref even during fetch. */

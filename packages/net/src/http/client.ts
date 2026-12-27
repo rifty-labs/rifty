@@ -172,19 +172,24 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     return { response: await exchangeWithPort(route.port, address, out) };
   }
-  const body = out.body && (await wholeBody(out.body, out.signal));
   const told = headers['transfer-encoding'] ? undefined : headers['content-length'];
-  if (body && told !== undefined && Number(told) !== body.byteLength)
-    throw new NotImplementedError(
-      'http.request.content-length',
-      `fetch sends the body's own length: ${body.byteLength} bytes were written, the header says ${told}`,
-    );
+  const gather = async (body: ReadableStream<Uint8Array>): Promise<ArrayBuffer> => {
+    const whole = await wholeBody(body, out.signal);
+    if (told !== undefined && Number(told) !== whole.byteLength)
+      throw new NotImplementedError(
+        'http.request.content-length',
+        `fetch sends the body's own length: ${whole.byteLength} bytes were written, the header says ${told}`,
+      );
+    out.socket.activity();
+    return whole;
+  };
+  const { body } = out;
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
   const response = await fetchHttp(out.url, {
     method: out.method,
     headers: out.headers as [string, string][],
-    ...(body && { body }),
+    body: body && (() => gather(body)),
     signal: out.signal,
   });
   return { response, headers: transportDecodedHeaders(out.method, response) };
