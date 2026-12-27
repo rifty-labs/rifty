@@ -204,17 +204,18 @@ class WatchPoll {
     };
     const changed = (w: FSWatcher) => answered(() => w._watched?.changed?.(entry));
     if (this.halfway && ![...this.watchers].some(changed)) return;
+    let whole = true;
     // A directory hears of a write before the file itself does (inotify).
     for (const files of [false, true]) {
       for (const watcher of this.watchers) {
         const watched = watcher._watched;
         if (!watched || files !== !!watched.changed) continue;
         const reports = answered(() => watched.take(entry));
-        if (!reports) return;
-        this.deliver(watcher, reports);
+        if (reports) this.deliver(watcher, reports);
+        else whole = false;
       }
     }
-    looked();
+    if (whole) looked();
   }
 
   /**

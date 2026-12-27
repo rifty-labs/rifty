@@ -28,7 +28,7 @@ owner (~25 µs with isolation, ~1 ms without). A dev server left open read its p
    first poll, or seen by the halfway poll of the files alone, shows at the next. A read moves nothing a poll compares: the
    store keeps the access time as it was (Node's `watchFile` does not hear of a read either).
    A read the owner gave no answer to (any error but a `VfsError`: 504 without isolation, the ring's timeout with it) is
-   no removal: the look ends there and tells nothing of that watcher, the next tick looks again. A directory whose first
+   no removal: that watcher tells nothing, the others do, and the next tick looks again. A directory whose first
    look had no answer compares with the next one: a write between the two is not told.
 4. No full look "to be sure": without isolation one of a few thousand files takes seconds. Instead a test runs every way
    to write (`tests/browser-unit/watch-writes.spec.ts`, `tests/no-coi/no-coi-watch-writes.spec.ts`, live-Node program),

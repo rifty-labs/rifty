@@ -690,6 +690,25 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       ]);
     });
 
+    it('a directory whose reads never get an answer silences no other watcher', () => {
+      store.mkdirSync('/huge', {});
+      open.push(watch('/huge', { interval: 100 }, () => {}));
+      const seen = start();
+      const read = store.readdirSync.bind(store);
+      store.readdirSync = (path) => {
+        if (path === '/huge') throw new Error('response is larger than the ring');
+        return read(path);
+      };
+      store.rmSync(FILE, {});
+      vi.advanceTimersByTime(400);
+      expect(seen.sort()).toEqual([
+        'dir rename a.txt',
+        'file rename a.txt',
+        'size 0',
+        'tree rename deep/a.txt',
+      ]);
+    });
+
     it('the first read of a watcher: the first answer is what it compares with', () => {
       open.push(watch('/w', { interval: 100 }, () => {}));
       vi.advanceTimersByTime(300);
