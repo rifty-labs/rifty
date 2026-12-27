@@ -29,6 +29,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-crypto.wasm'
       | 'zlib.wasm'
       | 'brotli.wasm'
+      | 'node-assert.js'
       | 'node-domain.js'
       | 'node-glob.js'
       | 'vm-engine.js'

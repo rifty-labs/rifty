@@ -91,6 +91,7 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
   test.setTimeout(300_000);
   const names = [
     'app.ts',
+    'assert-line.ts',
     'main.js',
     'part.ts',
     'tsconfig.json',
@@ -106,6 +107,13 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
     // Its `import` is Babel's to lower: Node asks the hook before it looks for ES module syntax.
     'node -r ./babel-register.cjs main.js',
   ];
+  // `assert(x)` quotes the text that ran: what each hook compiled.
+  const quotes = [
+    'npx ts-node assert-line.ts',
+    'node -r ts-node/register assert-line.ts',
+    'node -r ./babel-register.cjs assert-line.ts',
+  ];
+  const quoted = new Map<string, string>();
   const printed = (line: string) =>
     `lowered by the hook 2 ${line.endsWith('main.js') ? 'main.js true' : 'app.ts'}`;
   inNodeProject({}, (dir) => {
@@ -121,6 +129,12 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
       ...(locked ? ['--registry', `${baseURL}/npm-registry/`] : []),
     ]);
     expect(npm.status, npm.stderr).toBe(0);
+    for (const line of quotes) {
+      const run = native(dir, line.split(' '));
+      expect(run, line).toMatchObject({ status: 0 });
+      expect(run.stdout, line).toContain('(config.port');
+      quoted.set(line, run.stdout);
+    }
     for (const line of lines)
       expect(native(dir, line.split(' ')), line).toMatchObject({
         status: 0,
@@ -139,6 +153,11 @@ test('ts-node and @babel/register compile a .ts or an ES module main themselves,
   for (const line of lines) {
     const { text, code } = await shown(page, line);
     expect.soft(text, line).toContain(printed(line));
+    expect.soft(code, line).toBe(0);
+  }
+  for (const line of quotes) {
+    const { text, code } = await shown(page, line);
+    expect.soft(text.replaceAll('\r', ''), line).toContain((quoted.get(line) ?? '').trim());
     expect.soft(code, line).toBe(0);
   }
 });
