@@ -16,7 +16,7 @@ import {
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {
   handleCompletion,
@@ -158,6 +158,8 @@ export class PathSocket extends Duplex {
   /** Gone with bytes of ours unread. */
   #reset = false;
   #hear = (frame: Frame): void => this.#receive(frame);
+  /** Its handle's async context, where it closes: of the `connect()`, none for a server's end. */
+  #frame = asyncContext.c;
 
   constructor(name: string, options: PathSocketOptions = {}, closed?: () => void) {
     const { allowHalfOpen = false, highWaterMark } = options;
@@ -190,6 +192,7 @@ export class PathSocket extends Duplex {
   /** The server's end. */
   accept(realm: string): this {
     // As Node's handle: in no async context, whoever resumes it.
+    this.#frame = null;
     this.#next = runInFrame(null, bindFrame, undefined, [this.#next]) as () => void;
     this.#open();
     this.connecting = false;
@@ -350,11 +353,12 @@ export class PathSocket extends Duplex {
       cb();
       return;
     }
-    this.#blocked = (error) => {
+    // In the writer's async context, whoever makes the room.
+    this.#blocked = bindFrame((error?: Error) => {
       this.#blocked = undefined;
       if (error) cb(error);
       else this.#send(bytes, cb, sent);
-    };
+    });
   }
 
   override _final(cb: (error?: Error) => void): void {
@@ -382,11 +386,15 @@ export class PathSocket extends Duplex {
     this.#closed?.();
     if (this.#programOver) return;
     const closed = (): void => responseTick(() => this.emit('close', !!err));
-    handleCompletion(() => {
-      if (!this.#blocked) return closed();
+    const over = (): void => {
+      if (!this.#blocked) {
+        closed();
+        return;
+      }
       this.#blocked(systemError('write', 'ECANCELED'));
       handleCompletion(closed);
-    });
+    };
+    runInFrame(this.#frame, handleCompletion, undefined, [over]);
   }
 
   get pending(): boolean {

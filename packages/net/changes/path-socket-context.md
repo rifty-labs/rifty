@@ -1,0 +1,1 @@
+- Events of a socket connected by path run in Node's `AsyncLocalStorage` store: a late write's callback, `'drain'` and `'finish'` in the writer's, `'close'` in that of the `connect()`. They read the store of whoever connected or destroyed it.

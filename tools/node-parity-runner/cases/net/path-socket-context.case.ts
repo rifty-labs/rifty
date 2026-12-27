@@ -1,0 +1,62 @@
+import type { ParityCase } from '../../src/types.ts';
+
+// The store each event of a path socket is heard in: a write's callback, its `'drain'` and `'finish'`
+// in the writer's, however late the peer makes room; `'close'` in that of the `connect()` (a server's
+// end: none), whoever destroyed it.
+export default {
+  kind: 'http',
+  patchesSharedRealm: true,
+  code: `
+    const { AsyncLocalStorage } = require('node:async_hooks');
+    const net = require('node:net');
+    const S = new AsyncLocalStorage();
+    const running = setInterval(() => {}, 1000);
+    const some = Buffer.alloc(500000);
+    const later = (run) => setTimeout(run, 20);
+    const programs = {
+      'a peer that reads late': (s, c) => {
+        c.pause();
+        S.run('writer', () => {
+          s.write(some, () => s.seen('first'));
+          s.once('drain', () => S.run('ender', () => s.end()));
+        });
+        S.run('second', () => s.write('x', () => s.seen('second')));
+        later(() => S.run('reader', () => c.resume()));
+      },
+      'destroyed': (s) => S.run('killer', () => s.destroy()),
+      'destroyed with an error': (s) => S.run('killer', () => s.destroy(new Error('x'))),
+      'destroyed with a write under way': (s, c) => {
+        c.pause();
+        S.run('writer', () => s.write(some, (e) => s.seen('write ' + e.code)));
+        later(() => S.run('killer', () => { s.destroy(); later(() => c.destroy()); }));
+      },
+      'timed out': (s) => S.run('setter', () => s.setTimeout(20, () => s.destroy())),
+      'its server destroys it': (s, c) => S.run('killer', () => c.destroy()),
+    };
+    (async () => {
+      for (const [name, program] of Object.entries(programs)) {
+        const seen = new Set();
+        const watch = (socket, tag) => {
+          socket.seen = (what) => seen.add(tag + what + ' ' + S.getStore());
+          for (const e of ['connect', 'data', 'drain', 'end', 'error', 'finish', 'timeout', 'close'])
+            socket.on(e, () => socket.seen(e));
+          return new Promise((closed) => socket.on('close', closed));
+        };
+        let accepted;
+        const got = new Promise((done) => { accepted = done; });
+        const server = net.createServer((c) => accepted(c));
+        await new Promise((done) => server.listen('./context.sock', done));
+        const s = S.run('connect', () => net.connect('./context.sock'));
+        const ends = [watch(s, '')];
+        const c = await got;
+        ends.push(watch(c, 'server '));
+        if (s.connecting) await new Promise((done) => s.once('connect', done));
+        S.exit(() => program(s, c));
+        await Promise.all(ends);
+        await new Promise((done) => server.close(done));
+        console.log(name + ': ' + [...seen].sort().join(', '));
+      }
+      clearInterval(running);
+    })();
+  `,
+} satisfies ParityCase;
