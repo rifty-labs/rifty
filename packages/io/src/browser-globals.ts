@@ -50,7 +50,11 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned 
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
   // An operation or accessor of the global runs on it; a constructor stays itself.
   const bound = <T>(value: T): T =>
-    typeof value === 'function' && !Object.hasOwn(value, 'prototype') ? value.bind(realm) : value;
+    typeof value === 'function' && !Object.hasOwn(value, 'prototype')
+      ? Object.defineProperty(value.bind(realm), 'name', {
+          ...Object.getOwnPropertyDescriptor(value, 'name'),
+        })
+      : value;
   const onRealm = ({ value, get, set }: PropertyDescriptor): PropertyDescriptor => ({
     ...(get === undefined
       ? { value: bound(value), writable: true }

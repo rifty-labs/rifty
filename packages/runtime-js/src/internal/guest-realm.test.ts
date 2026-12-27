@@ -32,7 +32,7 @@ Object.setPrototypeOf(globalThis, DedicatedWorkerGlobalScope.prototype);
 const { atob } = globalThis;
 delete globalThis.atob;
 Object.defineProperty(DedicatedWorkerGlobalScope.prototype, 'atob', {
-  value(text) { if (this !== globalThis) throw new TypeError('Illegal invocation'); return atob(text); },
+  value: { atob(text) { if (this !== globalThis) throw new TypeError('Illegal invocation'); return atob(text); } }.atob,
   configurable: true, enumerable: true, writable: true });
 const own = (name, value, enumerable) =>
   Object.defineProperty(globalThis, name, { value, enumerable, writable: true, configurable: true });
@@ -51,7 +51,7 @@ Object.assign(globalThis, {
 });
 const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
 installGuestRealm(true);
-if (({ atob: globalThis.atob }).atob('dGV4dA==') !== 'text') throw new Error('atob');
+if (({ atob: globalThis.atob }).atob('dGV4dA==') !== 'text' || globalThis.atob.name !== 'atob') throw new Error('atob');
 console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name) || name === 'atob')));`;
   const out = execFileSync(
     process.execPath,
