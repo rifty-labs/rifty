@@ -54,4 +54,6 @@ rifty a holder of its users' keys; an own registry can allow the page's origin i
 
 - A private registry works once it answers CORS preflights for `Authorization`.
 - Private packages of registry.npmjs.org cannot be installed; the error says that the key was not sent.
+  An optional one is left out, as npm does with what it cannot get, and a warning says why: npm with
+  the key would have it.
 - `registry=https://registry.npmjs.org/` cannot be told from npm's default: it means the connected one.

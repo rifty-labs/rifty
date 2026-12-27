@@ -92,15 +92,19 @@ export interface NpmBesideRifty {
   close(): Promise<void>;
 }
 
-/** `archives`, by `name@version`, are served as they are; null: the tarball is gone. */
+/** `archives`, by `name@version`, are served as they are; null: the tarball is gone. `needsKey`: the
+ * paths that need a key, and what they answer without one. */
 export async function npmBesideRifty(
   published: Published,
   archives: Readonly<Record<string, Uint8Array | null>> = {},
+  needsKey: Readonly<Record<string, number>> = {},
 ): Promise<NpmBesideRifty> {
   const tarballs = new Map<string, Uint8Array>();
   const packuments = new Map<string, object>();
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/').slice(1);
+    const refused = request.headers.authorization ? undefined : needsKey[path];
+    if (refused) return response.writeHead(refused).end('{}');
     const tarball = tarballs.get(path);
     if (tarball) return response.end(tarball);
     const found = packuments.get(path);

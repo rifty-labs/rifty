@@ -28,6 +28,7 @@ beforeEach(async () => {
     const { host, pathname } = new URL(input);
     asked.push(`${host}${pathname} ${new Headers(init?.headers).get('authorization') ?? 'no key'}`);
     if (host === 'eddy.test') return new Response('', { status: 404 });
+    if (pathname.includes('acme')) return new Response('', { status: 404 });
     if (pathname.endsWith('.tgz')) return new Response(bytes.slice());
     const dist = { tarball: `https://${host}${pathname}/-/ms-2.0.0.tgz` };
     const versions = { '2.0.0': { name: 'ms', version: '2.0.0', dist } };
@@ -120,3 +121,40 @@ it.each([
   await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
   expect(asked).toEqual(FROM_OWN);
 });
+
+it.each([
+  ['warn', 1],
+  ['error', 0],
+])(
+  'no-COI: toolchain.install without an optional package whose key is not sent, at %s',
+  async (level, times) => {
+    const { vfs, fsSync } = createMemoryFs();
+    setSyncMirror(fsSync, { async: vfs });
+    await vfs.mkdir(ROOT, { recursive: true });
+    const optionalDependencies = { '@acme/secret': '1.0.0' };
+    await vfs.writeFile(
+      `${ROOT}/package.json`,
+      JSON.stringify({ ...JSON.parse(manifest), optionalDependencies }),
+    );
+    await vfs.writeFile(
+      `${ROOT}/.npmrc`,
+      `loglevel=${level}\n//registry.npmjs.org/:_authToken=npm_S3cret\n`,
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      const told = lines.filter((line) =>
+        line.startsWith('npm warn optional @acme/secret is left out'),
+      );
+      expect(told).toHaveLength(times);
+      for (const line of told)
+        expect(line).toContain('the key of .npmrc for https://registry.npmjs.org/ was not sent');
+      expect(lines.join('\n')).not.toContain('npm_S3cret');
+    } finally {
+      warn.mockRestore();
+    }
+    expect(asked.every((line) => line.endsWith(' no key'))).toBe(true);
+    expect(await vfs.exists(`${ROOT}/node_modules/ms/package.json`)).toBe(true);
+  },
+);

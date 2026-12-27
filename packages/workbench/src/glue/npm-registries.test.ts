@@ -82,12 +82,12 @@ it('a private package of the connected registry: says that the key was not sent'
     `//registry.npmjs.org/:_authToken=${SECRET}\nregistry=https://registry.npmjs.org/\n`,
   );
   await expect(registry.getPackument('@acme/secret')).rejects.toThrow(
-    /^Failed to fetch packument @acme\/secret: 404: the key for https:\/\/registry\.npmjs\.org\/ was not sent, it would pass through the registry proxy$/,
+    /^Failed to fetch packument @acme\/secret: 404: the key of \.npmrc for https:\/\/registry\.npmjs\.org\/ was not sent: the request goes through the registry proxy$/,
   );
   // The address of `.npmrc`, not the embedder's `https://packages.test`.
   await expect(
     registry.getTarball('https://registry.npmjs.org/@acme/secret/-/secret-1.0.0.tgz'),
-  ).rejects.toThrow(/404: the key for https:\/\/registry\.npmjs\.org\/ was not sent/);
+  ).rejects.toThrow(/404: the key of \.npmrc for https:\/\/registry\.npmjs\.org\/ was not sent/);
 });
 
 it('an address that is not one is named without its text', async () => {
