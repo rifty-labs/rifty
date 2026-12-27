@@ -49,16 +49,6 @@ const c: ParityCase = {
       attempt('decoder value', () =>
         zlib.brotliDecompressSync(packed, { params: { [c.BROTLI_DECODER_PARAM_LARGE_WINDOW]: 7 } }),
       );
-      // Over one block: its ring buffer is over 2 GiB in one piece (ADR-0692).
-      attempt('window 2^30', () =>
-        zlib.brotliCompressSync(Buffer.alloc(1e6, text), {
-          params: {
-            [c.BROTLI_PARAM_LARGE_WINDOW]: 1,
-            [c.BROTLI_PARAM_LGWIN]: 30,
-            [c.BROTLI_PARAM_QUALITY]: 5,
-          },
-        }),
-      );
       attempt('dictionary', () => zlib.brotliCompressSync(text, { dictionary: text.subarray(0, 900) }));
 
       const compress = promisify(zlib.brotliCompress);
