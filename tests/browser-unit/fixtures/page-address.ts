@@ -350,19 +350,25 @@ export async function proveRouters(page: Page, url: string, write: Write): Promi
 export async function proveFramework(
   page: Page,
   url: string,
-  text: { readonly home: string; readonly about: string },
+  text: { readonly home: string; readonly clicked: string; readonly about: string },
 ): Promise<void> {
   const heading = page.frameLocator('[name=program]').locator('h1');
   const shows = (wanted: string) => expect(heading).toHaveText(wanted, { timeout: 60_000 });
   await openFrame(page, url, 'program');
   await shows(text.home);
   await heading.locator('a').click();
-  await shows(text.about);
+  await shows(text.clicked);
   await act(frameOf(page, 'program'), 'location.reload()');
   await shows(text.about);
   await openFrame(page, `${url}about`, 'program');
   await shows(text.about);
 }
 
-export const REACT_ROUTER = { home: 'home / live about', about: 'about /about /about live' };
-export const NEXT = { home: 'path / live about', about: 'path /about live about' };
+/** As on Node 24.16: a click asks the loader at `/about.data`. */
+export const REACT_ROUTER = {
+  home: 'home / live about',
+  clicked: 'about /about /about.data live',
+  about: 'about /about /about live',
+};
+const NEXT_ABOUT = 'path /about live about';
+export const NEXT = { home: 'path / live about', clicked: NEXT_ABOUT, about: NEXT_ABOUT };

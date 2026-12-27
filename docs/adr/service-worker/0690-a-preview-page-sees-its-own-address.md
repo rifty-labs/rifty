@@ -55,7 +55,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   boundary: a program shares the origin, and a script of its can clear it as it can unregister the SW.
 - `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
 - The script loads when a server listens, not at the project's start (ADR-0620): it and the WebSocket
-  bridge leave the start set, −4.5 KB gzip.
+  bridge are a chunk of their own.
 
 ## Rejected
 
