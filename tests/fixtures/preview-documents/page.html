@@ -1,0 +1,46 @@
+<!doctype html><html><head></head><body><script type="module">
+const SCRIPT = /<script data-rifty-ws-bridge>[^]*?<\/script>/;
+const text = async (url) => (await (await fetch(url)).text()).replace(SCRIPT, '');
+const shown = (name) => new Promise((resolve) => {
+  const child = document.createElement('iframe');
+  child.onload = () => {
+    const { compatMode, body, title } = child.contentDocument;
+    for (const script of body.querySelectorAll('script')) script.remove();
+    resolve(`${compatMode} ${title} ${body.textContent}`);
+    child.remove();
+  };
+  child.src = `/document?name=${name}`;
+  document.body.append(child);
+});
+const broken = async () => {
+  const child = document.createElement('iframe');
+  child.src = '/broken';
+  document.body.append(child);
+  for (;;) {
+    const body = child.contentDocument?.body;
+    for (const script of body?.querySelectorAll('script') ?? []) script.remove();
+    if (body?.textContent) return [body.textContent, await text('/broken').catch(({ name }) => name)];
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+/** Length and hash of what the page has of it, or how it breaks. */
+const decoded = (name) => text(`/coded?name=${name}`).then(
+  (html) => `${html.length} ${[...html].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) | 0, 0)}`,
+  (error) => error.name,
+);
+const names = JSON.parse(await text('/names'));
+const all = async (list, see) => {
+  const seen = {};
+  for (const name of list) seen[name] = await see(name);
+  return seen;
+};
+const gone = new AbortController();
+const { status } = await fetch('/begun', { signal: gone.signal });
+gone.abort();
+globalThis.result = {
+  documents: await all(names.documents, shown),
+  coded: await all(names.coded, decoded),
+  broken: await broken(),
+  begun: [status, await text('/left')],
+};
+</script></body></html>

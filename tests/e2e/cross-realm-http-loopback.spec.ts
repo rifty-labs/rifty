@@ -55,8 +55,7 @@ const FIRST_SRC =
  * Proves the REAL two-realm hop that the in-process unit/integration tests
  * cannot: an `http.get` issued from one supervised-child `node` realm reaches an
  * `http` server listening in a SEPARATE supervised-child realm, over the live
- * preview `BroadcastChannel` (the server side registers `serveCrossRealmPreview`
- * per `listen()`; the client side probes it), and the gateway reads the body
+ * port's `BroadcastChannel` (a bound port answers every realm of the project), and the gateway reads the body
  * with the canonical `b += chunk` idiom. (No-listener `ECONNREFUSED` and SSE
  * chunk-by-chunk delivery are proven over the real BroadcastChannel transport in
  * the net unit/integration tests; this e2e covers the real supervised-child hop.)
@@ -92,8 +91,7 @@ test.describe('cross-realm http loopback between two node realms (ADR-0180)', ()
     await runLineConfirmed(page, `echo '${API_SRC}' > api.js`);
     await runLineConfirmed(page, 'node api.js');
 
-    // The owner registered the api port → switcher gains :4101. This also proves
-    // `serveCrossRealmPreview(4101)` is live (the server side of the hop).
+    // The owner registered the api port → switcher gains :4101: it is served.
     const switcher = page.locator('.rf-preview__switcher');
     await expect(switcher).toBeVisible({ timeout: 60_000 });
     await expect(switcher.locator('option', { hasText: ':4101' })).toHaveCount(1, {
