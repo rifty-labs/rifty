@@ -8,7 +8,10 @@ export function openPage(window) {
     let hidden = 2;
     window.kept = [typeof hidden, 'hidden' in window, window.visits];
     document.body.dataset.ready = 'yes';
+    if (visits) { function onclick() { window.clicked = true; } }
+    document.body.click();
   `;
+  document.body.innerHTML = '<p id="note"></p>';
   document.body.append(script);
   return {
     kept: JSON.stringify(window.kept),
@@ -16,6 +19,8 @@ export function openPage(window) {
     visits: window.visits,
     asked: window.eval('visits'),
     ready: document.body.dataset.ready,
+    clicked: window.clicked,
+    named: window.eval('[typeof note, eval("var note; typeof note")].join()'),
     own: Object.keys(window).filter((name) => /^(?:visits|visit|kept|hidden)$/.test(name)),
     deletable: Object.getOwnPropertyDescriptor(window, 'visits').configurable,
     classes: [

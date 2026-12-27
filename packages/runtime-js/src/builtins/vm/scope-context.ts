@@ -101,15 +101,16 @@ export class ScopeContext {
       this.lexicals[name] = UNINITIALISED;
       if (constant) this.#constants.add(name);
     }
+    const plain = this.inner === this.sandbox;
     const declared = new Set(functions);
     for (const name of vars) {
       const own = getOwnPropertyDescriptor(this.sandbox, name);
       if (declared.has(name) && own && !own.configurable && !(own.writable && own.enumerable))
         throw deletable ? new TypeError(redeclared(name).message) : redeclared(name);
-      if (deletable ? name in this.global : Object.hasOwn(this.inner, name)) continue;
+      if (deletable && !plain ? name in this.global : Object.hasOwn(this.inner, name)) continue;
       if (!isExtensible(this.inner))
         throw new TypeError(`Cannot add property ${name}, object is not extensible`);
-      const configurable = deletable || this.inner !== this.sandbox;
+      const configurable = deletable || !plain;
       defineProperty(this.inner, name, { ...enumerable(undefined), configurable });
       if (!deletable) this.#declared.add(name);
     }
@@ -290,15 +291,14 @@ export class ScopeContext {
       d(name: string, declared: unknown, configurable?: true): unknown {
         if (typeof declared === 'function' && declared.name.startsWith(PREFIX))
           defineProperty(declared, 'name', { value: name, configurable: true });
-        const own = getOwnPropertyDescriptor(sandbox, name);
-        if (own && (inner !== sandbox || !own.configurable)) set(sandbox, name, declared);
-        else {
-          const property = {
-            ...enumerable(declared),
-            configurable: !!configurable || inner !== sandbox,
-          };
-          if (!define(sandbox, name, property)) define(inner, name, property);
-        }
+        // On a given object it is an assignment, on a global of its own a definition.
+        const given = inner !== sandbox;
+        const assigned =
+          given || getOwnPropertyDescriptor(inner, name)?.configurable === false
+            ? set(sandbox, name, declared) || name in sandbox
+            : false;
+        if (!assigned)
+          define(inner, name, { ...enumerable(declared), configurable: given || !!configurable });
         return declared;
       },
       l(name: string, value: unknown): void {

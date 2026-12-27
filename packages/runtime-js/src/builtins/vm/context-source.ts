@@ -555,10 +555,8 @@ class Rewriter {
       if (!this.#blockFunctions.get(declared)) continue;
       // Its value is the completion value of a script, as V8 has it.
       const value = this.#script ? '' : `var ${PREFIX}v=`;
-      this.#edits.insert(
-        declared.start,
-        `${value}${PREFIX}.d("${name}",${name}${this.#deletable});`,
-      );
+      // An assignment to the `var` of that name: a setter hears of it.
+      this.#edits.insert(declared.start, `${value}${PREFIX}.S("${name}",${name});`);
     }
     const inner = { ...place, scope: block(place.scope, names) };
     for (const part of parts) this.#walk(part, inner);
