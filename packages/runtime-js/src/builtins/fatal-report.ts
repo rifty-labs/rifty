@@ -12,6 +12,7 @@
  * location is guest code (`[eval]`, a file in the guest VFS) or a V8 builtin
  * called from guest code.
  */
+import { type SafeMapLike, primordials } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
@@ -89,8 +90,9 @@ export function projectFatalEvalRejection(reason: unknown): unknown {
 }
 
 type FrameKind = 'user' | 'builtin' | 'runtime';
+type MappedPlaces = SafeMapLike<string, boolean>;
 
-function frameKind(frame: string): FrameKind {
+function frameKind(frame: string, mapped: MappedPlaces): FrameKind {
   // Code compiled from a string (`eval`, `Function`): guest code.
   if (frame.includes('(eval at ')) return 'user';
   const location = frameLocation(frame);
@@ -100,7 +102,13 @@ function frameKind(frame: string): FrameKind {
   }
   if (location.file === '[eval]') return 'user';
   const path = filePath(location.file);
-  if (isMappedSource(path ?? location.file)) return 'user';
+  const place = path ?? location.file;
+  let found = mapped.get(place);
+  if (found === undefined) {
+    found = isMappedSource(place);
+    mapped.set(place, found);
+  }
+  if (found) return 'user';
   // A location rifty's own code runs from (a served URL, the isolate bundle);
   // any other relative name is guest text (a hand-written `stack`): kept.
   if (path === null) return RUNTIME_LOCATION.test(location.file) ? 'runtime' : 'user';
@@ -131,7 +139,7 @@ function frameTail(line: string): string {
 }
 
 /** The stack with rifty-runtime frames dropped; a builtin frame stays when guest code called it. */
-function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
+function guestStack(stack: string): { readonly text: string; readonly first: string | null } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
   // A nested error's last frame may end in a comma before the next property
@@ -142,9 +150,11 @@ function guestStack(stack: string): { readonly text: string; readonly frames: st
     const suffix = suffixes[i] as string;
     if (suffix !== '') lines[i] = (lines[i] as string).slice(0, -suffix.length);
   }
-  const kinds = lines.map((line) => (FRAME.test(line) ? frameKind(line) : null));
+  // Membership scans the loaded maps. A later report may see different maps.
+  const mapped = new primordials.SafeMap<string, boolean>();
+  const kinds = lines.map((line) => (FRAME.test(line) ? frameKind(line, mapped) : null));
   const out: string[] = [];
-  const frames: string[] = [];
+  let first: string | null = null;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] as string;
     const kind = kinds[i];
@@ -168,21 +178,21 @@ function guestStack(stack: string): { readonly text: string; readonly frames: st
       if (suffix !== '' && out.length > 0) out.push(`${out.pop() as string}${suffix}`);
       continue;
     }
-    const frame = kind === 'user' ? withoutRoutingOrigin(line) : line;
+    const frame = kind === 'user' ? withoutRoutingOrigin(line, mapped) : line;
     out.push(`${frame}${suffix}`);
-    frames.push(frame);
+    if (kind === 'user') first ??= frame;
   }
-  return { text: out.join('\n'), frames };
+  return { text: out.join('\n'), first };
 }
 
 /**
  * A frame of code compiled from a string: rifty's Function routing is the origin V8 records, not a
  * guest place. A module compiled from a string records its eval origin without a position.
  */
-function withoutRoutingOrigin(frame: string): string {
+function withoutRoutingOrigin(frame: string, mapped: MappedPlaces): string {
   if (!frame.includes('(eval at ')) return frame;
   return frame.replace(/eval at ([^\s(),]+) \(([^()]+)\)/gu, (whole, name: string, at: string) =>
-    frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`) === 'runtime'
+    frameKind(`    at x (${/:\d+:\d+$/u.test(at) ? at : `${at}:1:1`})`, mapped) === 'runtime'
       ? `eval at ${name}`
       : whole,
   );
@@ -190,7 +200,7 @@ function withoutRoutingOrigin(frame: string): string {
 
 /** The first frame of `stack` located in guest code (`[eval]` or a guest file). */
 export function firstGuestFrame(stack: string): string | null {
-  return guestStack(stack).frames.find((frame) => frameKind(frame) === 'user') ?? null;
+  return guestStack(stack).first;
 }
 
 const STACK_THREW = Symbol('stack threw');

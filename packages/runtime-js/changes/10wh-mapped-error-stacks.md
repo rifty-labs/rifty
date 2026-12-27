@@ -1,0 +1,1 @@
+- Fatal error reports check source maps once per distinct frame location, speeding up recursive stacks when large maps are loaded.
