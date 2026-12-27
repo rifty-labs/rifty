@@ -4,12 +4,14 @@
  * and one already due is reported alone; a regular file is `EPERM` (epoll refuses it), a directory
  * `ENOTCAPABLE`; `nbytes` is 0.
  *
- * preview1 where uvwasi has no usable answer: an absolute timeout is absolute (uvwasi reads it as
- * relative and sleeps for decades), an unknown fd is its own `EBADF` event (uvwasi: an event with
- * no userdata).
+ * preview1 where Node 24.16.0 has no usable answer: absolute deadlines use the selected clock
+ * (uvwasi waits on REALTIME even for MONOTONIC and hangs on past deadlines), an unknown fd
+ * is its own `EBADF` event (uvwasi: an event with no userdata).
  */
 import { type StdinState, sleepSync } from '@riftydev/io';
 import {
+  CLOCKID_MONOTONIC,
+  CLOCKID_REALTIME,
   E_BADF,
   E_INVAL,
   E_NOTCAPABLE,
@@ -63,25 +65,28 @@ export function pollOneoff(
   eventCount: number,
 ): number {
   if (count === 0) return E_INVAL;
-  const started = performance.now();
+  const started = clockNow(CLOCKID_MONOTONIC)!;
   const input = ctx.view();
   const ready: (PollEvent | undefined)[] = [];
   const stdinReads: PollEvent[] = [];
   let stdin: FileDescriptor | undefined;
-  let clock: { readonly event: PollEvent; readonly ms: number } | undefined;
+  let realtimeOffset: bigint | undefined;
+  let clock: { readonly event: PollEvent; readonly deadline: bigint } | undefined;
   for (let i = 0; i < count; i++) {
     const at = subscriptions + i * SUBSCRIPTION_SIZE;
     const type = input.getUint8(at + 8);
     const event: PollEvent = { userdata: input.getBigUint64(at, true), type };
     if (type === EVENTTYPE_CLOCK) {
-      let timeout = input.getBigUint64(at + 24, true);
+      // Compare monotonic deadlines. Only relative timers start at poll entry.
+      let deadline = input.getBigUint64(at + 24, true);
       if (input.getUint16(at + 40, true) & SUBCLOCKFLAGS_ABSTIME) {
-        const now = clockNow(input.getUint32(at + 16, true));
-        if (now === null) return E_INVAL;
-        timeout -= now;
-      }
-      const ms = Number(timeout) / 1e6;
-      if (!clock || ms < clock.ms) clock = { event, ms };
+        const id = input.getUint32(at + 16, true);
+        if (id === CLOCKID_REALTIME) {
+          realtimeOffset ??= clockNow(CLOCKID_REALTIME)! - clockNow(CLOCKID_MONOTONIC)!;
+          deadline -= realtimeOffset;
+        } else if (id !== CLOCKID_MONOTONIC) return E_INVAL;
+      } else deadline += started;
+      if (!clock || deadline < clock.deadline) clock = { event, deadline };
       continue;
     }
     if (type !== EVENTTYPE_FD_READ && type !== EVENTTYPE_FD_WRITE) return E_INVAL;
@@ -101,13 +106,12 @@ export function pollOneoff(
   }
 
   let result = ready.filter((event) => event !== undefined);
-  if (clock && clock.ms <= 0) result = [clock.event];
+  // Asking stdin's holder above can take time: the clock ran.
+  const timeout = clock
+    ? Number(clock.deadline - clockNow(CLOCKID_MONOTONIC)!) / 1e6
+    : Number.POSITIVE_INFINITY;
+  if (clock && timeout <= 0) result = [clock.event];
   else if (result.length === 0) {
-    // Asking stdin's holder above can take time: the clock ran.
-    const timeout = Math.max(
-      0,
-      (clock?.ms ?? Number.POSITIVE_INFINITY) - (performance.now() - started),
-    );
     if (stdin) {
       const state = waitStdin(ctx, stdin, timeout);
       if (state !== 'none') result = stdinReads.map((event) => readable(event, state));

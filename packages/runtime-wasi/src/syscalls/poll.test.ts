@@ -53,10 +53,41 @@ describe('poll_oneoff: absolute timeouts', () => {
     expect(answer).toEqual({ errno: E_SUCCESS, events: [{ userdata: 1, errno: 0 }] });
   });
 
+  it('counts the gap after poll entry only once', () => {
+    const now = performance.now.bind(performance);
+    const until = now() + 15;
+    const reading = vi.spyOn(performance, 'now').mockReturnValueOnce(now() - 8);
+    try {
+      const answer = poll({ clock: CLOCKID_MONOTONIC, until: ns(until) });
+      expect(now()).toBeGreaterThanOrEqual(until - 1);
+      expect(answer.events).toEqual([{ userdata: 1, errno: 0 }]);
+    } finally {
+      reading.mockRestore();
+    }
+  });
+
+  it.each([CLOCKID_REALTIME, CLOCKID_MONOTONIC])('the nearer clock wins (id %i)', (id) => {
+    const realtime = (ms: number) => ({ clock: CLOCKID_REALTIME, until: ns(Date.now() + ms) });
+    const monotonic = (ms: number) => ({
+      clock: CLOCKID_MONOTONIC,
+      until: ns(performance.now() + ms),
+    });
+    const near = id === CLOCKID_REALTIME ? realtime(5) : monotonic(5);
+    const far = id === CLOCKID_REALTIME ? monotonic(1000) : realtime(1000);
+    expect(poll(far, near).events).toEqual([{ userdata: 2, errno: 0 }]);
+    expect(poll(near, far).events).toEqual([{ userdata: 1, errno: 0 }]);
+  });
+
   it('a time already past is due', () => {
     expect(poll({ clock: CLOCKID_REALTIME, until: ns(Date.now() - 1000) }).events).toEqual([
       { userdata: 1, errno: 0 },
     ]);
+  });
+
+  it('a deadline of now is due even beside a ready fd', () => {
+    const until = BigInt(Date.now()) * 1_000_000n;
+    const answer = poll({ clock: CLOCKID_REALTIME, until }, { fd: 1, type: 2 });
+    expect(answer.events).toEqual([{ userdata: 1, errno: 0 }]);
   });
 
   it('a CPU clock has no reading to wait for', () => {
@@ -83,8 +114,8 @@ describe('poll_oneoff: fds', () => {
 describe('poll_oneoff: a clock beside stdin', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('runs from the start of the poll: asking whoever holds stdin takes from it', () => {
-    vi.useFakeTimers({ toFake: ['performance'] });
+  it.each(['relative', 'monotonic', 'realtime'])('counts stdin query time once (%s)', (kind) => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'], now: 1000 });
     const asked: number[] = [];
     const wait = (ms: number) => {
       asked.push(ms);
@@ -94,7 +125,9 @@ describe('poll_oneoff: a clock beside stdin', () => {
     const { ctx, memory } = setupFdCtx({ stdio: { wait } });
     const view = new DataView(memory.buffer);
     view.setUint8(8, 1);
-    view.setBigUint64(48 + 24, 100_000_000n, true);
+    view.setUint32(48 + 16, kind === 'monotonic' ? CLOCKID_MONOTONIC : CLOCKID_REALTIME, true);
+    view.setBigUint64(48 + 24, ns(kind === 'realtime' ? Date.now() + 100 : 100), true);
+    view.setUint16(48 + 40, kind === 'relative' ? 0 : 1, true);
     expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
     expect(asked).toEqual([0, 70]);
   });

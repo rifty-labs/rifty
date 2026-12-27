@@ -1,0 +1,1 @@
+- WASI `poll_oneoff` no longer wakes early on absolute deadlines by counting time spent checking stdin twice.
