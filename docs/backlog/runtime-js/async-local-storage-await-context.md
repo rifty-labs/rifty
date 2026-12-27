@@ -39,6 +39,7 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 Limits of the rewrite:
 
 - the text of `runtime.eval`: `evalInRepl` compiles it as it is, `await` in it loses the store (Chromium, 2026-12-27);
+- no-COI, not tested: by the code, a `node:domain` that code of `runtime.eval` made ends with the next program beside it;
 - `enterWith` in a run nothing carries (a `MessagePort` handler): microtasks nothing carries, queued
   earlier in that run, read the entered store, because it is cleared by a microtask of its own;
 - a lazy thenable (a query builder) given to `resolve()` of `new Promise`/`Promise.withResolvers` or
