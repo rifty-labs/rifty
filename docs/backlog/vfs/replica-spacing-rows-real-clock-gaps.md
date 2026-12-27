@@ -24,21 +24,21 @@ Measured in PR #1804's review rounds (head `0510504`, 2026-12-27, linux-x64, Nod
    `+ 99.9`: the whole vfs suite stays green (917/917). The fsync real-clock spacing row reds it 5/100
    times (main's version asserts `≥ 99`: it can't). Why real admissions mostly land ≥ 100 ms apart
    is not measured (Node truncates a fractional delay; a re-arm for a sub-ms remainder waits ≥ 1 ms).
-   Supplied-clock rows advance in whole ms. Missing: a supplied-clock row with a fractional `now`
+   The supplied-clock spacing rows step whole ms around the boundary. Missing: a supplied-clock row with a fractional `now`
    (e.g. 99.95 ms after an admission → no commit).
 3. **Real-clock gather rows bypass the default clock.** `opfs-replica-gather.fault.test.ts` › "a 1 s stream
    of writes 10 ms apart, each commit taking 20 ms…" and the two "a burst of twice … in quarters…" rows
    pass `timers: { now, setTimeout, clearTimeout }`, so they never run `REALM_TIMERS`
-   (`opfs-drain-scheduler.ts`). The early-timer row supplies its own `setTimeout` by design. PR #1804
-   hit the same gap in the fsync rows: `REALM_TIMERS.now` at 2× rate passed the whole vfs suite. It
-   fixed them with a `vi.hoisted` preload over
-   `performance.now` (in place before `REALM_TIMERS` binds it; a pass-through that remembers the last
-   reading), so the drain runs its default timers. The gather rows stay on the pass-through. Both
-   recorders assume the admission stamp is the last `performance.now` reading before `commit()`;
-   nothing guards it (a reading added to the synchronous capture would bring #1801's shape back).
+   (`opfs-drain-scheduler.ts`). The early-timer row supplies its own `setTimeout` by design. #1803 put
+   the fsync rows on the same pass-through: `REALM_TIMERS.now` at 2× rate passed the whole vfs suite.
+   #1804 moved them back with a `vi.hoisted` preload over `performance.now` (in place before
+   `REALM_TIMERS` binds it; a pass-through that remembers the last reading), so the drain runs its
+   default timers. The gather rows stay on the pass-through. The fsync recorder assumes the admission
+   stamp is the last `performance.now` reading before `commit()`; nothing guards it (a reading added to
+   the synchronous capture would bring #1801's shape back).
 4. **A late default `setTimeout` passes.** `REALM_TIMERS.setTimeout` firing at twice the delay: the fsync
-   and gather files stay green (59/59), on main too. A late timer only lengthens a wait, and the
-   ceiling of item 1 doesn't catch it.
+   and gather files stay green (59/59), on main too. A late timer only lengthens a wait; the ceiling
+   of item 1 catches it only sometimes (one run read 400.05 against `< 400`).
 
 ## Challenge
 
