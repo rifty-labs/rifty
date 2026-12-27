@@ -92,6 +92,24 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
     expect((await ruleNames([root])).filter((n) => n.startsWith('no-reverse-import'))).toEqual([]);
   });
 
+  it('keeps React on Workbench root and the embed host on public entries', async () => {
+    const root = fixture({
+      'react/src/view.ts':
+        "import type { X } from '../../workbench/src/workers/node-entry-bootstrap';",
+      'workbench/src/workers/node-entry-bootstrap.ts': 'export interface X {}',
+      'embed-example/src/main.ts': "import '../../io/src/index'; import '../../react/src/view';",
+      'io/src/index.ts': 'export const x = 1;',
+    });
+    const violations = (await runArch([root])).summary.violations;
+    expect(violations.map((v) => v.rule.name)).toEqual(
+      expect.arrayContaining([
+        'react-uses-workbench-root',
+        'embed-uses-public-entries',
+        'embed-uses-public-entries',
+      ]),
+    );
+  });
+
   it('flags an import cycle', async () => {
     const root = fixture({
       'vfs/src/a.ts': "import '../../io/src/b';\nexport const a = 1;\n",

@@ -32,6 +32,7 @@ import {
   provePackedZlibOutOfStartSet,
 } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
+import { proveEmbed } from './embed-browser-proof.mjs';
 import {
   closeServer,
   findInstalledPackage,
@@ -71,16 +72,21 @@ const checkBudgets = withBudgets || process.argv.includes('--check-budgets');
 if (checkBudgets && !surfaceOnly && !withBudgets) {
   throw new Error('--check-budgets requires --surface-only');
 }
-const proofs = surfaceOnly ? ['surface'] : withBudgets ? ['surface', 'journey'] : ['journey'];
+const embedOnly = process.argv.includes('--embed-only');
+const proofs = embedOnly
+  ? ['embed']
+  : surfaceOnly
+    ? ['surface']
+    : [...(withBudgets ? ['surface'] : []), 'journey', 'embed'];
 const fixtureRoots = {
+  embed: resolve(repoRoot, 'apps/embed-example'),
   surface: resolve(repoRoot, 'tests/integration/fixtures/no-coi-packed-toolchain-consumer'),
   journey: resolve(repoRoot, 'tests/integration/fixtures/workbench-vite-consumer'),
 };
-const packedRoots = (proof) => [
-  '@riftydev/sdk',
-  '@riftydev/workbench',
-  ...(proof === 'journey' ? ['@riftydev/agent'] : []),
-];
+const packedRoots = (proof) =>
+  proof === 'embed'
+    ? ['@riftydev/react']
+    : ['@riftydev/sdk', '@riftydev/workbench', ...(proof === 'journey' ? ['@riftydev/agent'] : [])];
 const workbenchRoot = resolve(repoRoot, 'packages/workbench');
 const keepTemp = process.argv.includes('--keep');
 const archiveModelIndex = process.argv.indexOf('--archive-model-config');
@@ -99,6 +105,7 @@ const unknownArguments = process.argv
     (argument) =>
       ![
         '--keep',
+        '--embed-only',
         '--surface-only',
         '--check-budgets',
         '--with-budgets',
@@ -282,6 +289,7 @@ async function externalDependencyClosure(workspaceClosure, fixtureRoot) {
     ...(fixtureManifest.devDependencies ?? {}),
   }).filter(([name]) => !name.startsWith('@riftydev/'));
   const fixtureContexts = [
+    fixtureRoot,
     repoRoot,
     resolve(repoRoot, 'apps/playground'),
     ...workspaceClosure.map(([, workspacePackage]) => workspacePackage.dir),
@@ -1146,7 +1154,11 @@ async function installConsumer(plan, tempRoot, workspaceTarballs, externalTarbal
     tempRoot,
     proofs.length === 1 ? 'consumer' : `consumer-${plan.proof}`,
   );
-  await cp(fixtureRoots[plan.proof], consumerRoot, { recursive: true });
+  await cp(fixtureRoots[plan.proof], consumerRoot, {
+    recursive: true,
+    filter: (path) =>
+      !['node_modules', 'dist', 'public'].includes(basename(path)) || plan.proof !== 'embed',
+  });
   // Only this proof's closure: the same first-party deps and registry it had installing alone.
   const tarballs = new Map(
     plan.workspaceClosure.map(([name]) => [name, workspaceTarballs.get(name)]),
@@ -1240,6 +1252,30 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   );
 }
 
+async function proveEmbeddedApp(consumerRoot) {
+  await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
+  await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  const registry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
+  try {
+    const port = await reserveLoopbackPort();
+    const url = `http://127.0.0.1:${port}/`;
+    const server = startProcess(
+      resolve(consumerRoot, 'node_modules/.bin/vite'),
+      ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+      { cwd: consumerRoot, env: { RIFTY_REGISTRY_TARGET: registry.origin } },
+    );
+    try {
+      await waitForHttp(url, server, 30000);
+      await proveEmbed(url);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await registry.close();
+  }
+  console.log('Packed React Vite host passed');
+}
+
 async function proveJourney(consumerRoot, firstPartyCount, externalCount) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot, timeoutMs: 180_000 });
   await run('npm', ['run', 'build'], { cwd: consumerRoot, timeoutMs: 300_000 });
@@ -1318,7 +1354,9 @@ async function main() {
           workspaceTarballs,
           externalTarballs,
         );
-        const prove = plan.proof === 'surface' ? proveSurface : proveJourney;
+        const prove = { surface: proveSurface, journey: proveJourney, embed: proveEmbeddedApp }[
+          plan.proof
+        ];
         await prove(consumerRoot, tarballs.size, plan.externalClosure.length);
       } catch (error) {
         console.error(`Packed ${plan.proof} proof failed`);

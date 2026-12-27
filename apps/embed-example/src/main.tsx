@@ -1,0 +1,75 @@
+import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { type WorkbenchOptions, projects } from '@riftydev/workbench';
+import { Component, type ReactNode, StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import './host.css';
+
+const options: WorkbenchOptions = {
+  deployment: {
+    workers: {
+      owner: '/rifty/owner-worker.js',
+      kernel: '/rifty/kernel-worker.js',
+      node: '/rifty/node-worker.js',
+      devServer: '/rifty/dev-server-worker.js',
+    },
+    serviceWorker: { url: '/sw.js', scope: '/' },
+    previewProbeTimeoutMs: 30_000,
+  },
+  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  storage: { persistence: 'required', namespace: 'embed-example' },
+};
+
+const project = projects.vite({
+  id: 'embed-vite',
+  viteVersion: '7.3.6',
+  files: {
+    '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
+    '/src/main.ts': `import { message } from './message.ts'
+const render = value => { document.querySelector('#app').textContent = value }
+render(message)
+if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(module.message))
+`,
+    '/src/message.ts': 'export const message = "Hello from rifty";\n',
+  },
+});
+
+class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error }> {
+  override state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  override render() {
+    return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children;
+  }
+}
+
+function App() {
+  const [open, setOpen] = useState(true);
+  return (
+    <main className="workspace">
+      <h1>Vite project</h1>
+      <CapabilitiesGate
+        probeBaseUrl="/rifty/"
+        persistence={options.storage.persistence}
+        fallback={<p>This browser or deployment cannot run the project.</p>}
+      >
+        <button type="button" onClick={() => setOpen(!open)}>
+          {open ? 'Close project' : 'Open project'}
+        </button>
+        {open && (
+          <ProjectBoundary>
+            <RiftyProvider options={options} project={project}>
+              <RiftyPreview title="Live preview" className="preview" />
+            </RiftyProvider>
+          </ProjectBoundary>
+        )}
+      </CapabilitiesGate>
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
