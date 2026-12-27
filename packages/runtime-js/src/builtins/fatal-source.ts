@@ -110,6 +110,10 @@ export function throwOffset(text: string, made: number, error: object): number |
       case 'ThrowStatement':
         throws.push({ at: node.start, maker: makerOf(node.argument) });
         break;
+      // Any other file may throw the error in there.
+      case 'YieldExpression':
+        known = false;
+        break;
       case 'MemberExpression':
       case 'Property': {
         // `generator.throw(error)`, `signal.throwIfAborted()`

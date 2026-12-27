@@ -246,6 +246,25 @@ try {
 }
 `,
   ),
+  row(
+    'thrown-into-a-generator',
+    `const run = require('./co.js');
+function check(e) {
+  if (e.code) {
+    throw e;
+  }
+}
+run(function* () {
+  yield new Error('x');
+});
+module.exports = check;
+`,
+    {
+      files: {
+        'co.js': 'module.exports = (f) => {\n  const g = f();\n  g.throw(g.next().value);\n};\n',
+      },
+    },
+  ),
   // Classes of the program's own.
   row(
     'class-captures-stack',
