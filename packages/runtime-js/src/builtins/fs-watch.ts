@@ -13,6 +13,7 @@
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { basename, joinPath } from '@riftydev/vfs/internal';
+import { name } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
@@ -22,7 +23,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { pollCallbackQueue } from './timers-poll.ts';
-import { onTimerScopeDispose, timerOwner } from './timers.ts';
+import { nameTimer, onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -149,6 +150,7 @@ class WatchPoll {
     private readonly interval: number,
   ) {
     this.timer = this.timers.setInterval(() => this.run(), interval / 2);
+    nameTimer(this.timer, undefined); // each watcher has its own name
   }
 
   private run(): void {
@@ -208,6 +210,7 @@ export class FSWatcher extends EventEmitter {
   private poll: WatchPoll | null = null;
   private closed = false;
   private detach: (() => void)[] = [];
+  private listed = false;
   /** @internal */
   _refed = true;
   /** @internal */
@@ -219,6 +222,7 @@ export class FSWatcher extends EventEmitter {
   _start(watched: Watched, interval: number, signal?: AbortSignal): void {
     this._watched = watched;
     this.poll = WatchPoll.join(this, interval);
+    this.list();
     this.detach.push(
       onTimerScopeDispose(this.poll.timer, () => {
         this.stop();
@@ -240,7 +244,16 @@ export class FSWatcher extends EventEmitter {
     for (const detach of this.detach.splice(0)) detach();
     this.poll?.leave(this);
     this.poll = null;
+    this.list();
     this._watched = undefined;
+  }
+
+  /** `process.getActiveResourcesInfo()` has one for each watcher; a same-realm child's timers count for it. */
+  private list(): void {
+    const on = this.poll !== null && this._refed && !sameRealmCallbacks();
+    if (on === this.listed) return;
+    this.listed = on;
+    name('FSEventWrap', on ? 1 : -1);
   }
 
   close(): void {
@@ -252,11 +265,13 @@ export class FSWatcher extends EventEmitter {
   ref(): this {
     this._refed = true;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
   unref(): this {
     this._refed = false;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
 }
@@ -616,6 +631,7 @@ export function watchFile(
   if (opts.persistent === false) {
     (entry.timer as { unref?: () => unknown }).unref?.();
   }
+  nameTimer(entry.timer, 'StatWatcher');
   pollers.set(target, entry);
   addPollListener(target, entry, cb);
 }

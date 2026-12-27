@@ -29,6 +29,7 @@ import {
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -159,9 +160,9 @@ export class Worker extends EventEmitter {
       this.kernelThread?.takeWorkerData(
         this.workerData,
         opts.transferList,
+        environment(),
         entry.kind === 'eval' ? entry.source : undefined,
       );
-      this.kernelThread?.takeEnvironment(environment());
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -595,16 +596,16 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
-/** By process: without COI a realm runs one after another. */
+/** By program: without COI a realm runs one after another, in one process object. */
 const environments = new WeakMap<object, Map<unknown, unknown>>();
 /** `setEnvironmentData`'s entries: a thread starts with its creator's. */
 function environment(): Map<unknown, unknown> {
-  const process = publicNodeProcess();
-  let data = environments.get(process);
+  const program = nodeStartupOptions();
+  let data = environments.get(program);
   if (data === undefined) {
     const launch = readNodeEntryBootstrapIfPresent()?.launch;
     data = (launch?.kind === 'worker-thread' && launch.environmentData) || new Map();
-    environments.set(process, data);
+    environments.set(program, data);
   }
   return data;
 }

@@ -104,9 +104,18 @@ export function readCpuTime(afterJobs: AfterJobs): CpuReading {
   return { user: cpu.user, system: cpu.system };
 }
 
-/** Undefined: the program's first stretch runs, the loop has not started. */
+/**
+ * Undefined: the program's first stretch runs, the loop has not started; or nobody asked before, and
+ * the time is summed from here on.
+ */
 export function readLoopTime(afterJobs: AfterJobs): LoopReading | undefined {
+  const { asked } = cpu;
   readCpuTime(afterJobs);
+  if (!asked && cpu.loopStart > 0) {
+    cpu.idle = 0;
+    cpu.loopStart = cpu.since;
+    return undefined;
+  }
   const { idle, loopStart, since } = cpu;
   return loopStart > 0 ? { idle, active: since - loopStart - idle } : undefined;
 }

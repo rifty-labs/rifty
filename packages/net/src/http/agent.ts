@@ -19,7 +19,7 @@ import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { loopTask } from './client-socket.ts';
+import { ClientSocket, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import {
   type ProxyConfig,
@@ -383,6 +383,7 @@ function defineAgent(): AgentConstructor {
       // rifty: no pool to keep it in (`keepSocketAlive` not asked): it leaves the books;
       // the transport keeps its own connection.
       socket.emit('agentRemove');
+      if (socket instanceof ClientSocket) socket.idle();
     }) as never);
     this.on('newListener', maybeEnableKeylog);
     return undefined;

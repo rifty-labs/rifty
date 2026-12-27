@@ -111,6 +111,8 @@ export {
   registerHttpTls,
   registerNetHandles,
   netHandles,
+  tlsDefaults,
+  forgetBuiltin,
   connectHttpTls,
   registerReadLines,
   readLinesInterface,

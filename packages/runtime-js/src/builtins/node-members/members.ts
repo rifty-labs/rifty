@@ -87,7 +87,8 @@ const identity = () =>
   });
 
 /** As inet_ntop prints an address; `undefined` for no address. */
-function canonicalizeIP(text: string): string | undefined {
+function canonicalizeIP(given: string): string | undefined {
+  const text = given.replace(/%.*$/s, ''); // the zone, as inet_pton
   const kind = (loadBuiltin('net') as { isIP(value: string): number }).isIP(text);
   if (kind !== 6) return kind === 4 ? text : undefined;
   const host = new globalThis.URL(`http://[${text}]`).hostname.slice(1, -1);
@@ -179,7 +180,9 @@ const makeUtil = () => ({
   getSystemErrorMessage(err: unknown): string {
     return systemError(err, 1);
   },
-  getSystemErrorMap: () => new Map([...names].map(([number, entry]) => [number, [...entry]])),
+  getSystemErrorMap: function getSystemErrorMap() {
+    return new Map([...names].map(([number, entry]) => [number, [...entry]]));
+  },
   toUSVString(input: unknown): string {
     return `${input}`.replace(/\p{Surrogate}/gu, '\uFFFD');
   },
@@ -242,12 +245,15 @@ export const members = {
   process: {
     getActiveResourcesInfo(): string[] {
       const holds = loopHolds();
-      const of = (kind: string) => new Array(holds[kind] ?? 0).fill(kind);
+      const of = (kind: string, but = 0) =>
+        new Array(Math.max((holds[kind] ?? 0) - but, 0)).fill(kind);
       const { Timeout, Immediate, ...others } = holds;
+      const connections = netHandles();
+      const open = connections.filter((name) => name !== '-Timeout');
       return [
-        ...Object.keys(others).flatMap(of),
-        ...netHandles(),
-        ...of('Timeout'),
+        ...Object.keys(others).flatMap((kind) => of(kind)),
+        ...open,
+        ...of('Timeout', connections.length - open.length),
         ...of('Immediate'),
       ];
     },

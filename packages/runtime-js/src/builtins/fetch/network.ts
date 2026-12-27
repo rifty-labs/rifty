@@ -119,10 +119,13 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses): FetchTr
   let transport: FetchTransport | undefined;
   return async (caller, request) => {
     if (transport !== undefined) return transport(caller, request);
-    const release = holdHostIo(caller.owner, 'TCPSocketWrap');
+    let release = holdHostIo(caller.owner, 'TCPSocketWrap');
     try {
       const { default: createFetchAlgorithm } = await import('./generated/algorithm.js');
       transport ??= createTransport(createFetchAlgorithm(...bindings), classes, outsideHeaders);
+      const named = release;
+      release = holdHostIo(caller.owner); // the exchange has its own name
+      named();
       if (!caller.end?.aborted) return await transport(caller, request);
     } finally {
       release();
@@ -322,7 +325,7 @@ function holdNetwork(
   let child = lifetime ? undefined : sameRealmCallbacks();
   const root = !lifetime && !child;
   const end = child?.end;
-  if (root) ref();
+  if (root) ref('TCPSocketWrap');
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
   const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
@@ -335,7 +338,7 @@ function holdNetwork(
       end?.removeEventListener('abort', release);
       headers?.();
       child = undefined;
-      if (root) unref();
+      if (root) unref('TCPSocketWrap');
     }
   };
   end?.addEventListener('abort', release, { once: true });

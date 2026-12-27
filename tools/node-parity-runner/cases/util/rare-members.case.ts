@@ -5,6 +5,7 @@ export default {
   kind: 'cjs',
   code: `
 const util = require('node:util');
+console.log(new util.MIMEType('a/b').params.constructor === util.MIMEParams);
 const shape = (f) => [typeof f, f.name, f.length, Object.keys(f)].join(' ');
 for (const name of ['getSystemErrorName', 'getSystemErrorMessage', 'getSystemErrorMap', 'diff', 'MIMEType', 'MIMEParams', 'toUSVString', '_extend', 'isArray'])
   console.log(name, shape(util[name]), JSON.stringify(Object.getOwnPropertyDescriptor(util, name)));

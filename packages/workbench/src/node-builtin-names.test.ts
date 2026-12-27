@@ -27,11 +27,15 @@ async function program() {
   return (await loader.import('./main.mjs', '/work/entry.mjs')) as {
     differ: string[];
     missing: Record<string, string[]>;
+    threw: string[];
   };
 }
 
 it("every shipped builtin links Node's names; each reads what its property reads", async () => {
-  expect((await program()).differ).toEqual([]);
+  const { differ, threw } = await program();
+  expect(differ).toEqual([]);
+  // A package takes a branch by a name it reads: a refusal waits for the call.
+  expect(threw).toEqual([]);
 });
 
 /** A browser host gives these (its own classes); no list of this process has them. */

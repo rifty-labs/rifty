@@ -4,7 +4,7 @@
  * every bundle copy in the realm reads one record.
  */
 
-import { realmRecord } from '@riftydev/io';
+import { forgetBuiltin, realmRecord } from '@riftydev/io';
 import type { NodeCommandLine } from './node-command-line.ts';
 
 export interface NodeStartupOptions {
@@ -61,6 +61,7 @@ const NONE = compile(new Map());
 
 export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
   Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
+  forgetBuiltin('cluster');
 }
 
 /** This realm's startup options; none outside a started Node program. */

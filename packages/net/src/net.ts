@@ -267,7 +267,7 @@ function bind(server: Server, requested: number): void {
   // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
   // hears it before an unheard refusal ends the process.
   if (isPortClaimed(requested)) {
-    const release = holdLoop();
+    const release = holdLoop(undefined, '');
     void claimWon(requested, release)
       .finally(release)
       .then(refuse)

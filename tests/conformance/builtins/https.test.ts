@@ -1,5 +1,6 @@
 import https from '@riftydev/net/https';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadBuiltin } from '../../../packages/io/src/builtin-registry.ts';
 
 const decoder = new TextDecoder();
 
@@ -52,6 +53,28 @@ describe('node:https — client request/get over fetch, TLS ceiling throws (ADR-
 
   it('Agent constructs (its connection rides the transport: ADR-0600)', () => {
     expect(new https.Agent({ keepAlive: true })).toBeInstanceOf(https.Agent);
+  });
+
+  it("the program's own in place of node:tls's defaults are no defaults", async () => {
+    await import('@riftydev/runtime-js');
+    const tls = loadBuiltin('tls') as Record<string, unknown>;
+    const { checkServerIdentity, DEFAULT_CIPHERS } = tls;
+    const refusal = (options: object) =>
+      new Promise<Error>((resolve) =>
+        https.request('https://example.com/', options).once('error', resolve).end(),
+      );
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('fetched')));
+    try {
+      const given = { checkServerIdentity: () => undefined, ciphers: 'AES128-SHA' };
+      tls.checkServerIdentity = given.checkServerIdentity;
+      tls.DEFAULT_CIPHERS = given.ciphers;
+      for (const [name, value] of Object.entries(given))
+        expect((await refusal({ [name]: value })).message).toContain(`node:https.${name}`);
+      const own = { checkServerIdentity, ciphers: DEFAULT_CIPHERS };
+      expect((await refusal(own)).message).toContain('fetched');
+    } finally {
+      Object.assign(tls, { checkServerIdentity, DEFAULT_CIPHERS });
+    }
   });
 
   it('a TLS control option (rejectUnauthorized:false) is a loud request error, never silently ignored', async () => {

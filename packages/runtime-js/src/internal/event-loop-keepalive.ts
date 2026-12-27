@@ -123,16 +123,20 @@ export function readByLoop(run: () => void, kept = run): void {
 export function ref(kind?: string): void {
   const state = keepaliveState();
   state.refCount += 1;
-  if (kind !== undefined) state.holds[kind] = (state.holds[kind] ?? 0) + 1;
+  if (kind !== undefined) name(kind, 1);
+}
+
+/** One more, or less, of `kind`, which something else holds the loop for. */
+export function name(kind: string, by: 1 | -1): void {
+  const { holds } = keepaliveState();
+  holds[kind] = Math.max((holds[kind] ?? 0) + by, 0);
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(kind?: string): void {
   const state = keepaliveState();
   if (state.refCount > 0) state.refCount -= 1;
-  if (kind === undefined) return;
-  const left = state.holds[kind] ?? 0;
-  if (left > 0) state.holds[kind] = left - 1;
+  if (kind !== undefined) name(kind, -1);
 }
 
 /** Active handles by kind. */

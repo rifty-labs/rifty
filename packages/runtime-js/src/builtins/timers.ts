@@ -188,6 +188,8 @@ let fire: (timer: Timeout) => void;
 let destroy: (timer: Timeout, cleared?: boolean) => void;
 let disposeSince: (timer: Timeout, boundary: number) => void;
 let onDispose: (timer: Timeout, dispose: () => void) => () => void;
+/** @internal `process.getActiveResourcesInfo()` names a timer of rifty's own so. */
+export let nameTimer: (handle: unknown, kind: string | undefined) => void;
 
 class Timeout {
   _idleTimeout: number;
@@ -209,6 +211,7 @@ class Timeout {
   #held: boolean;
   #id: number;
   #coerced = false;
+  #kind: string | undefined = 'Timeout';
   #disposers?: Record<string, () => void>;
 
   constructor(
@@ -243,8 +246,8 @@ class Timeout {
     if (scope.child) {
       scope.refs += delta;
       scope.child.wake();
-    } else if (delta > 0) keepaliveRef('Timeout');
-    else keepaliveUnref('Timeout');
+    } else if (delta > 0) keepaliveRef(this.#kind);
+    else keepaliveUnref(this.#kind);
   }
 
   // Armed = own host handle + own hold if refed. The scope set is only for retirement.
@@ -295,6 +298,15 @@ class Timeout {
         current = target;
       }
       return current;
+    };
+    nameTimer = (handle, kind) => {
+      const timer = timeoutOf(handle);
+      if (!timer) return;
+      if (timer.#raw != null && timer.#held && !timer.#scope.child) {
+        keepaliveRef(kind);
+        keepaliveUnref(timer.#kind);
+      }
+      timer.#kind = kind;
     };
     destroy = (timer, cleared) => {
       if (timer.#raw === null) return;

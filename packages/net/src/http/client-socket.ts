@@ -17,7 +17,7 @@ import {
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
-import { type PortRegistration, registrations } from '../port-registrations.ts';
+import { type PortRegistration, clientConnections, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { ConnectRefusal } from './connect-options.ts';
 
@@ -163,6 +163,7 @@ export class ClientSocket extends HttpSocketStream {
   timeout = 0;
   readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
+  readonly #open = { timed: false };
   #expire = (): void => {};
   /** Its handle calls back in the store of the request it carries, not of who destroys it. */
   #frame = asyncContext.c;
@@ -188,6 +189,7 @@ export class ClientSocket extends HttpSocketStream {
     }
     this.#expire = bindFrame(() => {
       this.#timer = undefined;
+      this.#open.timed = false;
       this.emit('timeout');
     });
     this.activity();
@@ -210,6 +212,7 @@ export class ClientSocket extends HttpSocketStream {
    */
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     this.connecting = false;
+    clientConnections.delete(this.#open);
     this.#clear();
     this.#exchange.abort();
     this.#error = err;
@@ -243,6 +246,12 @@ export class ClientSocket extends HttpSocketStream {
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
     this.#timer?.ref?.();
+    clientConnections.add(this.#open);
+  }
+
+  /** Its request is over and an agent keeps it alive: as Node's in the pool, it holds nothing. */
+  idle(): void {
+    clientConnections.delete(this.#open);
   }
 
   /**
@@ -273,11 +282,13 @@ export class ClientSocket extends HttpSocketStream {
     this.#timer = setTimeout(this.#expire, this.timeout);
     // A factory can throw or decline the socket before assignment.
     if (this.#target && !this.used) this.#timer.unref?.();
+    this.#open.timed = true;
   }
 
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#open.timed = false;
   }
 }
 

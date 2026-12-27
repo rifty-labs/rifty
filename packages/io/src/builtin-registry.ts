@@ -64,6 +64,11 @@ export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): vo
   cache().delete(name);
 }
 
+/** The next `loadBuiltin` makes it anew: it held what one program did. */
+export function forgetBuiltin(name: string): void {
+  cache().delete(name);
+}
+
 let registeredGroups: SafeMapLike<BuiltinGroup, true> | undefined;
 
 /** An entry's list: each group once per realm, in order; what replaced one of its names since stays. */
@@ -135,6 +140,9 @@ export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
 export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): void {
   connectHttpTls = connect;
 }
+
+/** `node:tls`'s defaults as it made them: a program can put its own in their place. */
+export const tlsDefaults: { ciphers?: string; checkServerIdentity?: unknown } = {};
 
 /** Node's names of the open sockets and servers of `node:net` that hold the event loop. */
 export let netHandles: () => string[] = () => [];

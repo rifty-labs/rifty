@@ -45,6 +45,47 @@ const soon = () => new Promise((resolve) => setTimeout(resolve, 30));
   require('node:fs').readFile(__filename, () => {});
   show('readFile');
   await soon();
+  const looked = new Promise((resolve) => require('node:dns').lookup('localhost', resolve));
+  show('lookup');
+  await looked;
+  await soon();
+  const promised = require('node:dns').promises.lookup('localhost');
+  show('promises.lookup');
+  await promised;
+  await soon();
+  const fs = require('node:fs');
+  const watchers = [fs.watch('.'), fs.watch('.')];
+  show('fs.watch');
+  watchers[0].unref();
+  show('one unref()ed');
+  watchers[0].ref();
+  await soon();
+  show('both, later');
+  for (const watcher of watchers) watcher.close();
+  await soon();
+  fs.watchFile('./none', { interval: 10 }, () => {});
+  show('watchFile');
+  await soon();
+  show('watchFile, later');
+  fs.unwatchFile('./none');
+  show('no watcher');
+  const http = require('node:http');
+  const web = http.createServer((request, response) => {
+    show('in the server');
+    response.end('x');
+  }).listen(0, '127.0.0.1');
+  await once(web, 'listening');
+  const [response] = await once(http.get({ port: web.address().port, host: '127.0.0.1' }), 'response');
+  response.resume();
+  await once(response, 'end');
+  await soon();
+  web.closeIdleConnections();
+  await soon();
+  show('the client is idle');
+  await (await fetch(\`http://127.0.0.1:\${web.address().port}\`)).text();
+  web.closeAllConnections();
+  web.close();
+  await soon();
   show('end');
 })();
 `;
@@ -87,6 +128,21 @@ if (isMainThread) {
   setEnvironmentData('gone', 1);
   setEnvironmentData('gone', undefined);
   console.log(getEnvironmentData('a'), getEnvironmentData(key), getEnvironmentData('gone'));
+  // One clone with workerData: what both hold is one object there, and a refusal moves nothing.
+  setEnvironmentData('same', key);
+  new Worker("const { workerData, getEnvironmentData, parentPort } = require('node:worker_threads'); parentPort.postMessage([getEnvironmentData(workerData), getEnvironmentData('same') === workerData]);", { eval: true, workerData: key })
+    .on('message', (message) => console.log('both', message))
+    .on('exit', rest);
+  setEnvironmentData('same', () => {});
+  const buffer = new ArrayBuffer(16);
+  try {
+    new Worker(__filename, { workerData: buffer, transferList: [buffer] });
+  } catch (error) {
+    console.log(error.name, buffer.byteLength);
+  }
+  setEnvironmentData('same', undefined);
+}
+function rest() {
   const worker = new Worker(__filename);
   setEnvironmentData('a', 'later');
   worker.on('message', (message) => console.log('thread', message));
@@ -99,9 +155,10 @@ if (isMainThread) {
       console.log(error.name);
     }
   });
-} else if (getEnvironmentData('nested')) {
+}
+if (getEnvironmentData('nested') && !isMainThread) {
   parentPort.postMessage([getEnvironmentData('a'), getEnvironmentData('nested')]);
-} else {
+} else if (!isMainThread) {
   parentPort.postMessage([getEnvironmentData('a'), getEnvironmentData('gone')]);
   setEnvironmentData('nested', 2);
   setEnvironmentData('from the thread', 1);

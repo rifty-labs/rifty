@@ -1,2 +1,2 @@
 - Open sockets and servers are named for `process.getActiveResourcesInfo()`.
-- `http.Agent` and requests take `hints: dns.ADDRCONFIG`, and `https` ones the defaults spelled out (`tls.checkServerIdentity`, `tls.DEFAULT_*`): they ask for what the page's fetch does already. Other values are refused by name, as before.
+- `http.Agent` and requests take `hints: dns.ADDRCONFIG`, and `https` ones the defaults spelled out (`tls.checkServerIdentity`, `tls.DEFAULT_*`): they ask for what the page's fetch does already. Other values are refused by name, as before; so is what the program put in place of `tls.checkServerIdentity` or `tls.DEFAULT_*`.

@@ -67,6 +67,8 @@ async function eachChunk(source: ConsumableStream, visit: (chunk: unknown) => vo
     const chunks = { next, return: bindFrame(async () => (await iterator.return?.()) ?? {}) };
     for await (const chunk of { [Symbol.asyncIterator]: () => chunks } as AsyncIterable<unknown>)
       visit(chunk);
+  } else if (typeof (source as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function') {
+    for await (const chunk of source as unknown as Iterable<unknown>) visit(chunk);
   } else if (typeof (source as { getReader?: unknown }).getReader === 'function') {
     // Web ReadableStream that is not async-iterable in this realm: drain it via
     // a reader so Node's "accepts a web stream too" contract still holds.
@@ -84,8 +86,14 @@ async function eachChunk(source: ConsumableStream, visit: (chunk: unknown) => vo
 }
 
 async function consume(source: ConsumableStream): Promise<Buffer> {
+  // Node makes one Blob of all it read: of a chunk that is a Blob, its bytes.
+  const read: unknown[] = [];
+  await eachChunk(source, (chunk) => read.push(chunk));
   const chunks: Buffer[] = [];
-  await eachChunk(source, (chunk) => chunks.push(chunkToBuffer(chunk)));
+  for (const chunk of read)
+    chunks.push(
+      chunkToBuffer(chunk instanceof globalThis.Blob ? await chunk.arrayBuffer() : chunk),
+    );
   // Node: `Buffer.from(await arrayBuffer(stream))` of a Blob — its own store, never the pool.
   return unpooledConcat(chunks);
 }

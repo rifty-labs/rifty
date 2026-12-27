@@ -96,8 +96,7 @@ const { outputFiles, metafile } = await build({
   format: 'iife',
   globalName: 'file',
   target: 'es2022',
-  // Names stay without a helper: `MIMEType.name`, Node's stack traces.
-  minifySyntax: true,
+  // No `minifySyntax`: it drops `checkServerIdentity.name`.
   minifyWhitespace: true,
   legalComments: 'none',
   footer: { js: 'module.exports = file.members;\n//# sourceURL=node:members' },

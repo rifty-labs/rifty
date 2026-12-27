@@ -10,6 +10,7 @@ import {
   NotImplementedError,
   loadBuiltin,
   normalizeEncoding,
+  tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
@@ -114,7 +115,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     'checkServerIdentity',
     'tls',
     // Node's own is the default: the page fetch checks the name so.
-    (v, o) => 'checkServerIdentity' in o && v !== loadBuiltin('tls')?.checkServerIdentity,
+    (v, o) => 'checkServerIdentity' in o && v !== tlsDefaults.checkServerIdentity,
     (v, o) => 'checkServerIdentity' in o && fn(v, 'options.checkServerIdentity'),
   ),
   // internal/tls/wrap.js:1729 default 1024, :1739 validateNumber(min 1)
@@ -166,7 +167,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row(
     'ciphers',
     'ctx',
-    (v) => truthy(v) && v !== loadBuiltin('tls')?.DEFAULT_CIPHERS,
+    (v) => truthy(v) && v !== tlsDefaults.ciphers,
     (v) => {
       if (v == null) return;
       str(v, 'options.ciphers');

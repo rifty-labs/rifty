@@ -10,14 +10,16 @@ import {
   NotImplementedError,
   admitPool,
   connectHttpTls,
-  deferPool,
   deferTick,
   nodeBuiltinExports,
   noteDnsLookup,
+  tlsDefaults,
 } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { invalidCallback } from '../internal/node-received.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
 import { http2Constants, lateMembers } from './node-members/index.ts';
+import { queueRequestTurn } from './timers.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
@@ -69,7 +71,11 @@ export const dns = {
     };
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) deferTick(answer);
-    else deferPool(answer);
+    else
+      queueRequestTurn(
+        bindFrame(() => admitPool(answer)),
+        'GetAddrInfoReqWrap',
+      );
   },
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
@@ -85,11 +91,11 @@ export const dns = {
       _options?: unknown,
     ): Promise<{ address: string; family: number }> {
       // Node: an address resolves in the call, a name asks the pool.
-      let asked = asksNobody(hostname);
-      admitPool(() => {
-        asked = true;
-      });
-      return asked ? lookupLocal(hostname) : new Promise(() => {});
+      if (!asksNobody(hostname))
+        await new Promise<void>((asked) => {
+          queueRequestTurn(() => admitPool(asked), 'GetAddrInfoReqWrap');
+        });
+      return lookupLocal(hostname);
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),
@@ -99,20 +105,26 @@ export const dns = {
   },
 };
 
-export const createTls = (): Record<string, unknown> => ({
-  createServer: notImpl('tls.createServer'),
-  connect(...args: unknown[]) {
-    if (!connectHttpTls) throw new NotImplementedError('tls.connect');
-    return connectHttpTls(...args);
-  },
-  ...lateMembers('tls', 'TLSSocket Server checkServerIdentity'),
-  CLIENT_RENEG_LIMIT: 3,
-  CLIENT_RENEG_WINDOW: 600,
-  DEFAULT_CIPHERS: cryptoConstants.defaultCipherList,
-  DEFAULT_ECDH_CURVE: 'auto',
-  DEFAULT_MIN_VERSION: 'TLSv1.2',
-  DEFAULT_MAX_VERSION: 'TLSv1.3',
-});
+export const createTls = (): Record<string, unknown> => {
+  const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
+  const DEFAULT_CIPHERS = cryptoConstants.defaultCipherList;
+  tlsDefaults.ciphers = DEFAULT_CIPHERS;
+  tlsDefaults.checkServerIdentity = late.checkServerIdentity;
+  return {
+    createServer: notImpl('tls.createServer'),
+    connect(...args: unknown[]) {
+      if (!connectHttpTls) throw new NotImplementedError('tls.connect');
+      return connectHttpTls(...args);
+    },
+    ...late,
+    CLIENT_RENEG_LIMIT: 3,
+    CLIENT_RENEG_WINDOW: 600,
+    DEFAULT_CIPHERS,
+    DEFAULT_ECDH_CURVE: 'auto',
+    DEFAULT_MIN_VERSION: 'TLSv1.2',
+    DEFAULT_MAX_VERSION: 'TLSv1.3',
+  };
+};
 
 // `node:dgram` raw UDP sockets: no UDP socket API exists in the browser
 // (WebSocket/fetch/WebTransport are all stream/connection-oriented, none expose

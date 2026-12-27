@@ -6,6 +6,15 @@ export default {
 const { bytes } = require('node:stream/consumers');
 const { Readable } = require('node:stream');
 console.log(bytes.name, bytes.length);
-bytes(Readable.from([Buffer.from('a'), 'bé'])).then((got) => console.log(got, got.constructor === Uint8Array, got.buffer.byteLength));
+const chunks = async function* () {
+  yield new Blob(['ok']);
+  yield new Uint16Array([1]);
+};
+(async () => {
+  const got = await bytes(Readable.from([Buffer.from('a'), 'bé']));
+  console.log(got, got.constructor === Uint8Array, got.buffer.byteLength);
+  console.log(await bytes(chunks()));
+  console.log(await bytes(['o', Promise.resolve('k')]));
+})();
 `,
 } satisfies ParityCase;

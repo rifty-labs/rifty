@@ -387,7 +387,7 @@ async function unseen({ probe, sent }: ProbeFrame): Promise<void> {
 
 async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   // The process stays until the answer is out; past it the open connection holds what Node's does.
-  const out = holdLoop();
+  const out = holdLoop(undefined, '');
   const connection = new AbortController();
   const exchange = new RealmExchange(frame.requestId, true, (err) => connection.abort(err));
   // A server may answer an upload it stopped reading.

@@ -1,6 +1,6 @@
 - `node:util` has `getSystemErrorName`, `getSystemErrorMessage`, `getSystemErrorMap`, `MIMEType`, `MIMEParams`, `diff`, `toUSVString`, `isArray` and `_extend`, as Node. koa-session and node-gyp read them.
 - `node:dns` and `node:dns/promises` have the error constants and `getDefaultResultOrder`/`setDefaultResultOrder` (kept, without effect on a lookup). `node:tls` has `checkServerIdentity`, `DEFAULT_*` and `CLIENT_RENEG_*`.
-- `process.getActiveResourcesInfo()` (`expo export` runs), `process.constrainedMemory()` (`storybook build` runs), `process.binding('constants')` and the names in `process.binding('natives')` (yarn 1 and the Prisma CLI start).
+- `process.getActiveResourcesInfo()` (`expo export` runs; timers, sockets, watchers, lookups and the rest by Node's names), `process.constrainedMemory()` (`storybook build` runs), `process.binding('constants')` and the names in `process.binding('natives')` (yarn 1 and the Prisma CLI start).
 - `performance.eventLoopUtilization()` gives the time the program's code ran and the time its loop waited; Hapi reads it. In the isolate host it still throws by name.
 - `node:cluster` in a process without workers is Node's `EventEmitter` with its settings, so log4js loads. `cluster.fork()` still throws by name.
 - `worker_threads.setEnvironmentData`/`getEnvironmentData`: a thread gets its creator's data.

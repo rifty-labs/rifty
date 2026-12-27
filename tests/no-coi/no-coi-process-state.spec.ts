@@ -52,6 +52,12 @@ const rows: Row[] = [
     read: "console.log(process.cwd().split('/').pop(), Object.getPrototypeOf(process.chdir) === Function.prototype)",
   },
   {
+    name: 'environment data and a cluster of the program before',
+    change:
+      "require('worker_threads').setEnvironmentData('a', 2); const cluster = require('cluster'); cluster.on('message', () => {}); cluster.setupPrimary({ silent: true });",
+    read: "const cluster = require('cluster'); console.log(require('worker_threads').getEnvironmentData('a'), cluster.listenerCount('message'), cluster.settings.silent)",
+  },
+  {
     name: 'removeAllListeners replaces the event table',
     change: "process.once('exit', () => process.exitCode = 42); process.removeAllListeners();",
     read: "console.log(process.listenerCount('exit'))",

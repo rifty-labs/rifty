@@ -6,6 +6,7 @@ export default {
   code: `
 const tls = require('node:tls');
 for (const [name, value] of Object.entries(tls)) if (typeof value === 'string' || typeof value === 'number') console.log(name, value);
+console.log(tls.checkServerIdentity.name, tls.checkServerIdentity.length);
 const check = (host, cert) => {
   try {
     const error = tls.checkServerIdentity(host, cert);
@@ -28,6 +29,7 @@ for (const [host, cert] of [
   ['127.0.0.1', { subject: {}, subjectaltname: 'IP Address:127.0.0.1' }],
   ['10.0.0.1', { subject: {}, subjectaltname: 'IP Address:127.0.0.1' }],
   ['::1', { subject: {}, subjectaltname: 'IP Address:0:0:0:0:0:0:0:1' }],
+  ['fe80::1%eth0', { subject: {}, subjectaltname: 'IP Address:FE80:0:0:0:0:0:0:1' }],
   ['::ffff:1.2.3.4', { subject: {}, subjectaltname: 'IP Address:0:0:0:0:0:FFFF:102:304' }],
   ['a.com', { subject: {}, subjectaltname: 'DNS:"a.com\\\\u0000", URI:http://x' }],
   ['a.com', { subject: {}, subjectaltname: 'DNS:"a' }],

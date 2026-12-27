@@ -15,7 +15,7 @@ export function answerUntilDrained(
   let answering = 0;
   const onMessage = async (event: MessageEvent): Promise<void> => {
     if (torn) return;
-    const release = holdLoop();
+    const release = holdLoop(undefined, '');
     answering++;
     try {
       await answer(event.data, release);
