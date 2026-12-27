@@ -1,0 +1,1 @@
+- A new sandbox has `/workspace` and `/tmp`. Before, `runtime.eval` started in a directory nothing had made: a relative write and `fs.mkdtemp(os.tmpdir() + …)` failed with `ENOENT` (`mkdtemp` in `project.run` too), and `fs.mkdirSync('a/b', { recursive: true })` never returned. Both now show in `readdir('/')`.

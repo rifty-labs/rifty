@@ -206,6 +206,19 @@ export function bootRuntimeWorker(
     if (backend === 'memory')
       post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
 
+    // The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts.
+    for (const dir of ['/workspace', '/tmp']) {
+      const fs = syncMirror();
+      if (fs.statSyncOrNull(dir)?.isDirectory) continue;
+      try {
+        fs.mkdirSync(dir, {});
+      } catch (err) {
+        // Saved bytes in its place stay the user's: the sandbox opens, so they can be moved.
+        const reason = err instanceof Error ? err.message : String(err);
+        post({ type: 'stderr', chunk: `[rifty] cannot make the directory ${dir}: ${reason}\n` });
+      }
+    }
+
     // Preload the QuickJS WASM engine into the boot promise (ADR-0142) so a
     // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready
     // (`getQuickJsModuleSync`). Eval awaits `boot`, so an early eval calling
