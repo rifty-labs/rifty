@@ -20,9 +20,9 @@ test('a page gets the HTML it fetches as Node sends it, and a document made of i
 }) => {
   test.setTimeout(90_000);
   const node = await previewFetchedExpected(browser);
-  const blocked: string[] = [];
+  const refused: string[] = [];
   page.on('console', (message) => {
-    if (/^Blocked/.test(message.text())) blocked.push(message.text());
+    if (/^Blocked script|inline script/.test(message.text())) refused.push(message.text());
   });
   await gotoHarness(page);
   await bootOwner(page, {
@@ -55,8 +55,8 @@ test('a page gets the HTML it fetches as Node sends it, and a document made of i
     }, `/preview/${PORT}/`);
     const rules = await prefetchedByRules(page, new URL(`/preview/${PORT}/`, page.url()).href);
     expect({ page: rifty, rules }).toEqual(node);
-    // A frame that runs no script is not given one.
-    expect(blocked).toEqual([]);
+    // Once for the frame of a page whose policy forbids it, never for one that runs no script.
+    expect(refused).toEqual([expect.stringContaining('Content Security Policy')]);
   } finally {
     await closeOwner(page);
   }

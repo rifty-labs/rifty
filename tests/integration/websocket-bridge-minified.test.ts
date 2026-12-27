@@ -27,6 +27,7 @@ const { webSocketBridgeClientScript } = await import(
 it('ships without comments, indentation and long local names', () => {
   const text = webSocketBridgeClientScript({ previewPort: 5173 });
   expect(text.split('\n').length).toBeLessThan(5);
+  // 12 000 until it went into the documents a page makes too (ADR-0189 §7): 1 100 more.
   expect(text.length).toBeLessThan(13_500);
 });
 

@@ -139,6 +139,9 @@ const dom = async () => {
   return { ...seen, errors };
 };
 
+/** A page whose policy comes behind the preview's script, and holds for its frames: it goes on. */
+const strict = () => said(() => { shown(frame({ src: '/strict' })); });
+
 /** Nobody has the window of this one. */
 const alone = (html) => {
   const channel = new BroadcastChannel('child');
@@ -182,6 +185,7 @@ globalThis.result = {
   fetched: await documents(fetched),
   empty: await empty(),
   dom: await dom(),
+  strict: await strict(),
   alone: await alone(fetched),
   ahead: {
     prefetch: await ahead('<link rel="prefetch" href="/child?ahead">'),

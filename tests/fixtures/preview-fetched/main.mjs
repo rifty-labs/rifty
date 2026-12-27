@@ -22,6 +22,16 @@ const child = `<!doctype html><html lang="en"><head><title>child</title></head><
 </script></body></html>`;
 
 const HTML = 'text/html; charset=utf-8';
+/** Its frame is there while its nodes change, each in a task of its own. */
+const strict = `const element = document.body.appendChild(document.createElement('iframe'));
+let left = 20;
+const { port1, port2 } = new MessageChannel();
+port1.onmessage = () => {
+  document.body.append('x');
+  if (left--) port2.postMessage(0);
+  else parent.postMessage('done ' + element.contentDocument.childNodes.length, '*');
+};
+port2.postMessage(0);`;
 const answers = {
   html: [HTML, ITEM],
   'html in latin1': ['text/html; charset=latin1', Buffer.from(ITEM, 'latin1')],
@@ -52,6 +62,12 @@ http
     else if (pathname === '/names') send('application/json', JSON.stringify(Object.keys(answers)));
     else if (pathname === '/answer') send(...answers[searchParams.get('name')]);
     else if (pathname === '/plain') send('application/json', JSON.stringify(child));
+    else if (pathname === '/strict')
+      send(
+        HTML,
+        `<!doctype html><meta http-equiv="content-security-policy" content="script-src 'self'"><body><script src="/strict.js"></script>`,
+      );
+    else if (pathname === '/strict.js') send('text/javascript', strict);
     else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
     // Of a prefetch by rules nothing tells the page.
     else if (pathname === '/prefetched') prefetched.promise.then(() => res.end());
