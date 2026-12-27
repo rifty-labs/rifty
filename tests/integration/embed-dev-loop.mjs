@@ -14,6 +14,33 @@ export function hasWorkbenchClaim(page) {
   );
 }
 
+// Restarts reuse worker URLs. Record distinct lifetimes before navigation.
+export function trackProjectWorkers(page) {
+  const events = [];
+  const start = Date.now();
+  const record = (event) => events.push(`+${Date.now() - start}ms ${event}`);
+  let next = 0;
+  page.on('worker', (worker) => {
+    const id = ++next;
+    record(`worker ${id} opened ${worker.url()}`);
+    worker.on('close', () => record(`worker ${id} closed`));
+  });
+  page.on('console', (message) => {
+    if (message.text().includes('Workbench close failed')) record(message.text());
+  });
+  return async function expectWorkersClosed() {
+    try {
+      await expect
+        .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
+        .toEqual([]);
+    } catch (error) {
+      record(`Workbench claim held: ${await hasWorkbenchClaim(page).catch(String)}`);
+      console.error(events.join('\n'));
+      throw error;
+    }
+  };
+}
+
 async function livePreview(page, open, message) {
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -35,13 +62,11 @@ async function livePreview(page, open, message) {
   return { app, url: response.url() };
 }
 
-async function closeProject(page, url) {
+async function closeProject(page, url, expectWorkersClosed) {
   await button(page, 'Close project').click();
   await expect(button(page, 'Open project')).toBeVisible();
   await expect(page.locator(preview)).toHaveCount(0);
-  await expect
-    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
-    .toEqual([]);
+  await expectWorkersClosed();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   const retired = await page.evaluate(async (path) => {
     const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
@@ -189,6 +214,7 @@ async function nameFile(page, action, name) {
 
 /** Fresh Chromium page on the packed app. */
 export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr }) {
+  const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (entry) => {
@@ -235,7 +261,7 @@ export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr 
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(first.app).toHaveText(message);
-  await closeProject(page, first.url);
+  await closeProject(page, first.url, expectWorkersClosed);
 
   const beforeReopen = registryResponses.length;
   const reopened = await reopenProject(page, message);
@@ -251,6 +277,6 @@ export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr 
   await expect(button(page, 'renamed.txt')).toHaveCount(0);
   await expect(page.locator(editor)).toHaveCount(0);
   await expect(button(page, 'Rename')).toHaveCount(0);
-  await closeProject(page, reopened.url);
+  await closeProject(page, reopened.url, expectWorkersClosed);
   assert.deepEqual(errors, []);
 }
