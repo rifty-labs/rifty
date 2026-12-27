@@ -7,17 +7,25 @@ export function createSandboxEvents() {
     handlers.add(handler);
     return () => handlers.delete(handler);
   };
+  // A handler may cause the next event (`stopResident()`): every handler hears this one first.
+  const waiting: (() => void)[] = [];
+  const inTurn = (step: () => void): void => {
+    if (waiting.push(step) > 1) return;
+    for (const next of waiting) next();
+    waiting.length = 0;
+  };
   return {
     on,
-    clear: () => handlers.clear(),
-    emit(event: RuntimeEvent) {
-      for (const handler of handlers) {
-        try {
-          handler(event);
-        } catch (error) {
-          console.error('runtime listener threw', error);
+    clear: () => inTurn(() => handlers.clear()),
+    emit: (event: RuntimeEvent) =>
+      inTurn(() => {
+        for (const handler of handlers) {
+          try {
+            handler(event);
+          } catch (error) {
+            console.error('runtime listener threw', error);
+          }
         }
-      }
-    },
+      }),
   };
 }

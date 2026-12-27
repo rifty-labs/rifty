@@ -339,7 +339,7 @@ export function bootRuntimeWorker(
           fs,
           invalidate,
           flush: flushWorkerFs,
-          times: isSandboxToolchainRealm(),
+          changes: isSandboxToolchainRealm(),
         });
         post({ type: 'fs-result', result });
         break;

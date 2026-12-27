@@ -500,13 +500,12 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
     await runtimeWorker.evalTurn();
-    const fs = projectContext.host(project.readonlyPaths);
     const fsResult = await handleWorkerFsRequest(request.input.request, {
-      fs: noCoiNpmImageUrl() === undefined ? fs : linkView(fs),
+      fs: linkView(projectContext.host(project.readonlyPaths)),
       // A running command's `require` keeps what it loaded, as in Node; its end drops the cache.
       invalidate: () => besideCommand() || invalidateRuntimeWorkerModules(),
       flush: flushProject,
-      times: true,
+      changes: true,
     });
     return { fsResult };
   }

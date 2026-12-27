@@ -562,7 +562,10 @@ async function bootToolchainSandbox(
           });
         });
       } catch (error) {
-        if (ready && target === current && !target.isReady()) activation = null;
+        if (ready && target === current && !target.isReady()) {
+          activation = null;
+          previews.clear();
+        }
         throw error;
       }
     },

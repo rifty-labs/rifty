@@ -156,10 +156,15 @@ test("no-COI: the page's writes beside a command outlive a forced Stop in memory
   await open(page);
   const value = await page.evaluate(async () => {
     const { sandbox, start } = Reflect.get(globalThis, 'seen') as Seen;
+    const project = sandbox.project({ root: '/app' });
+    const { fs } = project;
+    for (const name of ['old', 'kept', 'new/a.txt']) await fs.writeFile(name, 'first');
+    await project.run(`node -e "fs.symlinkSync('kept', 'link')"`).completion;
     const run = await start('stuck');
-    const { fs } = sandbox.project({ root: '/app' });
     await sandbox.fs.writeFile('/app/raw.txt', 'raw');
     await fs.writeFile('project.txt', 'project');
+    await fs.writeFile('old/a.txt', 'under old');
+    await fs.writeFile('link/a.txt', 'by link');
     const stuck = new Promise<void>((resolve) => {
       run.onOutput(({ chunk }) => {
         if (chunk.includes('stuck')) resolve();
@@ -168,11 +173,41 @@ test("no-COI: the page's writes beside a command outlive a forced Stop in memory
     await fs.writeFile('step', '1');
     await stuck;
     const { status, worker } = await run.stop();
-    const files = [await fs.readFile('raw.txt', 'utf8'), await fs.readFile('project.txt', 'utf8')];
+    const files: Record<string, string> = {};
+    for (const name of ['raw.txt', 'project.txt', 'old/a.txt', 'new/a.txt', 'kept'])
+      files[name] = await fs.readFile(name, 'utf8');
     sandbox.dispose();
     return { status, worker, files };
   });
-  expect(value).toEqual({ status: 'cancelled', worker: 'replaced', files: ['raw', 'project'] });
+  const files = {
+    'raw.txt': 'raw',
+    'project.txt': 'project',
+    'old/a.txt': 'under old',
+    'new/a.txt': 'by link',
+    kept: 'first',
+  };
+  expect(value).toEqual({ status: 'cancelled', worker: 'replaced', files });
+});
+
+test('no-COI: `project.fs` follows a link, to a readonly path too', async ({ page }) => {
+  await open(page);
+  const value = await page.evaluate(async () => {
+    const { sandbox } = Reflect.get(globalThis, 'seen') as Seen;
+    const project = sandbox.project({ root: '/app' });
+    const { exitCode } = await project.run(`node -e "fs.symlinkSync('locked/a.txt', 'link')"`)
+      .completion;
+    const closed = sandbox.project({ root: '/app', readonlyPaths: ['locked'] });
+    const refused = await closed.fs.writeFile('link', 'no').then(
+      () => 'done',
+      (error: { code?: string }) => error.code,
+    );
+    const before = await closed.fs.readFile('link', 'utf8');
+    await project.fs.writeFile('link', 'b');
+    const after = await sandbox.fs.readFile('/app/locked/a.txt', 'utf8');
+    sandbox.dispose();
+    return { exitCode, refused, before, after };
+  });
+  expect(value).toEqual({ exitCode: 0, refused: 'EROFS', before: 'a', after: 'b' });
 });
 
 test('no-COI: a flush beside a command is on disk when it answers', async ({ page }) => {

@@ -740,7 +740,8 @@ describe('createSandbox', () => {
         }
         postMessage(message: HostMessage) {
           if (message.type === 'fs' && message.request.op === 'writeFile') {
-            this.emit({ type: 'fs-result', result: { id: message.request.id, ok: true } });
+            const changed = { at: [message.request.path], times: {} };
+            this.emit({ type: 'fs-result', result: { id: message.request.id, ok: true, changed } });
           }
           if (message.type !== 'toolchain') return;
           const request = message.request;

@@ -158,6 +158,61 @@ test('no-COI: no port is told after its Worker: restart, stopResident, the end, 
   ]);
 });
 
+test('no-COI: each listener hears the ports in order, also where one stops the program', async ({
+  page,
+}) => {
+  await open(page);
+  const heard = await page.evaluate(async (port) => {
+    const { sandbox } = Reflect.get(globalThis, 'seen') as Seen;
+    const heard: string[] = [];
+    let stopped: Promise<unknown> | undefined;
+    sandbox.runtime.on((event) => {
+      if (event.type === 'ports' && event.ports.length > 0) stopped = sandbox.stopResident();
+    });
+    sandbox.runtime.on((event) => {
+      if (event.type === 'ports') heard.push(event.ports.map((open) => open.port).join());
+      if (event.type === 'exit') heard.push(event.reason);
+    });
+    await sandbox.project({ root: '/app' }).run(`node ports.mjs ${port}`).completion;
+    await stopped;
+    sandbox.dispose();
+    return heard;
+  }, PORT + 7);
+  expect(heard).toEqual([`${PORT + 7}`, '', 'reset']);
+});
+
+test('no-COI: a Worker given up after a `runBin` tells its ports closed', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(async (port) => {
+    const { sandbox, next } = Reflect.get(globalThis, 'seen') as Seen;
+    // It leaves the process changed for good, so its Worker is not used again.
+    await sandbox.fs.writeFile(
+      '/app/ports.mjs',
+      `import { Worker } from 'node:worker_threads';
+Object.defineProperty(process, 'arch', { value: 'other', configurable: false });
+new Worker('./none.cjs');`,
+    );
+    await sandbox.runtime.eval(
+      `require('node:http').createServer((_, res) => res.end('eval')).listen(${port}); void 0`,
+    );
+    const events = [await next()];
+    const run = { cwd: '/app', binPath: '/app/node_modules/.bin/ports', args: [] };
+    const refused = await sandbox.toolchain.runBin(run).then(
+      () => false,
+      () => true,
+    );
+    events.push(await next());
+    const ready = sandbox.runtime.isReady();
+    sandbox.dispose();
+    return { events, refused, ready };
+  }, PORT + 8);
+  const events = [
+    [`${PORT + 8}`, ['eval']],
+    ['', []],
+  ];
+  expect(seen).toEqual({ events, refused: true, ready: false });
+});
+
 test('no-COI: real `npm run dev` of Next 16 is shown by its event, an edit is a hot update', async ({
   page,
   baseURL,

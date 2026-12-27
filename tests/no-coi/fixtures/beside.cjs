@@ -48,7 +48,11 @@ const modes = {
     }
     process.disconnect?.();
   },
+  /** Changes what the page's image of the tree has, before the page writes there. */
   async stuck() {
+    fs.unlinkSync('old');
+    fs.unlinkSync('link');
+    fs.symlinkSync('new', 'link');
     await step(1);
     console.log('stuck');
     for (;;);
