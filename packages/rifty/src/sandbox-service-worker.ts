@@ -5,6 +5,9 @@ import {
   registerPreview,
 } from '@riftydev/net/page';
 import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_ROUTING_VERSION,
   type SerializedRequest,
   type SerializedResponse,
   type ServiceWorkerRegistrationResult,
@@ -154,8 +157,41 @@ export function previewCapability<T extends { readonly feature: string }>(
   };
 }
 
+/** A Service Worker replaced meanwhile answers nothing; the bridge names its port to the next one. */
+const ROUTED_WAIT_MS = 5_000;
+
+/**
+ * The Service Worker has read what this page posted before. A request goes to it past the page's
+ * messages, so a port just named may still be unknown there: 503. At once where none controls the
+ * page.
+ */
+function messagesRead(): Promise<void> {
+  const controller = globalThis.navigator?.serviceWorker?.controller;
+  if (!controller) return Promise.resolve();
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const done = (): void => {
+      clearTimeout(timer);
+      port1.close();
+      resolve();
+    };
+    const timer = setTimeout(done, ROUTED_WAIT_MS);
+    port1.onmessage = done;
+    controller.postMessage(
+      { type: SW_PING, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
+      [port2],
+    );
+  });
+}
+
+export interface ToolchainPreview {
+  /** Its URL works. */
+  readonly routed: Promise<void>;
+  tear(): void;
+}
+
 /** Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. */
-export function mountToolchainPreview(port: number, ownerToken: string): () => void {
+export function mountToolchainPreview(port: number, ownerToken: string): ToolchainPreview {
   // Its Worker has no table of ports; the page may have one, of a Workbench.
   const bridge = bridgeCrossRealmPreview(port, { table: false });
   const unregister = registerPreview(port, bridge);
@@ -178,9 +214,12 @@ export function mountToolchainPreview(port: number, ownerToken: string): () => v
     },
     { ownerToken, ports: [port] },
   );
-  return (): void => {
-    tearSw();
-    unregister();
-    bridge.dispose();
+  return {
+    routed: messagesRead(),
+    tear() {
+      tearSw();
+      unregister();
+      bridge.dispose();
+    },
   };
 }

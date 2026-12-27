@@ -578,7 +578,7 @@ async function bootToolchainSandbox(
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
-      return previews.mount(resident.port);
+      return await previews.mount(resident.port);
     },
   };
   Object.defineProperty(runtime, 'toolchain', {
@@ -670,7 +670,7 @@ async function bootToolchainSandbox(
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;
-        resident = previews.mount(started.port);
+        resident = await previews.mount(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
       }

@@ -1,5 +1,9 @@
 import type { RuntimeEvent } from '@riftydev/runtime-js';
-import { PREVIEW_BASE, mountToolchainPreview } from './sandbox-service-worker.ts';
+import {
+  PREVIEW_BASE,
+  type ToolchainPreview,
+  mountToolchainPreview,
+} from './sandbox-service-worker.ts';
 
 /** Ports the net gives a `listen(0)`: opened again, such a server has another one. */
 const EPHEMERAL_MIN = 49152;
@@ -9,45 +13,60 @@ const EPHEMERAL_MIN = 49152;
  * once its URL works.
  */
 export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeEvent) => void) {
-  const mounts = new Map<number, () => void>();
+  const mounts = new Map<number, ToolchainPreview>();
   /** `startBin`'s own. */
   const asked = new Set<number>();
+  const routed = new Set<number>();
+  /** All the Worker has open now. */
+  let open: readonly number[] = [];
   let told = '';
   const tear = (port: number): void => {
-    mounts.get(port)?.();
+    mounts.get(port)?.tear();
     mounts.delete(port);
+    routed.delete(port);
   };
-  const tell = (ports: readonly number[]): void => {
-    if (ports.join() === told) return;
-    told = ports.join();
+  /** The set as it is now, once each URL in it works; what it was meanwhile is not told. */
+  const tell = (): void => {
+    if (open.join() === told || !open.every((port) => routed.has(port))) return;
+    told = open.join();
     emit({
       type: 'ports',
-      ports: ports.map((port) => ({ port, previewUrl: `${PREVIEW_BASE}${port}/` })),
+      ports: open.map((port) => ({ port, previewUrl: `${PREVIEW_BASE}${port}/` })),
     });
   };
-  const mount = (port: number): { readonly port: number; readonly previewUrl: string } => {
-    if (!mounts.has(port)) mounts.set(port, mountToolchainPreview(port, ownerToken));
-    return { port, previewUrl: `${PREVIEW_BASE}${port}/` };
+  const mount = (port: number): ToolchainPreview => {
+    const mounted = mounts.get(port);
+    if (mounted !== undefined) return mounted;
+    const preview = mountToolchainPreview(port, ownerToken);
+    mounts.set(port, preview);
+    void preview.routed.then(() => {
+      if (mounts.get(port) !== preview) return;
+      routed.add(port);
+      tell();
+    });
+    return preview;
   };
   return {
-    mount(port: number) {
+    async mount(port: number): Promise<{ readonly port: number; readonly previewUrl: string }> {
       asked.add(port);
-      return mount(port);
+      await mount(port).routed;
+      return { port, previewUrl: `${PREVIEW_BASE}${port}/` };
     },
-    /** All the Worker has open now. */
     show(ports: readonly number[]): void {
+      open = ports;
       for (const port of ports) mount(port);
       // Another closed port keeps its preview: a dev server that restarts opens it again, and its page
       // reloads at once.
       for (const port of [...mounts.keys()])
         if (port >= EPHEMERAL_MIN && !ports.includes(port) && !asked.has(port)) tear(port);
-      tell(ports);
+      tell();
     },
     /** The Worker is gone. */
     clear(): void {
       for (const port of [...mounts.keys()]) tear(port);
       asked.clear();
-      tell([]);
+      open = [];
+      tell();
     },
   };
 }

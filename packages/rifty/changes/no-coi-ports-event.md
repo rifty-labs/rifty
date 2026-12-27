@@ -4,3 +4,4 @@
 - no-COI: `project.fs` follows links (was: `ELINK`); a readonly path stays readonly through one.
 - `sandbox.runtime.on`: a listener that causes the next event (`stopResident()`) no longer has the others hear them in the wrong order.
 - `sandbox.runtime.writeFile` that fails (a directory at the path) is told on `stderr`; it ended the program that ran as an error nobody handled.
+- no-COI: `startBin` and `restart()` resolve once the Service Worker knows the port: a `fetch` of `previewUrl` right after was at times 503 beside another preview (ADR-0694).

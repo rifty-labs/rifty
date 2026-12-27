@@ -110,6 +110,53 @@ test("no-COI: a command's ports, a process's too, are told with a preview that w
   expect(left).toBe(0);
 });
 
+test('no-COI: a port is told once the Service Worker knows it, also behind the messages of the page', async ({
+  page,
+}) => {
+  await open(page);
+  const answers = await page.evaluate(async () => {
+    const { sandbox } = Reflect.get(globalThis, 'seen') as Seen;
+    const asked = new Map<number, Promise<string>>();
+    let all = () => {};
+    const told = new Promise<void>((resolve) => {
+      all = resolve;
+    });
+    sandbox.runtime.on((event) => {
+      if (event.type !== 'ports') return;
+      for (const { port, previewUrl } of event.ports) {
+        if (asked.has(port) || asked.size === 30) continue;
+        const answer = fetch(`${previewUrl}next`).then((response) => response.text());
+        asked.set(port, answer);
+        // The next port is named behind these; a request goes to the Service Worker past them.
+        for (let i = 0; i < 3000; i += 1)
+          navigator.serviceWorker.controller?.postMessage({ own: i });
+        void answer.then((text) => {
+          if (text !== 'ok' || port === 6129) all();
+        });
+      }
+    });
+    await sandbox.fs.writeFile(
+      '/app/chain.mjs',
+      `import http from 'node:http';
+const open = (port) => http.createServer((req, res) => {
+  res.end('ok');
+  if (req.url === '/next') open(port + 1);
+}).listen(port);
+open(6100);`,
+    );
+    sandbox
+      .project({ root: '/app' })
+      .run('node chain.mjs')
+      .completion.catch(() => {});
+    await told;
+    const texts = await Promise.all(asked.values());
+    sandbox.dispose();
+    return texts;
+  });
+  expect(answers.filter((answer) => answer !== 'ok')).toEqual([]);
+  expect(answers.length).toBe(30);
+});
+
 test('no-COI: no port is told after its Worker: restart, stopResident, the end, dispose', async ({
   page,
 }) => {
