@@ -2,7 +2,7 @@
 
 Hand-maintained public claim surface for `vitest run` inside the rifty browser shell. The claim is
 exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592), run through the
-installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
+installed `.bin/vitest`, COI only (without COI: Vitest 5 and 4 on Vite 7, see that section); rows cite an end-to-end fixture whose expected lines, counts and
 exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
 2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 
@@ -42,6 +42,16 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Watch mode (`vitest` without `run`) | ⚠️ | Bare `vitest` typed in a terminal tab reads the terminal (a TTY, process.md "Terminal stdin is a TTY") and watches, as Node 24.16.0 under a PTY with a clean env: `DEV`, the passing run, `Waiting for file changes`; `h` prints the help, Enter reruns all, `q` exits 0 (`vitest-run.spec.ts`). Runs the Workbench or an agent start, and piped stdin, get a non-TTY stdin: bare `vitest` runs once, as Node with piped stdin (`vitest < empty-stdin`, exit 0). Not claimed: file-change reruns, the other keys (`p`, `t`, `f`, `u`, `w`, `b`), `--watch` (untested, no named ceiling on its path) |
 | Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
 
+## Without cross-origin isolation
+
+| Feature | Status | Notes |
+|---|---|---|
+| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
+| Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) |
+| `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
+| Vitest 3 | ❌ | No test runs: with 3.2.7 on Vite 7 each file fails on a `TypeError` in its pool |
+| Vite 5 and 6, so Vitest 2 | ❌ | `npm install` refuses their esbuild: `Not implemented: esbuild.version` (`backlog/npm-client/no-coi-esbuild-older-ranges`) |
+
 ## Test Sources
 
 - `tests/e2e/vitest-run.spec.ts` — the scenario in Chromium: install, failing and fixed runs on both
@@ -65,7 +75,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
   `cases/process/esm-named-members*.case.ts`, `cases/modules/builtin-loud-members-link.case.ts`,
   `cases/child_process/pool-worker-loud-members.case.ts`, `cases/modules/global-computed-key-*.case.ts`;
   `tests/conformance/modules/global-computed-key-guard*.test.ts`
-- jsdom without COI: `tests/no-coi/no-coi-shared-memory.spec.ts`
+- Without COI: `tests/no-coi/no-coi-vitest.spec.ts`; jsdom: `tests/no-coi/no-coi-shared-memory.spec.ts`
 - jsdom: `tests/browser-unit/jsdom.spec.ts`, `tools/node-parity-runner/cases/vm/dont-contextify.case.ts`
 - happy-dom: `tests/browser-unit/happy-dom.spec.ts`,
   `tools/node-parity-runner/cases/net/replaced-fetch-classes.case.ts`
