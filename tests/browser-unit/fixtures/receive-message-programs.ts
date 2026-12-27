@@ -411,6 +411,16 @@ const PORT_CLOSE_PHASE = eachInAProcess(`  'each in the context of its channel':
     };
     setImmediate(next);
   },
+  'channels one after another do not keep it off': async () => {
+    let done = 0;
+    let first;
+    for (let i = 0; i < 300; i++) {
+      const { port1, port2 } = new MessageChannel();
+      await new Promise((resolve) => { port1.onmessage = resolve; port2.postMessage(1); port2.close(() => { done += 1; }); });
+      if (done && first === undefined) first = i;
+    }
+    console.log(first < 5);
+  },
   'inside a close': () => a.close(() => {
     console.log('close');
     new MessageChannel().port1.close(log('inner'));
