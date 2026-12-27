@@ -78,7 +78,10 @@ export interface EvalOptions {
 export interface RuntimeController {
   /** Console-oriented evaluation: prints the expression value; success returns value undefined. */
   eval(code: string, options?: EvalOptions): Promise<EvalResult>;
-  /** Worker-realm fs RPC (ADR-0131): the VFS the guest's `node:fs` sees; paths: {@link RuntimeFs}. */
+  /**
+   * Worker-realm filesystem RPC (ADR-0131) — reads/writes the authoritative
+   * VFS the guest's `node:fs` sees. See {@link RuntimeFs} for path semantics.
+   */
   readonly fs: RuntimeFs;
   /** Send raw terminal stdin to the runtime Worker's `process.stdin`. */
   writeStdin(data: string | Uint8Array): void;

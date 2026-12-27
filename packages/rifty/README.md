@@ -674,8 +674,11 @@ slow) may be lost without counting in `unflushedWrites` (backlog
 `await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
 before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
 unknown effects; one still awaiting the Worker's readiness: "Runtime is not running",
-`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`, once the Worker is let go;
-a `restart()`/`stopResident()` in progress rejects "Sandbox was disposed during restart"),
+`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`, once
+the Worker is let go, `cancelled` if `run.stop()` was called on it; a
+`restart()`/`stopResident()` in progress rejects "Sandbox was disposed during restart", with
+`WorkerTerminated` while it awaits an answer of its replacement Worker (handshake, restore,
+relaunch), or with a rejecting `beforeStart` callback's own error),
 preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
 Worker is let go only once its files are on disk, with the bounds, exceptions and window of
 `restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` write in flight at the
@@ -685,7 +688,9 @@ the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog
 `flush-wait-serves-sibling-realms`); such a request's write is code running during the flush
 (above): it may be lost without counting. Await `dispose()` before reusing the port or the
 namespace. Memory
-storage and generic mode let the Worker go within the call. `sandbox.runtime.dispose()` is the
+storage and generic mode let the Worker go within the call; generic mode counts no writes and
+resolves `{unflushedWrites: false}` (a `sandbox.fs` call in flight still rejects `WorkerTerminated`
+with unknown effects). `sandbox.runtime.dispose()` is the
 same call, typed `void`. Before opening the same namespace again, here or in another tab, await
 it: unawaited, the opening waits at the writer guard, and a flush that outlasts its
 `startupTimeoutMs` rejects it, retryable once disposed (nothing is lost or torn): `occupied`

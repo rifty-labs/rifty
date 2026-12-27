@@ -247,17 +247,19 @@ test('dispose() over a CPU-wedged Worker: let go at the liveness bound, unflushe
   expect(observed.ms).toBeLessThan(2.5 * RESTART_LIVENESS_TIMEOUT_MS);
 });
 
-/** Runs `command` in a project at `/res` until it prints ENTERED, then disposes; the times count
- * from the dispose() call. The command's completion is the disposal's to end (no cycle: the
- * disposal never waits on it). */
-const commandAtDispose = (command: string) => `
+/** Runs `command` in a project at `/res` until its output holds `marker`, then disposes; the times
+ * count from the dispose() call. The command's completion is the disposal's to end (no cycle: the
+ * disposal never waits on it). `spin.js` prints from inside a loop that never yields: `TICK 2`
+ * proves it is spinning when dispose() lands. */
+const commandAtDispose = (command: string, marker: string) => `
     const project = sandbox.project({ root: '/res' });
     await project.fs.writeFile('package.json', '{"name":"res","version":"1.0.0"}');
-    await project.fs.writeFile('spin.js', "process.stdout.write('ENTERED\\\\n'); setTimeout(() => { while (true); }, 50);");
+    await project.fs.writeFile('spin.js', "let n = 0, next = Date.now(); for (;;) if (Date.now() >= next) { process.stdout.write('TICK ' + n++ + '\\\\n'); next += 100; }");
     let entered;
     const entrance = new Promise((resolve) => { entered = resolve; });
     const active = project.run(${JSON.stringify(command)});
-    active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); });
+    let out = '';
+    active.onOutput(({ chunk }) => { out += chunk; if (out.includes(${JSON.stringify(marker)})) entered(); });
     await Promise.race([entrance, active.completion.then(() => { throw new Error('command never entered'); })]);
     const called = performance.now();
     let disposedMs = -1;
@@ -291,7 +293,7 @@ test('dispose() while a project command waits on I/O: let go at once; the comman
     page,
     'kit-dispose-command',
     listen,
-    commandAtDispose('echo ENTERED && sleep 20'),
+    commandAtDispose('echo ENTERED && sleep 20', 'ENTERED'),
   );
   expect(observed).toMatchObject({ report: { unflushedWrites: true }, outcome: failedAsOnMain });
   // Busy is answered at once: no liveness wait.
@@ -299,7 +301,7 @@ test('dispose() while a project command waits on I/O: let go at once; the comman
   expect(observed.completedMs).toBeGreaterThanOrEqual(observed.disposedMs);
 });
 
-test('dispose() while a project command holds the CPU: within the liveness bound; the command fails as on main, at the termination', async ({
+test('dispose() while a project command holds the CPU: let go at the liveness bound; the command fails as on main, at the termination', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -308,12 +310,13 @@ test('dispose() while a project command holds the CPU: within the liveness bound
     page,
     'kit-dispose-command-cpu',
     listen,
-    commandAtDispose('node spin.js'),
+    commandAtDispose('node spin.js', 'TICK 2'),
   );
   expect(observed).toMatchObject({ report: { unflushedWrites: true }, outcome: failedAsOnMain });
-  // The spinning child runs in its own Worker: the toolchain Worker still answers busy, at once
-  // (1.7 ms measured); a loop that held the toolchain Worker itself is the CPU-wedged row's bound.
-  expect(observed.disposedMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
+  // The spinning child holds the probe's answer: let go at the bound (1000.5 ms measured), never
+  // waiting on the command. A timer never fires early; the upper threshold sits ≥2× from the reading.
+  expect(observed.disposedMs).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.disposedMs).toBeLessThan(2.5 * RESTART_LIVENESS_TIMEOUT_MS);
   expect(observed.completedMs).toBeGreaterThanOrEqual(observed.disposedMs);
 });
 

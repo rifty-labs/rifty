@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: During the OPFS flush wait of restart(), stopResident() and dispose() the guest's servers still answer the origin's other realms
 created: 2026-12-27
-why: The page stops sending at the call, but the old Worker's servers keep answering other sandboxes and tabs of the origin and hold their ports until terminate (usually ms, up to 30 s); after the call a disposed or stopped resident still serves, a rebind gets EADDRINUSE, and a served request's write may be lost while unflushedWrites says false
+why: The page stops sending at the call, but the old Worker's servers keep answering other sandboxes and tabs of the origin and hold their ports until terminate (usually ms, up to 30 s); after the call a disposed or stopped resident still serves, a rebind gets EADDRINUSE (unless the claim's denial misses its deadline, backlog listen-claim-window-busy-owner), and a served request's write may be lost while unflushedWrites says false
 sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, packages/rifty/README.md, tests/no-coi/sdk-dispose-flush.fault.spec.ts]
 code: [packages/rifty/src/sandbox-restart.ts, packages/net/src/registry.ts, packages/net/src/cross-realm/loopback.ts, packages/net/src/cross-realm/port-claim.ts, packages/net/src/cross-realm/realm-life.ts, packages/workbench/src/workers/no-coi-owner-core.ts]
 ---
