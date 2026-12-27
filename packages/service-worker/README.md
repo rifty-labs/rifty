@@ -25,10 +25,8 @@ ADR-0622 2026-12-26.
 ### Preview routing — `/preview/<port>/...`
 
 The SW intercepts `/preview/<port>/...` fetches in the controlled page and
-forwards them to whichever realm owns the registered `@riftydev/net` listener on
-that port. The default owner binding is port-aware (ADR-0123): a Worker client
-that announces the controlling window's `ownerToken` plus `ports: [port]` wins,
-otherwise routing falls back to the historical first controlled window bridge.
+forwards them to the window whose `setupPreviewBridge` serves that port. A Worker
+owns no preview port (ADR-0123).
 
 - URL convention + upstream `localhost:<port>` Host synthesis:
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
@@ -48,7 +46,7 @@ otherwise routing falls back to the historical first controlled window bridge.
   0.12.0 with a current `sw.js`), or by the page's own `rifty:preview:request` listener,
   gets that 503 unless it replies in the task that delivered the request (synchronously or in
   a microtask); a later reply wins only if it lands before the page's zero-delay timer, which
-  nothing guarantees. Worker owners do not reply through the page: neither affected nor covered.
+  nothing guarantees.
 - Cross-realm scope statement: ADR-0017.
 
 ### A page's own address
@@ -104,13 +102,12 @@ and the preview `fetch` resolves to an HTTP 502 carrying that message.
 
 ### Owner binding / resolver
 
-`PreviewOwnerBinding` is the strategy that names the realm an intercepted
+`PreviewOwnerBinding` is the strategy that names the client an intercepted
 preview fetch should be forwarded to and gates readiness before dispatch.
-`PortAwareOwnerBinding` is the default: it resolves the controlling window
-first, reads that window's `ownerToken`, asks `WorkerOwnerBinding` for a Worker
-that claimed the matching `(ownerToken, port)`, then falls back to
-`FirstWindowOwnerBinding` for page-owned previews. `FirstWindowOwnerResolver`
-still documents the historical window path: prefer `FetchEvent.clientId`, then
+`FirstWindowOwnerBinding` is the default: a page's own request goes to that page, one
+of a preview document to the ready window that named the port; two of them are
+ambiguous and get 503. A window that named no port is found by
+`FirstWindowOwnerResolver`: prefer `FetchEvent.clientId`, then
 fall back to a controlled window with a one-shot `console.warn`. When the first
 fallback candidate is not ready, the binding prefers an already-ready window so a
 copied top-level preview tab does not steal its own preview request from the
@@ -119,13 +116,8 @@ rationale. `ownsTogether` (optional) says whether two ports are of one project: 
 from one to the other then stays in the preview.
 
 Copied top-level preview URLs (`/preview/<port>/` opened outside the playground
-shell) may have no controlling window owner token, or the browser may enumerate
-the new preview tab before the playground shell. For that case, the window
-binding prefers a ready playground window; the default binding may also route
-directly to a Worker when exactly one live Worker claims the requested port. If
-multiple Workers claim the same port under different owner tokens, the URL is
-ambiguous and the SW refuses to pick a winner, preserving ADR-0123 multi-window
-isolation.
+shell) may be enumerated by the browser before the playground shell: the binding
+prefers a ready playground window.
 
 ### Ready-clients registry / handshake
 
@@ -161,11 +153,10 @@ context that routes root-relative iframe requests to the same preview port
 by iframe `clientId` (kept over a SW restart), the client's creation URL, the page that started a navigation
 without a client, or same-origin `/preview/<port>/` request referrer, and
 (c) the owner-fallback and owner-scoping rules in the
-preview owner bindings, including the unambiguous Worker fallback for copied
-top-level preview URLs and the ready-window preference for no-clientId fallback.
+preview owner bindings, including the ready-window preference for no-clientId fallback.
 Bumping requires: changes to the URL regex shape, the `synthesizePreviewUrl`
-return shape / synthesized Host, the preview-frame port-context rule, the resolver fallback order, the Worker
-claim scope, or the mismatch / one-shot-warn dedup key shape.
+return shape / synthesized Host, the preview-frame port-context rule, the resolver fallback order, the window
+port claim scope, or the mismatch / one-shot-warn dedup key shape.
 
 ADR-0040 is the source-of-truth for the split; ADR-0031 is the
 predecessor that established the per-frame contract; ADR-0016 covers
@@ -188,13 +179,10 @@ got)` pairs so a host can distinguish frame-skew from routing-skew.
 
 ## See also
 
-- ADR-0011 — kernel + worker-as-process model (M11 prerequisite for the
-  Worker-aware owner resolver).
 - ADR-0016 — SW source-of-truth in TypeScript.
 - ADR-0017 — `@riftydev/net` cross-realm scope and the streaming rewrite that
   unblocks the body-transport upgrades scheduled for M12.
 - ADR-0031 — per-frame `version` validation.
 - ADR-0036 — preview-protocol addressing primitives live in `@riftydev/io`.
-- ADR-0123 — port-aware preview owner routing: Worker-owned `(ownerToken, port)`
-  routes go directly SW→Worker, while page-owned previews keep the first-window
-  fallback.
+- ADR-0123 — ports are told apart by project (`ownerToken`); its Worker owners
+  are gone.

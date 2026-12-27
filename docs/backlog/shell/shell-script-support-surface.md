@@ -14,12 +14,12 @@ code: [packages/shell/src/runner.ts, packages/shell/src/child-commands.ts, packa
 sh files run with the whole language of a `sh -c` line, on COI and no-COI hosts
 (`sh-script-files.spec.ts`, `no-coi-child-process-commands.spec.ts`, unit `script-execution.test.ts`
 against live dash). Left:
-- `trap`, `$$`, `cmd &`, `/dev/tty` (`pnpm run`'s own launcher).
+- `trap` beyond INT and EXIT, `cmd &`, `/dev/tty` (`pnpm run`'s own launcher).
 - `sh` reading its commands from stdin (`curl … | sh`, `sh -s`): `child_process.sh.invocation`.
 - Local `npx` of a sh file (still Node, even with an import in a comment) and the Node bin loader
   (`runtime-js.bin-launcher`); a `sh` shadowed on `PATH`.
 - `spawnSync` / `execFileSync` of a sh file (`child_process.spawnSync`, COI Node programs only).
 - `exec node -e` / `-v` in the process itself (now a child of it).
-- `sed` past `s`, `awk`, `sort`, `tr`, `cut`: commands, refused by name or `not found`.
+- `sed` past `s`, `awk`, `tr`, `cut`: commands, refused by name or `not found`.
 - Execute bit: a file without it starts or is found on `PATH` (Linux: 126 / skipped).
 - The process name after `exec` (`ps`).

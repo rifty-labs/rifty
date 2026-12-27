@@ -1,0 +1,1 @@
+- `checkSandboxSupport` releases the nested probe with its parent, avoiding a Chromium Worker leak when the child replies last.

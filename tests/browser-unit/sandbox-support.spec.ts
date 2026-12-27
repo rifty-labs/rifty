@@ -249,6 +249,52 @@ test('published probe assets perform real browser operations', async ({ page }) 
   expect(row(report, 'module-import').status).toBe('passed');
   expect(row(report, 'nested-worker').status).toBe('passed');
   expect(report.cleanup.status).toBe('passed');
+  await expect
+    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
+    .toEqual([]);
+});
+
+test('published nested probe finishes last and lives until parent teardown', async ({ page }) => {
+  const base = await open(page, 'published');
+  const childUrl = new URL('support-child.js', base).href;
+  const release = Promise.withResolvers<void>();
+  await page.context().route(childUrl, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  const probe = await page.evaluateHandle((base) => {
+    const worker = new Worker(new URL('support-worker.js', base), { type: 'module' });
+    const { port1, port2 } = new MessageChannel();
+    const checks: string[] = [];
+    worker.onmessage = ({ data }) => {
+      if (data.kind === 'check') checks.push(`${data.check.id}:${data.check.status}`);
+      if (data.kind === 'done') checks.push('done');
+    };
+    worker.postMessage({ kind: 'start', name: crypto.randomUUID(), port: port2 }, [port2]);
+    return { worker, port1, checks };
+  }, base);
+  try {
+    const checks = () => probe.evaluate(({ checks }) => checks);
+    await expect
+      .poll(checks)
+      .toEqual(expect.arrayContaining(['module-import:passed', 'js-eval:passed', 'wasm:passed']));
+    release.resolve();
+    await expect
+      .poll(async () => (await checks()).slice(-2))
+      .toEqual(['nested-worker:passed', 'done']);
+    const child = page.workers().find((worker) => worker.url() === childUrl);
+    expect(await child?.evaluate(() => location.href)).toBe(childUrl);
+  } finally {
+    release.resolve();
+    await probe.evaluate(({ worker, port1 }) => {
+      worker.terminate();
+      port1.close();
+    });
+    await probe.dispose();
+  }
+  await expect
+    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
+    .toEqual([]);
 });
 
 for (const [variant, failed] of [

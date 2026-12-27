@@ -20,6 +20,10 @@ This item is about the real process-observable environment, not terminal UI
 polish. Child programs observe `process.env`; package scripts branch on these
 values.
 
+`cd ..` in `sh` (for 2; dash 0.5.12, 2026-12-27): from `/usr`, `PWD=/usr/. sh -c 'pwd; cd ..; pwd'`
+prints `/usr/.`, then `/usr`; rifty `/usr/.`, then `/`. With `PWD=/usr/bin/..` the second line is
+`/usr/bin`, here `/`. With `PWD=/usr` both print `/`.
+
 ## Options or Next
 
 1. Introduce a `ShellState` module for cwd/env mutation and snapshots.

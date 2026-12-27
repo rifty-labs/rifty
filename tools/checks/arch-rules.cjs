@@ -17,7 +17,8 @@ const TIERS = [
   ['workbench'],
   ['rifty'],
   ['agent'],
-  ['playground'],
+  ['react'],
+  ['playground', 'embed-example'],
 ];
 
 const seg = (pkgs) => `(?:^|/)(?:${pkgs.join('|')})/`;
@@ -214,6 +215,24 @@ const dependencyPolicyRules = [
     comment: 'ADR-0182: services/eddy is server-side; no browser-layer package may import it',
     from: { path: seg(ALL) },
     to: { path: seg(SERVICES) },
+  },
+  {
+    name: 'react-uses-workbench-root',
+    severity: 'error',
+    from: { path: '(?:^|/)react/src/' },
+    to: {
+      path: PRODUCTION,
+      pathNot: '(?:^|/)(?:react/src/|workbench/src/index\\.ts$)',
+    },
+  },
+  {
+    name: 'embed-uses-public-entries',
+    severity: 'error',
+    from: { path: '(?:^|/)embed-example/' },
+    to: {
+      path: PRODUCTION,
+      pathNot: '(?:^|/)(?:embed-example/src/|(?:react|workbench)/src/index\\.ts$)',
+    },
   },
   {
     name: 'solid-only-in-playground',
