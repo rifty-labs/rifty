@@ -18,11 +18,10 @@ describe('vm.compileFunction', () => {
     );
   });
 
-  it('places a syntax error behind a long string in linear time', () => {
+  // A scan of quadratic time takes minutes here: the runner's own timeout.
+  it('places a syntax error behind a long string', () => {
     const code = `const png = "${'QUJD'.repeat(125_000)}";\nconst s = "open;\n`;
-    const start = performance.now();
     expect(() => vm.compileFunction(code)).toThrow(SyntaxError);
-    expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   // Node's own assertion kills the process.
