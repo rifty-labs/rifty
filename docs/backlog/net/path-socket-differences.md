@@ -5,7 +5,7 @@ title: "Path sockets: where they still differ from Node"
 created: 2026-12-25
 why: a program that copies a directory with a socket, ends a Worker that listens, or probes a name right after `process.exit()` sees another answer than in Node
 sources: ["PR #1565 review, 2026-12-25", docs/adr/net/0660-a-path-socket-is-a-link-in-the-project-file-system-and-a-channel-per-connection.md]
-code: [packages/net/src/path-socket.ts, packages/net/src/net.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs-cp.ts]
+code: [packages/net/src/path-socket.ts, packages/net/src/net.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs-cp/copy-paths.ts]
 ---
 
 ## Context
