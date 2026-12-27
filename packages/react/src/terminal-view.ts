@@ -1,44 +1,20 @@
+/// <reference path="./xterm-styles.d.ts" />
 import type { PreviewHandle, ProjectRun } from '@riftydev/workbench';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
+import { styles } from '#xterm-styles';
 
-// Styles for xterm's DOM renderer. Keep these selectors and its generated
-// font, palette and cursor rules inside the view, even beside another xterm.
 const layout = `
+${styles}
 :host { display: block; height: 16rem; }
-.surface { all: initial; display: block; height: 100%; overflow: hidden; }
-.xterm { position: relative; cursor: text; user-select: none; }
-.xterm-helpers { position: absolute; top: 0; z-index: 5; }
-.xterm-helper-textarea {
-  position: absolute; left: -9999em; top: 0; margin: 0; border: 0; padding: 0;
-  width: 0; height: 0; opacity: 0; overflow: hidden; white-space: nowrap; resize: none;
+.surface {
+  all: initial; display: block; height: 100%; overflow: hidden;
+  visibility: inherit; pointer-events: inherit;
 }
-.composition-view {
-  display: none; position: absolute; white-space: nowrap; z-index: 1;
+.xterm .composition-view {
   color: var(--rifty-terminal-foreground, #fff);
   background-color: var(--rifty-terminal-background, #000);
 }
-.composition-view.active { display: block; }
-[class*="xterm-underline-"] { text-decoration-line: underline; }
-.xterm-overline { text-decoration-line: overline; }
-.xterm-strikethrough { text-decoration-line: line-through; }
-[class*="xterm-underline-"].xterm-overline { text-decoration-line: underline overline; }
-[class*="xterm-underline-"].xterm-strikethrough { text-decoration-line: underline line-through; }
-.xterm-overline.xterm-strikethrough { text-decoration-line: overline line-through; }
-[class*="xterm-underline-"].xterm-overline.xterm-strikethrough {
-  text-decoration-line: underline overline line-through;
-}
-.xterm-underline-2 { text-decoration-style: double; }
-.xterm-underline-3 { text-decoration-style: wavy; }
-.xterm-underline-4 { text-decoration-style: dotted; }
-.xterm-underline-5 { text-decoration-style: dashed; }
-.xterm-viewport { position: absolute; inset: 0; overflow-y: scroll; cursor: default; }
-.xterm-screen { position: relative; }
-.xterm-scroll-area { visibility: hidden; }
-.xterm-char-measure-element {
-  display: inline-block; visibility: hidden; position: absolute; top: 0; left: -9999em; line-height: normal;
-}
-.xterm-decoration-overview-ruler { position: absolute; top: 0; right: 0; pointer-events: none; }
 `;
 
 export function mountTerminal(

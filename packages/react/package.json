@@ -37,7 +37,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsup && node ../../tools/publishing/build-react-editor.mjs"
+    "build": "tsup && node ../../tools/publishing/build-react-terminal.mjs && node ../../tools/publishing/build-react-editor.mjs"
   },
   "dependencies": {
     "@riftydev/workbench": "workspace:*",
@@ -53,6 +53,7 @@
     "react": "18.3.1"
   },
   "imports": {
+    "#xterm-styles": "./dist/xterm-styles.js",
     "#monaco": "./dist/monaco.js"
   }
 }
