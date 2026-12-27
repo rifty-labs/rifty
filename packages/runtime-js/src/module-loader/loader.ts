@@ -14,20 +14,20 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
-import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsRequire,
-  createDynamicImport,
   createRequireParent,
   executeCjs,
   hasGuestHook,
   initialiseDetachedCjsRecord,
   rewriteCjsSource,
 } from './cjs.ts';
+import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
@@ -166,7 +166,9 @@ function createModuleLoaderCore(
     // Node's one `Module._cache`: a hook's CommonJS module is what `import` gets too.
     cjsRecord: (id) => {
       const custom = customJsRegistry.get(id);
-      return custom && cjsCache[id] === custom ? custom : (registry.get(id) ?? custom);
+      return custom && visibleModule(cjsCache, id) === custom
+        ? custom
+        : (registry.get(id) ?? custom);
     },
     cache: cjsCache,
     resolver,

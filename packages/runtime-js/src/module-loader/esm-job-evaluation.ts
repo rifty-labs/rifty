@@ -1,7 +1,7 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
-import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
+import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
 import {
@@ -27,7 +27,6 @@ import {
   type PreparedEsm,
 } from './esm-job-types.ts';
 import { routeConstructor } from './function-import-routing.ts';
-import { dynamicImportAttributes } from './import-attributes.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { moduleUrl } from './module-url.ts';
 import { guestFunction } from './realm-function.ts';
@@ -320,21 +319,7 @@ function factoryArguments(
     }
     return namespace;
   };
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (
-    specifier: unknown,
-    options?: unknown,
-  ): Promise<Record<string, unknown>> => {
-    importStarted();
-    try {
-      const name = toDynamicImportSpecifier(specifier);
-      const attributes = dynamicImportAttributes(options);
-      const dependency = deps.resolve(name, resolved.id, true, resolved, attributes);
-      return (await deps.loadAsyncResolved(dependency)).namespace;
-    } finally {
-      importSettled();
-    }
-  };
+  const dynamicImport = createDynamicImport(resolved.id, deps, resolved);
   // Where a file is, never what it holds: no types are stripped.
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
@@ -470,11 +455,4 @@ function invokeSyncFactory(job: EsmJob, prepared: PreparedEsm): void {
     throw new Error(`Internal: synchronous ESM iterator suspended for ${prepared.resolved.id}`);
   }
   if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
-}
-
-function toDynamicImportSpecifier(specifier: unknown): string {
-  if (typeof specifier === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol value to a string');
-  }
-  return String(specifier);
 }

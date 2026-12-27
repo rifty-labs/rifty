@@ -62,6 +62,16 @@ import('./waits.mjs').then((m) => console.log(m.late));`,
 let asked = 0;
 Object.defineProperty(require.cache, key, { get() { asked++; return value; } });
 import('./plain.cjs').then((m) => console.log(m.x, asked));`,
+  'project/getter-rewritten.cjs': `const fs = require('node:fs');
+fs.writeFileSync('changed.js', 'export const x = 1');
+const key = require.resolve('./changed.js'), first = require(key), value = require.cache[key];
+let asked = 0;
+Object.defineProperty(require.cache, key, { get() { asked++; return value; } });
+fs.writeFileSync('changed.js', 'exports.y = 2');
+import('./changed.js?1').then((m) => console.log(asked, m.default === first));`,
+  'project/descriptor.cjs': `const key = require.resolve('./plain.cjs'), own = Object.getOwnPropertyDescriptor;
+Object.getOwnPropertyDescriptor = (o, k) => { if (o === require.cache && k === key) throw new Error('asked'); return own(o, k); };
+import('./plain.cjs').then((m) => console.log(m.x), (e) => console.log(e.message)).finally(() => { Object.getOwnPropertyDescriptor = own; });`,
   'project/plain.cjs': 'exports.x = 42;',
   // An entry the program put there first answers for the file.
   'project/typed-package/package.json': '{"type":"module"}',
@@ -90,6 +100,8 @@ const programs = [
   'assigned',
   'projected',
   'getter',
+  'getter-rewritten',
+  'descriptor',
   'refused',
   'run-main',
 ];

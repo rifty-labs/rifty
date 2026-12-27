@@ -1,9 +1,15 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
+import { visibleModule } from './cjs-cache.ts';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
+import {
+  type CjsModule,
+  type ModuleRecord,
+  type ModuleRegistry,
+  createModuleRecord,
+} from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
 import { isBrokenEsModule } from './resolver-profile.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
@@ -62,7 +68,7 @@ export function createCjsInteropAuthority(options: {
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
   /** `require.cache`. */
-  readonly cache: Record<string, ModuleRecord>;
+  readonly cache: Record<string, CjsModule>;
   /** A re-exported module's text under hooks; null for one Node reads no names of. */
   readonly reexport?: (
     specifier: string,
@@ -80,7 +86,7 @@ export function createCjsInteropAuthority(options: {
   >();
 
   /** Node keeps a CommonJS module's names with the module, whatever its file holds since. */
-  const keptNames = new WeakMap<ModuleRecord, ReadonlySet<string>>();
+  const keptNames = new WeakMap<object, ReadonlySet<string>>();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
@@ -125,9 +131,8 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'text') return node;
 
     node.names.add('module.exports');
-    // Not through a guest's getter: Node asks once, to load the module.
-    const entry = Object.getOwnPropertyDescriptor(options.cache, resolved.id);
-    const kept = keptNames.get(entry?.value as ModuleRecord);
+    const shown = visibleModule(options.cache, resolved.id);
+    const kept = shown && keptNames.get(shown);
     const lexed = kept ? { names: kept, reexports: [] } : cachedStaticExports(resolved);
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
