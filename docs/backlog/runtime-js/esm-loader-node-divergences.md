@@ -124,6 +124,16 @@ Loud (throws where Node loads, or Node's error under another text):
   A request is not checked either: `pkg/./x.js` and `pkg/x.js/` through `"./*": "./*"` load, and
   `#x/` through `"#*"` (Node `ERR_INVALID_MODULE_SPECIFIER`, for `pkg/x.js/` a miss, by `import` `ERR_UNSUPPORTED_DIR_IMPORT`); `pkg/a%20b.js` is not decoded; `$&` or `$$`
   in the text `*` stands for is rewritten by `String.replace` (`substituteStar`): a miss. `resolver.ts` `resolveExported`, `resolver-profile.ts`.
+- a `package.json` that is not JSON and Node reads its own way (2026-12-27), read plainly here. A fault inside a nested
+  block other than a trailing comma or a hole (`{oops}`, a comment, `"a" "b"`, `"a":}`) costs Node the later members, a
+  `"type"` among them, or the whole file; `{"scripts":"a":"b"},"type":"module"}` and `{}{}` it takes; a key written with an
+  escape (`"\u0074ype"`) is not that key; of a key given twice each reading counts (`{"name":null,"name":"app"}` is
+  refused, the first `main` stands); `"\ud800"` in `name` is refused; `"exports":"{x"` is a `SyntaxError`.
+- `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
+  `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
+- an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
+- a `package.json` broken while the program runs, after a `.cjs`, `.mjs` or `.json` of its package was loaded: the first
+  reading stands; Node has not read it yet and refuses (PR review, 2026-12-27).
 - a `package.json` created during the run in a directory a load already looked in: read at once, so the
   package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node

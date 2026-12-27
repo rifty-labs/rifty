@@ -359,6 +359,28 @@ describe('generic load-time twin substitution hook', () => {
     }
   });
 
+  for (const hooked of [false, true])
+    it(`names the gap where only a re-export asks for the package${hooked ? ', under hooks' : ''}`, async () => {
+      const { vfs, twinRootFor } = createTrees('npm', '2.0.0');
+      writeText(
+        vfs,
+        '/project/own.cjs',
+        hooked ? "require('node:module').registerHooks({ load: (u, c, next) => next(u, c) });" : '',
+      );
+      writeText(vfs, '/project/again.cjs', "if (false) module.exports = require('pkg-native');\n");
+      writeText(vfs, '/project/absent.cjs', "if (false) module.exports = require('./none.cjs');\n");
+      writeText(vfs, '/project/main.mjs', "import { kind } from './again.cjs';\n");
+      const loader = createModuleLoader(vfs, {
+        cwd: '/project',
+        twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
+      });
+      loader.require('./own.cjs', '/project/entry.js');
+      await expect(loader.import('./main.mjs', '/project/entry.js')).rejects.toBeInstanceOf(
+        NotImplementedError,
+      );
+      await loader.import('./absent.cjs', '/project/entry.js');
+    });
+
   it('refuses absent twin loudly with missing-twin', () => {
     const { vfs } = createTrees('npm', '1.5.0');
     const loader = createModuleLoader(vfs, {

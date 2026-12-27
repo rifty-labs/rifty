@@ -139,7 +139,14 @@ export function createCjsInteropAuthority(options: {
     for (const specifier of lexed.reexports) {
       const hooked = options.reexport?.(specifier, resolved);
       if (hooked === null) continue;
-      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      let child = hooked;
+      try {
+        child ??= resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
+      } catch (error) {
+        // Node skips a re-export it cannot resolve; a gap of rifty's own is named.
+        if (error instanceof NotImplementedError) throw error;
+        continue;
+      }
       // Node's lexer reads a `.ts` as written, whatever its format.
       if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
