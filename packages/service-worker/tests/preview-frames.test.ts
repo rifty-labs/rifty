@@ -266,6 +266,17 @@ describe('while no page of a program is open', () => {
     expect(await (await sw.fetchEvent('/x.js', { clientId: 'worker' }))?.text()).toBe('network');
   });
 
+  it('a host page is known before its first request, which then passes by a program too', async () => {
+    const shell = host();
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    await sw.activate();
+    expect(sw.fetchEvent('/chat/completions', { clientId: 'host' })).toBeUndefined();
+    expect(sw.fetchEvent('/worker.js', { clientId: 'host', resultingClientId: 'worker' })).toBe(
+      undefined,
+    );
+    expect(sw.fetchEvent('/x.js', { clientId: 'worker' })).toBeUndefined();
+  });
+
   it('is not said of a new SW whose pages the last one served', async () => {
     const shell = host();
     const profile = memoryCaches();
@@ -420,8 +431,9 @@ describe('a document without an address (`about:srcdoc`)', () => {
     });
     const sw = install([shell, guest, child]);
     sw.ready(shell, [5173]);
-    for (const clientId of ['child', 'host'])
-      expect(await (await sw.fetchEvent('/api/x', { clientId }))?.text()).toBe('network');
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
+    expect(await answer?.text()).toBe('network');
+    expect(sw.fetchEvent('/api/x', { clientId: 'host' })).toBeUndefined();
   });
 });
 

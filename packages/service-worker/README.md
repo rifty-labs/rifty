@@ -54,8 +54,8 @@ knows each client as a page of a port or as the host's: by the document the SW s
 record in Cache Storage, `rifty-preview-frames`, keeps that over a SW restart), by the URL the
 client was created with, and for a navigation without a client (a new
 frame or window) by asking the pages, 3 s at most. The host passes the SW by; only while a
-program's page is open does the first request of a client it does not know go through
-`respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
+program's page is open does the first request of a client it has neither served nor found as it
+started (an `about:` frame, a page loaded past it) go through `respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
 before `createPreviewInterceptor`.
 
 ### Configured preview prefix

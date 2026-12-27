@@ -323,6 +323,7 @@ export function createPreviewInterceptor(
       frames.none ||
       (!clientId && !(navigates && request.referrer.startsWith(`${scopeOrigin}/`)))
     ) {
+      frames.set(clientId, 'host');
       frames.set(resultingClientId, 'host');
       return;
     }

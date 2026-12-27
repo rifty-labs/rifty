@@ -41,9 +41,10 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   unknown client is looked up once by its creation URL. Only a frame's first document has the prefix
   there; the next are served at their own address. So the map outlives the SW in Cache Storage, one
   record (`rifty-preview-frames`), written after a navigation, read when the SW starts and when it takes
-  over from another; the first events wait for that read. The host passes the SW by. Only while a
-  program's page is open does the first request of a client the SW has not seen go through
-  `fetch(request)`.
+  over from another; the first events wait for that read. That read also notes every
+  other open page as the host's, so the host passes the SW by. Only a client the SW has neither served
+  nor found then (an `about:` frame, a page loaded past the SW) has its first request go through
+  `fetch(request)`, and only while a program's page is open.
 - **A navigation without a client**, sent from this origin, is put to the pages. A page answers by
   evidence: what it did in the last ten seconds that opens a window, its own navigation, a frame or a
   window of its own that is still blank. Not by referrer alone: host and program can both be at `/`.

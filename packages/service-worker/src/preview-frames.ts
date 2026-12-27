@@ -119,9 +119,10 @@ export class PreviewFrames {
     const clients = await this.#scope.clients.matchAll({ type: 'all', includeUncontrolled: true });
     for (const client of clients) {
       const frame = pages.get(client.id) ?? this.#frameOf(client);
-      if (!frame) continue;
-      this.restarted = true;
-      if (!this.#known.has(client.id)) this.set(client.id, frame);
+      if (frame) {
+        this.restarted = true;
+        if (typeof this.get(client.id) !== 'object') this.set(client.id, frame);
+      } else if (!isNameless(client)) this.set(client.id, 'host');
     }
   }
 
