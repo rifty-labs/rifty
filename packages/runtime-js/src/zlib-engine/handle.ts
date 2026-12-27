@@ -5,23 +5,27 @@ import {
   isUint32Array,
   runInFrame,
 } from '@riftydev/io/internal';
-import { BROTLI_DECODE, BROTLI_ENCODE, BrotliContext } from './brotli-context';
+import type { BrotliEngine } from './brotli';
 import type { CompressionContext } from './caller-memory';
 import {
+  BROTLI_DECODE,
+  BROTLI_ENCODE,
   type CompressionError,
   DETACHED_ERROR,
+  GUNZIP,
+  INFLATE,
   NONE,
   UNZIP,
   Z_BLOCK,
   Z_FINISH,
-  ZlibContext,
   check,
   i32,
   nodeBytes,
   outputMemory,
+  refuseWindow,
   u32,
   windowOf,
-} from './context';
+} from './checks';
 /**
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
  * (generated/LICENSE). CompressionStream over a context: Node's `binding.Zlib`, `BrotliEncoder` and
@@ -30,7 +34,7 @@ import {
  * handle owns its codec state in wasm memory; a write copies its input in and its output out (C points
  * into the JS buffers instead). Node's `CHECK`s and `UNREACHABLE`s abort the process; here they throw.
  */
-import type { BrotliEngine, ZlibEngine } from './engine';
+import type { ZlibEngine } from './zlib';
 
 const { Error, Uint8Array, Uint32Array } = globalThis;
 const encoder = new TextEncoder();
@@ -42,6 +46,7 @@ const { defineProperty } = Object;
 
 const { FinalizationRegistry } = globalThis;
 const { register, unregister } = FinalizationRegistry.prototype;
+const nothing = () => null;
 const release = (memory: CompressionContext['memory']) => memory.release();
 
 /** Queues `run` in a later turn of the host's loop. */
@@ -102,9 +107,12 @@ interface Kind<Init extends unknown[], C extends CompressionContext> {
   readonly lastMode: number;
   /** Where in `init`'s arguments the write result is; its callback and the dictionary follow. */
   readonly resultAt: number;
+  /** Reads the engine's file. */
   context(mode: number): C;
-  /** `init`'s own arguments, read; then what it does to the context. */
-  read(args: Init): (ctx: C, dictionary: unknown) => CompressionError | null;
+  /** `init`'s own arguments, read; then checked, with the dictionary; then what it does to the context. */
+  read(args: Init): (dictionary: unknown, mode: number) => (ctx: C) => CompressionError | null;
+  /** Like Node, `init` of a deflate handle touches no zlib: the first write, `params` or `reset` makes the context. */
+  readonly startsAtInit: boolean;
   /** Brotli's `params` does nothing in Node. */
   readonly takesParams: boolean;
   /** Of the async writes of the handles that take turns. */
@@ -190,25 +198,33 @@ export function createZlibBinding(
       return engine;
     },
   };
-  const Zlib = streamHandle<ZlibInit, ZlibContext>(
+  const Zlib = streamHandle<ZlibInit, ReturnType<ZlibEngine['context']>>(
     {
       name: 'Zlib',
       firstMode: NONE,
       lastMode: UNZIP,
       resultAt: 4,
       takesParams: true,
-      context: (mode) => new ZlibContext(getEngine, mode),
+      startsAtInit: false,
+      context: (mode) => getEngine().context(mode),
       read(args) {
         const wb = u32(args[0]);
         const lv = i32(args[1]);
         const ml = u32(args[2]);
         const st = u32(args[3]);
-        return (ctx, dictionary) => {
+        return (dictionary, mode) => {
           const dict = isView(dictionary)
             ? new Uint8Array(nodeBytes(dictionary).bytes)
             : new Uint8Array(0);
-          ctx.init(lv, wb, ml, st, dict);
-          return null;
+          if (!(wb === 0 && (mode === INFLATE || mode === GUNZIP || mode === UNZIP)))
+            check(wb >= 8 && wb <= 15, 'invalid windowBits');
+          check(lv >= -1 && lv <= 9, 'invalid compression level');
+          check(ml >= 1 && ml <= 9, 'invalid memlevel');
+          check(st <= 4, 'invalid strategy');
+          return (ctx) => {
+            ctx.init(lv, wb, ml, st, dict);
+            return null;
+          };
         };
       },
     },
@@ -247,20 +263,22 @@ export function createBrotliBinding(
   };
   const line = new Line(schedule);
   const handle = (name: string, mode: number) =>
-    streamHandle<BrotliInit, BrotliContext>(
+    streamHandle<BrotliInit, ReturnType<BrotliEngine['context']>>(
       {
         name,
         firstMode: mode,
         lastMode: mode,
         resultAt: 1,
         takesParams: false,
-        context: (mode) => new BrotliContext(getEngine, mode),
+        startsAtInit: true,
+        context: (mode) => getEngine().context(mode),
         read(args) {
           const params = args[0];
           check(isUint32Array(params), 'params');
-          return (ctx, dictionary) => {
+          return (dictionary) => {
             check(dictionary === undefined || isView(dictionary), 'dictionary');
-            return ctx.init(dictionary && nodeBytes(dictionary).bytes, params);
+            if (mode === BROTLI_ENCODE) refuseWindow(params);
+            return (ctx) => ctx.init(dictionary && nodeBytes(dictionary).bytes, params);
           };
         },
         line,
@@ -287,9 +305,11 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
     kind.name,
     class implements StreamHandle<Init> {
       declare onerror?: (message: string, errno: number, code: string) => void;
-      readonly #mode: number;
+      #mode: number;
       /** Node's `MakeCallback`: in the async context the handle was made in. */
       readonly #frame = asyncContext.c;
+      /** `init`'s part in the context. */
+      #start: ((ctx: C) => CompressionError | null) | null = null;
       #ctx: C | null = null;
       #writeResult: Uint32Array | null = null;
       #writeCallback: (() => void) | null = null;
@@ -320,28 +340,28 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
         }
         this.#pendingClose = false;
         this.#closed = true;
-        check(this.#ctx !== null, 'close before init');
+        check(this.#start !== null, 'close before init');
         apply(unregister, dropped, [this]);
-        this.#ctx.close();
+        this.#start = nothing; // of a closed handle, as its mode
+        this.#mode = kind.firstMode;
+        this.#ctx?.close();
       }
 
       init(...args: Init): void {
-        const start = kind.read(args);
+        const checked = kind.read(args);
         const writeResult = args[kind.resultAt];
         const writeCallback = args[kind.resultAt + 1];
         check(isUint32Array(writeResult), 'writeResult');
         const result = nodeBytes(writeResult).bytes;
         check(byteLengthOf(result) >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
         check(typeof writeCallback === 'function', 'writeCallback');
+        this.#start = checked(args[kind.resultAt + 2], this.#mode);
         // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
         this.#writeResult = new Uint32Array(bufferOf(result), 0, 2);
         this.#writeCallback = writeCallback as () => void;
         // A second init() re-reads the options into the same context: the zlib stream continues.
-        if (this.#ctx === null) {
-          this.#ctx = kind.context(this.#mode);
-          apply(register, dropped, [this, this.#ctx.memory, this]);
-        }
-        const err = start(this.#ctx, args[kind.resultAt + 2]);
+        if (this.#ctx === null && !kind.startsAtInit) return;
+        const err = this.#ctx === null ? this.#make() : this.#begin(this.#ctx);
         if (!err) return;
         this.#emitError(err);
         this.close(); // no stream comes of it
@@ -370,8 +390,23 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
       }
 
       #context(): C {
-        check(this.#ctx !== null, 'handle used before init');
-        return this.#ctx;
+        if (this.#ctx === null) this.#make();
+        return this.#ctx as C | null as C;
+      }
+
+      #make(): CompressionError | null {
+        check(this.#start !== null, 'handle used before init');
+        const ctx = kind.context(this.#mode);
+        this.#ctx = ctx;
+        apply(register, dropped, [this, ctx.memory, this]);
+        return this.#begin(ctx);
+      }
+
+      /** Once: `#start` holds the program's dictionary. */
+      #begin(ctx: C): CompressionError | null {
+        const start = this.#start as (ctx: C) => CompressionError | null;
+        this.#start = nothing;
+        return start(ctx);
       }
 
       #startWrite(async: boolean, args: WriteArgs): void {
@@ -391,12 +426,11 @@ function streamHandle<Init extends unknown[], C extends CompressionContext>(
         const outWindow = windowOf(out, u32(outOff), u32(outLen), 'output');
         detached ||= outWindow === null;
 
-        check(this.#ctx !== null, 'write before init');
+        check(this.#start !== null, 'write before init');
         check(!this.#closed, 'already finalized');
         check(!this.#queued, 'write in progress');
         check(!this.#pendingClose, 'pending close');
-        const ctx = this.#ctx;
-        void ctx.engine; // fail before marking a write in progress
+        const ctx = this.#context(); // fails before a write is marked in progress
         // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
         const inPtr = detached ? DETACHED_ERROR : ctx.guarded(() => ctx.snapshot(inView));
         const inBytes = inView === null ? 0 : byteLengthOf(inView);
