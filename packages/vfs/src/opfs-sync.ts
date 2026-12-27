@@ -35,12 +35,11 @@ import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
-import {
-  type FlushOptions,
-  PERSIST_REPORT_SAMPLE,
-  type PairedAsyncSurface,
-  type PersistFailure,
-  type PersistFailureReport,
+import type {
+  FlushOptions,
+  PairedAsyncSurface,
+  PersistFailure,
+  PersistFailureReport,
 } from './opfs-sync-types.ts';
 export type {
   FlushOptions,
@@ -681,23 +680,12 @@ export class OpfsFsSync implements FsSync {
     const onProgress = options?.onProgress;
     if (onProgress !== undefined) this.scheduler.observeFlushProgress(onProgress);
     await this.scheduler.reportingBarrier();
-    const failures: PersistFailure[] = [];
-    for (const tracked of this.ledger.failures.values()) {
-      if (failures.length >= PERSIST_REPORT_SAMPLE) break;
-      failures.push(tracked.failure);
-    }
-    // `anyFailure` scans the WHOLE ledger (not the sample) so a durability gate
-    // never misses a torn-tree path beyond the first PERSIST_REPORT_SAMPLE.
-    return {
-      failures,
-      total: this.ledger.failures.size,
-      anyFailure: (predicate) => {
-        for (const path of this.ledger.failures.keys()) {
-          if (predicate(path)) return true;
-        }
-        return false;
-      },
-    };
+    const replica = this.replica;
+    if (!replica || this.ledger.failures.size === 0) return this.ledger.report();
+    return this.ledger.report((matches) => {
+      replica.assertWritable();
+      this.ledger.retryReplica(matches, this.index, this.scheduler);
+    });
   }
 
   /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A

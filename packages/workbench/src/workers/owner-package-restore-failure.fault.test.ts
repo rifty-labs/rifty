@@ -3,22 +3,24 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
-import { MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
+import { type FsSync, MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
 import {
   LinkResolvingFsSync,
   createMemoryFs,
   resetSyncMirror,
   setSyncMirror,
 } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   registryFixture,
   registryUrl,
 } from '../../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
-import { installStampPath } from '../glue/install-stamp.ts';
+import { installStampPath, installStampSatisfied, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { defineNodeCliProject, inspectProjectDefinition } from '../workbench/project-definition.ts';
 import { packageRestoreFailure } from '../workbench/project-materialization.ts';
+import { nativeReplica } from './native-replica.test-fixture.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
@@ -61,15 +63,12 @@ const companions = async (url: string): Promise<Response> => {
 afterEach(resetSyncMirror);
 
 /** Saved with kleur or fresh with ms. Real installer and packages. Faults at storage and network. */
-async function savedProject({
-  runsScripts = false,
-  defer = false,
-  holdSave = Promise.resolve(),
-  settleNested = false,
-} = {}) {
-  const pair = createMemoryFs();
+async function savedProject(
+  { runsScripts = false, defer = false, holdSave = Promise.resolve(), settleNested = false } = {},
+  store?: FsSync,
+) {
   const { authority, installStampClaims, appliedMutations } = createOwnerVfsAuthorityComposition(
-    pair.fsSync,
+    store ?? createMemoryFs().fsSync,
     {
       ownerEpoch: 'owner-package-restore-failure',
       initialRoots: ['/'],
@@ -106,6 +105,7 @@ async function savedProject({
     installStampClaims,
     // `fullAt`: the claim fits, then the new tree is written and this path does not.
     flush: async () => {
+      if (store) return authority.flush();
       if (faults.flush) return faults.flush;
       if (
         faults.fullAt !== '' &&
@@ -367,6 +367,83 @@ for (const when of ['before', 'after']) {
     },
   );
 }
+
+it.each(['install', 'nested uninstall'])(
+  'a refused replica batch during %s recovers on the next healthy install and survives a disk reopen',
+  async (operation) => {
+    const removed = operation === 'nested uninstall';
+    const dir = `${ROOT}/node_modules/ms`;
+    const file = `${dir}/index.js`;
+    const lock = `${ROOT}/package-lock.json`;
+    const batches: string[][] = [];
+    let fail = false;
+    const directory = nativeReplica((step) => {
+      if (
+        step === 'segment.write' &&
+        fail &&
+        batches.at(-1)?.includes(removed ? dir : file) &&
+        (!removed || !batches.at(-1)?.includes(file))
+      ) {
+        fail = false;
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+    }, batches);
+    const { fsSync } = await installOpfsFs(directory, { layout: 'replica' });
+    try {
+      const project = await savedProject({ defer: true, runsScripts: true }, fsSync);
+      const { shell, state, authority, claims, onInstallPending } = project;
+      if (removed)
+        project.write(
+          '/package.json',
+          JSON.stringify({
+            dependencies: { ms: '2.0.0' },
+            scripts: { postinstall: 'npm uninstall --ignore-scripts ms' },
+          }),
+        );
+      // Keep the cache out of the refused batch.
+      expect((await shell.run('npm --prefix /warmup install ms@2.0.0')).exitCode).toBe(0);
+      await state.quiesce();
+      expect((await fsSync.flush()).total).toBe(0);
+      fail = true;
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      expect(fail).toBe(false);
+      expect((await fsSync.flush()).anyFailure?.((path) => path === (removed ? dir : file))).toBe(
+        true,
+      );
+      expect(stampTrusted(JSON.parse(decode(claims.read(ROOT)!)), 'coi')).toBe(false);
+      expect(onInstallPending.mock.calls.at(-1)?.[0] ?? true).toBe(true);
+      const untouched = () =>
+        [file, lock].map((path) => [
+          authority.versionOf(path),
+          authority.statSyncOrNull(path)?.mtime,
+        ]);
+      const before = untouched();
+      expect((await shell.run('npm install')).exitCode).toBe(0);
+      await state.quiesce();
+      expect((await fsSync.flush()).failures).toEqual([]);
+      if (!removed) expect(untouched()).toEqual(before);
+      expect(onInstallPending.mock.calls.at(-1)).toEqual([false]);
+      expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      await state.quiesce();
+      fsSync.closeAll();
+      const { fsSync: disk, vfs } = await installOpfsFs(directory, { layout: 'replica' });
+      try {
+        expect(await installStampSatisfied(vfs, ROOT, 'saved', 'coi')).not.toBeNull();
+        expect(disk.existsSync(dir)).toBe(!removed);
+        if (!removed) {
+          expect(disk.readFileBytesSync(file)).toEqual(authority.readFileBytesSync(file));
+          expect(disk.statSync(file).mtime).toBe(before[0]?.[1]);
+        }
+      } finally {
+        disk.closeAll();
+      }
+    } finally {
+      fsSync.closeAll();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it('a later manual storage refusal cannot rearm a completed first install', async () => {
   const project = await savedProject({ defer: true, runsScripts: true });

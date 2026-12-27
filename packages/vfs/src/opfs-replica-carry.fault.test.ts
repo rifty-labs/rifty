@@ -21,6 +21,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { decodeSegment } from './opfs-replica-codec.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
+import type { ReplicaFailureReport } from './opfs-sync-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
 const REPLICA_GATHER_MS = 100;
@@ -492,6 +493,60 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('a scoped retry restores the live replacement including a child already healed, past the failure sample', async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  let full = false;
+  const disk: Disk = { activity: 0, heads: [], inFlight: 0, refuse: () => full };
+  const fs = await mount(files, disk);
+  const put = (path: string, value: number) => fs.writeFileSync(path, Uint8Array.of(value));
+  fs.mkdirSync('/deps');
+  put('/deps/old', 1);
+  put('/gone', 2);
+  expect((await fs.flush()).total).toBe(0);
+  full = true;
+  for (let i = 0; i < 24; i++) put(`/other${i}`, 0);
+  fs.rmSync('/deps', { recursive: true });
+  fs.mkdirSync('/deps');
+  // Cross the gather limit before the last child. No partial replacement may land.
+  for (let i = 0; i < 4096; i++) put(`/deps/f${i}`, 0);
+  put('/deps/lost', 3);
+  put('/deps/healed', 4);
+  fs.symlinkSync('lost', '/deps/link');
+  fs.rmSync('/gone');
+  expect((await fs.flush()).total).toBeGreaterThan(24);
+  full = false;
+  put('/deps/healed', 5);
+  const report: ReplicaFailureReport = await fs.flush();
+  expect(report.anyFailure?.((path) => path === '/deps/healed')).toBe(false);
+  expect(report.failures.every((f) => f.path.startsWith('/other'))).toBe(true);
+  const before = fs.lstatSync('/deps/healed');
+  const matches = (path: string) => !path.startsWith('/other');
+  full = true;
+  const attempts = disk.activity;
+  report.retryReplicaFailures?.(matches);
+  const failed: ReplicaFailureReport = await fs.flush();
+  expect(disk.activity).toBeGreaterThan(attempts);
+  expect(failed.anyFailure?.(matches)).toBe(true);
+  full = false;
+  const heads = disk.heads.length;
+  failed.retryReplicaFailures?.(matches);
+  const kept = await fs.flush();
+  expect(disk.heads).toHaveLength(heads + 1);
+  expect(kept.total).toBe(24);
+  expect(kept.anyFailure?.(matches)).toBe(false);
+  expect(fs.lstatSync('/deps/healed')).toEqual(before);
+  fs.closeAll();
+  const reopened = await mount(files, disk);
+  expect(reopened.existsSync('/gone')).toBe(false);
+  expect(reopened.existsSync('/other0')).toBe(false);
+  expect(reopened.existsSync('/deps/old')).toBe(false);
+  expect(reopened.readFileBytesSync('/deps/lost')).toEqual(Uint8Array.of(3));
+  expect(reopened.readFileBytesSync('/deps/healed')).toEqual(Uint8Array.of(5));
+  expect(reopened.readlinkSync('/deps/link')).toBe('lost');
 });
 
 const MODES: readonly Mode[] = ['commit-k', 'two-in-a-row', 'by-size', 'then-room'];
