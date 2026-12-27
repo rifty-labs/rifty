@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
+import { httpsSite } from '../https-site.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // ADR-0706: the page hears which ports its programs have open, once each has a preview.
+
+test.use({ ignoreHTTPSErrors: true });
 
 const PORT = 5240;
 const program = readFileSync(new URL('./fixtures/ports.mjs', import.meta.url), 'utf8');
@@ -353,7 +356,7 @@ new Worker('./none.cjs');`,
   expect(seen).toEqual({ events, refused: true, ready: false });
 });
 
-test('no-COI: real Next 16: `npm run dev` is shown by its event, an edit is a hot update, `startBin` serves it', async ({
+test('no-COI: real Next 16 on a deployed https name, no `allowedDevOrigins`: `npm run dev` is shown by its event, an edit is a hot update, `startBin` serves it', async ({
   page,
   baseURL,
 }) => {
@@ -361,8 +364,9 @@ test('no-COI: real Next 16: `npm run dev` is shown by its event, an edit is a ho
   const manifest = JSON.parse(
     readFileSync(new URL('../registry-locks/bu-next-image/package.json', import.meta.url), 'utf8'),
   );
-  // Next refuses its own socket to a page of another host, 127.0.0.1 too (`allowedDevOrigins`).
-  await open(page, String(baseURL).replace('127.0.0.1', 'localhost'));
+  // Next takes the socket of a page of localhost only: ours is one, whatever site shows it (ADR-0702).
+  const { site, server } = await httpsSite(String(baseURL));
+  await open(page, site);
   const url = await page.evaluate(
     async (files) => {
       const { sandbox } = Reflect.get(globalThis, 'seen') as Seen;
@@ -460,6 +464,7 @@ require('./node_modules/next/dist/bin/next');
     return { worker, last, startBin: [response.status, button] };
   });
   // The page's own socket to Next was open: that Worker goes, and tells its ports closed before.
+  server.close();
   expect({ worker, last }).toEqual({ worker: 'replaced', last: ['', 'exit reset'] });
   expect(startBin).toEqual([200, '<button id="count">two null']);
 });
