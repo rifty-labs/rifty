@@ -316,6 +316,12 @@ http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
       `const { port1, port2 } = new MessageChannel(); port2.postMessage('got');
 port1.on('message', (text) => { console.log(text); new MessageChannel().port1.close(); process.exit(0); });`,
     );
+    await project.fs.writeFile(
+      'closed.cjs',
+      `const { port1, port2 } = new MessageChannel();
+port2.on('close', () => console.log('after its exit'));
+port1.close(() => { console.log('closed'); process.exit(3); });`,
+    );
     await sandbox.runtime.eval(
       `require('node:http').createServer((q, s) => s.end('the page')).listen(4582)`,
     );
@@ -338,6 +344,7 @@ port1.on('message', (text) => { console.log(text); new MessageChannel().port1.cl
       await command('node again.cjs'),
       // A port's listener held the process its `exit()` ended.
       await command('node ported.cjs; node again.cjs'),
+      await command('node closed.cjs; node again.cjs'),
       // Declared: the open request could still call into the second program (Node: 'up').
       await command('node answering.cjs; node again.cjs'),
     ];
@@ -354,6 +361,7 @@ port1.on('message', (text) => { console.log(text); new MessageChannel().port1.cl
     [4, 'replaced', ''],
     [0, 'retained', 'up\n'],
     [0, 'retained', 'got\nup\n'],
+    [0, 'retained', 'closed\nup\n'],
     [1, 'replaced', '', 'no-coi.nodeAfterLiveExit'],
   ]);
 });

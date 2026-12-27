@@ -584,7 +584,9 @@ export function installMessagePortReference(
       sync,
       capture() {
         const before = new Set(held);
+        const dropEnding = sync.capture();
         return () => {
+          dropEnding();
           for (const record of held) {
             if (before.has(record)) continue;
             letGo(record);

@@ -11,7 +11,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { asyncContext, runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
-import { setImmediate } from '../builtins/timers.ts';
+import { clearImmediate, setImmediate } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 
@@ -133,6 +133,8 @@ export interface MessagePortSync {
   closing(port: object, callback: unknown): void;
   /** After it. */
   closed(port: object): void;
+  /** Returns what drops the `'close'` events on their way since: the program that waits for them ended. */
+  capture(): () => void;
 }
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
@@ -279,6 +281,8 @@ export function installMessagePortSync(
       return turns <= LOST_AFTER;
     };
   };
+  /** Turns of `endSoon` to come. */
+  const ending = new Set<ReturnType<typeof setImmediate>>();
   /**
    * `end`, in a turn of its own, behind what is on its way `to` an end. `holds`: Node's loop waits for
    * the end that was closed, for the other one only while the port is referenced.
@@ -289,7 +293,12 @@ export function installMessagePortSync(
     const queue = (): void => {
       const { c } = asyncContext;
       asyncContext.c = realm.frame(port);
-      const turn = setImmediate(() => (waits() ? queue() : end(port)));
+      const turn = setImmediate(() => {
+        ending.delete(turn);
+        if (waits()) queue();
+        else end(port);
+      });
+      ending.add(turn);
       asyncContext.c = c;
       if (!holds) turn.unref();
     };
@@ -520,6 +529,16 @@ export function installMessagePortSync(
     closed(port) {
       if (realm.whole(port) || hearsClose(port, true))
         endSoon(port as MessagePort, true, realm.whole(port)?.peer.port);
+    },
+    capture() {
+      const before = new Set(ending);
+      return () => {
+        for (const turn of ending) {
+          if (before.has(turn)) continue;
+          clearImmediate(turn);
+          ending.delete(turn);
+        }
+      };
     },
   };
 }
