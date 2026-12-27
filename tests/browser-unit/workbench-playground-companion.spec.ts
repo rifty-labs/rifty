@@ -827,6 +827,11 @@ test('terminal snapshots and the semantic preview registry round-trip through ex
         'reopened primary preview withdrawal',
         30_000,
       );
+      siblingRun = siblingTerminal.run('cd -');
+      const backExit = await withTimeout(siblingRun.exited, 'reopened `cd -` exit', 30_000);
+      const back = siblingTerminal.snapshot();
+      await withTimeout(siblingRun.close(), 'reopened `cd -` close', 30_000);
+      siblingRun = null;
       await withTimeout(siblingTerminal.close(), 'reopened sibling terminal close', 30_000);
       siblingTerminal = null;
       await withTimeout(session.close(), 'reopened project session close', 60_000);
@@ -860,6 +865,8 @@ test('terminal snapshots and the semantic preview registry round-trip through ex
         reopenedSibling,
         reopenedStop,
         reopenedClose,
+        backExit,
+        back,
       };
     } finally {
       unsubscribe?.();
@@ -920,6 +927,7 @@ test('terminal snapshots and the semantic preview registry round-trip through ex
     env: {
       ROUND_TRIP: 'seeded',
       RIFTY_GUEST_MARKER: 'opaque',
+      OLDPWD: '/home/project/src',
     },
   });
   expect(result.postExitFrozen).toBe(true);
@@ -927,6 +935,11 @@ test('terminal snapshots and the semantic preview registry round-trip through ex
   expect(result.reopenedSibling).toEqual(result.postExit);
   expect(result.reopenedStop).toEqual(stopped);
   expect(result.reopenedClose).toEqual(stopped);
+  expect(result.backExit).toEqual({ code: 0, signal: null });
+  expect(result.back).toEqual({
+    cwd: '/src',
+    env: { ...result.postExit.env, OLDPWD: '/home/project/src/nested' },
+  });
 });
 
 test('real instant Vite preset keeps port 5174 and closes its open session through Workbench', async ({

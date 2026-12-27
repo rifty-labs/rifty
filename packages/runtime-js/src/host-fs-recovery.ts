@@ -1,5 +1,10 @@
 import { dirname, normalizePath } from '@riftydev/vfs/internal/pure';
-import type { FsOperation, ToolchainActivationState, ToolchainRecoveryTimes } from './protocol.ts';
+import {
+  type FsOperation,
+  PROGRAM_DIRS,
+  type ToolchainActivationState,
+  type ToolchainRecoveryTimes,
+} from './protocol.ts';
 
 const absolute = (path: string): string => normalizePath(path.startsWith('/') ? path : `/${path}`);
 const contains = (parent: string, path: string): boolean =>
@@ -29,9 +34,12 @@ function through(links: ReadonlyMap<string, string>, path: string): string {
   return `/${walked.join('/')}`;
 }
 
-/** Memory starts empty: what the host writes before a first install or command is known too. */
+/** Memory starts with the boot's directories: what the host writes before a first install or command
+ * is known too. */
 export function recoveryStart(backend: 'opfs' | 'memory' | null): ToolchainActivationState | null {
-  return backend === 'memory' ? { cwd: '/', bindings: [], files: [], vfsBackend: 'memory' } : null;
+  return backend === 'memory'
+    ? { cwd: '/', bindings: [], files: [], directories: PROGRAM_DIRS, vfsBackend: 'memory' }
+    : null;
 }
 
 /** Update the existing acknowledged recovery image, never infer failed effects. */

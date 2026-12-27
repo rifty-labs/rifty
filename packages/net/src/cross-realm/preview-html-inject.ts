@@ -5,18 +5,19 @@
  * self-contained `window.WebSocket` patch head-prepended, so ANY dev tool's
  * stock WS client (vite HMR, webpack HMR, socket.io) reaches the guest server
  * — no per-tool plugin. The script remaps loopback/current-origin WS URLs to
- * the guest port derived from the iframe's configured preview prefix.
+ * the guest port. Behind it, the page's own address (ADR-0690).
  */
 
-import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
 import { webSocketBridgeClientScript } from '../ws/browser-client-script.ts';
+import { previewAddressClientScript } from './preview-address-script.ts';
 
 /** Idempotence marker attribute on the injected script tag. */
 export const PREVIEW_WS_BRIDGE_MARKER = 'data-rifty-ws-bridge';
 
-export function bridgeScriptTag(previewPrefix: string): string {
-  const script = webSocketBridgeClientScript({
-    previewPortFromPath: true,
+/** All a preview page runs before its own scripts. */
+export function bridgeScriptTag(port: number, previewPrefix?: string): string {
+  const webSocket = webSocketBridgeClientScript({
+    previewPort: port,
     previewPrefix,
     // Observability hooks (window flags + CustomEvents) for e2e/self-tests.
     instrumentation: {
@@ -25,7 +26,7 @@ export function bridgeScriptTag(previewPrefix: string): string {
       lastMessageFlag: '__riftyWsBridgeLastMessage',
     },
   });
-  return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${script}</script>`;
+  return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${webSocket}\n${previewAddressClientScript(port, previewPrefix)}</script>`;
 }
 
 // A comment has one end to try: with `[^]*?` a row of them takes 2^n steps.
@@ -47,9 +48,10 @@ export function bridgeScriptPlace(html: string): number | null {
 
 export function injectPreviewWebSocketBridge(
   html: string,
-  previewPrefix: string = DEFAULT_PREVIEW_PREFIX,
+  port: number,
+  previewPrefix?: string,
 ): string {
-  const script = bridgeScriptTag(normalizePreviewPrefix(previewPrefix));
+  const script = bridgeScriptTag(port, previewPrefix);
   const at = bridgeScriptPlace(html);
   return at === null ? html : `${html.slice(0, at)}${script}${html.slice(at)}`;
 }

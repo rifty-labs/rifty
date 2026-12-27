@@ -55,10 +55,12 @@ test('npm-installed express and compression answer from the terminal as Node, a 
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
   test.setTimeout(300_000);
   const expected = nodeOutput(`${baseURL}/npm-registry/`);
-  expect(expected.split('\n').length).toBe(13);
+  expect(expected.split('\n').length).toBe(16);
   const requests: string[] = [];
+  const brotliRequests: string[] = [];
   page.context().on('request', (request) => {
     if (request.url().endsWith('/zlib.wasm')) requests.push(request.url());
+    if (request.url().endsWith('/brotli.wasm')) brotliRequests.push(request.url());
   });
 
   await bootShell(page);
@@ -81,6 +83,7 @@ test('npm-installed express and compression answer from the terminal as Node, a 
   await runTerminalLineSettled(page, load, 60_000);
   expect(await terminalHistoryExitCode(page, load)).toBe(0);
   expect(requests.length).toBe(before);
+  expect(brotliRequests).toEqual([]);
 
   const line = 'node server.mjs';
   await runTerminalLineSettled(page, line, 120_000);
@@ -91,4 +94,5 @@ test('npm-installed express and compression answer from the terminal as Node, a 
   expect(await terminalHistoryExitCode(page, line)).toBe(0);
   // The server, its child process and its worker thread: a realm each.
   expect(requests.length).toBe(before + 3);
+  expect(brotliRequests.length).toBe(1); // the server alone uses Brotli
 });
