@@ -576,7 +576,7 @@ describe('SW-side handshake state machine', () => {
     interceptor.teardown();
   });
 
-  it('a Worker of the host serves no port: its own request gets 503 at once, whatever it says', async () => {
+  it('a Worker of the host serves no port: its own request gets 503 though it names the port', async () => {
     const worker = makeMockClient('worker-A', 'worker');
     const page = makeMockClient('page-A');
     const scope = makeMockScope([worker, page]);

@@ -25,7 +25,7 @@ type Asked = (ask: Ask, port: MessagePort) => void;
 
 interface FakeClient {
   readonly id: string;
-  readonly type: 'window';
+  readonly type: 'window' | 'worker';
   readonly url: string;
   readonly frameType: 'top-level' | 'nested';
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -239,6 +239,19 @@ describe('a client the SW does not know (it restarted)', () => {
     const gone = after.fetchEvent('/preview/4000/', { mode: 'navigate', destination: 'iframe' });
     await vi.advanceTimersByTimeAsync(2_000);
     expect((await gone)?.status).toBe(503);
+  });
+
+  it('is not waited for when it is a Worker of the host: it serves no port', async () => {
+    const worker = { ...host('worker'), type: 'worker' as const };
+    const after = install([host(), worker, page('guest', 'http://x/preview/5173/')]);
+    vi.useFakeTimers();
+    const answer = after.fetchEvent('/preview/5173/', { clientId: 'worker' });
+    let status: number | undefined;
+    void answer?.then((response) => {
+      status = response.status;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toBe(503);
   });
 
   it('has its port waited for when it is gone and the host opens another', async () => {

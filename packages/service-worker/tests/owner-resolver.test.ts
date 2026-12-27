@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FirstWindowOwnerBinding } from '../src/owner-binding-window.ts';
-import { FirstWindowOwnerResolver } from '../src/owner-resolver.ts';
+import { FirstWindowOwnerResolver, type PreviewOwnerResolver } from '../src/owner-resolver.ts';
 import { createPreviewInterceptor } from '../src/preview-bridge.ts';
 import type { PreviewOwnerBinding } from '../src/preview-owner-binding.ts';
 import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
@@ -10,9 +10,8 @@ import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/p
  *
  * `FirstWindowOwnerResolver` preserves the historical window behaviour:
  * prefer the `event.clientId`, then fall back once per scope to the first
- * controlled window when the id is empty. ADR-0123 makes the interceptor
- * default port-aware, but callers can still inject an explicit binding when
- * they need lower-level resolver behaviour.
+ * controlled window when the id is empty. A caller may give the window binding a
+ * resolver of its own, or the interceptor a binding of its own.
  */
 import { memoryCaches } from './memory-caches.ts';
 
@@ -105,6 +104,23 @@ describe('FirstWindowOwnerResolver', () => {
     const scope = { clients } as unknown as ServiceWorkerGlobalScope;
     const owner = await resolver.resolveOwner(scope, makeRequest(), null);
     expect(owner).toBeNull();
+  });
+});
+
+describe('FirstWindowOwnerBinding with a custom resolver', () => {
+  it('serves by the window the resolver names, and refuses its Worker', async () => {
+    const [first, named] = [makeMockClient('client-A'), makeMockClient('client-B')];
+    const clients = makeMockClients([first, named]) as unknown as Clients;
+    const scope = { clients } as unknown as ServiceWorkerGlobalScope;
+    const ownerBy = async (owner: MockClient) => {
+      const resolver: PreviewOwnerResolver = {
+        resolveOwner: async () => owner as unknown as Client,
+      };
+      const binding = new FirstWindowOwnerBinding({ resolver });
+      return binding.resolveOwner(scope, makeRequest(), null, 3000);
+    };
+    expect((await ownerBy(named))?.id).toBe('client-B');
+    expect(await ownerBy(makeMockClient('worker-1', 'worker'))).toBeNull();
   });
 });
 

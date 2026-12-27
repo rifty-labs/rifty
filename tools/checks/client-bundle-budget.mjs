@@ -82,8 +82,8 @@
  * packed runs on one merge, the PR's product files taken from main for the second).
  * 2026-12-27, sw gzip only: 10000 → 9300, down to the fact (the manager's decision): the Worker owner of
  * a preview port is gone (ADR-0123 note), -4819/-1200. By sum, not a run: packed 25901/9387 before downloads
- * (probe 52061592699) and the source deltas since give about 21900/8550. Room for the preview's HTTP `Origin`,
- * cookies and page script: about 600 gzip by estimate (downloads took 351), 150 spare. min stays: ×1.5
+ * (probe 52061592699) and the source deltas since give about 22160/8640. Room for the preview's HTTP `Origin`,
+ * cookies and page script: about 600 gzip by estimate (downloads took 453), 60 spare. min stays: ×1.5
  * of the recorded evidence is 26009.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
