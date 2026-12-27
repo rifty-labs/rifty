@@ -98,6 +98,31 @@ const documents = async (html) => {
   return result;
 };
 
+const hears = (view) => new Promise((resolve) => {
+  const socket = new view.WebSocket(`ws://${location.host}/ws`);
+  socket.onmessage = ({ data }) => resolve(data);
+  socket.onerror = () => resolve('error');
+});
+
+/** A page of the same server gets the window of the empty document: what is in it stays, put there once. Then it loads again, and is written over. */
+const once = async () => {
+  const element = frame({ src: '/empty' });
+  const load = () => new Promise((resolve) => { element.onload = resolve; });
+  const loaded = load();
+  shown(element);
+  await null;
+  const view = element.contentWindow;
+  const { WebSocket } = view;
+  await loaded;
+  const same = [view.document.title, view.WebSocket === WebSocket, view.WebSocket.prototype === WebSocket.prototype];
+  const again = load();
+  view.location.reload();
+  await again;
+  const reloaded = await hears(view);
+  write(view.document, '<p>over');
+  return { same, reloaded, over: await hears(view) };
+};
+
 /** Windows opened in one task. */
 const together = (html) => new Promise((resolve) => {
   const told = [];
@@ -131,12 +156,13 @@ const whose = async () => {
     'window, blob: before': (url) => { open(blob('x')).location = url; },
   };
   const all = ['/whose', '/to-other'].flatMap((path) => Object.keys(go).map((name) => [`${name} ${path}`, name, path]));
-  for (const [way, name, path] of all) {
+  const without = ['/guarded', '/drawn', '/to-other/guarded', '/to-other/drawn'].flatMap((path) => ['frame', 'window'].map((name) => [`${name} ${path}`, name, path]));
+  for (const [way, name, path] of [...all, ...without]) {
     await go[name](new URL(`${path}?way=${encodeURIComponent(way)}`, location.href).href);
     await wait(100);
   }
   let came = {};
-  for (let i = 0; i < 50 && Object.keys(came).length < 3 * all.length; i++) {
+  for (let i = 0; i < 50 && Object.keys(came).length < 3 * all.length + without.length; i++) {
     await wait(100);
     came = await (await fetch('/came')).json();
   }
@@ -222,6 +248,7 @@ globalThis.result = {
   answers,
   parts: await parts(),
   fetched: await documents(fetched),
+  once: await once(),
   together: await together(fetched),
   empty: await empty(),
   whose: await whose(),

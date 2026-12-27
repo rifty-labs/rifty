@@ -64,6 +64,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     open: scope.open,
     revokeObjectURL: URL.revokeObjectURL
   };
+  // The document this was last told of. Another one, of a server: its policy refused the script, so it has
+  // the browser's WebSocket (compat), not one of the page that put this here.
+  var shown = scope.document;
+  function refused() {
+    return scope.document !== shown && /^http/.test(scope.location.protocol);
+  }
   watch.port = previewPort;
   watch.natives = natives;
   Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { configurable: true, value: watch });
@@ -311,7 +317,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     constructor(rawUrl, protocols) {
       super();
       var target = toWsUrl(rawUrl);
-      if (!shouldBridge(target)) {
+      if (refused() || !shouldBridge(target)) {
         if (!NativeWebSocket) throw new Error('Native WebSocket is not available');
         return new NativeWebSocket(rawUrl, protocols);
       }
@@ -604,7 +610,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       construct: function (target, args, newTarget) {
         // Not a TrustedScriptURL: a string of ours is none.
         var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
-        if (/^blob:/i.test(url))
+        if (/^blob:/i.test(url) && !refused())
           args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
         return Reflect.construct(target, args, newTarget);
       }
@@ -655,6 +661,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // Again for a window's next document, and after 'document.open()', which takes the listener off.
   function watch() {
     if (!scope.document) return;
+    shown = scope.document;
     listen.call(scope.document, 'load', loaded, true);
     observer = observer || new MutationObserver(look);
     observer.observe(scope.document, { childList: true, subtree: true });
@@ -664,7 +671,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   if (scope.document) scope.open = new Proxy(natives.open, {
     apply: function (target, self, args) {
       var win = Reflect.apply(target, self, args);
-      if (win) enter(win);
+      if (win && !refused()) enter(win);
       return win;
     }
   });

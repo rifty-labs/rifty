@@ -5,6 +5,21 @@ import { deflateSync, gzipSync } from 'node:zlib';
 
 const port = Number(process.argv[2]);
 const ITEM = '<li>é one</li>';
+const HTML = 'text/html; charset=utf-8';
+/** Pages the preview's script does not run in: they tell whether their socket is the browser's. */
+const native =
+  "fetch('/native' + location.search + '&amp;is=' + /native code/.test(new WebSocket('ws://' + location.host + '/ws').constructor));";
+const without = {
+  '/guarded': [
+    HTML,
+    `<!doctype html><script nonce="a">${native.replace('&amp;', '&')}</script>`,
+    { 'content-security-policy': "script-src 'nonce-a'" },
+  ],
+  '/drawn': [
+    'image/svg+xml',
+    `<svg xmlns="http://www.w3.org/2000/svg"><script>${native}</script></svg>`,
+  ],
+};
 /** Of one length at any port. */
 const spaces = ' '.repeat(5 - String(port).length);
 /** Tells who shows it what its WebSocket says. */
@@ -21,7 +36,6 @@ const child = `<!doctype html><html lang="en"><head><title>child</title></head><
 }
 </script></body></html>`;
 
-const HTML = 'text/html; charset=utf-8';
 const whose = `<!doctype html><body><script>
 const at = (from) => 'ws://' + location.host + '/whose' + location.search + '&from=' + from;
 new WebSocket(at('page'));
@@ -72,7 +86,12 @@ const socketOf = (name) =>
     ];
   };
 const other = http
-  .createServer((_, res) => res.writeHead(200, { 'content-type': HTML }).end(whose))
+  .createServer((req, res) => {
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    if (pathname === '/native') came[searchParams.get('way')] = searchParams.get('is');
+    const [type, body, headers] = without[pathname] ?? [HTML, whose];
+    res.writeHead(200, { 'content-type': type, ...headers }).end(body);
+  })
   .on('upgrade', socketOf('other'))
   .listen(0);
 http
@@ -100,9 +119,16 @@ http
     else if (pathname === '/strict.js') send('text/javascript', strict);
     else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
     else if (pathname === '/whose') send(HTML, whose);
-    else if (pathname === '/to-other')
-      res.writeHead(302, { location: `http://localhost:${other.address().port}/${search}` }).end();
-    else if (pathname === '/came') send('application/json', JSON.stringify(came));
+    else if (pathname === '/native') {
+      came[searchParams.get('way')] = searchParams.get('is');
+      res.end();
+    } else if (without[pathname]) send(...without[pathname]);
+    else if (pathname.startsWith('/to-other')) {
+      const path = pathname.slice('/to-other'.length) || '/';
+      res
+        .writeHead(302, { location: `http://localhost:${other.address().port}${path}${search}` })
+        .end();
+    } else if (pathname === '/came') send('application/json', JSON.stringify(came));
     // Of a prefetch by rules nothing tells the page.
     else if (pathname === '/prefetched') prefetched.promise.then(() => res.end());
     else if (pathname === '/child') {
