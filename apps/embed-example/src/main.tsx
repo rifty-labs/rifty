@@ -3,6 +3,7 @@ import {
   RiftyEditor,
   RiftyPreview,
   RiftyProvider,
+  RiftyTerminal,
   type UnsavedDocument,
 } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
@@ -15,6 +16,7 @@ const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
+    '/vite.config.js': 'export default { clearScreen: false };',
     '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
     '/src/main.ts': `import { message } from './message.ts'
 const render = value => { document.querySelector('#app').textContent = value }
@@ -33,6 +35,23 @@ class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error
   override render() {
     return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children;
   }
+}
+
+function ConsoleViews() {
+  const [open, setOpen] = useState(true);
+  const [split, setSplit] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)}>
+        {open ? 'Close terminal' : 'Open terminal'}
+      </button>
+      <button type="button" onClick={() => setSplit(!split)}>
+        {split ? 'Close split' : 'Split terminal'}
+      </button>
+      {open && <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />}
+      {split && <RiftyTerminal className="console" aria-label="Second terminal" />}
+    </div>
+  );
 }
 
 function App() {
@@ -69,6 +88,7 @@ function App() {
               onEditorBusyChange={setBusy}
               onUnsavedDocument={setDraft}
             >
+              <ConsoleViews />
               <RiftyEditor className="source" />
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>

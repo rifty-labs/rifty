@@ -94,3 +94,37 @@ it('also rejects the prefix in owner initialization', () => {
   expect(() => inspect('/usr/locality')).not.toThrow();
   expect(() => inspect('/usr/local/app')).toThrow(/npm prefix/);
 });
+
+it('preserves the terminal install opt-in through page and owner validation', () => {
+  const options = {
+    deployment: {
+      workers: { owner: '/owner', kernel: '/kernel', node: '/node', devServer: '/server' },
+      serviceWorker: { url: '/sw.js', scope: '/' },
+    },
+    storage: { persistence: 'ephemeral' },
+  };
+  const registry = { registryUrl: '/packages' };
+  const normalize = (packageAcquisition: unknown) =>
+    validateWorkbenchOptions({ ...options, packageAcquisition }, context).owner;
+  expect(normalize(registry).packageAcquisition).not.toHaveProperty('installOnRun');
+  const { deployment, packageAcquisition } = normalize({ ...registry, installOnRun: true });
+  const { kernel, node, devServer } = deployment.workers;
+  const inspect = (acquisition: unknown) =>
+    inspectPageToWorkbenchOwnerMessage({
+      type: 'workbench:initialize',
+      config: {
+        deployment: {
+          workers: { kernel, node, devServer },
+          previewProbeTimeoutMs: deployment.previewProbeTimeoutMs,
+        },
+        packageAcquisition: acquisition,
+        storage: options.storage,
+      },
+    });
+  expect(inspect(packageAcquisition)).toMatchObject({
+    config: { packageAcquisition: { installOnRun: true } },
+  });
+  expect(() => normalize({ ...registry, installOnRun: 'true' })).toThrow(/installOnRun/);
+  expect(() => inspect({ ...packageAcquisition, installOnRun: 1 })).toThrow(/installOnRun/);
+  expect(() => normalize({ mode: 'snapshot-only', installOnRun: true })).toThrow(/invalid fields/);
+});

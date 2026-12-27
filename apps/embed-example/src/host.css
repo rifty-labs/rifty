@@ -28,3 +28,9 @@
 .workspace .source > button {
   margin: 0.5rem;
 }
+
+.workspace .console {
+  height: 12rem;
+  --rifty-terminal-background: #141823;
+  --rifty-terminal-foreground: #edf1ff;
+}

@@ -119,7 +119,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
   /** Projects that opened without their packages; an install that storage kept takes them out. */
-  const unrestored = new Set<string>();
+  const unrestored = new Map<string, 'failed' | 'deferred'>();
   /** Trees the next install replaces at its `beforeLink`, not merges into: root → whose project's.
    * An install that fails before has used up the claim that says so. */
   const staleTrees = new Map<string, string>();
@@ -484,7 +484,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             execution,
           );
           failedOver.delete(root);
-          if (request.type === 'terminal-install' && unrestored.has(root)) {
+          if (request.type === 'terminal-install' && unrestored.get(root) === 'failed') {
             // Storage may have refused this very lock; the installer does not rewrite an equal one.
             const lockPath = `${root}/package-lock.json`;
             const lock = optionalFile(options.fsSync, lockPath);
@@ -657,7 +657,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                   failure: `Packages were not saved: ${notKept}. In the terminal: npm install, once that is fixed.`,
                 });
           if (packageRestoreFailure(outcome) === undefined) unrestored.delete(root);
-          else unrestored.add(root);
+          else unrestored.set(root, 'failed');
           return outcome;
         });
     }
@@ -720,8 +720,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     });
     void prepared.then(
       (plan) => {
-        if (plan.kind === 'install') firstMaterializationPhases.set(key, 'deferred');
-        else firstMaterializationPhases.delete(key);
+        if (plan.kind === 'install') {
+          firstMaterializationPhases.set(key, 'deferred');
+          if (!originalNpm && options.onPackagesRestored)
+            unrestored.set(config.cfg.root, 'deferred');
+        } else firstMaterializationPhases.delete(key);
       },
       () => firstMaterializationPhases.delete(key),
     );

@@ -31,6 +31,7 @@ interface Project {
   session: ProjectSession<PreviewHandle>;
   run: ProjectRun<PreviewHandle>;
   preview: PreviewHandle | null;
+  output: () => string;
 }
 
 const Context = createContext<Project | null>(null);
@@ -74,6 +75,7 @@ export function RiftyProvider({
   useEffect(() => {
     let disposed = false;
     let editor: EditorSession | undefined;
+    let detach: (() => void) | undefined;
     setResult(undefined);
     const opening = closing.then(() => (disposed ? undefined : openWorkbench(options)));
     async function start() {
@@ -90,10 +92,21 @@ export function RiftyProvider({
             : current,
         );
       });
-      setResult({ options, project, value: { session, run, editor, preview: null } });
+      // attach() is live only. Capture from run claim, before React commits
+      // or a view imports xterm. Retain a bounded tail for later views.
+      const limit = 1_000_000;
+      let history = '';
+      detach = run.terminal.attach((chunk) => {
+        history += chunk;
+        if (history.length > limit) {
+          history = `[earlier output omitted]\n${history.slice(-limit / 2)}`;
+        }
+      });
+      const value = { session, run, editor, output: () => history };
+      setResult({ options, project, value: { ...value, preview: null } });
       const preview = await run.ready;
       if (disposed) return;
-      setResult({ options, project, value: { session, run, editor, preview } });
+      setResult({ options, project, value: { ...value, preview } });
       const exit = await run.exited;
       throw new Error(`Preview process exited (code ${exit.code})`);
     }
@@ -102,6 +115,7 @@ export function RiftyProvider({
     });
     return () => {
       disposed = true;
+      detach?.();
       // close() drains even an opening project and cancels install/readiness.
       const release = opening.then(
         async (workbench) => {
