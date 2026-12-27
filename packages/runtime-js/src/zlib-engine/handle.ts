@@ -5,8 +5,9 @@ import {
   isUint32Array,
   runInFrame,
 } from '@riftydev/io/internal';
+import { BROTLI_DECODE, BROTLI_ENCODE, BrotliContext } from './brotli-context';
+import type { CompressionContext } from './caller-memory';
 import {
-  type Allocation,
   type CompressionError,
   DETACHED_ERROR,
   NONE,
@@ -15,9 +16,7 @@ import {
   Z_FINISH,
   ZlibContext,
   check,
-  guarded,
   i32,
-  isError,
   nodeBytes,
   outputMemory,
   u32,
@@ -25,13 +24,13 @@ import {
 } from './context';
 /**
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
- * (generated/LICENSE). ZlibContext + CompressionStream/ZlibStream as Node's `binding.Zlib` handle
- * (`init`/`write`/`writeSync`/`params`/`reset`/`close`, the `_writeState` array, `onerror`) and
- * `binding.crc32`, over zlib.wasm (ADR-0573). The handle owns its z_stream in wasm memory; a write
- * copies its input in and its output out (C points into the JS buffers instead). Node's `CHECK`s
- * and `UNREACHABLE`s abort the process; here they throw.
+ * (generated/LICENSE). CompressionStream over a context: Node's `binding.Zlib`, `BrotliEncoder` and
+ * `BrotliDecoder` handles (`init`/`write`/`writeSync`/`params`/`reset`/`close`, the `_writeState`
+ * array, `onerror`) and `binding.crc32`, over zlib.wasm (ADR-0573) and brotli.wasm (ADR-0691). The
+ * handle owns its codec state in wasm memory; a write copies its input in and its output out (C points
+ * into the JS buffers instead). Node's `CHECK`s and `UNREACHABLE`s abort the process; here they throw.
  */
-import type { ZlibEngine } from './engine';
+import type { BrotliEngine, ZlibEngine } from './engine';
 
 const { Error, Uint8Array, Uint32Array } = globalThis;
 const encoder = new TextEncoder();
@@ -43,7 +42,7 @@ const { defineProperty } = Object;
 
 const { FinalizationRegistry } = globalThis;
 const { register, unregister } = FinalizationRegistry.prototype;
-const release = (memory: Allocation) => memory.release();
+const release = (memory: CompressionContext['memory']) => memory.release();
 
 /** Queues `run` in a later turn of the host's loop. */
 export type ScheduleWork = (run: () => void) => void;
@@ -53,17 +52,32 @@ export interface ZlibBinding {
   crc32(data: ArrayBufferView | string, value: number): number;
 }
 
-export interface ZlibHandle {
+export interface BrotliBinding {
+  BrotliEncoder: new (mode: number) => BrotliHandle;
+  BrotliDecoder: new (mode: number) => BrotliHandle;
+}
+
+type ZlibInit = [
+  windowBits: number,
+  level: number,
+  memLevel: number,
+  strategy: number,
+  writeResult: Uint32Array,
+  writeCallback: () => void,
+  dictionary: unknown,
+];
+type BrotliInit = [
+  params: Uint32Array,
+  writeResult: Uint32Array,
+  writeCallback: () => void,
+  dictionary?: unknown,
+];
+export type ZlibHandle = StreamHandle<ZlibInit>;
+export type BrotliHandle = StreamHandle<BrotliInit>;
+
+export interface StreamHandle<Init extends unknown[]> {
   onerror?: (message: string, errno: number, code: string) => void;
-  init(
-    windowBits: number,
-    level: number,
-    memLevel: number,
-    strategy: number,
-    writeResult: Uint32Array,
-    writeCallback: () => void,
-    dictionary: unknown,
-  ): void;
+  init(...args: Init): void;
   write(...args: WriteArgs): void;
   writeSync(...args: WriteArgs): void;
   params(level: number, strategy: number): void;
@@ -81,6 +95,81 @@ type WriteArgs = [
   outLen: number,
 ];
 
+/** One of Node's CompressionStream instantiations. */
+interface Kind<Init extends unknown[], C extends CompressionContext> {
+  readonly name: string;
+  readonly firstMode: number;
+  readonly lastMode: number;
+  /** Where in `init`'s arguments the write result is; its callback and the dictionary follow. */
+  readonly resultAt: number;
+  context(mode: number): C;
+  /** `init`'s own arguments, read; then what it does to the context. */
+  read(args: Init): (ctx: C, dictionary: unknown) => CompressionError | null;
+  /** Brotli's `params` does nothing in Node. */
+  readonly takesParams: boolean;
+  /** Of the async writes of the handles that take turns. */
+  readonly line?: Line;
+  takesTurns?(handle: object): boolean;
+}
+
+type Owned = Record<symbol, { readonly cb?: unknown } | undefined>;
+
+interface Turns {
+  readonly schedule: ScheduleWork;
+  readonly complete: ScheduleWork;
+  readonly enqueue: ScheduleWork;
+}
+
+interface Waiting {
+  readonly run: () => void;
+  next: Waiting | null;
+}
+
+/**
+ * One-shot Brotli calls (`brotliCompress`, `brotliDecompress`) work one at a time, in their order: each takes up to 33 MiB of one wasm memory that never shrinks, where Node's pool runs
+ * four (ADR-0691). It orders writes and is held between none: an operation's next write goes first, and
+ * one that never comes delays nobody. A stream does not enter it.
+ */
+class Line {
+  #first: Waiting | null = null;
+  #last: Waiting | null = null;
+  #busy = false;
+  readonly #schedule: ScheduleWork;
+
+  constructor(schedule: ScheduleWork) {
+    this.#schedule = schedule;
+  }
+
+  enter(run: () => void, continues: boolean): void {
+    const waiting: Waiting = { run, next: null };
+    if (this.#first === null) this.#first = this.#last = waiting;
+    else if (continues) {
+      waiting.next = this.#first;
+      this.#first = waiting;
+    } else {
+      (this.#last as Waiting).next = waiting;
+      this.#last = waiting;
+    }
+    if (this.#busy) return;
+    this.#busy = true;
+    this.#start();
+  }
+
+  /** The write that ran is over, its callback included: the next one starts in a later turn. */
+  leave(): void {
+    if (this.#first === null) this.#busy = false;
+    else this.#start();
+  }
+
+  #start(): void {
+    this.#schedule(() => {
+      const waiting = this.#first as Waiting;
+      this.#first = waiting.next;
+      waiting.run();
+    });
+  }
+}
+
 /**
  * Node's zlib binding over the engine `loadEngine()` makes (`new ZlibEngine(zlibModule)`) on the
  * first operation that needs it (a write, `params`, `reset`, `crc32`) — a load failure throws
@@ -92,7 +181,6 @@ export function createZlibBinding(
   complete: ScheduleWork,
   enqueue: ScheduleWork = queueMicrotask,
 ): ZlibBinding {
-  const dropped = new FinalizationRegistry(release);
   let engine: ZlibEngine | undefined;
   const { getEngine } = {
     getEngine() {
@@ -100,22 +188,118 @@ export function createZlibBinding(
       return engine;
     },
   };
-  const Zlib = nativeHandle(
-    class implements ZlibHandle {
+  const Zlib = streamHandle<ZlibInit, ZlibContext>(
+    {
+      name: 'Zlib',
+      firstMode: NONE,
+      lastMode: UNZIP,
+      resultAt: 4,
+      takesParams: true,
+      context: (mode) => new ZlibContext(getEngine, mode),
+      read(args) {
+        const wb = u32(args[0]);
+        const lv = i32(args[1]);
+        const ml = u32(args[2]);
+        const st = u32(args[3]);
+        return (ctx, dictionary) => {
+          const dict = isView(dictionary)
+            ? new Uint8Array(nodeBytes(dictionary).bytes)
+            : new Uint8Array(0);
+          ctx.init(lv, wb, ml, st, dict);
+          return null;
+        };
+      },
+    },
+    { schedule, complete, enqueue },
+  );
+
+  return {
+    Zlib,
+    crc32(data, value) {
+      check(isView(data) || typeof data === 'string', 'crc32 data');
+      check(isInteger(value) && value >= 0 && value <= 0xffffffff, 'crc32 value');
+      // Utf8Value: lone surrogates → U+FFFD, as TextEncoder.
+      const bytes = typeof data === 'string' ? encode(data) : nodeBytes(data).bytes;
+      return getEngine().crc32(bytes, value);
+    },
+  };
+}
+
+/**
+ * Node's Brotli handles. `init` makes the codec state, so the engine loads there. `ownerSymbol`: the key
+ * `lib/zlib.js` names a handle's stream by; a one-shot call's stream has its callback as `cb`.
+ */
+export function createBrotliBinding(
+  loadEngine: () => BrotliEngine,
+  schedule: ScheduleWork,
+  complete: ScheduleWork,
+  ownerSymbol?: symbol,
+  enqueue: ScheduleWork = queueMicrotask,
+): BrotliBinding {
+  let engine: BrotliEngine | undefined;
+  const { getEngine } = {
+    getEngine() {
+      engine ??= loadEngine();
+      return engine;
+    },
+  };
+  const line = new Line(schedule);
+  const handle = (name: string, mode: number) =>
+    streamHandle<BrotliInit, BrotliContext>(
+      {
+        name,
+        firstMode: mode,
+        lastMode: mode,
+        resultAt: 1,
+        takesParams: false,
+        context: (mode) => new BrotliContext(getEngine, mode),
+        read(args) {
+          const params = args[0];
+          check(isUint32Array(params), 'params');
+          return (ctx, dictionary) => {
+            check(dictionary === undefined || isView(dictionary), 'dictionary');
+            return ctx.init(dictionary && nodeBytes(dictionary).bytes, params);
+          };
+        },
+        line,
+        takesTurns: (handle) =>
+          ownerSymbol !== undefined && typeof (handle as Owned)[ownerSymbol]?.cb === 'function',
+      },
+      { schedule, complete, enqueue },
+    );
+  return {
+    BrotliEncoder: handle('BrotliEncoder', BROTLI_ENCODE),
+    BrotliDecoder: handle('BrotliDecoder', BROTLI_DECODE),
+  };
+}
+
+function streamHandle<Init extends unknown[], C extends CompressionContext>(
+  kind: Kind<Init, C>,
+  { schedule, complete, enqueue }: Turns,
+): new (
+  mode: number,
+) => StreamHandle<Init> {
+  const { line } = kind;
+  const dropped = new FinalizationRegistry(release);
+  return nativeHandle(
+    kind.name,
+    class implements StreamHandle<Init> {
       declare onerror?: (message: string, errno: number, code: string) => void;
       readonly #mode: number;
       /** Node's `MakeCallback`: in the async context the handle was made in. */
       readonly #frame = asyncContext.c;
-      #ctx: ZlibContext | null = null;
+      #ctx: C | null = null;
       #writeResult: Uint32Array | null = null;
       #writeCallback: (() => void) | null = null;
       #queued: ((params?: boolean) => void) | undefined;
       #pendingClose = false;
       #closed = false;
+      /** Set by the first async write. */
+      #takesTurns: boolean | undefined;
 
       constructor(...args: [number]) {
         const mode = args[0];
-        check(isInteger(mode) && mode >= NONE && mode <= UNZIP, 'invalid mode');
+        check(isInteger(mode) && mode >= kind.firstMode && mode <= kind.lastMode, 'invalid mode');
         this.#mode = mode;
       }
 
@@ -139,47 +323,51 @@ export function createZlibBinding(
         this.#ctx.close();
       }
 
-      init(...args: Parameters<ZlibHandle['init']>): void {
-        const wb = u32(args[0]);
-        const lv = i32(args[1]);
-        const ml = u32(args[2]);
-        const st = u32(args[3]);
-        const { 4: writeResult, 5: writeCallback, 6: dictionary } = args;
+      init(...args: Init): void {
+        const start = kind.read(args);
+        const writeResult = args[kind.resultAt];
+        const writeCallback = args[kind.resultAt + 1];
         check(isUint32Array(writeResult), 'writeResult');
         const result = nodeBytes(writeResult).bytes;
         check(byteLengthOf(result) >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
         check(typeof writeCallback === 'function', 'writeCallback');
-        const dict = isView(dictionary)
-          ? new Uint8Array(nodeBytes(dictionary).bytes)
-          : new Uint8Array(0);
         // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
         this.#writeResult = new Uint32Array(bufferOf(result), 0, 2);
-        this.#writeCallback = writeCallback;
+        this.#writeCallback = writeCallback as () => void;
         // A second init() re-reads the options into the same context: the zlib stream continues.
         if (this.#ctx === null) {
-          this.#ctx = new ZlibContext(getEngine, this.#mode);
+          this.#ctx = kind.context(this.#mode);
           apply(register, dropped, [this, this.#ctx.memory, this]);
         }
-        this.#ctx.init(lv, wb, ml, st, dict);
+        const err = start(this.#ctx, args[kind.resultAt + 2]);
+        if (!err) return;
+        this.#emitError(err);
+        this.close(); // no stream comes of it
+        const failure: Error & { code?: string } = new Error('Initialization failed');
+        failure.code = 'ERR_ZLIB_INITIALIZATION_FAILED';
+        throw failure;
       }
 
       params(...args: [number, number]): void {
+        if (!kind.takesParams) return;
         const lv = i32(args[0]);
         const st = i32(args[1]);
         // A finish listener can change params after Z_FINISH was submitted. Take
         // Node's completed-work order so deflateParams cannot overwrite its output.
         this.#queued?.(true);
-        const err = guarded(() => this.#context().setParams(lv, st));
+        const ctx = this.#context();
+        const err = ctx.guarded(() => ctx.setParams(lv, st));
         if (err) this.#emitError(err);
       }
 
       reset(): void {
         if (this.#queued) throw new Error('Cannot reset zlib stream while a write is in progress');
-        const err = guarded(() => this.#context().resetStream());
+        const ctx = this.#context();
+        const err = ctx.guarded(() => ctx.resetStream());
         if (err) this.#emitError(err);
       }
 
-      #context(): ZlibContext {
+      #context(): C {
         check(this.#ctx !== null, 'handle used before init');
         return this.#ctx;
       }
@@ -208,9 +396,12 @@ export function createZlibBinding(
         const ctx = this.#ctx;
         void ctx.engine; // fail before marking a write in progress
         // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
-        const inPtr = detached ? DETACHED_ERROR : guarded(() => ctx.snapshot(inView));
+        const inPtr = detached ? DETACHED_ERROR : ctx.guarded(() => ctx.snapshot(inView));
         const inBytes = inView === null ? 0 : byteLengthOf(inView);
         const outAt = outputMemory(outWindow ?? new Uint8Array(0));
+        const continues = this.#takesTurns !== undefined;
+        if (async) this.#takesTurns ??= kind.takesTurns?.(this) === true;
+        const inLine = async && this.#takesTurns === true;
         let worked = false;
         // The binding reads offsets at completion. A concurrent params() can
         // have flushed another block into this write's output in the meantime.
@@ -222,9 +413,13 @@ export function createZlibBinding(
           worked = true;
           let error: CompressionError | null;
           try {
-            error = isError(inPtr) ? inPtr : guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
+            error =
+              typeof inPtr === 'object'
+                ? inPtr
+                : ctx.guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
           } catch (e) {
             this.#queued = undefined;
+            if (inLine) line?.leave();
             if (this.#pendingClose) this.#closeAfterFailure();
             throw e;
           }
@@ -240,11 +435,18 @@ export function createZlibBinding(
               if (this.#pendingClose) this.close();
             }
           };
-          if (async) complete(() => runInFrame(this.#frame, finish, undefined, []));
-          else finish();
+          if (!async) return finish();
+          complete(() => {
+            try {
+              runInFrame(this.#frame, finish, undefined, []);
+            } finally {
+              if (inLine) line?.leave();
+            }
+          });
         };
         this.#queued = run;
-        if (async) schedule(run);
+        if (inLine) line?.enter(run, continues);
+        else if (async) schedule(run);
         else run();
       }
 
@@ -271,22 +473,14 @@ export function createZlibBinding(
       }
     },
   );
-
-  return {
-    Zlib,
-    crc32(data, value) {
-      check(isView(data) || typeof data === 'string', 'crc32 data');
-      check(isInteger(value) && value >= 0 && value <= 0xffffffff, 'crc32 value');
-      // Utf8Value: lone surrogates → U+FFFD, as TextEncoder.
-      const bytes = typeof data === 'string' ? encode(data) : nodeBytes(data).bytes;
-      return getEngine().crc32(bytes, value);
-    },
-  };
 }
 
-function nativeHandle<T extends ZlibBinding['Zlib']>(Zlib: T): T {
+function nativeHandle<T extends abstract new (...args: never[]) => object>(
+  name: string,
+  Handle: T,
+): T {
   // Native methods are enumerable and precede constructor. lib/zlib adds jsref last.
-  const proto = Zlib.prototype;
+  const proto = Handle.prototype;
   deleteProperty(proto, 'constructor');
   const keys = ['write', 'writeSync', 'close', 'init', 'params', 'reset'];
   for (let i = 0; i < keys.length; i++) {
@@ -295,11 +489,11 @@ function nativeHandle<T extends ZlibBinding['Zlib']>(Zlib: T): T {
   }
   defineProperty(proto, 'constructor', {
     __proto__: null,
-    value: Zlib,
+    value: Handle,
     writable: true,
     configurable: true,
   } as PropertyDescriptor);
-  defineProperty(Zlib, 'name', { __proto__: null, value: 'Zlib' } as PropertyDescriptor);
+  defineProperty(Handle, 'name', { __proto__: null, value: name } as PropertyDescriptor);
 
-  return Zlib;
+  return Handle;
 }

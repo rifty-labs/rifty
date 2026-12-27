@@ -2,9 +2,10 @@
 /**
  * Build the guest bundle `dist/guest.js` (ADR-0558): one IIFE — Web shim +
  * rifty runtime from workspace source + guest entry — that an embedder
- * evaluates as a classic script inside its V8 isolate.
+ * evaluates as a classic script inside its V8 isolate. Beside it `dist/brotli.wasm`, which the bridge
+ * (`dist/index.js`) serves the guest (ADR-0691).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -45,4 +46,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const held = HELD_FILES.map((file) => relative(root, file));
 const inputs = metafileInputs(result.metafile, cwd);
 for (const list of Object.values(inputs)) list.push(...held);
+const brotli = 'packages/runtime-js/src/zlib-engine/generated/brotli.wasm';
+copyFileSync(`${root}${brotli}`, `${cwd}dist/brotli.wasm`);
+inputs[relative(root, `${cwd}dist/brotli.wasm`)] = [brotli];
 recordBundleInputs(cwd, inputs, { reset: true });

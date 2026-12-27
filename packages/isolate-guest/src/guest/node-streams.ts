@@ -11,6 +11,7 @@
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore, createNodeZlib } from '@riftydev/io/streams/node';
 import { type ScheduleWork, createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
+import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
 
@@ -80,25 +81,32 @@ export interface ZlibTurns {
 }
 
 /**
- * Node's `internalBinding('zlib')` (ADR-0573): the deflate family and `crc32` on the engine. An async
+ * Node's `internalBinding('zlib')` (ADR-0573, ADR-0691): the deflate family, `crc32` and Brotli on the
+ * engines; `brotli.wasm` comes over the bridge at the first Brotli stream. An async
  * write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip): its work in an immediate,
- * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). Brotli and
- * zstd: no engine — their handles are named gaps, after Node's option validation.
+ * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). zstd: no
+ * engine — its handles are named gaps, after Node's option validation.
  */
-function zlibBinding(turns: ZlibTurns): object {
+function zlibBinding(turns: ZlibTurns, ownerSymbol: symbol): object {
   const gap = (stream: string) =>
     class {
       constructor() {
         throw notImplemented(
           `isolate-host.zlib.${stream}`,
-          'no engine; backlog runtime-js/zlib-brotli-zstd',
+          'no engine; backlog runtime-js/zlib-zstd',
         );
       }
     };
+  const readBrotli = (): Uint8Array => {
+    if (bridge.asset === undefined)
+      throw notImplemented(
+        'isolate-host.zlib.Brotli',
+        "the embedder's bridge has no asset(name): brotli.wasm, ADR-0691",
+      );
+    return bridge.asset('brotli.wasm');
+  };
   return {
-    ...createNodeZlibBinding(turns.work, turns.completion),
-    BrotliEncoder: gap('BrotliCompress'),
-    BrotliDecoder: gap('BrotliDecompress'),
+    ...createNodeZlibBinding(turns.work, turns.completion, ownerSymbol, readBrotli),
     ZstdCompress: gap('ZstdCompress'),
     ZstdDecompress: gap('ZstdDecompress'),
   };
@@ -135,8 +143,14 @@ export function createStreamCore(
   const owner = loadBuiltin('process') as { nextTick: typeof rootStreamTick };
   rootStreamTick = (fn, ...args) => owner.nextTick(fn, ...args);
   const core = createNodeStreamCore(internalBinding, bindHere, owner);
-  loadZlibHere = () =>
-    createNodeZlib({ load: core, process: owner }, zlibBinding(zlibTurns), primordials);
+  loadZlibHere = () => {
+    const { symbols } = core('internal/async_hooks') as { symbols: { owner_symbol: symbol } };
+    return createNodeZlib(
+      { load: core, process: owner },
+      zlibBinding(zlibTurns, symbols.owner_symbol),
+      primordials,
+    );
+  };
   // Host binding only. This realm refuses child processes (ADR-0557 §6).
   bindChildPipeCallback = () => {
     throw notImplemented(

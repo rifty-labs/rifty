@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 /**
- * `zlib.wasm` is read by the first operation that needs it (ADR-0640): on the headerless host, in a
+ * `zlib.wasm`, and `brotli.wasm` likewise (ADR-0691), is read by the first operation that needs it (ADR-0640): on the headerless host, in a
  * program and in a child process, as real Node (`worker_threads`: `e2e/compressed-server.spec.ts`); a program that only loads the
  * module reads nothing; a file that does not come fails that call by name, whatever kept it.
  */
@@ -43,6 +43,23 @@ child.stdout.on('data', (chunk) => process.stdout.write(chunk));
 child.stderr.on('data', (chunk) => process.stderr.write(chunk));
 child.on('close', (code) => console.log('child-close', code));
 `,
+  'brotli.cjs': `
+const zlib = require('node:zlib');
+const { pipeline } = require('node:stream/promises');
+const text = 'payload '.repeat(500);
+const show = (name, bytes) => console.log(name, bytes.length, bytes.toString('base64'));
+show('brotliCompressSync', zlib.brotliCompressSync(text));
+zlib.brotliCompress(text, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }, async (error, bytes) => {
+  show('brotliCompress', bytes);
+  const chunks = [];
+  const stages = [zlib.createBrotliCompress(), zlib.createBrotliDecompress()];
+  await pipeline([Buffer.from(text)], ...stages, async (source) => {
+    for await (const chunk of source) chunks.push(chunk);
+  });
+  console.log(Buffer.concat(chunks).toString() === text);
+  try { zlib.brotliDecompressSync('not brotli'); } catch (e) { console.log(e.code, e.errno, e.message); }
+});
+`,
   'missing.cjs': `
 const zlib = require('node:zlib');
 for (const call of [() => zlib.gzipSync('a'), () => zlib.gunzip(Buffer.from('a'), () => {})]) {
@@ -65,7 +82,7 @@ async function nodeStdout(name: string): Promise<string> {
 async function openSandbox(page: Page): Promise<string[]> {
   const requests: string[] = [];
   page.context().on('request', (request) => {
-    if (request.url().endsWith('/zlib.wasm')) requests.push(request.url());
+    if (/\/(?:zlib|brotli)\.wasm$/u.test(request.url())) requests.push(request.url());
   });
   await page.goto('/no-coi-harness.html');
   await page.evaluate(
@@ -99,7 +116,7 @@ test.afterEach(({ page }) =>
   page.evaluate(() => Reflect.get(globalThis, 'zlibSandbox')?.dispose()),
 );
 
-for (const first of ['use.cjs', 'child.cjs']) {
+for (const first of ['use.cjs', 'child.cjs', 'brotli.cjs']) {
   test(`the first compression comes from ${first}: as Node; loading the module reads no file`, async ({
     page,
     browserName,
@@ -114,7 +131,9 @@ for (const first of ['use.cjs', 'child.cjs']) {
       exitCode: 0,
       stdout: await nodeStdout(first),
     });
-    if (browserName === 'chromium') expect(requests.length).toBe(1);
+    const file = first === 'brotli.cjs' ? 'brotli.wasm' : 'zlib.wasm';
+    if (browserName === 'chromium')
+      expect(requests.map((url) => url.slice(url.lastIndexOf('/') + 1))).toEqual([file]);
   });
 }
 
@@ -165,6 +184,7 @@ module.exports = [
   zlib.gunzipSync(zlib.gzipSync('abc')).toString(),
   zlib.deflateSync('payload '.repeat(9)).toString('hex'),
   zlib.crc32('abc'),
+  zlib.brotliCompressSync('payload '.repeat(9)).toString('hex'),
   require('node:crypto').scryptSync('a', 'b', 8).toString('hex'),
 ].join();`;
   const got = await page.evaluate(

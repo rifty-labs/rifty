@@ -3,7 +3,8 @@
  * Build the non-API artifacts the package loads (ADR-0557 §4, ADR-0568): `dist/child.js`
  * (Node ESM, isolated-vm external) and `dist/guest.js` — the export's bundle
  * `@riftydev/isolate-guest/guest.js`, copied byte for byte (ADR-0558), so the
- * host tarball stays self-contained; `dist/codec.js`, rifty's MemoryFs and the
+ * host tarball stays self-contained, with the `dist/brotli.wasm` the child's bridge reads (ADR-0691);
+ * `dist/codec.js`, rifty's MemoryFs and the
  * snapshot codec for the consumer realm; `dist/template-worker.js`, a template's decode thread
  * (it loads `dist/codec.js`).
  */
@@ -24,9 +25,13 @@ const guest = createRequire(import.meta.url).resolve('@riftydev/isolate-guest/gu
 copyFileSync(guest, `${root}/dist/guest.js`);
 // The copy keeps the guest build's input list (its notices travel with it).
 const guestInputs = JSON.parse(readFileSync(join(dirname(guest), '..', BUNDLE_INPUTS), 'utf8'));
+copyFileSync(join(dirname(guest), 'brotli.wasm'), `${root}/dist/brotli.wasm`);
 recordBundleInputs(
   root,
-  { [`${root}/dist/guest.js`]: guestInputs['dist/guest.js'] },
+  {
+    [`${root}/dist/guest.js`]: guestInputs['dist/guest.js'],
+    [`${root}/dist/brotli.wasm`]: guestInputs['dist/brotli.wasm'],
+  },
   { reset: true },
 );
 const child = await build({

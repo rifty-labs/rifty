@@ -288,6 +288,23 @@ describe('the README embedder ends each call (ADR-0558 §2, §3)', () => {
   );
 });
 
+describe('the README embedder compresses with Brotli (ADR-0691)', () => {
+  // brotli.wasm comes from the installed package; the embedder writes nothing for it.
+  carrier(
+    'the bytes are Node’s',
+    async () => {
+      const code =
+        "const z = require('zlib'); const b = z.brotliCompressSync('rifty '.repeat(99)); console.log(b.toString('hex'), z.brotliDecompressSync(b).length)";
+      expect((await runEmbedder('corpus', [code]))[code]).toEqual({
+        stdout: (await nodeEval(code)).stdout,
+        stderr: '',
+        exitCode: 0,
+      });
+    },
+    240_000,
+  );
+});
+
 describe('each call has its own clock (ADR-0558 Decisions 2026-11-18)', () => {
   // A fresh `node -e` starts its clock near 0; two in-process calls must not
   // read the embedder's uptime nor each other's.

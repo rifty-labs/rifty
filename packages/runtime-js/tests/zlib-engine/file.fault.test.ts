@@ -1,6 +1,7 @@
 /**
  * `zlib.wasm` as a file (ADR-0640): what reads it, what a missing or broken one says in each form
- * of the API, and that the next call reads again. Oracle for the bytes: node:zlib.
+ * of the API, and that the next call reads again; `brotli.wasm` the same (ADR-0691). Oracle for the
+ * bytes: node:zlib.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 let zlib: typeof native;
 let directory: string;
-const put = (bytes: Uint8Array) => writeFileSync(join(directory, 'zlib.wasm'), bytes);
+const put = (bytes: Uint8Array, file = 'zlib.wasm') => writeFileSync(join(directory, file), bytes);
+const BROTLI = readFileSync(
+  new URL('../../src/zlib-engine/generated/brotli.wasm', import.meta.url),
+);
 beforeEach(async () => {
   vi.resetModules(); // a program's realm: nothing read yet
   directory = mkdtempSync(join(root, 'at-'));
@@ -147,4 +151,49 @@ describe('zlib.wasm', () => {
       Object.defineProperty(MessageEvent.prototype, 'data', data);
     }
   });
+});
+
+describe('brotli.wasm', () => {
+  const brotliFailure = (reason: string) =>
+    `rifty: node:zlib could not load brotli.wasm (${directory}/brotli.wasm): ${reason}`;
+
+  it('is read by the first Brotli stream, not by require, a constant or the deflate family', () => {
+    put(readFileSync(FILE));
+    expect(zlib.constants.BROTLI_PARAM_QUALITY).toBe(native.constants.BROTLI_PARAM_QUALITY);
+    expect(zlib.gunzipSync(zlib.gzipSync(input)).equals(input)).toBe(true);
+    // Node checks a parameter before it makes the stream.
+    expect(() => zlib.brotliCompressSync(input, { params: { 9999: 1 } })).toThrow(
+      expect.objectContaining({ code: 'ERR_BROTLI_INVALID_PARAM' }),
+    );
+    expect(() => zlib.createBrotliCompress()).toThrow(brotliFailure('ENOENT'));
+    put(BROTLI, 'brotli.wasm');
+    rmSync(join(directory, 'zlib.wasm'));
+    const packed = zlib.brotliCompressSync(input);
+    expect(packed.equals(native.brotliCompressSync(input))).toBe(true);
+    // Compiled once, for every engine of the realm.
+    rmSync(join(directory, 'brotli.wasm'));
+    expect(zlib.brotliDecompressSync(packed).equals(input)).toBe(true);
+  });
+
+  it.each([
+    ['an HTML fallback page', Buffer.from('<!doctype html>'), 'WebAssembly.Module(): '],
+    ['a cut file', BROTLI.subarray(0, 100_000), 'WebAssembly.Module(): '],
+    ['zlib.wasm under its name', readFileSync(FILE), 'brotli.wasm failed to load: '],
+  ])(
+    '%s: every call says which file and what to do, and the next reads again',
+    (_n, bytes, why) => {
+      put(bytes, 'brotli.wasm');
+      for (const call of [
+        () => zlib.brotliCompressSync(input),
+        () => zlib.brotliDecompressSync(input),
+        () => zlib.brotliCompress(input, () => {}),
+        () => zlib.createBrotliDecompress(),
+      ]) {
+        expect(call).toThrow(brotliFailure(why));
+        expect(call).toThrow('Serve @riftydev/runtime-js/brotli.wasm there');
+      }
+      put(BROTLI, 'brotli.wasm');
+      expect(zlib.brotliCompressSync(input).equals(native.brotliCompressSync(input))).toBe(true);
+    },
+  );
 });
