@@ -200,7 +200,7 @@ the hashed files as well makes each child process wait for one more round trip.
 ### Files read on first use
 
 Ten files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (167 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
+`zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
 `path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
 gzipped, the first `module.registerHooks()`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy

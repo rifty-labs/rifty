@@ -75,7 +75,7 @@ kernel entry directly leaves browser QuickJS asset resolution unconfigured
 (ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these eleven of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these ten of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`,
