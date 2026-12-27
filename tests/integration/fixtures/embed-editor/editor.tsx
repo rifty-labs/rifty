@@ -26,6 +26,8 @@ const first = project('editor-first', '\uFEFFα\r\nβ\r\n');
 const second = project('editor-second', new Uint8Array([255]));
 
 function Host() {
+  const [dark, setDark] = useState(false);
+  const [form, setForm] = useState({ busy: false });
   const [open, setOpen] = useState(true);
   const [draft, setDraft] = useState<UnsavedDocument>();
   const [active, setActive] = useState(first);
@@ -33,6 +35,10 @@ function Host() {
   const [shown, setShown] = useState(false);
   return (
     <>
+      <button type="button" onClick={() => setDark(!dark)}>
+        Toggle theme
+      </button>
+      <span id="form">{form.busy ? 'Editing' : 'Idle'}</span>
       <button type="button" onClick={() => setShown(!shown)}>
         Toggle editor
       </button>
@@ -58,10 +64,11 @@ function Host() {
         <RiftyProvider
           options={options}
           project={active}
-          initialPath="/file.txt"
+          initialPath={location.search === '?manifest' ? '/package.json' : '/file.txt'}
+          onEditorBusyChange={(busy) => setForm({ busy })}
           onUnsavedDocument={setDraft}
         >
-          {shown && <RiftyEditor className="code" style={style} />}
+          {shown && <RiftyEditor className="code" style={style} theme={dark ? 'dark' : 'light'} />}
           <RiftyPreview title="Probe" />
         </RiftyProvider>
       )}

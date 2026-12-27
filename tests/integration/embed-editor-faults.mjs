@@ -2,7 +2,44 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { hasWorkbenchClaim } from './embed-dev-loop.mjs';
 
+async function closeDuringInstall(browser, url) {
+  const page = await browser.newPage();
+  let blocked;
+  await page.context().route(
+    '**/npm-registry/vite',
+    (route) => {
+      blocked = route;
+    },
+    { times: 1 },
+  );
+  await page.goto(new URL('editor.html?manifest', url).href);
+  await expect.poll(() => Boolean(blocked), { timeout: 60_000 }).toBe(true);
+  await page.getByText('Toggle editor').click();
+  const lines = page.locator('.code .view-lines');
+  await expect(lines).toContainText('vite');
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.insertText('"name":"saved",');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Saving…');
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.insertText('draft');
+  await page.getByText('Toggle project').click();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expect(page.getByLabel('Unsaved changes to /package.json')).toHaveValue(
+    /^draft\{"name":"saved",/u,
+  );
+  await page.getByText('Toggle project').click();
+  await expect(lines).toContainText('{"name":"saved",', { timeout: 60_000 });
+  await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Ready', { timeout: 120_000 });
+  await page.close();
+}
+
 export async function proveEditorFaults(browser, url) {
+  await closeDuringInstall(browser, url);
   const page = await browser.newPage();
   const downloads = [];
   page.on('download', (download) => downloads.push(download.suggestedFilename()));
@@ -33,9 +70,15 @@ export async function proveEditorFaults(browser, url) {
   await page.goto(new URL('editor.html', url).href);
   await ready();
   assert.deepEqual(assets, []);
-  await page.addStyleTag({ content: '.code { border: 3px solid currentColor }' });
+  await page.addStyleTag({
+    content:
+      '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px }',
+  });
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
+  await page.evaluate(() => {
+    window.MonacoEnvironment = { globalAPI: true };
+  });
   const chunk = Promise.withResolvers();
   await page.route('**/monaco-*.js', (route) => chunk.resolve(route), { times: 1 });
   await toggle.click();
@@ -45,15 +88,34 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await toggle.click();
   await expect(lines).toContainText('α');
+  await expect(lines).toContainText('α', { useInnerText: true });
+  await expect(lines).toHaveCSS('text-align', 'left');
+  await expect(lines).toHaveCSS('word-spacing', '0px');
+  assert.equal(await page.evaluate(() => 'monaco' in window), false);
   await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('Tab');
+  await expect(lines).toHaveText(/^\s+α/u, { useInnerText: true });
+  await page.keyboard.press('Shift+Tab');
+  await expect(lines).toHaveText(/^α/u, { useInnerText: true });
   await page.keyboard.insertText('X');
+  await expect(page.locator('#form')).toHaveText('Editing');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('iframe[title="Probe"]')).toBeFocused();
   await expect(saved).toBeEnabled();
   const mounted = await page.locator('.code .monaco-editor').elementHandle();
   const section = page.locator('.code');
+  const surface = section.locator('.monaco-editor-background').first();
+  const light = await surface.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await button('Toggle theme').click();
+  await expect(surface).toHaveCSS('background-color', 'rgb(30, 30, 30)');
+  await expect(token).toHaveCSS('color', color);
+  await button('Toggle theme').click();
+  await expect(surface).toHaveCSS('background-color', light);
   await page.evaluate(() =>
     document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor'),
   );
@@ -134,14 +196,25 @@ export async function proveEditorFaults(browser, url) {
   } finally {
     await cdp.send('Storage.overrideQuotaForOrigin', { origin });
   }
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await saved.evaluate((button) => {
+    button.click();
+    if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
+  });
+  await expect(saved).toBeEnabled();
+  await expect(lines).toHaveText('retained!');
+  await expect(alert).toHaveCount(0);
+  assert.deepEqual(await bytes(), [...Buffer.from('retained')]);
   await saved.click();
   await expect(page.getByRole('status')).toHaveText('Saved');
+  await expect(page.locator('#form')).toHaveText('Idle');
   await expect(alert).toHaveCount(0);
   await button('Toggle project').click();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await button('Toggle project').click();
   await ready();
-  assert.deepEqual(await bytes(), [...Buffer.from('retained')]);
+  assert.deepEqual(await bytes(), [...Buffer.from('retained!')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);

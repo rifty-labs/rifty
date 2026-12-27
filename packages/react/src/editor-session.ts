@@ -148,12 +148,12 @@ export function createEditorSession(
       if (closed || saving || !dirty || !file) return;
       const document = file;
       const submitted = text;
+      error = undefined;
       saving = document
         .save()
         .then(
           () => {
             dirty = submitted !== text || document.snapshot().dirty;
-            if (!dirty) error = undefined;
           },
           (cause: unknown) => {
             error = document.snapshot().conflict

@@ -133,6 +133,9 @@ Set `initialPath` to an absolute project path when opening the provider.
 Place one `RiftyEditor` anywhere beneath it. Style its section with
 `className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
 Monaco loads on demand in a shadow root with its own styles and theme.
+Set `theme="dark"` or `theme="light"` (default). Switching themes keeps the draft.
+Tab indents and Shift+Tab outdents. Press Escape then Tab or Shift+Tab to
+leave the editor. Shift+Tab from Discard changes reaches Save.
 Serve Vite’s emitted JS chunks alongside the app. Plain text editing needs
 no separate Monaco worker, CDN, global configuration or language service.
 

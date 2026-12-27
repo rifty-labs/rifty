@@ -182,7 +182,12 @@ async function save(page, source) {
   await expect(close).toBeDisabled();
   await close.evaluate((element) => element.click());
   await expect(page.locator(editor)).toContainText(source.trim());
-  await save.click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(page, 'Discard changes')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(close).toBeEnabled();
   await expect(restart).toBeEnabled();
   await expect(save).toBeDisabled();
