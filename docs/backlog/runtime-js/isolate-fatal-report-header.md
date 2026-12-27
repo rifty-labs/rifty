@@ -19,9 +19,9 @@ The place is V8's message location, which JS cannot read. Chromium gives it in t
   For `-e` the place is read from the source and the error's first frame, where they leave one answer; no other
   value than an Error has a frame (`throw 5`). Pins: the isolate rows of `tests/browser-unit/fixtures/node-file-pins.json`.
 - **Browser hosts: one file makes and throws.** Chromium then puts the error's creation place in the event.
-  rifty prints it only where the source has a `throw` there. Left out: a runtime's error or an argument
-  thrown again (`catch (e) { throw e }`; rows `rethrow-in-catch`, `listener-logs-and-rethrows`,
-  `listener-rethrows-from-later-timer`), a non-Error thrown in a microtask, an error a library made thrown
+  rifty prints it only where its own `throw` or the engine made the error, in a file with no `throw e` and
+  no `yield`. Left out: every other error of such a file (rows `kept-error`, `class-captures-stack`,
+  `engine-error-beside-a-check`, `rethrow-in-catch`), a non-Error thrown in a microtask, an error a library made thrown
   in a microtask. Trigger: a Chromium that keeps the throw's place.
 - **Code of a string** (`eval`, `Function`, `vm`) and `JSON.parse`: Node prints `<anonymous_script>:N`.
   The text is not kept (rows `throw-in-direct-eval`, `throw-in-indirect-eval`, `throw-in-new-function`).

@@ -76,7 +76,10 @@ export function captureTrapListeners(): () => void {
   const before = TRAPS.map((key) => realm[key]);
   return () => {
     traps = outer;
-    for (const args of own) apply(globalThis.removeEventListener, globalThis, args);
+    // Its options may have changed since.
+    for (const [type, listener] of own)
+      for (const capture of [false, true])
+        apply(globalThis.removeEventListener, globalThis, [type, listener, capture]);
     TRAPS.forEach((key, index) => {
       realm[key] = before[index];
     });

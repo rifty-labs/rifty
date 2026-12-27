@@ -11,7 +11,12 @@ import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { formatFatalReport } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { toUint8ExitCode } from './process-exit-code.ts';
+import {
+  RIFTY_PROCESS_EXIT,
+  type RiftyProcessExitSignal,
+  isRiftyProcessExit,
+  toUint8ExitCode,
+} from './process-exit-code.ts';
 import { callReallyExit } from './process-really-exit.ts';
 import { type UncaughtHooks, defineUncaughtCapture } from './process-uncaught-capture.ts';
 import {
@@ -20,8 +25,9 @@ import {
   noSideEffectsToString,
 } from './rejection-reason-text.ts';
 
+export { isRiftyProcessExit, type RiftyProcessExitSignal };
+
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
-const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
 /**
@@ -35,25 +41,6 @@ export type LifecycleDispatch =
 
 const HANDLED = { kind: 'handled' } as const;
 const NO_PROCESS = { kind: 'no-process' } as const;
-
-export interface RiftyProcessExitSignal extends Error {
-  readonly code: typeof RIFTY_PROCESS_EXIT;
-  readonly exitCode: number;
-}
-
-export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSignal {
-  try {
-    return (
-      typeof value === 'object' &&
-      value !== null &&
-      (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
-      typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
-    );
-  } catch {
-    // A guest's value that cannot be read (a revoked Proxy, a throwing getter) is none of ours.
-    return false;
-  }
-}
 
 interface LifecycleEmitter {
   emit(event: string, ...args: unknown[]): boolean;

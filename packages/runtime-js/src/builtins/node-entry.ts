@@ -383,8 +383,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             refusal,
           ),
         terminateUnhandled: (reason) => {
-          terminalProcess.writeStderr(fatalReportText(reason));
           try {
+            terminalProcess.writeStderr(fatalReportText(reason));
             const returned = terminalProcess.terminateFatal(reason);
             if (isRiftyProcessExit(returned)) return returned;
             throw new Error(`node eval process.exit(1) returned ${String(returned)}`);

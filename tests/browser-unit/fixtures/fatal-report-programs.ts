@@ -81,6 +81,21 @@ throw e;
 `,
   ),
   row(
+    'stack-getter-exits-once',
+    `const e = new Error('oops');
+let n = 0;
+Object.defineProperty(e, 'stack', { get() { console.log('read', ++n); process.exit(n); } });
+throw e;
+`,
+  ),
+  row(
+    'hook-exits-once',
+    `let n = 0;
+Error.prepareStackTrace = () => { console.log('read', ++n); process.exit(n); };
+setTimeout(() => { throw new Error('oops'); }, 1);
+`,
+  ),
+  row(
     'hook-of-fs-error',
     `Error.prepareStackTrace = (e, sites) => 'custom ' + sites.length;
 require('fs').stat('/no/such', (e) => { console.log(e.stack); });
@@ -145,6 +160,7 @@ Promise.reject(new Error('old'));
   ),
   row('operand-assign-fails', "throw Object.assign(new Error('a'), {\n  code: null.x });\n"),
   row('operand-not-defined', 'throw new Error(\n  missing(),\n);\n'),
+  row('message-cannot-convert', "throw new TypeError('Cannot convert a to b');\n"),
   row('message-is-not-a', "throw new Error('x is not a function');\n"),
   row('assigned-error', "throw Object.assign(new Error('a'), { code: 1 });\n"),
   row(
@@ -193,6 +209,21 @@ try {
       },
     },
   ),
+  row(
+    'microtask-queued-before-a-throw',
+    `const made = () => {
+  throw (
+    new Error('job'));
+};
+process.once('uncaughtException', (e) => console.log(e.message));
+setTimeout(() => {
+  queueMicrotask(made);
+  throw new Error('a');
+}, 1);
+`,
+  ),
+  row('long-line', `/*${'-'.repeat(1015)}*/throw new Error('x');\n`),
+  row('longer-line', `/*${'-'.repeat(1016)}*/throw new Error('x');\n`),
   row('crlf', "const a = 1;\r\n\tthrow new Error('crlf');\r\n"),
   row('hashbang', "#!/usr/bin/env node\nconst a = 1; throw new Error('bang');\n"),
   row('typescript', '', {
@@ -246,6 +277,55 @@ try {
 }
 `,
   ),
+  row(
+    'engine-error-beside-a-check',
+    `function check(err) { if (err) throw err; }
+handleError('bad');
+`,
+  ),
+  row(
+    'engine-error-beside-an-own-throw',
+    `function check(n) { if (n > 1) throw new RangeError('n'); }
+check(1);
+handleError('bad');
+`,
+  ),
+  row(
+    'class-without-new-beside-a-check',
+    `class ConfigError extends Error {}
+function check(err) { if (err) throw err; }
+ConfigError('bad');
+`,
+  ),
+  row(
+    'log-not-defined-in-a-catch',
+    `function save(x) {
+  try {
+    return x.a.b;
+  } catch (err) {
+    logError(err);
+    throw err;
+  }
+}
+save({});
+`,
+  ),
+  row(
+    'class-without-new',
+    `const HttpError = class extends Error {};
+setTimeout(() => {
+  if (globalThis.process) throw HttpError(404);
+}, 1);
+`,
+  ),
+  row(
+    'operand-constructor-fails',
+    `throw (
+  new AggregateError(null, 'failed')
+);
+`,
+  ),
+  row('operand-message-fails', "throw (\n  new TypeError(Symbol('failed'))\n);\n"),
   row(
     'thrown-into-a-generator',
     `const run = require('./co.js');
@@ -323,6 +403,44 @@ throw new AppError('inherits');
 `,
   ),
   row(
+    'class-calls-a-native',
+    `function ValidationError(m) {
+  return TypeError.call(this, m);
+}
+throw new ValidationError('bad');
+`,
+  ),
+  row(
+    'class-gives-an-error-from-before',
+    `const kept = new Error('kept');
+function Again() {
+  return kept;
+}
+throw new Again();
+`,
+  ),
+  row(
+    'class-gives-a-native',
+    `function ArgError(m) {
+  const e = new TypeError(m);
+  Error.captureStackTrace(e);
+  return e;
+}
+throw new ArgError('bad');
+`,
+  ),
+  row(
+    'class-beside-another',
+    `class NotFound extends Error {}
+class Denied extends Error { name = 'Denied'; }
+function open(path) {
+  if (path === '') throw new NotFound('none');
+  throw new Denied(path);
+}
+open('/etc');
+`,
+  ),
+  row(
     'object-with-stack',
     `const e = { code: 7 };
 Error.captureStackTrace(e);
@@ -340,8 +458,7 @@ throw new E('own')`,
     `const http = require('http');
 const server = http.createServer((req, res) => res.end('ok')).listen(0, () => {
   http.get({ port: server.address().port }, (res) => {
-    const e = new Error('response');
-    if (res.statusCode === 200) throw e;
+    if (res.statusCode === 200) throw new Error('response');
   });
 });
 `,
@@ -350,8 +467,7 @@ const server = http.createServer((req, res) => res.end('ok')).listen(0, () => {
     'http-request-handler',
     `const http = require('http');
 const server = http.createServer((req, res) => {
-  const e = new Error('handler');
-  if (req.url === '/x') throw e;
+  if (req.url === '/x') throw new Error('handler');
 }).listen(0, () => {
   http.get({ port: server.address().port, path: '/x' }).on('error', () => {});
 });
@@ -359,25 +475,22 @@ const server = http.createServer((req, res) => {
   ),
   row(
     'random-bytes',
-    `const e = new Error('random');
-require('crypto').randomBytes(4, (error, bytes) => {
-  if (bytes.length === 4) throw e;
+    `require('crypto').randomBytes(4, (error, bytes) => {
+  if (bytes.length === 4) throw new Error('random');
 });
 `,
   ),
   row(
     'pbkdf2',
     `require('crypto').pbkdf2('a', 'b', 1, 8, 'sha1', () => {
-  const e = new Error('derived');
-  if (e) throw e;
+  throw new Error('derived');
 });
 `,
   ),
   row(
     'dns-lookup',
     `require('dns').lookup('127.0.0.1', (error, address) => {
-  const e = new Error(address);
-  if (address) throw e;
+  if (address) throw new Error(address);
 });
 `,
   ),

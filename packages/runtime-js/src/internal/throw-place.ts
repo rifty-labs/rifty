@@ -162,6 +162,7 @@ export function letsOut(by: 'listener'): void {
 /** The realm's `error` event: true, it was `callNoting`'s own. */
 export function noteThrow(event: ErrorEventLike): boolean {
   const { ours, by, last } = throws;
+  const ofTurn = turnThrew();
   throws.ours = false;
   throws.by = null;
   if (event.filename !== RETHROW || last === null || !primordials.ObjectIs(last.error, event.error))
@@ -171,7 +172,7 @@ export function noteThrow(event: ErrorEventLike): boolean {
         url: `${event.filename}`,
         line: Number(event.lineno),
         column: Number(event.colno),
-        made: !ours && by === null && !turnThrew(),
+        made: !ours && by === null && !ofTurn,
       },
       message: `${event.message}`,
     };

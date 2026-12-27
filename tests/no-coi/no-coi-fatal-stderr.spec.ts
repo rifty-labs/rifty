@@ -166,6 +166,22 @@ const rows: readonly FatalRow[] = [
     before: 'listens.cjs',
     residual: {},
   },
+  {
+    name: 'after-a-program-with-a-realm-listener-of-changed-options',
+    files: {
+      'listens.cjs': `const options = {};
+globalThis.addEventListener?.('error', (event) => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, options);
+options.capture = true;
+`,
+      'fail.cjs': "setTimeout(() => {\n  throw new Error('boom');\n}, 1);\n",
+    },
+    nodeArgv: ['fail.cjs'],
+    before: 'listens.cjs',
+    residual: {},
+  },
 ];
 
 for (const row of rows) {

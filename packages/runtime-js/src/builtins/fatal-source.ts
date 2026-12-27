@@ -63,21 +63,6 @@ function makerOf(node: Expression): Expression | undefined {
   }
 }
 
-const MAKES_ERROR = /(?:Error|Exception)$|^captureStackTrace$/;
-/** `new SomeError(…)`, `Error(…)`, `new assert.AssertionError(…)`, `Error.captureStackTrace(this)`, `super(…)`. */
-function makesError({ callee }: { readonly callee: AnyNode }): boolean {
-  const name = callee.type === 'MemberExpression' ? callee.property : callee;
-  return name.type === 'Super' || (name.type === 'Identifier' && MAKES_ERROR.test(name.name));
-}
-
-const NOT_A = / is not a /;
-const makesNative = (node: Expression): boolean =>
-  (node.type === 'NewExpression' || node.type === 'CallExpression') &&
-  node.callee.type === 'Identifier' &&
-  NATIVE_ERROR.test(node.callee.name);
-const makesOther = (node: Expression): boolean =>
-  (node.type === 'NewExpression' || node.type === 'CallExpression') && !makesNative(node);
-
 const { DOMException, WebAssembly } = globalThis;
 /** The classes of what the engine throws itself. */
 const ENGINE = new Set<unknown>(
@@ -93,45 +78,73 @@ const ENGINE = new Set<unknown>(
     WebAssembly?.RuntimeError,
   ].map((ctor) => ctor?.prototype),
 );
+const NATIVE = new Map<string, unknown>(
+  [
+    Error,
+    AggregateError,
+    EvalError,
+    RangeError,
+    ReferenceError,
+    SyntaxError,
+    TypeError,
+    URIError,
+    DOMException,
+  ].map((ctor) => [ctor?.name, ctor?.prototype]),
+);
+const nativeMade = (maker: Expression): unknown =>
+  (maker.type === 'NewExpression' || maker.type === 'CallExpression') &&
+  maker.callee.type === 'Identifier'
+    ? NATIVE.get(maker.callee.name)
+    : undefined;
+const isLiteral = ({ type }: Expression): boolean =>
+  type !== 'NewExpression' && type !== 'CallExpression';
+
+/** The engine's own words as `new TypeError(Symbol())` fails: the program may say them too. */
+const EITHER = /^Cannot convert (?:a Symbol value to a string|object to primitive value)$/;
 
 /**
  * Blink gives an error made in the script that threw it the place where it was made, or its stack taken.
- * The `throw` it left by is known when one alone could have thrown it: a `throw` of a value from before
- * (`throw e`) always could, one that makes its value if it stands there. The engine's own error left by
- * none, if the script has no `throw` of a value from before. Else `undefined`.
+ * The `throw` it left by is known in two cases (ADR-0445 2026-12-27): it stands at that place, or its
+ * operand does and made the error. The engine's own error left by none. Each holds only in a script
+ * that can throw no error from before. Else `undefined`.
  */
-export function throwOffset(text: string, made: number, error: object): number | undefined {
-  const message = messageOf(error);
-  const throws: { readonly at: number; readonly maker: Expression | undefined }[] = [];
-  let engine = ENGINE.has(primordials.ObjectGetPrototypeOf(error));
-  let known = true;
+export function throwOffset(text: string, at: number, error: object): number | undefined {
+  let own: { readonly at: number; readonly maker: Expression } | undefined;
+  let stands = false;
+  /** No other can throw an error from before; `natives`: nor hide one in a class of the program's. */
+  let fresh = true;
+  let natives = true;
   const visit = (node: AnyNode): void => {
     switch (node.type) {
-      case 'ThrowStatement':
-        throws.push({ at: node.start, maker: makerOf(node.argument) });
+      case 'ThrowStatement': {
+        const maker = makerOf(node.argument);
+        if (node.start === at) stands = true;
+        if (maker === undefined) fresh = false;
+        else if (!isLiteral(maker) && nativeMade(maker) === undefined) natives = false;
+        if (maker?.start === at) own = { at: node.start, maker };
         break;
+      }
       // Any other file may throw the error in there.
       case 'YieldExpression':
-        known = false;
+        fresh = false;
         break;
       case 'MemberExpression':
       case 'Property': {
         // `generator.throw(error)`, `signal.throwIfAborted()`
         const key = node.type === 'Property' ? node.key : node.property;
         const name = key.type === 'Identifier' ? key.name : key.type === 'Literal' ? key.value : '';
-        if (name === 'throw' || name === 'throwIfAborted') known = false;
+        if (name === 'throw' || name === 'throwIfAborted') fresh = false;
         break;
       }
       case 'NewExpression':
       case 'CallExpression':
-        if (node.start === made && makesError(node) && !NOT_A.test(message)) engine = false;
         // V8's own place of a failed spread is another.
         if (
-          made >= node.start &&
-          made < node.end &&
+          at >= node.start &&
+          at < node.end &&
           node.arguments.some(({ type }) => type === 'SpreadElement')
         )
-          known = false;
+          fresh = false;
         break;
       default:
     }
@@ -140,18 +153,14 @@ export function throwOffset(text: string, made: number, error: object): number |
         if (typeof next?.type === 'string') visit(next as AnyNode);
   };
   visit(programOf(text));
-  if (throws.some(({ at }) => at === made)) return made;
-  if (!known) return undefined;
-  const own = throws.find(({ maker }) => maker?.start === made)?.maker;
-  // `new x.Missing()` made no error of its own.
-  if (own !== undefined && NOT_A.test(message) && !makesNative(own)) return undefined;
-  const could = throws.filter(({ maker }) => {
-    if (maker === undefined || maker === own) return true;
-    // Made in a constructor: of any class of the program's.
-    return own === undefined && !engine && makesOther(maker);
-  });
-  if (engine && own === undefined) return could.length === 0 ? made : undefined;
-  return could.length === 1 ? could[0]?.at : undefined;
+  if (stands) return at;
+  if (!fresh) return undefined;
+  const proto = primordials.ObjectGetPrototypeOf(error);
+  if (own !== undefined) {
+    if (proto === nativeMade(own.maker)) return EITHER.test(messageOf(error)) ? undefined : own.at;
+    if (!ENGINE.has(proto)) return own.at;
+  }
+  return natives && ENGINE.has(proto) ? at : undefined;
 }
 
 /** Of an error made in another script Blink tells the `throw`. */
@@ -163,6 +172,10 @@ export function messageOf(error: object): string {
   const value = Object.getOwnPropertyDescriptor(error, 'message')?.value;
   return typeof value === 'string' ? value : '';
 }
+
+/** The line with `^` below column `at`: Node's has room for 1020 characters. */
+export const caretAt = (line: string, at: number): string =>
+  line.slice(0, Math.min(at, 1020)).replace(/[^\t]/g, ' ') + (at < 1020 ? '^' : '');
 
 /** As Node writes it, the last line feed too; empty where the place is not known. */
 export function fatalSource(error: unknown): string {
@@ -201,6 +214,5 @@ function sourceAbove(error: unknown): string {
   const mapped = mappedErrorSource(file, line, column - 1);
   if (mapped !== undefined) return mapped;
   const sourceLine = text.slice(starts[line - 1], starts[line]).replace(LINE, '');
-  const before = sourceLine.slice(0, column - 1).replace(/[^\t]/g, ' ');
-  return `${file}:${line}\n${sourceLine}\n${before}^\n`;
+  return `${file}:${line}\n${sourceLine}\n${caretAt(sourceLine, column - 1)}\n`;
 }

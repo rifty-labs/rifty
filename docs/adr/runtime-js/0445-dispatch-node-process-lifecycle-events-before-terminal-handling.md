@@ -287,13 +287,16 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   2026-11-22 "no header anywhere" and the 2026-11-23 rollback and round 5).
   - **One formatter, no switch.** `formatFatalReport` prints the place, Node's
     `inspect` of the error, hint and trailer; the browser hosts' own texts are gone.
-  - **The place is V8's, never inferred.** Program code a host calls (`callNoting`:
+  - **The place is V8's, never guessed.** Program code a host calls (`callNoting`:
     a module body, a callback) runs as a listener of a private `EventTarget`; its throw makes
     the realm's `error` event, which carries V8's message location, then goes on as
     before. `reportError(reason)` gives a rejection's. Chromium puts an error's
-    creation place there when one script makes and throws it, so a native Error's
-    place is printed only at a `throw` of the source (acorn, the text that ran);
-    unproven → no place. Two own frames per call: with them a
+    creation place there when one script makes and throws it. Then the place is printed
+    (acorn, the text that ran) only at a `throw` that place stands on, or one whose operand
+    made the error there, or for the engine's own error at the place itself; the last two only in a
+    file with no `throw` of a value from before and no `yield`. Rejected 2026-12-27: finding the one
+    `throw` that could have thrown it; each review round found another wrong line.
+    Unproven → no place. Two own frames per call: with them a
     `require` level has as many as Node's, so `Error.stackTraceLimit` cuts alike.
   - **Rule 3.** A no-listener error of the realm ends the process here and now on every
     host: report, `'exit'`, status. The realm's own `error` listeners are asked first, with an

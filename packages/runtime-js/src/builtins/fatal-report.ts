@@ -14,6 +14,7 @@ import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
 import { isMappedSource } from '../source-maps/index.ts';
 import { fatalSource } from './fatal-source.ts';
+import { isRiftyProcessExit } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { isNativeError } from './util-types.ts';
 
@@ -199,13 +200,20 @@ function shownStack(raw: string, error: object): string {
   return frames.length === 0 && (text !== stack || decorated.has(error)) ? text + NO_FRAME : text;
 }
 
+/** What a program's hook or getter threw counts for nothing, but its `exit()`: the program reads no more. */
+function unlessExit(thrown: unknown): void {
+  if (isRiftyProcessExit(thrown)) throw thrown;
+}
+
 /** Node's `fatalExceptionStackEnhancers.beforeInspector`. */
 function beforeInspector(error: Enhanceable): string | undefined {
   const enhance = error[kEnhanceStackBeforeInspector];
   if (typeof enhance === 'function')
     try {
       error.stack = enhance();
-    } catch {}
+    } catch (thrown) {
+      unlessExit(thrown);
+    }
   return stackAlone(error.stack);
 }
 
@@ -226,7 +234,8 @@ function inspected(error: Enhanceable, head: string): string | undefined {
         }),
     );
     return text.replace(NO_FRAME_PRINTED, '');
-  } catch {
+  } catch (thrown) {
+    unlessExit(thrown);
     return stackAlone(stack);
   }
 }
@@ -235,7 +244,8 @@ function inspected(error: Enhanceable, head: string): string | undefined {
 const textOf = (value: unknown): string => {
   try {
     return `${value as string}`;
-  } catch {
+  } catch (thrown) {
+    unlessExit(thrown);
     return '';
   }
 };
@@ -247,15 +257,15 @@ function ownText(error: unknown): string {
     let message: unknown;
     try {
       ({ name, message } = error as { name?: unknown; message?: unknown });
-    } catch {
-      // As absent.
+    } catch (thrown) {
+      unlessExit(thrown); // Else as absent.
     }
     if (name !== undefined && message !== undefined) return `${textOf(name)}: ${textOf(message)}`;
   }
   return textOf(error);
 }
 
-/** The whole fatal report for `error`, ending in the trailer's newline. */
+/** The whole fatal report for `error`, ending in the trailer's newline. Throws rifty's exit signal alone. */
 export function formatFatalReport(error: unknown): string {
   // Ahead of the read of `stack`: a program's `prepareStackTrace` runs then.
   const source = fatalSource(error);
@@ -268,14 +278,18 @@ export function formatFatalReport(error: unknown): string {
     // Node's two enhancers: each reads `stack`, a throw leaves what is there.
     try {
       text = beforeInspector(error as Enhanceable);
-    } catch {}
+    } catch (thrown) {
+      unlessExit(thrown);
+    }
     try {
       text = inspected(
         error as Enhanceable,
         // Node's `vm` wrote it into the `stack`.
         isNativeError(error) && leftScript.has(error) ? head : '',
       );
-    } catch {}
+    } catch (thrown) {
+      unlessExit(thrown);
+    }
   }
   if (text?.startsWith(head)) head = '';
   return `${head}${text ?? `${ownText(error)}\n${HINT}`}\n${FATAL_TRAILER}`;

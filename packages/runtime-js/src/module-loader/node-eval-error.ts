@@ -4,7 +4,7 @@ import {
   markFatalDecorated,
   markThrownByScript,
 } from '../builtins/fatal-report.ts';
-import { throwOffset } from '../builtins/fatal-source.ts';
+import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
 import { placeOf } from './check-syntax.ts';
@@ -100,8 +100,8 @@ export function projectNodeEvalError(
   if (at === undefined) return error;
   const start = source.lastIndexOf('\n', at - 1) + 1;
   const line = source.slice(0, start).split('\n').length;
-  const text = source.slice(start).split('\n', 1)[0];
+  const text = source.slice(start).split('\n', 1)[0] as string;
   markFatalDecorated(error);
-  error.stack = `${name}:${line}\n${text}\n${' '.repeat(at - start)}^\n\n${stack}`;
+  error.stack = `${name}:${line}\n${text}\n${caretAt(text, at - start)}\n\n${stack}`;
   return error;
 }

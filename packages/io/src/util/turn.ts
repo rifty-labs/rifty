@@ -151,8 +151,12 @@ export function openTurn(): boolean {
 const forgetThrow = (): void => {
   turns.threw = false;
 };
-/** An error the realm tells as uncaught left a turn, not a promise job of the program's own. */
-export const turnThrew = (): boolean => turns.threw;
+/** The realm tells an uncaught error: did it leave a turn, not a promise job of the program's own? Asked once each. */
+export const turnThrew = (): boolean => {
+  const { threw } = turns;
+  forgetThrow();
+  return threw;
+};
 
 /** `returned` false: the callback threw. Node reports that first, the ticks run after its handler. */
 export function closeTurn(opened: boolean, returned: boolean): void {
