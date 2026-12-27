@@ -8,7 +8,7 @@ export interface RiftyPreviewProps {
 }
 
 export function RiftyPreview({ title = 'Project preview', className, style }: RiftyPreviewProps) {
-  const { preview } = useProject();
+  const preview = useProject()?.preview;
   if (!preview) return null;
   return (
     <iframe
@@ -16,8 +16,8 @@ export function RiftyPreview({ title = 'Project preview', className, style }: Ri
       title={title}
       className={className}
       style={{
-        border: 'var(--rifty-preview-border, 0)',
-        background: 'var(--rifty-preview-background, transparent)',
+        border: 'var(--rifty-preview-border, revert-layer)',
+        background: 'var(--rifty-preview-background, revert-layer)',
         ...style,
       }}
     />

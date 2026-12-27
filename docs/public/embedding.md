@@ -43,6 +43,7 @@ runs on the host origin. Keep sensitive app data off that origin.
 
 Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
+Your layout inside the provider stays mounted while the project opens or changes.
 
 ```tsx
 import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
@@ -93,8 +94,9 @@ Storage above requires persistent project storage in OPFS. Choose
 for different initial files in the same persistent namespace.
 
 The iframe appears after Workbench verifies the service-worker route.
-Style it via `className`, `style` or inherited `--rifty-preview-border` and
-`--rifty-preview-background`. The package adds no global CSS.
+Style it via `className` or `style`. Inherited `--rifty-preview-border` and
+`--rifty-preview-background` override class rules. Inline `style` takes
+precedence. The package adds no global CSS.
 
 ## Run the repository example
 

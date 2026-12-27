@@ -57,12 +57,12 @@ function App() {
         <button type="button" onClick={() => setOpen(!open)}>
           {open ? 'Close project' : 'Open project'}
         </button>
-        <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
-          Wide preview
-        </button>
         {open && (
           <ProjectBoundary>
             <RiftyProvider options={options} project={project}>
+              <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
+                Wide preview
+              </button>
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>
           </ProjectBoundary>
