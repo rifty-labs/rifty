@@ -139,6 +139,7 @@ export function workbenchWorkersPlugin(
         'amaro.wasm',
         'node-crypto.wasm',
         'zlib.wasm',
+        'brotli.wasm',
         'node-domain.js',
         'node-members.js',
         'node-glob.js',

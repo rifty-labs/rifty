@@ -233,10 +233,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       ...((await page.evaluate(() => crossOriginIsolated))
         ? {}
         : { worker: 'worker_threads.Worker' }),
-      http: 'net.connect',
-      https: 'tls.connect',
-      socks5h: 'net.Socket.connect',
-      raw: 'tls.connect',
+      https: 'node:https.loopback',
+      raw: 'node:https.loopback',
       host: 'http.Agent.host',
       port: 'http.Agent.port',
       write: 'http.socket.write',

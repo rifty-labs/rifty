@@ -47,6 +47,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
   'node-source-map.js': requireRuntime.resolve('@riftydev/runtime-js/node-source-map.js'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
+  'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
   'node-members.js': requireRuntime.resolve('@riftydev/runtime-js/node-members.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),

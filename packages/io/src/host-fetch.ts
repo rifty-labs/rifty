@@ -104,8 +104,9 @@ export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkF
 export interface NodeNetworkFetch {
   (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
   readonly loop?: {
-    ref(): void;
-    unref(): void;
+    /** `kind`: as `process.getActiveResourcesInfo()` names it. */
+    ref(kind: string): void;
+    unref(kind: string): void;
     /** Capture at socket creation in a reused command realm. */
     readonly processEnd?: AbortSignal;
   };

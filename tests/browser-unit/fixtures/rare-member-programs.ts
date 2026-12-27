@@ -11,6 +11,36 @@ show('child');
 once(child, 'close').then(() => setTimeout(() => setImmediate(show, 'after its close'), 30));
 `;
 
+export const activeSocketProgram = `${show}const net = require('node:net');
+const soon = () => new Promise((resolve) => setTimeout(resolve, 30));
+(async () => {
+  const server = require('node:http').createServer((request, response) => response.end('x')).listen(0, '127.0.0.1');
+  // The server's own side is not what is looked at.
+  server.on('connection', (socket) => socket.unref());
+  await once(server, 'listening');
+  server.unref();
+  await soon();
+  show('before');
+  const socket = net.connect({ port: server.address().port, host: '127.0.0.1' });
+  await once(socket, 'connect');
+  await soon();
+  show('connected');
+  socket.setTimeout(1e6);
+  show('with a timeout');
+  socket.unref();
+  show('unref()ed');
+  socket.ref();
+  socket.write('GET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n');
+  await once(socket, 'data');
+  await soon();
+  show('answered');
+  socket.destroy();
+  await soon();
+  show('destroyed');
+  server.close();
+})();
+`;
+
 export const activeResourcesProgram = `${show}const { MessageChannel } = require('node:worker_threads');
 const soon = () => new Promise((resolve) => setTimeout(resolve, 30));
 (async () => {

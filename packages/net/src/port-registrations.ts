@@ -17,6 +17,8 @@ export const registrations = new Map<number, PortRegistration>();
 
 // Preview bridges dispatch HTTP but cannot establish same-realm readiness.
 export const kPreviewBridge = Symbol('previewBridge');
+/** On the handler of an `http.Server`: it answers requests, and says nothing before one. */
+export const kHttpServer = Symbol('httpServer');
 
 /** The page's own calls of a port (`httpGet`, `dispatchToPort`) take its preview's bridge. */
 export function registerPreview(port: number, handler: PortHandler): () => void {
@@ -32,6 +34,25 @@ export function localServer(port: number): PortRegistration | undefined {
 
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
+
+/** An `http.Server`'s side of the connection that brought a request. */
+export interface ServedRequest {
+  /** Its response is ended, on its way out or not. */
+  readonly ended: () => boolean;
+  /** The client's FIN is in. */
+  readonly clientEnded: () => void;
+  /** How long it waits for the next request; 0: for ever. */
+  readonly keepMs: () => number;
+}
+export const servedRequests = new WeakMap<Request, ServedRequest>();
+
+/** A client's connection between its requests, for a server that ends those (`closeIdleConnections`). */
+export interface KeptConnection {
+  readonly server: PortRegistration;
+  /** `all`: whatever it is in the middle of. */
+  readonly end: (all: boolean) => void;
+}
+export const keptConnections = new Set<KeptConnection>();
 
 const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
 /** What the realm had open before its present program. */

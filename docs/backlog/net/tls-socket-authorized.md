@@ -5,7 +5,7 @@ title: Reading `authorized` of an https response's socket throws
 created: 2026-12-27
 why: "`yarn install` (yarn 1) and every program over the `request` package with `strictSSL` stop at the first https response"
 sources: [docs/public/compat/http.md, packages/net/src/http/registry-socket.fault.test.ts]
-code: [packages/net/src/http/client-socket.ts, packages/net/src/http/registry-socket.ts]
+code: [packages/net/src/http/client-socket.ts, packages/net/src/http/socket.ts]
 ---
 
 ## Context

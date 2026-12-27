@@ -94,6 +94,7 @@ import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
+  activeSocketProgram,
   environmentDataProgram,
   eventLoopUtilizationProgram,
 } from './rare-member-programs.ts';
@@ -832,6 +833,11 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'process-active-child',
     files: { 'main.js': activeChildProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'process-active-socket',
+    files: { 'main.js': activeSocketProgram },
     argv: ['main.js'],
   },
   {
