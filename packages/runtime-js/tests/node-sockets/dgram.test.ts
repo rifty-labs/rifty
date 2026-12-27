@@ -59,6 +59,7 @@ describe('dgram refuses by name what needs another party', () => {
     [5353],
     [0],
     [undefined],
+    [null],
     [{ port: 5353, exclusive: true }],
     [{ port: 0, exclusive: true }],
     [{ exclusive: true, address: '127.0.0.1' }],
@@ -79,6 +80,14 @@ describe('dgram refuses by name what needs another party', () => {
     socket.bind(0);
     expect(await failed).toEqual(refused('dgram.Socket.bind'));
     expect(await answer((done) => socket.send('x', 8125, done))).toEqual([null, 1]);
+    socket.close();
+  });
+
+  it('bind with a callback alone: no one listens for the error, so it is told', async () => {
+    const socket = dgram.createSocket('udp4');
+    const told = new Promise((resolve) => process.once('uncaughtException', resolve));
+    socket.bind(0, () => expect.unreachable());
+    expect(await told).toEqual(refused('dgram.Socket.bind'));
     socket.close();
   });
 
@@ -105,12 +114,18 @@ describe('dgram refuses by name what needs another party', () => {
     expect(await answer((done) => sender.send('x', port, done))).toEqual([
       refused('dgram.Socket.send'),
     ]);
+    await answer((done) => receiver.connect(8125, done));
+    receiver.disconnect();
+    expect(await answer((done) => sender.send('x', port, done))).toEqual([null, 1]);
+    await answer((done) => receiver.send('x', 8125, done));
+    const next = receiver.address().port;
     await answer((done) => receiver.close(() => done(null)));
+    expect(await answer((done) => sender.send('x', next, done))).toEqual([null, 1]);
     expect(await answer((done) => sender.send('x', port, done))).toEqual([null, 1]);
     sender.close();
   });
 
-  it('multicast, the buffers of no socket yet, a bare handle', () => {
+  it('multicast, a bare handle', () => {
     const socket = dgram.createSocket('udp4') as unknown as Record<
       string,
       (...a: unknown[]) => void
@@ -121,10 +136,6 @@ describe('dgram refuses by name what needs another party', () => {
       ['addSourceSpecificMembership', '1.1.1.1', '232.1.1.1'],
       ['dropSourceSpecificMembership', '1.1.1.1', '232.1.1.1'],
       ['setMulticastInterface', '127.0.0.1'],
-      ['getRecvBufferSize'],
-      ['getSendBufferSize'],
-      ['setRecvBufferSize', 1000],
-      ['setSendBufferSize', 1000],
     ] as [string, ...unknown[]][])
       expect(() => socket[method]?.(...args)).toThrow(refused(`dgram.Socket.${method}`));
     expect(() => dgram._createSocketHandle()).toThrow(refused('dgram._createSocketHandle'));

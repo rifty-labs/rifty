@@ -11,6 +11,7 @@ import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { pollCallbackQueue } from '../timers-poll.ts';
+import { setImmediate } from '../timers.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import {
   EACCES,
@@ -18,10 +19,13 @@ import {
   EBADF,
   ECONNREFUSED,
   EINVAL,
+  EISCONN,
   EMSGSIZE,
   ENETUNREACH,
   REFUSED,
+  type UvContext,
   refusal,
+  uvContext,
 } from './system-error.ts';
 
 const { MathFloor, MathMax, MathMin, MathRandom, SafeSet, SafeWeakSet } =
@@ -68,14 +72,17 @@ export function closeSockets(before?: ReadonlySet<UDP>): void {
   for (const socket of open) if (!before?.has(socket)) socket.close();
 }
 
-/** The sockets whose last `bind` was the program's own call, not `send`'s or `connect`'s. */
+/** The sockets a `bind` of the program's own is under way for: not `send`'s or `connect`'s. */
 export const programsOwn = new SafeWeakSet<object>();
 
-/** Callbacks of the loop's poll phase. */
-const poll = pollCallbackQueue();
+/** Callbacks of the loop's poll phase, whatever clock the program faked before this file was read. */
+const poll = pollCallbackQueue(setImmediate);
 
 const LOOPBACK6 = 1n;
 const BROADCAST = 0xffff7fffffffn;
+const BROADCAST_TEXT = '127.255.255.255';
+/** `IOV_MAX`: the parts of one datagram. */
+const MOST_PARTS = 1024;
 /** Of a socket's buffers, in bytes: Linux keeps twice what is asked for. */
 const DEFAULT_BUFFER = 212992;
 const mapped = (bits: bigint): boolean => bits >> 32n === 0xffffn;
@@ -187,6 +194,8 @@ export class UDP {
   #send(args: unknown[], family: Family): number {
     const [, list, count, port, ip] = args as [unknown, ArrayBufferView[], number, number, string];
     const connected = this.#peer;
+    // An address beside a peer: sent before `connect` was done.
+    if (connected !== undefined && args.length === 6) return EISCONN;
     const to = connected ?? this.#reach(ip, port, family);
     if (typeof to === 'number') {
       // Node drops an error nobody asked for. This is none: it is said as a failed lookup is.
@@ -197,12 +206,13 @@ export class UDP {
     let size = 0;
     for (let i = 0; i < count; i++) size += (list[i] as ArrayBufferView).byteLength;
     const ipv4 = family === AF_INET || mapped((read(to, 0, family) as AddressHandle).bits);
-    if (size > (ipv4 ? 65507 : 65527)) return EMSGSIZE;
+    if (count > MOST_PARTS || size > (ipv4 ? 65507 : 65527)) return EMSGSIZE;
     if (this.#failed) {
       this.#failed = false;
       return ECONNREFUSED;
     }
-    if (connected !== undefined) {
+    // To a broadcast no one answers.
+    if (connected !== undefined && connected !== BROADCAST_TEXT) {
       this.#failed = true;
       // The loop's next poll, if it comes to one: this holds no process.
       const owner = this.#owner;
@@ -279,9 +289,12 @@ export class UDP {
   dropSourceSpecificMembership(): never {
     throw refusal('dropSourceSpecificMembership');
   }
-  bufferSize(size: number, receive: boolean): number {
-    if (this.#family === undefined)
-      throw refusal(`${size === 0 ? 'get' : 'set'}${receive ? 'Recv' : 'Send'}BufferSize`);
+  bufferSize(size: number, receive: boolean, failed: UvContext): number | undefined {
+    const errno = this.#option(size <= 0x7fffffff);
+    if (errno !== 0) {
+      uvContext(failed, errno, `uv_${receive ? 'recv' : 'send'}_buffer_size`);
+      return undefined;
+    }
     const kept = MathMin(MathMax(size * 2, receive ? 2304 : 4608), DEFAULT_BUFFER * 2);
     if (size !== 0 && receive) this.#receiveBuffer = kept;
     if (size !== 0 && !receive) this.#sendBuffer = kept;

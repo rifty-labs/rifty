@@ -63,12 +63,27 @@ const c: ParityCase = {
       views.setRecvBufferSize(5000);
       views.setSendBufferSize(5001);
       console.log(views.getRecvBufferSize(), views.getSendBufferSize());
+      for (const size of [2 ** 31, 2 ** 32 - 1]) try { views.setRecvBufferSize(size); } catch (e) { console.log(String(e), e.name, e.code, e.errno, e.syscall, e.info, Object.keys(e)); }
+      const unbound = dgram.createSocket('udp4');
+      for (const method of ['getRecvBufferSize', 'getSendBufferSize', 'setRecvBufferSize', 'setSendBufferSize'])
+        try { unbound[method](1000); } catch (e) { console.log(String(e)); }
+      unbound.close();
+      for (const parts of [1024, 1025])
+        await back((done) => views.send(Array(parts).fill('x'), nobody, done)).then(([error, size]) => console.log(E(error), size));
       for (const wide of [false, true]) {
         if (wide) views.setBroadcast(true);
         await back((done) => views.send('x', nobody, '127.255.255.255', done)).then(([error, size]) => console.log(E(error), size));
         const one = dgram.createSocket('udp4');
         await back((done) => one.connect(nobody, '127.255.255.255', done)).then(([error]) => console.log(E(error)));
         one.close();
+        if (!wide) continue;
+        const all = heard(dgram.createSocket('udp4'), 'all');
+        await back((done) => all.send('x', nobody, done));
+        all.setBroadcast(true);
+        await back((done) => all.connect(nobody, '127.255.255.255', done));
+        await back((done) => all.send('x', done)).then(console.log);
+        await sleep(20);
+        all.close();
       }
       heard(views, 'views');
       await views[Symbol.asyncDispose]();
@@ -77,6 +92,17 @@ const c: ParityCase = {
       only.send('x', nobody, () => console.log('never'));
       await sleep(50);
       only.close();
+
+      // A peer that comes while a datagram waits; a \`bind\` too late.
+      const early = heard(dgram.createSocket('udp4'), 'early');
+      early.connect(nobody, '127.0.0.1');
+      await back((done) => early.send('x', nobody, '127.0.0.1', done)).then(([error, size]) => console.log(E(error), size));
+      early.close();
+      const late = heard(dgram.createSocket('udp4'), 'late');
+      const left = back((done) => late.send('x', nobody, '127.0.0.1', done));
+      try { late.bind(0); } catch (e) { console.log(E(e)); }
+      console.log(await left);
+      late.close();
 
       // Nobody has it: the socket hears so with the next send, or by itself.
       const connected = heard(dgram.createSocket('udp4'), 'connected');

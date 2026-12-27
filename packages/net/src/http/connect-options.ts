@@ -1,10 +1,3 @@
-import {
-  Buffer,
-  NotImplementedError,
-  loadBuiltin,
-  normalizeEncoding,
-  unknownEncodingError,
-} from '@riftydev/io';
 /**
  * The options Node v24.16.0 connects with (`net.createConnection`; an https
  * agent's `tls.connect`), transcribed read site by read site for the transport
@@ -12,6 +5,13 @@ import {
  * Node applies (its own "set" predicate) refuses by name; the rest has no effect
  * over the transport. The request's own target rides it.
  */
+import {
+  Buffer,
+  NotImplementedError,
+  loadBuiltin,
+  normalizeEncoding,
+  unknownEncodingError,
+} from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { checkBlockList } from '../address-classes.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';

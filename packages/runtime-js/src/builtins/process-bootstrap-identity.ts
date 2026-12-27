@@ -53,6 +53,12 @@ export function sameRealmCallbacks(
   return process === null ? undefined : identities.get(process)?.callbacks;
 }
 
+/** `run` as a callback of the process that asks: what it throws is a same-realm child's own. */
+export function forItsProcess(run: () => void): () => void {
+  const owner = sameRealmCallbacks();
+  return owner ? () => owner.invoke(run) : run;
+}
+
 export function readNodeProcessBootstrapIdentity(
   process: object,
 ): NodeProcessBootstrapIdentity | null {

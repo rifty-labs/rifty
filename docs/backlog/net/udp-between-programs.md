@@ -14,7 +14,7 @@ code: [packages/runtime-js/src/builtins/node-sockets/udp.ts]
 start and lose its packets in silence. One silent case is left: a program that sent from a socket and told
 another program its port gets no answer from it, the datagram is lost (Node: it arrives). Within one program such
 a send is refused.
-Multicast groups and buffer sizes before the port are refused at the call.
+Multicast groups are refused at the call.
 
 ## Next
 

@@ -11,7 +11,10 @@ const c: ParityCase = {
       try { console.log(label, await new Promise((resolve, reject) => { try { const made = run((...args) => resolve(args.map(E))); made?.then?.(resolve, (e) => resolve(['rejected', E(e)])); } catch (e) { reject(e); } })); }
       catch (e) { console.log(label, 'threw', E(e)); }
     };
+    process.on('warning', (warning) => console.log(warning.name, warning.code, warning.message));
     (async () => {
+      for (const from of [dns, dns.promises]) for (const name of ['lookup', 'lookupService', 'reverse']) console.log(from[name].name, from[name].length);
+      await said('hints first', () => dns.lookup('127.0.0.1', { hints: 1, get family() { throw new Error('read'); } }, () => {}));
       for (const host of ['1.2.3.4', '2001:db8::1', '::ffff:127.0.0.1', '0.0.0.0', '::'])
         for (const options of [undefined, 4, 6, { family: 6 }, { all: true }, { all: true, family: 4 }]) {
           await said(host + ' ' + JSON.stringify(options), (done) => options === undefined ? dns.lookup(host, done) : dns.lookup(host, options, done));
@@ -33,6 +36,11 @@ const c: ParityCase = {
         await said('no callback ' + JSON.stringify(args), () => { dns.lookup(...args); });
       const changed = { all: true };
       await said('changed after', (done) => { dns.lookup('localhost', changed, done); changed.all = false; });
+      const { Promise: Own } = globalThis;
+      globalThis.Promise = function () { throw new Error('the program\\'s'); };
+      const found = dns.promises.lookup('127.0.0.1');
+      globalThis.Promise = Own;
+      console.log(await found);
       const { test } = RegExp.prototype;
       RegExp.prototype.test = () => { throw new Error('the program\\'s'); };
       const replaced = [];

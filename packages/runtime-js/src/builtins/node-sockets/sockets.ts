@@ -21,7 +21,13 @@ import { deprecate, inspect, promisify } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
 import { lookupService, promises, reverse, validatePort } from './name-service.ts';
-import { ErrnoException, REFUSED, refusal } from './system-error.ts';
+import {
+  ErrnoException,
+  REFUSED,
+  type SystemError,
+  type UvContext,
+  refusal,
+} from './system-error.ts';
 import {
   SendWrap,
   UDP,
@@ -55,6 +61,13 @@ function ExceptionWithHostPort(errno: number, syscall: string, address: string, 
   if (port) error.port = port;
   return error;
 }
+/** Called with `new`: a `SystemError`, as io's one of them is. */
+function BufferSizeError(context: UvContext) {
+  const error = new (errors.codes.ERR_SYSTEM_ERROR as ErrorClass)(context) as SystemError;
+  error.code = 'ERR_SOCKET_BUFFER_SIZE';
+  error.message = `Could not get or set buffer size: ${context.syscall} returned ${context.code} (${context.message})`;
+  return error;
+}
 const text = (message: string) => () => message;
 /** Of Node's `lib/internal/errors.js`, which io's set does not carry. */
 const codes = {
@@ -83,6 +96,7 @@ const codes = {
     'ERR_SOCKET_BAD_TYPE',
     text('Bad socket type specified. Valid types are: udp4, udp6'),
   ),
+  ERR_SOCKET_BUFFER_SIZE: BufferSizeError,
   ERR_SOCKET_DGRAM_IS_CONNECTED: nodeError(
     HostError,
     'ERR_SOCKET_DGRAM_IS_CONNECTED',
@@ -178,12 +192,24 @@ export const nodeSockets = {
     const dgram = node.dgram();
     const { prototype } = dgram.Socket;
     const { bind } = prototype;
-    prototype.bind = function (this: object, _port: unknown, address: unknown) {
-      // `send` and `connect` bind with a null no program writes.
-      if (address === null) programsOwn.delete(this);
-      else programsOwn.add(this);
+    prototype.bind = function (this: object, port: unknown, address: unknown) {
       // biome-ignore lint/style/noArguments: Node's `bind` takes its last argument for the callback.
-      return primordials.ReflectApply(bind, this, arguments);
+      const args = arguments as unknown as unknown[];
+      // `send` and `connect` bind with `({ port: 0, exclusive: true }, null)`.
+      if (address === null && typeof port === 'object') {
+        programsOwn.delete(this);
+        return primordials.ReflectApply(bind, this, args);
+      }
+      // Never called, and with one Node itself hears the `'error'` no one listens for.
+      if (typeof args[args.length - 1] === 'function') args.length--;
+      const pending = programsOwn.has(this);
+      programsOwn.add(this);
+      try {
+        return primordials.ReflectApply(bind, this, args);
+      } catch (error) {
+        if (!pending) programsOwn.delete(this);
+        throw error;
+      }
     };
     return {
       ...dgram,

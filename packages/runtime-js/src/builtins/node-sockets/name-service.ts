@@ -5,6 +5,7 @@
  */
 import { NotImplementedError, deferPool, nodeInternals, primordials } from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
+import { forItsProcess } from '../process-bootstrap-identity.ts';
 import { AF_INET, AF_INET6, AddressHandle } from './block-list.ts';
 import { EINVAL, ErrnoException } from './system-error.ts';
 
@@ -47,10 +48,11 @@ type Answer = (error: Error | null, ...values: string[]) => void;
 function askService(address: unknown, port: unknown, answer: Answer): void {
   const bits = (addressOf(address) as AddressHandle).bits;
   const service = `${+(port as string)}`;
-  deferPool(() => {
+  const tell = forItsProcess(() => {
     if (bits === 1n || bits === 0xffff7f000001n) answer(null, 'localhost', service);
     else answer(new NotImplementedError(`dns.lookupService('${address}')`));
   });
+  deferPool(tell);
 }
 function checkService(address: unknown, port: unknown): void {
   if (isIP(address as string) === 0) throw new codes.ERR_INVALID_ARG_VALUE('address', address);
@@ -79,7 +81,7 @@ export function reverse(name: string, callback: Answer): void {
   validateFunction(callback, 'callback');
   const error = badName(name);
   if (error) throw error;
-  deferPool(() => callback(unanswered(name)));
+  deferPool(forItsProcess(() => callback(unanswered(name))));
 }
 
 export const promises = {

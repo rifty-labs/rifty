@@ -2,7 +2,7 @@
  * Node-compatible `node:util` (subset). `inspect` and `format*` are Node's own
  * (`io/src/repl/inspect.ts`).
  */
-import { admitTick } from '@riftydev/io';
+import { admitTick, primordials } from '@riftydev/io';
 import {
   bindDebugProcess,
   debug,
@@ -12,7 +12,7 @@ import {
   stripVTControlCharacters,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
-import { type NodeStartupOptions, nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
@@ -22,11 +22,18 @@ import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { createParseArgs } from './perf/parse-args.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
 import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
+
+const { ReflectApply, ReflectConstruct, ObjectDefineProperty } = primordials;
+const { ObjectDefineProperties, ObjectSetPrototypeOf } = primordials as unknown as {
+  ObjectDefineProperties: typeof Object.defineProperties;
+  ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
+};
 
 export const inspect = inspectImpl;
 
@@ -242,7 +249,7 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
     if (typeof custom !== 'function') {
       throw invalidArgType('util.promisify.custom', 'function', custom);
     }
-    Object.defineProperty(custom, PROMISIFY_CUSTOM, {
+    ObjectDefineProperty(custom, PROMISIFY_CUSTOM, {
       configurable: true,
       value: custom,
     });
@@ -259,10 +266,10 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
         for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
         resolve(named);
       };
-      Reflect.apply(fn, this, [...args, settle]);
+      ReflectApply(fn, this, [...args, settle]);
     });
   };
-  Object.defineProperties(promisified, {
+  ObjectDefineProperties(promisified, {
     name: { configurable: true, value: (fn as { readonly name?: string }).name ?? '' },
     length: { configurable: true, value: fn.length },
     [PROMISIFY_CUSTOM]: { configurable: true, value: promisified },
@@ -299,8 +306,8 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
 }
 
 type Deprecatable = (...args: unknown[]) => unknown;
-/** The codes a program has warned of: Node warns of each once. A started program has its own record. */
-const warnedCodes = new WeakMap<NodeStartupOptions, Set<string>>();
+/** The codes a program has warned of: Node warns of each once. A started program has its own record, so has a same-realm child. */
+const warnedCodes = new WeakMap<object, Set<string>>();
 
 /** Node's `internal/util.deprecate`: the program's warning, as the command line's flags have it. */
 export function deprecate<T extends Deprecatable>(
@@ -318,7 +325,7 @@ export function deprecate<T extends Deprecatable>(
       process.emitWarning(msg, 'DeprecationWarning', deprecated);
       return;
     }
-    const program = nodeStartupOptions();
+    const program = sameRealmCallbacks() ?? nodeStartupOptions();
     const codes = warnedCodes.get(program) ?? new Set();
     warnedCodes.set(program, codes);
     if (codes.has(code)) return;
@@ -326,14 +333,16 @@ export function deprecate<T extends Deprecatable>(
     codes.add(code);
   };
   function deprecated(this: unknown, ...args: unknown[]): unknown {
-    const process = activeProcess();
+    const process = publicNodeProcess() as NodeProcess;
     if (!(process as { noDeprecation?: boolean }).noDeprecation) warn(process);
-    return new.target ? Reflect.construct(fn, args, new.target) : Reflect.apply(fn, this, args);
+    return new.target
+      ? ReflectConstruct(fn as never, args as never[], new.target)
+      : ReflectApply(fn, this, args);
   }
   if (modifyPrototype) {
-    Object.setPrototypeOf(deprecated, fn);
+    ObjectSetPrototypeOf(deprecated, fn);
     if (fn.prototype) deprecated.prototype = fn.prototype;
-    Object.defineProperty(deprecated, 'length', { value: fn.length, configurable: true });
+    ObjectDefineProperty(deprecated, 'length', { value: fn.length, configurable: true });
   }
   return deprecated as unknown as T;
 }

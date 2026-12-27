@@ -14,17 +14,21 @@ import {
   deferTick,
   nodeInternals,
   noteDnsLookup,
+  primordials,
 } from '@riftydev/io';
 import { isIP } from '@riftydev/io/internal';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 import { nodeSockets } from './node-sockets/index.ts';
-import { publicNodeProcess } from './process-public.ts';
+import { forItsProcess } from './process-bootstrap-identity.ts';
 import { createTlsClasses } from './tls-classes.ts';
+import { deprecate } from './util.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
 };
+
+const { Promise: HostPromise } = primordials as unknown as { Promise: PromiseConstructor };
 
 type Validate = (value: unknown, name: string, oneOf?: readonly unknown[]) => void;
 const validators = () =>
@@ -56,22 +60,26 @@ function lookupOptions(options: unknown, names: boolean): Asked {
   }
   if (options !== undefined && typeof options !== 'object')
     throw new codes.ERR_INVALID_ARG_TYPE('options', ['integer', 'object'], options);
-  const { hints, family, all, verbatim, order } = (options ?? {}) as Record<string, unknown>;
+  const given = (options ?? {}) as Record<string, unknown>;
+  const { hints } = given;
   if (hints != null) {
     validateNumber(hints, 'options.hints');
     // AI_ADDRCONFIG, AI_ALL, AI_V4MAPPED.
     if (((hints as number) & ~0x38) !== 0)
       throw new codes.ERR_INVALID_ARG_VALUE('hints', (hints as number) >>> 0);
   }
+  const { family } = given;
   const asked = names && family === 'IPv4' ? 4 : names && family === 'IPv6' ? 6 : (family ?? 0);
   validateOneOf(asked, 'options.family', FAMILIES);
+  const { all } = given;
   if (all != null) validateBoolean(all, 'options.all');
+  const { verbatim } = given;
   if (verbatim != null) validateBoolean(verbatim, 'options.verbatim');
+  const { order } = given;
   if (order != null) validateOneOf(order, 'options.order', ['verbatim', 'ipv4first', 'ipv6first']);
   return { family: asked as number, all: all === true };
 }
 
-let warned = false;
 /**
  * This machine's name and an address, which is its own answer; any other name nobody here can be asked
  * (Vite's `server.listen()` looks `localhost` up).
@@ -86,14 +94,12 @@ function lookupLocal(hostname: string, { family, all }: Asked): Found | Found[] 
 
 /** Node asks nobody: an address, or no name, which it warns of. */
 function asksNobody(hostname: string): boolean {
-  if (!hostname && !warned) {
-    warned = true;
-    (publicNodeProcess() as { emitWarning(...args: string[]): void }).emitWarning(
+  if (!hostname)
+    deprecate(
+      () => {},
       `The provided hostname "${hostname}" is not a valid hostname, and is supported in the dns module solely for compatibility.`,
-      'DeprecationWarning',
       'DEP0118',
-    );
-  }
+    )();
   return !hostname || isIP(hostname) !== 0;
 }
 
@@ -102,6 +108,11 @@ type DnsLookupCallback = (
   address?: string | null | Found[],
   family?: number,
 ) => void;
+
+/** `read` with the name and the length of Node's function. */
+function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R) {
+  return Object.defineProperties(read, { name: { value: name }, length: { value: length } });
+}
 
 export const dns = {
   lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
@@ -112,7 +123,7 @@ export const dns = {
     validators().validateFunction(named ? options : callback, 'callback');
     const asked = lookupOptions(typeof options === 'function' ? undefined : options, true);
     noteDnsLookup(hostname);
-    const answer = (): void => {
+    const answer = forItsProcess((): void => {
       const tell = callback as DnsLookupCallback;
       let found: ReturnType<typeof lookupLocal>;
       try {
@@ -123,7 +134,7 @@ export const dns = {
       }
       if (Array.isArray(found)) tell(null, found);
       else tell(null, found.address, found.family);
-    };
+    });
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) deferTick(answer);
     else deferPool(answer);
@@ -131,8 +142,8 @@ export const dns = {
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
   resolve6: notImpl('dns.resolve6'),
-  lookupService: (...args: unknown[]) => nodeSockets().lookupService(...args),
-  reverse: (...args: unknown[]) => nodeSockets().reverse(...args),
+  lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
+  reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
   promises: {
     lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
       if (hostname) validators().validateString(hostname, 'hostname');
@@ -142,15 +153,17 @@ export const dns = {
       admitPool(() => {
         answered = true;
       });
-      return new Promise((resolve) => {
+      return new HostPromise((resolve) => {
         if (answered) resolve(lookupLocal(hostname, asked));
       });
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),
     resolve6: notImpl('dns.promises.resolve6'),
-    lookupService: (...args: unknown[]) => nodeSockets().promises.lookupService(...args),
-    reverse: (...args: unknown[]) => nodeSockets().promises.reverse(...args),
+    lookupService: asNode('lookupService', 2, (...args) =>
+      nodeSockets().promises.lookupService(...args),
+    ),
+    reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().promises.reverse(...args)),
   },
 };
 
