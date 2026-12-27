@@ -5,6 +5,7 @@ import {
   checkInstallScrollback,
   checkTerminalViews,
   expectMissingFileTree,
+  hasWorkbenchClaim,
 } from './embed-dev-loop.mjs';
 import { proveEditorFaults } from './embed-editor-faults.mjs';
 
@@ -48,6 +49,7 @@ async function failedInstall(browser, url) {
   });
   await page.goto(url);
   await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
+  assert.equal(await hasWorkbenchClaim(page), true);
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page.locator('.xterm-rows')).toContainText('npm: installing all from package.json', {
     timeout: 30_000,
@@ -61,7 +63,7 @@ async function failedInstall(browser, url) {
   await expect(alert.locator('p')).not.toContainText('npm:');
   await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
-  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await page.close();
 }
@@ -91,6 +93,7 @@ async function interruptFromSibling(browser, url) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('interrupted');
   await expect(button(page, 'Close project')).toBeDisabled();
+  assert.equal(await hasWorkbenchClaim(page), true);
   await sibling.locator('.xterm-rows').click();
   await page.keyboard.press('Control+c');
   await expect(page.locator('main > [role=alert]')).toContainText('Preview process exited', {
@@ -99,6 +102,7 @@ async function interruptFromSibling(browser, url) {
   await expect(page.locator('.xterm,iframe')).toHaveCount(0);
   await expect(page.getByLabel('Unsaved changes to /src/message.ts')).toHaveValue('interrupted');
   await expect(button(page, 'Close project')).toBeEnabled();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await page.close();
 }
@@ -168,9 +172,10 @@ async function strictMode(browser, url) {
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
-  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();
 }

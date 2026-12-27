@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
+import { hasWorkbenchClaim } from './embed-dev-loop.mjs';
 
 export async function proveEditorFaults(browser, url) {
   const page = await browser.newPage();
@@ -14,7 +15,10 @@ export async function proveEditorFaults(browser, url) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const lines = page.locator('.code .monaco-editor .view-lines');
   const preview = page.frameLocator('iframe[title="Probe"]').locator('h1');
-  const ready = () => expect(preview).toHaveText('Ready', { timeout: 120_000 });
+  const ready = async () => {
+    await expect(preview).toHaveText('Ready', { timeout: 120_000 });
+    assert.equal(await hasWorkbenchClaim(page), true);
+  };
   const bytes = (method = 'GET') =>
     preview.evaluate(async (_, method) => {
       const response = await fetch('./file-bytes', { method });
@@ -96,7 +100,7 @@ export async function proveEditorFaults(browser, url) {
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
-  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.equal(assets.length, 1);
   assert.deepEqual(errors, []);
   assert.deepEqual(downloads, []);
