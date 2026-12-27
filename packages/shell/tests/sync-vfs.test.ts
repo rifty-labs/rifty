@@ -10,6 +10,11 @@ it('the shell async adapter walks the injected namespace and keeps a relative li
   await fs.symlink('../main.js', '/alias/start');
   expect(await fs.readlink('/alias/start')).toBe('../main.js');
   expect(store.readlinkSync('/tools/bin/start')).toBe('../main.js');
+  await fs.symlink('beside', '/start');
+  await fs.symlink('physical', '/alias/../start');
+  expect(await fs.readlink('/alias/../start')).toBe('physical');
+  expect(store.readlinkSync('/tools/start')).toBe('physical');
+  expect(store.readlinkSync('/start')).toBe('beside');
   await expect(fs.symlink('/other', '/alias/start')).rejects.toMatchObject({ code: 'EEXIST' });
   await fs.writeFile('/tools/main.js', 'ok');
   expect(await fs.readFileText('/alias/start')).toBe('ok');

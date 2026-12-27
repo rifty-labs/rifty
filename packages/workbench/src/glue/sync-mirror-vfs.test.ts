@@ -219,7 +219,8 @@ it('takes .. after a link as Node in every call: the same name beside the link s
   const { tmpdir } = await import('node:os');
   const root = await host.mkdtemp(`${tmpdir()}/mirror-walk-`);
   resetSyncMirror();
-  const replace = async (fs: typeof host | SyncMirrorVfs, dir: string) => {
+  // `second`: a Vfs takes milliseconds, Node seconds.
+  const replace = async (fs: typeof host | SyncMirrorVfs, dir: string, second: number) => {
     await fs.mkdir(`${dir}/real/sub`, { recursive: true });
     await fs.symlink('real/sub', `${dir}/alias`);
     await fs.symlink('beside', `${dir}/tool`);
@@ -228,11 +229,13 @@ it('takes .. after a link as Node in every call: the same name beside the link s
     await fs.symlink('new', `${dir}/alias/../tool`);
     await fs.writeFile(`${dir}/alias/../new`, 'text');
     await fs.chmod(`${dir}/alias/../new`, 0o755);
-    await fs.utimes(`${dir}/alias/../new`, 1, 1);
+    await fs.utimes(`${dir}/alias/../new`, second, second);
     await fs.mkdir(`${dir}/alias/../made`);
     return [
       await fs.readlink(`${dir}/tool`),
       await fs.readlink(`${dir}/real/tool`),
+      await fs.readlink(`${dir}/alias/../tool`),
+      Number((await fs.stat(`${dir}/real/new`)).mtime),
       ((await fs.stat(`${dir}/alias/../tool`)).mode ?? 0) & 0o777,
       new TextDecoder().decode(await fs.readFile(`${dir}/alias/../tool`)),
       (await fs.readdir(`${dir}/alias/..`)).map((entry) =>
@@ -241,10 +244,10 @@ it('takes .. after a link as Node in every call: the same name beside the link s
     ];
   };
   try {
-    const expected = await replace(host, root);
-    expect(expected.slice(0, 2)).toEqual(['beside', 'new']);
+    const expected = await replace(host, root, 1);
+    expect(expected.slice(0, 4)).toEqual(['beside', 'new', 'new', 1000]);
     const fs = new SyncMirrorVfs();
-    expect(await replace(fs, '/p')).toEqual(expected);
+    expect(await replace(fs, '/p', 1000)).toEqual(expected);
     expect(await fs.exists('/p/alias/../made')).toBe(true);
     expect(await fs.readFileText('/p/alias/../new')).toBe('text');
     expect(await new Response(await fs.openReadable('/p/alias/../new')).text()).toBe('text');
