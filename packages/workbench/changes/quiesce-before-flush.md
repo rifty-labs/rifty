@@ -1,0 +1,1 @@
+- The no-COI owner takes the page's stop before its final flush (ADR-0697): only fs answers reach the page, its OPFS store takes no new write (pending ones land, the flush answers), a child's fs request gets no answer, the realm's net ends, and its program dies as a child realm's does, also one that installs after the stop.

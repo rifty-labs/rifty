@@ -177,6 +177,15 @@ export function noCoiSandboxId(): string {
 }
 
 /** The owner serves its current policy-wrapped FS, never a snapshot. */
+let childRequestsStopped = false;
+/**
+ * The owner's guest died before its final flush (ADR-0697): a child's fs request gets no answer, so
+ * nothing lands and no error reaches a live child; it blocks until the owner's end ends it.
+ */
+export function stopNoCoiChildRequests(): void {
+  childRequestsStopped = true;
+}
+
 export function installNoCoiChildFsOwner(
   target: EventTarget,
   installRegistry: (config: string | undefined) => void,
@@ -220,18 +229,19 @@ export function installNoCoiChildFsOwner(
     });
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
-      if (!reply) return;
+      if (!reply || childRequestsStopped) return;
+      const answer = (frame: Uint8Array) => childRequestsStopped || reply.postMessage(frame);
       try {
         if (!(request.data?.bytes instanceof Uint8Array))
           throw new TypeError('child FS request must be bytes');
         const { context } = liveCaller(request.data.caller);
         const decoded = decodeRequest(request.data.bytes);
         const value = await handlers.dispatch(decoded, context);
-        reply.postMessage(
+        answer(
           value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
         );
       } catch (error) {
-        reply.postMessage(encodeReply({ ok: false, error: serializeRuntimeError(error) }));
+        answer(encodeReply({ ok: false, error: serializeRuntimeError(error) }));
       } finally {
         reply.close();
       }

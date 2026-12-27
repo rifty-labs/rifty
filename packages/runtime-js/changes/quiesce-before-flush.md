@@ -1,0 +1,2 @@
+- A toolchain Worker's fs lane takes `stop` (`stopGuest()`, also on what `close()` returns): the page's probe before its final flush (ADR-0697). The no-COI owner answers no child fs request after it.
+- A channel of rifty's own (ports, loopback, preview) opened after the program died is refused: a dead program's loopback `fetch` or request no longer reaches another realm.

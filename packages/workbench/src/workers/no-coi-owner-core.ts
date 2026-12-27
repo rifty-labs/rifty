@@ -42,6 +42,7 @@ import {
   type NoCoiTwins,
   refusal,
 } from './no-coi-owner-composition.ts';
+import { ownGuest, stopOwner } from './no-coi-owner-stop.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 import {
   type ToolchainRecoveryState,
@@ -110,7 +111,7 @@ function fetchProgram(): void {
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    return module.install();
+    return ownGuest(module.install());
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
@@ -709,6 +710,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   runtimeWorker = bootRuntimeWorker(
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,
+    () => stopOwner(installContext?.applicationFs),
   );
   installNoCoiChildFsOwner(
     self,

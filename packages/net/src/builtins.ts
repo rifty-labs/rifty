@@ -178,15 +178,22 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
-    end() {
-      endSockets();
-      const asked = dropClaims(before);
-      for (const [port, { handler }] of registrations) {
-        if (before.has(handler)) continue;
-        releasePort(port);
-        unregisterPort(port);
-      }
-      return asked || openHandles().some((handle) => !before.has(handle));
-    },
+    end: () => endNet(before) || openHandles().some((handle) => !before.has(handle)),
   };
+}
+
+function endNet(before: ReadonlySet<unknown>): boolean {
+  endSockets();
+  const asked = dropClaims(before);
+  for (const [port, { handler }] of registrations) {
+    if (before.has(handler)) continue;
+    releasePort(port);
+    unregisterPort(port);
+  }
+  return asked;
+}
+
+/** The realm's program is dead for good (no-COI owner before its final flush): every port, claim, path and connection goes now. */
+export function stopServing(): void {
+  endNet(new Set());
 }

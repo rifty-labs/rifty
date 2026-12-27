@@ -141,11 +141,12 @@ function closeAtDeath(connection: { close(): void }): () => void {
 }
 
 /** rifty's own channels (ports, loopback, preview): past the guest's wrapper, not past its death.
- * One opened later takes a timer to be of use, and a dead program has none. */
+ * One opened later is the dead program's: a loopback request needs no timer to send (ADR-0697). */
 function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   return class BroadcastChannel extends Native {
     readonly #closed: () => void;
     constructor(name: string) {
+      assertGuestAlive();
       super(name);
       this.#closed = closeAtDeath(this);
     }

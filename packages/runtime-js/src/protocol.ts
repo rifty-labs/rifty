@@ -62,7 +62,8 @@ export type FsOperation =
   | { readonly op: 'rename'; readonly sourcePath: string; readonly targetPath: string }
   | { readonly op: 'flush' };
 
-export type FsRequest = FsOperation & { readonly id: number };
+/** `stop`: a toolchain Worker's guest dies before the page's final flush of it (ADR-0697). */
+export type FsRequest = (FsOperation | { readonly op: 'stop' }) & { readonly id: number };
 
 export interface SerializedRuntimeError {
   readonly name: string;

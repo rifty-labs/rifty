@@ -1,5 +1,4 @@
-import type { RuntimeFs } from '@riftydev/runtime-js';
-import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
+import type { ToolchainPeer, ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
 export function restartBusyError(): Error {
   const error = new Error('sandbox restart is already active');
@@ -23,26 +22,26 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
- * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
- * Busy (an owned op refuses fs) or any rejection = unflushed.
+ * First its guest dies in place (ADR-0697): nothing it runs writes, serves or binds after the
+ * answer, which is the liveness probe. Page-side bounds: an unanswered stop = a wedged realm;
+ * storage past the total = unflushed. Busy (an owned op refuses fs) or any rejection = unflushed.
  */
 export function flushBeforeRestart(
   target: ToolchainRuntimeController,
-  fs: Pick<RuntimeFs, 'stat' | 'flush'> = target.fs,
+  peer: ToolchainPeer = target,
 ): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  return flushOpfs(fs);
+  return flushOpfs(peer);
 }
 
-async function flushOpfs(fs: Pick<RuntimeFs, 'stat' | 'flush'>): Promise<boolean> {
+async function flushOpfs({ fs, stopGuest }: ToolchainPeer): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    // Cheapest answer that proves the message loop runs; an owned op refuses it as busy.
-    const probe = fs.stat('/').then(
+    const probe = stopGuest().then(
       () => true,
       () => false,
     );

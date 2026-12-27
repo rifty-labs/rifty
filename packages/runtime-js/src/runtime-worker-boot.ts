@@ -26,6 +26,7 @@ import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.
 import {
   type EvalRequest,
   type EvalResult,
+  type FsResult,
   type HostMessage,
   PROGRAM_DIRS,
   type ToolchainWorkerMessage,
@@ -47,6 +48,7 @@ export {
   noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
+  stopNoCoiChildRequests,
 } from './ipc/no-coi-child-transport.ts';
 export { validateCommandInput, validateProjectOptions } from './host-project-inputs.ts';
 export {
@@ -85,6 +87,8 @@ export type RuntimeProgramSource =
 export function bootRuntimeWorker(
   source: RuntimeProgramSource,
   opfs: OpfsStorage | undefined,
+  /** The page's `stop`: this realm's guest dies before its final flush (no-COI owner, ADR-0697). */
+  stopGuest?: () => void,
 ): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
@@ -346,6 +350,10 @@ export function bootRuntimeWorker(
           });
           break;
         }
+        if (msg.request.op === 'stop') {
+          post({ type: 'fs-result', result: stopped(msg.request.id, stopGuest) });
+          break;
+        }
         const result = await handleWorkerFsRequest(msg.request, {
           fs: syncMirror(),
           invalidate: () => program?.invalidate(),
@@ -378,4 +386,14 @@ export function bootRuntimeWorker(
     evalTurn,
     host,
   };
+}
+
+function stopped(id: number, stopGuest: (() => void) | undefined): FsResult {
+  try {
+    if (stopGuest === undefined) throw new Error('this runtime Worker has no guest to stop');
+    stopGuest();
+    return { id, ok: true };
+  } catch (error) {
+    return { id, ok: false, error: serializeRuntimeError(error) };
+  }
 }

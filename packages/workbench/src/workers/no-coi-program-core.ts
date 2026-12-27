@@ -6,6 +6,7 @@
  * does nothing: `install` does, after opening.
  */
 import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
+import { assertGuestAlive, guestDied } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -32,7 +33,8 @@ import {
   installSharedMemoryTolerantTextDecoder,
   loadSelectedVmEngine,
 } from '@riftydev/runtime-js/internal/runtime-worker';
-import { syncMirror } from '@riftydev/vfs/internal';
+import type { FsSync } from '@riftydev/vfs';
+import { setSyncMirror, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
@@ -73,7 +75,19 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
+  const stopGuest = () => killGuest(list.net);
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net, stopGuest };
+}
+
+/** ADR-0697: as a child realm's at its death, its effects unwind (the store's flush stays). */
+function killGuest(net: NoCoiNet | undefined): void {
+  const store = syncStore() as FsSync & { flush?: () => Promise<unknown> };
+  const flush = store.flush?.bind(store);
+  setSyncMirror(
+    new Proxy({} as FsSync, { get: (_, key) => (key === 'flush' ? flush : assertGuestAlive) }),
+  );
+  net?.stopServing();
+  guestDied();
 }
 
 interface ProcessExitSignal {

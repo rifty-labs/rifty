@@ -129,9 +129,12 @@ export interface ToolchainRuntimeController extends RuntimeController {
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
-  /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned fs only. */
-  close(): RuntimeFs;
+  /** Its guest dies in place before the final flush (ADR-0697); rejects busy during an owned op. */
+  stopGuest(): Promise<void>;
+  /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned peer only. */
+  close(): ToolchainPeer;
 }
+export type ToolchainPeer = Pick<ToolchainRuntimeController, 'fs' | 'stopGuest'>;
 
 interface PendingEval {
   resolve(result: EvalResult): void;
@@ -332,6 +335,10 @@ function createRuntimeController(
     if (result.ok) recordFsOperation(operation, result.times);
     return result;
   });
+  const stopGuest = (through: boolean): Promise<void> =>
+    requestFs({ op: 'stop', id: nextId++ }, through).then((result) => {
+      if (!result.ok) throw deserializeRuntimeError(result.error);
+    });
 
   function start(): void {
     if (toolchainMode) startedAt = performance.now();
@@ -735,6 +742,7 @@ function createRuntimeController(
             ),
           });
     },
+    stopGuest: () => stopGuest(false),
     snapshotResidentRequest() {
       return residentRequest;
     },
@@ -742,7 +750,8 @@ function createRuntimeController(
       rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;
       handlers.clear();
-      return createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
+      const fs = createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
+      return { fs, stopGuest: () => stopGuest(true) };
     },
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');

@@ -1,0 +1,1 @@
+- `stopServing()` (internal): every port, claim, path and connection of the realm ends at once (the no-COI owner before its final flush, ADR-0697).
