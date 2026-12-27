@@ -89,6 +89,16 @@ export class PortAwareOwnerBinding implements PreviewOwnerBinding {
     return window;
   }
 
+  ownsTogether(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean> {
+    const owner = this.#ownerKinds.get(ownerId) === 'worker' ? this.#worker : this.#window;
+    return owner.ownsTogether(scope, ownerId, port, other);
+  }
+
   subscribeReadiness(scope: ServiceWorkerGlobalScope): ReadinessSubscription {
     const workerSub = this.#worker.subscribeReadiness(scope);
     const windowSub = this.#window.subscribeReadiness(scope);

@@ -12,6 +12,8 @@ import { createRuntimeProgram, installRuntimeGlobals } from './runtime-program.t
 import { bootRuntimeWorker } from './runtime-worker-boot.ts';
 
 export { bootRuntimeWorker, type RuntimeProgramSource } from './runtime-worker-boot.ts';
+// Where a program has shared memory and rifty started the realm: the no-COI owner.
+export { installSharedMemoryTolerantTextDecoder } from './ipc/worker-realm-compat.ts';
 // The selected `vm` engine's code: a realm that registers `node:vm` after boot loads it itself.
 export { loadSelectedVmEngine } from './builtins/vm/engine-name.ts';
 export {

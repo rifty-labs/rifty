@@ -41,7 +41,7 @@ interface ViteInlineConfig {
 interface ViteDevServer {
   listen(): Promise<unknown>;
   close(): Promise<void>;
-  transformRequest(url: string): Promise<unknown>;
+  transformRequest(url: string): Promise<{ readonly code: string } | null>;
   watcher: {
     emit(event: 'change', file: string): boolean;
   };
@@ -149,8 +149,8 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
     // The browser-flow shape with NO wrapper rewrite: vite keeps its default
     // hmr path (base '/') and the client is the generic injected
     // `window.WebSocket` patch — it aims at the HOST PAGE origin (foreign
-    // port) like a stock `@vite/client` and remaps discovery to the guest
-    // port from the /preview/<port>/ prefix. `hmr.server` only pins vite's ws
+    // port) where the server's own `@vite/client` does, token included, and
+    // remaps discovery to the guest port. `hmr.server` only pins vite's ws
     // to the rifty HttpServer (in the browser require('node:http') IS rifty;
     // this Node test must opt in).
     const vite = await loadPlaygroundVite();
@@ -203,8 +203,16 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
           window: { WebSocket: new (url: string, protocols?: string) => PreviewWindowWebSocket };
         }
       ).window.WebSocket;
-      // Stock @vite/client shape: `${location.hostname}:${location.port}${base}`.
-      client = new PreviewWebSocket('ws://localhost:5273/', 'vite-hmr');
+      const address = await viteClientSocketUrl(server, port);
+      // A page has an Origin: Vite in Node answers it 400 without the token of its client.
+      const refused = new PreviewWebSocket(address.replace(/\?token=.+$/, ''), 'vite-hmr');
+      const outcome = await new Promise<string>((resolve) => {
+        for (const type of ['open', 'close'])
+          refused.addEventListener(type, () => resolve(type), { once: true });
+      });
+      expect(outcome).toBe('close');
+
+      client = new PreviewWebSocket(address, 'vite-hmr');
       client.addEventListener('message', (e) => {
         seen.push(JSON.parse(String((e as MessageEvent).data)) as HmrPayload);
       });
@@ -247,17 +255,25 @@ interface PreviewWindowWebSocket extends EventTarget {
   close(): void;
 }
 
+/** Where this server's `/@vite/client`, loaded by the page of the preview, opens its socket. */
+async function viteClientSocketUrl(server: ViteDevServer, guestPort: number): Promise<string> {
+  const code = (await server.transformRequest('/@vite/client'))?.code ?? '';
+  const constants = /^const importMetaUrl = [\s\S]*?^const wsToken = .+$/m.exec(code)?.[0];
+  if (constants === undefined) throw new Error('/@vite/client tells no socket address');
+  const url = JSON.stringify(`http://localhost:5273/preview/${guestPort}/@vite/client`);
+  return new Function(
+    `${constants.replaceAll('import.meta.url', url)}
+    return \`\${socketProtocol}://\${socketHost}?token=\${wsToken}\`;`,
+  )() as string;
+}
+
 /** Minimal preview-iframe `window` for the injected bridge script (Node realm). */
 function installPreviewWindow(guestPort: number): () => void {
   const globalWithWindow = globalThis as unknown as { window: unknown };
   const previous = globalWithWindow.window;
   const events = new EventTarget();
   globalWithWindow.window = {
-    location: {
-      href: `http://localhost:5273/preview/${guestPort}/`,
-      hostname: 'localhost',
-      pathname: `/preview/${guestPort}/`,
-    },
+    location: new URL(`http://localhost:5273/preview/${guestPort}/`),
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),

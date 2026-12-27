@@ -13,6 +13,7 @@ import {
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';

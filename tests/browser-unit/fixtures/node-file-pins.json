@@ -18,6 +18,9 @@
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -32,11 +35,7 @@
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
@@ -799,6 +798,9 @@
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -810,11 +812,7 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n\nNode.js v24.16.0\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",

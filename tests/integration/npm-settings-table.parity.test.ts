@@ -39,36 +39,6 @@ const byRifty = ({ error, ...rest }: Reading) => ({
 
 const NPMJS = 'https://registry.npmjs.org/';
 let eddy = 0;
-/** Whether `setting` is given there, with a login: a key, or an address that has one. */
-function hasLogin({ files, env, args, lock }: Row, setting: string, from: string): boolean {
-  if (from === 'package-lock.json') return /"resolved":"https:\/\/[^/"]+@/.test(lock ?? '');
-  const lines =
-    from === 'environment'
-      ? Object.entries(env).map((one) => one.join('=').replace(/^npm_config_/i, ''))
-      : from === 'command line options'
-        ? args.map((one) => one.replace(/^--/, ''))
-        : (files[from] ?? '').split('\n');
-  const isLogin = setting.startsWith('//') ? /./ : /^(?:https?:\/\/)?[^/@]+@/;
-  return lines.some(
-    (line) => line.startsWith(`${setting}=`) && isLogin.test(line.slice(setting.length + 1)),
-  );
-}
-/** Where npm sends a key, rifty stops: it names the setting and where it is, and asks no such address. */
-function refusesKey(id: string, ours: Reading): boolean {
-  const npm = npmDid(id);
-  const said = /npm\.registry-key \((\S+) in (.+): npm would send a login to (\S+), /.exec(
-    ours.error ?? '',
-  );
-  // Of two failures either comes first.
-  if (said === null) return !!npm.error && byRifty(ours).fails === npm.error;
-  const [, setting, from, address] = said;
-  const unkeyed = byNpm(npm).asked.filter((one) => one.endsWith(' -'));
-  return (
-    hasLogin(ROWS[id]!, setting!, from!) &&
-    npm.asked.some((one) => one.startsWith(address!)) &&
-    ours.asked.every((one) => unkeyed.includes(one))
-  );
-}
 const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
 afterAll(() => vi.unstubAllGlobals());
@@ -100,17 +70,12 @@ describe.each(Object.entries(WAYS))('%s', (way, rows) => {
     const differs: string[] = [];
     for (const id of members) {
       network.resolved.length = 0;
-      const read = await riftyReading(way as Way, ROWS[id]!, network.asked);
-      const elsewhere = npmDid(id).asked.filter((one) => !one.startsWith(NPMJS));
-      // Eddy knows the common registry alone.
-      if (network.resolved.length > 0 && elsewhere.length > 0) differs.push(`${id}: asks Eddy`);
-      eddy += network.resolved.length;
-      if (elsewhere.some((one) => !one.endsWith(' -'))) {
-        if (!refusesKey(id, read)) differs.push(`${id}: key\n    ${read.error}\n    ${read.asked}`);
-        continue;
-      }
-      const ours = byRifty(read);
+      const ours = byRifty(await riftyReading(way as Way, ROWS[id]!, network.asked));
       const npm = byNpm(npmDid(id));
+      // Eddy knows the common registry alone.
+      if (network.resolved.length > 0 && npm.asked.some((one) => !one.startsWith(NPMJS)))
+        differs.push(`${id}: asks Eddy`);
+      eddy += network.resolved.length;
       for (const key of ['asked', 'said', 'lock', 'fails'] as const) {
         const [mine, its] = [ours[key], npm[key]].map((one) => [one].flat().join('\n    '));
         if (mine !== its) differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);

@@ -8,7 +8,14 @@ import type {
   VfsMutationGuard,
   VfsMutationIntent,
 } from '@riftydev/vfs';
-import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import {
+  VfsError,
+  basename,
+  countMount,
+  dirname,
+  joinPath,
+  normalizePath,
+} from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
 import { layeredFile, shownDirectory } from '@riftydev/vfs/internal';
 import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
@@ -119,6 +126,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
       ...this.layout,
       mounts: [{ guest, owner, area: 'twin' }, ...this.layout.mounts],
     };
+    countMount();
   }
 
   private resolve(path: string, write = false): GuestResolution {
