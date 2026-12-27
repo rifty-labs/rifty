@@ -1,4 +1,4 @@
-// Without isolation too `@parcel/watcher` reports what its Linux build does (ADR-0707).
+// Without isolation too `@parcel/watcher` reports what its Linux build does (ADR-0730).
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DECLARED } from '../browser-unit/fixtures/parcel-watcher/declared.ts';
@@ -48,5 +48,7 @@ test('@parcel/watcher and jest --watchAll report as in Node', async ({ page, bas
   );
   expect(watcher.exitCode, watcher.stderr).toBe(0);
   expect(JSON.parse(watcher.stdout)).toEqual({ ...JSON.parse(native?.out ?? ''), ...DECLARED });
+  expect(nativeJest?.out).toMatch(/1 passed[\s\S]*1 failed/);
+  expect(jest.exitCode, jest.stderr).toBe(0);
   expect(jest.stdout, jest.stderr).toBe(nativeJest?.out);
 });

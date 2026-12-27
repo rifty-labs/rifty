@@ -138,6 +138,7 @@ const SPEC = {
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
+      './parcel-watcher.js',
       './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
@@ -153,6 +154,10 @@ const SPEC = {
       './module-hooks.js': {
         dev: './src/module-loader/generated/module-hooks.js',
         published: './dist/module-hooks.js',
+      },
+      './parcel-watcher.js': {
+        dev: './src/builtins/parcel-watcher/generated/parcel-watcher.js',
+        published: './dist/parcel-watcher.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',

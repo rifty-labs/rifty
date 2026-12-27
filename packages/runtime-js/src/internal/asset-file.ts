@@ -1,6 +1,6 @@
 /**
  * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
- * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`; ADR-0640):
+ * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
 import { browserGlobals } from '@riftydev/io';

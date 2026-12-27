@@ -34,6 +34,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'node-glob.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
+      | 'parcel-watcher.js'
       | 'node-source-map.js',
       string
     >

@@ -1,15 +1,17 @@
 /**
  * What `@parcel/watcher` (2.2.0 on) loads as its native binding: the four functions its `wrapper.js`
- * calls, over the poll of `fs.watch` (ADR-0707). Events, argument checks and messages are its Linux
- * build's; what a poll cannot tell apart is in compat `incompatible-packages.md`.
+ * calls, over the poll of `fs.watch` (ADR-0730). Events, argument checks and messages are its Linux
+ * build's; what a poll cannot tell apart is in compat `incompatible-packages.md`. In
+ * `parcel-watcher.js`, the file the first `require` of it reads (ADR-0640).
  */
 import { runInFrame } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
-import { Buffer } from './buffer.ts';
-import { nsOf } from './fs-stats.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
-import { FSWatcher, missed } from './fs-watch.ts';
-import { readFileSync, writeFileSync } from './fs.ts';
+import { Buffer } from '../buffer.ts';
+import { ioTurn } from '../fs-io-turn.ts';
+import { nsOf } from '../fs-stats.ts';
+import { syncMirror } from '../fs-sync-mirror.ts';
+import { FSWatcher, missed } from '../fs-watch.ts';
+import { readFileSync, writeFileSync } from '../fs.ts';
 
 interface Entry {
   readonly isDir: boolean;
@@ -17,6 +19,9 @@ interface Entry {
   readonly mtime: number;
   readonly size: number | undefined;
   readonly mode: number | undefined;
+  readonly ino: number | undefined;
+  /** Every write, `chmod` and `utimes` moves it, whatever times and size they leave. */
+  readonly ctime: number | undefined;
 }
 type Tree = ReadonlyMap<string, Entry>;
 type Saved = ReadonlyMap<string, { readonly isDir: boolean; readonly ns: bigint }>;
@@ -46,7 +51,8 @@ function readTree(dir: string, ignored: Ignored): Tree {
     const stat = answer(() => syncMirror().lstatSync(path));
     if (!stat) return;
     const isDir = stat.isDirectory || path === dir;
-    tree.set(path, { isDir, mtime: stat.mtime ?? 0, size: stat.size, mode: stat.mode });
+    const { mtime = 0, size, mode, metadata } = stat;
+    tree.set(path, { isDir, mtime, size, mode, ino: metadata?.ino, ctime: metadata?.ctime });
     if (!isDir) return;
     for (const { name } of answer(() => syncMirror().readdirSync(path)) ?? []) {
       const child = under(path) + name;
@@ -82,30 +88,38 @@ function changes<Old>(
 
 /** A directory's times and size follow its entries: no event of its own, as with inotify. */
 function touched(old: Entry, entry: Entry): boolean {
+  if (old.isDir !== entry.isDir || old.ino !== entry.ino || old.mode !== entry.mode) return true;
   return (
-    old.isDir !== entry.isDir ||
-    old.mode !== entry.mode ||
-    (!entry.isDir && (old.mtime !== entry.mtime || old.size !== entry.size))
+    !entry.isDir &&
+    (old.ctime !== entry.ctime || old.mtime !== entry.mtime || old.size !== entry.size)
   );
 }
 
 /** What `subscribe` was asked for, by its function: a function no one has any more keeps none. */
 const subscribed = new WeakMap<Callback, Map<string, FSWatcher>>();
 
-function subscribe(dir: string, callback: Callback, { ignored, key }: Options): null {
-  const mine = subscribed.get(callback) ?? new Map<string, FSWatcher>();
-  if (mine.has(key)) return null;
-  let tree = openTree(dir, ignored);
+function watchedTree(dir: string, _callback: Callback, { ignored }: Options): Tree {
+  const tree = openTree(dir, ignored);
   if (syncMirror().lstatSync(dir).isSymbolicLink)
     throw new Error(`inotify_add_watch on '${dir}' failed: Not a directory`);
+  return tree;
+}
+
+function subscribe(dir: string, callback: Callback, { ignored, key }: Options, first: Tree): null {
+  const mine = subscribed.get(callback) ?? new Map<string, FSWatcher>();
+  if (mine.has(key)) return null;
+  let tree = first;
   // The binding calls back outside of every async context.
   const watcher = runInFrame(null, () => new FSWatcher(), undefined, []) as FSWatcher;
+  watcher._last = true;
   watcher.on('change', (events) => callback(null, events as WatcherEvent[]));
   const take = (): [WatcherEvent[]][] => {
+    const root = tree.get(dir);
     // The directory gone, its watch is: one made in its place is another. Ignored, all of it is.
-    if (!tree.has(dir) || ignored(dir)) return [];
+    if (!root || ignored(dir)) return [];
     try {
-      const now = readTree(dir, ignored);
+      let now = readTree(dir, ignored);
+      if (now.get(dir)?.ino !== root.ino) now = new Map();
       const events = changes(tree, now, touched);
       tree = now;
       return events.length === 0 ? [] : [[events]];
@@ -142,12 +156,15 @@ function snapshotFile<T>(use: () => T): T {
   }
 }
 
+/** A time as the unsigned number the file has. */
+const unsigned = (ms: number): bigint => BigInt.asUintN(64, nsOf(ms));
+
 /** `<count>\n`, then of each entry `<bytes of its path><path><mtime in ns> <1: a directory>\n`. */
 function writeSnapshot(dir: string, file: string, { ignored }: Options): null {
   const tree = openTree(dir, ignored);
   let text = `${tree.size}\n`;
   for (const [path, { isDir, mtime }] of tree)
-    text += `${Buffer.byteLength(path)}${path}${nsOf(mtime)} ${isDir ? 1 : 0}\n`;
+    text += `${Buffer.byteLength(path)}${path}${unsigned(mtime)} ${isDir ? 1 : 0}\n`;
   snapshotFile(() => writeFileSync(file, text));
   return null;
 }
@@ -178,7 +195,7 @@ function getEventsSince(dir: string, file: string, { ignored }: Options): Watche
   return changes(
     saved,
     openTree(dir, ignored),
-    (old, entry) => !old.isDir && !entry.isDir && old.ns !== nsOf(entry.mtime),
+    (old, entry) => !old.isDir && !entry.isDir && old.ns !== unsigned(entry.mtime),
   );
 }
 
@@ -188,28 +205,42 @@ interface Options {
   readonly key: string;
 }
 
+/** As `std::regex` over `char` sees it: a character is a byte. */
+const inBytes = (text: string): string => Buffer.from(text).toString('latin1');
+
 /** `wrapper.js` makes both lists of `ignore`; a glob is a regular expression of the whole relative path. */
 function optionsOf(dir: string, options: object): Options {
   const strings = (name: string): string[] => {
     const value = (options as Record<string, unknown>)[name];
-    return Array.isArray(value) ? value.filter((item) => typeof item === 'string').sort() : [];
+    if (!Array.isArray(value)) return [];
+    return [...new Set<string>(value.filter((item) => typeof item === 'string'))].sort();
   };
   const paths = strings('ignorePaths');
   const globs = strings('ignoreGlobs');
-  const patterns = globs.map((glob) => new RegExp(`^(?:${glob})$`));
+  const patterns = globs.map((glob) => new RegExp(`^(?:${inBytes(glob)})$`));
   const base = under(dir);
+  const isMatched = (path: string): boolean => {
+    if (patterns.length === 0 || !path.startsWith(base)) return false;
+    const name = inBytes(path.slice(base.length));
+    return patterns.some((glob) => glob.test(name));
+  };
   return {
     ignored: (path) =>
       paths.some((ignored) => path === ignored || path.startsWith(`${ignored}/`)) ||
-      (path.startsWith(base) && patterns.some((glob) => glob.test(path.slice(base.length)))),
+      isMatched(path),
     key: JSON.stringify([dir, paths, globs]),
   };
 }
 
-/** The arguments are refused in the call, the work's failure by the promise. */
-function method<Second>(
+/**
+ * The arguments are refused in the call, the work's failure by the promise. `work` runs as an async `fs`
+ * call does; `settle` with its answer as the call ends, in the order of the calls.
+ */
+function method<Second, Answer>(
   second: 'string' | 'function',
-  work: (dir: string, second: Second, options: Options) => unknown,
+  work: (dir: string, second: Second, options: Options) => Answer,
+  settle: (dir: string, second: Second, options: Options, answer: Answer) => unknown = (...all) =>
+    all[3],
 ): (...args: unknown[]) => Promise<unknown> {
   return (...args) => {
     const [dir, given, options = {}] = args;
@@ -218,7 +249,8 @@ function method<Second>(
     if (typeof given !== second) throw new TypeError(`Expected a ${second}`);
     if (args.length > 2 && !isObject(args[2])) throw new TypeError('Expected an object');
     const asked = optionsOf(dir, options as object);
-    return new Promise((resolve) => resolve(work(dir, given as Second, asked)));
+    const answer = ioTurn(() => work(dir, given as Second, asked));
+    return answer.then((it) => settle(dir, given as Second, asked, it));
   };
 }
 
@@ -228,6 +260,6 @@ const isObject = (value: unknown): boolean =>
 export const parcelWatcher = {
   writeSnapshot: method('string', writeSnapshot),
   getEventsSince: method('string', getEventsSince),
-  subscribe: method('function', subscribe),
-  unsubscribe: method('function', unsubscribe),
+  subscribe: method('function', watchedTree, subscribe),
+  unsubscribe: method('function', () => undefined, unsubscribe),
 };

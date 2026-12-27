@@ -167,7 +167,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
-| 0707 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 
 ### runtime-wasi
 

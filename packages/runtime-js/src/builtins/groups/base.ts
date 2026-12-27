@@ -30,7 +30,7 @@ import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
-import { parcelWatcher } from '../parcel-watcher.ts';
+import { parcelWatcher } from '../parcel-watcher/index.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
 import { bindFileStdoutFactory } from '../process-file-stdout.ts';
@@ -126,8 +126,8 @@ export const baseBuiltins: BuiltinGroup = {
     sys: () => sys,
     cluster: () => cluster,
     zlib: undefined,
-    // Not Node's: what the resolver gives `@parcel/watcher` for its binding (ADR-0707).
-    'rifty:parcel-watcher': () => parcelWatcher,
+    // Not Node's: what the resolver gives `@parcel/watcher` for its binding (ADR-0730).
+    'rifty:parcel-watcher': parcelWatcher,
   },
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no

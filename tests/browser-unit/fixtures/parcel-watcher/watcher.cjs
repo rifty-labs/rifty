@@ -10,8 +10,14 @@ const watcher = require('@parcel/watcher');
 const steps = {
   'new file': (r) => fs.writeFileSync(`${r}/n.js`, '1'),
   write: (r) => fs.writeFileSync(`${r}/a.js`, 'a changed'),
+  'a write that leaves the size and the times': (r) => {
+    fs.writeFileSync(`${r}/a.js`, 'A.js');
+    fs.utimesSync(`${r}/a.js`, 1, 1);
+  },
   utimes: (r) => fs.utimesSync(`${r}/a.js`, 1e9, 1e9),
   chmod: (r) => fs.chmodSync(`${r}/a.js`, 0o600),
+  'chmod to the mode it has': (r) => fs.chmodSync(`${r}/a.js`, fs.statSync(`${r}/a.js`).mode),
+  'chown to the owner it has': (r) => fs.chownSync(`${r}/a.js`, process.getuid(), process.getgid()),
   'chmod a directory': (r) => fs.chmodSync(`${r}/d`, 0o700),
   'chmod the root': (r) => fs.chmodSync(r, 0o711),
   unlink: (r) => fs.unlinkSync(`${r}/a.js`),
@@ -41,10 +47,14 @@ const steps = {
   },
   'nested write': (r) => fs.writeFileSync(`${r}/d/e/deep.js`, '2'),
   'rm -r': (r) => fs.rmSync(`${r}/d`, { recursive: true }),
+  'rm -r and mkdir': (r) => {
+    fs.rmSync(`${r}/d`, { recursive: true });
+    fs.mkdirSync(`${r}/d`);
+  },
   'rename a directory': (r) => fs.renameSync(`${r}/d`, `${r}/k`),
   symlink: (r) => fs.symlinkSync('a.js', `${r}/l.js`),
   'ignored paths and globs': (r) => {
-    for (const name of ['skip/s.js', 'x.log', 'd/x.log', 'own/o.js', 'b.js'])
+    for (const name of ['skip/s.js', 'x.log', 'd/x.log', 'own/o.js', 'b.js', 'e.ts', 'é.ts'])
       fs.writeFileSync(`${r}/${name}`, '2');
   },
 };
@@ -54,6 +64,7 @@ const newProject = () => {
   for (const dir of ['d/e', 'skip', 'own']) fs.mkdirSync(`${root}/${dir}`, { recursive: true });
   for (const file of ['a.js', 'd/f.js', 'd/e/deep.js', 'skip/s.js', 'own/o.js'])
     fs.writeFileSync(`${root}/${file}`, file);
+  fs.utimesSync(`${root}/a.js`, 1, 1);
   return root;
 };
 const listed = (root, events) =>
@@ -79,6 +90,9 @@ function merged(heard) {
     })
     .sort();
 }
+
+/** rifty's looks are its batches: an event told twice is not put together here. */
+const told = (heard) => (process.platform === 'linux' ? merged(heard) : heard.sort());
 
 /** Subscribes; `seen(name)`: an event of the path has come. */
 async function watch(root, options) {
@@ -108,14 +122,14 @@ async function watch(root, options) {
 async function stepRow(name, step) {
   const root = newProject();
   const { heard, seen, unsubscribe } = await watch(root, {
-    ignore: ['skip', '**/*.log', /^own/],
+    ignore: ['skip', 'skip', '**/*.log', '**/?.ts', /^own/],
   });
   await step(root, seen);
   fs.writeFileSync(`${root}/mark`, '');
   await seen('mark');
   await unsubscribe();
   fs.rmSync(root, { recursive: true });
-  return [name, merged(heard).filter((event) => event !== 'create mark')];
+  return [name, told(heard).filter((event) => event !== 'create mark')];
 }
 
 const failure = async (act) => {
@@ -132,7 +146,47 @@ const others = {
     fs.rmSync(root, { recursive: true });
     await seen('.');
     await unsubscribe();
-    return merged(heard);
+    return told(heard);
+  },
+  'the root made again': async (root) => {
+    const first = await watch(root);
+    fs.rmSync(root, { recursive: true });
+    fs.mkdirSync(root);
+    await first.seen('.');
+    // Natively one watch serves all of the same options: another list, another watch.
+    const second = await watch(root, { ignore: ['none'] });
+    fs.writeFileSync(`${root}/new`, '');
+    await second.seen('new');
+    await second.unsubscribe();
+    await first.unsubscribe();
+    return told(first.heard);
+  },
+  'two functions, each ends the other': async (root) => {
+    const calls = [];
+    const subscribed = [];
+    const both = new Promise((resolve) => {
+      for (const at of [0, 1])
+        subscribed[at] = watcher.subscribe(root, async () => {
+          calls.push(at);
+          await (await subscribed[1 - at]).unsubscribe();
+          if (calls.length === 2) resolve();
+        });
+    });
+    await Promise.all(subscribed);
+    fs.writeFileSync(`${root}/new`, '');
+    await both;
+    return calls.sort();
+  },
+  'a path named twice in ignore': async (root) => {
+    const calls = [];
+    const mine = () => calls.push('mine');
+    await watcher.subscribe(root, mine, { ignore: ['x', 'x'] });
+    await watcher.unsubscribe(root, mine, { ignore: ['x'] });
+    const { seen, unsubscribe } = await watch(root);
+    fs.writeFileSync(`${root}/new`, '');
+    await seen('new');
+    await unsubscribe();
+    return calls;
   },
   'one function twice, then its first subscription ended': async (root) => {
     const calls = [];
@@ -183,10 +237,15 @@ const others = {
   },
   snapshots: async (root) => {
     const file = `${root}-snapshot`;
-    const written = await watcher.writeSnapshot(root, file, { ignore: ['skip'] });
+    fs.utimesSync(`${root}/d/e/deep.js`, -1, -1);
+    const order = [];
+    const writing = watcher.writeSnapshot(root, file, { ignore: ['skip'] });
+    writing.then(() => order.push('snapshot'));
+    Promise.resolve().then(() => order.push('microtask'));
+    const written = await writing;
     const [count, ...entries] = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
     const same = await watcher.getEventsSince(root, file, { ignore: ['skip'] });
-    fs.utimesSync(`${root}/a.js`, 1, 1);
+    fs.utimesSync(`${root}/a.js`, 2, 2);
     fs.utimesSync(`${root}/d`, 1, 1);
     fs.unlinkSync(`${root}/d/f.js`);
     fs.writeFileSync(`${root}/ä.js`, '');
@@ -194,7 +253,7 @@ const others = {
     fs.rmSync(file);
     const plain = (entry) =>
       entry.replaceAll(root, '').replace(/^\d+/, '').replace(/\d+ /, '<ns> ');
-    return [written, count, entries.map(plain).sort(), same, since];
+    return [written, count, entries.map(plain).sort(), same, since, order];
   },
   refusals: async (root) => {
     const none = () => {};

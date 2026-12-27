@@ -25,6 +25,7 @@ for (const name of [
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',
+  'parcel-watcher.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

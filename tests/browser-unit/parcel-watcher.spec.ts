@@ -1,5 +1,5 @@
 /**
- * `@parcel/watcher` in the Workbench has rifty's own binding (ADR-0707): it reports what the Linux
+ * `@parcel/watcher` in the Workbench has rifty's own binding (ADR-0730): it reports what the Linux
  * build does on the same steps, but for those declared, and `jest --watchAll` runs again for a write.
  */
 import { readFile } from 'node:fs/promises';

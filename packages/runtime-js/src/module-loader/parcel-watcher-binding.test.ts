@@ -18,7 +18,7 @@ function load(version: string, source: string, files: Record<string, string> = {
   return createModuleLoader(vfs, { cwd: '/app' }).require('/app/main.js');
 }
 
-describe("the native binding of '@parcel/watcher' (ADR-0707)", () => {
+describe("the native binding of '@parcel/watcher' (ADR-0730)", () => {
   const asks = `module.exports = Object.keys(require('${BINDING}'));`;
   const names = ['writeSnapshot', 'getEventsSince', 'subscribe', 'unsubscribe'];
 
@@ -65,15 +65,43 @@ describe("the native binding of '@parcel/watcher' (ADR-0707)", () => {
     ).toBe('tool');
   });
 
+  it('has a name `require` takes: a module of rifty, no file', () => {
+    const source = `
+      const { Module, createRequire, registerHooks } = require('node:module');
+      const name = require.resolve('${BINDING}');
+      const again = createRequire(__filename);
+      const own = require(name);
+      const seen = [name, own === require('${BINDING}'), again.resolve('${BINDING}') === name, again(name) === own,
+        module.require('${BINDING}') === own, Module._load('${BINDING}', module) === own];
+      registerHooks({ resolve: (request, context, next) => next(request, context) });
+      module.exports = [...seen, require.resolve('${BINDING}') === name];`;
+    expect(load('2.6.0', source)).toEqual([
+      'rifty:parcel-watcher',
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it('is no package to `import`, as one that is not installed', async () => {
+    const answer = load('2.6.0', `module.exports = import('${BINDING}');`);
+    await expect(answer).rejects.toMatchObject({ code: 'ERR_MODULE_NOT_FOUND' });
+  });
+
   it('is no module of Node', () => {
-    expect(
-      load(
-        '2.6.0',
-        `
+    const source = `
       const { builtinModules, isBuiltin } = require('node:module');
-      module.exports = [builtinModules.filter((name) => name.includes('parcel')), isBuiltin('${BINDING}')];
-    `,
-      ),
-    ).toEqual([[], false]);
+      const names = ['${BINDING}', 'rifty:parcel-watcher', 'node:rifty:parcel-watcher'];
+      module.exports = [
+        builtinModules.filter((name) => name.includes('parcel')),
+        names.map(isBuiltin),
+        names.map((name) => process.getBuiltinModule(name)),
+      ];`;
+    const none = undefined;
+    expect(load('2.6.0', source)).toEqual([[], [false, false, false], [none, none, none]]);
+    expect(() => load('2.6.0', "require('node:rifty:parcel-watcher')")).toThrow();
   });
 });

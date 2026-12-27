@@ -19,7 +19,7 @@ export function refuseOldWatcher(specifier: string, asking: () => Scope): void {
   if (specifier === 'node-gyp-build') refuse(asking(), /^(?!2\.)/);
 }
 
-/** rifty's own binding, where no package of the name is installed (ADR-0707). */
+/** rifty's own binding, where no package of the name is installed (ADR-0730). */
 export function watcherBinding(specifier: string, asking: () => Scope) {
   if (specifier !== BINDING) return;
   refuse(asking(), /^2\.(?![01]\.)/);
