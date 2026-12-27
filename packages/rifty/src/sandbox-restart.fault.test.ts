@@ -502,7 +502,8 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
 
 type DisposeReport = { readonly unflushedWrites: boolean };
 /** `dispose()` as the user decided it (2026-12-26): a report once the Worker is let go. */
-const dispose = (sandbox: ToolchainSandbox) => sandbox.dispose() as unknown as Promise<DisposeReport>;
+const dispose = (sandbox: ToolchainSandbox) =>
+  sandbox.dispose() as unknown as Promise<DisposeReport>;
 const WORKER_DISPOSED = {
   name: 'WorkerTerminated',
   message: 'Worker was disposed',
