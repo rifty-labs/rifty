@@ -5,7 +5,7 @@ title: A new window or frame of the preview goes to the wrong page where the pro
 created: 2026-12-27
 why: a navigation without a client is put to the program's pages (ADR-0690), and they know what they meant to do, not what the browser did
 user_story: As a developer whose app opens a payment window with "Please wait" in it, I want the window to load my `/pay`, but today it shows the host's page
-sources: [ADR-0690, PR-1731-review]
+sources: [ADR-0690, PR-1731-review, PR-1819-review]
 code: [packages/net/src/cross-realm/preview-address-script.ts, packages/service-worker/src/preview-frames.ts]
 ---
 
@@ -34,6 +34,11 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
      again without the history (`#ask`; run against fake clients). Fix: spare an entry that has `left`.
    Firefox: a new frame of the host at the address of a page that left (to another site or a JSON page,
    or removed after a download) is the program's, half an hour.
-4. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
+4. A blank window that leaves tells no address, so it stands for the first navigation asked about (review of PR 1819):
+   - a form with a `target` of a hidden frame, answered by a file or a 204: the host's next frame goes to the program;
+   - a frame of the host, or of a second program, at the moment a blank frame of the program leaves;
+   - `src='/slow'` on one frame and a blank one sent to `/slow` too: one of the two is the host's;
+   - a page of the program and a page nested in it, each sending a blank frame at once.
+5. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
 
 Declared in `docs/public/compat/http.md`, "Address of a page in the preview".

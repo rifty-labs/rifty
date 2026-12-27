@@ -197,41 +197,53 @@ export async function proveFramesAndWorkers(
   }
 }
 
-/**
- * Frames that go at the same moment: two are known by their `src`, one of them leaves a blank window
- * too, the last only by such a window.
- */
+/** A blank window that leaves tells no address: it is evidence for one navigation, and none for a frame its `src` names. */
 export async function proveFramesAtOnce(page: Page, url: string): Promise<void> {
-  const frame = await openFrame(page, `${url}a`, 'program');
-  await frame.evaluate(() => {
-    const add = (name: string, src?: string) => {
-      const made = document.createElement('iframe');
-      made.name = name;
-      if (src) made.src = src;
-      document.body.append(made);
-      return made;
-    };
-    const given = add('given');
-    const sent = add('sent').contentWindow as Window;
-    given.src = '/given';
-    add('added', '/added');
-    sent.location.replace('/sent');
-  });
-  for (const name of ['given', 'added', 'sent'])
+  const add = `const add = (name, src) => {
+    const made = Object.assign(document.createElement('iframe'), { name });
+    if (src !== undefined) made.src = src;
+    return document.body.appendChild(made);
+  };`;
+  const cases: readonly [act: string, at: Record<string, string>][] = [
+    // One leaves a blank window and has a `src`, one has a `src` alone, one such a window alone.
+    [
+      "const given = add('given'), sent = add('sent'); given.src = '/given'; add('added', '/added'); sent.contentWindow.location.replace('/sent')",
+      { given: '/given', added: '/added', sent: '/sent' },
+    ],
+    // An empty `src` reads as the page's own address.
+    [
+      "const sent = add('sent', ''); add('added', location.pathname); sent.contentWindow.location.replace('/sent')",
+      { added: '/a', sent: '/sent' },
+    ],
+    [
+      "const turned = add('turned'); turned.src = '/first'; turned.contentWindow.location.replace('/second')",
+      { turned: '/second' },
+    ],
+    [
+      "document.body.append(Object.assign(document.createElement('form'), { name: 'querySelectorAll' })); add('sent').contentWindow.location.replace('/sent')",
+      { sent: '/sent' },
+    ],
+  ];
+  for (const [source, frames] of cases) {
+    await act(await openFrame(page, `${url}a`, 'program'), `${add} ${source}`);
+    const names = Object.keys(frames);
     await expect
-      .poll(() => shown(page, name), { message: name })
-      .toEqual({ seen: `5173 GET /${name}`, at: `/${name}` });
+      .configure({ soft: true })
+      .poll(() => Promise.all(names.map((name) => shown(page, name))), { message: source })
+      .toEqual(Object.values(frames).map((at) => ({ seen: `5173 GET ${at}`, at })));
+  }
 }
 
-/** A blank frame gets a file to save and stays blank: that is no evidence for the next frame of the host. */
+/** A blank frame for each click on "save", which stays blank: no evidence for the next frame of the host. */
 export async function proveSavedFileClaimsNothing(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, url, 'program');
-  const saved = page.waitForEvent('download');
-  await frame.evaluate(() => {
-    const blank = document.body.appendChild(document.createElement('iframe'));
-    blank.src = '/file';
-  });
-  await (await saved).cancel();
+  for (let click = 0; click < 2; click++) {
+    const saved = page.waitForEvent('download');
+    await frame.evaluate(() => {
+      document.body.appendChild(document.createElement('iframe')).src = '/file';
+    });
+    await (await saved).cancel();
+  }
   const own = await openFrame(page, `${new URL(page.url()).pathname}?own`, 'own');
   expect(await own.evaluate(() => document.querySelector('main') !== null)).toBe(true);
 }

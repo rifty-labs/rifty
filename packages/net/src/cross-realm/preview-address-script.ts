@@ -22,12 +22,12 @@ import {
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
  * unless the page cancelled it or stayed; `went`, its last navigation to another document; a frame
- * that names the address and is still blank; `left`, a blank frame or window of its own that is
- * leaving: only its `beforeunload` tells, without the address, so it is asked last. `watch` covers
- * `about:` children too, they have no script of their own; a frame's `load` never reaches the window, so that one is on the document;
- * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
- * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
- * costs the program nothing.
+ * that names the address and is still blank, or left its blank window for it; `left`, any other blank
+ * frame or window of its own that is leaving: only its `beforeunload` tells, without the address, so
+ * it is asked last. `watch` covers `about:` children too, they have no script of their own; a frame's
+ * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
+ * tells of (`open`, a click on a detached link, `form.submit`). Evidence is taken by `attempt`: what
+ * we cannot read (a form with a field named `getAttribute`) costs the program nothing.
  *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
@@ -92,17 +92,15 @@ url = bare(url);
 if (url === went) { went = 0; return true; }
 const did = seen.find((it) => fresh(it) && (it.url === url || it.form && it.url?.split('?')[0] === url.split('?')[0]));
 if (did) { did.at = 0; return true; }
+const names = (node) => { const to = node.getAttribute('src') || node.getAttribute('data'); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^(i?frame|embed|object)$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
-const win = node.contentWindow;
-if (resolve(node.src || node.data, node) !== url || win && !isBlank(win)) return false;
-left = left.filter((it) => it !== win);
-return true;
+return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
-if (!newWindow && [window, ...children(window)].some((win) => holds(win.document))) return true;
+const take = (at) => at >= 0 && !!left.splice(at, 1);
 left = left.filter(isBlank);
-const gone = left.findIndex((win) => (win === win.parent) === newWindow);
-return gone >= 0 && !!left.splice(gone, 1);
+if (!newWindow && (take(left.findIndex((win) => attempt(() => names(win.frameElement)))) || attempt(() => [window, ...children(window)].some((win) => holds(win.document))))) return true;
+return take(left.findIndex((win) => (win === win.parent) === newWindow));
 };
 watch(window);
 if (window !== window.parent) {
