@@ -90,6 +90,7 @@ printf 'hello() { echo "hi $1"; }\n' > e.sh; . ./e.sh; hello you
 printf 'break\n' > e.sh; for i in 1 2; do . ./e.sh; echo $i; done; echo end $i
 printf 'exit 5\n' > e.sh; . ./e.sh; echo no
 printf 'echo x\nfalse\n' > e.sh; set -e; . ./e.sh; echo no
+printf 'echo start\n\nmissing_from_script\necho "$LINENO"\ncommand ./no-such-file\n' > e.sh; . ./e.sh
 : > e.sh; false; . ./e.sh; echo $?
 echo 'echo in d' > d/e.sh; PATH=./d:$PATH; . e.sh; echo $?
 . /dev/stdin <<EOF⏎echo "std $HOME"⏎EOF
