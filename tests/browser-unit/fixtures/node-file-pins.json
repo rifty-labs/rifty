@@ -3000,7 +3000,7 @@
     },
     "rejection-store-sockets": {
       "stdout": "\n",
-      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at <root>/main.js:10:23\n    at T (<root>/main.js:3:38)\n    at Object.<anonymous> (<root>/main.js:9:1) {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at <root>/main.js:12:23\n    at T (<root>/main.js:3:38)\n    at Object.<anonymous> (<root>/main.js:11:1) {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "rejection-store-uncaught": {
@@ -3010,7 +3010,7 @@
     },
     "rejection-store-fatal": {
       "stdout": "exit 1 undefined\n",
-      "stderr": "Error: x\n    at fail (<root>/main.js:4:32)\n    at <root>/main.js:6:38\n\nNode.js v24.16.0\n",
+      "stderr": "Error: x\n    at fail (<root>/main.js:4:32)\n    at <root>/main.js:8:38\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "rejection-store-of-one-frozen": {
