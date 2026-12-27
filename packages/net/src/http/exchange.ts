@@ -3,6 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
+import { Request } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';

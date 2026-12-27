@@ -8,6 +8,13 @@ export {
   type AsyncResourceInstance,
   asyncLocalStorage,
 } from './async-resource.ts';
+export {
+  AbortController,
+  Headers,
+  Request,
+  Response,
+  captureRealmWebClasses,
+} from './realm-web-classes.ts';
 export { resetCpuTime } from './cpu-time.ts';
 export * from './debuglog.ts';
 export * from '../repl/inspect.ts';

@@ -1,4 +1,5 @@
 import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import { Headers } from '@riftydev/io/internal';
 
 type Mapping = { origin: string; base: string };
 let mapping: Mapping | undefined;

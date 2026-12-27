@@ -16,7 +16,7 @@ import {
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {
   handleCompletion,

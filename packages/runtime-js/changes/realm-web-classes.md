@@ -1,0 +1,1 @@
+- Node's `fetch` and rifty's own HTTP keep Node's `Request`, `Response`, `Headers` and `AbortController` whatever the program puts on the global object (vitest's `environment: 'happy-dom'`).

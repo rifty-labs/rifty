@@ -1,4 +1,5 @@
 import { type Buffer, NotImplementedError } from '@riftydev/io';
+import { Headers } from '@riftydev/io/internal';
 import { isHttpToken } from './client-headers.ts';
 import { maxHeaderSize } from './methods.ts';
 

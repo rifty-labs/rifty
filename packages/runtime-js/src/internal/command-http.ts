@@ -1,3 +1,4 @@
+import { AbortController } from '@riftydev/io/internal';
 // A reused realm must end outstanding node:http requests with their process.
 // The host transport is aborted without delivering a later error to a dead guest.
 let processEnd: AbortSignal | undefined;

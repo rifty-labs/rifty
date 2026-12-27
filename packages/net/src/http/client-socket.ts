@@ -16,7 +16,7 @@ import {
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController, asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { ConnectRefusal } from './connect-options.ts';

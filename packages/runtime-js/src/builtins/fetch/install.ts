@@ -6,6 +6,7 @@ import {
   registerBuiltins,
   webStreams,
 } from '@riftydev/io';
+import { captureRealmWebClasses } from '@riftydev/io/internal';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { Buffer } from '../buffer.ts';
 import { type FetchTarget, installFetchGlobals } from '../fetch-globals.ts';
@@ -76,10 +77,11 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
     FormData: classes.FormData,
     fetch: createGuestFetch(classes, bindings, nativeFetch),
   });
-  if (target === globalThis)
-    Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, {
-      value: createNodeNetworkFetch(classes, nativeFetch),
-    });
+  if (target !== globalThis) return;
+  captureRealmWebClasses();
+  Object.defineProperty(realmRecord, NODE_NETWORK_FETCH, {
+    value: createNodeNetworkFetch(classes, nativeFetch),
+  });
 }
 
 nodeFetch.webStreams = webStreamsBuiltins;

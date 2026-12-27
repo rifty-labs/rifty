@@ -8,7 +8,7 @@ import {
   nodeNetworkLoop,
   unpooledConcat,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController, asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import {
   assertKeepAlive,
   assertNoDelay,
