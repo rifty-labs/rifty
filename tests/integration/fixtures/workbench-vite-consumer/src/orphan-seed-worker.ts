@@ -4,6 +4,7 @@ interface Seed {
   readonly namespace: string;
   readonly directories: readonly string[];
   readonly files: readonly { readonly path: string; readonly content: string }[];
+  readonly links: readonly { readonly path: string; readonly target: string }[];
 }
 self.onmessage = ({ data }: MessageEvent<Seed>) => {
   void (async () => {
@@ -20,6 +21,11 @@ self.onmessage = ({ data }: MessageEvent<Seed>) => {
           path,
           Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
         );
+      }
+      for (const link of data.links) {
+        const path = `${root}/${link.path}`;
+        fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+        fs.symlinkSync(link.target, path);
       }
       if ((await fs.flush()).total) throw new Error('Packed native orphan seed did not persist');
     } finally {

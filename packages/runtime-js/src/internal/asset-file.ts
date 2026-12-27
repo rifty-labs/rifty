@@ -1,9 +1,9 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
- * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`; ADR-0640):
+ * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`,
+ * `node-domain.js`, `node-glob.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, primordials } from '@riftydev/io';
 import { hostBuiltinModule } from '@riftydev/io/internal';
 import { cpuWaits } from '@riftydev/io/internal/primitives';
 import { HostFunction } from './host-function.ts';
@@ -15,8 +15,18 @@ export interface AssetFile {
   /** Also its `@riftydev/runtime-js` subpath. */
   readonly name: string;
   readonly neededBy: string;
-  /** URL of the file beside the bundle that asks (each `generated/asset-url.ts`). */
+  /** `atLoad` of the file's URL beside the bundle that asks (each `generated/asset-url.ts`). */
   readonly sibling: () => string;
+}
+
+/** The URL built now: at the first use `URL` may be the program's. A bundle without a URL of its own is asked at the use. */
+export function atLoad(sibling: () => string): () => string {
+  try {
+    const url = sibling();
+    return () => url;
+  } catch {
+    return sibling;
+  }
 }
 
 type ReadFile = (path: string | URL) => Uint8Array<ArrayBuffer>;
@@ -27,7 +37,9 @@ const readNodeFile = ((): ReadFile | undefined => {
   return (hostBuiltinModule?.('node:fs') as { readFileSync: ReadFile } | undefined)?.readFileSync;
 })();
 const HostURL = URL;
-const HostTextDecoder = TextDecoder;
+const { StringPrototypeStartsWith } = primordials;
+const utf8 = new TextDecoder();
+const decode = utf8.decode.bind(utf8);
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
 const inDocument = typeof document === 'object';
 
@@ -38,7 +50,7 @@ function assetUrl({ name, sibling }: AssetFile): string {
 }
 
 function read(url: string): BufferSource {
-  const isFile = url.startsWith('file:');
+  const isFile = StringPrototypeStartsWith(url, 'file:');
   if (readNodeFile !== undefined && (isFile || HostXhr === undefined))
     return readNodeFile(isFile ? new HostURL(url) : url);
   if (HostXhr === undefined) throw new Error('a service worker cannot read a file synchronously');
@@ -78,13 +90,14 @@ export function loadAsset<T>(file: AssetFile, open: (bytes: BufferSource) => T):
   }
 }
 
-/** What a script file puts in `module.exports`, over `host`. */
-export function loadScript<T>(file: AssetFile, host: object): T {
-  return loadAsset(file, (bytes) => {
-    const run = new HostFunction('host', 'module', new HostTextDecoder().decode(bytes));
-    const module: { exports?: T } = {};
-    run(host, module);
-    if (module.exports === undefined) throw new Error('not the file');
-    return module.exports;
-  });
+/** What a script puts in `module.exports`, over `host`. */
+export function runScript<T>(text: BufferSource, host: object): T {
+  const run = new HostFunction('host', 'module', decode(text));
+  const module: { exports?: T } = {};
+  run(host, module);
+  if (module.exports === undefined) throw new Error('not the file');
+  return module.exports;
 }
+
+export const loadScript = <T>(file: AssetFile, host: object): T =>
+  loadAsset(file, (bytes) => runScript(bytes, host));

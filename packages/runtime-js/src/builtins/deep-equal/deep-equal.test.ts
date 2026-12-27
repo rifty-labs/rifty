@@ -15,12 +15,9 @@ import riftyBuffer from '../buffer.ts';
 import { nodeAssert as openRiftyAssert } from '../node-assert/index.ts';
 import { types } from '../util-types.ts';
 import riftyUtil from '../util.ts';
-import {
-  KEY_LIST_BOUND,
-  isDeepEqual,
-  isDeepStrictEqual,
-  isPartialStrictEqual,
-} from './bindings.ts';
+import { KEY_LIST_BOUND, comparisons } from './bindings.ts';
+
+const { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual } = comparisons();
 
 const other = vm.createContext();
 const there = <T>(code: string): T => vm.runInContext(code, other) as T;

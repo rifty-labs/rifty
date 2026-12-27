@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
+import { TARBALL_CACHE_ROOT } from '@riftydev/npm-client/installed';
 import { Shell } from '@riftydev/shell';
 import { type FsSync, MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
 import {
@@ -136,10 +137,11 @@ async function savedProject(
   const tree = () => {
     const files: Record<string, string> = {};
     const walk = (dir: string) => {
-      for (const { name, isDirectory } of authority.readdirSync(dir)) {
+      for (const { name, isDirectory, isSymbolicLink } of authority.readdirSync(dir)) {
         const path = `${dir}/${name}`;
         if (path === installStampPath(ROOT)) continue;
         if (isDirectory) walk(path);
+        else if (isSymbolicLink) files[path.slice(ROOT.length)] = authority.readlinkSync(path);
         else files[path.slice(ROOT.length)] = decode(authority.readFileBytesSync(path));
       }
     };
@@ -1494,6 +1496,50 @@ describe('reopened after npm ci over a lock that says otherwise what stands in f
     expect(project.tree()['/package-lock.json']).toBe(lock);
   });
 });
+
+it.each(['online', 'offline', 'offline without cached archives'])(
+  'a project saved with import launchers in .bin opens with its edits, %s: only its packages are installed anew',
+  async (network) => {
+    const project = await savedProject();
+    const { authority, links, claims } = project;
+    const bin = `${ROOT}/node_modules/.bin/esbuild`;
+    project.write('/package.json', manifest({ esbuild: '0.28.0' }));
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    // As an earlier rifty left it.
+    const launcher = "#!/usr/bin/env node\nimport('../esbuild/bin/esbuild');\n";
+    authority.rmSync(bin, {});
+    authority.writeFileSync(bin, encode(launcher));
+    const stamp = JSON.parse(decode(claims.read(ROOT)!));
+    const installArtifactIdentity = `sha256:${'f'.repeat(64)}`;
+    claims.write(ROOT, encode(JSON.stringify({ ...stamp, installArtifactIdentity })), {
+      mkdirTree: false,
+    });
+    project.write('/src/main.js', 'an edit\n');
+    const lock = decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`));
+    project.faults.offline = network !== 'online';
+    const isCached = network !== 'offline without cached archives';
+    if (!isCached) authority.rmSync(TARBALL_CACHE_ROOT, { recursive: true });
+
+    const opened = await project.open();
+    await project.state.quiesce();
+
+    if (isCached) expect(opened).toMatchObject({ outcome: 'installed' });
+    else {
+      // The old tree and its command stay until an install works.
+      expect(packageRestoreFailure(opened)).toContain('In the terminal: npm install');
+      expect(decode(authority.readFileBytesSync(bin))).toBe(launcher);
+      project.faults.offline = false;
+      expect((await project.shell.run('npm install')).exitCode).toBe(0);
+      await project.state.quiesce();
+    }
+    expect(links.readlinkSync(bin)).toBe('../esbuild/bin/esbuild');
+    expect(decode(links.readFileBytesSync(bin))).toContain('#!/usr/bin/env node');
+    expect(decode(authority.readFileBytesSync(`${ROOT}/src/main.js`))).toBe('an edit\n');
+    expect(decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`))).toBe(lock);
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+  },
+);
 
 it.each(['npm ci', 'npm install'])(
   '%s over a lock with packages the project no longer has succeeds',

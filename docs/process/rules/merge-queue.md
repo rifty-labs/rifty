@@ -19,7 +19,7 @@ Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0
 
 ## Browser probe
 
-A whole browser lane on your head is CI's: 17 parallel jobs, ≈ 15–25 min, no local core.
+A whole browser lane on your head is CI's: 22 parallel jobs, ≈ 20–25 min, no local core.
 
 ```sh
 gh workflow run ci.yml --ref <branch>
@@ -48,8 +48,8 @@ A red job is read like a queue red (§Ejected):
 | From the diff | Fix, a review round; the new head gets its own probe before ready |
 | Not from the diff | No hold |
 
-Budget: 180 jobs at once for the org (map Route); a probe holds 17. Past the cap jobs wait
-for a runner, none fails. Est., 200 placements (map Open questions): 3 probes per candidate
+Budget: 180 jobs at once for the org (map Route); a probe holds 22. Past the cap jobs wait
+for a runner, none fails. Est. at 17 a probe, 200 placements (map Open questions): 3 probes per candidate
 — none past the cap at today's volume; at 2× up to 5.8% of jobs waited > 30 s, the longest
 7 min. 6 per candidate: past the cap today in 36 of 200 (up to 2.1% of jobs waited > 30 s,
 the longest 3 min).

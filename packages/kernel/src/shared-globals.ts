@@ -60,6 +60,8 @@ export interface KernelStdioInputReader {
    * grace): `'none'`, what it holds is not here yet.
    */
   ready(ms: number): StdinState;
+  /** What was read is of a file: known here, whatever its holder does now. */
+  file(): boolean;
   /** The reader stopped reading: no more input moves for it. */
   unwant(): void;
   close(): void;

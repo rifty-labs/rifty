@@ -149,23 +149,24 @@ function ownedServer(Base: ServerClass, owner: PortRegistrationOwner): Namespace
   };
 }
 
-function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  // Descriptors, not values: `globalAgent` stays the module's accessor.
-  const local = Object.defineProperties(new ResidentHttp(), Object.getOwnPropertyDescriptors(http));
-  return Object.assign(local, ownedServer(http.Server, owner));
-}
-
-function createOwnedNetBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  return { ...net, ...ownedServer(net.Server, owner) };
-}
+/** `module` with its own `Server`. Descriptors, not values: `http.globalAgent` stays an accessor, `net.BlockList` loads a file. */
+const ownedModule = (
+  local: object,
+  module: { Server: unknown },
+  owner: PortRegistrationOwner,
+): Record<string, unknown> =>
+  Object.assign(
+    Object.defineProperties(local, Object.getOwnPropertyDescriptors(module)),
+    ownedServer(module.Server as never, owner),
+  );
 
 /** Loader-local node:http/node:net modules carrying one causal bind owner. */
 export function createNetBuiltinOverrides(
   owner: PortRegistrationOwner,
 ): ReadonlyMap<string, Record<string, unknown>> {
   return new Map([
-    ['node:http', createOwnedHttpBuiltin(owner)],
-    ['node:net', createOwnedNetBuiltin(owner)],
+    ['node:http', ownedModule(new ResidentHttp(), http, owner)],
+    ['node:net', ownedModule({}, net, owner)],
   ]);
 }
 

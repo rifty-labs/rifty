@@ -232,6 +232,10 @@ describe('createServer — options plus request listener', () => {
     expect(() => net.createServer({ [name]: true })).toThrow(`net.createServer.options.${name}`);
   });
 
+  it('net.Socket throws by name for blockList', () => {
+    expect(() => new net.Socket({ blockList: true } as never)).toThrow('net.Socket.blockList');
+  });
+
   it.each([
     [{ path: '/tmp/s' }, 'path'],
     ['/tmp/s', 'path'],

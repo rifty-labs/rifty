@@ -38,6 +38,7 @@ import {
   outputsOf,
   redirected,
   rootFds,
+  untilClosed,
   untouched,
   writerOf,
 } from './fds.ts';
@@ -559,6 +560,7 @@ export class Shell {
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
   private async runShLine(line: string, sh: ShLine, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
+    ctx.lendOutput?.();
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
       return await runForegroundSh(ctx, async (scope) => {
@@ -635,12 +637,18 @@ export class Shell {
     const { foreground } = options;
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
+    let closed = false;
+    let lent = false;
+    const output = untilClosed(() => closed && !lent);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
       env: call.env,
-      stdout: writerOf(fds, 1),
-      stderr,
+      stdout: output(writerOf(fds, 1)),
+      stderr: output(stderr),
+      lendOutput: () => {
+        lent = true;
+      },
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
@@ -674,20 +682,20 @@ export class Shell {
         // Validate rich exits while command errors still use the shell's clean
         // diagnostic path rather than leaking a host stack.
         shellCommandExitCode(raced);
+        // An output hook can abort synchronously, before the race starts.
+        closed = signal.aborted && !options.awaitAbortSettlement;
         return raced;
       }
-      if (!options.awaitAbortSettlement) {
-        // Prompt-abort hosts detach from a non-cooperative handler; supervise
-        // physical children with awaitAbortSettlement instead.
-        void running.then(undefined, () => {});
-        throw new Interrupted();
-      }
+      // abortRace already observes a detached handler's eventual rejection.
+      if (!options.awaitAbortSettlement) throw new Interrupted();
       const settled = await running;
       shellCommandExitCode(settled);
       // A `sh` dies by the key itself; after `exec` it is the program.
       const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
       throw new Interrupted(died ? undefined : settled);
     } catch (err) {
+      // A return, a supervised one after the abort too, can leave a report pending (npm durability).
+      closed = !(err instanceof Interrupted && options.awaitAbortSettlement);
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();

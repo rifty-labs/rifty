@@ -1,6 +1,6 @@
 /**
- * `net` servers on a path between processes, in the Workbench terminal. `processes.txt` is the
- * output of Node 24.16.0 on the same program.
+ * `net` servers on a path between processes, in the Workbench terminal. Each `.txt` is
+ * the output of Node 24.16.0 on the same program.
  */
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
@@ -186,4 +186,17 @@ test('a server that has just bound is not taken for dead without isolation; no-C
   page,
 }) => {
   expect(await runNoCoi(page, 'busy.mjs')).toBe('answered\n0');
+});
+
+test("each event is heard in its request's async context; without isolation too", async ({
+  page,
+}) => {
+  await boot(page, 'context', { '/context.mjs': fixture('context.mjs') });
+  try {
+    const run = await execLine(page, 'node context.mjs | cat');
+    expect(run).toMatchObject({ out: fixture('context.txt'), exit: 0 });
+  } finally {
+    await closeOwner(page);
+  }
+  expect(await runNoCoi(page, 'context.mjs')).toBe(`${fixture('context.txt')}0`);
 });

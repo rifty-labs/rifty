@@ -1,6 +1,6 @@
 import { Buffer, type StdinState } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
+import { WORKER_INPUT_CAPACITY, WorkerInput, type WorkerInputSource } from './worker-stdin.ts';
 
 describe('physical worker input ownership', () => {
   it('keeps a large write pending until bounded input is consumed, then preserves EOF', async () => {
@@ -274,5 +274,31 @@ describe('ready: what a poll finds, taking nothing', () => {
     input.read(8, false);
     await Promise.resolve();
     expect(input.ready()).toBe('data');
+  });
+  it('the bytes tell whether they are of a file, whatever a poll of their source does', async () => {
+    const states: [NonNullable<WorkerInputSource['ready']> | undefined, boolean][] = [
+      [() => 'file', true],
+      [() => 'data', false],
+      [undefined, false],
+      [() => new Promise(() => {}), false],
+      [() => Promise.reject(new Error('gone')), false],
+      [
+        () => {
+          throw new Error('gone');
+        },
+        false,
+      ],
+      // Another source: another answer.
+      [() => 'file', true],
+    ];
+    const input = new WorkerInput(() => {});
+    for (const [ready, file] of states) {
+      const detach = input.attach({ read: async () => new Uint8Array(1), ready }, () => {});
+      expect(input.read(1, false)).toBe(null);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(input.read(1, false)).toHaveLength(1);
+      expect(input.file()).toBe(file);
+      detach();
+    }
   });
 });

@@ -47,14 +47,12 @@ await failed(
 const request = 'GET / HTTP/1.1\r\nHost: own.test\r\n\r\n';
 await failed('two at once', net.connect(port).end(request + request));
 await failed('no host', net.connect(port).end('GET / HTTP/1.1\r\n\r\n'));
+const asks = request.replace('\r\n\r\n', '\r\nExpect: 100-continue\r\n\r\n');
+await failed('expect', net.connect(port).end(asks));
 await failed('dot path', net.connect(port).end(request.replace('/', '/a/../b')));
 await failed('half', net.connect(port).end(request.slice(0, -2)));
 
 const host = 'db.example';
-await failed(
-  'another host',
-  net.connect(80, host).end('GET / HTTP/1.1\r\nHost: other.example\r\n\r\n'),
-);
 const to = (options) => () => tls.connect({ host, port: 443, servername: host, ...options });
 thrown('ca', to({ ca: 'PEM' }));
 thrown('cert', to({ cert: 'PEM', key: 'PEM' }));

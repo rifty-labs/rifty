@@ -2,7 +2,7 @@
  * `amaro.wasm`: the type stripper Node v24.16.0 carries (`deps/amaro`, swc), one file read by the
  * first TypeScript a program runs (ADR-0680). Its `rifty:lib` section is amaro's own JS.
  */
-import { type AssetFile, loadAsset } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset } from '../internal/asset-file.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { amaroAssetUrl } from './generated/asset-url.ts';
 
@@ -20,7 +20,11 @@ const { Module } = WebAssembly;
 const { customSections } = Module;
 const HostTextDecoder = TextDecoder;
 const HostTextEncoder = TextEncoder;
-const FILE: AssetFile = { name: 'amaro.wasm', neededBy: 'TypeScript', sibling: amaroAssetUrl };
+const FILE: AssetFile = {
+  name: 'amaro.wasm',
+  neededBy: 'TypeScript',
+  sibling: atLoad(amaroAssetUrl),
+};
 
 /** False in the isolate guest, whose build replaces this module: it has no file or network. */
 export const typeScriptAvailable: boolean = true;

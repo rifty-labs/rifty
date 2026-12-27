@@ -26,6 +26,7 @@ export async function checkAsyncLinks(page: Page) {
     );
   expect(await run(false)).toEqual({
     refusal: 'opfs.files.symlink',
+    ran: '/node_modules/cli/main.cjs',
     plain: 'EINVAL',
     missing: 'ENOENT',
     changed: 1,

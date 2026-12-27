@@ -72,13 +72,6 @@ const NOT_IN_GUEST: Readonly<Record<string, string>> = Object.fromEntries([
     f,
     "Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557",
   ]),
-  ...[
-    'net.BlockList',
-    'net.BlockList.isBlockList',
-    'net.SocketAddress',
-    'net.SocketAddress.isSocketAddress',
-    'net.SocketAddress.parse',
-  ].map((f) => [f, 'not implemented in the rifty isolate host (Node backs it natively), ADR-0557']),
 ]);
 
 /** [what the guest does, the feature its gap names]. */
@@ -152,11 +145,6 @@ const LOUD: readonly (readonly [string, string])[] = [
   ['new net.Socket()', 'net.Socket'],
   ['new net.Stream()', 'net.Socket'],
   ['new (class extends net.Socket {})()', 'net.Socket'],
-  ['new net.BlockList()', 'net.BlockList'],
-  ['net.BlockList.isBlockList({})', 'net.BlockList.isBlockList'],
-  ["new net.SocketAddress({ address: '127.0.0.1' })", 'net.SocketAddress'],
-  ['net.SocketAddress.isSocketAddress({})', 'net.SocketAddress.isSocketAddress'],
-  ["net.SocketAddress.parse('127.0.0.1:80')", 'net.SocketAddress.parse'],
 ];
 
 describe('network use is a named gap; load, reads and subclassing are not (Acceptance 3)', () => {

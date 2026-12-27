@@ -13,7 +13,7 @@
  *   - `path_create_directory`, `path_unlink_file`, `path_remove_directory`,
  *     `path_rename` — mutating ops; none follows a final link (Linux).
  *   - `path_readlink`, `path_symlink` — symbolic links (ADR-0596). `path_link` is `E_PERM`, as
- *     link(2) on a filesystem without hard links.
+ *     link(2) on a filesystem without hard links; across two mounts `E_XDEV`.
  *
  * Re-exports {@link errToWasiErrno} for the test suite.
  */
