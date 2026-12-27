@@ -7,9 +7,11 @@ import {
   type Dropped,
   type InstallPackages,
   type PackagePolicy,
+  aliasOf,
   askedOnlyBy,
   installPackages,
   isSubstituted,
+  omissionOf,
   refusedPackages,
   warnLeftOut,
 } from './install-packages.ts';
@@ -184,11 +186,14 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
+      const omissions = { dropped: packages.dropped, unread };
       // npm with the key would have what the command names, and save it.
-      const asked = named.flatMap((name) => registryRequests({ [name]: requests[name]! })).flat();
-      for (const error of [...unread.values(), ...packages.dropped.values()])
-        if (error instanceof KeyNotSentError && asked.includes(error.packageName)) throw error;
-      warnLeftOut(tree, policy, packages.dropped, unread, opts.onWarning);
+      for (const name of named) {
+        const edge = tree.root.edgesOut.get(name);
+        const error = edge && omissionOf(edge, omissions);
+        if (error instanceof KeyNotSentError) throw error;
+      }
+      warnLeftOut(tree, policy, omissions, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {
@@ -241,8 +246,8 @@ function dependenciesOf(
 /** Where each request goes, and the registry's name and range of it; no other kind of spec. */
 function registryRequests(wanted: Readonly<Record<string, string>>) {
   return Object.entries(wanted).flatMap(([at, spec]): [string, string, string][] => {
-    const alias = /^npm:(@?[^@]+)(?:@(.*))?$/.exec(spec);
-    if (alias) return [[at, alias[1]!, alias[2] || '*']];
+    const alias = aliasOf(spec);
+    if (alias) return [[at, ...alias]];
     return /[:/]/.test(spec) ? [] : [[at, at, spec]];
   });
 }

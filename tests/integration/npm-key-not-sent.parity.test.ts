@@ -1,5 +1,5 @@
 /** A package the registry proxy cannot have without the key of `.npmrc`: npm 11.21.3 installs it. */
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { type Files, type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
 
 const TOKEN = 'npm_S3cretT0ken';
@@ -8,8 +8,11 @@ const BASIC = Buffer.from(`joe:${TOKEN}`).toString('base64');
 const SECRETS = [TOKEN, PASSWORD, BASIC];
 const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
+const win = { '1.0.0': { os: ['win32'], dependencies: { '@acme/s404': '1.0.0' } } };
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
+const wantsPlain = { '1.0.0': { optionalDependencies: { plain: '2.0.0' } } };
 const needsKey: Record<string, number> = {
+  'plain/-/2.0.0.tgz': 404,
   ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404, '@acme/s500': 500 },
   '@acme/archive/-/1.0.0.tgz': 404,
 };
@@ -17,7 +20,8 @@ let beside: NpmBesideRifty;
 beforeAll(async () => {
   beside = await npmBesideRifty(
     {
-      ...{ plain: one, '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
+      ...{ plain: { '2.0.0': {}, ...one }, win, 'wants-plain': wantsPlain },
+      ...{ '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
       ...{
         '@acme/archive': one,
         '@acme/late': one,
@@ -82,7 +86,11 @@ it.each([
     output: '',
   });
   for (const tier of rifty) {
+    const warn = vi.spyOn(console, 'warn');
     const { code, output } = await beside.riftyOn(tier)(files, `npm install ${ERRORS_ONLY}`);
+    // Where `toolchain.install` prints.
+    expect(warn.mock.calls).toEqual([]);
+    warn.mockRestore();
     expect(output.split('\n')).toEqual([
       expect.stringMatching(
         new RegExp(
@@ -126,6 +134,7 @@ it.each([
   ['its metadata', '@acme/s404', '1.0.0'],
   ['its tarball', '@acme/archive', '1.0.0'],
   ['under another name', 'other', 'npm:@acme/s404@1.0.0'],
+  ['what it needs', 'needs', '1.0.0'],
 ])('an optional one asked for by its name is refused: %s', async (_name, name, spec) => {
   const files = project({ [name]: spec }, KEY);
   const line = `npm install ${name} ${ERRORS_ONLY}`;
@@ -139,6 +148,27 @@ it.each([
     expect(own['package.json']).toBe(files['package.json']);
     expect(own).not.toHaveProperty(['package-lock.json']);
   }
+});
+
+it('another version of the one asked for by its name is left out', async () => {
+  const files = project({}, KEY, { 'wants-plain': '1.0.0' });
+  const line = `npm install plain@1.0.0 ${ERRORS_ONLY}`;
+  expect(await beside.npm(files, line)).toMatchObject({ code: 0, output: '' });
+  for (const tier of rifty) {
+    const { code, output, installed } = await beside.riftyOn(tier)(files, line);
+    expect(output).toMatch(
+      /^npm warn optional plain is left out: .*\/plain\/-\/2\.0\.0\.tgz: 404: .*\n$/,
+    );
+    expect(code).toBe(0);
+    expect(installed['node_modules/plain/package.json']).toContain('"1.0.0"');
+  }
+});
+
+it('says nothing of what a package of another platform needs', async () => {
+  const files = project({ win: '1.0.0' }, KEY);
+  const line = `npm install ${ERRORS_ONLY}`;
+  for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))])
+    expect(await run(files, line)).toMatchObject({ code: 0, output: '' });
 });
 
 it('a key of the command line', async () => {

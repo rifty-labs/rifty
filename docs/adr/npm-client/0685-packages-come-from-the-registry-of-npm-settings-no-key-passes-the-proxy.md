@@ -50,6 +50,9 @@ proxy of the embedder has no such limit, and is someone else's server.
 Not taken: a key through the proxy by the embedder's consent. It would make every deployment of
 rifty a holder of its users' keys; an own registry can allow the page's origin instead.
 
+Rejected: `redirect: 'error'` for a request with a key before Chromium 119. It breaks every registry with
+its tarballs on a CDN, and where to redirect is said by the registry the user trusted with the key.
+
 ## Consequences
 
 - A private registry works once it answers CORS preflights for `Authorization`.
