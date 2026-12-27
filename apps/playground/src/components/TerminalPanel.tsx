@@ -76,6 +76,7 @@ export function TerminalPanel(props: {
   onResize?(dims: TerminalDims): void;
   onLink?(uri: string, event: MouseEvent): void;
   focusRequest?: { readonly from: Element | null };
+  paneHasFocus?(): boolean;
   testId?: string;
 }) {
   let container: HTMLDivElement | undefined;
@@ -469,6 +470,8 @@ export function TerminalPanel(props: {
 
   createEffect(() => {
     if (!isActive()) invalidateAutocomplete();
+    // Transfer focus before the browser blurs the hidden tab at the next paint.
+    else if (props.paneHasFocus?.() && !terminalOwnsFocus()) term?.focus();
   });
 
   createEffect(() => {

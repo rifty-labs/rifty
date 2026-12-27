@@ -63,7 +63,8 @@ export function BottomPanel(props: {
     return n;
   });
 
-  // Agent commands reveal the panel. Only a user action targets a tab for focus.
+  let terminalPane: HTMLDivElement | undefined;
+  // Only a user action requests focus from outside the terminal pane.
   const focusRequest = createMemo(() => {
     const id = props.terminalReveal?.focusId;
     return id ? { id, from: document.activeElement } : undefined;
@@ -183,7 +184,12 @@ export function BottomPanel(props: {
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +
             the live attach); only its visibility toggles. The Problems body is
             mounted only when its tab is active. */}
-        <div class="rf-console__pane" data-view="terminal" data-active={view() === 'terminal'}>
+        <div
+          ref={terminalPane}
+          class="rf-console__pane"
+          data-view="terminal"
+          data-active={view() === 'terminal'}
+        >
           <For each={sessionIds()}>
             {(id) => (
               <div
@@ -201,6 +207,7 @@ export function BottomPanel(props: {
                   onResize={(dims) => props.onResize?.(id, dims)}
                   onLink={props.onLink}
                   focusRequest={focusRequest()?.id === id ? focusRequest() : undefined}
+                  paneHasFocus={() => terminalPane?.contains(document.activeElement) ?? false}
                   onLine={(line, dims) => props.onLine(id, line, dims)}
                   modeHint={props.modeHint}
                   completer={

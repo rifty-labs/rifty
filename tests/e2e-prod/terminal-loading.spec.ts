@@ -215,6 +215,37 @@ for (const timing of ['edit after reveal', 'edit before reveal', 'warm with prio
   });
 }
 
+test('agent reveal keeps terminal keyboard control and the previous draft', async ({ page }) => {
+  test.setTimeout(120_000);
+  const command = 'node -e "console.log(345*678); setInterval(()=>{}, 1000)"';
+  const model = await agentModelServer([[{ name: 'shell', args: { command } }], 'Done.']);
+  try {
+    const releaseModel = await holdRequest(page, (url) => url.href.startsWith(model.baseUrl));
+    const { panel, send, expectRevealed } = await openAgent(page, model.baseUrl);
+    await send('Run until interrupted.');
+    await page.getByRole('button', { name: 'New terminal' }).click();
+    const input = page.getByTestId('terminal').locator('.xterm-helper-textarea');
+    await expect(input).toBeFocused();
+    await page.keyboard.insertText('echo half');
+    await expect.poll(() => terminalBuffer(page)).toMatch(/> echo half$/u);
+    releaseModel();
+    await expectRevealed();
+    await expect.poll(() => terminalBuffer(page), { timeout: 30_000 }).toContain(String(345 * 678));
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Control+c');
+    await expect.poll(() => terminalBuffer(page)).toMatch(/\^C\s+>/u);
+    await expect(panel).toHaveAttribute('data-status', 'done');
+    await page.getByRole('tab', { name: 'Terminal 1', exact: true }).click();
+    await expect(input).toBeFocused();
+    await expect.poll(() => terminalBuffer(page)).toMatch(/> echo half$/u);
+    await page.keyboard.insertText('-more');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => terminalBuffer(page)).toMatch(/> echo half-more\s+half-more\s+>/u);
+  } finally {
+    await model.close();
+  }
+});
+
 test('agent shell waits for presentation on a deep-linked project', async ({ page }) => {
   test.setTimeout(120_000);
   const release = await holdPanel(page);
