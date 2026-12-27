@@ -84,6 +84,11 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import {
+  abortSignalByPrototypeProgram,
+  abortSignalThroughProxyProgram,
+  eventTargetThroughProxyProgram,
+} from './event-target-programs.ts';
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
@@ -696,8 +701,6 @@ console.log('done');
     argv: ['main.js'],
   },
   {
-    // Declared: a Proxy over the host's native AbortSignal fails its brand check (rifty's line; Node's
-    // as `nodeStdout`) — backlog runtime-js/host-abort-signal-proxy-brand-check.
     name: 'fs-signal-host-proxy',
     files: { 'main.js': hostSignalProxy.code },
     argv: ['main.js'],
@@ -821,6 +824,21 @@ same('replaced');
 `,
     },
     argv: ['main.mjs'],
+  },
+  {
+    name: 'event-target-through-proxy',
+    files: { 'main.js': eventTargetThroughProxyProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'abort-signal-through-proxy',
+    files: { 'main.js': abortSignalThroughProxyProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'abort-signal-by-prototype',
+    files: { 'main.js': abortSignalByPrototypeProgram },
+    argv: ['main.js'],
   },
   { name: 'util-types-is-proxy', files: { 'main.js': isProxyCase.code }, argv: ['main.js'] },
   {

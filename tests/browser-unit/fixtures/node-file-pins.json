@@ -19,6 +19,9 @@
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
     "global-classes-of-modules": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -33,11 +36,7 @@
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
       "stderr": "",
@@ -809,6 +808,9 @@
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
     "global-classes-of-modules": "node",
+    "event-target-through-proxy": "node",
+    "abort-signal-by-prototype": "node",
+    "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
     "util-types-is-native-error": "node",
     "fs-open-file": "node",
@@ -820,11 +822,7 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
     "fs-no-signal-altered-globals": "node",
-    "fs-signal-host-proxy": {
-      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
-      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at <root>/main.js:8:19\n",
-      "exitCode": 1
-    },
+    "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
       "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | readSync fs-fd-sync.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd EBADF: fsError fs-errors.ts | getFd fs-fd.ts | writeSync fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs-fd-sync.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
       "stderr": "",
