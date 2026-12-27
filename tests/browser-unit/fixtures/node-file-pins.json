@@ -897,7 +897,18 @@
       "exitCode": 0
     },
     "uncaught-store-of-http-data": "node",
-    "uncaught-store-of-http-data-destroyed": "node"
+    "uncaught-store-of-http-data-destroyed": "node",
+    "uncaught-store-of-http-timeout-written": "node",
+    "uncaught-store-of-stdin": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:1:36) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": null
+    },
+    "uncaught-store-of-a-port": {
+      "stdout": "message undefined\nmonitor undefined\nof a message undefined\ntick undefined\nclose made\nmonitor made\nof a close made\ntick made\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "register-hooks": "node",
@@ -1916,7 +1927,14 @@
       "exitCode": 0
     },
     "uncaught-store-of-http-data": "node",
-    "uncaught-store-of-http-data-destroyed": "node"
+    "uncaught-store-of-http-data-destroyed": "node",
+    "uncaught-store-of-http-timeout-written": "node",
+    "uncaught-store-of-stdin": "node",
+    "uncaught-store-of-a-port": {
+      "stdout": "message undefined\nmonitor undefined\nof a message undefined\ntick undefined\nclose made\nmonitor made\nof a close made\ntick made\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2855,6 +2873,21 @@
     },
     "uncaught-store-of-http-data-destroyed": {
       "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557): undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-timeout-written": {
+      "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-stdin": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.child_process.spawn (no child processes in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:1:36)\n    at [eval]:1:755 {\n  feature: 'isolate-host.child_process.spawn'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-of-a-port": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
       "stderr": "",
       "exitCode": 0
     }
