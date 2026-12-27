@@ -82,6 +82,8 @@ export interface CommandContext {
   /** Lost by a handler that threw or was left behind; one that returned may still report. */
   stdout: Writer;
   stderr: Writer;
+  /** A `sh` writes through them from here on: its jobs outlive a handler left behind. */
+  readonly lendOutput?: () => void;
   /** Present when input is connected (pipe RHS, `<` redirect, interactive). */
   readonly stdin?: StdinReader;
   /**
@@ -107,8 +109,6 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
-  /** Whether its caller went on without it: a `sh` then writes to its own redirects no more either. */
-  readonly detached?: () => boolean;
   /** Where a program joins the terminal's foreground; a background job has none. */
   readonly foreground?: ForegroundSignals;
   /** The job it is in, or a program that is its parent; absent: the terminal's shell. */
@@ -171,8 +171,6 @@ export interface RunOptions {
   readonly stdin?: CommandContext['stdin'];
   /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
   readonly terminalInput?: TerminalInput;
-  /** {@link CommandContext.detached} of the command this run is of. */
-  readonly detached?: () => boolean;
   /** The terminal's signals to this run's foreground programs. */
   readonly foreground?: ForegroundSignals;
   /** The process this shell is, when it is not the terminal's own. */

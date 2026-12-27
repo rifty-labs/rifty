@@ -44,10 +44,3 @@ shape: a caller needs an awaitable completion proof. Both shapes are public
   keep their immediate abort effect.
 - Builds on ADR-0089 cancellation and ADR-0230 child ownership; no new process or
   wire protocol.
-
-## Corrections
-
-- 2026-12-27: `detached?: () => boolean` on `CommandContext` and `RunOptions`. A `sh` waits for its
-  own command (`awaitAbortSettlement`) while its caller, a prompt-abort run or `timeout`, has already
-  answered. The files that `sh` opened are its own, so the caller's closed writers do not cover them;
-  the inner run asks `detached` and stops writing too.

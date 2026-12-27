@@ -7,7 +7,6 @@ import type { CommandContext, ForegroundSignals, ProcessExit } from './types.ts'
 type ShScope = Pick<
   CommandContext,
   | 'signal'
-  | 'detached'
   | 'foreground'
   | 'isTTY'
   | 'stderrIsTTY'
@@ -31,7 +30,6 @@ export async function runForegroundSh(
   const { foreground, signal } = ctx;
   const scope: ShScope = {
     signal,
-    detached: ctx.detached,
     isTTY: ctx.isTTY,
     stderrIsTTY: ctx.stderrIsTTY,
     outputs: ctx.outputs,

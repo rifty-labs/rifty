@@ -98,41 +98,72 @@ it.each(['late', 'late >log 2>&1', 'late >>log 2>&1'])(
   },
 );
 
-// An inner shell opens its own redirects and waits for its own command (ADR-0230).
-it.each([
-  ['cancelled', "sh -c 'late >log 2>&1'", 130],
-  ['cancelled', 'sh late.sh', 130],
-  ['cancelled', "env timeout 9 sh -c 'late >log 2>&1'", 130],
-  ['cut by timeout', "timeout 0.01 sh -c 'late >log 2>&1'", 124],
-  ['cut by timeout', 'timeout 0.01 xargs late <late.sh >log 2>&1', 124],
-])('%s: %s leaves the next command’s file alone', async (how, line, status) => {
+it('a command that timeout cut leaves the next command’s file alone', async () => {
   const sh = shell();
-  const stop = new AbortController();
   const started = gate();
   const resume = gate();
-  const ended = gate();
+  const wrote = gate();
   sh.registerCommand('late', async (_, { stdout }) => {
     stdout.write('a');
     started.open();
     await resume.ready;
     stdout.write('stale');
-    // The inner shell has its turn to report the rejection.
-    setImmediate(ended.open);
-    throw new Error('late rejection');
+    wrote.open();
+    return 0;
   });
-  await sh.run("echo 'late >log 2>&1' >late.sh");
-  const run = sh.run(line, {
-    signal: stop.signal,
-    awaitAbortSettlement: how === 'cut by timeout',
-  });
+  const run = sh.run('echo x | timeout 0.01 xargs late >log 2>&1', { awaitAbortSettlement: true });
   await started.ready;
-  if (how === 'cancelled') stop.abort();
-  expect((await run).exitCode).toBe(status);
+  expect((await run).exitCode).toBe(124);
   expect((await sh.run('cat log')).stdout).toBe('a');
   await sh.run('echo OK >log');
   resume.open();
-  await ended.ready;
+  await wrote.ready;
   expect((await sh.run('cat log')).stdout).toBe('OK\n');
+});
+
+// Linux: a key ends the line's foreground; the job of an inner `sh` goes on.
+it.each(
+  [
+    "sh -c 'job >log & slow'",
+    "sh -c 'job & slow' >log",
+    "timeout 9 env sh -c 'job & slow' >log",
+  ].flatMap(
+    (line) =>
+      [
+        [line, false],
+        [line, true],
+      ] as const,
+  ),
+)('%s: the job writes on after the cancel (supervised: %s)', async (line, awaitAbortSettlement) => {
+  const sh = shell();
+  const stop = new AbortController();
+  const started = gate();
+  const slow = gate();
+  const resume = gate();
+  const wrote = gate();
+  sh.registerCommand('job', async (_, { stdout }) => {
+    stdout.write('A');
+    started.open();
+    await resume.ready;
+    stdout.write('B');
+    wrote.open();
+    return 0;
+  });
+  sh.registerCommand('slow', async (_, { signal }) => {
+    slow.open();
+    await new Promise((resolve) => signal!.addEventListener('abort', resolve));
+    return 130;
+  });
+  const run = sh.run(line, { signal: stop.signal, awaitAbortSettlement });
+  await started.ready;
+  await slow.ready;
+  stop.abort();
+  // A supervised `sh` ends after its job.
+  if (awaitAbortSettlement) resume.open();
+  expect((await run).exitCode).toBe(130);
+  resume.open();
+  await wrote.ready;
+  expect((await sh.run('cat log')).stdout).toBe('AB');
 });
 
 it('keeps a supervised child’s final bytes and signal through physical exit', async () => {

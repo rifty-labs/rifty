@@ -567,6 +567,7 @@ export class Shell {
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
   private async runShLine(line: string, sh: ShLine, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
+    ctx.lendOutput?.();
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
       return await runForegroundSh(ctx, async (scope) => {
@@ -644,14 +645,17 @@ export class Shell {
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
     let closed = false;
-    const detached = (): boolean => closed || options.detached?.() === true;
-    const output = untilClosed(detached);
+    let lent = false;
+    const output = untilClosed(() => closed && !lent);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
       env: call.env,
       stdout: output(writerOf(fds, 1)),
       stderr: output(stderr),
+      lendOutput: () => {
+        lent = true;
+      },
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
@@ -666,7 +670,6 @@ export class Shell {
       stdin: stdin?.reader && interruptible(stdin.reader, signal),
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
-      detached,
       foreground: (becomes && foreground?.outer) || foreground,
       ...process,
       hostRun: options.hostRun,
@@ -702,8 +705,7 @@ export class Shell {
       closed = !(err instanceof Interrupted && options.awaitAbortSettlement);
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
-      if (signal.aborted && (err === signal.reason || options.detached?.()))
-        throw new Interrupted();
+      if (signal.aborted && err === signal.reason) throw new Interrupted();
       // Clean shell diagnostic — never dump a JS stack trace to the terminal.
       // Commands throw NotImplementedError for unsupported flags/features; its
       // message ("Not implemented: shell.X.flag (…)") is the right altitude.

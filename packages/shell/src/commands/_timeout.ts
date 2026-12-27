@@ -195,10 +195,9 @@ function mortal(
   cut: AbortSignal,
   { eitherSignal, interruptible, untilClosed }: TimeoutParts,
 ): ShellCommand {
+  const until = untilClosed(() => cut.aborted);
   return (args, ctx) =>
     new Promise((resolve, reject) => {
-      const detached = (): boolean => cut.aborted || ctx.detached?.() === true;
-      const until = untilClosed(detached);
       const end = (): void => resolve(0);
       cut.addEventListener('abort', end, { once: true });
       const { stdin } = ctx;
@@ -215,7 +214,6 @@ function mortal(
         ...ctx,
         stdout,
         stderr: until(ctx.stderr),
-        detached,
         ...(stdin && {
           stdin: interruptible(
             { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
