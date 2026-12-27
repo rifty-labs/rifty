@@ -174,7 +174,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     return { response: await exchangeWithPort(route.port, address, out) };
   }
-  const init: RequestInit & { duplex?: 'half' } = {
+  const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
     signal: out.signal,

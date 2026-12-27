@@ -42,10 +42,10 @@ interface ScriptIdentity {
 
 export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE =
-  /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:#(\d+))?$/;
+  /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:~\d+)?(?:#(\d+))?$/;
 
-/** A context script's identity inside an eval origin. */
-const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*#\d+/g;
+/** The identity of a context script, or of a second script of a name, inside an eval origin. */
+const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*[#~]\d+/g;
 
 /** `Object.eval [as name] (`, `new eval (`. */
 const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
@@ -82,7 +82,7 @@ const HEX_RE = /^[0-9A-F]+$/;
 type ColumnShifts = Int32Array;
 /** The source's column for one of the compiled text; both from 1. */
 export type SourceColumn = (line: number, column: number) => number;
-/** Rewritten scripts by `sourceURL`; a later load of the same file replaces its columns. */
+/** Rewritten scripts by `sourceURL`, one per compilation (`ownScriptURL`). */
 export type ShiftedScripts = Map<string, SourceColumn>;
 /** Modules the loader compiled, by `sourceURL`: Node's `getFileName()`, for an ES module its URL. */
 export type ModuleFiles = Map<string, string>;
@@ -460,7 +460,7 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
   return `${head}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
 }
 
-function parseIdentity(url: unknown): ScriptIdentity | undefined {
+export function parseIdentity(url: unknown): ScriptIdentity | undefined {
   if (typeof url !== 'string' || !apply(StringPrototypeStartsWith, url, [SCHEME])) return undefined;
   const match = apply(RegExpPrototypeExec, IDENTITY_RE, [url]) as RegExpExecArray | null;
   if (!match) return undefined;
@@ -483,6 +483,15 @@ function parseIdentity(url: unknown): ScriptIdentity | undefined {
 /** The `sourceURL` of a script named `file`: whitespace ends one; a quote is not proven for every V8 of the browser floor. */
 export const sourceURLOf = (file: string): string =>
   /[\s'"]/.test(file) ? `${SCHEME}0/0/${encodeFilename(file)}` : file;
+
+/** Another script of the name `url` has: `~` and a number, which {@link parseIdentity} drops. */
+export const sameNameURL = (url: string, id: number): string =>
+  `${apply(StringPrototypeStartsWith, url, [SCHEME]) ? url : `${SCHEME}0/0/${encodeFilename(url)}`}~${id}`;
+
+/** `encodeFilename` leaves no `~` of a name. */
+export const isSameNameURL = (url: string): boolean =>
+  apply(StringPrototypeStartsWith, url, [SCHEME]) === true &&
+  apply(StringPrototypeIncludes, url, ['~']) === true;
 
 // `sourceURL` values end at whitespace: keep [A-Za-z0-9._-],
 // escape every other UTF-16 unit (lone surrogates included). No raw `/`, so an

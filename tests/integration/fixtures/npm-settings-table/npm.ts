@@ -1,6 +1,6 @@
 /** npm 11.21.3 over a row: only its connections go to a local server instead of the network. */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -41,7 +41,7 @@ export async function npmReader(): Promise<{
   await writeFile(preload, redirect((server.address() as AddressInfo).port));
   let runs = 0;
   return {
-    async read({ files, env, args, cwd = '', lock, optional }) {
+    async read({ files, env, args, cwd = '', lock, optional, isOld }) {
       const run = `run-${++runs}`;
       const root = join(scratch, run);
       const real = (text: string) => text.replace(/<(project|home|usr)>/g, `${root}/$1`);
@@ -54,6 +54,12 @@ export async function npmReader(): Promise<{
       for (const [path, text] of Object.entries(files)) await write(path, text);
       for (const path of ['<home>', '<usr>', `<project>/${cwd}`])
         await mkdir(real(path), { recursive: true });
+      if (isOld) {
+        const old = new Date(Date.now() - 3_600_000);
+        const tree = real('<project>/node_modules');
+        for (const path of ['', ...(await readdir(tree, { recursive: true }))])
+          await utimes(join(tree, path), old, old);
+      }
       const given = Object.entries(env).map(([name, value]) => [name, real(value)]);
       asked.set(run, []);
       const [failed, output] = await new Promise<[boolean, string]>((resolve) => {

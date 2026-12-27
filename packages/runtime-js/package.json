@@ -62,6 +62,7 @@
     "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
     "./module-hooks.js": "./src/module-loader/generated/module-hooks.js",
     "./node-source-map.js": "./src/source-maps/generated/node-source-map.js",
+    "./node-assert.js": "./src/builtins/node-assert/generated/node-assert.js",
     "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js",
     "./brotli.wasm": "./src/zlib-engine/generated/brotli.wasm"
   },
@@ -215,6 +216,7 @@
       "./node-source-map.js": "./dist/node-source-map.js",
       "./zlib.wasm": "./dist/zlib.wasm",
       "./brotli.wasm": "./dist/brotli.wasm",
+      "./node-assert.js": "./dist/node-assert.js",
       "./node-domain.js": "./dist/node-domain.js",
       "./node-glob.js": "./dist/node-glob.js"
     }
@@ -230,13 +232,13 @@
     "@riftydev/runtime-wasi": "workspace:*",
     "@riftydev/vfs": "workspace:*",
     "acorn": "^8.16.0",
-    "cjs-module-lexer": "2.2.0",
     "quickjs-emscripten-core": "0.32.0",
     "semver": "7.8.4",
     "typescript": "5.9.3"
   },
   "devDependencies": {
     "@types/semver": "7.7.1",
+    "cjs-module-lexer": "2.2.0",
     "jsdom": "26.1.0"
   }
 }

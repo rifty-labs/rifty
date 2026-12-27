@@ -121,6 +121,8 @@ export interface SandboxResidentBin {
 
 export interface SandboxStartBinInput extends ToolchainRunBinRequest {
   readonly port: number;
+  /** How long the bin has to listen on `port`; default 30000ms. */
+  readonly startupTimeoutMs?: number;
 }
 
 export type SandboxSnapshotSource = ToolchainSnapshotSource;

@@ -2677,15 +2677,6 @@
     },
     "main": "same"
   },
-  "poison:crashTimer/arrayIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimer/defineProperty [file]": {
     "observed": {
       "stdout": "",
@@ -2735,15 +2726,6 @@
       "stdout": "",
       "stderr": "Error: ai\n\nNode.js v\n",
       "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/arrayIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
     },
     "main": "same"
   },
@@ -2823,15 +2805,6 @@
       "exitCode": 1
     },
     "main": "differs"
-  },
-  "poison:rejection/arrayIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
   },
   "poison:rejection/defineProperty [file]": {
     "observed": {

@@ -1,4 +1,4 @@
-import { installHttpRegistry, portsHoldLoop } from '@riftydev/net';
+import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
   installNoCoiChildWorker,
@@ -17,6 +17,7 @@ import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
+import { watchOpenPorts } from './port-watch.ts';
 
 /**
  * The stock child: its composition, every part (ADR-0622). A call, not module code: the owner's realm
@@ -39,6 +40,7 @@ export function startNoCoiChild(): void {
     installRegistry: installHttpRegistry,
     fetch: nodeFetch,
     portsHoldLoop,
+    watchPorts: (tell) => watchOpenPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
     prepareTwins: async (call, cwd, entry) => {
       const [{ invocationTwins }] = await Promise.all([
         import('./no-coi-twin-rules.ts'),

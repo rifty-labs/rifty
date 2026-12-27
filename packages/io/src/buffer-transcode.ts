@@ -16,17 +16,13 @@ import { invalidArgType, normalizeEncoding } from './buffer-codec.ts';
 import { type Buffer, unpooledCopy } from './buffer.ts';
 
 const reflectApply = Reflect.apply;
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
-const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag)
-  ?.get as (this: unknown) => string | undefined;
+const typedArrayTag = /* @__PURE__ */ (() =>
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)
+    ?.get)() as (this: unknown) => string | undefined;
 const ErrorCtor = Error;
 
 const U_ILLEGAL_ARGUMENT_ERROR = 1;
 const U_INVALID_CHAR_FOUND = 10;
-const ICU_NAMES: Readonly<Record<number, string>> = {
-  [U_ILLEGAL_ARGUMENT_ERROR]: 'U_ILLEGAL_ARGUMENT_ERROR',
-  [U_INVALID_CHAR_FOUND]: 'U_INVALID_CHAR_FOUND',
-};
 const REPLACEMENT = 0xfffd;
 const QUESTION = 0x3f;
 
@@ -228,7 +224,8 @@ function transcode(source: Uint8Array, fromEncoding: unknown, toEncoding: unknow
   const result =
     from === undefined || to === undefined ? U_ILLEGAL_ARGUMENT_ERROR : convert(source, from, to);
   if (typeof result !== 'number') return unpooledCopy(result);
-  const code = ICU_NAMES[result] as string;
+  const code =
+    result === U_INVALID_CHAR_FOUND ? 'U_INVALID_CHAR_FOUND' : 'U_ILLEGAL_ARGUMENT_ERROR';
   const error = new ErrorCtor(`Unable to transcode Buffer [${code}]`) as Error & {
     code: string;
     errno: number;
