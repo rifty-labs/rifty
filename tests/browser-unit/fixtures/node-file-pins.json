@@ -1854,12 +1854,36 @@
       "stderr": "[Error: x\n    [Circular *1]]\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
-    "report-operand-fails": "node",
-    "report-operand-calls-none": "node",
-    "report-operand-assign-fails": "node",
-    "report-operand-not-defined": "node",
-    "report-message-is-not-a": "node",
-    "report-assigned-error": "node",
+    "report-operand-fails": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of null (reading 'foo')\n    at Object.<anonymous> (<root>/main.js:2:8)\n    at [eval]:1:206\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-operand-calls-none": {
+      "stdout": "",
+      "stderr": "TypeError: list.get is not a function\n    at Object.<anonymous> (<root>/main.js:3:8)\n    at [eval]:1:241\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-operand-assign-fails": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of null (reading 'x')\n    at Object.<anonymous> (<root>/main.js:2:14)\n    at [eval]:1:230\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-operand-not-defined": {
+      "stdout": "",
+      "stderr": "ReferenceError: missing is not defined\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at [eval]:1:207\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-message-is-not-a": {
+      "stdout": "",
+      "stderr": "Error: x is not a function\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at [eval]:1:212\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-assigned-error": {
+      "stdout": "",
+      "stderr": "Error: a\n    at Object.<anonymous> (<root>/main.js:1:21)\n    at [eval]:1:222 {\n  code: 1\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "report-kept-error": {
       "stdout": "",
       "stderr": "Error: kept\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:229\n\nNode.js v24.16.0\n",
