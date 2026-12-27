@@ -6,6 +6,7 @@ Date: 2026-07
 > TL;DR: Inject the existing `webSocketBridgeClientScript` into EVERY `text/html` preview response (tool-agnostic, at the cross-realm preview path) with loopback/current-origin WS URLs remapped to the guest port derived from the `/preview/<port>/` prefix — so ANY dev tool's stock WS client (vite HMR, webpack HMR, socket.io) reaches the guest server, and the vite-keyed HMR config wrapper dies.
 
 > Refined by ADR-0690 (2026-12-27): the port is given at injection, not read from the page's address.
+> Refined by ADR-0702 (2026-12-27): §2, a socket to another port reaches that port's server, not the page's.
 
 ## Context
 

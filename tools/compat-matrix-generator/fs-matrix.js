@@ -209,7 +209,7 @@ export const fsMatrix = {
     [
       'A write longer than 256 KiB from a child, seen by another realm mid-write',
       '⚠️',
-      "It goes as pieces, each the next at the previous end: a reader in another realm between them sees the old length or a written prefix, never bytes not written; a failed piece (the file removed meanwhile) reports its error and leaves the pieces before it (Node: one `pwrite`, a reader sees all or what the kernel wrote). An `O_APPEND` write appends each piece: another realm's append between them lands between them, nothing is lost (Linux: one `write(2)`, the two appends never interleave). Fault rows `sync-rpc-fs-write-range.test.ts`",
+      "It goes as pieces, each the next at the previous end: a reader in another realm between them sees the old length or a written prefix, never bytes not written; a failed piece (the file removed meanwhile) reports its error and leaves the pieces before it (Node: one `pwrite`, a reader sees all or what the kernel wrote). An `O_APPEND` write appends each piece: another realm's append between them lands between them, nothing is lost (Linux: one `write(2)`, the two appends never interleave). `writeFileSync` too: another realm's write of the same file between its pieces leaves the file longer than either wrote it (`backlog/runtime-js/child-long-write-beside-another-writer-grows`). Fault rows `sync-rpc-fs-write-range.test.ts`",
     ],
     [
       '`fs.promises.open` / `FileHandle`',

@@ -90,8 +90,8 @@ export type FsResult =
         | RuntimeFsStat
         | readonly RuntimeFsDirent[]
         | RuntimeEffects;
-      /** After a change, where the host keeps a recovery image: what it named, each directory on the way. */
-      readonly times?: ToolchainRecoveryTimes;
+      /** After a change, where the host keeps a recovery image. */
+      readonly changed?: FsChange;
     }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
 
@@ -144,6 +144,12 @@ export interface ToolchainRecoveryFile {
 export interface ToolchainRecoveryLink {
   readonly path: string;
   readonly target: string;
+}
+
+/** What a change named, links before it followed, and the times there and of each directory on the way. */
+export interface FsChange {
+  readonly at: readonly string[];
+  readonly times: ToolchainRecoveryTimes;
 }
 
 export type ToolchainRecoveryTimes = Readonly<Record<string, readonly [number, number]>>;
@@ -314,6 +320,8 @@ export type ToolchainWorkerMessage =
       /** Its resident program ended by itself. */
       readonly exitCode?: number;
     }
+  /** All its programs have open, on each change. */
+  | { readonly type: 'toolchain-ports'; readonly ports: readonly number[] }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
   /** Answers a stop at once: this Worker's thread is not stuck. */
   | { readonly type: 'toolchain-command-stopping'; readonly id: number }

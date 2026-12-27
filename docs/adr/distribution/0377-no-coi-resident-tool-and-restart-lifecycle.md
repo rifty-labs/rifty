@@ -143,6 +143,10 @@ Candidates:
   per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
   past its `startupTimeoutMs` a retryable reject, `occupied` or the handshake timeout (README). Only the project replacement keeps
   terminate-first now; "for those paths alone" means that one.
+- 2026-12-27 — a project command and a `project.fs` call no longer refuse fs (ADR-0418, same
+  date): amid a command `restart()`, `stopResident()` and `dispose()` take the bounded flush too, so what it
+  wrote is kept. The report is still `true`: the command ended with unknown effects. Only a
+  start-bin launch refuses.
 
 ## Consequences
 
