@@ -1,0 +1,79 @@
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import '../builtins/index.ts';
+import { createModuleLoader } from './loader.ts';
+
+const BINDING = '@parcel/watcher-rifty-wasm32';
+const WATCHER = '/app/node_modules/@parcel/watcher';
+
+/** What `require('@parcel/watcher')` gives when the package's own code is `source`. */
+function load(version: string, source: string, files: Record<string, string> = {}): unknown {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/app/main.js': "module.exports = require('@parcel/watcher');",
+    [`${WATCHER}/package.json`]: JSON.stringify({ name: '@parcel/watcher', version }),
+    [`${WATCHER}/index.js`]: source,
+    ...files,
+  });
+  return createModuleLoader(vfs, { cwd: '/app' }).require('/app/main.js');
+}
+
+describe("the native binding of '@parcel/watcher' (ADR-0707)", () => {
+  const asks = `module.exports = Object.keys(require('${BINDING}'));`;
+  const names = ['writeSnapshot', 'getEventsSince', 'subscribe', 'unsubscribe'];
+
+  it.each(['2.2.0', '2.6.0', '2.10.1'])("is rifty's own for %s", (version) => {
+    expect(load(version, asks)).toEqual(names);
+  });
+
+  it('is the installed package where there is one', () => {
+    const installed = `/app/node_modules/${BINDING}/index.js`;
+    expect(load('2.6.0', asks, { [installed]: 'module.exports = { mine: 1 };' })).toEqual(['mine']);
+  });
+
+  it('is there for a program that carries the package in its own bundle', () => {
+    expect(
+      load('2.6.0', "module.exports = require('bundle');", {
+        '/app/node_modules/bundle/package.json': '{ "name": "bundle", "version": "9.0.0" }',
+        '/app/node_modules/bundle/index.js': asks,
+      }),
+    ).toEqual(names);
+  });
+
+  it('is refused by package and version where its functions are not known', () => {
+    expect(() => load('3.0.0', asks)).toThrow('Not implemented: @parcel/watcher@3.0.0 (');
+  });
+
+  it.each(['2.0.7', '2.1.0'])(
+    'is refused for %s, which looks for a build of its C++ code',
+    (version) => {
+      const files = { '/app/node_modules/node-gyp-build/index.js': 'module.exports = () => ({});' };
+      const source = "module.exports = require('node-gyp-build')(__dirname);";
+      expect(() => load(version, source, files)).toThrow(
+        `Not implemented: @parcel/watcher@${version} (`,
+      );
+    },
+  );
+
+  it('leaves the build tool to every other package', () => {
+    expect(
+      load('2.6.0', "module.exports = require('addon');", {
+        '/app/node_modules/addon/index.js': "module.exports = require('node-gyp-build');",
+        '/app/node_modules/addon/package.json': '{ "name": "addon", "version": "2.1.0" }',
+        '/app/node_modules/node-gyp-build/index.js': "module.exports = 'tool';",
+      }),
+    ).toBe('tool');
+  });
+
+  it('is no module of Node', () => {
+    expect(
+      load(
+        '2.6.0',
+        `
+      const { builtinModules, isBuiltin } = require('node:module');
+      module.exports = [builtinModules.filter((name) => name.includes('parcel')), isBuiltin('${BINDING}')];
+    `,
+      ),
+    ).toEqual([[], false]);
+  });
+});

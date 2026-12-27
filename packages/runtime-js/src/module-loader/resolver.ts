@@ -23,6 +23,7 @@ import {
   parsePackageConfig,
   readWhole,
 } from './package-config.ts';
+import { refuseOldWatcher, watcherBinding } from './parcel-watcher-binding.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -271,6 +272,8 @@ export function createResolver(
     }
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
+    const asking = () => findScope(joinPath(fromDir, 'package.json'));
+    if (!opts.esm) refuseOldWatcher(specifier, asking);
     const filePath = resolveSpecifierToFile(
       vfs,
       pkgCache,
@@ -282,6 +285,8 @@ export function createResolver(
       opts.lookup,
     );
     if (filePath === null) {
+      const binding = opts.esm ? undefined : watcherBinding(specifier, asking);
+      if (binding) return binding;
       const entry =
         isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
       throw opts.esm && !entry
