@@ -107,17 +107,38 @@ for (const [name, target] of Object.entries(receivers)) {
   stopped.addEventListener('abort', (event) => event.stopImmediatePropagation());
   addAbortListener(stopped, heard('resists the stop'));
   stopped.dispatchEvent(new Event('abort'));
-  // Options are read once.
+  console.log(calls);
+}
+// The program's options are read once, and by the time the receiver is known.
+for (const [name, target] of Object.entries({ itself: new Target(), proxy: new Proxy(new Target(), {}) })) {
+  const calls = [];
+  const heard = (what) => () => calls.push(what);
   const [first, second] = [new AbortController(), new AbortController()];
-  let reads = 0;
-  target.addEventListener('y', heard('another signal'), {
-    get signal() {
-      return ++reads === 1 ? first.signal : second.signal;
-    },
-  });
+  const reads = {};
+  const each = (key, values) => () => values[reads[key]++];
+  const once = (key, ...values) => {
+    reads[key] = 0;
+    const read = each(key, values);
+    target.addEventListener(key, heard(key), { get signal() { return read(); } });
+  };
+  once('another signal', first.signal, second.signal);
+  once('undefined first', undefined, AbortSignal.abort());
+  once('aborted first', AbortSignal.abort(), undefined);
   first.abort();
-  target.dispatchEvent(new Event('y'));
-  console.log(calls, reads);
+  let signal = new AbortController().signal;
+  target.addEventListener('capture ends it', heard('capture ends it'), {
+    get capture() { signal = AbortSignal.abort(); return false; },
+    get signal() { return signal; },
+  });
+  for (const type of [...Object.keys(reads), 'capture ends it']) target.dispatchEvent(new Event(type));
+  for (const to of [target, new Proxy({}, {})]) {
+    try {
+      EventTarget.prototype.addEventListener.call(to, 'x', () => {}, { get signal() { throw new Error('getter'); } });
+    } catch (error) {
+      calls.push(error.name);
+    }
+  }
+  console.log(name, calls, reads);
 }
 {
   const calls = [];
@@ -209,7 +230,18 @@ const outcome = (promise) => promise.then((value) => 'value ' + value, (error) =
     lines.push(...(await Promise.all(waiting)));
     console.log(name + ': ' + lines.join(' | '), held);
   }
-  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})]]) {
+  // The list is read once, and no further than its first wrong member.
+  let reads = 0;
+  const single = AbortSignal.any({
+    get [Symbol.iterator]() {
+      reads += 1;
+      return function* () { if (reads === 1) yield AbortSignal.abort('first'); };
+    },
+  });
+  console.log(reads, single.aborted, single.reason);
+  const further = (function* () { yield {}; throw new RangeError('read further'); })();
+  const late = Object.defineProperty([{}, 0], 1, { get() { throw new RangeError('read further'); } });
+  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})], '', 'ab', 1, further, late]) {
     try {
       AbortSignal.any(signals);
       console.log('taken');

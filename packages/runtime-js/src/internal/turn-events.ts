@@ -171,15 +171,38 @@ function signalOf(value: unknown): unknown {
   return signal;
 }
 
-/** `signal` reaches the browser as its own object, read once. */
+/** The program's options for the browser, which reads each once, in its order: `signal` as its own object. */
 function withSignal(args: unknown[]): unknown[] {
-  const options = args[2];
-  if (!isObject(options)) return args;
-  const { signal } = options as AddEventListenerOptions;
-  if (signal === undefined) return args;
-  const { capture, once, passive } = options as AddEventListenerOptions;
-  return [args[0], args[1], { capture, once, passive, signal: signalOf(signal) }];
+  const options = args[2] as AddEventListenerOptions;
+  if (!isObject(options) || !('signal' in options)) return args;
+  const view = {
+    get capture() {
+      return options.capture;
+    },
+    get once() {
+      return options.once;
+    },
+    get passive() {
+      return options.passive;
+    },
+    get signal() {
+      return signalOf(options.signal);
+    },
+  };
+  return [args[0], args[1], view];
 }
+
+/** The program's list for the browser, which takes it member by member: each as its own object. */
+const signalsOf = (list: object): object => ({
+  get [Symbol.iterator]() {
+    const iterate = (list as Partial<Iterable<unknown>>)[Symbol.iterator];
+    if (typeof iterate !== 'function') return iterate;
+    return function* () {
+      for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) })
+        yield signalOf(signal);
+    };
+  },
+});
 
 function wrapMethod(
   owner: object,
@@ -251,9 +274,7 @@ export function installTurnEvents(): void {
   if (any !== undefined) {
     const value = runtimeProxy(any.value as NativeMethod, {
       apply(native, target, args) {
-        const [signals] = args as [Iterable<unknown> | undefined];
-        const all = typeof signals?.[Symbol.iterator] === 'function';
-        return apply(native, target, all ? [Array.from(signals as object[], signalOf)] : args);
+        return apply(native, target, isObject(args[0]) ? [signalsOf(args[0])] : args);
       },
     });
     Object.defineProperties(NativeSignal, { any: { ...any, value } });
