@@ -184,6 +184,13 @@ const node = createNodeSockets(
   { nextTick },
 );
 
+/** `send` and `connect` bind with `({ port: 0, exclusive: true }, null)`. */
+function isImplicit(options: unknown): boolean {
+  if (typeof options !== 'object' || options === null) return false;
+  const { port, exclusive } = options as Record<string, unknown>;
+  return port === 0 && exclusive === true && primordials.ObjectKeys(options).length === 2;
+}
+
 export const nodeSockets = {
   BlockList: node.BlockList,
   SocketAddress: node.SocketAddress,
@@ -195,19 +202,17 @@ export const nodeSockets = {
     prototype.bind = function (this: object, port: unknown, address: unknown) {
       // biome-ignore lint/style/noArguments: Node's `bind` takes its last argument for the callback.
       const args = arguments as unknown as unknown[];
-      // `send` and `connect` bind with `({ port: 0, exclusive: true }, null)`.
-      if (address === null && typeof port === 'object') {
-        programsOwn.delete(this);
-        return primordials.ReflectApply(bind, this, args);
-      }
+      const pending = programsOwn.has(this);
+      if (address === null && isImplicit(port)) programsOwn.delete(this);
+      else programsOwn.add(this);
       // Never called, and with one Node itself hears the `'error'` no one listens for.
       if (typeof args[args.length - 1] === 'function') args.length--;
-      const pending = programsOwn.has(this);
-      programsOwn.add(this);
       try {
         return primordials.ReflectApply(bind, this, args);
       } catch (error) {
-        if (!pending) programsOwn.delete(this);
+        // Too late: the one under way stays as it was asked for.
+        if (pending) programsOwn.add(this);
+        else programsOwn.delete(this);
         throw error;
       }
     };

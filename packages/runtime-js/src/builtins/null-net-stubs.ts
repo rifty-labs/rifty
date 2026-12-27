@@ -50,7 +50,7 @@ interface Asked {
   readonly all: boolean;
 }
 const FAMILIES = [0, 4, 6];
-/** Node's reading of `lookup`'s options (`lib/dns.js`), in its order. `names`: 'IPv4' and 'IPv6' too. */
+/** Node's reading of `lookup`'s options (`lib/dns.js`), read by read. `names`: 'IPv4' and 'IPv6' too. */
 function lookupOptions(options: unknown, names: boolean): Asked {
   const { validateBoolean, validateNumber, validateOneOf } = validators();
   const { codes } = nodeInternals('internal/errors') as unknown as { codes: ErrorClasses };
@@ -61,23 +61,31 @@ function lookupOptions(options: unknown, names: boolean): Asked {
   if (options !== undefined && typeof options !== 'object')
     throw new codes.ERR_INVALID_ARG_TYPE('options', ['integer', 'object'], options);
   const given = (options ?? {}) as Record<string, unknown>;
-  const { hints } = given;
-  if (hints != null) {
-    validateNumber(hints, 'options.hints');
+  let family: unknown = 0;
+  let all = false;
+  if (given.hints != null) {
+    validateNumber(given.hints, 'options.hints');
+    const hints = (given.hints as number) >>> 0;
     // AI_ADDRCONFIG, AI_ALL, AI_V4MAPPED.
-    if (((hints as number) & ~0x38) !== 0)
-      throw new codes.ERR_INVALID_ARG_VALUE('hints', (hints as number) >>> 0);
+    if ((hints & ~0x38) !== 0) throw new codes.ERR_INVALID_ARG_VALUE('hints', hints);
   }
-  const { family } = given;
-  const asked = names && family === 'IPv4' ? 4 : names && family === 'IPv6' ? 6 : (family ?? 0);
-  validateOneOf(asked, 'options.family', FAMILIES);
-  const { all } = given;
-  if (all != null) validateBoolean(all, 'options.all');
-  const { verbatim } = given;
-  if (verbatim != null) validateBoolean(verbatim, 'options.verbatim');
-  const { order } = given;
-  if (order != null) validateOneOf(order, 'options.order', ['verbatim', 'ipv4first', 'ipv6first']);
-  return { family: asked as number, all: all === true };
+  if (given.family != null) {
+    const named = names ? given.family : undefined;
+    if (named === 'IPv4') family = 4;
+    else if (named === 'IPv6') family = 6;
+    else {
+      validateOneOf(given.family, 'options.family', FAMILIES);
+      family = given.family;
+    }
+  }
+  if (given.all != null) {
+    validateBoolean(given.all, 'options.all');
+    all = given.all as boolean;
+  }
+  if (given.verbatim != null) validateBoolean(given.verbatim, 'options.verbatim');
+  if (given.order != null)
+    validateOneOf(given.order, 'options.order', ['verbatim', 'ipv4first', 'ipv6first']);
+  return { family: family as number, all };
 }
 
 /**

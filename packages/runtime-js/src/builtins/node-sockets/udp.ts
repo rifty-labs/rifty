@@ -80,7 +80,6 @@ const poll = pollCallbackQueue(setImmediate);
 
 const LOOPBACK6 = 1n;
 const BROADCAST = 0xffff7fffffffn;
-const BROADCAST_TEXT = '127.255.255.255';
 /** `IOV_MAX`: the parts of one datagram. */
 const MOST_PARTS = 1024;
 /** Of a socket's buffers, in bytes: Linux keeps twice what is asked for. */
@@ -205,14 +204,15 @@ export class UDP {
     }
     let size = 0;
     for (let i = 0; i < count; i++) size += (list[i] as ArrayBufferView).byteLength;
-    const ipv4 = family === AF_INET || mapped((read(to, 0, family) as AddressHandle).bits);
+    const { bits } = read(to, 0, family) as AddressHandle;
+    const ipv4 = family === AF_INET || mapped(bits);
     if (count > MOST_PARTS || size > (ipv4 ? 65507 : 65527)) return EMSGSIZE;
     if (this.#failed) {
       this.#failed = false;
       return ECONNREFUSED;
     }
     // To a broadcast no one answers.
-    if (connected !== undefined && connected !== BROADCAST_TEXT) {
+    if (connected !== undefined && bits !== BROADCAST) {
       this.#failed = true;
       // The loop's next poll, if it comes to one: this holds no process.
       const owner = this.#owner;

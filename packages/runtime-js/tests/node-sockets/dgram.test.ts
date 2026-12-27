@@ -91,6 +91,29 @@ describe('dgram refuses by name what needs another party', () => {
     socket.close();
   });
 
+  it.each([[0], [null], [{}], [{ port: 0 }], [{ port: 0, exclusive: true, address: '127.0.0.1' }]])(
+    'bind(%j, null): a null is no callback',
+    async (port) => {
+      const socket = dgram.createSocket('udp4');
+      const failed = failure(socket);
+      socket.bind(port, null);
+      expect(await failed).toEqual(refused('dgram.Socket.bind'));
+      socket.close();
+    },
+  );
+
+  it.each([[{}], [{ port: 0, exclusive: true }], [0]])(
+    'a second bind(%j, null) throws and leaves the first one refused',
+    async (again) => {
+      const socket = dgram.createSocket('udp4');
+      const failed = failure(socket);
+      socket.bind({ port: 0, exclusive: true });
+      expect(() => socket.bind(again, null)).toThrow('Socket is already bound');
+      expect(await failed).toEqual(refused('dgram.Socket.bind'));
+      socket.close();
+    },
+  );
+
   it('no port is left: as Linux', async () => {
     const all: Socket[] = [];
     for (let i = 0; i < 28232; i++) {

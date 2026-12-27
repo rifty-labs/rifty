@@ -14,6 +14,7 @@ const c: ParityCase = {
     process.on('warning', (warning) => console.log(warning.name, warning.code, warning.message));
     (async () => {
       for (const from of [dns, dns.promises]) for (const name of ['lookup', 'lookupService', 'reverse']) console.log(from[name].name, from[name].length);
+      for (const from of [dns, dns.promises]) await said('hints read twice', () => { let reads = 0; return from.lookup('127.0.0.1', { get hints() { if (reads++) throw new Error('read'); return 0; } }, () => {}); });
       await said('hints first', () => dns.lookup('127.0.0.1', { hints: 1, get family() { throw new Error('read'); } }, () => {}));
       for (const host of ['1.2.3.4', '2001:db8::1', '::ffff:127.0.0.1', '0.0.0.0', '::'])
         for (const options of [undefined, 4, 6, { family: 6 }, { all: true }, { all: true, family: 4 }]) {
@@ -36,6 +37,13 @@ const c: ParityCase = {
         await said('no callback ' + JSON.stringify(args), () => { dns.lookup(...args); });
       const changed = { all: true };
       await said('changed after', (done) => { dns.lookup('localhost', changed, done); changed.all = false; });
+      const { Set: OwnSet } = globalThis;
+      const { get } = WeakMap.prototype;
+      globalThis.Set = WeakMap.prototype.get = function () { throw new Error('the program\\'s'); };
+      const empty = dns.promises.lookup('');
+      globalThis.Set = OwnSet;
+      WeakMap.prototype.get = get;
+      console.log(await empty);
       const { Promise: Own } = globalThis;
       globalThis.Promise = function () { throw new Error('the program\\'s'); };
       const found = dns.promises.lookup('127.0.0.1');

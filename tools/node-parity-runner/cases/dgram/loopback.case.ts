@@ -77,16 +77,22 @@ const c: ParityCase = {
         await back((done) => one.connect(nobody, '127.255.255.255', done)).then(([error]) => console.log(E(error)));
         one.close();
         if (!wide) continue;
-        const all = heard(dgram.createSocket('udp4'), 'all');
-        await back((done) => all.send('x', nobody, done));
-        all.setBroadcast(true);
-        await back((done) => all.connect(nobody, '127.255.255.255', done));
-        await back((done) => all.send('x', done)).then(console.log);
-        await sleep(20);
-        all.close();
+        for (const [type, host] of [['udp4', '127.255.255.255'], ['udp6', '::ffff:127.255.255.255']]) {
+          const all = heard(dgram.createSocket(type), 'all');
+          await back((done) => all.send('x', nobody, done));
+          all.setBroadcast(true);
+          await back((done) => all.connect(nobody, host, done));
+          await back((done) => all.send('x', done)).then(console.log);
+          await sleep(20);
+          all.close();
+        }
       }
       heard(views, 'views');
-      await views[Symbol.asyncDispose]();
+      const { Promise: Own } = globalThis;
+      globalThis.Promise = function () { throw new Error('the program\\'s'); };
+      const disposed = views[Symbol.asyncDispose]();
+      globalThis.Promise = Own;
+      await disposed;
       console.log('disposed');
       const only = heard(dgram.createSocket({ type: 'udp4', ipv6Only: true }), 'only');
       only.send('x', nobody, () => console.log('never'));
