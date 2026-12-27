@@ -4,7 +4,7 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import type { PortLink } from '../internal/message-port-sync.ts';
+import type { MovedPort } from '../internal/message-port-link.ts';
 import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
@@ -75,9 +75,10 @@ export interface NodeEntryEvalLaunch {
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
 }
 
-/** A port of `workerData` or its `transferList` with the log its creator reads (ADR-0653). */
-export interface NodeEntryThreadPort extends PortLink {
-  readonly port: MessagePort;
+/** A port of the constructor's `transferList`. */
+export interface NodeEntryThreadPort extends MovedPort {
+  /** What its creator reads (ADR-0653). `null`: it had posted before, so counts would not match, or its other end is elsewhere. */
+  readonly log: SharedArrayBuffer | null;
 }
 
 export interface NodeEntryWorkerThreadLaunch {

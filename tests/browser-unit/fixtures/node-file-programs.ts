@@ -97,6 +97,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
@@ -859,6 +860,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...portBetweenThreadsPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,

@@ -226,7 +226,7 @@ export class Worker extends EventEmitter {
         },
         {
           online: () => deferTask(() => this.emitToOwner('online'), this.ownerProcess),
-          message: (msg) => this.emitWorkerMessage(msg),
+          message: (msg, adopt) => this.emitWorkerMessage(msg, adopt),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
@@ -363,8 +363,11 @@ export class Worker extends EventEmitter {
     referenceWorker(this, 'unref');
   }
 
-  private emitWorkerMessage(msg: unknown): void {
-    admitTask(() => this.emitToOwner('message', msg), this.ownerProcess);
+  private emitWorkerMessage(msg: unknown, adopt?: () => void): void {
+    admitTask(() => {
+      adopt?.();
+      this.emitToOwner('message', msg);
+    }, this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {
@@ -420,6 +423,7 @@ export class Worker extends EventEmitter {
     this.exited = true;
     this.references.dispose();
     this.kernelThread?.stdio.end();
+    this.kernelThread?.endPorts();
     this.emitToOwner('exit', code);
   }
 
