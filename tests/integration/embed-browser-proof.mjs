@@ -441,6 +441,7 @@ async function strictMode(browser, url) {
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
+  const bodyClass = await page.locator('body').evaluate((node) => node.className);
   await registration.continue();
 
   const app = page.frameLocator(frame).locator('#app');
@@ -499,6 +500,7 @@ async function strictMode(browser, url) {
   assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
   await expectWorkersClosed();
+  await expect(page.locator('body')).toHaveJSProperty('className', bodyClass);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();

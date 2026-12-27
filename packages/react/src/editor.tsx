@@ -50,7 +50,8 @@ function EditorView({
       node.style.cssText =
         'all:initial; display:block; height:100%; direction:ltr; text-align:left; visibility:inherit; pointer-events:inherit';
       const ariaContainerElement = document.createElement('div');
-      shadow.replaceChildren(stylesheet, node, ariaContainerElement);
+      shadow.replaceChildren(stylesheet, monaco.layoutRoot, ariaContainerElement);
+      monaco.layoutRoot.append(node);
       let escape = false;
       node.addEventListener(
         'keydown',
@@ -66,6 +67,11 @@ function EditorView({
       node.addEventListener('focusout', () => {
         escape = false;
       });
+      const detach = () => {
+        node.remove();
+        shadow.replaceChildren();
+      };
+      dispose = detach;
       const instance = monaco.create(node, {
         value: text,
         ariaContainerElement,
@@ -77,24 +83,25 @@ function EditorView({
         scrollBeyondLastLine: false,
       });
       dispose = () => {
-        instance.dispose();
-        shadow.replaceChildren();
+        try {
+          instance.dispose();
+        } finally {
+          detach();
+        }
       };
       const model = instance.getModel()!;
       // With no existing line break, use the guest's LF instead of the host OS default.
       if (model.getLineCount() === 1) model.setEOL(0 /* EndOfLineSequence.LF */);
       const value = () => model.getValue(undefined, true);
-      if (value() !== text) {
-        dispose();
-        dispose = undefined;
-        throw new Error('Monaco cannot preserve these line endings.');
-      }
+      if (value() !== text) throw new Error('Monaco cannot preserve these line endings.');
       instance.onDidChangeModelContent(() => editor.edit(selection, value()));
       editor.viewSettled(selection);
       setView({ selection, instance });
     }
     void start().catch((cause: unknown) => {
       if (abort.signal.aborted) return;
+      dispose?.();
+      dispose = undefined;
       editor.viewSettled(selection);
       setView({ selection, error: String(cause) });
     });
@@ -137,7 +144,7 @@ function EditorView({
           {current?.instance && <span>{exitHint}</span>}
           <div
             ref={host}
-            style={{ contain: 'inline-size layout', height: 'var(--rifty-editor-height, 20rem)' }}
+            style={{ contain: 'size layout', height: 'var(--rifty-editor-height, 20rem)' }}
           />
         </>
       )}
