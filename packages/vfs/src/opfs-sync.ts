@@ -838,10 +838,10 @@ export class OpfsFsSync implements FsSync {
     this.times.set(normalized, { atime: atimeMs, mtime: mtimeMs });
     const entry = this.index.get(normalized);
     if (entry) entry.metadata.ctime = Date.now();
-    if (this.replica)
-      this.scheduler.enqueue(this.index.get(normalized)?.kind === 'dir' ? 'mkdir' : 'write', [
-        normalized,
-      ]);
+    const isDirectory = entry?.kind === 'dir';
+    // An op of its own would make all below unsaved.
+    if (this.replica && !(isDirectory && this.scheduler.willSaveDirectory(normalized)))
+      this.scheduler.enqueue(isDirectory ? 'mkdir' : 'write', [normalized]);
   }
 
   /** Cached immediate dirents, sorted and frozen. */

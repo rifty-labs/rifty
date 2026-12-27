@@ -70,3 +70,19 @@ it.each<[string, (fs: FsSync) => InstallStampClaimIo]>([
   expect(again.existsSync(`${TREE}/.rifty-install-stamp.json`)).toBe(true);
   expect([TREE, RECORD].map((path) => again.statSync(path).mtime)).toEqual([1_000_000, 1_000_000]);
 });
+
+it('a claim removed and written again leaves the saved files of the tree saved', async () => {
+  const { fsSync } = await installOpfsFs(nativeOpfs(), { layout: 'replica' });
+  const { claims } = createInstallClaimFs(fsSync);
+  const write = () =>
+    claims.write('/project', new TextEncoder().encode('claim'), { mkdirTree: false });
+  fsSync.mkdirSync(TREE, { recursive: true });
+  write();
+  fsSync.writeFileSync(RECORD, new TextEncoder().encode('{}'));
+  await fsSync.flush();
+  claims.remove('/project');
+  expect(fsSync.isPersistenceClean(RECORD)).toBe(true);
+  write();
+  // By it the no-COI installer passes over what storage has.
+  expect(fsSync.isPersistenceClean(RECORD)).toBe(true);
+});
