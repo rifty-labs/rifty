@@ -4,12 +4,11 @@ import { type CommandContext, Shell } from '@riftydev/shell';
 import { MemoryVfs, type Vfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createTestNpmPackageAcquisitionAuthority } from './npm-shell-command.test-fixture.ts';
 import {
-  createNpmShellCommand,
-  executeNpmInstallOperation,
-  parseNpmInstallRequest,
-} from './npm-shell-command.ts';
+  createTestNpmPackageAcquisitionAuthority,
+  readInstall,
+} from './npm-shell-command.test-fixture.ts';
+import { createNpmShellCommand, executeNpmInstallOperation } from './npm-shell-command.ts';
 
 const ROOT = '/project';
 const MANIFEST = '{"name":"shell-offline","dependencies":{"ms":"2.0.0"}}\n';
@@ -127,10 +126,9 @@ function context() {
 }
 
 async function operation(deps: OperationDeps) {
-  const parsed = parseNpmInstallRequest([], 'install');
-  if (parsed.status !== 'ready') throw new Error(parsed.message);
   const { ctx, output } = context();
-  const result = await executeNpmInstallOperation(parsed.request, ctx, deps, {
+  const npm = await readInstall(deps.vfs, ctx.cwd, [], ctx);
+  const result = await executeNpmInstallOperation(npm.request, npm.context, deps, {
     sessionInstallActivity: false,
     priorTrustedTree: false,
     duringInstall: (work) => work(async () => {}),

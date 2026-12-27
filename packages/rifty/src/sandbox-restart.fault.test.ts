@@ -11,7 +11,7 @@ import {
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SandboxDisposeReport, type ToolchainSandbox, createSandbox } from './index.ts';
-import { onRegistryChange } from './net.ts';
+import { getHandler } from './net.ts';
 import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
 
 type Backend = 'opfs' | 'memory';
@@ -648,26 +648,19 @@ describe('dispose() storage wait (OPFS)', () => {
     await idle();
     const launch = worker(0).sent.findLast((m) => m.type === 'toolchain');
     if (launch?.type !== 'toolchain') throw new Error('no start-bin request');
-    const registered: string[] = [];
-    const stop = onRegistryChange((port, action) => {
-      if (port === 5197) registered.push(action);
-    });
-    try {
-      worker(0).emit({
-        type: 'toolchain-result',
-        result: { id: launch.request.id, ok: true, value: { port: 5197 } },
-      } as never);
-      const disposing = dispose(sandbox);
-      await expect(starting).rejects.toThrow('Sandbox is disposed');
-      expect(registered).toEqual([]);
-      await idle();
-      worker(0).answer('stat', { ok: true, value: DIR });
-      await idle();
-      worker(0).answer('flush', FLUSHED);
-      await expect(disposing).resolves.toEqual({ unflushedWrites: false });
-    } finally {
-      stop();
-    }
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: { id: launch.request.id, ok: true, value: { port: 5197 } },
+    } as never);
+    const disposing = dispose(sandbox);
+    await expect(starting).rejects.toThrow('Sandbox is disposed');
+    // The page's preview table: nothing mounted for the disposed sandbox.
+    expect(getHandler(5197)).toBeNull();
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
   });
 
   it('a project command at dispose(): its outcome as on main, at the termination; it does not hold the wait', async () => {
@@ -697,43 +690,6 @@ describe('dispose() storage wait (OPFS)', () => {
       error: { name: 'WorkerTerminated', message: 'Worker was disposed' },
     });
     expect(terminatedAtCompletion).toBe(true);
-  });
-
-  it('dispose() from an onRegistryChange callback of its own preview teardown: the same wait, flushed', async () => {
-    const sandbox = await open();
-    const starting = sandbox.toolchain.startBin({
-      cwd: '/app',
-      binPath: '/app/node_modules/.bin/tool',
-      args: [],
-      port: 5196,
-    });
-    await idle();
-    const launch = worker(0).sent.findLast((m) => m.type === 'toolchain');
-    if (launch?.type !== 'toolchain') throw new Error('no start-bin request');
-    worker(0).emit({
-      type: 'toolchain-result',
-      result: { id: launch.request.id, ok: true, value: { port: 5196 } },
-    } as never);
-    await starting;
-    let inner: Promise<DisposeReport> | undefined;
-    const stop = onRegistryChange((port, action) => {
-      if (port === 5196 && action === 'unregister') inner ??= dispose(sandbox);
-    });
-    try {
-      const outer = dispose(sandbox);
-      // The preview is torn within the call, and its callback gets the published wait.
-      expect(inner).toBe(outer);
-      await idle();
-      expect(worker(0).fsOps()).toEqual(['stat']);
-      worker(0).answer('stat', { ok: true, value: DIR });
-      await idle();
-      expect(worker(0).terminated).toBe(false);
-      worker(0).answer('flush', FLUSHED);
-      await expect(outer).resolves.toEqual({ unflushedWrites: false });
-      expect(worker(0).terminated).toBe(true);
-    } finally {
-      stop();
-    }
   });
 
   it('a runBin retirement whose restore is pending: the failed replacement does not cut the wait', async () => {

@@ -355,6 +355,14 @@ describe('Function-routing walk counts and adversarial positions', () => {
     }
   });
 
+  it('a relative URL from a directory is of a file in it', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/m.mjs': 'export default "/"', '/work/m.mjs': 'export default "/work"' });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    for (const from of [undefined, '/work', '/work/'])
+      expect((await loader.import('./m.mjs?a', from)).default).toBe('/work');
+  });
+
   it('keeps the ESM syntax-error stack frames unchanged through cachedTransformEsm', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

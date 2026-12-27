@@ -2,9 +2,10 @@ import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
+import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
-import { fileUrlToVfsPath } from './import-url.ts';
+import { importUrl, isMarkedPath } from './import-url.ts';
 import {
   ERR_MODULE_NOT_FOUND,
   ERR_PACKAGE_NOT_FOUND,
@@ -90,9 +91,13 @@ export interface ResolverOptions {
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
-export type ResolvedPath =
+export type ResolvedPath = (
   | { readonly kind: 'builtin'; readonly id: string }
-  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean };
+  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean }
+) & {
+  /** Query and hash an `import` gave it. */
+  readonly suffix?: string;
+};
 
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
@@ -157,7 +162,9 @@ export function createResolver(
     const id = esm ? undefined : canonicalPathCache[p];
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
-  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+  const dirOf = (file: string): string =>
+    vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
+  const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
       const name = prefixed ? specifier.slice(5) : specifier;
@@ -173,11 +180,8 @@ export function createResolver(
       return { kind: 'builtin', id: `node:${name}` };
     }
 
-    const fromFileStat =
-      specifier === opts.fromFile && isAbsolute(specifier)
-        ? null
-        : vfs.statSyncOrNull(opts.fromFile);
-    const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
+    const itself = specifier === opts.fromFile && isAbsolute(specifier);
+    const fromDir = itself ? dirname(opts.fromFile) : dirOf(opts.fromFile);
     // URL dispatch is ESM-only. CJS sends every string through its ordinary
     // alias/path/package pipeline; URL-looking names may resolve as filenames.
     if (opts.esm && hasURLScheme(specifier, 'data')) {
@@ -188,17 +192,9 @@ export function createResolver(
         opts.fromFile,
       );
     }
-    if (opts.esm && hasURLScheme(specifier, 'file')) {
-      const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-      const resolved = !opts.exact
-        ? resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION)
-        : vfs.statSyncOrNull(filePath)?.isFile
-          ? filePath
-          : null;
-      if (resolved === null) {
-        throw importNotFound(vfs, pkgCache, filePath, opts.fromFile, fromDir);
-      }
-      return fileTarget(resolved, opts.esm);
+    if (opts.exact && isAbsolute(specifier)) {
+      if (vfs.statSyncOrNull(specifier)?.isFile) return fileTarget(specifier, opts.esm);
+      throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
     if (specifier.startsWith('#')) {
@@ -249,7 +245,8 @@ export function createResolver(
     // a miss leaves the memo untouched so a later-created file resolves, and
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-    const memo = !opts.lookup && !conditionsImposed();
+    // A new URL of a deleted file is not found: a memo would answer for it.
+    const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
@@ -272,6 +269,23 @@ export function createResolver(
     }
     if (memo) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
+  };
+  /** The path an `import` names is a URL's; the entry's, and a file's own given back, is as written. */
+  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+    const { fromFile } = opts;
+    if (!opts.esm || opts.main || specifier === fromFile) return resolveFile(specifier, opts);
+    const marked = isMarkedPath(specifier);
+    if (!marked && !hasURLScheme(specifier, 'file')) return resolveFile(specifier, opts);
+    const url = importUrl(specifier, fromFile, marked ? dirOf(fromFile) : undefined);
+    const suffix = url.search + url.hash;
+    try {
+      const found = resolveFile(fileURLToPathPosix(url), opts, true);
+      return suffix === '' ? found : { ...found, suffix };
+    } catch (error) {
+      const missing = error as { url?: string };
+      if (missing.url) missing.url += suffix;
+      throw error;
+    }
   };
   return {
     clearCaches() {
@@ -296,7 +310,9 @@ export function createResolver(
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      return finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const found = finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const { suffix } = target;
+      return suffix === undefined ? found : { ...found, suffix };
     },
   };
 

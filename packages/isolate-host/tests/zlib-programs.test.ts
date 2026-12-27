@@ -30,6 +30,7 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
   'one-shots.js': [],
   'errors.js': [],
   'dictionary.js': [],
+  'brotli.js': [],
   'surface.js': [],
   // A `buffer.kMaxLength` patched before zlib loads bounds its output (test-zlib-kmaxlength-rangeerror).
   'kmaxlength.js': [],
@@ -164,10 +165,10 @@ describe('many concurrent one-shots (isolate host)', () => {
   });
 });
 
-// Node's option validation runs first (ERR_BROTLI_INVALID_PARAM as Node); the handle is the gap.
-describe('brotli and zstd (isolate host): named gaps, pinned', () => {
+// Node's option validation runs first (ERR_ZSTD_INVALID_PARAM as Node); the handle is the gap.
+describe('zstd (isolate host): named gaps, pinned', () => {
   it(
-    'gaps.js: NotImplementedError at the handle, owner runtime-js/zlib-brotli-zstd',
+    'gaps.js: NotImplementedError at the handle, owner runtime-js/zlib-zstd',
     { timeout: 60_000 },
     async () => {
       const rifty = await inSandbox(filesOf('gaps.js'), 'gaps.js', 'out/none');
@@ -175,18 +176,13 @@ describe('brotli and zstd (isolate host): named gaps, pinned', () => {
         exitCode: 0,
         stderr: '',
         stdout: [
-          'brotliCompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.BrotliCompress',
-          'brotliDecompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.BrotliDecompress',
-          'zstdCompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.ZstdCompress',
-          'zstdDecompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.ZstdDecompress',
-          'createBrotliCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.BrotliCompress',
-          'createBrotliDecompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.BrotliDecompress',
-          'createZstdCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.ZstdCompress',
-          'createZstdDecompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.ZstdDecompress',
-          'new BrotliCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.BrotliCompress',
-          'new ZstdDecompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" isolate-host.zlib.ZstdDecompress',
-          'brotliCompress invalid param threw RangeError ERR_BROTLI_INVALID_PARAM undefined "9999 is not a valid Brotli parameter" ',
-          'brotliCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)"',
+          'zstdCompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdCompress (no engine; backlog runtime-js/zlib-zstd)" isolate-host.zlib.ZstdCompress',
+          'zstdDecompressSync threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-zstd)" isolate-host.zlib.ZstdDecompress',
+          'createZstdCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdCompress (no engine; backlog runtime-js/zlib-zstd)" isolate-host.zlib.ZstdCompress',
+          'createZstdDecompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-zstd)" isolate-host.zlib.ZstdDecompress',
+          'new ZstdDecompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-zstd)" isolate-host.zlib.ZstdDecompress',
+          'zstdCompress invalid param threw RangeError ERR_ZSTD_INVALID_PARAM undefined "9999 is not a valid zstd parameter" ',
+          'zstdCompress threw NotImplementedError undefined undefined "Not implemented: isolate-host.zlib.ZstdCompress (no engine; backlog runtime-js/zlib-zstd)"',
           '',
         ].join('\n'),
       });

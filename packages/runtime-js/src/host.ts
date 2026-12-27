@@ -1,6 +1,7 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
-import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
+import type { RuntimeEvent } from './runtime-event.ts';
+export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
 import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
 import {
@@ -29,7 +30,6 @@ import type {
   FsOperation,
   FsRequest,
   FsResult,
-  TelemetrySnapshot,
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
   ToolchainCommandInput,
@@ -68,17 +68,6 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
   };
-
-export type RuntimeEvent =
-  | RuntimeProgressEvent
-  | { readonly type: 'ready' }
-  | { readonly type: 'stdout'; readonly chunk: string }
-  | { readonly type: 'stderr'; readonly chunk: string }
-  | { readonly type: 'result'; readonly result: EvalResult }
-  | { readonly type: 'exit'; readonly reason: 'reset' | 'error' }
-  /** Divergence / NotImplemented telemetry snapshot from the worker (T15) — the
-   * playground divergence panel (T16) subscribes via {@link RuntimeController.on}. */
-  | { readonly type: 'diagnostic'; readonly payload: TelemetrySnapshot };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
  * process.cwd() (initially `/workspace`). */
@@ -416,7 +405,11 @@ function createRuntimeController(
               ? workerTerminatedError('Toolchain Worker closed')
               : deserializeRuntimeError(msg.error),
           );
-          emit({ type: 'exit', reason: 'error' });
+          emit(
+            msg.exitCode === undefined
+              ? { type: 'exit', reason: 'error' }
+              : { type: 'exit', reason: 'exited', exitCode: msg.exitCode },
+          );
           break;
         }
         case 'stdout':
