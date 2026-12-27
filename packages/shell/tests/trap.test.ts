@@ -57,22 +57,45 @@ for (const program of ['/bin/dash', '/bin/bash']) {
 
 /** `kill -INT $$` is for that shell alone: a subshell that sends it goes on, unlike under Ctrl-C. */
 const LOCK = "f=lock; (trap 'rm $f; echo clean:$?' EXIT; echo x > $f; kill -INT $$; echo in";
-const SENT: readonly string[] = [
-  `${LOCK}); echo after:$?; ls`,
-  `${LOCK}; exit 3); echo after:$?; ls`,
-  `trap 'echo main:$?' EXIT; ${LOCK}; exit 3) || echo or; echo after:$?; ls`,
-  `trap 'echo got:$?' INT; ${LOCK}; exit 3); echo after:$?; ls`,
-  `trap 'exit 9' INT; ${LOCK}); echo after:$?; ls`,
-  `trap '' INT; ${LOCK}); echo after:$?; ls`,
+/**
+ * A live `bash -c` dies of a signal its subshell sends before it waits for that subshell, so its
+ * answer is a race (#1849). Recorded with the parent waiting (`sleep .05` before the `kill`),
+ * bash 5.3.9, 2026-12-28.
+ */
+const RECORDED: readonly (readonly [line: string, stdout: string, code: number])[] = [
+  [`${LOCK}); echo after:$?; ls`, 'in\nclean:0\nafter:0\n', 0],
+  [`${LOCK}; exit 3); echo after:$?; ls`, 'in\nclean:0\nafter:3\n', 0],
+  [
+    `trap 'echo main:$?' EXIT; ${LOCK}; exit 3) || echo or; echo after:$?; ls`,
+    'in\nclean:0\nor\nafter:0\nmain:0\n',
+    0,
+  ],
+  [
+    `trap 'echo got:$?' INT; ${LOCK}; exit 3); echo after:$?; ls`,
+    'in\nclean:0\ngot:3\nafter:3\n',
+    0,
+  ],
+  [`trap 'exit 9' INT; ${LOCK}); echo after:$?; ls`, 'in\nclean:0\n', 9],
+  [`trap '' INT; ${LOCK}); echo after:$?; ls`, 'in\nclean:0\nafter:0\n', 0],
+  ['( (kill -INT $$; echo in); echo mid); echo after:$?', 'in\nmid\nafter:0\n', 0],
+];
+const LIVE: readonly string[] = [
   "trap 'echo got' INT; (trap 'echo mine' INT; kill -INT $$; echo in); echo after:$?",
-  '( (kill -INT $$; echo in); echo mid); echo after:$?',
   "trap 'echo main:$?' EXIT; x=$(kill -INT $$; echo in); echo after:$?",
   'echo $(kill -INT $$; echo in); echo after:$?',
   "trap 'echo main:$?; exit 5' EXIT; false; kill -INT $$; echo after",
   "trap 'echo main:$?' EXIT; f() { kill -INT $$; echo in; }; f || echo or; echo after",
 ];
-for (const program of ['/bin/dash', '/bin/bash'])
-  it.each(SENT)(`${program} -c, a signal to $$: %s`, async (line) => {
+it.each(RECORDED)('/bin/bash -c, a signal to $$: %s', async (line, stdout, code) => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  const result = await shell.run(line, { last: true });
+  expect(result).toMatchObject({ stdout, stderr: '', exit: { code, signal: null } });
+});
+for (const [program, lines] of [
+  ['/bin/dash', [...RECORDED.map(([line]) => line), ...LIVE]],
+  ['/bin/bash', LIVE],
+] as const)
+  it.each(lines)(`${program} -c, a signal to $$: %s`, async (line) => {
     const cwd = mkdtempSync(join(tmpdir(), 'trap-'));
     const env = { PATH: '/usr/bin:/bin' };
     const oracle = spawnSync(program, ['-c', line], { encoding: 'utf8', env, cwd });
