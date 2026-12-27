@@ -1,4 +1,4 @@
-import { RiftyEditor, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { RiftyEditor, RiftyPreview, RiftyProvider, type UnsavedDocument } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -27,6 +27,7 @@ const second = project('editor-second', new Uint8Array([255]));
 
 function Host() {
   const [open, setOpen] = useState(true);
+  const [draft, setDraft] = useState<UnsavedDocument>();
   const [active, setActive] = useState(first);
   const [shown, setShown] = useState(false);
   return (
@@ -40,8 +41,19 @@ function Host() {
       <button type="button" onClick={() => setOpen(!open)}>
         Toggle project
       </button>
+      {draft && (
+        <label>
+          Unsaved changes to {draft.path}
+          <textarea readOnly value={draft.text} />
+        </label>
+      )}
       {open && (
-        <RiftyProvider options={options} project={active} initialPath="/file.txt">
+        <RiftyProvider
+          options={options}
+          project={active}
+          initialPath="/file.txt"
+          onUnsavedDocument={setDraft}
+        >
           {shown && <RiftyEditor className="code" />}
           <RiftyPreview title="Probe" />
         </RiftyProvider>

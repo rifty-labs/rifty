@@ -112,11 +112,13 @@ A conflict leaves your text in place. Copy it before choosing Discard changes,
 which reloads the current project file. Invalid UTF-8 and line endings Monaco
 would normalize on open report an error.
 
-Hiding the editor retains its draft in the provider. Save or discard before
-closing or switching projects. On provider teardown the binding waits for
-an active save and requests a browser download of any remaining edits as
-`<filename>.unsaved.txt`. Allow downloads on the host. Leaving the page
-with unsaved changes requests the browser’s unload warning.
+Hiding the editor retains its draft in the provider. Pass
+`onEditorBusyChange={setBusy}` to the provider and disable close and switch
+controls while busy. Save or discard to unlock them. For forced teardown
+or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
+any active save settles. Keep recovery UI outside the provider, as in the
+example. Without this callback, forced teardown logs a warning and loses
+the draft. Page unload requests the browser’s warning while dirty.
 
 ## Run the repository example
 

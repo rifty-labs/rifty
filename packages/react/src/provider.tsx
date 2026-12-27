@@ -6,12 +6,21 @@ import {
   type WorkbenchOptions,
   openWorkbench,
 } from '@riftydev/workbench';
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
 
-import { type EditorSession, createEditorSession } from './editor-session.ts';
+import { type EditorSession, type UnsavedDocument, createEditorSession } from './editor-session.ts';
 
 export interface RiftyProviderProps {
   initialPath?: string;
+  onEditorBusyChange?: (busy: boolean) => void;
+  onUnsavedDocument?: (draft: UnsavedDocument) => void;
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
   children: ReactNode;
@@ -39,10 +48,28 @@ let closing = Promise.resolve();
 type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
   ({ value: Project } | { error: unknown });
 
-export function RiftyProvider({ options, project, initialPath, children }: RiftyProviderProps) {
+export function RiftyProvider({
+  options,
+  project,
+  initialPath,
+  onEditorBusyChange,
+  onUnsavedDocument,
+  children,
+}: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  const active =
+    result && result.options === options && result.project === project && 'value' in result
+      ? result.value.editor
+      : undefined;
+  const busy = active?.busy ?? false;
+  useLayoutEffect(() => active?.onUnsavedDocument(onUnsavedDocument), [active, onUnsavedDocument]);
+  useLayoutEffect(() => {
+    if (!busy) return;
+    onEditorBusyChange?.(true);
+    return () => onEditorBusyChange?.(false);
+  }, [busy, onEditorBusyChange]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: initialPath only seeds a new session.
   useEffect(() => {
     let disposed = false;

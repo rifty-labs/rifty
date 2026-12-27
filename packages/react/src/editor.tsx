@@ -1,3 +1,4 @@
+/// <reference path="./monaco.d.ts" />
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { useProject } from './provider.tsx';
 

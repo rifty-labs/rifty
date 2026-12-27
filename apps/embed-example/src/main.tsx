@@ -1,4 +1,10 @@
-import { CapabilitiesGate, RiftyEditor, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import {
+  CapabilitiesGate,
+  RiftyEditor,
+  RiftyPreview,
+  RiftyProvider,
+  type UnsavedDocument,
+} from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
 import { Component, type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -30,17 +36,25 @@ class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error
 }
 
 function App() {
+  const [draft, setDraft] = useState<UnsavedDocument>();
+  const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
   return (
     <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>
+      {draft && (
+        <label>
+          Unsaved changes to {draft.path}
+          <textarea readOnly value={draft.text} />
+        </label>
+      )}
       <CapabilitiesGate
         probeBaseUrl="/rifty/"
         persistence={options.storage.persistence}
         fallback={<p>This browser or deployment cannot run the project.</p>}
       >
-        <button type="button" onClick={() => setOpen(!open)}>
+        <button type="button" disabled={busy} onClick={() => setOpen(!open)}>
           {open ? 'Close project' : 'Open project'}
         </button>
         <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
@@ -48,7 +62,13 @@ function App() {
         </button>
         {open && (
           <ProjectBoundary>
-            <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
+            <RiftyProvider
+              options={options}
+              project={project}
+              initialPath="/src/message.ts"
+              onEditorBusyChange={setBusy}
+              onUnsavedDocument={setDraft}
+            >
               <RiftyEditor className="source" />
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>
