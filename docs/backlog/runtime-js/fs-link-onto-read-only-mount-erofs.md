@@ -16,7 +16,9 @@ Measured 2026-12-27, Node 24.16.0 on Linux, read-only squashfs `/snap/core24/164
 with a third preopen `/r` on that mount; dropped at `f068eb1bd3`): `fs.link`/`linkSync`/
 `promises.link` to a free name on the mount → `EROFS`, after both walks, `EEXIST` and a free
 name's trailing-slash `ENOENT`, before `EXDEV`; out of it → `EXDEV`. uvwasi `path_link` onto
-the read-only preopen → 69 (`ROFS`). Rifty, a twin as the new name's mount: `EPERM` (vfs
+the read-only preopen → 69 (`ROFS`). Again 2026-12-27, a one-off probe (not in the case): a file in `/dev/shm` linked
+to a free name on `/snap/core24/1643` → `EROFS` (syscall `link`), uvwasi `path_link` from a
+`/dev/shm` preopen onto that mount → 69; 31 runs, all alike. Rifty, a twin as the new name's mount: `EPERM` (vfs
 `hardLink`; `project-terminal-links.test.ts`); WASI 63 by `shared.ts`'s mapping of that `EPERM`,
 no twin preopen in any case. Main's answer: PR #1744 keeps it, as decided by its manager
 (2026-12-27: `EROFS` only with a read-only mount reachable without root, here and on CI) —
