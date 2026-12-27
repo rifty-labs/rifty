@@ -28,7 +28,11 @@ async function livePreview(page, open, message) {
   assert.equal(new URL(response.url()).origin, new URL(page.url()).origin);
   const app = page.frameLocator(preview).locator('#app');
   await expect(app).toHaveText(message, { timeout: 60_000 });
-  assert.equal(await app.evaluate(() => location.href), response.url());
+  // ADR-0690: the iframe navigates to the SW route, then the guest sees its own root.
+  const iframe = await page.locator(preview).elementHandle();
+  assert.ok((await iframe.contentFrame()) === response.frame(), 'navigation belongs to preview');
+  assert.equal(await iframe.evaluate((node) => node.src), response.url());
+  assert.equal(await app.evaluate(() => location.href), new URL('/', page.url()).href);
   assert.ok(page.workers().length > 0, 'project workers started');
   return { app, url: response.url() };
 }

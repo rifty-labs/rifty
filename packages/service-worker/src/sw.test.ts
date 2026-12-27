@@ -3,6 +3,9 @@ import { SW_CLAIM, SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from
 
 type ScopeListener = (event: ExtendableMessageEvent) => void;
 
+/** The Service Worker's first run. */
+const noCaches = { open: async () => ({ match: async () => undefined, put: async () => {} }) };
+
 async function loadMessageListeners(): Promise<ScopeListener[]> {
   const messageListeners: ScopeListener[] = [];
   vi.stubGlobal('self', {
@@ -11,6 +14,7 @@ async function loadMessageListeners(): Promise<ScopeListener[]> {
     },
     removeEventListener: vi.fn(),
     skipWaiting: vi.fn(async () => {}),
+    caches: noCaches,
     clients: {
       claim: vi.fn(async () => {}),
       matchAll: vi.fn(async () => []),
@@ -90,6 +94,7 @@ describe('service-worker control ping', () => {
       },
       removeEventListener: vi.fn(),
       skipWaiting: vi.fn(async () => {}),
+      caches: noCaches,
       clients: {
         claim: vi.fn(async () => {}),
         matchAll: vi.fn(async () => []),
@@ -110,6 +115,7 @@ describe('service-worker control ping', () => {
         request: req,
         clientId: '',
         resultingClientId: 'iframe-guest',
+        waitUntil: () => {},
         respondWith(p: Promise<Response>) {
           respPromise = p;
         },

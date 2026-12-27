@@ -10,7 +10,7 @@ code: [packages/net/src/net.ts, packages/net/src/path-socket.ts]
 
 ## Context
 
-`net.connect(port)` reaches HTTP servers only and speaks HTTP; `net.Server` on a port gets one framed request per
+`net.connect(port)` speaks HTTP/1.1 only and refuses other bytes by name (ADR-0689); `net.Server` on a port gets one framed request per
 connection. So `pg` against `pg-gateway`/PGlite's socket server, `redis`/`ioredis` against `redis-memory-server`
 written in JS, `nodemailer` against `smtp-server` fail in the project, though both ends are ours. A path socket
 (ADR-0660) already carries raw bytes between processes. Hosts outside the browser stay out of reach.
