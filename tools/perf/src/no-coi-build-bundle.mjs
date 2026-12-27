@@ -129,7 +129,6 @@ const SCRIPTS = [
   'module-hooks.js',
   'node-source-map.js',
   'fs-cp.js',
-  'v8-serdes.js',
 ];
 
 /**

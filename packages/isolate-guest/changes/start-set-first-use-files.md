@@ -1,1 +1,1 @@
-- The guest bundle holds `fs-cp.js` and `v8-serdes.js`, the code of `fs.cp` and of `v8.serialize`.
+- The guest bundle holds `fs-cp.js`, the code of `fs.cp`.

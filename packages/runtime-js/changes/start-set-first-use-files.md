@@ -1,3 +1,1 @@
-- The start bundle is 9 KB gzipped smaller: the walk of `fs.cp` is `fs-cp.js` (4 KB gzipped), read by the first copy; V8's value format is `v8-serdes.js` (6 KB), read by the first `v8.serialize` or `Serializer`; the JS that drives zlib and Brotli is inside `zlib.wasm` and `brotli.wasm`. A call whose file is missing throws, naming it and its URL.
-- `v8.Serializer` and `v8.Deserializer` methods are enumerable, count no parameters and throw `Illegal invocation` on a foreign receiver, as in Node.
-- The stack of an error `v8`'s serializers make (a value refused, bad data) starts at the call, as in Node: the program's frames are in it however deep the value.
+- The start bundle is 6 KB gzipped smaller: the walk of `fs.cp` is `fs-cp.js` (4 KB gzipped), read by the first copy; the JS that drives zlib and Brotli is inside `zlib.wasm` and `brotli.wasm`. A call whose file is missing throws, naming it and its URL.

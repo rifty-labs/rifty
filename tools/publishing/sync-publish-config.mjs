@@ -136,7 +136,6 @@ const SPEC = {
       './vm-engine.js',
       './module-hooks.js',
       './fs-cp.js',
-      './v8-serdes.js',
       './node-source-map.js',
     ],
     // Beside the module that asks for it, in src and in dist (ADR-0640).
@@ -156,10 +155,6 @@ const SPEC = {
       './fs-cp.js': {
         dev: './src/builtins/fs-cp/generated/fs-cp.js',
         published: './dist/fs-cp.js',
-      },
-      './v8-serdes.js': {
-        dev: './src/builtins/v8-serdes/generated/v8-serdes.js',
-        published: './dist/v8-serdes.js',
       },
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',

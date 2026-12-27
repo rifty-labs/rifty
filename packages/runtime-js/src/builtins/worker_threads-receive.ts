@@ -8,7 +8,8 @@ import { messagePortSync } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
-import { Deserializer, Serializer, codec as openBytes } from './v8-serdes/classes.ts';
+import { Deserializer } from './v8-serdes/deserializer.ts';
+import { Serializer } from './v8-serdes/serializer.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { readPostTransferList } from './worker_threads-transfer-list.ts';
 
@@ -22,19 +23,16 @@ class MessageSerializer extends Serializer {
   }
 }
 
-/**
- * A structured clone's bytes; `null` = it holds what bytes cannot carry, or `v8-serdes.js` did not come.
- * Never a throw: the thread would not wake the parent that waits for this post (synckit).
- */
+/** A structured clone's bytes; `null` = it holds what bytes cannot carry. */
 function encodeMessage(clone: unknown): Uint8Array | null {
+  const serializer = new MessageSerializer();
   try {
-    const serializer = new MessageSerializer();
     serializer.writeHeader();
     serializer.writeValue(clone);
-    return serializer.releaseBuffer();
   } catch {
     return null;
   }
+  return serializer.releaseBuffer();
 }
 
 const codec: PortMessageCodec = {
@@ -68,7 +66,6 @@ export function receiveMessageOnPort(
     );
   const sync = messagePortSync();
   if (sync === undefined) throw new NotImplementedError('worker_threads.receiveMessageOnPort');
-  openBytes(); // a read that fails takes no message
   const read = sync.receive(port);
   if (read === null) return undefined;
   return { message: 'bytes' in read ? decodeMessage(read.bytes) : read.value };

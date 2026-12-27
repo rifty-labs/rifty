@@ -1,9 +1,8 @@
-/** `fs-cp.js` and `v8-serdes.js` as files (ADR-0640): what reads each, what a missing or broken one says in every form of the API, and that the next call reads again. */
+/** `fs-cp.js` as a file (ADR-0640): what reads it, what a missing or broken one says in every form of the API, and that the next call reads again. */
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import nativeV8 from 'node:v8';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const at = (path: string) => fileURLToPath(new URL(`../src/builtins/${path}`, import.meta.url));
@@ -90,44 +89,5 @@ describe('fs-cp.js', () => {
     copyFileSync(FILE, join(directory, 'fs-cp.js'));
     fs.cpSync('/from', '/to', { recursive: true });
     expect(fs.readFileSync('/to/a.txt', 'utf8')).toBe('a');
-  });
-});
-
-describe('v8-serdes.js', () => {
-  const FILE = at('v8-serdes/generated/v8-serdes.js');
-  const v8Of = () => load('v8') as typeof nativeV8;
-  const value = { list: [1, 'two', new Map([[3n, new Date(0)]])] };
-  const calls = (v8: typeof nativeV8) => [
-    () => v8.serialize(value),
-    () => v8.deserialize(nativeV8.serialize(value)),
-    () => new v8.Serializer(),
-    () => new v8.Deserializer(nativeV8.serialize(value)),
-  ];
-
-  it('is read by the first serializer made, not by require, the classes or a subclass', () => {
-    const v8 = v8Of();
-    class Mine extends v8.DefaultSerializer {}
-    expect(Object.keys(v8.Serializer.prototype)).toEqual(
-      Object.keys(nativeV8.Serializer.prototype),
-    );
-    expect(Mine.prototype instanceof v8.Serializer).toBe(true);
-    for (const call of calls(v8))
-      expect(call).toThrow(failure('node:v8', 'v8-serdes.js', 'ENOENT'));
-    copyFileSync(FILE, join(directory, 'v8-serdes.js'));
-    expect(v8.serialize(value).equals(nativeV8.serialize(value))).toBe(true);
-    rmSync(join(directory, 'v8-serdes.js')); // not asked for again
-    expect(v8.deserialize(nativeV8.serialize(value))).toEqual(value);
-    const mine = new Mine();
-    mine.writeHeader();
-    mine.writeValue(value);
-    expect(mine.releaseBuffer().equals(nativeV8.serialize(value))).toBe(true);
-  });
-
-  it.each(broken(readFileSync(FILE, 'utf8')))('%s fails by name', (_name, text, reason) => {
-    const v8 = v8Of();
-    writeFileSync(join(directory, 'v8-serdes.js'), text);
-    for (const call of calls(v8)) expect(call).toThrow(failure('node:v8', 'v8-serdes.js', reason));
-    copyFileSync(FILE, join(directory, 'v8-serdes.js'));
-    expect(v8.deserialize(v8.serialize(value))).toEqual(value);
   });
 });

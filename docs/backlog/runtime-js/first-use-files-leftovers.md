@@ -31,9 +31,8 @@ Review of PR #1089, 2026-12-23, Chromium 148:
   the first use: `node:crypto` (scrypt, sha3), `node:domain`, `SourceMap` and `node-assert.js` (#1736) throw
   "could not load …"; Node works (measured 2026-12-27, Node 24.16.0). A replacement that calls the original
   (zone.js) loads all four and answers as Node, measured the same day. Declared, not chased (user, 2026-12-21).
-  `v8-serdes.js` alone also misreads a `String.prototype.charCodeAt` replaced by a wrong one: its tags are made as it runs.
   Two causes in the generators: esbuild's export helpers (`globalName`) call both as the file runs, gone where the
-  entry sets `module.exports` itself (`generate-host-script.mjs`: zlib, Brotli, `fs.cp`, v8, vm, module hooks); and
+  entry sets `module.exports` itself (`generate-host-script.mjs`: zlib, Brotli, `fs.cp`, vm, module hooks); and
   `keepNames`' `__name` reads `Object.defineProperty` from the realm or from `host.Object`, the live constructor.
 - A Vite 5 build needs `build.target: 'es2022'` too (before #1089 as well); README names only the
   dev server's option.

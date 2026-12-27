@@ -62,7 +62,8 @@ What each file brings:
 ### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
 
 Taken: the CommonJS lexer's JS text instead of its wasm (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
-(ADR-0687); 2026-12-27 the `v8` serializer, `fs.cp`, zlib's JS inside `zlib.wasm`, HTTP/2 names by rule (ADR-0640).
+(ADR-0687); 2026-12-27 `fs.cp`, zlib's and Brotli's JS inside their wasm, HTTP/2 names by rule (ADR-0640). Built and taken out: the `v8`
+serializer (−4.6): its classes stay behind, and a wrapper's frame costs the program's own in a stack (ADR-0640).
 
 Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
 use), then Node's web streams (`node-webstreams.js`, 77 136 / 20 028; −20.3), which only leave after them. Built without

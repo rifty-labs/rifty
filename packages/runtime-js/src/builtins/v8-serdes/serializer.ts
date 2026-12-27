@@ -1,4 +1,4 @@
-/** V8 13.6 `ValueSerializer`; `owner`: the program's `Serializer`, Node's delegate (`src/node_serdes.cc`). */
+/** `internalBinding('serdes').Serializer`: V8 13.6 `ValueSerializer` under Node's delegate (`src/node_serdes.cc`). */
 import { Buffer, primordials } from '@riftydev/io';
 import { types } from '../util-types.ts';
 import {
@@ -10,7 +10,6 @@ import {
   VIEW_BACKED_BY_RAB,
   VIEW_TAGS,
   argumentType,
-  ours,
 } from './wire.ts';
 
 const P = primordials as unknown as {
@@ -70,18 +69,13 @@ function refusal(value: unknown): string | undefined {
   }
 }
 
-export class ValueSerializer {
-  readonly #owner: Delegate;
+export class Serializer {
   #bytes = new Uint8Array(64);
   #view = new DataView(this.#bytes.buffer);
   #size = 0;
   #viewsAsHostObjects = false;
   readonly #ids = new Map<object, number>();
   readonly #transfers = new Map<ArrayBuffer, number>();
-
-  constructor(owner: object) {
-    this.#owner = owner as Delegate;
-  }
 
   /** Room for `count` more bytes; answers where they start. */
   #reserve(count: number): number {
@@ -154,9 +148,7 @@ export class ValueSerializer {
   }
 
   #refuse(message: string): never {
-    const make = this.#owner._getDataCloneError;
-    const error = make.call(this.#owner, message);
-    throw make === Error ? ours(error as Error) : error; // a function of the program's has its own stack
+    throw (this as unknown as Delegate)._getDataCloneError(message);
   }
 
   #object(value: unknown): void {
@@ -211,7 +203,7 @@ export class ValueSerializer {
     const keys = Object.keys(value);
     const proto = Object.getPrototypeOf(value);
     if (keys.length === 0 && proto !== Object.prototype && proto !== null) {
-      if (this.#owner._refusesPlatformObjects)
+      if ((this as unknown as Delegate)._refusesPlatformObjects)
         this.#refuse(`${P.ObjectPrototypeToString(value)} is a platform object.`);
       const message = refusal(value); // no property to read: the probe runs no guest code
       // V8 names a refused kind so; a host class (`URL`) is Blink's refusal, a plain object to Node.
@@ -296,7 +288,7 @@ export class ValueSerializer {
   #error(value: Error): void {
     // A `DOMException` is an Error to V8, a class of its own to a clone.
     if (
-      this.#owner._refusesPlatformObjects &&
+      (this as unknown as Delegate)._refusesPlatformObjects &&
       P.ObjectPrototypeToString(value) === '[object DOMException]'
     )
       this.#refuse('DOMException is a platform object.');
@@ -324,10 +316,9 @@ export class ValueSerializer {
 
   #arrayBuffer(value: ArrayBuffer): void {
     if (types.isSharedArrayBuffer(value)) {
-      const getId = this.#owner._getSharedArrayBufferId;
-      if (typeof getId !== 'function')
-        throw ours(new Error('#<SharedArrayBuffer> could not be cloned.'));
-      const id = getId.call(this.#owner, value) >>> 0;
+      const getId = (this as unknown as Delegate)._getSharedArrayBufferId;
+      if (typeof getId !== 'function') throw new Error('#<SharedArrayBuffer> could not be cloned.');
+      const id = getId.call(this, value) >>> 0;
       this.#byte(TAG.sharedArrayBuffer);
       this.#varint(id);
       return;
@@ -354,10 +345,10 @@ export class ValueSerializer {
   #arrayBufferView(value: ArrayBufferView): void {
     if (this.#viewsAsHostObjects) {
       this.#byte(TAG.hostObject);
-      const write = this.#owner._writeHostObject;
+      const write = (this as unknown as Delegate)._writeHostObject;
       if (typeof write !== 'function')
-        throw ours(new Error(`${Object.prototype.toString.call(value)} could not be cloned.`));
-      write.call(this.#owner, value);
+        throw new Error(`${Object.prototype.toString.call(value)} could not be cloned.`);
+      write.call(this, value);
       return;
     }
     const name = types.isDataView(value)

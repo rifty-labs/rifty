@@ -6,34 +6,28 @@ import { promisify } from 'node:util';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 /**
- * `fs-cp.js` and `v8-serdes.js` (ADR-0640) on the headerless host: read by the first copied tree and the
- * first serializer of a program or a child process, as real Node; a program that only loads the modules
- * reads nothing; a file that does not come fails that call by name, and the next program reads again.
+ * `fs-cp.js` (ADR-0640) on the headerless host: read by the first copied tree of a program or a child
+ * process, as real Node; a program that only loads the module reads nothing; a file that does not come
+ * fails that call by name, and the next program reads again.
  */
 const root = process.cwd().replaceAll('\\', '/');
-const ASSETS = /\/(?:fs-cp|v8-serdes)\.js$/u;
+const ASSETS = /\/fs-cp\.js$/u;
 // Playwright shows and routes a worker's requests on Chromium only.
 const ROUTE_ONLY_CHROMIUM = 'route() does not see worker requests on this engine';
 
 const files = {
   'load.cjs': `
 const fs = require('node:fs');
-const v8 = require('node:v8');
-class Mine extends v8.DefaultSerializer {}
 fs.copyFileSync('load.cjs', 'loaded.txt');
-console.log(typeof fs.cpSync, typeof v8.serialize, Mine.prototype instanceof v8.Serializer, Object.keys(v8.Deserializer.prototype));
+console.log(typeof fs.cpSync, typeof fs.promises.cp);
 `,
   'use.cjs': `
 const fs = require('node:fs');
-const v8 = require('node:v8');
 fs.mkdirSync('tree/in', { recursive: true });
 fs.writeFileSync('tree/in/a.txt', 'a');
 fs.symlinkSync('a.txt', 'tree/in/link');
 fs.cpSync('tree', 'copied', { recursive: true, filter: (from) => !from.endsWith('b') });
 console.log(fs.readdirSync('copied', { recursive: true }).sort(), fs.readFileSync('copied/in/link', 'utf8'));
-const value = { map: new Map([[1n, [new Date(0), /x/gu]]]), bytes: new Uint8Array([1, 2]) };
-const bytes = v8.serialize(value);
-console.log(bytes.toString('hex'), v8.deserialize(bytes));
 fs.cp('tree', 'tree/in/deep', { recursive: true }, (error) => console.log(error.code));
 `,
   'child.cjs': `
@@ -44,16 +38,14 @@ child.on('close', (code) => console.log('child-close', code));
 `,
   'missing.cjs': `
 const fs = require('node:fs');
-const v8 = require('node:v8');
 fs.mkdirSync('tree', { recursive: true });
-for (const call of [() => fs.cpSync('tree', 'none', { recursive: true }), () => v8.serialize(1), () => new v8.Deserializer(Buffer.alloc(2))])
-  try { call(); console.log('no throw'); } catch (error) { console.log(error.message); }
+try { fs.cpSync('tree', 'none', { recursive: true }); console.log('no throw'); } catch (error) { console.log(error.message); }
 fs.promises.cp('tree', 'none', { recursive: true }).catch((error) => console.log(error.message, fs.existsSync('none')));
 `,
 };
 
 async function nodeStdout(name: string): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-cp-v8-'));
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-cp-'));
   try {
     for (const [file, source] of Object.entries(files)) writeFileSync(join(dir, file), source);
     const env = { ...process.env, FORCE_COLOR: '0' };
@@ -102,7 +94,7 @@ test.afterEach(({ page }) =>
 );
 
 for (const first of ['use.cjs', 'child.cjs']) {
-  test(`the first use comes from ${first}: as Node; loading the modules reads no file`, async ({
+  test(`the first use comes from ${first}: as Node; loading the module reads no file`, async ({
     page,
     browserName,
   }) => {
@@ -116,7 +108,7 @@ for (const first of ['use.cjs', 'child.cjs']) {
       exitCode: 0,
       stdout: await nodeStdout(first),
     });
-    if (browserName === 'chromium') expect(requests).toEqual(['/fs-cp.js', '/v8-serdes.js']);
+    if (browserName === 'chromium') expect(requests).toEqual(['/fs-cp.js']);
   });
 }
 
@@ -141,14 +133,13 @@ for (const [name, reason, block] of [
     const missing = await run(page, 'node missing.cjs');
     expect(missing).toMatchObject({ exitCode: 0 });
     const lines = missing.stdout.trimEnd().split('\n');
-    expect(lines.length).toBe(4);
-    for (const [i, file] of ['fs-cp', 'v8-serdes', 'v8-serdes', 'fs-cp'].entries()) {
-      const neededBy = file === 'fs-cp' ? 'fs.cp()' : 'node:v8';
-      expect(lines[i]).toContain(`rifty: ${neededBy} could not load ${file}.js (http:`);
-      expect(lines[i]).toContain(reason);
-      expect(lines[i]).toContain(`Serve @riftydev/runtime-js/${file}.js there, or set`);
+    expect(lines.length).toBe(2);
+    for (const line of lines) {
+      expect(line).toContain('rifty: fs.cp() could not load fs-cp.js (http:');
+      expect(line).toContain(reason);
+      expect(line).toContain('Serve @riftydev/runtime-js/fs-cp.js there, or set');
     }
-    expect(lines[3]?.endsWith(' false')).toBe(true);
+    expect(lines[1]?.endsWith(' false')).toBe(true);
     await page.context().unroute(ASSETS);
     expect(await run(page, 'node use.cjs')).toMatchObject({
       exitCode: 0,

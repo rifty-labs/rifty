@@ -1,4 +1,4 @@
-/** V8 13.6 `ValueDeserializer`; `owner`: the program's `Deserializer`, Node's delegate (`src/node_serdes.cc`). */
+/** `internalBinding('serdes').Deserializer`: V8 13.6 `ValueDeserializer` under Node's delegate (`src/node_serdes.cc`). */
 import { Buffer } from '@riftydev/io';
 import { types } from '../util-types.ts';
 import {
@@ -10,7 +10,6 @@ import {
   VIEW_BACKED_BY_RAB,
   VIEW_TAGS,
   argumentType,
-  ours,
 } from './wire.ts';
 
 /** V8's `Nothing`: the data is invalid; `readValue` turns it into its one error. */
@@ -37,8 +36,8 @@ const viewConstructor = (tag: number): ViewConstructor | undefined => {
   return undefined;
 };
 
-export class ValueDeserializer {
-  readonly #owner: Delegate;
+export class Deserializer {
+  readonly buffer: ArrayBufferView;
   readonly #data: Buffer;
   #at = 0;
   #version = 0;
@@ -48,10 +47,10 @@ export class ValueDeserializer {
   readonly #objects: object[] = [];
   readonly #transfers = new Map<number, ArrayBufferLike>();
 
-  constructor(owner: object, buffer: ArrayBufferView) {
+  constructor(buffer: ArrayBufferView) {
     if (!ArrayBuffer.isView(buffer))
       throw argumentType('buffer must be a TypedArray or a DataView');
-    this.#owner = owner as Delegate;
+    this.buffer = buffer;
     this.#data = Buffer.from(buffer.buffer as ArrayBuffer, buffer.byteOffset, buffer.byteLength);
   }
 
@@ -212,7 +211,7 @@ export class ValueDeserializer {
       case TAG.arrayBufferTransfer:
         return this.#add(this.#transfers.get(this.#varint()) ?? invalid());
       case TAG.sharedArrayBuffer:
-        throw ours(new Error(DATA_ERROR)); // Node's delegate names none
+        throw new Error(DATA_ERROR); // Node's delegate names none
       case TAG.error:
         return this.#error();
       case TAG.hostObject:
@@ -332,11 +331,11 @@ export class ValueDeserializer {
 
   #hostObject(): object {
     const id = this.#nextId++;
-    const read = this.#owner._readHostObject;
-    if (typeof read !== 'function') throw ours(new Error(DATA_ERROR));
-    const value: unknown = read.call(this.#owner);
+    const read = (this as unknown as Delegate)._readHostObject;
+    if (typeof read !== 'function') throw new Error(DATA_ERROR);
+    const value: unknown = read.call(this);
     if ((typeof value !== 'object' || value === null) && typeof value !== 'function')
-      throw ours(new TypeError('readHostObject must return an object'));
+      throw new TypeError('readHostObject must return an object');
     return this.#add(value, id);
   }
 
@@ -345,7 +344,7 @@ export class ValueDeserializer {
     try {
       return read();
     } catch (error) {
-      throw error === INVALID ? ours(new Error(`${name}() failed`)) : error;
+      throw error === INVALID ? new Error(`${name}() failed`) : error;
     }
   }
 
@@ -359,9 +358,7 @@ export class ValueDeserializer {
       }
     }
     if (this.#version < OLDEST || this.#version > VERSION)
-      throw ours(
-        new Error('Unable to deserialize cloned data due to invalid or unsupported version.'),
-      );
+      throw new Error('Unable to deserialize cloned data due to invalid or unsupported version.');
     return true;
   }
 
@@ -373,7 +370,7 @@ export class ValueDeserializer {
       return this.#version > 0 || this.#at === this.#data.length ? value : invalid();
     } catch (error) {
       if (error !== INVALID) throw error;
-      if (this.#version !== 13 || this.#brokenVersion13) throw ours(new Error(DATA_ERROR));
+      if (this.#version !== 13 || this.#brokenVersion13) throw new Error(DATA_ERROR);
       this.#brokenVersion13 = true;
       this.#at = start;
       return this.readValue();
@@ -399,7 +396,7 @@ export class ValueDeserializer {
     let value = 0n;
     for (let shift = 0n; ; shift += 7n) {
       const byte = this.#data[this.#at];
-      if (byte === undefined) throw ours(new Error('ReadUint64() failed'));
+      if (byte === undefined) throw new Error('ReadUint64() failed');
       if (shift >= 64n) break;
       this.#at++;
       value |= BigInt(byte & 0x7f) << shift;

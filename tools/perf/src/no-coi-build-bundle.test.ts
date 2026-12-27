@@ -17,7 +17,6 @@ const SCRIPTS = [
   'node-domain',
   'node-glob',
   'node-source-map',
-  'v8-serdes',
   'vm-engine',
 ];
 for (const name of SCRIPTS) writeFileSync(join(dist, `${name}.js`), 'export {};');
@@ -33,7 +32,6 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-domain.js',
       '/worker/node-glob.js',
       '/worker/node-source-map.js',
-      '/worker/v8-serdes.js',
       '/worker/vm-engine.js',
       '/worker/zlib.wasm',
     ]);

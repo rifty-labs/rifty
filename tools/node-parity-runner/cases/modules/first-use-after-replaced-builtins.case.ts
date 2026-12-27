@@ -5,7 +5,6 @@ export default {
   patchesSharedRealm: true,
   code: `
     const fs = require('node:fs');
-    const v8 = require('node:v8');
     const zlib = require('node:zlib');
     fs.mkdirSync('from');
     fs.writeFileSync('from/a.txt', 'a');
@@ -47,9 +46,5 @@ export default {
       replaceObject();
       fs.cpSync('from', 'to', { recursive: true });
     }, () => fs.readFileSync('to/a.txt', 'utf8'));
-    first('v8', () => {
-      replaceObject();
-      bytes = v8.serialize(7);
-    }, () => bytes.toString('hex'));
   `,
 } satisfies ParityCase;

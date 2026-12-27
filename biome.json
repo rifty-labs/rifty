@@ -53,7 +53,6 @@
       "packages/runtime-js/src/builtins/vm/generated/**",
       "packages/runtime-js/src/module-loader/generated/module-hooks.js",
       "packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js",
-      "packages/runtime-js/src/builtins/v8-serdes/generated/v8-serdes.js",
       "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.js",
       "packages/runtime-js/src/source-maps/generated/**",
       "tools/publishing/node-source-map/vendor/**",

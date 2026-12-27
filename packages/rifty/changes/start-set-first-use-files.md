@@ -1,1 +1,1 @@
-- The no-COI toolchain reads `fs-cp.js` (4 KB gzipped) at a program's first `fs.cp` and `v8-serdes.js` (6 KB) at its first `v8.serialize` or `Serializer`: serve them with `zlib.wasm` (README, "Files read on first use"). `zlib.wasm` and `brotli.wasm` now carry their JS: serve the ones of this release.
+- The no-COI toolchain reads `fs-cp.js` (4 KB gzipped) at a program's first `fs.cp`: serve it with `zlib.wasm` (README, "Files read on first use"). `zlib.wasm` and `brotli.wasm` now carry their JS: serve the ones of this release.
