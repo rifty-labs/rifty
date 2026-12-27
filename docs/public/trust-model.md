@@ -17,12 +17,19 @@ hard containment.
   isolation.
 - Service Worker preview routing and BroadcastChannel/MessagePort bridges are origin-scoped
   browser coordination mechanisms. They are not network sandboxes.
+- Guest code runs on the page's origin, and its `WebSocket` takes the cookies of the page's user to the
+  page's site. A site with a login opens rifty on a separate site, another registrable domain:
+  [SDK README](../../packages/rifty/README.md#requirements-read-this-first), measured in
+  [compat http](compat/http.md), "External WebSocket client egress".
 
 ## Current operator controls
 
 The current host controls are cooperative lifecycle controls:
 
-- `sandbox.dispose()` tears down the SDK runtime Worker created by `createSandbox()`.
+- `sandbox.dispose()` tears down the SDK runtime Worker created by `createSandbox()`. On OPFS
+  storage (toolchain mode) it first waits for the Worker's writes (up to 1 s for an unanswering Worker, 30 s in
+  total): until its promise settles guest code still runs, and its servers answer the origin's
+  other realms (`packages/rifty/README.md`).
 - Kernel Worker handles expose kill/terminate paths for Worker-backed child processes.
 - Runtime reset paths clear runtime-side state where exposed by the host API.
 

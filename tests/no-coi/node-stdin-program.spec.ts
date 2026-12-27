@@ -6,6 +6,7 @@ import {
   splitTold,
 } from '../fixtures/node-command-line-acceptance.ts';
 import {
+  NO_COI_STDIN_LINES,
   STDIN_PROGRAM_FILES,
   STDIN_PROGRAM_LINES,
   nodeStdinProgramResults,
@@ -17,7 +18,7 @@ for (const { title, files, lines } of [
   {
     title: 'node runs the program on stdin as Node does',
     files: STDIN_PROGRAM_FILES,
-    lines: STDIN_PROGRAM_LINES,
+    lines: [...STDIN_PROGRAM_LINES, ...NO_COI_STDIN_LINES],
   },
   {
     title: 'node takes its command line as Node does',

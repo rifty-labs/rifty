@@ -305,6 +305,40 @@ for (const row of rows) {
   }
 }
 
+test('a package.json one runtime.eval writes is seen by the next', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const said = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/own/x.js', 'module.exports = "own"');
+        for (const code of [
+          `own('./x.js')`,
+          `(require('node:fs').writeFileSync('/own/package.json', '{"name":"me","exports":"./x.js"}'), 'written')`,
+          `own('me')`,
+        ]) {
+          const ran = await sandbox.runtime.eval(
+            `{ const own = require('node:module').createRequire('/own/a.js'); require('node:fs').appendFileSync('/said', ${code} + ' '); }`,
+          );
+          if (!ran.ok) return ran.error.message;
+        }
+        return await sandbox.fs.readFile('/said', 'utf8');
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(said).toBe('own written own ');
+});
+
 test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) => {
   test.setTimeout(120_000);
   const row = rows[0]!;

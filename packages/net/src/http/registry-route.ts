@@ -30,7 +30,7 @@ const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie'
 /** Only the host can opt a public origin into its registry route. */
 export async function fetchHttp(
   url: string,
-  init: RequestInit & { headers: readonly (readonly [string, string])[] },
+  init: RequestInit & { headers: [string, string][] },
   lifetime?: 'socket',
 ): Promise<Response> {
   const target = new URL(url);
@@ -55,6 +55,8 @@ export async function fetchHttp(
     base.pathname = base.pathname.replace(/\/$/, '') + target.pathname;
     base.search = target.search;
     destination = base.href;
+    // The program's is of the address it asked, not of the one its request goes to.
+    init.headers = init.headers.filter(([name]) => name.toLowerCase() !== 'host');
     init.credentials = 'omit';
     init.referrerPolicy = 'no-referrer';
     init.redirect = 'manual';
