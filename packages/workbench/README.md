@@ -268,7 +268,7 @@ while storage saves it. If storage refuses it, the next run tries again.
 
 Reopening uses the usual saved-project restore rules, even if you closed before running.
 The option applies to rifty's npm, including fallback mode. Original npm and Playground
-keep their own install behavior. Snapshot-only rejects the option (ADR-0686).
+keep their own install behavior. Snapshot-only rejects the option (ADR-0693).
 
 ## Original npm and npx (provisional)
 

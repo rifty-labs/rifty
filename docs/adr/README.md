@@ -324,7 +324,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
 | 0635 | A project opens without its packages, and the user restores them |
-| 0686 | Run the first Workbench install in the terminal on request |
+| 0693 | Run the first Workbench install in the terminal on request |
 
 ### toolchain-build
 

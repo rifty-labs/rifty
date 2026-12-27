@@ -1,4 +1,4 @@
-# ADR 0686: Run the first Workbench install in the terminal on request
+# ADR 0693: Run the first Workbench install in the terminal on request
 
 Status: Accepted
 Date: 2026-12
