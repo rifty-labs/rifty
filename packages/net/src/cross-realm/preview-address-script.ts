@@ -37,7 +37,8 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
  * neither sees it nor forbids it by a CSP, and may leave: then the next download removes the frame, as
  * Chromium runs no timer a page that is gone has set, on the host's window neither. `navigateerror`
- * comes when every listener of the program has had its chance to cancel; ours is not the program's to see.
+ * comes when every listener of the program has had its chance to cancel; ours is not the program's to
+ * see. One that comes while they still run is of a navigation the program starts: that ends the download.
  *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
@@ -75,7 +76,7 @@ const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_
 const prefix = own.replace(/\\d+$/, '');
 let path = url.slice(location.origin.length);
 if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))) path = own + path;
-frame.hidden = true;
+frame.style.display = 'none';
 frame.referrerPolicy = 'no-referrer';
 frame.dataset.riftyDownload = Date.now();
 frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name) + mark + path : path + mark);
@@ -107,7 +108,6 @@ Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preven
 on('navigateerror', (e) => {
 const file = download;
 went = download = 0;
-// A navigation the program starts while it hears of the download ends it.
 if (!file || file.off || file.e.eventPhase) return;
 e.stopImmediatePropagation();
 save(file);

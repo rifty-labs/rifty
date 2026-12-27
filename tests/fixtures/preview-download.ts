@@ -225,15 +225,20 @@ export async function frameGoes(page: Page, open: (path: string) => Promise<Fram
   });
   await frame.locator('text=body of html').waitFor();
   await page.clock.fastForward(6 * 60_000);
-  // The host may have its files elsewhere.
+  // The host may have its files elsewhere, and a style for its frames.
   await save(() =>
     page.evaluate(() => {
-      document.head.append(document.createElement('base'));
+      document.head.append(document.createElement('base'), document.createElement('style'));
       (document.querySelector('base') as HTMLBaseElement).href = 'http://127.0.0.1:9/';
+      (document.head.lastChild as HTMLStyleElement).textContent = 'iframe { display: block }';
     }),
   );
   expect(await frames.count()).toBe(1);
-  await page.evaluate(() => document.querySelector('base')?.remove());
+  expect(await frames.boundingBox()).toBeNull();
+  await page.evaluate(() => {
+    document.querySelector('base')?.remove();
+    document.head.lastChild?.remove();
+  });
 }
 
 /** The rows of a real Node server in the same browser; it serves until `use` ends. */

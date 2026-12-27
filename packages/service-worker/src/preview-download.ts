@@ -6,9 +6,9 @@ import { PREVIEW_DOWNLOAD_MARK } from '@riftydev/io';
 import { REDIRECTS, escapeBytes } from './preview-redirect.ts';
 
 /** What to save, for a request of such a frame; null for any other. */
-export function downloadUrl({ mode, destination, url }: Request): URL | null {
+export function downloadUrl({ destination, url }: Request): URL | null {
   const [named, path] = url.split(PREVIEW_DOWNLOAD_MARK);
-  return mode === 'navigate' && destination === 'iframe' && /^(\/|$)/.test(path ?? '-')
+  return destination === 'iframe' && /^(\/|$)/.test(path ?? '-')
     ? new URL(path || (named as string), url)
     : null;
 }
