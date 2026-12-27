@@ -37,6 +37,30 @@ setTimeout(() => console.log('never'), 5);
 throw new Error('stdin failure');
 `,
   'syntax.txt': 'const a = 1;\nconst b = ;\n',
+  'input.txt': 'a\nb\n',
+  'main.js': `const c = require('child_process').spawn(process.execPath, ['child.js']);
+c.stdout.pipe(process.stdout);
+c.stdin.end('a');
+`,
+  'child.js': `process.on('uncaughtException', e => console.log(e.message));
+process.stdin.on('data', () => { throw new Error('x'); });
+`,
+  'recover.cjs': `process.on('uncaughtException', e => console.log('caught', e.message));
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => { throw new Error(JSON.stringify(chunk)); });
+process.stdin.on('end', () => console.log('done'));
+if (process.stdin.isTTY) console.log('ready');
+`,
+  'resume.cjs': `const input = process.stdin;
+let bytes = 0;
+process.on('uncaughtException', e => console.log(e.message));
+input.on('data', chunk => {
+  if (!bytes) setTimeout(() => { input.pause(); input.resume(); }, 50);
+  bytes += chunk.length;
+  throw new Error('read ' + bytes);
+});
+input.on('end', () => console.log('done'));
+`,
   'parent.cjs': `const { spawn } = require('child_process');
 const child = spawn('node', ['-', 'from parent'], { stdio: ['pipe', 'pipe', 'inherit'] });
 child.stdout.on('data', (d) => process.stdout.write('child: ' + d));
@@ -47,6 +71,12 @@ child.stdin.end('process.exitCode = 6');
 };
 
 export const STDIN_PROGRAM_LINES: readonly string[] = [
+  'node main.js',
+  "printf 'a\\nb\\n' | node recover.cjs",
+  'node recover.cjs < input.txt',
+  'node resume.cjs < input.txt',
+  'printf a > one && node resume.cjs < one',
+  `node -e "require('fs').writeFileSync('big', Buffer.alloc(200000))" && node resume.cjs < big`,
   'echo "console.log(1)" | node',
   'node - a b < edit.txt',
   'cat esm.txt | node',

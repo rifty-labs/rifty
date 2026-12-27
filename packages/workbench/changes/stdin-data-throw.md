@@ -1,0 +1,1 @@
+- Without cross-origin isolation, Node commands read redirected files in chunks of up to 64 KiB. After a handled throw from a stdin data listener, a file waits for another read while a pipe keeps flowing.
