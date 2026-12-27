@@ -70,6 +70,8 @@ export interface OwnerPackageStateOptions {
   readonly install?: InstallFn;
   /** Storage kept an install in a project that opened without its packages (ADR-0635). */
   readonly onPackagesRestored?: () => void;
+  /** A deferred install can run from memory before storage settles (ADR-0686). */
+  readonly onInstallPending?: (pending: boolean) => void;
   /** Optional consumer finalization, settled within the first installation. */
   readonly finalizeFirstInstall?: (input: OwnerInitialInstall) => Promise<boolean>;
   readonly resolverUrl?: () => string | undefined;

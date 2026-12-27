@@ -79,6 +79,7 @@ export type WorkbenchOwnerProjectRuntimeOutput =
   | { readonly type: 'preview'; readonly frame: ProjectPreviewOutput }
   | { readonly type: 'vfs'; readonly frame: ProjectVfsOutput }
   | { readonly type: 'packages-restored' }
+  | { readonly type: 'install-pending'; readonly pending: boolean }
   | { readonly type: 'playground-tools'; readonly frame: OwnerPlaygroundSessionToolsFrame };
 
 export interface WorkbenchOwnerProjectRuntime {
@@ -274,6 +275,9 @@ export function createWorkbenchOwnerController(
         return;
       case 'vfs':
         send({ type: 'workbench:project-vfs', projectToken, frame: output.frame });
+        return;
+      case 'install-pending':
+        send({ type: 'workbench:project-install-pending', projectToken, pending: output.pending });
         return;
       case 'packages-restored':
         send({ type: 'workbench:project-packages-restored', projectToken });

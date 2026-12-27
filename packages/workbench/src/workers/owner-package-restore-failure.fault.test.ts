@@ -60,8 +60,8 @@ const companions = async (url: string): Promise<Response> => {
 
 afterEach(resetSyncMirror);
 
-/** A project saved with kleur installed, real installer and packages; `flush` and network can fail. */
-async function savedProject({ runsScripts = false } = {}) {
+/** Saved with kleur or fresh with ms. Real installer and packages. Faults at storage and network. */
+async function savedProject({ runsScripts = false, defer = false } = {}) {
   const pair = createMemoryFs();
   const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
     ownerEpoch: 'owner-package-restore-failure',
@@ -86,6 +86,7 @@ async function savedProject({ runsScripts = false } = {}) {
     total: 7,
   });
   const onPackagesRestored = vi.fn();
+  const onInstallPending = vi.fn();
   const state = createOwnerPackageState({
     vfs: new SyncMirrorVfs(),
     fsSync: followingOwnerAuthority(authority, links),
@@ -109,6 +110,7 @@ async function savedProject({ runsScripts = false } = {}) {
     ),
     install: (options) => install(options as InstallOptions),
     onPackagesRestored,
+    onInstallPending,
     resolverUrl: () => undefined,
     resolverBundleBaseUrl: () => undefined,
     resolverPin: () => undefined,
@@ -147,11 +149,20 @@ async function savedProject({ runsScripts = false } = {}) {
   );
   const claimsInstall = () => authority.existsSync(installStampPath(ROOT));
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
-  write('/package.json', KLEUR);
+  write('/package.json', defer ? manifest({ ms: '2.0.0' }) : KLEUR);
   write('/src/main.js', 'user source\n');
-  expect(await open()).toMatchObject({ outcome: 'installed' });
-  await state.quiesce();
-  expect(claimsInstall()).toBe(true);
+  if (defer) {
+    expect(
+      await state.activateAndEnsure({
+        ...currentWorkbenchPackageConfig(SAVED, ROOT, links),
+        firstMaterialization: { kind: 'install' },
+      }),
+    ).toMatchObject({ kind: 'install' });
+  } else {
+    expect(await open()).toMatchObject({ outcome: 'installed' });
+    await state.quiesce();
+    expect(claimsInstall()).toBe(true);
+  }
   return {
     authority,
     claims: installStampClaims,
@@ -159,6 +170,7 @@ async function savedProject({ runsScripts = false } = {}) {
     claimsInstall,
     faults,
     onPackagesRestored,
+    onInstallPending,
     open,
     shell,
     state,
@@ -248,6 +260,32 @@ const FAILURES: readonly {
     fix: ({ write }) => write('/package.json', KLEUR),
   },
 ];
+
+it('reopening before the first run restores at open without notifying the closed session', async () => {
+  const project = await savedProject({ defer: true });
+  expect(await project.open()).toMatchObject({ outcome: 'installed' });
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect(project.onPackagesRestored).not.toHaveBeenCalled();
+});
+
+it('retries a deferred install whose generated lock did not reach storage', async () => {
+  const project = await savedProject({ defer: true });
+  const lock = `${ROOT}/package-lock.json`;
+  project.faults.fullAt = lock;
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  const refused = project.authority.versionOf(lock);
+  expect(refused).toBeTruthy();
+  expect(JSON.parse(decode(project.claims.read(ROOT)!))).toMatchObject({ durability: 'pending' });
+
+  project.faults.fullAt = '';
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.authority.versionOf(lock)).not.toBe(refused);
+  expect(project.onInstallPending.mock.calls).toEqual([[false], [true], [false]]);
+  expect(project.onPackagesRestored).not.toHaveBeenCalled();
+  expect(await project.open()).toMatchObject({ outcome: 'existing' });
+});
 
 describe('a saved project whose packages cannot be restored', () => {
   it.each(FAILURES)(
