@@ -38,6 +38,7 @@ async function startBin(
     readonly files: Readonly<Record<string, string>>;
     readonly bin: string;
     readonly args?: readonly string[];
+    readonly startupTimeoutMs?: number;
     readonly install?: boolean;
     readonly evalBefore?: string;
     /** Runs while the start is asked for, not awaited: its output is not the bin's. */
@@ -76,6 +77,7 @@ async function startBin(
             binPath: `${root}/node_modules/.bin/${input.bin}`,
             args: input.args ?? [],
             port,
+            ...(input.startupTimeoutMs && { startupTimeoutMs: input.startupTimeoutMs }),
           })
           .then(
             async ({ previewUrl }) => ({ started: await (await fetch(previewUrl)).text() }),
@@ -350,15 +352,15 @@ test('the error carries the output of the bin alone', async ({ page }) => {
 test('startBin of a bin that lives on without the port rejects at the limit, naming what it listens on', async ({
   page,
 }) => {
-  const outcome = await startBin(
-    page,
-    asBin(
+  const outcome = await startBin(page, {
+    ...asBin(
       'cli.cjs',
       "require('node:http').createServer(() => {}).listen(5197, () => console.log('on 5197'));",
     ),
-  );
+    startupTimeoutMs: 5_000,
+  });
   expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
-    message: `resident bin did not listen on port ${PORT} within 10000ms (it listens on 5197)`,
+    message: `resident bin did not listen on port ${PORT} within 5000ms (it listens on 5197); startBin's startupTimeoutMs gives it longer`,
     stdout: 'on 5197\n',
   });
 });

@@ -13,7 +13,7 @@ Date: 2026-12
 
 1. **A child tells its open ports**, the whole set, once per turn and only when it changed, on the host port it has (ADR-0673 §1); no answer, no numbering. A port closed in the turn that opened it is not told. The end of a child takes its ports back.
 2. **The program is what its launch started.** The owner keeps for each child the one of its own realm it descends from. Those there before the launch (a `runtime.eval`'s) are another program: their port is not taken for the server's.
-3. **`startBin` waits for the port** in the program or its processes, up to the 10 s it had; a port the program closed again is not foreign, the wait goes on. The refusal names every port the program does have (a dev server that took the next free one).
+3. **`startBin` waits for the port** in the program or its processes, up to `startupTimeoutMs`, its own option, 30 s unless given: real `next dev` listens after 4–9 s on two to eight cores and 11 s on one (2026-12-27), and the 10 s it had refused it on a CI runner. A program that ended is refused at once, as before. The error names the option. A port the program closed again is not foreign, the wait goes on. The refusal names every port the program does have (a dev server that took the next free one).
 4. The program's end stays ADR-0691's: a child holds it while it lives. A child with the port that dies while its parent lives (`next dev` starts its server anew) ends nothing: the preview answers 502 until the next one listens.
 
 Rejected: asking the lock's holder over a channel. The owner makes and ends every child's Worker already, so it knows whose it is without a question.

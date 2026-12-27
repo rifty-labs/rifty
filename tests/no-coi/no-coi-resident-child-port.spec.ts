@@ -127,10 +127,12 @@ test('no-COI: startBin does not take the port of another program', async ({ page
            }).then(({ statusCode }) => statusCode)`,
         );
         const start = (args: string[]) =>
-          sandbox.toolchain.startBin({ cwd: '/app', binPath, args, port }).then(
-            () => 'started',
-            (error: Error) => error.message,
-          );
+          sandbox.toolchain
+            .startBin({ cwd: '/app', binPath, args, port, startupTimeoutMs: 5_000 })
+            .then(
+              () => 'started',
+              (error: Error) => error.message,
+            );
         return { other, start: await start([String(port + 1), 'fork']) };
       } finally {
         sandbox.dispose();
@@ -144,7 +146,7 @@ test('no-COI: startBin does not take the port of another program', async ({ page
   );
   expect(seen.other).toMatchObject({ ok: true });
   expect(seen.start).toBe(
-    `resident bin did not listen on port ${PORT} within 10000ms (it listens on ${PORT + 1})`,
+    `resident bin did not listen on port ${PORT} within 5000ms (it listens on ${PORT + 1}); startBin's startupTimeoutMs gives it longer`,
   );
 });
 

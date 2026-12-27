@@ -33,6 +33,11 @@ import { declaredGapCause } from './declared-gap-cause.ts';
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
+/** To listen, unless the caller gives another. */
+const LISTEN_LIMIT_MS = 30_000;
+/** To save what an ended program wrote. */
+const SAVE_LIMIT_MS = 10_000;
+
 export interface ResidentNodeEntryInput {
   readonly vfs: FsSync;
   readonly cwd: string;
@@ -42,7 +47,7 @@ export interface ResidentNodeEntryInput {
   readonly requestedPort: number;
   /** Before the process's end is told. `limit` rejects. */
   readonly saveWrites: (limit: Promise<never>) => Promise<void>;
-  readonly timeoutMs?: number;
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface StartedResidentNodeEntry {
@@ -128,8 +133,10 @@ async function waitForLivePort(
   const saved = () =>
     saveWrites(
       new Promise((_, late) => {
-        const error = new Error(`storage did not take what it wrote last within ${timeoutMs} ms`);
-        hostSetTimeout(() => late(error), timeoutMs);
+        const error = new Error(
+          `storage did not take what it wrote last within ${SAVE_LIMIT_MS} ms`,
+        );
+        hostSetTimeout(() => late(error), SAVE_LIMIT_MS);
       }),
     );
   const ownPorts = () => listPorts().filter((open) => isPortRegisteredBy(open, owner));
@@ -161,7 +168,9 @@ async function waitForLivePort(
         const others = programPorts();
         const listens = others.length === 0 ? '' : ` (it listens on ${others.join(', ')})`;
         reject(
-          new Error(`resident bin did not listen on port ${port} within ${timeoutMs}ms${listens}`),
+          new Error(
+            `resident bin did not listen on port ${port} within ${timeoutMs}ms${listens}; startBin's startupTimeoutMs gives it longer`,
+          ),
         );
       }, timeoutMs);
       ended.catch(async (end: unknown) => {
@@ -221,7 +230,7 @@ export async function startResidentNodeEntry(
     owner,
     children,
     completion,
-    input.timeoutMs ?? 10_000,
+    input.timeoutMs ?? LISTEN_LIMIT_MS,
     input.saveWrites,
     stderrWrite,
   );

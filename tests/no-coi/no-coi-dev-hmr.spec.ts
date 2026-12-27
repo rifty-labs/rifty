@@ -495,6 +495,7 @@ test('resident start rejects pre-bound and wrong-port ownership without false re
           binPath: '/port-proof/node_modules/.bin/plain-dev',
           args: [],
           port: 5191,
+          startupTimeoutMs: 5_000,
         });
       } catch (error) {
         failure = { name: (error as Error).name, message: (error as Error).message };
