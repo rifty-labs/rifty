@@ -37,10 +37,8 @@ export async function proveEditorFaults(browser, url) {
   await page.addStyleTag({
     content: '.code { border: 3px solid currentColor } .project-files { color: #324567 }',
   });
-  await expect(page.getByRole('region', { name: 'Project files' })).toHaveCSS(
-    'color',
-    'rgb(50, 69, 103)',
-  );
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files).toHaveCSS('color', 'rgb(50, 69, 103)');
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
   await button('New file').click();
@@ -70,6 +68,23 @@ export async function proveEditorFaults(browser, url) {
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.insertText('X');
+  await expect(saved).toBeEnabled();
+  const mounted = await page.locator('.code .monaco-editor').elementHandle();
+  const section = page.locator('.code');
+  await page.evaluate(() => {
+    document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor');
+    document.body.style.setProperty('--rifty-files-color', '#127');
+  });
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  await expect(files).toHaveCSS('color', 'rgb(17, 34, 119)');
+  await button('Toggle border override').click();
+  await expect(section).toHaveCSS('border-top-width', '7px');
+  await expect(files).toHaveCSS('color', 'rgb(238, 0, 17)');
+  await button('Toggle border override').click();
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  await expect(files).toHaveCSS('color', 'rgb(17, 34, 119)');
+  assert.ok(await mounted.evaluate((element) => element.isConnected));
+  await expect(lines).toContainText('Xα');
   await expect(saved).toBeEnabled();
   await toggle.click();
   await expect(lines).toHaveCount(0);

@@ -2,6 +2,9 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { EditorSession } from './editor-session.ts';
 import { useProject } from './provider.tsx';
+import { themeRef } from './theme.ts';
+
+const theme = { border: 'var(--rifty-editor-border, revert-layer)' };
 
 export interface RiftyEditorProps {
   className?: string;
@@ -70,11 +73,7 @@ function EditorView({ editor, className, style }: RiftyEditorProps & { editor: E
   const current = view?.selection === selection ? view : undefined;
   const error = current?.error ?? editor.error;
   return (
-    <section
-      aria-label="Editor"
-      className={className}
-      style={{ border: 'var(--rifty-editor-border, revert-layer)', ...style }}
-    >
+    <section aria-label="Editor" className={className} style={style} ref={themeRef(theme, style)}>
       <span>{path ?? 'Select a file'}</span>
       {path && (
         <>

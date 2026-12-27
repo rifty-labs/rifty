@@ -140,7 +140,12 @@ export type WorkbenchOwnerToPageMessage =
       readonly packageFailure?: string;
       readonly installPending?: true;
     }
-  /** Storage kept an install in a project opened without packages. */
+  | {
+      readonly type: 'workbench:project-install-pending';
+      readonly projectToken: OwnerProjectToken;
+      readonly pending: boolean;
+    }
+  /** Storage kept an install in a project opened with a package failure. */
   | {
       readonly type: 'workbench:project-packages-restored';
       readonly projectToken: OwnerProjectToken;
@@ -418,6 +423,15 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
         ...(own(message, 'packageFailure')
           ? { packageFailure: nonEmptyString(message.packageFailure, 'project package failure') }
           : {}),
+      });
+    }
+    case 'workbench:project-install-pending': {
+      exact(message, ['type', 'projectToken', 'pending'], 'project-install-pending message');
+      if (typeof message.pending !== 'boolean') throw invalid('pending install');
+      return Object.freeze({
+        type: message.type,
+        projectToken: ownerProjectToken(message.projectToken),
+        pending: message.pending,
       });
     }
     case 'workbench:project-packages-restored': {

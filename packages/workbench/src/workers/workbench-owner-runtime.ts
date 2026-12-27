@@ -368,7 +368,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
-  let packagesRestored = (): void => {};
+  let emitPackages: ((output: WorkbenchOwnerProjectRuntimeOutput) => void) | undefined;
   // Packages and the manifest they come from are read through the user's links.
   const packageFs = followingOwnerAuthority(authority, ownerLinks);
   const packageState = createOwnerPackageState({
@@ -384,7 +384,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         ),
       }),
     ...(config.playgroundUrlContext === undefined
-      ? { onPackagesRestored: () => packagesRestored() }
+      ? {
+          onPackagesRestored: () => emitPackages?.({ type: 'packages-restored' }),
+          onInstallPending: (pending) => emitPackages?.({ type: 'install-pending', pending }),
+        }
       : {
           // While another git writes, the baseline stays without the lockfile, for good: a wait here
           // would hold the queue that git's own writes go through.
@@ -562,7 +565,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }
       const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       activeProjectRoot = projectRoot;
-      packagesRestored = () => input.emit({ type: 'packages-restored' });
+      emitPackages = input.emit;
       const recordMutationNow = input.recordMutationNow;
       const recordMutation =
         recordMutationNow &&

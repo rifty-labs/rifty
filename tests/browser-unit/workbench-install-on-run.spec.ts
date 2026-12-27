@@ -3,7 +3,10 @@ import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
 
-async function open(page: Page, mode: 'default' | 'defer' | 'fallback' = 'defer') {
+async function open(
+  page: Page,
+  mode: 'default' | 'defer' | 'fallback' | 'manual' | 'reload' = 'defer',
+) {
   await gotoHarness(page);
   return page.evaluateHandle(
     async ({ lock, mode, registryOrigin }) => {
@@ -27,7 +30,7 @@ async function open(page: Page, mode: 'default' | 'defer' | 'fallback' = 'defer'
         ...(mode === 'fallback'
           ? { npmImageUrl: '/assets/npm.bin', npmImageMode: 'fallback' as const }
           : {}),
-        storage: { persistence: 'ephemeral' },
+        storage: { persistence: mode === 'manual' || mode === 'reload' ? 'required' : 'ephemeral' },
       });
       const definition = projects.vite({
         id: 'first-install',
@@ -50,10 +53,34 @@ async function open(page: Page, mode: 'default' | 'defer' | 'fallback' = 'defer'
         void run.exited.then(detach, detach);
         return run;
       }
+      if (mode === 'manual') {
+        const terminal = session.terminals.open();
+        const exit = await terminal.run('npm install').exited;
+        if (exit.code !== 0) throw new Error('Manual npm install failed');
+      }
       let run = start();
       return {
         atOpen,
         stamp,
+        async stampTime() {
+          const terminal = session.terminals.open();
+          let text = '';
+          const detach = terminal.attach((chunk) => {
+            text += chunk;
+          });
+          try {
+            const stat = terminal.run(
+              `node -e "process.stdout.write(String(require('fs').statSync('node_modules/.rifty-install-stamp.json').mtimeMs))"`,
+            );
+            if ((await stat.exited).code !== 0) throw new Error(text);
+            const time = Number(text.trim());
+            if (!(time > 0)) throw new Error(`Missing stamp time: ${text}`);
+            return time;
+          } finally {
+            detach();
+            await terminal.close();
+          }
+        },
         output: () => output,
         interrupt: () => run.signal('SIGINT'),
         exit: () => run.exited,
@@ -107,11 +134,13 @@ test('first registry install streams in the run terminal once across restart and
     const first = await host.evaluate((h) => h.output());
     expect(first).toMatch(/\$ npm install[\s\S]*npm: installed [1-9]\d* package\(s\)[\s\S]*VITE/);
     const stamp = await host.evaluate((h) => h.stamp());
+    const time = await host.evaluate((h) => h.stampTime());
     for (const reopen of [false, true]) {
       await host.evaluate((h, reopen) => h.restart(reopen), reopen);
       expect(await host.evaluate((h) => h.ready())).toContain('installed');
       expect(await host.evaluate((h) => h.output())).not.toMatch(/npm install|npm: installed/);
       expect(await host.evaluate((h) => h.stamp())).toBe(stamp);
+      expect(await host.evaluate((h) => h.stampTime())).toBe(time);
     }
     expect(await host.evaluate((h) => h.damageLockAndReopen())).toBe('<<<<<<< HEAD');
     expect(await host.evaluate((h) => h.health())).toMatchObject({
@@ -120,6 +149,25 @@ test('first registry install streams in the run terminal once across restart and
     });
   } finally {
     await host.evaluate((h) => h.close());
+  }
+});
+
+test('run immediately after a manual install skips the install while OPFS saves', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  let time: number | undefined;
+  for (const mode of ['manual', 'reload'] as const) {
+    const host = await open(page, mode);
+    try {
+      expect(await host.evaluate((h) => h.ready())).toContain('installed');
+      expect(await host.evaluate((h) => h.output())).not.toMatch(/npm install|npm: installed/);
+      const current = await host.evaluate((h) => h.stampTime());
+      if (mode === 'manual') time = current;
+      else expect(current).toBe(time);
+    } finally {
+      await host.evaluate((h) => h.close());
+    }
   }
 });
 

@@ -13,7 +13,9 @@ A host showing the install needs its live output and a way to interrupt it.
 Registry `packageAcquisition.installOnRun: true` lets a newly promoted core project
 use the owner's first-materialization decision. Only a pending install prefixes the
 runtime command with `npm install &&`. The terminal carries the command's own output.
-A kept install at the project root consumes that decision, including a manual one.
+A successful root install, including a manual one, clears pending work before
+the terminal exits. Storage settles in the background (ADR-0261). A refusal
+makes the next run retry, including a lock still in memory but missing on disk.
 A pending install alone raises no health issue.
 
 ## Consequences

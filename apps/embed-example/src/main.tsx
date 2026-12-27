@@ -29,7 +29,7 @@ if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(mod
 });
 
 class ProjectBoundary extends Component<
-  { children: ReactNode; output: string },
+  { children: ReactNode; output?: string },
   { error?: Error }
 > {
   override state: { error?: Error } = {};
@@ -120,7 +120,11 @@ function App() {
                 <RiftyFileTree className="files" />
                 <RiftyEditor className="source" />
               </div>
-              <RiftyPreview title="Live preview" className="preview" />
+              <RiftyPreview
+                title="Live preview"
+                className="preview"
+                style={wide ? { backgroundColor: '#eef', borderTopWidth: 8 } : undefined}
+              />
             </RiftyProvider>
           </ProjectBoundary>
         )}
@@ -131,6 +135,8 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ProjectBoundary>
+      <App />
+    </ProjectBoundary>
   </StrictMode>,
 );

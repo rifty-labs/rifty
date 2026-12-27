@@ -108,8 +108,10 @@ export function Workspace() {
 
 Use a client-only entry with SSR disabled. The [active support probes](sandbox-support.md)
 mount children only on a supported COI verdict. A non-isolated page, failed
-probe or inconclusive result gets your fallback. Wrap the provider in a React
-error boundary as in the example for open, install and run failures. Only
+probe or inconclusive report gets your fallback. Use a same-origin directory
+ending in `/` for `probeBaseUrl`. A rejected support check, including invalid
+configuration, reaches the gate's React error boundary. The example also
+wraps the provider for open, install and run failures. Only
 one Workbench can be open across tabs on an origin. Unmounting closes the
 project and releases the claim. A following mount waits for cleanup. React
 cannot await unmount, so close failures go to the console.

@@ -19,7 +19,7 @@ export function CapabilitiesGate({
   const [result, setResult] = useState<{
     base: string;
     persistence: typeof persistence;
-    supported: boolean;
+    outcome: { supported: boolean } | { error: unknown };
   }>();
   useEffect(() => {
     let disposed = false;
@@ -27,11 +27,11 @@ export function CapabilitiesGate({
     async function check() {
       await Promise.resolve();
       if (disposed) return;
-      const supported = await checkSandboxSupport({ probeBaseUrl: base, persistence }).then(
-        (report) => report.modes.coi.conclusion === 'supported',
-        () => false,
+      const outcome = await checkSandboxSupport({ probeBaseUrl: base, persistence }).then(
+        (report) => ({ supported: report.modes.coi.conclusion === 'supported' }),
+        (error: unknown) => ({ error }),
       );
-      if (!disposed) setResult({ base, persistence, supported });
+      if (!disposed) setResult({ base, persistence, outcome });
     }
     void check();
     return () => {
@@ -39,5 +39,6 @@ export function CapabilitiesGate({
     };
   }, [base, persistence]);
   if (!result || result.base !== base || result.persistence !== persistence) return null;
-  return <>{result.supported ? children : fallback}</>;
+  if ('error' in result.outcome) throw result.outcome.error;
+  return <>{result.outcome.supported ? children : fallback}</>;
 }
