@@ -47,3 +47,7 @@ Store `cwd` in the kernel's `ProcessRecord`.
 - `EvalRequest.cwd?: string` (declared in `runtime-js/src/protocol.ts`) is now consumed: `runtime-js/src/worker-entry.ts:handleEval` reads `req.cwd` and seeds the per-Worker cwd cell via `setProcessCwd(req.cwd)` before running user code.
 - `RuntimeController.eval(code, { cwd })` lets the host pass cwd to the worker. The kernel-spawned Worker path threads the parent `ProcessRecord.cwd` snapshot via `WorkerSpawnSpec.cwd` (handled in `kernel.worker-entry.ts:installProcessShim` — unchanged since the original ADR-0019 landing).
 - Tests: `tests/conformance/builtins/process-cwd.test.ts` covers cell mutation; `packages/runtime-js/tests/host-eval-cwd.test.ts` covers host → worker propagation through the protocol.
+
+## Dated
+
+- 2026-12-27: the runtime Worker makes `/workspace` and `/tmp` at boot, once storage is admitted and before `ready` (`runtime-worker-boot.ts`): one place for the COI and the no-COI SDK, as `GUEST_DIRS` for the isolate guest. Before, the default cwd named a directory nothing had made. A file in the place of one: kept, named on stderr, the sandbox opens (a refusal would leave no way to move it). A replica opens with both in its live tree under what it restored and writes nothing: opening never replaces damaged bytes, and a full disk fails no program that only reads. A per-file store (COI) gets them natively; a later no-COI opening of the same origin root calls them legacy until its first write (a message, nothing refused). Workbench: ADR-0531 mounts.

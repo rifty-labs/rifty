@@ -30,12 +30,11 @@ const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie'
 /** Only the host can opt a public origin into its registry route. */
 export async function fetchHttp(
   url: string,
-  init: RequestInit,
+  init: RequestInit & { headers: readonly (readonly [string, string])[] },
   lifetime?: 'socket',
 ): Promise<Response> {
   const target = new URL(url);
   const mapped = mapping?.origin === target.origin ? mapping : undefined;
-  if (lifetime && !mapped) throw new NotImplementedError('http.registry.socket.origin');
   let destination = url;
   if (mapped) {
     const method = init.method ?? 'GET';
@@ -45,9 +44,8 @@ export async function fetchHttp(
       !(method === 'POST' && target.pathname.startsWith('/-/npm/v1/security/'))
     )
       throw new NotImplementedError('http.registry.credentials', `${method} ${target.pathname}`);
-    const headers = new Headers(init.headers);
-    for (const name of privateHeaders) {
-      if (headers.has(name))
+    for (const [name] of init.headers) {
+      if (privateHeaders.has(name.toLowerCase()))
         throw new NotImplementedError(
           'http.registry.credentials',
           'the mapped route does not carry credentials',

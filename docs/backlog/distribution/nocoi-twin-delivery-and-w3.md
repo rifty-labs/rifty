@@ -20,19 +20,19 @@ ADR-0614 follow-up — a cold in-place `node -e 1` with Rollup in npm’s hidden
 
 ## User scenario
 
-In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run('vite build')` on an unmodified `vite@7.3.8` tree (and `lightningcss@1.33.0`): cold fetch produces `dist/` byte-identical to live Node 24.16.0 with Window `longTasks = 0`, warm and `page.reload()` make 0 HTTP requests; running `vite@8.4.2` must fail loudly naming `SharedArrayBuffer` at launch or binding load. The installed binding currently throws `ReferenceError`. Whether to preserve that error or issue a generic capability refusal is open. Count installation traffic separately. On `cpu=wasm32` both package managers install `@rolldown/binding-wasm32-wasi` directly. It never requests a twin.
+In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run('vite build')` on an unmodified `vite@7.3.8` tree (and `lightningcss@1.33.0`): cold fetch produces `dist/` byte-identical to live Node 24.16.0 with Window `longTasks = 0`, warm and `page.reload()` make 0 HTTP requests; running `vite@8.4.2` must fail loudly naming the missing threads at launch or binding load. The installed binding currently throws `NotImplementedError: worker_threads.Worker` (ADR-0694). Whether to preserve that error or issue a generic capability refusal is open. Count installation traffic separately. On `cpu=wasm32` both package managers install `@rolldown/binding-wasm32-wasi` directly. It never requests a twin.
 
 ## Acceptance
 
 1. `no-coi-owner-core.ts` lazily registers `twin-delivery-owner.ts` (`twin.ensure`) with tier `'no-coi'` for catalogue redirects. Keep the shared-memory check independent of catalogue redirects, without package names in the runtime or Workbench → scenario
 2. When a controlling Service Worker is active, `no-coi-project-command.ts` routes top-level `node`/`.bin` into an ADR-0539 child Worker wired with the `redirect` twin hook (quiet-host latency cost measured before finalizing); when no SW controls the page, cached twins can resolve in-place. Launching the esbuild service still needs the child transport (`child_process.spawn.service-worker`). Cache misses throw `NotImplementedError('twin-delivery.no-coi-requires-service-worker')` → scenario
-3. Chromium no-COI `tests/no-coi/twin-delivery-nocoi.spec.ts` passes (`esbuild@0.28.2`, `rollup@4.70.1`/`4.70.2`, `lightningcss@1.33.0`, `vite@7.3.8` byte-identical to live Node, cold/warm/reload, Window `longTasks = 0`; `vite@8.4.2` loud shared-memory refusal, zero Rolldown twin requests); `pnpm test:client-bundles` passes within budget → scenario
+3. Chromium no-COI `tests/no-coi/twin-delivery-nocoi.spec.ts` passes (`esbuild@0.28.2`, `rollup@4.70.1`/`4.70.2`, `lightningcss@1.33.0`, `vite@7.3.8` byte-identical to live Node, cold/warm/reload, Window `longTasks = 0`; `vite@8.4.2` loud refusal of threads, zero Rolldown twin requests); `pnpm test:client-bundles` passes within budget → scenario
 
 ## Fault matrix
 
 | axis × operation | honest outcome | artifact / fault target | trace |
 |---|---|---|---|
-| `false-fallback` × installed Rolldown binding on no-COI | loud failure naming SharedArrayBuffer at launch or load, zero Rolldown twin requests | `tests/no-coi/twin-delivery-nocoi.spec.ts` | → scenario |
+| `false-fallback` × installed Rolldown binding on no-COI | loud failure naming the missing threads at launch or load, zero Rolldown twin requests | `tests/no-coi/twin-delivery-nocoi.spec.ts` | → scenario |
 | `quota-perm-fail` / SW absent × twin cache miss in no-SW in-place run | loud `NotImplementedError('twin-delivery.no-coi-requires-service-worker')` | `no-coi-project-command.test.ts` | → ADR-0539 |
 | `torn-state` × SW killed mid-`twin.ensure` sync XHR | child throws transport error; owner staging dir never committed | `twin-delivery-owner.fault.test.ts` | → ADR-0539 |
 

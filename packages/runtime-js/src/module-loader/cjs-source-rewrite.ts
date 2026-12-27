@@ -1,5 +1,5 @@
 import { primordials } from '@riftydev/io';
-import { type EsmEdit, applyEdits } from './esm-edits.ts';
+import { type EsmEdit, type Undo, applyEdits } from './esm-edits.ts';
 
 const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
   primordials;
@@ -127,10 +127,10 @@ export interface CjsAnalysis {
 export function analyzedCjsSource(
   sourceText: string,
   analysis: CjsAnalysis,
-): { source: string; shifts: readonly number[] } {
-  if (!analysis.edits) return { source: sourceText, shifts: [] };
-  const { body, columnShifts } = applyEdits(sourceText, [analysis.edits]);
-  return { source: body, shifts: columnShifts };
+): { source: string; shifts: readonly number[]; undo: Undo } {
+  if (!analysis.edits) return { source: sourceText, shifts: [], undo: [] };
+  const { body, columnShifts, undo } = applyEdits(sourceText, [analysis.edits]);
+  return { source: body, shifts: columnShifts, undo };
 }
 
 // Both compilers close over the child's own aliases outside the guest body.

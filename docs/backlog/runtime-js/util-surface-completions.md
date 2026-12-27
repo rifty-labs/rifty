@@ -6,7 +6,7 @@ created: 2026-06-20
 why: Batch of node:util methods absent from default export — all pure-JS (no platform dep), several reuse existing machinery (util.deprecate, os errno table).
 user_story: As a CLI author, I want util.MIMEType, errno helpers…, but today those remaining methods are missing from util.ts → real Node CLIs throw / divergent
 sources: [docs/research/node-parity-gaps-unbacklogged-2026-06-20.md §5]
-code: [packages/runtime-js/src/builtins/util.ts, packages/runtime-js/src/builtins/assert.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/builtins/process.ts]
+code: [packages/runtime-js/src/builtins/util.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/builtins/process.ts]
 ---
 
 ## Context

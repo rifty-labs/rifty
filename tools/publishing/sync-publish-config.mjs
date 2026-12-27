@@ -76,6 +76,8 @@ const SPEC = {
       // Node's web streams over the root core, for the 'web-streams' group only (ADR-0621): no entry a
       // program's other code loads holds them.
       './internal/web-streams': './src/streams/web-streams.ts',
+      // The realm's web classes: of a page only its lazy preview half reads them, `internal` its start too.
+      './internal/web-classes': './src/util/realm-web-classes.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
@@ -131,6 +133,7 @@ const SPEC = {
       './node-crypto.wasm',
       './zlib.wasm',
       './brotli.wasm',
+      './node-assert.js',
       './node-domain.js',
       './node-glob.js',
       './vm-engine.js',
@@ -166,6 +169,10 @@ const SPEC = {
       './brotli.wasm': {
         dev: './src/zlib-engine/generated/brotli.wasm',
         published: './dist/brotli.wasm',
+      },
+      './node-assert.js': {
+        dev: './src/builtins/node-assert/generated/node-assert.js',
+        published: './dist/node-assert.js',
       },
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',

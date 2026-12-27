@@ -9,6 +9,7 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { hostWebSocket, runTurn } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
@@ -24,8 +25,8 @@ import {
 
 export function connRefusedError(address: string, port: number): Error {
   return Object.assign(new Error(`connect ECONNREFUSED ${address}:${port}`), {
-    code: 'ECONNREFUSED',
     errno: -111,
+    code: 'ECONNREFUSED',
     syscall: 'connect',
     address,
     port,

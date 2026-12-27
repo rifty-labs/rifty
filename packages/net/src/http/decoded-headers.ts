@@ -1,3 +1,4 @@
+import { Headers } from '@riftydev/io/internal/web-classes';
 // Codings both fetch hosts decode before the body reaches rifty (Chromium's
 // source streams, undici's `fetch`); any other token and neither decodes.
 const TRANSPORT_DECODED = new Set(['gzip', 'x-gzip', 'deflate', 'br', 'zstd']);

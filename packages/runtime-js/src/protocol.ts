@@ -126,6 +126,8 @@ export interface ToolchainRunBinRequest {
 
 export interface ToolchainStartBinRequest extends ToolchainRunBinRequest {
   readonly port: number;
+  /** How long the bin has to listen on `port`; default 30000. */
+  readonly startupTimeoutMs?: number;
 }
 
 export interface ToolchainRuntimeBinding {
@@ -237,6 +239,9 @@ export type ToolchainResult =
     };
 
 export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
+
+/** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
+export const PROGRAM_DIRS: readonly string[] = ['/workspace', '/tmp'];
 
 /** `node:vm` sandbox engine (ADR-0674): the page's own engine (default, ADR-0654) or the
  * real-realm QuickJS engine (ADR-0142). */
