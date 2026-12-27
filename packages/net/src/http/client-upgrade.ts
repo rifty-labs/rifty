@@ -144,6 +144,13 @@ export function openWebSocketClientUpgrade(
     for (const channel of channels) {
       if (channel === activeChannel) continue;
       channel.removeEventListener('message', onMessage);
+      const left = {
+        type: 'close',
+        cid,
+        code: 1006,
+        from: 'client',
+      } satisfies WebSocketBridgeFrame;
+      channel.postMessage(left);
       channel.close();
     }
   };
@@ -175,9 +182,11 @@ export function openWebSocketClientUpgrade(
     if ((frame.type === 'reply' || (frame.type === 'open-ack' && !reply)) && !opened) {
       accepted = true;
       clearTimeout(timer);
-      activeChannel ??=
-        channels.find((channel) => channel === event.currentTarget) ?? channels[0] ?? null;
-      closeInactiveChannels();
+      if (!activeChannel) {
+        activeChannel =
+          channels.find((channel) => channel === event.currentTarget) ?? channels[0] ?? null;
+        closeInactiveChannels();
+      }
       if (frame.type === 'reply' && frame.data instanceof Uint8Array) {
         refused(frame.data);
         return;
@@ -222,6 +231,7 @@ export function openWebSocketClientUpgrade(
       type: 'open',
       cid,
       url: wsUrl,
+      method: opts.method,
       // The bridge has no compression: its server gets no offer of it (`net/ws-permessage-deflate`).
       headers: opts.sent
         .filter(([name]) => !/^sec-websocket-extensions$/i.test(name))

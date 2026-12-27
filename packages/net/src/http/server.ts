@@ -512,7 +512,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       const req = new server[kMessages].IncomingMessage(socket);
       req.joinDuplicateHeaders = server.joinDuplicateHeaders ?? false;
       receive(req, {
-        method: 'GET',
+        method: frame.method ?? 'GET',
         url: `http://${url.host}${target}`,
         rawHeaders,
         body: null,

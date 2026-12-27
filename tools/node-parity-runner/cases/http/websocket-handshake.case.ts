@@ -81,8 +81,8 @@ const c: ParityCase = {
         headers: [...long(0).slice(0, 8), 'User-Agent', 'u', 'User-Agent', 'w'],
         answer: see(),
       });
-      await ask('a path of two slashes, a value in spaces', {
-        client: { path: '//a:x/y?z' },
+      await ask('a DELETE to a path of two slashes, a value in spaces', {
+        client: { path: '//a:x/y?z', method: 'DELETE' },
         headers: { ...upgrade, 'X-Pad': ' \\t a b \\t ' },
         answer: see('X-Pad: \\t c \\t \\r\\n'),
       });

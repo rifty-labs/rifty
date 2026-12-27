@@ -20,6 +20,8 @@ export interface WebSocketBridgeFrame {
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
+  /** On `open`; none: `GET`, a browser's. */
+  method?: string;
   /** On `open`, as `rawHeaders`: all a program sends; of a page, what the rest does not say. */
   headers?: readonly string[];
   protocols?: readonly string[];

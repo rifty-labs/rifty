@@ -19,7 +19,7 @@ import { openProgramNet } from '../builtins.ts';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
-import { portChannelNameForPort } from '../ws/channel.ts';
+import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
 import type { ServerResponse } from './node-messages.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -489,6 +489,12 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       peer.postMessage({ type: 'open-ack', cid, protocol: '' });
       answer('no');
     });
+    // Listens by the address, not by the port, as `BridgedWebSocketServer` does.
+    const other = new BroadcastChannel(channelNameFor('ws://localhost:4123/chat'));
+    const told: string[] = [];
+    other.addEventListener('message', (event) =>
+      told.push((event as MessageEvent<{ type: string }>).data.type),
+    );
     const heard: string[] = [];
     await new Promise<void>((resolve) => {
       const request = httpDefault.get({
@@ -509,6 +515,9 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       request.on('close', () => resolve());
     });
     expect(heard).toEqual(['response', 'no']);
+    await waitFor(() => told.length > 1);
+    expect(told).toEqual(['open', 'close']);
+    other.close();
     peer.close();
   });
 
