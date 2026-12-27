@@ -450,7 +450,8 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
       type: 'toolchain-result',
       result: { id: launch.request.id, ok: true, value: { port: 5193 } },
     } as never);
-    await starting.catch(() => {});
+    // Launched before the stop ended it: the caller gets its resident.
+    await expect(starting).resolves.toEqual({ port: 5193, previewUrl: '/preview/5193/' });
     worker(0).answer('stat', { ok: true, value: DIR });
     await idle();
     worker(0).answer('flush', FLUSHED);

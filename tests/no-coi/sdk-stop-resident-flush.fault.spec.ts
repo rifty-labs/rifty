@@ -1,8 +1,9 @@
 import { RESTART_LIVENESS_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
-// stopResident() (and the runBin retirement) waits, bounded, for the old Worker's writes to reach
-// real OPFS; a second sandbox in the namespace reads them back from disk (page clock real here).
+// stopResident() waits, bounded, for the old Worker's writes to reach real OPFS; a runBin retirement
+// keeps them without a wait (the realm flushed before answering; coverage, green on main too). A
+// second sandbox in the namespace reads them back from disk (page clock real here).
 const root = process.cwd().replaceAll('\\', '/');
 const PORT = 5193;
 

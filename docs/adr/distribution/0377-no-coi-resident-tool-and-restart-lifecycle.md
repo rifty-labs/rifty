@@ -118,9 +118,11 @@ Candidates:
   bounded flush through the same chokepoint (`replaceWorker` → `flushBeforeRestart`): same bounds,
   same `unflushedWrites` outcomes, the after-flush window stays declared. A runBin retirement
   finds the Worker already gone (`host.ts` terminates on the `retire` answer, before the
-  callback): no probe; the realm flushed itself before answering (`runInstalledBin`) and its
-  recovery state carries the tree. `dispose()` and the project replacement keep terminate-first
-  (backlog `restart-loses-unbarriered-opfs-guest-writes`).
+  callback): no probe, its outcome is always `true` (gone Worker) and its report is dropped; the
+  realm flushed itself before answering (`runInstalledBin`) and its recovery state carries the
+  tree (marker: backlog `runbin-retirement-clears-unflushed-marker`). `dispose()` and the project
+  replacement keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`); the
+  previous bullet's "for those paths alone" now means those two.
 
 ## Consequences
 
