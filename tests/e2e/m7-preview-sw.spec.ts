@@ -99,7 +99,9 @@ test.describe('M7 — HTTP through the Service Worker preview bridge', () => {
     expect(await root.evaluate(() => location.pathname)).toBe('/');
     await root.evaluate(() => history.pushState(null, '', '/elsewhere'));
     await page.getByRole('button', { name: 'Reload preview' }).click();
-    await expect.poll(() => root.evaluate(() => location.pathname)).toBe('/');
+    // Reload makes the frame anew. An assertion of a locator asks again when its frame has gone, a poll of
+    // `evaluate` throws "Frame was detached" (#1806).
+    await expect(root).toHaveJSProperty('ownerDocument.location.pathname', '/');
     await expect(frame.locator('.workspace-shell h1')).toHaveText('Workspace anatomy');
     await expect(page.getByTestId('preview')).toContainText('LIVE');
 
