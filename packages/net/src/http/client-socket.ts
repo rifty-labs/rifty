@@ -231,8 +231,9 @@ export class ClientSocket extends HttpSocketStream {
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      (Duplex.prototype.end as () => void).call(this);
+      // First: what the request holds still goes out.
       this.#onWritableEnd?.();
+      (Duplex.prototype.end as () => void).call(this);
     }
     if (this.writableFinished) this.destroy();
     else this.once('finish', () => this.destroy());

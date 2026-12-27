@@ -26,6 +26,7 @@ export type CarriedCall = readonly [
 export interface OwnSocketExchange {
   readonly writableFinished: boolean;
   readonly writableCorked: number;
+  readonly writableHighWaterMark: number;
   readonly writableLength: number;
   readonly writableNeedDrain: boolean;
   cork(): void;

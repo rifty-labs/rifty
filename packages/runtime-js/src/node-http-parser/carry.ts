@@ -69,6 +69,7 @@ export function createCarry(
     const out = new OutgoingMessage();
     for (const name of EVENTS)
       out[name] = (...args: unknown[]) => ReflectApply(req[name] as Run, req, args);
+    req[kNeedDrain] ??= false;
     for (const name of ['destroyed', 'shouldKeepAlive', 'agent', kNeedDrain])
       ObjectDefineProperty(out, name, {
         get: () => req[name],

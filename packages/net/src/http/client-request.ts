@@ -244,7 +244,7 @@ export class ClientRequest extends EventEmitter {
     socket.onWritableEnd(() => (this.#whole() ? this.#closeBody() : this.#failBody()));
     const gone = () => {
       this.#failBody();
-      this.#held.fail(this[kError] ?? streamDestroyedError('write'));
+      if (this.socket) this.#held.fail(this[kError] ?? streamDestroyedError('write'));
     };
     socket.signal.addEventListener('abort', gone, { once: true });
     this.#minted = socket;
@@ -442,13 +442,12 @@ export class ClientRequest extends EventEmitter {
           else if (!this.destroyed) done(null);
         }
       : undefined;
-    if (this.#held.holds) return this.#held.add(bytes, told);
-    this.#held.release(this.#pass);
-    return this.#pass(bytes, told);
+    return this.#held.hold(bytes, told, this.#sent) ?? this.#pass(bytes, told);
   }
 
   #pass = (bytes: Uint8Array, told: Told): boolean => {
     if (this.destroyed) return false;
+    this.#held.release(this.#pass);
     const ok = this.#enqueue(bytes);
     this.#send(told);
     this.#startDispatch();
@@ -666,7 +665,7 @@ export class ClientRequest extends EventEmitter {
           this.#bodyController = controller;
         },
         pull: () => {
-          if (!this.#needDrain) return;
+          if ((!this.#held.drained() && !this.#needDrain) || this.finished) return;
           this.#needDrain = false;
           deferTask(() => this.emit('drain'));
         },
@@ -711,6 +710,7 @@ export class ClientRequest extends EventEmitter {
 
   /** The body has all its `Content-Length` says; without one only `end()` ends it. */
   #whole(): boolean {
+    this.#held.close(this.#pass);
     return this.#written >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
   }
 

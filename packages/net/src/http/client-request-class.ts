@@ -23,7 +23,7 @@ const MEMBERS = {
     return null;
   },
   get writableHighWaterMark(): number {
-    return getDefaultHighWaterMark(false);
+    return output(this).own?.writableHighWaterMark ?? getDefaultHighWaterMark(false);
   },
   get writableCorked(): number {
     const { own, held } = output(this);

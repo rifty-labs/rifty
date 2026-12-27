@@ -35,6 +35,14 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 A client request's `writableLength` counts its body only: fetch writes the head and the framing (Node counts them).
 After an `uncork()` without its `cork()`, the next `cork()` reads `writableCorked` 0 on both; Node's socket then holds the writes until `end()`, rifty sends them.
 
+`cork()` on a client request, what still differs (review of PR #1839, 2026-12-28; the ordinary pair with `end()` is
+parity `http/client-request-cork`):
+- `cork(); flushHeaders()`: Node holds the head until `uncork()`, rifty sends it at once; `write('0'); cork()` before the socket is assigned: Node holds `0` too;
+- held writes and `req.socket.destroy(err)`: the callbacks get another error; `req.destroy(err)` inside `'socket'`: they are not called as in Node;
+- the server is gone with writes held: Node `'error'`, then the callbacks; rifty the reverse;
+- `writableLength` reads 0 right after a plain write on a connected socket, and after `uncork()` of a destroyed request; the second corked write in chunks before the socket answers otherwise;
+- in chunks, the callback of an empty corked write comes in another order.
+
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
 on the client's socket throw `NotImplementedError` (fetch owns the wire). See `net/ws-bridge-close` for upgrade teardown.

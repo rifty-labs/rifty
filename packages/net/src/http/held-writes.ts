@@ -20,70 +20,85 @@ export function sendsChunks(wire: [string, string][], byDefault: boolean): boole
   return has('transfer-encoding') || (byDefault && !has('content-length'));
 }
 
-/** What a request writes between `cork()` and `uncork()`: it leaves as one piece. */
+/**
+ * What a request writes between `cork()` and `uncork()`: it leaves as one piece. Node's socket holds it, the
+ * message itself what goes in chunks behind a head already written.
+ */
 export class HeldWrites {
   /** `kCorked`: below zero after an `uncork()` without its `cork()`, as in Node. */
   corked = 0;
-  /** The body goes in chunks: Node's message holds them itself, with a length its socket does. */
   chunked = false;
   length = 0;
   #pieces: Uint8Array[] = [];
   #told: Told[] = [];
-
-  /** The message holds on any count but zero, a socket only while corked. */
-  get holds(): boolean {
-    return this.chunked ? this.corked !== 0 : this.corked > 0;
-  }
+  /** So many, the first, the socket holds. */
+  #inSocket = 0;
+  #drains = false;
 
   get full(): boolean {
     return this.length >= getDefaultHighWaterMark(false);
   }
 
-  add(bytes: Uint8Array, told?: Told): boolean {
+  /** What `write()` answers, `undefined` if it goes out now. */
+  hold(bytes: Uint8Array, told: Told, headSent: boolean): boolean | undefined {
+    const inMessage = this.chunked && (headSent || this.#pieces.length > 0);
+    // The message holds on any count but zero.
+    if (inMessage ? this.corked === 0 : this.corked <= 0) return undefined;
+    if (!inMessage) this.#inSocket++;
+    this.#add(bytes, told);
+    return !this.full;
+  }
+
+  #add(bytes: Uint8Array, told: Told): void {
     this.#pieces.push(bytes);
     this.#told.push(told);
     this.length += bytes.byteLength;
-    return !this.full;
   }
 
   /** `end(last)` uncorks: `last` leaves with what is held. `false`: nothing is. */
   end(pass: Pass, last: Uint8Array | undefined): boolean {
     this.corked = 0;
-    return this.release(pass, last);
+    if (last && this.#pieces.length) this.#add(last, undefined);
+    return this.release(pass);
   }
 
-  release(pass: Pass, last?: Uint8Array): boolean {
-    const pieces = this.#pieces;
+  release(pass: Pass): boolean {
+    const [pieces, told] = [this.#pieces, this.#told];
     if (!pieces.length) return false;
-    if (last) this.add(last);
     const whole = new Uint8Array(this.length);
     let at = 0;
     for (const piece of pieces) {
       whole.set(piece, at);
       at += piece.byteLength;
     }
-    pass(whole, this.#take());
+    this.#drains = this.full;
+    this.#pieces = [];
+    this.#told = [];
+    this.#inSocket = this.length = 0;
+    pass(whole, (error) => {
+      for (const callback of told) callback?.(error);
+    });
     return true;
   }
 
-  /** The connection is gone. The message forgets what it held, a socket fails it. */
-  fail(error: Error): void {
-    if (this.chunked) return;
-    const told = this.#told;
-    this.#told = [];
-    deferTick(() => {
-      this.#take();
-      for (const callback of told) callback?.(error);
-    });
+  /** Once after a release that was full: `write()` had said to wait. */
+  drained(): boolean {
+    const drains = this.#drains;
+    this.#drains = false;
+    return drains;
   }
 
-  #take(): NonNullable<Told> {
-    const told = this.#told;
-    this.#pieces = [];
-    this.#told = [];
-    this.length = 0;
-    return (error) => {
+  /** The answer came and the socket closes: it lets out what it holds. */
+  close(pass: Pass): void {
+    if (!this.chunked) this.release(pass);
+  }
+
+  /** The connection is gone: the socket fails what it holds, the message forgets it. */
+  fail(error: Error): void {
+    const told = this.#told.slice(0, this.#inSocket);
+    deferTick(() => {
+      if (!this.chunked) this.length = 0;
       for (const callback of told) callback?.(error);
-    };
+    });
   }
 }
