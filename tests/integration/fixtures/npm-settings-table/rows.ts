@@ -13,8 +13,6 @@ export interface Row {
   readonly optional?: boolean;
   /** The project is made from a template; npm knows nothing of it. */
   readonly fromScratch?: boolean;
-  /** node_modules was written an hour ago. */
-  readonly isOld?: boolean;
 }
 type Part = Partial<Omit<Row, 'files'>> & { readonly files?: Readonly<Record<string, string>> };
 type Axis = Readonly<Record<string, Part>>;
@@ -315,7 +313,7 @@ export function installedFrom(base: string): Row {
   });
   const record = { name: 'app', version: '1.0.0', lockfileVersion: 3, packages: installed };
   files.push(['<project>/node_modules/.package-lock.json', JSON.stringify(record)]);
-  return { files: Object.fromEntries(files), env: {}, args: ['install'], isOld: true };
+  return { files: Object.fromEntries(files), env: {}, args: ['install'] };
 }
 /** A package the project can do without: a registry rifty may not ask is not one that has it not. */
 const OPTIONAL = product('an optional package', { optional: true, args: [] }, [

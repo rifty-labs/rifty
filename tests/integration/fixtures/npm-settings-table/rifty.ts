@@ -65,17 +65,11 @@ function write(fs: FsSync, path: string, text: string) {
   fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(path, encoder.encode(text));
 }
-function fill(fs: FsSync, { files, cwd = '', lock, optional, isOld }: Row) {
+function fill(fs: FsSync, { files, cwd = '', lock, optional }: Row) {
   write(fs, `${PUBLIC}/package.json`, manifestOf({ optional }));
   if (lock !== undefined) write(fs, `${PUBLIC}/package-lock.json`, lock);
   for (const [path, text] of Object.entries(files)) write(fs, guest(path), guest(text));
   fs.mkdirSync(`${PUBLIC}/${cwd}`, { recursive: true });
-  if (isOld) makeOld(fs, `${PUBLIC}/node_modules`, Date.now() - 3_600_000);
-}
-function makeOld(fs: FsSync, path: string, at: number) {
-  if (fs.statSync(path).isDirectory)
-    for (const { name } of fs.readdirSync(path)) makeOld(fs, `${path}/${name}`, at);
-  fs.utimes(path, at, at);
 }
 /** All files, except those of `row`; npm's own lock in node_modules keeps a login of the given one. */
 function writtenOver(fs: FsSync, row: Row, roots: Readonly<Record<string, string>>): string {

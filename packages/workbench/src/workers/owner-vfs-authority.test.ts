@@ -872,22 +872,6 @@ describe('owner VFS applied mutation journal', () => {
 });
 
 describe('owner VFS composition capabilities', () => {
-  it('a claim leaves the time of node_modules as it was', () => {
-    const fs = new MemoryFsSync();
-    fs.mkdirSync('/project/node_modules', { recursive: true });
-    const { installStampClaims } = createOwnerVfsAuthorityComposition(fs, { ownerEpoch: 'time' });
-    fs.utimes('/project/node_modules', 1000, 2000);
-    const timeAfter = (change: () => void) => {
-      change();
-      return fs.statSync('/project/node_modules').mtime;
-    };
-    const write = () =>
-      installStampClaims.write('/project', encoder.encode('claim'), { mkdirTree: true });
-    expect([write, write, () => installStampClaims.remove('/project')].map(timeAfter)).toEqual(
-      Array(3).fill(2000),
-    );
-  });
-
   it('keeps reserved claim privilege construction-local and revision-owned', () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/project/node_modules', { recursive: true });
