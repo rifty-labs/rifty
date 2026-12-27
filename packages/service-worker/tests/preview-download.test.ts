@@ -63,8 +63,8 @@ describe('asDownload (ADR-0690)', () => {
 
   it.each([
     [undefined, 'http://x/b?c', `http://x/preview/5173/a.txt${MARK}/b?c`],
-    [undefined, 'http://x/b#own', `http://x/preview/5173/a.txt${MARK}/b`],
-    [`/f${MARK}`, 'http://x/b#own', `/b${MARK}`],
+    [undefined, 'http://x/b#own', `http://x/preview/5173/a.txt${MARK}/b#own`],
+    [`/f${MARK}`, 'http://x/b#own', `/b#own${MARK}`],
     [undefined, 'https://other.test/b#own', 'https://other.test/b#own'],
     [undefined, 'http://[', 'http://['],
   ])('%s goes on at a redirect to %s', (path, location, led) => {

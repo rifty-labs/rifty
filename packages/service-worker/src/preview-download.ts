@@ -21,10 +21,9 @@ export function asDownload(request: Request, response: Response): Response {
   const location = headers.get('location');
   if (location !== null && REDIRECTS.has(status)) {
     const [named, path] = request.url.split(PREVIEW_DOWNLOAD_MARK);
-    const { origin } = asked;
     // `redirectIntoPreview` has made it whole. Any other address is the browser's, as sent.
-    if (location.startsWith(`${origin}/`)) {
-      const to = location.slice(origin.length).replace(/#.*/, '');
+    if (location.startsWith(`${asked.origin}/`)) {
+      const to = location.slice(asked.origin.length);
       headers.set(
         'location',
         path ? named + PREVIEW_DOWNLOAD_MARK + to : to + PREVIEW_DOWNLOAD_MARK,
