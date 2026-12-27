@@ -224,78 +224,6 @@
     },
     "main": "differs"
   },
-  "late:throws/tick:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tick:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "late:hook:sets/throws [e]": {
     "observed": {
       "stdout": "",
@@ -2608,15 +2536,6 @@
     },
     "main": "same"
   },
-  "poison:crash/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashZero/arrayIterator [e]": {
     "observed": {
       "stdout": "",
@@ -2651,38 +2570,11 @@
     },
     "main": "same"
   },
-  "poison:crashZero/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimer/arrayIterator [e]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: ai\n\nNode.js v\n",
       "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
     },
     "main": "same"
   },
@@ -2712,29 +2604,11 @@
     },
     "main": "same"
   },
-  "poison:crashTimerZero/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimerZero/arrayIterator [e]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: ai\n\nNode.js v\n",
       "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
     },
     "main": "same"
   },
@@ -2789,15 +2663,6 @@
     },
     "main": "same"
   },
-  "poison:rejection/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:rejection/arrayIterator [e]": {
     "observed": {
       "stdout": "",
@@ -2805,15 +2670,6 @@
       "exitCode": 1
     },
     "main": "differs"
-  },
-  "poison:rejection/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
   },
   "poison:rejection/errorObject [e]": {
     "observed": {
