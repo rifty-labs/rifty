@@ -19,12 +19,17 @@ export interface CarriedRequest {
 }
 /** A call made before the socket came. */
 export type CarriedCall = readonly [
-  method: 'write' | 'end' | 'flushHeaders' | '_implicitHeader' | 'defer',
+  method: 'write' | 'end' | 'cork' | 'uncork' | 'flushHeaders' | '_implicitHeader' | 'defer',
   ...args: unknown[],
 ];
 /** The writing half of that exchange, Node's `OutgoingMessage`. */
 export interface OwnSocketExchange {
   readonly writableFinished: boolean;
+  readonly writableCorked: number;
+  readonly writableLength: number;
+  readonly writableNeedDrain: boolean;
+  cork(): void;
+  uncork(): void;
   write(...args: unknown[]): boolean;
   end(...args: unknown[]): unknown;
   flushHeaders(): void;

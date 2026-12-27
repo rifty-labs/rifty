@@ -131,16 +131,6 @@ export const CONSUMER_NODE_STDIN_IGNORE: Readonly<Record<string, NodeOutcome>> =
 /** rifty ≥ 50/50 per host. */
 export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, ConsumerPin>>>> = {
   inproc: {
-    'g-class-chain': {
-      outcome: {
-        stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => ok instanceof stream.Readable:true\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => ok instanceof stream.Stream:true\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => ok instanceof stream.Stream:true\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
-      },
-      rows: {
-        'http.ClientRequest: chain': 'net/http-module-export-list',
-        'http.ClientRequest: construct': 'net/http-module-export-list',
-      },
-    },
     'g-net-server': {
       outcome: {
         stdout:
@@ -872,19 +862,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'process.stdin chain: chain': 'runtime-js/process-stdio-writable-end-surface',
       },
     },
-    'g-class-chain': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => ok instanceof stream.Readable:true\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => ok instanceof stream.Stream:true\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => ok instanceof stream.Stream:true\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
-        stderr: '',
-        output: null,
-      },
-      rows: {
-        'http.ClientRequest: chain': 'net/http-module-export-list',
-        'http.ClientRequest: construct': 'net/http-module-export-list',
-      },
-    },
   },
   sdk: {
     'g-child-stdio': {
@@ -1041,26 +1018,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       rows: {
         effects:
           "declared: the refused open is a mutation that threw, and the SDK's `applied` is then unknown (`no-coi-project-fs.test.ts`)",
-      },
-    },
-    'g-class-chain': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => ok instanceof stream.Readable:true\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => ok instanceof stream.Stream:true\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => ok instanceof stream.Stream:true\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
-        stderr: '',
-        output: null,
-        status: 'exited',
-        worker: 'retained',
-        effects: {
-          applied: 'no',
-          persistence: 'flushed',
-        },
-        failure: null,
-      },
-      rows: {
-        'http.ClientRequest: chain': 'net/http-module-export-list',
-        'http.ClientRequest: construct': 'net/http-module-export-list',
       },
     },
   },

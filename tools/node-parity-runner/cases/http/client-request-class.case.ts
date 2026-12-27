@@ -6,7 +6,7 @@ const c: ParityCase = {
   code: `
     const http = require('http');
     const util = require('util');
-    const { Duplex } = require('stream');
+    const { Duplex, Stream, Writable } = require('stream');
     const { ClientRequest, OutgoingMessage } = http;
     console.log(ClientRequest.name, ClientRequest.length, Object.getPrototypeOf(ClientRequest) === OutgoingMessage, Object.getPrototypeOf(ClientRequest.prototype) === OutgoingMessage.prototype, ClientRequest.prototype.constructor === ClientRequest);
     const server = http.createServer((req, res) => res.end(req.method + ' ' + req.url + ' ' + req.headers.a));
@@ -25,6 +25,7 @@ const c: ParityCase = {
       ];
       for (const req of made) {
         console.log(req instanceof ClientRequest, req instanceof new Proxy(ClientRequest, {}), req.agent === http.globalAgent);
+        console.log(req instanceof OutgoingMessage, req instanceof Stream, req instanceof Writable, req instanceof http.ServerResponse);
         req.end();
         await ended(req);
       }

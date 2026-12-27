@@ -63,6 +63,7 @@ import {
   keepsAlive,
   requestUrl,
 } from './client-transport.ts';
+import { HeldWrites, type RequestOutput, type Told, sendsChunks } from './held-writes.ts';
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
@@ -101,7 +102,7 @@ export class ClientRequest extends EventEmitter {
   _closed = false;
   timeoutCb: (() => void) | null = null;
   /** Writes not yet handed to the socket (their callbacks; the bytes are in the body stream). */
-  outputData: { readonly callback: ((err?: Error) => void) | undefined }[] = [];
+  outputData: { readonly callback: Told }[] = [];
   /** Own only when the `timeout` option was given, as in Node. */
   declare timeout: number;
   // Set in the constructor: a computed field key is a side effect to a bundler, which then keeps
@@ -143,6 +144,8 @@ export class ClientRequest extends EventEmitter {
   #bodyClosed = false;
   #written = 0;
   #needDrain = false;
+  /** Written while corked. */
+  readonly #held = new HeldWrites();
   #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
   constructor(
@@ -239,7 +242,11 @@ export class ClientRequest extends EventEmitter {
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
     socket.onWritableEnd(() => (this.#whole() ? this.#closeBody() : this.#failBody()));
-    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
+    const gone = () => {
+      this.#failBody();
+      this.#held.fail(this[kError] ?? streamDestroyedError('write'));
+    };
+    socket.signal.addEventListener('abort', gone, { once: true });
     this.#minted = socket;
     this.#tls = tls;
     if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
@@ -332,6 +339,7 @@ export class ClientRequest extends EventEmitter {
   #render(wire: [string, string][], given: unknown): void {
     this.#wirePath = String(this.path);
     this.#wire = this.#withConnection(wire);
+    this.#held.chunked = sendsChunks(wire, !BODYLESS_BY_DEFAULT.has(this.method));
     this.#head = [
       `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
       snapshot(given),
@@ -349,19 +357,6 @@ export class ClientRequest extends EventEmitter {
   }
 
   writable = true;
-
-  pipe(): void {
-    this.emit(
-      'error',
-      Object.assign(new Error('Cannot pipe, not readable'), {
-        code: 'ERR_STREAM_CANNOT_PIPE',
-      }),
-    );
-  }
-
-  get writableEnded(): boolean {
-    return this.finished;
-  }
 
   /** Node: ended, and everything written is with the socket. */
   get writableFinished(): boolean {
@@ -439,19 +434,40 @@ export class ClientRequest extends EventEmitter {
     }
     this.#calls?.push(['write', chunk, encodingOrCb, cb]);
     this.#renderHeaders();
-    const ok = this.#enqueue(bytes);
     // A destroy before the socket's write completion drops the callback; a close
     // before its connect fails it.
-    this.#send(
-      done
-        ? (err?: Error) => {
-            if (err) done(err);
-            else if (!this.destroyed) done(null);
-          }
-        : undefined,
-    );
+    const told = done
+      ? (err?: Error) => {
+          if (err) done(err);
+          else if (!this.destroyed) done(null);
+        }
+      : undefined;
+    if (this.#held.holds) return this.#held.add(bytes, told);
+    this.#held.release(this.#pass);
+    return this.#pass(bytes, told);
+  }
+
+  #pass = (bytes: Uint8Array, told: Told): boolean => {
+    if (this.destroyed) return false;
+    const ok = this.#enqueue(bytes);
+    this.#send(told);
     this.#startDispatch();
     return ok;
+  };
+
+  /** What the members of `client-request-class.ts` stand on. */
+  _output(): RequestOutput {
+    const needDrain = this.#needDrain && !this.finished;
+    const waits = this.#outputHeld || this.#writes.held > 0 || needDrain;
+    const room = this.#bodyController?.desiredSize ?? HIGH_WATER_MARK;
+    return {
+      own: this.#own,
+      held: this.#held,
+      queued: waits ? HIGH_WATER_MARK - room : 0,
+      needDrain,
+      record: (method) => this.#calls?.push([method]),
+      pass: this.#pass,
+    };
   }
 
   /** `_http_outgoing.js:1034` */
@@ -490,7 +506,8 @@ export class ClientRequest extends EventEmitter {
     // Without the listener: it is on the request.
     this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
     this.#renderHeaders();
-    if (bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
+    const left = this.#held.end(this.#pass, bytes);
+    if (!left && bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
     if (finishCb) this.once('finish', finishCb as () => void);
     this.#closeBody();
     // `onFinish`: 'finish' with the socket's write completion, unless the socket errored.
@@ -512,7 +529,7 @@ export class ClientRequest extends EventEmitter {
   }
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
-  #send(callback: ((err?: Error) => void) | undefined): void {
+  #send(callback: Told): void {
     this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.

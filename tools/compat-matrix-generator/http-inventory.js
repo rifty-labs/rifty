@@ -229,7 +229,7 @@ export const httpMatrix = {
     [
       '`http.ClientRequest`',
       '⚠️',
-      '`new http.ClientRequest(options)` makes a request as `http.request`; `instanceof`, `util.inherits` and `http.OutgoingMessage.call(this)` as Node (parity `http/client-request-class`). A patch of `http.ClientRequest.prototype` reaches no request of `http.request`; `class extends http.ClientRequest` throws `http.ClientRequest.subclass`, and `abort`, `onSocket`, `clearTimeout`, `setNoDelay`, `setSocketKeepAlive` called on an object that only inherits it throw `http.ClientRequest.prototype.<member>`. A request is not `instanceof http.OutgoingMessage`, and its `constructor` is not `http.ClientRequest`.',
+      '`new http.ClientRequest(options)` makes a request as `http.request`; `instanceof`, `util.inherits` and `http.OutgoingMessage.call(this)` as Node (parity `http/client-request-class`). A patch of `http.ClientRequest.prototype` reaches no request of `http.request`; `class extends http.ClientRequest` throws `http.ClientRequest.subclass`, and `abort`, `onSocket`, `clearTimeout`, `setNoDelay`, `setSocketKeepAlive` called on an object that only inherits it throw `http.ClientRequest.prototype.<member>`. A request is a `stream.Stream` and an `http.OutgoingMessage`; its `constructor` is not `http.ClientRequest`. `cork()` holds what is written until `uncork()` or `end()` and sends it as one piece (parity `http/client-request-cork`; Node sends a broken body when `end()` finds a corked request without a length, rifty the whole one). Over the platform’s connection `writableLength` counts the body only, and `_send`, `_storeHeader`, `_writeRaw`, `_renderHeaders`, `_flushOutput`, `_finish` throw `http.ClientRequest.<member>`: fetch writes the head.',
     ],
     [
       'Agent-owned HTTP(S) connections',
@@ -294,7 +294,7 @@ export const httpMatrix = {
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. `ClientRequest` and a client’s response are not on that chain (`instanceof http.OutgoingMessage`/`IncomingMessage` is false). `diagnostics_channel` hears the three `http.server.*` events as in Node (parity `http/server-diagnostics-channels`), `http.client.*` never. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
+      '`OutgoingMessage`, `ServerResponse` and `IncomingMessage` are Node v24.16.0’s own code: `util.inherits`, `.call(this)`, `assignSocket(stream)`, so `fastify.inject()`, supertest and `serverless-http` run. Request and upgrade sockets extend Duplex. A client’s response is not on that chain (`instanceof http.IncomingMessage` is false). `diagnostics_channel` hears the three `http.server.*` events as in Node (parity `http/server-diagnostics-channels`), `http.client.*` never. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',

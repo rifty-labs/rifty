@@ -145,7 +145,7 @@ function gitHeadSha(): string {
  */
 const PROMOTED = new Set([
   'http.ServerResponse',
-  ...socketObjects.filter((name) => name !== 'http.ClientRequest'),
+  ...socketObjects,
   'process.stdin',
   'process.stdout',
   'process.stderr',

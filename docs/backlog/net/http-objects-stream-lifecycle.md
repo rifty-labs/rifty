@@ -23,7 +23,7 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
 | upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
 | `res.write(big, () => res.destroy())`; the client reads nothing and destroys the response 50 ms later (PR #1782, 2026-12-27) | client: `'aborted'`, `'close'`; at 100 KB `'error'` `ECONNRESET` between them, from 1 MB none. Server's callback: no error up to 3 MB, `ECANCELED` at 8 MB | client: that `'error'` at every size; callback: never an error |
-| class chain | `ClientRequest` is an `OutgoingMessage`, a client's response an `IncomingMessage` | the server's as Node (its own code, `t3/http-classes-callable`); the client's `instanceof http.OutgoingMessage`/`IncomingMessage` is `false` |
+| class chain | a client's response is an `IncomingMessage` | the server's and `ClientRequest` as Node; a client's response `instanceof http.IncomingMessage` is `false` |
 
 Other hosts: the rows' pins in unit 8b (isolate: `http` is loud, ADR-0557).
 
@@ -32,8 +32,8 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 `net/http-module-export-list` (missing exports), `net/net-framed-socket-*` (the `net` socket),
 `net/preview-websocket-bridge` (preview WS proofs) — none covers these lifecycle rows.
 
-The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `uncork`,
-`writableCorked`, `writableHighWaterMark`, `writableLength`, `writableNeedDrain`, `writableObjectMode`) are declared under this item in parity `http/client-member-names` (PR #726).
+A client request's `writableLength` counts its body only: fetch writes the head and the framing (Node counts them).
+After an `uncork()` without its `cork()`, the next `cork()` reads `writableCorked` 0 on both; Node's socket then holds the writes until `end()`, rifty sends them.
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
