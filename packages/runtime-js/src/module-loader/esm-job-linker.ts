@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { currentJob, rebuildExports } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
@@ -40,13 +39,6 @@ function preparedDependency(job: EsmJob, specifier: string): PreparedDependency 
   return job.prepared?.dependencies.find((candidate) => candidate.specifier === specifier);
 }
 
-function staticNamesCeiling(importer: EsmJob, dependency: PreparedDependency): NotImplementedError {
-  return new NotImplementedError(
-    'module-loader.cjs-static-named-exports',
-    `Cannot determine the static named exports of ${dependency.resolved.id} imported by ${importer.resolved.id}`,
-  );
-}
-
 export function collectLinkedJobs(
   job: EsmJob,
   deps: EsmLoaderDeps,
@@ -78,7 +70,6 @@ function resolveNonEsmExport(
   if (name === '*') return `namespace:${key}`;
   if (name === 'default') return `non-esm:${key}:default`;
   const names = deps.staticImportNames(dependency.resolved);
-  if (names === null) throw staticNamesCeiling(job, dependency);
   return names.has(name) ? `non-esm:${key}:${name}` : null;
 }
 
@@ -174,11 +165,8 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
         if (!childNames) {
           const dependency = preparedDependency(job, specifier);
           if (!dependency || dependency.resolved.kind === 'esm') continue;
-          const names = deps.staticImportNames(dependency.resolved);
-          if (names === null) throw staticNamesCeiling(job, dependency);
-          childNames = names;
+          childNames = deps.staticImportNames(dependency.resolved);
         }
-        if (!childNames) continue;
         for (const name of childNames) {
           if (name === 'default' || own.has(name)) continue;
           own.add(name);

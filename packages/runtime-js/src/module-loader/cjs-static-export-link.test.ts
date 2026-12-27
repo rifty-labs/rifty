@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { loadBuiltin } from '../builtins/index.ts';
@@ -95,7 +94,7 @@ describe('CJS static export link validation', () => {
     });
   });
 
-  it('fails an opaque named CJS edge loudly before body effects', () => {
+  it('finds no name of an ES module behind a CJS reexport, as Node, before body effects', () => {
     withEffects((effects) => {
       const vfs = new MemoryFsSync();
       vfs.loadFixture({
@@ -115,19 +114,12 @@ describe('CJS static export link validation', () => {
       });
       const loader = createModuleLoader(vfs, { cwd: '/work' });
 
-      let error: unknown;
-      try {
-        loader.require('./entry.mjs', '/work/entry.cjs');
-      } catch (caught) {
-        error = caught;
-      }
-      expect(error).toBeInstanceOf(NotImplementedError);
-      expect((error as NotImplementedError).feature).toBe('module-loader.cjs-static-named-exports');
+      expect(() => loader.require('./entry.mjs', '/work/entry.cjs')).toThrow(SyntaxError);
       expect(effects).toEqual([]);
     });
   });
 
-  it('supports default and namespace reexports from an opaque CJS surface', () => {
+  it('supports default and namespace reexports of an ES module behind a CJS file', () => {
     withEffects((effects) => {
       const vfs = new MemoryFsSync();
       vfs.loadFixture({

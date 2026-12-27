@@ -219,13 +219,7 @@ function createModuleLoaderCore(
       return { ...(imported({ ...read, suffix }) as ResolvedModule), url };
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
-    staticNames(resolved) {
-      try {
-        cjsInterop.staticImportNames(resolved);
-      } catch {
-        // The import that needs the names reports it.
-      }
-    },
+    staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
   });
   const nodeModule = createLoaderModule({
     vfs,
