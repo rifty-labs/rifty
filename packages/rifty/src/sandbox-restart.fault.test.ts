@@ -10,7 +10,7 @@ import {
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ToolchainSandbox, createSandbox } from './index.ts';
+import { type SandboxDisposeReport, type ToolchainSandbox, createSandbox } from './index.ts';
 import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
 
 type Backend = 'opfs' | 'memory';
@@ -500,10 +500,9 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
   });
 });
 
-type DisposeReport = { readonly unflushedWrites: boolean };
+type DisposeReport = SandboxDisposeReport;
 /** `dispose()` as the user decided it (2026-12-26): a report once the Worker is let go. */
-const dispose = (sandbox: ToolchainSandbox) =>
-  sandbox.dispose() as unknown as Promise<DisposeReport>;
+const dispose = (sandbox: ToolchainSandbox): Promise<DisposeReport> => sandbox.dispose();
 const WORKER_DISPOSED = {
   name: 'WorkerTerminated',
   message: 'Worker was disposed',
@@ -822,4 +821,141 @@ describe('dispose() without a storage wait', () => {
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     expect(worker(0).fsOps()).toEqual([]);
   });
+});
+
+const NOT_RUNNING = {
+  name: 'WorkerTerminated',
+  code: 'RUNTIME_NOT_RUNNING',
+  message: 'Runtime is not running',
+};
+
+describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)', () => {
+  it('calls made in the same tick, still awaiting readiness: refused as on main, never sent', async () => {
+    const sandbox = await open();
+    const sentBefore = worker(0).sent.length;
+    const running = sandbox.toolchain.runBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+    });
+    const writing = sandbox.project({ root: '/app' }).fs.writeFile('/a.txt', 'A');
+    const disposing = dispose(sandbox);
+    await expect(running).rejects.toMatchObject(NOT_RUNNING);
+    await expect(writing).rejects.toMatchObject(NOT_RUNNING);
+    expect(worker(0).terminated).toBe(false);
+    expect(
+      worker(0)
+        .sent.slice(sentBefore)
+        .map((m) => m.type),
+    ).toEqual(['fs']);
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('a beforeStart fs kept past dispose(): refused as on main, never sent', async () => {
+    const sandbox = await open();
+    let retained:
+      | Parameters<NonNullable<Parameters<ToolchainSandbox['restart']>[0]['beforeStart']>>[0]
+      | undefined;
+    const restarting = sandbox.restart({
+      preview: { src: '' },
+      beforeStart(fs) {
+        retained = fs;
+      },
+    });
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(replaced(1, restarting)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
+    if (retained === undefined) throw new Error('beforeStart did not run');
+    const disposing = dispose(sandbox);
+    await expect(retained.writeFile('/after.txt', 'late')).rejects.toMatchObject(NOT_RUNNING);
+    expect(worker(1).fsOps()).toEqual(['stat']);
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    // The refusal claims unknown effects, as on main: the marker counts it.
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('dispose() inside beforeStart with a write in flight: the restart does not consume its report', async () => {
+    const sandbox = await open();
+    let disposing: Promise<DisposeReport> | undefined;
+    const restarting = sandbox.restart({
+      preview: { src: '' },
+      async beforeStart(fs) {
+        const writing = fs.writeFile('/a.txt', 'A');
+        disposing = dispose(sandbox);
+        await writing.catch(() => {});
+      },
+    });
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await idle();
+    worker(1).ready();
+    await idle();
+    await restarting.catch(() => {});
+    if (disposing === undefined) throw new Error('beforeStart did not run');
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+});
+
+/** The page's service-worker container: the browser boundary of the child-process bridge. */
+class BoundaryContainer {
+  readonly messageListeners = new Set<unknown>();
+  readonly controller = {
+    postMessage(_message: unknown, [port]: MessagePort[]) {
+      port?.postMessage({ endpoint: '/__rifty_sync_fs/test' });
+    },
+  };
+  addEventListener(type: string, listener: unknown): void {
+    if (type === 'message') this.messageListeners.add(listener);
+  }
+  removeEventListener(type: string, listener: unknown): void {
+    if (type === 'message') this.messageListeners.delete(listener);
+  }
+}
+
+it('dispose() while the replacement connects its children: the bridge is let go (OPFS)', async () => {
+  const container = new BoundaryContainer();
+  vi.stubGlobal('navigator', { serviceWorker: container });
+  const opening = createSandbox(
+    { requireCrossOriginIsolation: false, toolchain: { workerUrl: '/toolchain-worker.js' } },
+    { registerSw: async () => ({}), logger: { warn() {}, error() {} } },
+  );
+  worker(0).ready();
+  const sandbox = await opening;
+  expect(container.messageListeners.size).toBe(1);
+  let disposing: Promise<DisposeReport> | undefined;
+  sandbox.runtime.on((event) => {
+    if (event.type === 'progress' && event.phase === 'toolchain-ready')
+      disposing ??= dispose(sandbox);
+  });
+  const restarting = sandbox.restart({ preview: { src: '' } });
+  await idle();
+  worker(0).answer('stat', { ok: true, value: DIR });
+  await idle();
+  worker(0).answer('flush', FLUSHED);
+  await idle();
+  worker(1).ready();
+  await restarting.catch(() => {});
+  if (disposing === undefined) throw new Error('dispose() did not run');
+  expect(container.messageListeners.size).toBe(0);
+  worker(1).answer('stat', { ok: true, value: DIR });
+  await idle();
+  worker(1).answer('flush', FLUSHED);
+  await disposing;
+  expect(container.messageListeners.size).toBe(0);
+  expect(worker(1).sent.map((m) => m.type)).not.toContain('no-coi-child-fs-connect');
 });
