@@ -39,19 +39,21 @@ async function listen(answer: (request: IncomingMessage, response: ServerRespons
 }
 
 /**
- * `/open/` lets a page read it, `/closed/` does not, `/moved/` sends a tarball to another host.
- * `asked`: `<path> <key>`.
+ * `/open/` lets a page read it, `/closed/` does not, `/moved/` sends a tarball to another host. Each
+ * wants the token but that host. `asked`: `<path> <key>` of all but preflights.
  */
-async function companyRegistry() {
+async function privateRegistry() {
   const asked: string[] = [];
   // Each its own: rifty's cache, as npm's, goes by the integrity.
   const archives: Record<string, Uint8Array> = {};
   for (const kind of ['open', 'closed', 'moved']) archives[kind] = await tarball(kind);
-  const log = (host: string, { url, headers }: IncomingMessage) => {
-    asked.push(`${host}${decodeURIComponent(url!)} ${headers.authorization ?? 'no key'}`);
+  const log = (host: string, { method, url, headers }: IncomingMessage) => {
+    if (method !== 'OPTIONS')
+      asked.push(`${host}${decodeURIComponent(url!)} ${headers.authorization ?? 'no key'}`);
   };
   const allow = (response: ServerResponse) => {
     response.setHeader('access-control-allow-origin', '*');
+    response.setHeader('access-control-allow-headers', 'authorization');
   };
   const other = await listen((request, response) => {
     log('other', request);
@@ -62,6 +64,8 @@ async function companyRegistry() {
     log('', request);
     const [, kind, path] = /^\/(open|closed|moved)\/(.*)$/.exec(decodeURIComponent(request.url!))!;
     if (kind !== 'closed') allow(response);
+    if (request.method === 'OPTIONS') return response.writeHead(204).end();
+    if (request.headers.authorization !== `Bearer ${TOKEN}`) return response.writeHead(401).end();
     if (path !== NAME && kind === 'moved')
       return response.writeHead(302, { location: `http://localhost:${other.port}/t.tgz` }).end();
     const bytes = archives[kind!]!;
@@ -81,24 +85,24 @@ async function companyRegistry() {
 export type Lines = (lines: readonly string[]) => Promise<readonly { exit: number; out: string }[]>;
 
 /** `open` starts a host over files of the project; the lines run one after another in its terminal. */
-export async function playCompanyRegistry(
+export async function playPrivateRegistry(
   page: Page,
   open: (files: Readonly<Record<string, string>>) => Promise<Lines>,
 ): Promise<void> {
-  const { asked, address, close } = await companyRegistry();
+  const { asked, address, close } = await privateRegistry();
   const proxied: string[] = [];
   await page.context().route('**/npm-registry/**', (route) => {
     proxied.push(decodeURIComponent(route.request().url()));
     return route.fulfill({ status: 404 });
   });
-  const npmrc = (kind: string) => `@acme:registry=http:${address}/${kind}/\n`;
+  const npmrc = (kind: string, key = 'ACME') =>
+    `@acme:registry=http:${address}/${kind}/\n${address}/:_authToken=\${${key}}\n`;
   const manifest = JSON.stringify({ dependencies: { [NAME]: '1.0.0' } });
   const print = `console.log(require('${NAME}'))\n`;
   const projects = {
     open: npmrc('open'),
     closed: npmrc('closed'),
     moved: npmrc('moved'),
-    keyed: `${npmrc('open')}${address}/:_authToken=\${ACME}\n`,
     home: '',
   };
   const files: Record<string, string> = {
@@ -112,28 +116,28 @@ export async function playCompanyRegistry(
   }
   try {
     const lines = await open(files);
-    const install = async (name: string) => {
+    const install = async (name: string, key = TOKEN) => {
       asked.length = 0;
       const [installed, lock] = await lines([
-        `(cd ${name} && ACME=${TOKEN} npm install)`,
+        `(cd ${name} && ACME=${key} npm install)`,
         `cat ${name}/package-lock.json`,
       ]);
       expect(installed!.out).not.toContain(TOKEN);
       return { ...installed!, lock: lock!.out, asked: [...asked] };
     };
-    const packument = (kind: string) => `/${kind}/${NAME} no key`;
-    const archive = (kind: string) => `/${kind}/secret-1.0.0.tgz no key`;
+    const packument = (kind: string, key = `Bearer ${TOKEN}`) => `/${kind}/${NAME} ${key}`;
+    const archive = (kind: string) => `/${kind}/secret-1.0.0.tgz Bearer ${TOKEN}`;
 
-    const keyed = await install('keyed');
-    expect(keyed.exit).toBe(1);
-    expect(keyed.out).toContain(`npm.registry-key (${address}/:_authToken in `);
-    expect(keyed.out).toContain(`/keyed/.npmrc: npm would send a login to http:${address}/, `);
-    expect(keyed.asked).toEqual([]);
+    const wrong = await install('open', 'wrong');
+    expect(wrong.exit).toBe(1);
+    expect(wrong.out).toContain(`401: http:${address}/open/ refused the key it was given`);
+    expect(wrong.asked).toEqual([packument('open', 'Bearer wrong')]);
 
     const own = await install('open');
     expect(own.exit, own.out).toBe(0);
     expect(own.asked).toEqual([packument('open'), archive('open')]);
     expect(own.lock).toContain(`"resolved": "http:${address}/open/secret-1.0.0.tgz"`);
+    expect(own.lock).not.toContain(TOKEN);
 
     const closed = await install('closed');
     expect(closed.exit).toBe(1);
@@ -155,7 +159,7 @@ export async function playCompanyRegistry(
     asked.length = 0;
     const [, relayed] = await lines([
       'rm -r home/node_modules home/package-lock.json ~/.npmrc && mkdir home/in',
-      '(cd home/in && npm_config_userconfig=../../user.npmrc node ../npm.cjs)',
+      `(cd home/in && ACME=${TOKEN} npm_config_userconfig=../../user.npmrc node ../npm.cjs)`,
     ]);
     expect(relayed!.exit, relayed!.out).toBe(0);
     expect(asked[0]).toBe(packument('open'));
@@ -163,7 +167,7 @@ export async function playCompanyRegistry(
     const said = await lines([
       ...['open', 'moved', 'home'].map((name) => `node ${name}/print.cjs`),
       '(cd open && npm config get @acme:registry)',
-      `(cd keyed && npm config get ${address}/:_authToken)`,
+      `npm config get ${address}/:_authToken`,
     ]);
     expect(said.slice(0, 3).map(({ out }) => out)).toEqual(
       ['open', 'moved', 'open'].map((kind) => `from ${kind}\n`),

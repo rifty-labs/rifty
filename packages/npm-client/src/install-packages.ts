@@ -26,7 +26,6 @@ import {
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { assertNativeSupported, nativeSupported } from './native-gate.ts';
 import { normalizePackageBin } from './package-bin.ts';
-import { RegistryKeyRefusal } from './registry.ts';
 import { assertShimSupported, isPatched } from './shadow-shims.ts';
 import { extractPackageTarGz } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
@@ -260,7 +259,6 @@ export async function installPackages(
         installed.add(node);
         continue;
       }
-      if (error instanceof RegistryKeyRefusal) throw error;
       const patched = [...node.edgesIn].find(
         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
       )?.from;

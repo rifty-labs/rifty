@@ -5,7 +5,7 @@ Date: 2026-12
 
 > TL;DR: `npm install` takes each package from the registry npm's settings name for it; what the
 > embedder's proxy serves goes through the proxy without a key, any other registry is asked by the
-> page itself. A login that npm would send there is refused by name until rifty sends it.
+> page itself, with its key.
 
 ## Context
 
@@ -18,9 +18,7 @@ proxy of the embedder has no such limit, and is someone else's server.
 ## Decision
 
 - One composition by the package's name (`glue/npm-registries.ts`) over two clients. The proxy's
-  client is never handed a key. Where npm's `auth.js` picks one for another registry, the install stops
-  before the request with `npm.registry-key`, the setting's name and its file, whoever can do without the package: no key leaves the page
-  yet (`backlog/npm-client/npm-registry-keys.md`). A key of no asked registry changes nothing.
+  client is never handed a key; the direct one sends it as npm's `auth.js` picks it.
 - The proxy serves npm's registry and `registryOrigin`, in any directory of it. All the rest is direct.
 - A refusal names the registry and the reason. It never goes on to the common registry.
 - A project with a registry of its own does not ask Eddy: it resolves against the connected one, and
@@ -54,7 +52,6 @@ rifty a holder of its users' keys; an own registry can allow the page's origin i
 
 ## Consequences
 
-- A registry that wants a login cannot be used yet; with keys it will have to answer CORS preflights
-  for `Authorization`.
+- A private registry works once it answers CORS preflights for `Authorization`.
 - Private packages of registry.npmjs.org cannot be installed; the error says that the key was not sent.
 - `registry=https://registry.npmjs.org/` cannot be told from npm's default: it means the connected one.

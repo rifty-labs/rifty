@@ -27,7 +27,7 @@ import { admittedPackument, assertAdmitted, isOutOfReach } from './internal/shad
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { namesPackage, replacements, withNpmOverrides } from './overrides.ts';
-import { type Packument, RegistryKeyRefusal, type VersionManifest } from './registry.ts';
+import type { Packument, VersionManifest } from './registry.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 const PACKUMENT_CONCURRENCY = 8;
@@ -170,7 +170,6 @@ export function openProject({
           return files;
         },
       ).catch(explainNative);
-      for (const error of unread.values()) if (error instanceof RegistryKeyRefusal) throw error;
       // Those a bundled package needs have not been asked about.
       refused = new Map([...refused, ...refusedPackages(tree.root, policy, npm)]);
       if (refused.size > 0) tree.leaveOut();
