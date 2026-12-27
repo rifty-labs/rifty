@@ -1,6 +1,8 @@
 // esbuild plugin: the page scripts a module holds as template literals (the WebSocket bridge) ship
 // without comments, indentation and long local names. The source stays as written: whatever is edited
-// there goes through. Whitespace and identifiers only, so no expression is rewritten.
+// there goes through. Whitespace and identifiers only, so no expression is rewritten. An interpolation
+// is one whole value (`JSON.stringify(…)`, a regular expression), outside quotes: quotes, parentheses and
+// local names around it may change, as may the space before it (`1 - ${-1}` becomes `1--1`).
 import { readFile } from 'node:fs/promises';
 import { transform } from 'esbuild';
 import ts from 'typescript';
@@ -23,6 +25,8 @@ export async function minifyPageScripts(source, path) {
   if (scripts.length === 0) throw new Error(`${path}: no page script`);
   let out = source;
   for (const node of scripts.reverse()) {
+    if (ts.isTaggedTemplateExpression(node.parent))
+      throw new Error(`${path}: a page script has a tag, which reads the text as written`);
     const spans = ts.isTemplateExpression(node) ? node.templateSpans : [];
     const text = [
       spans.length > 0 ? node.head.text : node.text,

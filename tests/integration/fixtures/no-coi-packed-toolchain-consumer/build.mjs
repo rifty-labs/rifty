@@ -41,6 +41,7 @@ await build({
 const files = new URL('./', import.meta.resolve('@riftydev/runtime-js'));
 for (const name of [
   'zlib.wasm',
+  'brotli.wasm',
   'node-crypto.wasm',
   'amaro.wasm',
   'node-domain.js',

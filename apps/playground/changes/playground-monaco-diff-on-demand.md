@@ -1,0 +1,1 @@
+- The Playground now creates Monaco’s two diff editors on the first comparison, saving work when a project opens. Reopening the active comparison shows the latest changes.

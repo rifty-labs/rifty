@@ -175,9 +175,14 @@ const matrices = [
         'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
-        'Brotli and zstd',
+        'Brotli',
+        '⚠️',
+        'Node’s bytes and errors on every host, from `brotli.wasm`, a file the first stream reads (ADR-0692). Open compressing streams at the default quality and window share one 4 GiB memory (Node: no limit): 97 fit when each wrote 100 KB twice, 68 at 9 MB, 125 at one small portion. The next one’s write fails with `ERR_BROTLI_COMPRESSION_FAILED`, where Node out of memory ends the process, and the others go on. A window of 2^30 bytes at quality 3 to 9 can fail the same way on an input over one block (16 to 256 KB). Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made; it decompresses. `brotliCompress` and `brotliDecompress` calls end in the order they were made, where Node’s pool lets small ones overtake. Parity `zlib/brotli`.',
+      ],
+      [
+        'zstd',
         '❌',
-        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`.',
+        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-zstd`.',
       ],
       [
         'A worker entry without zlib (ADR-0616, ADR-0621)',
@@ -190,6 +195,7 @@ const matrices = [
       '`tests/no-coi/zlib-scenario.spec.ts`',
       '`tests/no-coi/no-coi-uncomposed-zlib.spec.ts`',
       '`tests/browser-unit/zlib-engine.spec.ts`',
+      '`packages/runtime-js/tests/zlib-engine/brotli.test.ts`',
       '`tests/conformance/builtins/zlib.test.ts`',
       '`tests/conformance/builtins/zlib-ceiling-reasons.test.ts`',
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',

@@ -1,8 +1,9 @@
 /**
- * What a call to the handle checks before `zlib.wasm` is read (`handle.ts`), shared with the context
- * inside that file: Node's `CHECK`s of src/node_zlib.cc v24.16.0 (Node.js contributors, MIT:
+ * What a call to the handle checks before `zlib.wasm` or `brotli.wasm` is read (`handle.ts`), shared
+ * with the contexts inside those files: Node's `CHECK`s of src/node_zlib.cc v24.16.0 (Node.js contributors, MIT:
  * generated/LICENSE), which abort the process there and throw here.
  */
+import { NotImplementedError } from '@riftydev/io/errors';
 import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
 import { realm } from './realm';
 
@@ -14,6 +15,10 @@ export const Z_BLOCK = 5;
 export const [NONE, DEFLATE, INFLATE, GZIP, GUNZIP, DEFLATERAW, INFLATERAW, UNZIP] = [
   0, 1, 2, 3, 4, 5, 6, 7,
 ];
+export const [BROTLI_DECODE, BROTLI_ENCODE] = [8, 9];
+const [PARAM_QUALITY, PARAM_LGWIN, PARAM_LARGE_WINDOW] = [1, 2, 6];
+/** A Brotli parameter not given. */
+export const UNSET = 0xffffffff;
 
 export function check(ok: boolean, what: string): asserts ok {
   if (!ok) throw new Error(`zlib handle: ${what}`);
@@ -90,4 +95,21 @@ export function outputMemory(bytes: Uint8Array): OutputMemory {
     length: byteLengthOf(bytes),
     isNull: isNullData(buffer),
   };
+}
+
+/**
+ * Qualities 10 and 11 keep 8 bytes a window position: 2 GiB at 2^28, more than wasm32 gives in one
+ * piece (at 2^29 the size wraps to 0 and the encoder writes over its own memory).
+ */
+export function refuseWindow(params: Uint32Array): void {
+  check(params.length > PARAM_LARGE_WINDOW, 'params');
+  const quality = params[PARAM_QUALITY] as number;
+  const window = params[PARAM_LGWIN] as number;
+  const large = params[PARAM_LARGE_WINDOW] as number;
+  if (large === UNSET || large === 0 || window === UNSET || (window | 0) < 28) return;
+  if (quality !== UNSET && (quality | 0) < 10) return;
+  throw new NotImplementedError(
+    'zlib.BrotliCompress.BROTLI_PARAM_LGWIN',
+    'a window of 2^28 bytes or more at quality 10 or 11 does not fit wasm32 memory; lower either',
+  );
 }

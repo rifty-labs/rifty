@@ -14,4 +14,5 @@ code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/idea
 (`tests/integration/npm-placement.parity.test.ts`, "a cycle through two versions"). A lock with a
 `link: true` entry is refused the same way. The VFS has symbolic links (ADR-0596); what is missing is
 the linker's side and reading `node_modules` through a link. No published package seen with such a
-cycle. `file:` dependencies and workspaces need the same.
+cycle. `file:` dependencies (`npm-client/tar-symlink-and-nonregistry-dep-tracking`) and workspaces
+(`npm-client/npm-workspaces`) need the same.

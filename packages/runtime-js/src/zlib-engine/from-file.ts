@@ -1,46 +1,74 @@
 /**
- * The browser's `internalBinding('zlib')`: `zlib.wasm`, the module and the JS that drives it, is a file
- * read by the first operation that needs it (ADR-0640). The isolate guest, which has no file to read,
- * takes `index.ts`.
+ * The browser's `internalBinding('zlib')`: `zlib.wasm` and `brotli.wasm`, each a module and the JS that
+ * drives it, are files read by the first operation that needs them (ADR-0640). The isolate guest, which
+ * has no file to read, takes `index.ts`.
  */
+import { NotImplementedError } from '@riftydev/io/errors';
 import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
 import { type AssetFile, loadAsset, runScript } from '../internal/asset-file.ts';
-import type { ZlibEngine } from './engine';
-import { zlibAssetUrl } from './generated/asset-url.ts';
-import { type ScheduleWork, type ZlibBinding, createZlibBinding } from './handle';
+import type { BrotliEngine } from './brotli';
+import { brotliAssetUrl, zlibAssetUrl } from './generated/asset-url.ts';
+import {
+  type BrotliBinding,
+  type ScheduleWork,
+  type ZlibBinding,
+  createBrotliBinding,
+  createZlibBinding,
+} from './handle';
 import { realm } from './realm';
+import type { ZlibEngine } from './zlib';
 
 export type { ScheduleWork } from './handle';
 
 const { Module } = WebAssembly;
 const { customSections } = Module;
 const enqueue = queueMicrotask;
-const FILE: AssetFile = { name: 'zlib.wasm', neededBy: 'node:zlib', sibling: zlibAssetUrl };
+const neededBy = 'node:zlib';
+const host = {
+  NotImplementedError,
+  bufferOf,
+  byteLengthOf,
+  byteOffsetOf,
+  nativeViewBytes,
+  realm,
+};
 
-/** One per realm, kept once an engine ran from it. */
-let makeEngine: (() => ZlibEngine) | undefined;
-function loadEngine(): ZlibEngine {
-  if (makeEngine !== undefined) return makeEngine();
-  return loadAsset(FILE, (bytes) => {
-    const module = new Module(bytes);
-    const [lib] = customSections(module, 'rifty:zlib');
-    if (lib === undefined)
-      throw new Error("no rifty:zlib in it: another file, or another release's");
-    const Engine = runScript<typeof ZlibEngine>(lib, {
-      bufferOf,
-      byteLengthOf,
-      byteOffsetOf,
-      nativeViewBytes,
-      realm,
+/** The file's module and JS are one per realm, kept once an engine ran from them. */
+function engineLoader<E>(file: AssetFile, section: string): () => E {
+  let makeEngine: (() => E) | undefined;
+  return () => {
+    if (makeEngine !== undefined) return makeEngine();
+    return loadAsset(file, (bytes) => {
+      const module = new Module(bytes);
+      const [lib] = customSections(module, section);
+      if (lib === undefined)
+        throw new Error(`no ${section} in it: another file, or another release's`);
+      const Engine = runScript<new (source: () => WebAssembly.Module) => E>(lib, host);
+      const make = () => new Engine(() => module);
+      const engine = make();
+      makeEngine = make;
+      return engine;
     });
-    const make = () => new Engine(() => module);
-    const engine = make();
-    makeEngine = make;
-    return engine;
-  });
+  };
 }
 
+const loadZlib = engineLoader<ZlibEngine>(
+  { name: 'zlib.wasm', neededBy, sibling: zlibAssetUrl },
+  'rifty:zlib',
+);
+const loadBrotli = engineLoader<BrotliEngine>(
+  { name: 'brotli.wasm', neededBy, sibling: brotliAssetUrl },
+  'rifty:brotli',
+);
+
 /** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */
-export function createNodeZlibBinding(schedule: ScheduleWork, complete: ScheduleWork): ZlibBinding {
-  return createZlibBinding(loadEngine, schedule, complete, enqueue);
+export function createNodeZlibBinding(
+  schedule: ScheduleWork,
+  complete: ScheduleWork,
+  ownerSymbol: symbol,
+): ZlibBinding & BrotliBinding {
+  return {
+    ...createZlibBinding(loadZlib, schedule, complete, enqueue),
+    ...createBrotliBinding(loadBrotli, schedule, complete, ownerSymbol, enqueue),
+  };
 }

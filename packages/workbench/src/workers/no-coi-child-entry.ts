@@ -1,4 +1,3 @@
-import { registerBuiltins } from '@riftydev/io';
 import { installHttpRegistry, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
@@ -19,25 +18,28 @@ import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
 
-/** A call, not module code: the owner's realm loads this module too, only to have it cached. */
+/**
+ * The stock child: its composition, every part (ADR-0622). A call, not module code: the owner's realm
+ * loads this module too, only to have it cached.
+ */
 export function startNoCoiChild(): void {
-  registerBuiltins([
-    baseBuiltins,
-    childProcessBuiltins,
-    workerThreadsBuiltins,
-    readlineBuiltins,
-    webStreamsBuiltins,
-    vmBuiltins,
-    wasiBuiltins,
-    zlibBuiltins,
-    netBuiltins,
-  ]);
-  installProjectShell();
-  installNoCoiChildWorker(
-    installHttpRegistry,
-    nodeFetch,
+  installNoCoiChildWorker({
+    builtins: [
+      baseBuiltins,
+      childProcessBuiltins,
+      workerThreadsBuiltins,
+      readlineBuiltins,
+      webStreamsBuiltins,
+      vmBuiltins,
+      wasiBuiltins,
+      zlibBuiltins,
+      netBuiltins,
+    ],
+    installShell: installProjectShell,
+    installRegistry: installHttpRegistry,
+    fetch: nodeFetch,
     portsHoldLoop,
-    async (call, cwd, entry) => {
+    prepareTwins: async (call, cwd, entry) => {
       const [{ invocationTwins }] = await Promise.all([
         import('./no-coi-twin-rules.ts'),
         realmHeld(),
@@ -51,7 +53,7 @@ export function startNoCoiChild(): void {
         }
       });
     },
-    async (entry, call) => {
+    enterProgram: async (entry, call) => {
       if (originalNpm() || !isNpmEntry(entry)) return undefined;
       const { enterNpm } = await import('./npm-process.ts');
       const mount = () => {
@@ -62,5 +64,5 @@ export function startNoCoiChild(): void {
         ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
       });
     },
-  );
+  });
 }

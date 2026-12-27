@@ -649,7 +649,7 @@ Not available. Each of these throws `NotImplementedError` naming the API:
   `import()` ends the run: its named error goes to stderr and the run exits 1,
   whatever the code does with the returned promise (a `.catch` cannot keep the
   run alive). Use `require()`.
-- `child_process`, `worker_threads`, and `zlib`'s brotli and zstd: `NotImplementedError` at use, not at require.
+- `child_process`, `worker_threads`, and `zlib`'s zstd: `NotImplementedError` at use, not at require.
 
 Known differences:
 

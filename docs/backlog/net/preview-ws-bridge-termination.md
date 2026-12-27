@@ -46,4 +46,4 @@ One fault test per row (RED first):
 
 ## Decisions
 
-- Reuse the terminal-event reporting of `service-worker/preview-dispatch-termination-chokepoint` where the broker overlaps; WS-specific close-code mapping follows the pinned parity cases (Node `ws` + browser CloseEvent) — REVERSIBLE within those pins → CHANGELOG at impl.
+- The server's death is told by its realm's lock (ADR-0676 §4); WS-specific close-code mapping follows the pinned parity cases (Node `ws` + browser CloseEvent) — REVERSIBLE within those pins → CHANGELOG at impl.

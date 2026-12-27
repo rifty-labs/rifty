@@ -39,10 +39,12 @@ describe('packSerializedResponse body fallback', () => {
   it('refuses to drain text/event-stream when ReadableStream transfer is unavailable', async () => {
     await withNoMessageChannel(async () => {
       const { packSerializedResponse } = await import('./body-transport.ts');
+      const cancelled = vi.fn();
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(new Uint8Array([100, 97, 116, 97, 58, 32, 49, 10, 10]));
         },
+        cancel: cancelled,
       });
 
       const settled = await settleWithin(
@@ -61,6 +63,8 @@ describe('packSerializedResponse body fallback', () => {
       expect((settled.reason as NotImplementedError).feature).toBe(
         'service-worker.preview.sse-drain-fallback',
       );
+      // The server's connection ends: nobody reads it.
+      expect(cancelled).toHaveBeenCalledTimes(1);
     });
   });
 

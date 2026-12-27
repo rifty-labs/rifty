@@ -81,4 +81,6 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   start and make none, so the two classes, their names, chain and methods stay in the bundle over a codec in the file.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.
+  `brotli.wasm` has its own, `rifty:brotli` (ADR-0692); the handle both share, its checks and the turns of
+  one-shot calls stay in the bundle.
   Rejected: `zlib-engine.js` beside the wasm, two requests for one use.

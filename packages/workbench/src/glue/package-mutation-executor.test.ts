@@ -1,6 +1,6 @@
 import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
-import { createMemoryFs, linkView } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { ownerLinkRealm } from '../workers/owner-link-realm.ts';
@@ -29,6 +29,7 @@ import {
   discoverPackageMutationTransitions,
   packageMutationTransitionsForProjects,
 } from './package-mutation-executor.ts';
+import { SyncMirrorVfs } from './sync-mirror-vfs.ts';
 
 const ROOT = '/workspace';
 const PACKAGE_JSON = '{"name":"app","dependencies":{"vite":"^5.4.0"}}\n';
@@ -1134,6 +1135,44 @@ describe('package mutation routing over links (ADR-0596)', () => {
     });
     expect(await shell.run('cp -r link/ copy')).toMatchObject({ exitCode: 0, stderr: '' });
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/copy/rifty/input`))).toBe('ok');
+  });
+
+  it('[fault: torn-state] a failed bin link replacement preserves the claim and both targets', async () => {
+    const { owner, stamps, mutations } = await harness();
+    setSyncMirror(owner);
+    try {
+      const fs = new SyncMirrorVfs();
+      const bin = `${ROOT}/node_modules/.bin`;
+      await fs.mkdir(bin);
+      const path = `${bin}/tool`;
+      const original = '../pkg/index.js';
+      await fs.symlink(original, path);
+      const fresh = '../../package.json';
+      await expect(
+        mutations.guardedMutation([{ kind: 'symlink', path }], () => fs.symlink(fresh, path)),
+      ).rejects.toMatchObject({ code: 'EEXIST' });
+      expect(await fs.readlink(path)).toBe(original);
+      await mutations.guardedMutation(
+        [
+          { kind: 'rm', path },
+          { kind: 'symlink', path },
+        ],
+        async () => {
+          await fs.rm(path);
+          await fs.symlink(fresh, path);
+        },
+      );
+      expect(await fs.readlink(path)).toBe(fresh);
+      expect(await fs.readFileText(path)).toBe(PACKAGE_JSON);
+      expect(await fs.readFileText(`${ROOT}/node_modules/pkg/index.js`)).toBe('trusted');
+      await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
+      await fs.symlink('node_modules', `${ROOT}/alias`);
+      const marker = installStampPath(ROOT).replace('/node_modules/', '/alias/');
+      await expect(fs.symlink('another', marker)).rejects.toMatchObject({ code: 'EPERM' });
+      await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
+    } finally {
+      resetSyncMirror();
+    }
   });
 
   it('demotes before a write through a final link to package.json', async () => {
