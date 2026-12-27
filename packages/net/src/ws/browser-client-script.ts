@@ -54,7 +54,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return new URL(pageUrl || ownUrl());
   }
   if (scope.__riftyWebSocketBridgeInstalled) return;
-  scope.__riftyWebSocketBridgeInstalled = true;
+  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: true });
   var NativeWebSocket = scope.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
@@ -565,7 +565,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       var bridge = JSON.stringify(bridgeUrl);
       ours = makeUrl.call(URL, new Blob([
         kind === 'module' ? 'import ' + bridge + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{importScripts(' + bridge + ')}catch(_){}',
-        'globalThis.__riftyBlobUrl=' + JSON.stringify(at[0]) + ';',
+        'Object.defineProperty(globalThis,"__riftyBlobUrl",{configurable:true,value:' + JSON.stringify(at[0]) + '});',
         text
       ], { type: (program.getResponseHeader('content-type') || '').split(';')[0] }));
       made.set(kind + at[0], ours);
@@ -585,7 +585,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       });
     }
   };
-  scope.__riftyBlobWorkers = blobWorkers;
+  Object.defineProperty(scope, '__riftyBlobWorkers', { value: blobWorkers });
   ['Worker', 'SharedWorker'].forEach(function (name) {
     var Native = scope[name];
     if (!Native) return;

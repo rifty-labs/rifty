@@ -117,6 +117,10 @@
     for (const head of ['"use strict";', "/* a */ // b\n'x'; 'use strict'\n", '"a" /* b */; "use strict";', String.raw`'it\'s'; 'use strict';`, 'var s = "use strict";', '("use strict");', '"use strict" + "a";', ';"use strict";', '"use strict"\n+ "a";', '"use strict"\nvar s;', '"a"\n"use strict"\n', '"use strict"/**/;', `${'/* a */ // b\n'.repeat(60)}`])
       seen.strict.push(await run(`${head}postMessage(${strict})`));
     seen.syntax = await run('\n  let let;');
+    const ours = `Object.keys(globalThis).filter((name) => /blob|bridge.*installed/i.test(name))`;
+    seen.names = [Object.keys(window).filter((name) => /blob|bridge.*installed/i.test(name)), await run(`postMessage(${ours})`)];
+    // One that starts itself again.
+    seen.again = await run(`if (self.name === 'again') postMessage('again'); else new Worker(location.href, { name: 'again' }).onmessage = ({ data }) => postMessage(data);`);
     seen.bindings = [];
     for (const name of ['self', 'window'])
       seen.bindings.push(await run(`const ${name} = globalThis; ${echo}.then((m) => postMessage(m))`));
