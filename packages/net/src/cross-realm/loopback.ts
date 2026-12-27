@@ -91,7 +91,7 @@ function hangUp(): Error {
 
 /** libuv's, of a connection its server never accepted. */
 function connectionReset(): Error {
-  const fields = { code: 'ECONNRESET', errno: -104, syscall: 'read' };
+  const fields = { errno: -104, code: 'ECONNRESET', syscall: 'read' };
   return Object.assign(new Error('read ECONNRESET'), fields);
 }
 

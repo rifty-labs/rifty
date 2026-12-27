@@ -17,7 +17,7 @@ export const httpMatrix = {
     [
       '`createServer` options and server timeouts',
       '⚠️',
-      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect beyond the reply's `Connection` and `Keep-Alive`, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
+      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. `keepAliveTimeout`, `keepAliveTimeoutBuffer` and `closeIdleConnections` act on connections of a `net.Socket` (row below); an `http.request` has one of its own, which ends with it, so `close` of the server can come earlier than Node's. No effect beyond the reply's `Connection` and `Keep-Alive`, the browser transport owns it: `maxRequestsPerSocket`; `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
     ],
     [
       "`server.on('upgrade')` WebSocket",
@@ -189,7 +189,7 @@ export const httpMatrix = {
     [
       'Local `net.connect(options)` / `net.createConnection(options)`',
       '⚠️',
-      "To a port (a path: row Path sockets). Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
+      "A `ClientRequest` on it (bytes of the program's own: row `net.Socket`). A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call.  Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Once a request took it, raw reads and writes refuse by name. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
     ],
     [
       '`http.request({ createConnection })` without an agent',
@@ -199,7 +199,7 @@ export const httpMatrix = {
     [
       'Agent-owned HTTP(S) connections',
       '⚠️',
-      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. Raw writes throw. No fetch `connect` or `secureConnect` event. Standalone connects outside the configured registry refuse. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` or `secureConnect` event. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
     ],
     [
       'Agent DNS on fetch',
@@ -214,17 +214,17 @@ export const httpMatrix = {
     [
       'HTTP, HTTPS and SOCKS proxy agents',
       '❌',
-      'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write`, `net.connect`, `tls.connect` or `net.Socket.connect`).',
+      'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write.CONNECT`, `net.connect`, `tls.connect`).',
     ],
     [
       'Registry `net.connect` / `net.createConnection` / `tls.connect`',
       '⚠️',
-      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of framing and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
+      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of head and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
     ],
     [
       'Registry socket observations',
       '⚠️',
-      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No net.Socket or tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. A throw in a flowing `data` listener can become a socket error (backlog `net/http-objects-stream-lifecycle`).',
+      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket.',
     ],
     [
       'Retained registry `tls.connect`',
@@ -234,7 +234,7 @@ export const httpMatrix = {
     [
       'Other registry socket protocols',
       '❌',
-      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect, chunk extensions and trailers refuse by name.',
+      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect and trailers refuse by name.',
     ],
     [
       'Public registry mapping',
@@ -267,9 +267,14 @@ export const httpMatrix = {
       'In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order.',
     ],
     [
-      '`net.Socket`',
+      '`net.Socket`, `net.connect`, `tls.connect` to a server of the project or a host outside',
       '⚠️',
-      'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
+      'A Duplex that carries HTTP/1.1 (ADR-0689): what the program writes is read as requests, the answers come back as bytes. npm `undici` 6, 7 and 8 (`request`, `stream`, `fetch`, `Agent`, `MockAgent`) and discord.js equal Node on servers of the project, in and out of the process, COI and no-COI (`byte-clients.spec.ts`, `no-coi-byte-clients.spec.ts`; parity `http/socket-bytes`, and `http/socket-order` for the order of writes, `end()`, `server.close()`, `closeIdleConnections()`, `closeAllConnections()`, pause, idle time and `destroy()`): keep-alive, streamed bodies, abort, a broken answer, `ECONNREFUSED`, `setTimeout`, `ref`/`unref`. Outside it is the page’s fetch: CORS, request headers as `http.request`’s (row above), the upload buffered whole; `connect` and `secureConnect` tell that the page may ask, an unknown host fails with the request, a redirect is followed (row above), an idle keep-alive connection is never ended by its server and holds the process until `end()`, `destroy()` or `unref()`. Not Node’s: header names in lower case, no `1xx`, no addresses (`address()` throws), `authorized`/`getPeerCertificate()`/`getCipher()` throw; `end()` before the answer is whole cuts it on a server of the same process, as in Node, on another process’s it still comes; `end()` in the middle of a request is `net.Socket.write.incomplete` (Node’s server answers `400`), and the server hears no `clientError`; `destroy()` in the tick of the first write sends nothing; a server closed in the tick of a write still answers it; `close()` and `closeAllConnections()` in the tick of `connect`, before the socket’s first byte, leave it open; a server of another process that ends its idle connections and goes on listening (`closeIdleConnections()`, `closeAllConnections()`) does not end this one, and its keep-alive limit is known only from `Keep-Alive: timeout`, in whole seconds; an answer longer than its `content-length` is cut at it; half a request head is refused after 60 s (Node’s server answers `408`), bytes of no known method at once (`400`); a second `connect()` and `connect(path)` on a `new net.Socket()` throw (`net.connect(path)` works); without the port table (no-COI) a refusal takes 500 ms, and a request on a connection whose server’s process is gone reaches the process that has the port by then; so does one, in both tiers, where a process closed its server and listened again.',
+    ],
+    [
+      'Other protocols on a socket (`pg`, `ioredis`, `mongodb`, SMTP, your own), CONNECT, upgrade, HTTP/2',
+      '❌',
+      'The first bytes that are no HTTP/1.1 request destroy the socket with `net.Socket.write`; a second request before the answer to the first is whole (`pipelining`; undici’s default is one at a time, `pipelining` above 1 fails: `net/http-pipelining-on-a-socket`), CONNECT, upgrade, `Expect`, trailers, a body on GET or HEAD, no `Host` (`host`; Node’s server answers `400`), a path a URL would rewrite (`target`: `/a/../b`), outside a `Host` that is not the one connected to (the browser sends its own) with `net.Socket.write.<feature>`. A program that waits for the server to speak first gets `net.Socket.read` after 5 s, except on an `http.Server` of its own process and on ports 80 and 443 outside; so does an HTTP client that connects and asks nothing for that long. A byte proxy to a `net.Server` meets `net/net-framed-reply-framing`. `ca`, `cert`, `key`, `rejectUnauthorized: false`, `checkServerIdentity`, another `servername`, an ALPN list without `http/1.1`: `tls.connect.<option>`. TLS to a server of the project: `node:https.loopback`. Raw TCP between two programs of the project: `net/raw-tcp-between-processes`.',
     ],
     [
       '`net.get`/`setDefaultAutoSelectFamily`, `…AttemptTimeout`',

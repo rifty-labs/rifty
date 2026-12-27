@@ -852,15 +852,10 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         exitCode: 0,
         stdout:
           'connection socket: request bytes, reply with end(data), finished: socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true, first chunk Buffer:true, request line "GET /x HTTP/1.1", finish, end, finished cb args=0, close\nconnection socket: request bytes, reply with end(data), finished: client => 200 hi\nconnection socket: destroy(err): socket => error Error:nboom, close destroyed=true\nconnection socket: destroy(err): client => error ECONNRESET\nnew net.Socket(): socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true destroyed=false\nserver.close(): cb => args=0\ntail => done\n',
-        stderr:
-          '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
+        stderr: '',
         output: null,
       },
-      rows: {
-        'stderr: order': 'net/net-socket-not-a-duplex',
-        'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-socket-not-a-duplex',
-      },
+      rows: {},
     },
     'g-process-stdio': {
       outcome: {
@@ -882,17 +877,12 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         exitCode: 0,
         stdout:
           'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => ok instanceof stream.Readable:true\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => ok instanceof stream.Stream:true\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => ok instanceof stream.Stream:true\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
-        stderr:
-          '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
+        stderr: '',
         output: null,
       },
       rows: {
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
-        'stderr: order':
-          'follows the owned row keys of this program (rows added, missing or moved)',
-        'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-socket-not-a-duplex',
       },
     },
   },
@@ -1020,8 +1010,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         exitCode: 0,
         stdout:
           'connection socket: request bytes, reply with end(data), finished: socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true, first chunk Buffer:true, request line "GET /x HTTP/1.1", finish, end, finished cb args=0, close\nconnection socket: request bytes, reply with end(data), finished: client => 200 hi\nconnection socket: destroy(err): socket => error Error:nboom, close destroyed=true\nconnection socket: destroy(err): client => error ECONNRESET\nnew net.Socket(): socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true destroyed=false\nserver.close(): cb => args=0\ntail => done\n',
-        stderr:
-          '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
+        stderr: '',
         output: null,
         status: 'exited',
         worker: 'retained',
@@ -1031,11 +1020,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         },
         failure: null,
       },
-      rows: {
-        'stderr: order': 'net/net-socket-not-a-duplex',
-        'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-socket-not-a-duplex',
-      },
+      rows: {},
     },
     'g-duplex-from-writable': {
       outcome: {
@@ -1063,8 +1048,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         exitCode: 0,
         stdout:
           'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => ok instanceof stream.Readable:true\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => ok instanceof stream.Stream:true\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => ok instanceof stream.Stream:true\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
-        stderr:
-          '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
+        stderr: '',
         output: null,
         status: 'exited',
         worker: 'retained',
@@ -1077,10 +1061,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       rows: {
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
-        'stderr: order':
-          'follows the owned row keys of this program (rows added, missing or moved)',
-        'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-socket-not-a-duplex',
       },
     },
   },
