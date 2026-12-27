@@ -1,0 +1,1 @@
+- `PREVIEW_DOWNLOAD_MARK`: the fragment of a preview request whose answer is saved (ADR-0690).

@@ -207,11 +207,11 @@ describe('resolved-package installer prepared-path consumption', () => {
       '/project/node_modules/host/node_modules/nested-cli/package.json',
       '/project/node_modules/host/node_modules/nested-cli/bin/cli.js',
     ]);
-    expect(await vfs.readFileText('/project/node_modules/.bin/root-cli')).toBe(
-      "#!/usr/bin/env node\nimport('../root-cli/bin/cli.js');\n",
+    expect(await vfs.readlink('/project/node_modules/.bin/root-cli')).toBe(
+      '../root-cli/bin/cli.js',
     );
-    expect(await vfs.readFileText('/project/node_modules/host/node_modules/.bin/nested-cli')).toBe(
-      "#!/usr/bin/env node\nimport('../nested-cli/bin/cli.js');\n",
+    expect(await vfs.readlink('/project/node_modules/host/node_modules/.bin/nested-cli')).toBe(
+      '../nested-cli/bin/cli.js',
     );
   });
 

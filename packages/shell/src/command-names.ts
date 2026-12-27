@@ -64,7 +64,7 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
 
 /** A line's own commands that read or change the shell (line-builtins.ts). */
 export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  '. : [ break command continue eval exec exit export jobs kill local read return set shift source test unset wait'.split(
+  '. : [ break command continue eval exec exit export jobs kill local read return set shift source test trap unset wait'.split(
     ' ',
   ),
 );
@@ -79,7 +79,7 @@ export const isLineBuiltin = (name: string, bash: boolean): boolean =>
  * read as a missing program, and `a && b || c` would branch on it).
  */
 export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  'alias getopts hash readonly times trap type ulimit umask unalias'.split(' '),
+  'alias getopts hash readonly times type ulimit umask unalias'.split(' '),
 );
 
 /** Bash's own on top, missing on a typed line only: to dash they are programs. */
@@ -118,5 +118,5 @@ export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
 
 /** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
 export const SPECIAL = new Set(
-  '. : break continue eval exec exit export local return set shift unset'.split(' '),
+  '. : break continue eval exec exit export local return set shift trap unset'.split(' '),
 );

@@ -11,6 +11,9 @@ Date: 2026-06-12
 > Refined by ADR-0690 (2026-12-27): a page has no prefix, so an unknown client is looked up by its
 > creation URL (point 4 forbade it) and a navigation without a client is put to the pages.
 
+> Correction 2026-12-27 (ADR-0123 note): no Worker owns a port, so a copied top-level URL goes to
+> the window that named it, 503 for two.
+
 ## Context
 
 ADR-0077 fixed the first Real Vite render by routing requests that originate

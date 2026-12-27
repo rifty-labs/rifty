@@ -1,13 +1,37 @@
 /**
- * Real Node `http2.constants` table, mirrored verbatim from Node 24's
- * `require("node:http2").constants`. These are spec-defined HTTP/2 pseudo-header
- * and header names, settings ids, error codes, method names, and HTTP status
- * codes — pure data, not capability — so the browser-ceiling `node:http2` facade
- * (null-net-stubs.ts) exposes a real `constants` object even though its
- * server/client functions loud-throw. undici's `dispatcher/client-h2.js` reads
- * `constants.HTTP2_HEADER_*` at module-eval, pulling this onto opencode's static
- * server graph. Regenerate with: node -e on require("node:http2").constants.
+ * Real Node `http2.constants`: names, values and order of Node 24's `require("node:http2").constants`
+ * (tools/node-parity-runner/cases/http2/constants.case.ts). Spec-defined pseudo-header and header
+ * names, settings ids, error codes, method names, and HTTP status codes — pure data, not capability —
+ * so the browser-ceiling `node:http2` facade (null-net-stubs.ts) exposes a real `constants` object
+ * even though its server/client functions loud-throw. undici's `dispatcher/client-h2.js` reads
+ * `constants.HTTP2_HEADER_*` at module-eval, pulling this onto opencode's static server graph.
  */
+
+/** A header's or method's value is its name, spelled `-`: the start bundle carries it once. */
+const HEADERS =
+  'ACCEPT_ENCODING ACCEPT_LANGUAGE ACCEPT_RANGES ACCEPT ACCESS_CONTROL_ALLOW_CREDENTIALS ' +
+  'ACCESS_CONTROL_ALLOW_HEADERS ACCESS_CONTROL_ALLOW_METHODS ACCESS_CONTROL_ALLOW_ORIGIN ' +
+  'ACCESS_CONTROL_EXPOSE_HEADERS ACCESS_CONTROL_REQUEST_HEADERS ACCESS_CONTROL_REQUEST_METHOD ' +
+  'AGE AUTHORIZATION CACHE_CONTROL CONNECTION CONTENT_DISPOSITION CONTENT_ENCODING ' +
+  'CONTENT_LENGTH CONTENT_TYPE COOKIE DATE ETAG FORWARDED HOST IF_MODIFIED_SINCE IF_NONE_MATCH ' +
+  'IF_RANGE LAST_MODIFIED LINK LOCATION RANGE REFERER SERVER SET_COOKIE ' +
+  'STRICT_TRANSPORT_SECURITY TRANSFER_ENCODING TE UPGRADE_INSECURE_REQUESTS UPGRADE USER_AGENT ' +
+  'VARY X_CONTENT_TYPE_OPTIONS X_FRAME_OPTIONS KEEP_ALIVE PROXY_CONNECTION X_XSS_PROTECTION ' +
+  'ALT_SVC CONTENT_SECURITY_POLICY EARLY_DATA EXPECT_CT ORIGIN PURPOSE TIMING_ALLOW_ORIGIN ' +
+  'X_FORWARDED_FOR PRIORITY ACCEPT_CHARSET ACCESS_CONTROL_MAX_AGE ALLOW CONTENT_LANGUAGE ' +
+  'CONTENT_LOCATION CONTENT_MD5 CONTENT_RANGE DNT EXPECT EXPIRES FROM IF_MATCH ' +
+  'IF_UNMODIFIED_SINCE MAX_FORWARDS PREFER PROXY_AUTHENTICATE PROXY_AUTHORIZATION REFRESH ' +
+  'RETRY_AFTER TRAILER TK VIA WARNING WWW_AUTHENTICATE HTTP2_SETTINGS';
+const METHODS =
+  'ACL BASELINE_CONTROL BIND CHECKIN CHECKOUT CONNECT COPY DELETE GET HEAD LABEL LINK LOCK ' +
+  'MERGE MKACTIVITY MKCALENDAR MKCOL MKREDIRECTREF MKWORKSPACE MOVE OPTIONS ORDERPATCH PATCH ' +
+  'POST PRI PROPFIND PROPPATCH PUT REBIND REPORT SEARCH TRACE UNBIND UNCHECKOUT UNLINK UNLOCK ' +
+  'UPDATE UPDATEREDIRECTREF VERSION_CONTROL';
+const spelled = (prefix: string, names: string, value: (name: string) => string) =>
+  Object.fromEntries(
+    names.split(' ').map((name) => [prefix + name, value(name.replaceAll('_', '-'))]),
+  );
+
 export const HTTP2_CONSTANTS: Readonly<Record<string, number | string>> = Object.freeze({
   NGHTTP2_ERR_FRAME_SIZE_ERROR: -522,
   NGHTTP2_SESSION_SERVER: 0,
@@ -67,125 +91,8 @@ export const HTTP2_CONSTANTS: Readonly<Record<string, number | string>> = Object
   HTTP2_HEADER_SCHEME: ':scheme',
   HTTP2_HEADER_PATH: ':path',
   HTTP2_HEADER_PROTOCOL: ':protocol',
-  HTTP2_HEADER_ACCEPT_ENCODING: 'accept-encoding',
-  HTTP2_HEADER_ACCEPT_LANGUAGE: 'accept-language',
-  HTTP2_HEADER_ACCEPT_RANGES: 'accept-ranges',
-  HTTP2_HEADER_ACCEPT: 'accept',
-  HTTP2_HEADER_ACCESS_CONTROL_ALLOW_CREDENTIALS: 'access-control-allow-credentials',
-  HTTP2_HEADER_ACCESS_CONTROL_ALLOW_HEADERS: 'access-control-allow-headers',
-  HTTP2_HEADER_ACCESS_CONTROL_ALLOW_METHODS: 'access-control-allow-methods',
-  HTTP2_HEADER_ACCESS_CONTROL_ALLOW_ORIGIN: 'access-control-allow-origin',
-  HTTP2_HEADER_ACCESS_CONTROL_EXPOSE_HEADERS: 'access-control-expose-headers',
-  HTTP2_HEADER_ACCESS_CONTROL_REQUEST_HEADERS: 'access-control-request-headers',
-  HTTP2_HEADER_ACCESS_CONTROL_REQUEST_METHOD: 'access-control-request-method',
-  HTTP2_HEADER_AGE: 'age',
-  HTTP2_HEADER_AUTHORIZATION: 'authorization',
-  HTTP2_HEADER_CACHE_CONTROL: 'cache-control',
-  HTTP2_HEADER_CONNECTION: 'connection',
-  HTTP2_HEADER_CONTENT_DISPOSITION: 'content-disposition',
-  HTTP2_HEADER_CONTENT_ENCODING: 'content-encoding',
-  HTTP2_HEADER_CONTENT_LENGTH: 'content-length',
-  HTTP2_HEADER_CONTENT_TYPE: 'content-type',
-  HTTP2_HEADER_COOKIE: 'cookie',
-  HTTP2_HEADER_DATE: 'date',
-  HTTP2_HEADER_ETAG: 'etag',
-  HTTP2_HEADER_FORWARDED: 'forwarded',
-  HTTP2_HEADER_HOST: 'host',
-  HTTP2_HEADER_IF_MODIFIED_SINCE: 'if-modified-since',
-  HTTP2_HEADER_IF_NONE_MATCH: 'if-none-match',
-  HTTP2_HEADER_IF_RANGE: 'if-range',
-  HTTP2_HEADER_LAST_MODIFIED: 'last-modified',
-  HTTP2_HEADER_LINK: 'link',
-  HTTP2_HEADER_LOCATION: 'location',
-  HTTP2_HEADER_RANGE: 'range',
-  HTTP2_HEADER_REFERER: 'referer',
-  HTTP2_HEADER_SERVER: 'server',
-  HTTP2_HEADER_SET_COOKIE: 'set-cookie',
-  HTTP2_HEADER_STRICT_TRANSPORT_SECURITY: 'strict-transport-security',
-  HTTP2_HEADER_TRANSFER_ENCODING: 'transfer-encoding',
-  HTTP2_HEADER_TE: 'te',
-  HTTP2_HEADER_UPGRADE_INSECURE_REQUESTS: 'upgrade-insecure-requests',
-  HTTP2_HEADER_UPGRADE: 'upgrade',
-  HTTP2_HEADER_USER_AGENT: 'user-agent',
-  HTTP2_HEADER_VARY: 'vary',
-  HTTP2_HEADER_X_CONTENT_TYPE_OPTIONS: 'x-content-type-options',
-  HTTP2_HEADER_X_FRAME_OPTIONS: 'x-frame-options',
-  HTTP2_HEADER_KEEP_ALIVE: 'keep-alive',
-  HTTP2_HEADER_PROXY_CONNECTION: 'proxy-connection',
-  HTTP2_HEADER_X_XSS_PROTECTION: 'x-xss-protection',
-  HTTP2_HEADER_ALT_SVC: 'alt-svc',
-  HTTP2_HEADER_CONTENT_SECURITY_POLICY: 'content-security-policy',
-  HTTP2_HEADER_EARLY_DATA: 'early-data',
-  HTTP2_HEADER_EXPECT_CT: 'expect-ct',
-  HTTP2_HEADER_ORIGIN: 'origin',
-  HTTP2_HEADER_PURPOSE: 'purpose',
-  HTTP2_HEADER_TIMING_ALLOW_ORIGIN: 'timing-allow-origin',
-  HTTP2_HEADER_X_FORWARDED_FOR: 'x-forwarded-for',
-  HTTP2_HEADER_PRIORITY: 'priority',
-  HTTP2_HEADER_ACCEPT_CHARSET: 'accept-charset',
-  HTTP2_HEADER_ACCESS_CONTROL_MAX_AGE: 'access-control-max-age',
-  HTTP2_HEADER_ALLOW: 'allow',
-  HTTP2_HEADER_CONTENT_LANGUAGE: 'content-language',
-  HTTP2_HEADER_CONTENT_LOCATION: 'content-location',
-  HTTP2_HEADER_CONTENT_MD5: 'content-md5',
-  HTTP2_HEADER_CONTENT_RANGE: 'content-range',
-  HTTP2_HEADER_DNT: 'dnt',
-  HTTP2_HEADER_EXPECT: 'expect',
-  HTTP2_HEADER_EXPIRES: 'expires',
-  HTTP2_HEADER_FROM: 'from',
-  HTTP2_HEADER_IF_MATCH: 'if-match',
-  HTTP2_HEADER_IF_UNMODIFIED_SINCE: 'if-unmodified-since',
-  HTTP2_HEADER_MAX_FORWARDS: 'max-forwards',
-  HTTP2_HEADER_PREFER: 'prefer',
-  HTTP2_HEADER_PROXY_AUTHENTICATE: 'proxy-authenticate',
-  HTTP2_HEADER_PROXY_AUTHORIZATION: 'proxy-authorization',
-  HTTP2_HEADER_REFRESH: 'refresh',
-  HTTP2_HEADER_RETRY_AFTER: 'retry-after',
-  HTTP2_HEADER_TRAILER: 'trailer',
-  HTTP2_HEADER_TK: 'tk',
-  HTTP2_HEADER_VIA: 'via',
-  HTTP2_HEADER_WARNING: 'warning',
-  HTTP2_HEADER_WWW_AUTHENTICATE: 'www-authenticate',
-  HTTP2_HEADER_HTTP2_SETTINGS: 'http2-settings',
-  HTTP2_METHOD_ACL: 'ACL',
-  HTTP2_METHOD_BASELINE_CONTROL: 'BASELINE-CONTROL',
-  HTTP2_METHOD_BIND: 'BIND',
-  HTTP2_METHOD_CHECKIN: 'CHECKIN',
-  HTTP2_METHOD_CHECKOUT: 'CHECKOUT',
-  HTTP2_METHOD_CONNECT: 'CONNECT',
-  HTTP2_METHOD_COPY: 'COPY',
-  HTTP2_METHOD_DELETE: 'DELETE',
-  HTTP2_METHOD_GET: 'GET',
-  HTTP2_METHOD_HEAD: 'HEAD',
-  HTTP2_METHOD_LABEL: 'LABEL',
-  HTTP2_METHOD_LINK: 'LINK',
-  HTTP2_METHOD_LOCK: 'LOCK',
-  HTTP2_METHOD_MERGE: 'MERGE',
-  HTTP2_METHOD_MKACTIVITY: 'MKACTIVITY',
-  HTTP2_METHOD_MKCALENDAR: 'MKCALENDAR',
-  HTTP2_METHOD_MKCOL: 'MKCOL',
-  HTTP2_METHOD_MKREDIRECTREF: 'MKREDIRECTREF',
-  HTTP2_METHOD_MKWORKSPACE: 'MKWORKSPACE',
-  HTTP2_METHOD_MOVE: 'MOVE',
-  HTTP2_METHOD_OPTIONS: 'OPTIONS',
-  HTTP2_METHOD_ORDERPATCH: 'ORDERPATCH',
-  HTTP2_METHOD_PATCH: 'PATCH',
-  HTTP2_METHOD_POST: 'POST',
-  HTTP2_METHOD_PRI: 'PRI',
-  HTTP2_METHOD_PROPFIND: 'PROPFIND',
-  HTTP2_METHOD_PROPPATCH: 'PROPPATCH',
-  HTTP2_METHOD_PUT: 'PUT',
-  HTTP2_METHOD_REBIND: 'REBIND',
-  HTTP2_METHOD_REPORT: 'REPORT',
-  HTTP2_METHOD_SEARCH: 'SEARCH',
-  HTTP2_METHOD_TRACE: 'TRACE',
-  HTTP2_METHOD_UNBIND: 'UNBIND',
-  HTTP2_METHOD_UNCHECKOUT: 'UNCHECKOUT',
-  HTTP2_METHOD_UNLINK: 'UNLINK',
-  HTTP2_METHOD_UNLOCK: 'UNLOCK',
-  HTTP2_METHOD_UPDATE: 'UPDATE',
-  HTTP2_METHOD_UPDATEREDIRECTREF: 'UPDATEREDIRECTREF',
-  HTTP2_METHOD_VERSION_CONTROL: 'VERSION-CONTROL',
+  ...spelled('HTTP2_HEADER_', HEADERS, (name) => name.toLowerCase()),
+  ...spelled('HTTP2_METHOD_', METHODS, (name) => name),
   HTTP_STATUS_CONTINUE: 100,
   HTTP_STATUS_SWITCHING_PROTOCOLS: 101,
   HTTP_STATUS_PROCESSING: 102,

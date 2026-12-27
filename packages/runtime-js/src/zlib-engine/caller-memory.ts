@@ -3,20 +3,16 @@
  * called, its output copied out when it ends. C points into both instead.
  */
 import { bufferOf, byteLengthOf, byteOffsetOf } from '@riftydev/io/internal';
-import type { CompressionError, OutputMemory } from './context';
-import { type WasmEngine, WasmMemoryError } from './engine';
+import type { CompressionError, OutputMemory } from './checks';
+import { realm } from './realm';
+import { type WasmEngine, WasmMemoryError } from './wasm-engine';
 
-const { Uint8Array } = globalThis;
-const { apply } = Reflect;
-const { min } = Math;
-const { set } = Uint8Array.prototype;
+const { Uint8Array, apply, min, set } = realm;
 
 /** What the handle drives: `node_zlib.cc`'s `CompressionContext` template parameter. */
 export interface CompressionContext {
   /** Holds only wasm state: what a finalizer frees for a dropped handle. */
   readonly memory: { release(): void };
-  /** Throws where the engine's file does not load. */
-  readonly engine: WasmEngine;
   /** `run`'s value; a failed port allocation (WasmMemoryError) is the codec's own memory error. */
   guarded<T>(run: () => T): T | CompressionError;
   snapshot(bytes: Uint8Array | null): number;

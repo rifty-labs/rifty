@@ -12,7 +12,8 @@ const prefix = '/sandbox/preview-a/';
 const origin = 'https://host.test';
 type Listener = (event: unknown) => void;
 
-function browserClient(id: string, type: ClientTypes = 'window') {
+function browserClient(id: string) {
+  const type: ClientTypes = 'window';
   return { id, type, postMessage: vi.fn<(message: unknown, transfer: Transferable[]) => void>() };
 }
 type BrowserClient = ReturnType<typeof browserClient>;
@@ -93,8 +94,8 @@ function browserBoundary(clients: BrowserClient[]) {
 afterEach(() => vi.useRealTimers());
 
 describe('configured preview retains owner refusal', () => {
-  it.each(['window', 'worker'] as const)('refuses ambiguous %s owners', async (type) => {
-    const clients = [browserClient('owner-a', type), browserClient('owner-b', type)];
+  it('refuses ambiguous window owners', async () => {
+    const clients = [browserClient('owner-a'), browserClient('owner-b')];
     const browser = browserBoundary(clients);
     try {
       for (const client of clients) browser.ready(client);

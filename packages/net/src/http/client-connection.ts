@@ -4,6 +4,8 @@
  * The socket is `client-socket.ts` (a transport exchange); what differs from
  * Node's parser is named where it happens.
  */
+import { nodeInternals, resistingOnceOptions } from '@riftydev/io';
+import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import { type ClientSocket, loopTask, responseTick } from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -284,4 +286,30 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket, failure?: Error): 
   }
   socket.destroy(failure ?? req[kError]);
   socket.finished((er) => destroy(er ?? failure ?? req[kError]));
+}
+
+function abortError(cause: unknown): Error {
+  const { AbortError } = nodeInternals('internal/errors') as {
+    AbortError: new (message: undefined, options: { cause: unknown }) => Error;
+  };
+  return new AbortError(undefined, { cause });
+}
+
+/**
+ * Node `addAbortSignal`: an abort destroys the request. Its `finished()` listens for `'error'` (so an
+ * error is never uncaught) and drops the abort listener then or at `'close'`.
+ */
+export function listenSignal(req: ClientRequest, signal: unknown): void {
+  if (signal === null || typeof signal !== 'object' || !('aborted' in signal)) {
+    throw invalidArgType('signal', 'an instance of AbortSignal', signal);
+  }
+  const s = signal as AbortSignal;
+  const onAbort = (): void => {
+    req.destroy(abortError(s.reason));
+  };
+  if (s.aborted) return void onAbort();
+  s.addEventListener('abort', onAbort, resistingOnceOptions());
+  const drop = (): void => s.removeEventListener('abort', onAbort);
+  req.on('error', drop);
+  req.on('close', drop);
 }

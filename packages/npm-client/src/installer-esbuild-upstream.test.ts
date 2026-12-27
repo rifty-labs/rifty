@@ -1,7 +1,7 @@
 import { Buffer as NativeBuffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryVfs } from '@riftydev/vfs';
@@ -59,7 +59,7 @@ for (const runtimeTier of ['coi', 'no-coi'] as const) {
     await run({ esbuild: '0.28.0' });
     for (const _ of ['replaced', 'again']) {
       const { lockfile } = await run({ 'esbuild-wasm': '0.28.0' });
-      expect(await f.vfs.readFileText(`${root}/node_modules/.bin/esbuild`)).toContain(
+      expect(await f.vfs.readlink(`${root}/node_modules/.bin/esbuild`)).toContain(
         '../esbuild-wasm/bin/esbuild',
       );
       expect(lockfile.packages['node_modules/esbuild-wasm']?.bin).toEqual({
@@ -136,6 +136,7 @@ async function tree(
     const path = `${directory}/${entry.name}`;
     const name = `${prefix}${entry.name}`;
     if (entry.isDirectory) Object.assign(result, await tree(vfs, path, `${name}/`));
+    else if (entry.isSymbolicLink) result[name] = await vfs.readlink(path);
     else
       result[name] = createHash('sha256')
         .update(await vfs.readFile(path))
@@ -151,7 +152,9 @@ async function assertNodeFacade(vfs: MemoryVfs, version: string): Promise<void> 
     for (const path of Object.keys(await tree(vfs, `${root}/node_modules`))) {
       const target = join(temporary, 'node_modules', path);
       mkdirSync(join(target, '..'), { recursive: true });
-      writeFileSync(target, await vfs.readFile(`${root}/node_modules/${path}`));
+      if (path.startsWith('.bin/'))
+        symlinkSync(await vfs.readlink(`${root}/node_modules/${path}`), target);
+      else writeFileSync(target, await vfs.readFile(`${root}/node_modules/${path}`));
     }
     const code =
       "import esbuild, {version, transform} from 'esbuild';const r=await transform('let n: number = 1',{loader:'ts'});console.log(JSON.stringify({version,same:esbuild.version===version,code:r.code}));esbuild.stop();";
@@ -208,7 +211,9 @@ describe('upstream esbuild install policy', () => {
       expect(await f.vfs.readFile(`${root}/node_modules/esbuild/${installed.types}`)).toEqual(
         expected.files['lib/main.d.ts'],
       );
-      expect(await f.vfs.exists(`${root}/node_modules/.bin/esbuild`)).toBe(true);
+      expect(await f.vfs.readlink(`${root}/node_modules/.bin/esbuild`)).toBe(
+        '../esbuild/bin/esbuild',
+      );
       expect(reports.join('\n')).toContain(`esbuild-wasm@${version}`);
       const expectedTree = Object.fromEntries(
         Object.entries(expected.files).map(([path, bytes]) => [
