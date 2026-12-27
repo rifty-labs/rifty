@@ -48,9 +48,9 @@ const vm = require('node:vm');
 const Module = require('node:module');
 const assert = require('assert');
 const say = (label, fn) => {
-  try { fn(assert); } catch (e) { console.log(label, JSON.stringify(e.message), /twice\\.[cm]?js(?:\\?\\d)?:\\d+:\\d+/.exec(e.stack)?.[0]); }
+  try { fn(assert); } catch (e) { console.log(label, JSON.stringify(e.message), JSON.stringify(/(?:twice|b)\\.[cm]?js\\s?(?:\\?\\d)?:\\d+:\\d+/.exec(e.stack)?.[0])); }
 };
-const call = (n) => '(assert) => assert(' + n + ' > 9)';
+const call = (n) => '(assert) => assert(' + n + ' > 99)';
 const moved = (n) => "const late = () => import('node:fs'); module.exports = " + call(n);
 const file = __dirname + '/twice.cjs';
 const load = (text) => { fs.writeFileSync(file, text); delete require.cache[file]; return require(file); };
@@ -61,7 +61,10 @@ const compiled = [compile(moved(4)), compile('module.exports = ' + call(5))];
 const run = (n, options) => vm.runInThisContext(call(n), { filename: 'twice.js', ...options });
 const ran = [run(6), run(7), run(6), run(8, { lineOffset: 3, columnOffset: 5 }), run(9, { lineOffset: 3, columnOffset: 5 }),
   vm.runInThisContext(call(10) + '\\n//# sourceURL=twice.js', { filename: 'other.js' })];
-for (const [name, list] of Object.entries({ loaded, compiled, ran })) list.forEach((fn, i) => say(name + i, fn));
+// Names V8 trims or ends at whitespace: each is its own, not \`twice.js\`'s.
+const spaced = [' twice.js', 'twice.js\\t', 'twice.js\\n', 'a b.js', 'a\\nb.js'].flatMap((filename, i) => [
+  vm.runInThisContext(call(20 + i), { filename }), new vm.Script(call(30 + i), { filename }).runInThisContext()]);
+for (const [name, list] of Object.entries({ loaded, compiled, ran, spaced })) list.forEach((fn, i) => say(name + i, fn));
 (async () => {
   const imported = [];
   for (const n of [1, 2]) {

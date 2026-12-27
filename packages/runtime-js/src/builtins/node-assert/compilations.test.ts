@@ -11,6 +11,7 @@ import { realmRecord } from '@riftydev/io';
 import { STACK_HOOK_OWNER } from '@riftydev/io/errors';
 import { nameEvalScript, scriptText } from '../../internal/error-stack-hook.ts';
 import { createModuleLoader } from '../../module-loader/loader.ts';
+import { nodeAssert } from './index.ts';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -152,4 +153,19 @@ module.exports = Array.from({ length: 40 }, (_, n) => run(n));`);
     expect(error.message).toBe('false == true');
     expect(error.stack).toContain('/work/ran.js:1:8');
   }
+});
+
+it('keeps the text of a `vm.compileFunction` as long as its function', async () => {
+  const { load } = files(`const vm = require('vm');
+module.exports = () => Array.from({ length: 300 }, (_, n) =>
+  vm.compileFunction('assert(list.length > ' + n + ')', ['assert', 'list'], { filename: '/work/made.js' }));`);
+  let made: unknown[] | undefined = (load() as () => unknown[])();
+  const mine = () => [...records.texts.keys()].filter((url) => url.includes('made.js')).length;
+  expect(mine()).toBe(300);
+  const last = made[299] as (assert: unknown, list: unknown[]) => void;
+  made = undefined;
+  await collected(() => mine() <= 1);
+  expect(mine()).toBe(1);
+  const assert = nodeAssert();
+  expect(thrown((list) => last(assert, list)).message).toBe(quoted('assert(list.length > 299)'));
 });

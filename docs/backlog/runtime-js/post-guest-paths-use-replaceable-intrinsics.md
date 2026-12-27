@@ -286,8 +286,8 @@ keeps its polluted window synchronous because of it.
 `Error.prototype`: an error class that assigns `this.name = …` throws `Cannot
 assign to read only property 'name'` instead of being built. Fixed for
 `@riftydev/io` `NotImplementedError`; the guest-realm sites still assigning
-(code read): runtime-js `internal/abort-error.ts`, `builtins/assert.ts`
-(`AssertionError`), `builtins/fs-stats.ts`, `builtins/diagnostics_channel.ts`,
+(code read): runtime-js `internal/abort-error.ts`,
+`builtins/fs-stats.ts`, `builtins/diagnostics_channel.ts`,
 vfs `errors.ts` (`VfsError`, its `NotImplementedError`), runtime-wasi
 `syscalls/shared.ts` (`WasiExit`), kernel `ipc/sab-ring.ts`, `ipc/sync-rpc.ts`.
 

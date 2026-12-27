@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "A failed test's stack in jest has the program's frames only"
 created: 2026-12-27
-why: jest prints the code at the first frame that is not its own; rifty's frames have `http:` names jest does not know as Node's, so the code of the test is not shown
+why: rifty's frames have `http:` names jest and mocha do not know as Node's, so a report shows them among the program's
 user_story: As a developer whose test fails in a timer's callback, I want jest and mocha to show my frames only, but today a frame of rifty's `timers.ts` stands among them
 sources: [docs/public/compat/modules.md]
 code: [packages/runtime-js/src/internal/error-stack-hook.ts]
