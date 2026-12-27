@@ -25,11 +25,7 @@ createServer(async (req, res) => {
     return res.end(readFileSync(new URL('./page.html', import.meta.url)));
   }
   if (name === 'asked') return res.end(JSON.stringify(asked));
-  asked.push([
-    `${req.method} ${req.url}`,
-    req.headers.accept ?? null,
-    req.headers['upgrade-insecure-requests'] ?? null,
-  ]);
+  asked.push([`${req.method} ${req.url}`, req.headers]);
   if (name === 'redirect') return res.writeHead(302, { location: searchParams.get('to') }).end();
   if (name === 'e204') return res.writeHead(204).end();
   if (name === 'e404' || name === 'e500')

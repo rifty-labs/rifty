@@ -10,6 +10,13 @@ addEventListener('securitypolicyviolation', (event) => seen.push(event.violatedD
 navigation.addEventListener('navigate', (event) =>
   seen.push(`navigate ${JSON.stringify([event.downloadRequest, event.defaultPrevented])}`),
 );
+// Of the last look: a download that is over leaves Chromium one for the page's next navigation.
+let errors = [];
+navigation.onnavigateerror = ({ error }) => errors.push(error.name);
+let last;
+navigation.addEventListener('navigate', (event) => {
+  last = event;
+});
 new MutationObserver((records) => {
   for (const { addedNodes } of records)
     for (const node of addedNodes) if (node.localName !== 'a') seen.push(`added ${node.nodeName}`);
@@ -36,4 +43,6 @@ const look = () => ({
   frames: window.length + document.querySelectorAll('iframe').length,
   at: location.pathname,
 });
+/** What stays of a download, in a page that has done nothing else. */
+const remains = () => [errors.join(), navigation.transition, last.defaultPrevented];
 </script>

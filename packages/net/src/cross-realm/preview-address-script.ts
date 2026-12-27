@@ -37,7 +37,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
  * neither sees it nor forbids it by a CSP, and may leave. `navigateerror` comes when every listener of
- * the program has had its chance to cancel.
+ * the program has had its chance to cancel; ours is not the program's to see.
  *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
@@ -98,10 +98,16 @@ if (saves || e.destination.sameDocument) seen = seen.filter((it) => it.url !== u
 else went = url;
 if (!saves || !url.startsWith(location.origin + '/')) return;
 e.preventDefault();
-download = { url, name };
-Object.defineProperties(e, { defaultPrevented: { get: () => !download }, preventDefault: { value: () => { download = 0; } } });
+const file = download = { url, name };
+Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preventDefault: { value: () => { file.off = 1; } } });
 }, win.navigation);
-on('navigateerror', () => { went = 0; if (download) save(download); download = 0; }, win.navigation);
+on('navigateerror', (e) => {
+const file = download;
+went = download = 0;
+if (!file || file.off) return;
+e.stopImmediatePropagation();
+save(file);
+}, win.navigation);
 const wrap = (owner, name, before) => {
 const native = owner[name];
 owner[name] = { [name](...args) {

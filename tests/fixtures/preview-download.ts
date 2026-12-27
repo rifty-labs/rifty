@@ -15,6 +15,9 @@ export const downloadFiles = files('server.mjs', 'page.html');
 /** The same in an application: Express, helmet, FileSaver. */
 export const shopFiles = files('shop.mjs');
 
+/** The connection's own, and what no request has in the preview: codings, `Origin`, `Referer`, `Sec-*`. */
+const NOT_HERE = /^(host|connection|accept-encoding|origin|referer|sec-.*)$/;
+
 type Look = { seen: string[]; frames: number; at: string };
 type Row = { saved: string; seen?: string[]; frames?: number; at?: string };
 
@@ -66,6 +69,18 @@ export async function downloadsOf(
     rows[name] = { saved: `then ${await saved(await download)}`, ...seen };
     await look();
   };
+
+  const remains = async (name: string, how: string, state: unknown[]) => {
+    frame = await open('');
+    clicks = 0;
+    const download = how === 'attached' ? next() : undefined;
+    await link('/plain?left', 'left.txt', how);
+    await download;
+    expect(await frame.evaluate('remains()'), name).toEqual(state);
+  };
+  await remains('after a download', 'attached', ['', null, false]);
+  await remains('after a cancelled one', 'prevented by navigate', ['AbortError', null, true]);
+  frame = await open('');
 
   await look();
   for (const file of ['plain', 'attach', 'bare', 'inline', 'star', 'html', 'untyped', 'empty'])
@@ -132,10 +147,19 @@ export async function downloadsOf(
   await frame.locator('text=body of html').waitFor();
   // Each once: Chromium asks again for a download that broke.
   const asks = (
-    JSON.parse(await frame.evaluate(() => fetch('/asked').then((r) => r.text()))) as string[][]
+    JSON.parse(await frame.evaluate(() => fetch('/asked').then((r) => r.text()))) as [
+      request: string,
+      headers: Record<string, string>,
+    ][]
   )
     .filter(([request]) => request !== 'GET /attach')
-    .map(([request, ...rest]) => [request?.replace(/=http.*/, '=http…'), ...rest]);
+    .map(([request, headers]) => [
+      request.replace(/=http.*/, '=http…'),
+      ...Object.keys(headers)
+        .filter((name) => !NOT_HERE.test(name))
+        .sort()
+        .map((name) => `${name}: ${headers[name]}`),
+    ]);
   const asked = [...new Set(asks.map((ask) => JSON.stringify(ask)))];
 
   // Saved as it comes, not first held: this one has no end.

@@ -22,7 +22,7 @@ describe('asDownload (ADR-0690)', () => {
   it.each([
     ['a.txt', undefined, "attachment; filename*=UTF-8''a.txt"],
     ['', undefined, 'attachment'],
-    ["it's (1)* ф.txt", undefined, "attachment; filename*=UTF-8''it%27s%20%281%29%2a%20%D1%84.txt"],
+    ["it's (1)* ф.txt", undefined, "attachment; filename*=UTF-8''it%27s%20(1)*%20%D1%84.txt"],
     ['a.txt', 'attachment', "attachment; filename*=UTF-8''a.txt"],
     ['a.txt', 'inline; filename="b.csv"', 'attachment; filename="b.csv"'],
     ['a.txt', "attachment;FileName*=UTF-8''b", "attachment;FileName*=UTF-8''b"],
@@ -33,6 +33,7 @@ describe('asDownload (ADR-0690)', () => {
 
   it.each([
     ['an address without the mark', asked('#top')],
+    ['a mark the script never makes', asked(`${PREVIEW_DOWNLOAD_MARK}%E0%A4`)],
     ['a tab opened at it', asked(undefined, { destination: 'document' })],
     ['a fetch', asked(undefined, { mode: 'cors', destination: '' })],
   ])('leaves %s alone', (_, request) => {
