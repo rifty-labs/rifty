@@ -301,9 +301,9 @@ export class Shell {
     return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
-  /** What a terminal keeps of its session: where it is it keeps by itself. */
+  /** What a terminal keeps of its session; where it is it keeps by itself. */
   envSnapshot(): Record<string, string> {
-    const { PWD, OLDPWD, ...own } = this.state.env();
+    const { PWD, ...own } = this.state.env();
     return own;
   }
 

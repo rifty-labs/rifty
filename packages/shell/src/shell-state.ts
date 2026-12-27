@@ -1,6 +1,6 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
-import type { FsSync } from '@riftydev/vfs';
+import { type FsSync, normalizePath } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
@@ -18,11 +18,18 @@ export function inherited(
 ) {
   const { PWD = '', OLDPWD, ...rest } = given.env;
   const at = (path: string) => physicalCwd(fs(), path);
-  // An inherited `PWD` stays when it names the cwd, which is getcwd's to dash.
-  const cwd =
-    PWD.startsWith('/') && at(PWD) === at(given.cwd) ? PWD : bash ? given.cwd : at(given.cwd);
+  const isCwd = (path: string) => path.startsWith('/') && at(path) === at(given.cwd);
+  // An inherited `PWD` stays, as it is written, when it names the cwd. That is getcwd's to dash; bash's
+  // `pwd` has the normalized one.
+  const isKept = isCwd(PWD);
+  const logical = bash ? normalizePath(PWD) : PWD;
+  const cwd = isKept && isCwd(logical) ? logical : bash ? given.cwd : at(given.cwd);
   const isOld = bash ? OLDPWD && reach(fs(), cwd, OLDPWD).kind === 'dir' : OLDPWD !== undefined;
-  const env: Record<string, string> = { ...rest, PWD: cwd, ...(isOld && { OLDPWD }) };
+  const env: Record<string, string> = {
+    ...rest,
+    PWD: isKept ? PWD : cwd,
+    ...(isOld && { OLDPWD }),
+  };
   return { cwd, env, exported: [...Object.keys(env), ...(bash ? ['OLDPWD'] : [])] };
 }
 

@@ -256,11 +256,14 @@ describe('the numbers bash keeps itself, as live bash 5', () => {
 });
 
 describe('an inherited PWD and OLDPWD: as live bash', () => {
-  const dirs = 'echo "[$PWD][$OLDPWD]"; env | grep ^PWD=; env | grep ^OLDPWD=';
+  const dirs = 'pwd; echo "[$PWD][$OLDPWD]"; env | grep ^PWD=; env | grep ^OLDPWD=';
   it.each([
     { PWD: '/not-the-cwd' },
     { PWD: 'relative' },
     { PWD: '/usr' },
+    { PWD: '/usr/' },
+    { PWD: '/usr/.' },
+    { PWD: '/usr/bin/..' },
     { OLDPWD: '/not-present' },
     { OLDPWD: 'relative' },
     { OLDPWD: '/usr/bin' },

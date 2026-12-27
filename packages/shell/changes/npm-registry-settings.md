@@ -1,1 +1,1 @@
-- `PWD` and `OLDPWD` are exported variables of a typed line's shell, as in bash: its programs have them, and `unset`, `export -n`, an empty value and `local` count. An inherited `PWD` of another directory is not taken.
+- `PWD` and `OLDPWD` are exported variables of a typed line's shell, as in bash: its programs have them, and `unset`, `export -n`, an empty value and `local` count. An inherited `PWD` of another directory is not taken. `cd -` works in a terminal opened again after a `cd`.
