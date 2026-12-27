@@ -1,0 +1,39 @@
+<!doctype html>
+<title>downloads</title>
+<p>links</p>
+<script>
+// What a program can see of its own download.
+const seen = [];
+addEventListener('beforeunload', () => seen.push('beforeunload'));
+addEventListener('error', (event) => seen.push(event.message));
+addEventListener('securitypolicyviolation', (event) => seen.push(event.violatedDirective));
+navigation.addEventListener('navigate', (event) =>
+  seen.push(`navigate ${JSON.stringify([event.downloadRequest, event.defaultPrevented])}`),
+);
+new MutationObserver((records) => {
+  for (const { addedNodes } of records)
+    for (const node of addedNodes) if (node.localName !== 'a') seen.push(`added ${node.nodeName}`);
+}).observe(document, { childList: true, subtree: true });
+
+/** A link, clicked by `how`, or left for the user. */
+function link(href, name, how) {
+  document.querySelector('#link')?.remove();
+  const a = document.createElement('a');
+  a.id = 'link';
+  a.href = href;
+  a.download = name;
+  a.textContent = 'save';
+  if (how !== 'detached' && how !== 'dispatched') document.body.append(a);
+  if (how === 'prevented by click') a.addEventListener('click', (event) => event.preventDefault());
+  if (how === 'prevented by navigate')
+    navigation.addEventListener('navigate', (event) => event.preventDefault(), { once: true });
+  if (how === 'dispatched') a.dispatchEvent(new MouseEvent('click'));
+  else if (how) a.click();
+}
+
+const look = () => ({
+  seen: seen.splice(0),
+  frames: window.length + document.querySelectorAll('iframe').length,
+  at: location.pathname,
+});
+</script>

@@ -1,0 +1,187 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { type Browser, type Download, type Frame, type Page, expect } from '@playwright/test';
+
+const dir = new URL('./preview-download/', import.meta.url);
+const files = (...names: string[]): Readonly<Record<string, string>> =>
+  Object.fromEntries(names.map((name) => [name, readFileSync(new URL(name, dir), 'utf8')]));
+
+/** A page of links with `download` and its `node:http` server. */
+export const downloadFiles = files('server.mjs', 'page.html');
+/** The same in an application: Express, helmet, FileSaver. */
+export const shopFiles = files('shop.mjs');
+
+type Look = { seen: string[]; frames: number; at: string };
+type Row = { saved: string; seen?: string[]; frames?: number; at?: string };
+
+/** What the browser saved: the name it offers and the bytes, or that it failed. */
+export async function saved(download: Download): Promise<string> {
+  const name = download.suggestedFilename();
+  if ((await download.failure()) !== null) return `${name}: failed`;
+  const bytes = readFileSync(await download.path());
+  return `${name}: ${bytes.length > 200 ? `${bytes.length} bytes` : bytes}`;
+}
+
+/**
+ * Every row of a program's page: of a real Node server in a tab, or in a preview frame. Another
+ * origin is the real server at 127.0.0.1, in both.
+ */
+export async function downloadsOf(
+  page: Page,
+  open: (path: string) => Promise<Frame>,
+  port: number,
+  nodePort: number,
+): Promise<{ rows: Record<string, Row>; asked: unknown }> {
+  const own = `http://localhost:${port}`;
+  const foreign = `http://127.0.0.1:${nodePort}`;
+  let frame = await open('');
+  const rows: Record<string, Row> = {};
+  const next = () => page.waitForEvent('download', { timeout: 5_000 });
+  const link = async (href: string, name: string, how?: string) => {
+    // Chromium drops the eleventh `download` click of a second.
+    await page.waitForTimeout(110);
+    await frame.evaluate(`link(${JSON.stringify([href, name, how]).slice(1, -1)})`);
+  };
+  const look = () => frame.evaluate('look()') as Promise<Look>;
+  const row = async (name: string, act: () => Promise<unknown>) => {
+    const download = next().then(saved, () => 'nothing');
+    await act();
+    rows[name] = { saved: await download, ...(await look()) };
+  };
+  /** What saves nothing: the next download is the first to come. */
+  const nothing = async (name: string, act: () => Promise<unknown>) => {
+    await act();
+    const seen = await look();
+    const download = next();
+    await link('/plain?after', 'after.txt', 'attached');
+    rows[name] = { saved: `then ${await saved(await download)}`, ...seen };
+    await look();
+  };
+
+  await look();
+  for (const file of ['plain', 'attach', 'bare', 'inline', 'star', 'html', 'untyped', 'empty'])
+    for (const name of ['a.txt', ''])
+      await row(`${file} as "${name}"`, () => link(`/${file}?q=1#hash`, name, 'attached'));
+  for (const name of ['../b/c.txt', 'a"b;%41 ф.txt', "it's (1)*.txt"])
+    await row(`plain as "${name}"`, () => link('/plain', name, 'attached'));
+  await row('the root', () => link('/slow/..', '', 'attached'));
+  for (const how of ['detached', 'dispatched'])
+    await row(how, () => link(`/plain?${how}`, 'a.txt', how));
+  for (const [how, options] of [
+    ['by the user', {}],
+    ['with ctrl', { modifiers: ['Control'] }],
+    ['with shift', { modifiers: ['Shift'] }],
+    ['by the middle button', { button: 'middle' }],
+  ] as const)
+    await row(how, async () => {
+      await link('/plain?user', 'a.txt');
+      await frame.locator('#link').click(options as object);
+    });
+  for (const failure of ['e204', 'e404', 'e500', 'gone', 'cut'])
+    await row(failure, () => link(`/${failure}`, 'a.txt', 'attached'));
+  for (const to of ['/plain?to', '/plain?to#own', `${own}/html?to#own`, `${foreign}/attach`])
+    await row(`redirect to ${to.replace(own, 'own ').replace(foreign, 'another origin ')}`, () =>
+      link(`/redirect?to=${encodeURIComponent(to)}`, 'a.txt', 'attached'),
+    );
+  await row('another origin', () => link(`${foreign}/attach`, 'a.txt', 'attached'));
+  await row('data:', () => link('data:text/plain,of the page', 'a.txt', 'attached'));
+  await row('blob:', () =>
+    frame.evaluate(`link(URL.createObjectURL(new Blob(['of the page'])), 'a.txt', 'attached')`),
+  );
+  await nothing('prevented by click', () => link('/plain', 'a.txt', 'prevented by click'));
+  await nothing('prevented by navigate', () => link('/plain', 'a.txt', 'prevented by navigate'));
+
+  // Two at once: the second does not end the first.
+  const two: Download[] = [];
+  const both = new Promise<void>((resolve) => {
+    const take = (download: Download) => {
+      if (two.push(download) < 2) return;
+      page.off('download', take);
+      resolve();
+    };
+    page.on('download', take);
+  });
+  await link('/slow', 'one.txt', 'attached');
+  await link('/plain', 'two.txt', 'attached');
+  await both;
+  rows['two at once'] = { saved: (await Promise.all(two.map(saved))).sort().join(', ') };
+
+  // The page leaves while its file comes; the address opens as a page without `download`.
+  await look();
+  const slow = next();
+  await link('/slow', 'left.txt', 'attached');
+  const left = await slow;
+  await frame.evaluate(() => {
+    setTimeout(() => location.assign('/html'));
+  });
+  rows['the page left'] = { saved: await saved(left) };
+  await frame.locator('text=body of html').waitFor();
+  // Each once: Chromium asks again for a download that broke.
+  const asks = (
+    JSON.parse(await frame.evaluate(() => fetch('/asked').then((r) => r.text()))) as string[][]
+  )
+    .filter(([request]) => request !== 'GET /attach')
+    .map(([request, ...rest]) => [request?.replace(/=http.*/, '=http…'), ...rest]);
+  const asked = [...new Set(asks.map((ask) => JSON.stringify(ask)))];
+
+  // Saved as it comes, not first held: this one has no end.
+  frame = await open('');
+  const endless = next();
+  await link('/endless', 'a.txt', 'attached');
+  await (await endless).cancel();
+  await frame.waitForFunction(() =>
+    fetch('/asked').then(async (r) => (await r.text()).includes('endless closed')),
+  );
+
+  // It frames nothing, and still saves.
+  frame = await open('csp');
+  await look();
+  await row('frame-src none', () => link('/plain', 'a.txt', 'attached'));
+  return { rows, asked };
+}
+
+/** The rows of a real Node server in the same browser; it serves until `use` ends. */
+export async function withNode<T>(
+  browser: Browser,
+  use: (node: { rows: Promise<unknown>; port: number }) => Promise<T>,
+): Promise<T> {
+  const probe = createServer().listen(0);
+  await once(probe, 'listening');
+  const { port } = probe.address() as AddressInfo;
+  await once(probe.close(), 'close');
+  const server = spawn(process.execPath, ['server.mjs', String(port)], {
+    cwd: fileURLToPath(dir),
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const context = await browser.newContext();
+  try {
+    await once(server.stdout, 'data');
+    const page = await context.newPage();
+    const open = async (path: string) => {
+      await page.goto(`http://localhost:${port}/${path}`);
+      return page.mainFrame();
+    };
+    return await use({ rows: downloadsOf(page, open, port, port), port });
+  } finally {
+    await context.close();
+    server.kill('SIGKILL');
+  }
+}
+
+/** What the page saves from real Node 24 too (run by hand: CI installs no packages for Node). */
+export async function shopSaves(page: Page, frame: Frame): Promise<void> {
+  const csv = 'id,client,total\n"1","Zoë, ""the first""","120"\n"2","Фёдор","80"\n';
+  for (const [button, file] of [
+    ['report', `report ё.csv: ${csv}`],
+    ['export', `export.csv: ${csv}`],
+    ['saved', `my orders.csv: ${csv}`],
+    ['blob', 'table.txt: 1\tZoë, "the first"\t120\n2\tФёдор\t80'],
+  ] as const) {
+    const download = page.waitForEvent('download', { timeout: 15_000 });
+    await frame.locator(`#${button}`).click();
+    expect(await saved(await download), button).toBe(file);
+  }
+}
