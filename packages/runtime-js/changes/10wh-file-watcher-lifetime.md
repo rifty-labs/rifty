@@ -1,0 +1,1 @@
+- Registering, closing or changing the keepalive of an `fs.watch` handle no longer scans other watchers sharing its poll timer.

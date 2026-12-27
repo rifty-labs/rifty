@@ -114,6 +114,8 @@ interface Watched {
   changed?(entry: ReadEntry): boolean;
 }
 
+const refed = Symbol('refed');
+
 type ProcessTimers = Pick<SameRealmCallbacks['timers'], 'setInterval' | 'clearInterval'>;
 
 /**
@@ -132,7 +134,7 @@ class WatchPoll {
     const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
-    poll.updateRef();
+    poll.updateRef(watcher[refed] ? 1 : 0);
     return poll;
   }
 
@@ -141,6 +143,7 @@ class WatchPoll {
   private readonly timers: ProcessTimers = this.owner?.timers ?? (globalThis as never);
   readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
+  private refs = 0;
   private readonly queue = pollCallbackQueue();
   private halfway = false;
 
@@ -189,27 +192,26 @@ class WatchPoll {
 
   leave(watcher: FSWatcher): void {
     if (!this.watchers.delete(watcher)) return;
-    if (this.watchers.size > 0) this.updateRef();
-    else {
+    if (this.watchers.size === 0) {
       this.timers.clearInterval(this.timer);
       this.polls.delete(this.interval);
-    }
+    } else if (watcher[refed]) this.updateRef(-1);
   }
 
   /** The timer holds the realm while any watcher does (keepalive-counted by `installTimerGlobals`). */
-  updateRef(): void {
+  updateRef(delta: 1 | 0 | -1): void {
     const timer = this.timer as { ref?: () => unknown; unref?: () => unknown };
-    for (const watcher of this.watchers) if (watcher._refed) return void timer.ref?.();
-    timer.unref?.();
+    this.refs += delta;
+    if (this.refs === 0) timer.unref?.();
+    else if (delta === 1 && this.refs === 1) timer.ref?.();
   }
 }
 
 export class FSWatcher extends EventEmitter {
   private poll: WatchPoll | null = null;
   private closed = false;
+  [refed] = true;
   private detach: (() => void)[] = [];
-  /** @internal */
-  _refed = true;
   /** @internal */
   _watched: Watched | undefined;
   /** @internal The poll is shared; a handle calls back in the store it was made in. */
@@ -250,13 +252,17 @@ export class FSWatcher extends EventEmitter {
   }
 
   ref(): this {
-    this._refed = true;
-    this.poll?.updateRef();
+    if (!this[refed]) {
+      this[refed] = true;
+      this.poll?.updateRef(1);
+    }
     return this;
   }
   unref(): this {
-    this._refed = false;
-    this.poll?.updateRef();
+    if (this[refed]) {
+      this[refed] = false;
+      this.poll?.updateRef(-1);
+    }
     return this;
   }
 }
