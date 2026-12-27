@@ -98,6 +98,9 @@ export const streamConsumers = {
     const b = await consume(source);
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   },
+  async bytes(source: ConsumableStream): Promise<Uint8Array> {
+    return new Uint8Array(await streamConsumers.arrayBuffer(source));
+  },
   // Node: strings verbatim, bytes via one default TextDecoder (strips a BOM).
   async text(source: ConsumableStream): Promise<string> {
     const decoder = new TextDecoder();

@@ -271,7 +271,7 @@ export function installMessagePortReference(
     record.closed = true;
     if (!record.referenced) return;
     record.referenced = false;
-    keepaliveUnref();
+    keepaliveUnref('MessagePort');
   };
 
   const channel = runtimeProxy(Channel, {
@@ -299,7 +299,7 @@ export function installMessagePortReference(
       }
       if (record.referenced) return;
       record.referenced = true;
-      keepaliveRef();
+      keepaliveRef('MessagePort');
       // One that came by `adopt` lets go when it hears its pair's end: a stopped port hears nothing.
       if (record.peer.port === record.port) apply(startPort, record.port, []);
     },
@@ -307,7 +307,7 @@ export function installMessagePortReference(
       const record = recordOf(this);
       if (record?.referenced !== true) return;
       record.referenced = false;
-      keepaliveUnref();
+      keepaliveUnref('MessagePort');
     },
     hasRef(this: unknown): boolean {
       return recordOf(this)?.referenced === true;

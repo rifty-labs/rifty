@@ -140,6 +140,7 @@ export function workbenchWorkersPlugin(
         'node-crypto.wasm',
         'zlib.wasm',
         'node-domain.js',
+        'node-members.js',
         'node-glob.js',
         'vm-engine.js',
         'module-hooks.js',

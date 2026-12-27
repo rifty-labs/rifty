@@ -76,3 +76,8 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   first `module.registerHooks()`. The registration stays synchronous and throws the failure text; the loader then has no
   hooks. What programs without hooks use (`module-url.ts`, the `active` question) stays in the bundle. It and
   `vm-engine.js` are built by one script, `generate-host-script.mjs`.
+- 2026-12-27 — `node-members.js` (28 KB, 10 KB gzipped): functions of `util`, `dns`, `tls`, `cluster`, `perf_hooks` and
+  `process` few programs call, with Node's `internal/mime`, `internal/util/diff` and `checkServerIdentity`. The module holds
+  a stand-in for each (`node-members/index.ts` `late`) that opens the file at the first use of any kind, so `name`, `length`
+  and the prototype read as Node's; constants stay in the bundle. Rejected: getters on the module, which a namespace import
+  or a `{ ...util }` opens all at once.

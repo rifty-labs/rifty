@@ -26,7 +26,9 @@ export function localServer(port: number): PortRegistration | undefined {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-const holds = new Set<{ hasRef(): boolean }>();
+const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
+/** What the realm had open before its present program. */
+let earlier: ReadonlySet<unknown> | undefined;
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
@@ -55,10 +57,10 @@ export class LoopHandle {
 
 /**
  * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
- * `hasRef`: whether it does now.
+ * `hasRef`: whether it does now. `kind`: Node's name for it.
  */
-export function holdLoop(hasRef: () => boolean = () => true): () => void {
-  const hold = { hasRef };
+export function holdLoop(hasRef: () => boolean = () => true, kind = 'TCPSocketWrap'): () => void {
+  const hold = { hasRef, kind };
   holds.add(hold);
   return () => void holds.delete(hold);
 }
@@ -80,4 +82,19 @@ export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
+}
+
+/** The program's own from here on. */
+export function startProgram(before: ReadonlySet<unknown>): void {
+  earlier = before;
+}
+
+/** What holds the loop now, as `process.getActiveResourcesInfo()` names it. */
+export function handleNames(): string[] {
+  const names: string[] = [];
+  for (const hold of holds)
+    if (!earlier?.has(hold) && hold.hasRef()) names.push(hold.kind ?? 'TCPSocketWrap');
+  for (const { handler, holdsLoop } of registrations.values())
+    if (!earlier?.has(handler) && (holdsLoop?.() ?? true)) names.push('TCPServerWrap');
+  return names;
 }

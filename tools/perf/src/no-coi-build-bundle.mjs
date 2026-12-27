@@ -122,7 +122,7 @@ export function runnerOutputs({ outputs }) {
 
 const JS = 'text/javascript';
 /** The scripts among the files of a first use. */
-const SCRIPTS = ['node-domain.js', 'node-glob.js', 'vm-engine.js'];
+const SCRIPTS = ['node-domain.js', 'node-glob.js', 'node-members.js', 'vm-engine.js'];
 
 /**
  * The files a program's first use reads (ADR-0640), placed as `packages/rifty/README.md` tells a host

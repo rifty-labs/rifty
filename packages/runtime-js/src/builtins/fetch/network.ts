@@ -119,7 +119,7 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses): FetchTr
   let transport: FetchTransport | undefined;
   return async (caller, request) => {
     if (transport !== undefined) return transport(caller, request);
-    const release = holdHostIo(caller.owner);
+    const release = holdHostIo(caller.owner, 'TCPSocketWrap');
     try {
       const { default: createFetchAlgorithm } = await import('./generated/algorithm.js');
       transport ??= createTransport(createFetchAlgorithm(...bindings), classes, outsideHeaders);
@@ -325,7 +325,7 @@ function holdNetwork(
   if (root) ref();
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
-  const holdRead = child && (() => child && holdHostIo(child));
+  const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
   const headers = holdRead?.();
   let released = false;
   const release = (): void => {

@@ -136,6 +136,12 @@ export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): vo
   connectHttpTls = connect;
 }
 
+/** Node's names of the open sockets and servers of `node:net` that hold the event loop. */
+export let netHandles: () => string[] = () => [];
+export function registerNetHandles(list: typeof netHandles): void {
+  netHandles = list;
+}
+
 export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;

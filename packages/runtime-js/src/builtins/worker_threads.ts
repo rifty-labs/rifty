@@ -161,6 +161,7 @@ export class Worker extends EventEmitter {
         opts.transferList,
         entry.kind === 'eval' ? entry.source : undefined,
       );
+      this.kernelThread?.takeEnvironment(environment());
     } catch (error) {
       this.kernelThread?.stdio.stdout.unpipe();
       this.kernelThread?.stdio.stderr.unpipe();
@@ -594,12 +595,31 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
+/** By process: without COI a realm runs one after another. */
+const environments = new WeakMap<object, Map<unknown, unknown>>();
+/** `setEnvironmentData`'s entries: a thread starts with its creator's. */
+function environment(): Map<unknown, unknown> {
+  const process = publicNodeProcess();
+  let data = environments.get(process);
+  if (data === undefined) {
+    const launch = readNodeEntryBootstrapIfPresent()?.launch;
+    data = (launch?.kind === 'worker-thread' && launch.environmentData) || new Map();
+    environments.set(process, data);
+  }
+  return data;
+}
+
 export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown> {
   const worker_threads: Record<string, unknown> = {
     Worker: ctor,
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    setEnvironmentData(key: unknown, value: unknown): void {
+      if (value === undefined) environment().delete(key);
+      else environment().set(key, value);
+    },
+    getEnvironmentData: (key: unknown) => environment().get(key),
     receiveMessageOnPort: (port: unknown) =>
       kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };

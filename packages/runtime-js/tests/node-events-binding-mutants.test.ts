@@ -317,7 +317,7 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     const made = new (codes.ERR_SYSTEM_ERROR as (typeof codes)[string])({ path: 'a' });
     made.path = 'p';
     const seen = [`${made.path} Buffer ${made.info.path instanceof Buffer}`];
-    // The module is taken here; rifty's has no `getSystemErrorName` yet (backlog util-surface-completions).
+    // The module is taken here.
     message(() => new ErrnoException(-2, 'open'));
     const { getSystemErrorName } = util;
     util.getSystemErrorName = (errno: unknown) => `guest ${String(errno)}`;

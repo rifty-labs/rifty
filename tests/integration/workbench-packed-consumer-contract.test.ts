@@ -52,6 +52,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './zlib.wasm',
   './amaro.wasm',
   './node-domain.js',
+  './node-members.js',
   './node-glob.js',
   './vm-engine.js',
   './module-hooks.js',

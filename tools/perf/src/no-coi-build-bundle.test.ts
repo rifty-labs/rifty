@@ -11,7 +11,7 @@ const dist = join(root, 'packages/runtime-js/dist');
 mkdirSync(dist, { recursive: true });
 writeFileSync(join(dist, 'zlib.wasm'), Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
 writeFileSync(join(dist, 'node-crypto.wasm'), Buffer.from([0, 97, 115, 109]));
-for (const name of ['node-domain', 'node-glob', 'vm-engine'])
+for (const name of ['node-domain', 'node-glob', 'node-members', 'vm-engine'])
   writeFileSync(join(dist, `${name}.js`), 'export {};');
 writeFileSync(join(dist, 'index.js'), 'export {};');
 
@@ -22,6 +22,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-crypto.wasm',
       '/worker/node-domain.js',
       '/worker/node-glob.js',
+      '/worker/node-members.js',
       '/worker/vm-engine.js',
       '/worker/zlib.wasm',
     ]);

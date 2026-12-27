@@ -12,11 +12,13 @@ import {
   connectHttpTls,
   deferPool,
   deferTick,
+  nodeBuiltinExports,
   noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
+import { constants as cryptoConstants } from './crypto-constants.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
-import { createTlsClasses } from './tls-classes.ts';
+import { lateMembers } from './node-members/index.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
@@ -41,6 +43,16 @@ const asksNobody = (hostname: string): boolean =>
 
 type DnsLookupCallback = (err: Error | null, address?: string, family?: number) => void;
 
+/** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
+const failures = Object.fromEntries(
+  /NODATA.*CANCELLED/
+    .exec(nodeBuiltinExports.dns as string)![0]
+    .split(' ')
+    .map((name) => [name, name === 'EOF' ? name : `E${name}`]),
+);
+/** Kept, and read by nothing: `lookup` answers with one address. */
+const resultOrder = lateMembers('dns', 'getDefaultResultOrder setDefaultResultOrder');
+
 export const dns = {
   lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
     const callback = (typeof options === 'function' ? options : cb) as DnsLookupCallback;
@@ -63,6 +75,11 @@ export const dns = {
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
   resolve6: notImpl('dns.resolve6'),
+  ...resultOrder,
+  ADDRCONFIG: 32,
+  ALL: 16,
+  V4MAPPED: 8,
+  ...failures,
   promises: {
     async lookup(
       hostname: string,
@@ -78,6 +95,8 @@ export const dns = {
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),
     resolve6: notImpl('dns.promises.resolve6'),
+    ...resultOrder,
+    ...failures,
   },
 };
 
@@ -87,7 +106,13 @@ export const createTls = (): Record<string, unknown> => ({
     if (!connectHttpTls) throw new NotImplementedError('tls.connect');
     return connectHttpTls(...args);
   },
-  ...createTlsClasses(),
+  ...lateMembers('tls', 'TLSSocket Server checkServerIdentity'),
+  CLIENT_RENEG_LIMIT: 3,
+  CLIENT_RENEG_WINDOW: 600,
+  DEFAULT_CIPHERS: cryptoConstants.defaultCipherList,
+  DEFAULT_ECDH_CURVE: 'auto',
+  DEFAULT_MIN_VERSION: 'TLSv1.2',
+  DEFAULT_MAX_VERSION: 'TLSv1.3',
 });
 
 // `node:dgram` raw UDP sockets: no UDP socket API exists in the browser

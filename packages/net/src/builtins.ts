@@ -8,6 +8,7 @@ import {
   registerHttpBuiltinFactory,
   registerHttpExchange,
   registerHttpTls,
+  registerNetHandles,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
@@ -18,7 +19,7 @@ import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { registrations } from './port-registrations.ts';
+import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -47,6 +48,7 @@ export const netBuiltins: BuiltinGroup = {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(exchangeHttp);
+    registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (!hasIntent(options)) {
@@ -177,6 +179,7 @@ export function createNetBuiltinOverrides(
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
+  startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */

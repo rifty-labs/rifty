@@ -86,6 +86,15 @@
       "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/node-members/generated": {
+      "files": ["node-members.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-members/generated/node.LICENSE"],
+      "changes": "lib/internal/{mime,util/diff,assert/myers_diff,cluster/worker}.js and the certificate name check of lib/tls.js unedited in functions over rifty bindings, minified by esbuild, in a file with rifty's bindings, read by the first call of one, tools/publishing/generate-node-members.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/node-glob/generated": {
       "files": ["node-glob.js", "LICENSE"],
       "name": "node/glob",
@@ -352,6 +361,13 @@
     "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-members/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-cluster-worker.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-diff.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-mime.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-myers-diff.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/tls.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/sources.json",
     "packages/runtime-js/src/typescript/generated/asset-url.ts",
     "packages/runtime-js/src/typescript/generated/sources.json",
     "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",

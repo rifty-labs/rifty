@@ -1,7 +1,7 @@
 // ADR-0623's check as one ES module program, so each host runs it over the builtins it ships
 // (workbench in process, the isolate guest in a sandbox). `main.mjs` exports `differ`:
 // each Node v24.16.0 name whose named import or namespace read differs from the default export's
-// property, or that the namespace lacks.
+// property, or that the namespace lacks. `missing`: per module, the names that read `undefined`.
 import { nodeBuiltinExports } from '@riftydev/io';
 
 const CHECK = `
@@ -32,12 +32,14 @@ const same = (a, b) => {
   return named !== undefined && named === gap(b);
 };
 export const differ = [];
+export const missing = {};
 for (const [module, list, m] of modules) {
   const named = m.named();
   for (const [j, name] of list.entries()) {
     // A missing name reads undefined either way: the namespace must still carry it.
     if (!(name in m.ns)) differ.push(\`node:\${module} \${name} (not in ns)\`);
     const property = read(() => m.def[name]);
+    if (property === undefined) (missing[module] ??= []).push(name);
     if (!same(read(named[j]), property)) differ.push(\`node:\${module} \${name} (import)\`);
     if (!same(read(() => m.ns[name]), property)) differ.push(\`node:\${module} \${name} (ns)\`);
   }

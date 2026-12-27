@@ -5,7 +5,7 @@ import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/from-file.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
+import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts';
 
 const { add, delete: remove } = Set.prototype;
 const { apply } = Reflect;
@@ -22,7 +22,7 @@ for (const codec of ['brotli', 'zstd']) {
 }
 
 function work(run: () => void) {
-  const id = setImmediate(run);
+  const id = queueRequestTurn(run);
   return () => clearImmediate(id);
 }
 

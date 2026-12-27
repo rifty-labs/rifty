@@ -130,6 +130,7 @@ const SPEC = {
       './node-crypto.wasm',
       './zlib.wasm',
       './node-domain.js',
+      './node-members.js',
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
@@ -164,6 +165,10 @@ const SPEC = {
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',
         published: './dist/node-domain.js',
+      },
+      './node-members.js': {
+        dev: './src/builtins/node-members/generated/node-members.js',
+        published: './dist/node-members.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',

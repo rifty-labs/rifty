@@ -393,6 +393,7 @@ export const strict = Object.assign((value: unknown, message?: string) => ok(val
   AssertionError,
 });
 
+Object.assign(strict, { strict });
 const assertWithStrict = Object.assign(assert, { strict });
 
 export {

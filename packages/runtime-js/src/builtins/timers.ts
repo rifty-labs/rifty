@@ -136,7 +136,7 @@ export function createTimerScope(child?: ChildTimers) {
       scope.clearTimeout(timer);
     },
     setImmediate(callback: Callback, ...args: unknown[]) {
-      return queueImmediate(callback, args, scope);
+      return queueImmediate(callback, args, scope, 'Immediate');
     },
     retire(boundary = 0) {
       primordials.SetPrototypeForEach(scope.armed, (timer) => disposeSince(timer, boundary));
@@ -243,8 +243,8 @@ class Timeout {
     if (scope.child) {
       scope.refs += delta;
       scope.child.wake();
-    } else if (delta > 0) keepaliveRef();
-    else keepaliveUnref();
+    } else if (delta > 0) keepaliveRef('Timeout');
+    else keepaliveUnref('Timeout');
   }
 
   // Armed = own host handle + own hold if refed. The scope set is only for retirement.
@@ -483,6 +483,8 @@ interface ImmediateItem {
   /** The process that queued it: it runs there, and holds that one. */
   scope: Scope;
   refed: boolean;
+  /** `ref()`'s. */
+  kind: string | undefined;
   args: unknown[];
   frame: object | null;
 }
@@ -499,10 +501,10 @@ function holdLoop(item: ImmediateItem | undefined, to: boolean): void {
   item.refed = to;
   if (to) {
     if (++refedImmediates === 1) refImmediateHost?.();
-    keepaliveRef();
+    keepaliveRef(item.kind);
   } else {
     if (--refedImmediates === 0) unrefImmediateHost?.();
-    keepaliveUnref();
+    keepaliveUnref(item.kind);
   }
   const { child } = item.scope;
   if (child) {
@@ -566,11 +568,16 @@ if (channel) {
   unrefImmediateHost?.();
 }
 
-function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateHandle {
+function queueImmediate(
+  fn: Callback,
+  args: unknown[],
+  scope: Scope,
+  kind?: string,
+): ImmediateHandle {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  const item = { handle, scope, refed: false, args, frame: asyncContext.c };
+  const item = { handle, scope, refed: false, kind, args, frame: asyncContext.c };
   immediates.set(id, item);
   // After the entry: a guest's `Map.prototype.set` that throws leaves no hold.
   holdLoop(item, true);
@@ -582,7 +589,12 @@ function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateH
 }
 
 export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle {
-  return queueImmediate(fn, args, root);
+  return queueImmediate(fn, args, root, 'Immediate');
+}
+
+/** @internal The turn a request of Node's thread pool stands for: `kind` as `ref()`'s. */
+export function queueRequestTurn(run: () => void, kind?: string): ImmediateHandle {
+  return queueImmediate(run, [], root, kind);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll
@@ -590,37 +602,37 @@ export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle 
 // completion queues before any timer, as Node's guarantee; the submitting turn stays
 // a check-phase immediate, so timers get their phase every loop turn. Other hosts
 // have no phases to tell apart: the immediate queue.
-const ioCompletions = new Map<number, () => void>();
+const ioCompletions = new Map<number, { run: () => void; kind: string | undefined }>();
 let nextIoCompletionId = 1;
 const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
   ioPort.onmessage = (event: MessageEvent<number>) => {
-    const run = ioCompletions.get(event.data);
-    if (run === undefined) return;
+    const completion = ioCompletions.get(event.data);
+    if (completion === undefined) return;
     ioCompletions.delete(event.data);
-    keepaliveUnref();
+    keepaliveUnref(completion.kind);
     if (ioCompletions.size === 0) ioPort.unref?.();
-    run();
+    completion.run();
   };
   ioPort.unref?.();
 }
 
 /** @internal Queue `run` in an I/O completion turn; returns its cancel. */
-export function queueIoCompletion(run: () => void): () => void {
+export function queueIoCompletion(run: () => void, kind?: string): () => void {
   if (ioChannel === null || ioPort === undefined) {
-    const handle = setImmediate(run);
+    const handle = queueRequestTurn(run, kind);
     return () => clearImmediate(handle);
   }
   const id = nextIoCompletionId++;
-  ioCompletions.set(id, asyncContext.active ? bindFrame(run) : run);
+  ioCompletions.set(id, { run: asyncContext.active ? bindFrame(run) : run, kind });
   if (ioCompletions.size === 1) ioPort.ref?.();
-  keepaliveRef();
+  keepaliveRef(kind);
   ioChannel.port2.postMessage(id);
   return () => {
     if (!ioCompletions.delete(id)) return;
-    keepaliveUnref();
+    keepaliveUnref(kind);
     if (ioCompletions.size === 0) ioPort.unref?.();
   };
 }

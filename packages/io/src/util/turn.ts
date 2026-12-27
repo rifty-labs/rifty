@@ -11,7 +11,14 @@
 import { browserGlobals } from '../browser-globals.ts';
 import { realmRecord } from '../realm-record.ts';
 import { enqueueMicrotask } from './async-context.ts';
-import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
+import {
+  type CpuReading,
+  type LoopReading,
+  cpuAsked,
+  cpuStretch,
+  readCpuTime,
+  readLoopTime,
+} from './cpu-time.ts';
 
 type Run = () => void;
 type PostTask = (run: Run, options: { priority: 'user-blocking' }) => unknown;
@@ -115,6 +122,11 @@ export function cpuResumes(): void {
 /** Undefined: this realm has no hop, so no turns to sum. */
 export function cpuTime(): CpuReading | undefined {
   return installed() ? readCpuTime(afterJobs) : undefined;
+}
+
+/** `null`: no turns to sum, as `cpuTime`. */
+export function loopTime(): LoopReading | null | undefined {
+  return installed() ? readLoopTime(afterJobs) : null;
 }
 
 function drain(): void {

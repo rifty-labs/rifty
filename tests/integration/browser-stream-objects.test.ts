@@ -124,6 +124,7 @@ function getBundledRunner(): string {
     'node-crypto/generated/node-crypto.wasm',
     'zlib-engine/generated/zlib.wasm',
     'builtins/node-domain/generated/node-domain.js',
+    'builtins/node-members/generated/node-members.js',
     'builtins/node-glob/generated/node-glob.js',
   ])
     copyFileSync(

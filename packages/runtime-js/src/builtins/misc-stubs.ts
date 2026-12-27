@@ -48,7 +48,6 @@ export const async_hooks = {
 export const repl = loudProxy('repl');
 export const punycode = loudProxy('punycode');
 export const sys = loudProxy('sys');
-export const cluster = loudProxy('cluster');
 
 /** Node's member set, each a `NotImplementedError` at use: named imports link, `new` names the gap. */
 function refusedModule(

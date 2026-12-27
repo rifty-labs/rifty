@@ -109,6 +109,8 @@ export {
   createHttpBuiltins,
   registerHttpBuiltinFactory,
   registerHttpTls,
+  registerNetHandles,
+  netHandles,
   connectHttpTls,
   registerReadLines,
   readLinesInterface,

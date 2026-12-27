@@ -32,6 +32,8 @@ const reflectApplyPrimordial = Reflect.apply;
 
 interface KeepaliveState {
   refCount: number;
+  /** The same, by Node's name for what holds. */
+  holds: Record<string, number>;
   /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
   tickHops: number;
   onHopsDone: (() => void)[];
@@ -84,6 +86,7 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        holds: {},
         tickHops: 0,
         onHopsDone: [],
         loop: null,
@@ -116,16 +119,24 @@ export function readByLoop(run: () => void, kept = run): void {
   else loop.read(run, kept);
 }
 
-/** Increment the active-handle count (timer/immediate/import scheduled). */
-export function ref(): void {
-  keepaliveState().refCount += 1;
+/** Increment the active-handle count (timer/immediate/import scheduled). `kind`: as `process.getActiveResourcesInfo()` names it; none for what Node's list leaves out. */
+export function ref(kind?: string): void {
+  const state = keepaliveState();
+  state.refCount += 1;
+  if (kind !== undefined) state.holds[kind] = (state.holds[kind] ?? 0) + 1;
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
-export function unref(): void {
+export function unref(kind?: string): void {
   const state = keepaliveState();
   if (state.refCount > 0) state.refCount -= 1;
+  if (kind === undefined) return;
+  const left = state.holds[kind] ?? 0;
+  if (left > 0) state.holds[kind] = left - 1;
 }
+
+/** Active handles by kind. */
+export const loopHolds = (): Readonly<Record<string, number>> => keepaliveState().holds;
 
 /** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
 export function holdForHop(): () => void {
@@ -375,6 +386,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 export function resetKeepalive(): void {
   const state = keepaliveState();
   state.refCount = 0;
+  state.holds = {};
   state.rejection = null;
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;

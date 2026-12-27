@@ -19,6 +19,7 @@ export {
   closeTurn,
   cpuResumes,
   cpuTime,
+  loopTime,
   enterTurn,
   installTickQueue,
   openTurn,

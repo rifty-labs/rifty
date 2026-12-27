@@ -62,7 +62,8 @@
     "./node-glob.js": "./src/builtins/node-glob/generated/node-glob.js",
     "./module-hooks.js": "./src/module-loader/generated/module-hooks.js",
     "./node-source-map.js": "./src/source-maps/generated/node-source-map.js",
-    "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js"
+    "./node-domain.js": "./src/builtins/node-domain/generated/node-domain.js",
+    "./node-members.js": "./src/builtins/node-members/generated/node-members.js"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -214,6 +215,7 @@
       "./node-source-map.js": "./dist/node-source-map.js",
       "./zlib.wasm": "./dist/zlib.wasm",
       "./node-domain.js": "./dist/node-domain.js",
+      "./node-members.js": "./dist/node-members.js",
       "./node-glob.js": "./dist/node-glob.js"
     }
   },

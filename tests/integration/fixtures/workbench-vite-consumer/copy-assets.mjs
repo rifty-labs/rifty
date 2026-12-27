@@ -20,6 +20,7 @@ for (const name of [
   'node-source-map.js',
   'zlib.wasm',
   'node-domain.js',
+  'node-members.js',
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',

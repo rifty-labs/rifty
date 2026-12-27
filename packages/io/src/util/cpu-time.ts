@@ -11,7 +11,17 @@ export interface CpuReading {
   system: number;
 }
 
+/** Milliseconds since the event loop started. */
+export interface LoopReading {
+  /** Between two stretches. */
+  idle: number;
+  active: number;
+}
+
 interface CpuTime extends CpuReading {
+  idle: number;
+  /** The end of the program's first stretch; 0 in it. */
+  loopStart: number;
   /** In a stretch: summed up to here. */
   since: number;
   running: boolean;
@@ -28,6 +38,8 @@ const realm = realmRecord as { [KEY]?: CpuTime };
 const cpu: CpuTime = realm[KEY] ?? {
   user: 0,
   system: 0,
+  idle: 0,
+  loopStart: 0,
   since: 0,
   running: false,
   asked: false,
@@ -48,6 +60,8 @@ function sum(field: 'user' | 'system'): void {
 export function resetCpuTime(): void {
   cpu.user = 0;
   cpu.system = 0;
+  cpu.idle = 0;
+  cpu.loopStart = 0;
   cpu.running = false;
   cpu.asked = false;
   cpu.process++;
@@ -57,11 +71,14 @@ export function resetCpuTime(): void {
 export function cpuStretch(afterJobs: AfterJobs): void {
   if (cpu.running) return;
   cpu.running = true;
-  cpu.since = now();
+  const at = now();
+  if (cpu.loopStart > 0) cpu.idle += at - cpu.since;
+  cpu.since = at;
   const { process } = cpu;
   afterJobs(() => {
     if (cpu.process !== process) return;
     sum('user');
+    cpu.loopStart ||= cpu.since;
     cpu.running = false;
   });
 }
@@ -85,4 +102,11 @@ export function readCpuTime(afterJobs: AfterJobs): CpuReading {
   cpuStretch(afterJobs);
   sum('user');
   return { user: cpu.user, system: cpu.system };
+}
+
+/** Undefined: the program's first stretch runs, the loop has not started. */
+export function readLoopTime(afterJobs: AfterJobs): LoopReading | undefined {
+  readCpuTime(afterJobs);
+  const { idle, loopStart, since } = cpu;
+  return loopStart > 0 ? { idle, active: since - loopStart - idle } : undefined;
 }

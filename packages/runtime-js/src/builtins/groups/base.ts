@@ -17,7 +17,6 @@ import diagnosticsChannelModule from '../diagnostics_channel.ts';
 import { EventEmitter } from '../events.ts';
 import fsModule, { promises as fsPromises } from '../fs.ts';
 import {
-  cluster,
   punycode,
   repl,
   sys,
@@ -28,6 +27,7 @@ import {
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
 import { nodeDomain } from '../node-domain/index.ts';
+import { cluster } from '../node-members/index.ts';
 import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
@@ -123,7 +123,7 @@ export const baseBuiltins: BuiltinGroup = {
     constants: () => nodeConstants,
     punycode: () => punycode,
     sys: () => sys,
-    cluster: () => cluster,
+    cluster,
     zlib: undefined,
   },
   install() {

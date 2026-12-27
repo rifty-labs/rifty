@@ -1,6 +1,7 @@
 import { NotImplementedError, nodeInternals, primordials, registerBuiltin } from '@riftydev/io';
 import { inspect } from '@riftydev/io/internal';
 import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
+import { late } from './node-members/index.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
@@ -119,7 +120,9 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     'internal/perf/utils': { now, getTimeOriginTimestamp: () => clock.timeOrigin },
     'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
     'internal/perf/event_loop_utilization': {
-      eventLoopUtilization: () => engineGap('eventLoopUtilization'),
+      eventLoopUtilization: isolateEvents
+        ? () => engineGap('eventLoopUtilization')
+        : late('perf_hooks', 'eventLoopUtilization'),
     },
     'internal/perf/timerify': () => engineGap('timerify'),
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
@@ -194,6 +197,8 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
       : {
           createHistogram,
           monitorEventLoopDelay: load('internal/perf/event_loop_delay'),
+          eventLoopUtilization: (performance as { eventLoopUtilization: unknown })
+            .eventLoopUtilization,
         }),
     constants: { NODE_PERFORMANCE_GC_MAJOR: 4, NODE_PERFORMANCE_GC_MINOR: 1 },
   };
@@ -254,6 +259,9 @@ export default {
   },
   get constants() {
     return defaultPerfHooks().constants;
+  },
+  get eventLoopUtilization() {
+    return (defaultPerfHooks() as { eventLoopUtilization?: unknown }).eventLoopUtilization;
   },
   get createHistogram() {
     return defaultPerfHooks().createHistogram;

@@ -85,6 +85,8 @@
     "check:node-path-drift": "node tools/publishing/generate-node-path.mjs --check",
     "node-domain:generate": "node tools/publishing/generate-node-domain.mjs --write",
     "check:node-domain-drift": "node tools/publishing/generate-node-domain.mjs --check",
+    "node-members:generate": "node tools/publishing/generate-node-members.mjs --write",
+    "check:node-members-drift": "node tools/publishing/generate-node-members.mjs --check",
     "node-glob:generate": "node tools/publishing/generate-node-glob.mjs --write",
     "check:node-glob-drift": "node tools/publishing/generate-node-glob.mjs --check",
     "check:node-encoding-drift": "node tools/publishing/generate-node-encoding.mjs --check",

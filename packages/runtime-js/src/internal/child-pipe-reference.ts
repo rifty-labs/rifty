@@ -3,7 +3,7 @@ import { WorkerReference } from './worker-reference.ts';
 
 /** Read handles retain the loop; an idle write-only pipe has no active I/O. */
 export function referenceChildPipe(stream: Readable | Writable, input: boolean): WorkerReference {
-  const reference = new WorkerReference();
+  const reference = new WorkerReference('PipeWrap');
   if (!input) reference.ref();
   Object.assign(stream, {
     ref() {
@@ -39,7 +39,7 @@ function retained(
   start: (done: (error?: Error | null) => void) => void,
   callback: (error?: Error | null) => void,
 ): void {
-  const request = new WorkerReference();
+  const request = new WorkerReference('PipeWrap');
   request.ref();
   try {
     start((error) => {

@@ -78,6 +78,7 @@ export class KernelThread {
   private ended = false;
   /** The structured clone taken at construction, carried to the thread as is. */
   private workerData: KernelMessage | undefined;
+  private environmentData: Map<unknown, unknown> | undefined;
   /** Its ports whose kept ends this realm reads (`receiveMessageOnPort`). */
   private ports: readonly NodeEntryThreadPort[] = [];
 
@@ -87,6 +88,13 @@ export class KernelThread {
 
   get running(): boolean {
     return this.handle !== null && !this.ended;
+  }
+
+  /** The creator's `setEnvironmentData` entries, cloned now, as Node. */
+  takeEnvironment(data: Map<unknown, unknown>): void {
+    if (data.size === 0) return;
+    const { message } = cloneAtCall(data, [], 'worker_threads.setEnvironmentData', 'constructed');
+    this.environmentData = message as Map<unknown, unknown>;
   }
 
   /** Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node. */
@@ -133,6 +141,7 @@ export class KernelThread {
       ...(thread.source === undefined ? {} : { source: thread.source }),
       // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
       ...(workerData === undefined ? {} : { workerData }),
+      ...(this.environmentData && { environmentData: this.environmentData }),
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });
