@@ -45,7 +45,7 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
   they are, `test/common` stops at load (`process.config.variables`); with a shim (`process.config`,
   `process.umask`, `NODE_SKIP_FLAG_CHECK`) 2/47 pass. First stops, none in zlib: `test/common`'s
   global-leak check 20 (`distribution/isolate-guest-global-descriptors`); `util.getCallSites` 6
-  (`runtime-js/util-surface-completions`); brotli/zstd 6 (`runtime-js/zlib-brotli-zstd`); `node:test` 4
+  (`runtime-js/util-surface-completions`); brotli/zstd 6 (Brotli delivered, ADR-0691; `runtime-js/zlib-zstd`); `node:test` 4
   (`runtime-js/node-test-runner-built-in`); `assert.throws` with a RegExp 1
   (`runtime-js/assert-throws-regexp-against-message`); `buffer.kMaxLength` patch 1
   (fixed: PR #743); `--expose-gc` and `test/common/gc.js` 2 (`exec` takes no Node
@@ -69,8 +69,8 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
 
 ## Out of scope
 
-- Brotli (`brotliCompress`/`…Sync`/`createBrotli*`/`BrotliCompress`/`BrotliDecompress`) and zstd
-  (`zstdCompress`/`…Sync`/`createZstd*`/`ZstdCompress`/`ZstdDecompress`): `NotImplementedError` on
-  every host, compat ❌ — deferred by the manager's decision (the user delegated it), draft `runtime-js/zlib-brotli-zstd`.
+- zstd (`zstdCompress`/`…Sync`/`createZstd*`/`ZstdCompress`/`ZstdDecompress`): `NotImplementedError` on
+  every host, compat ❌ — deferred by the manager's decision (the user delegated it), draft `runtime-js/zlib-zstd`.
+  Brotli, deferred with it, is delivered (ADR-0691).
 - The gzip header OS byte of a macOS or Windows Node (19 / 10): rifty writes 3 (goal Decisions).
 - The SDK page's own main-thread import on Chromium 108 (`runtime-js/chromium108-sdk-sync-wasm-import`).

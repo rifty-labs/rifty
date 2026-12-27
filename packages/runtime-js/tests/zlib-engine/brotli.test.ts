@@ -208,6 +208,44 @@ describe('what an open stream holds', () => {
   });
 });
 
+describe('a wasm memory that is full', () => {
+  it.each([
+    ['BrotliEncoder', 9, -1, 'ERR_BROTLI_COMPRESSION_FAILED', 'Compression failed'],
+    ['BrotliDecoder', 8, -26, 'ERR__ERROR_ALLOC_RING_BUFFER_1', 'Decompression failed'],
+  ] as const)('%s reports it as its codec does', (name, mode, errno, code, message) => {
+    const engine = new BrotliEngine(bytes);
+    const binding = createBrotliBinding(() => engine, setImmediate, setImmediate);
+    const make = () => {
+      const handle = new binding[name](mode);
+      const errors: unknown[] = [];
+      handle.onerror = (...error) => errors.push(error);
+      const init = () =>
+        handle.init(new Uint32Array(10).fill(0xffffffff), new Uint32Array(2), () => {});
+      return { handle, errors, init };
+    };
+    const open = make();
+    open.init();
+    const { malloc } = engine.x;
+    Object.defineProperty(engine, 'x', { value: { ...engine.x, malloc: () => 0 } });
+    open.handle.writeSync(2, Buffer.from('x'), 0, 1, Buffer.alloc(64), 0, 64);
+    expect(open.errors).toEqual([[message, errno, code]]);
+    const late = make();
+    expect(late.init).toThrow(
+      expect.objectContaining({
+        code: 'ERR_ZLIB_INITIALIZATION_FAILED',
+        message: 'Initialization failed',
+      }),
+    );
+    expect(late.errors).toEqual([
+      ['Could not initialize Brotli instance', -1, 'ERR_ZLIB_INITIALIZATION_FAILED'],
+    ]);
+    Object.defineProperty(engine, 'x', { value: { ...engine.x, malloc } });
+    const next = make();
+    next.init();
+    expect(next.errors).toEqual([]);
+  });
+});
+
 describe('one-shot calls take turns', () => {
   const compress = (input: Uint8Array, params: Record<number, number>) =>
     new Promise<Buffer>((resolve, reject) =>
