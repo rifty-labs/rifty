@@ -57,6 +57,8 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
 12. Under `registerHooks`: a `load` hook that throws for a re-exported file fails the `import` in Node;
    rifty skips the names and lets a replaced `_load` answer. A first hook registered inside a wrapper
    of `_load` that an `import` called: Node keeps the text it has read, rifty asks the hook.
+   A file read for an `import` that did not run it (a re-export's names, a mock of `_load`), then
+   edited and deleted from `require.cache`: Node's `require` reads it anew, rifty has the first text.
 13. `_load(request, module)` without `isMain`: `_resolveFilename` gets `undefined`, rifty's `false`.
 
 ## Challenge
