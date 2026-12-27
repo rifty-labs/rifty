@@ -264,10 +264,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
 
-  const typeOf = (path: string, route?: 'import' | 'require'): string | undefined => {
-    const scope = isAbsolute(path) ? resolver.scopeOf(path) : null;
-    return route ? packageTypeOf(scope, path, route) : scope?.pkg.type;
-  };
+  const typeOf = (path: string, route: 'import' | 'require'): string | undefined =>
+    packageTypeOf(isAbsolute(path) ? resolver.scopeOf(path, route) : null, path, route);
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */
   const realPath = (path: string): string =>
     resolver.hasTwins ? resolver.filenameOf(path) : vfs.realpathSync(path);

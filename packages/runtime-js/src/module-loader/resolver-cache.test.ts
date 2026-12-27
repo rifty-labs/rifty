@@ -155,21 +155,65 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
       return read(path);
     };
     const { resolver } = createModuleLoader(fs);
-    const scope = resolver.scopeOf('/pkg/a.js');
+    const scope = resolver.scopeOf('/pkg/a.js', 'require');
     expect(scope === null ? 'none' : (scope.broken as { code: string }).code).toBe(seen);
+  });
+
+  it('require.resolve reads the package.json of the files it finds once, and keeps none for Node', () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({ '/p/package.json': '{"type":"commonjs"}', '/p/a.js': '', '/p/b.js': '' });
+    const { resolver } = createModuleLoader(fs);
+    for (const file of ['/p/a.js', '/p/b.js']) expect(resolver.filenameOf(file)).toBe(file);
+    expect(reads.get('/p/package.json')).toBe(1);
+    fs.loadFixture({ '/p/package.json': '{"type":"module"}' });
+    expect(resolver.resolve('/p/a.js', { fromFile: '/p/a.js', esm: false }).packageType).toBe(
+      'module',
+    );
+  });
+
+  it('require.resolve under hooks, twins on, keeps no absence', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/p/a.js': '',
+      '/p/b.js': 'module.exports = typeof module;',
+      '/main.cjs': `const hooks = require('node:module').registerHooks({ resolve: (s, c, next) => next(s, c) });
+        exports.found = require.resolve('./p/a.js');
+        exports.load = () => { try { return require('./p/b.js'); } finally { hooks.deregister(); } };`,
+    });
+    const twinSubstitution = () => ({ matches: () => false, redirect: () => undefined });
+    const main = createModuleLoader(fs, { twinSubstitution }).require('/main.cjs', '/x.js') as {
+      found: string;
+      load(): unknown;
+    };
+    expect(main.found).toBe('/p/a.js');
+    fs.loadFixture({ '/p/package.json': '{"type":"module"}' });
+    expect(() => main.load()).toThrow('module is not defined');
+  });
+
+  it('a loaded file that became a directory is one after invalidate()', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/p/a.js': '', '/p/b.js': '' });
+    const { resolver, invalidate } = createModuleLoader(fs);
+    resolver.resolve('/p/a.js', { fromFile: '/p/a.js', esm: false });
+    fs.rmSync('/p/a.js');
+    fs.loadFixture({ '/p/a.js/b.js': '' });
+    const beside = () => resolver.resolvePath('./b.js', { fromFile: '/p/a.js', esm: false });
+    expect(beside()).toMatchObject({ path: '/p/b.js' });
+    invalidate();
+    expect(beside()).toMatchObject({ path: '/p/a.js/b.js' });
   });
 
   it('forgetAbsent() drops the absences alone', () => {
     const { fs, reads } = countingFs();
     fs.loadFixture({ '/pkg/a.js': '', '/pkg/in/a.js': '', '/pkg/package.json': '{"name":"p"}' });
     const { resolver } = createModuleLoader(fs);
-    const scope = () => resolver.scopeOf('/pkg/in/a.js')?.dir;
+    const scope = () => resolver.scopeOf('/pkg/in/a.js', 'require')?.dir;
     expect(scope()).toBe('/pkg');
     fs.loadFixture({ '/pkg/in/package.json': '{}' });
     expect(scope()).toBe('/pkg');
     resolver.forgetAbsent();
     expect(scope()).toBe('/pkg/in');
-    expect(resolver.scopeOf('/pkg/a.js')?.pkg.name).toBe('p');
+    expect(resolver.scopeOf('/pkg/a.js', 'require')?.pkg.name).toBe('p');
     expect(reads.get('/pkg/package.json')).toBe(1);
   });
 

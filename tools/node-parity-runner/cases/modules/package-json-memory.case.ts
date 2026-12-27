@@ -135,6 +135,38 @@ setTimeout(async () => {
   dir('I/a.js');
   console.log('the asking file is a directory now:', answer(() => own('./b.js')));
 
+  write('J/package.json', '{"imports":{"#dep":"jj"}}');
+  dir('J/node_modules');
+  was = ask('J', '#dep');
+  pack('J/node_modules/jj', 'k.js', 'jj');
+  console.log('a package behind #dep appears:', was, ask('J', '#dep'));
+
+  // Loads one file of a new directory, then writes a package.json beside it.
+  let loaded = 0;
+  const beside = async (file, text, by) => {
+    const at = 'L' + loaded++;
+    write(at + '/' + file, text);
+    if (by === 'import') await import(require('node:url').pathToFileURL(path.join(root, at, file)).href);
+    else if (by === 'resolve') require.resolve(path.join(root, at, file));
+    else require(path.join(root, at, file));
+    pack(at, 'k.js', 'main');
+    return get(at);
+  };
+  const files = [
+    ['a.js', ''], ['a.cjs', ''], ['a.mjs', ''], ['a.json', '1'], ['bin', ''], ['a.foo', ''],
+    ['a.js', '', 'resolve'], ['a.js', '', 'import'], ['a.cjs', '', 'import'], ['a.mjs', '', 'import'],
+    ['bin', '', 'import'],
+  ];
+  const all = async (how) => {
+    for (const [file, text, by = 'require'] of files) {
+      console.log('package.json appears beside a file', how, by, file, await beside(file, text, by));
+    }
+  };
+  await all('loaded by');
+  const hooks = require('node:module').registerHooks({ resolve: (s, c, next) => next(s, c), load: (u, c, next) => next(u, c) });
+  await all('under hooks, by');
+  hooks.deregister();
+
   fs.rmSync(root, { recursive: true });
 }, 1);
 `;
