@@ -10,6 +10,7 @@ import {
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -27,9 +28,11 @@ import {
   padToBlock,
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
+import { createInstallStampAuthority } from '../../../packages/workbench/src/glue/install-stamp-authority.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../../packages/workbench/src/glue/run-nested-shell-command.ts';
+import { createInstallClaimFs } from '../../../packages/workbench/src/workers/install-claim-fs.ts';
 import { extractNpm } from '../../browser-unit/fixtures/npm-express/oracle.ts';
 
 // As every worker entry does.
@@ -56,6 +59,8 @@ export type Run = (files: Files, line: string) => Promise<Outcome>;
 export interface Project {
   write(files: Files): Promise<void>;
   run(line: string): Promise<Outcome>;
+  /** When `path` and all below it were written. */
+  date(path: string, at: Date): Promise<void>;
 }
 export interface NpmProject extends Project {
   /** Remembers the project; the result puts it back. */
@@ -186,7 +191,12 @@ export async function npmBesideRifty(
         await rename(kept, cwd);
       };
     };
-    return { write, run, keep };
+    const date = async (path: string, at: Date) => {
+      const top = join(cwd, path);
+      for (const below of ['', ...(await readdir(top, { recursive: true }))])
+        await utimes(join(top, below), at, at);
+    };
+    return { write, run, date, keep };
   };
   const npmAsking =
     (urls: string[]): Run =>
@@ -247,7 +257,11 @@ export async function npmBesideRifty(
           toGuestPath: (path: string) => path,
         },
       };
-      const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
+      // As in the owner's worker.
+      const { fs: fsSync, claims: claimIo } = createInstallClaimFs(fileSystem);
+      const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps, {
+        stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }),
+      });
       const shell = new Shell({ cwd: '/project', fileSystem });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
@@ -278,12 +292,19 @@ export async function npmBesideRifty(
           Object.fromEntries(commands),
         );
       };
-      return { write, read, run };
+      const date = async (path: string, at: Date): Promise<void> => {
+        const top = `/project/${path}`;
+        if ((await vfs.stat(top)).isDirectory)
+          for (const { name } of await vfs.readdir(top)) await date(`${path}/${name}`, at);
+        await vfs.utimes(top, +at, +at);
+      };
+      return { write, read, run, date };
     };
     let session = await open();
     return {
       write: (files) => session.write(files),
       run: (line) => session.run(line),
+      date: (path, at) => session.date(path, at),
       async reopen() {
         session = await open(await session.read());
       },
