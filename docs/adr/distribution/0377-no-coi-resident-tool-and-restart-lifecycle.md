@@ -125,9 +125,10 @@ Candidates:
   previous bullet's "for those paths alone" now means those two.
 - 2026-12-27 — `dispose()` (user decision 2026-12-26; shape: epic manager): same chokepoint, same
   bounds, now `Promise<{unflushedWrites}>` by the same marker rules (was `void`). What a caller saw
-  within the call stays there: refusal, preview, events; in-flight calls reject `WorkerTerminated`
-  at once through the controller's `settleCalls()` (ahead of the probe), so their outcomes match
-  the terminate-first ones. Only termination waits. Once disposed, only the disposal terminates:
+  within the call stays there: refusal, preview, events; the controller's `close()` (ahead of the
+  probe) rejects in-flight calls `WorkerTerminated` and refuses later sends `RUNTIME_NOT_RUNNING`
+  (a call still awaiting readiness), as a terminated one does; only the probe and flush reach the
+  Worker, through the fs `close()` returns. Only termination waits. Once disposed, only the disposal terminates:
   the runBin-retirement failure path and the project's stuck-command recovery leave the Worker to it.
   A restart cut by `dispose()` throws before marking: the disposal flushes and reports itself.
   Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no

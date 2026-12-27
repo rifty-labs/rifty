@@ -468,8 +468,9 @@ write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded
 navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
 `waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
 frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
-not produced: `Page.setWebLifecycleState` left the page running. `dispose()` has since waited
-for the owner's flush (above): one more answer from an idle owner.
+not produced: `Page.setWebLifecycleState` left the page running. Measured before `dispose()`
+waited for the owner's flush (above): two more Worker answers (probe, flush) for an idle owner;
+with a resident or a write in flight, also its pending spaced batch (ADR-0643).
 
 ### Original npm and npx (provisional, no COI)
 
@@ -652,8 +653,9 @@ slow) may be lost without counting in `unflushedWrites` (backlog
 
 `await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
 before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
-unknown effects; a running project command settles `failed`, `worker: 'terminated'`), preview
-and events stop. Then, on OPFS storage, the Worker is let go only once its files are on disk,
+unknown effects; one still awaiting the Worker's readiness: "Runtime is not running",
+`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`),
+preview and events stop, and the Worker takes no new request. Then, on OPFS storage, the Worker is let go only once its files are on disk,
 with the bounds, exceptions and window of `restart()` above; `unflushedWrites` follows its
 rules (a `sandbox.fs` write in flight at the call counts, though the flush may land it). Memory
 storage and generic mode let the Worker go within the call. `sandbox.runtime.dispose()` is the

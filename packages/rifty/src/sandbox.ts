@@ -601,9 +601,8 @@ async function bootToolchainSandbox(
     events.clear();
     const target = current;
     if (pendingWrites > 0) unflushedMarker = true;
-    // In-flight calls settle now, as before the wait; the Worker runs on for its flush only.
-    target.settleCalls();
-    const flushed = flushBeforeRestart(target);
+    // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
+    const flushed = flushBeforeRestart(target, target.close());
     const end = (landed: boolean): SandboxDisposeReport => {
       target.dispose();
       return { unflushedWrites: unflushedMarker || !landed };
@@ -687,7 +686,7 @@ async function bootToolchainSandbox(
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
       }
       const unflushedWrites = unflushedMarker;
-      unflushedMarker = false;
+      if (!disposed) unflushedMarker = false; // a disposal reports it too
       return { unflushedWrites, resident };
     } finally {
       restarting = false;

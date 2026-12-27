@@ -1,3 +1,4 @@
+import type { RuntimeFs } from '@riftydev/runtime-js';
 import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
 export function restartBusyError(): Error {
@@ -25,25 +26,28 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
  * Busy (an owned op refuses fs) or any rejection = unflushed.
  */
-export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
+export function flushBeforeRestart(
+  target: ToolchainRuntimeController,
+  fs: Pick<RuntimeFs, 'stat' | 'flush'> = target.fs,
+): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  return flushOpfs(target);
+  return flushOpfs(fs);
 }
 
-async function flushOpfs(target: ToolchainRuntimeController): Promise<boolean> {
+async function flushOpfs(fs: Pick<RuntimeFs, 'stat' | 'flush'>): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
     // Cheapest answer that proves the message loop runs; an owned op refuses it as busy.
-    const probe = target.fs.stat('/').then(
+    const probe = fs.stat('/').then(
       () => true,
       () => false,
     );
     if (!(await Promise.race([probe, after(RESTART_LIVENESS_TIMEOUT_MS)]))) return false;
-    const flush = target.fs.flush().then(
+    const flush = fs.flush().then(
       (receipt) => receipt.persistence === 'flushed',
       () => false,
     );

@@ -225,10 +225,12 @@ test('dispose() over a CPU-wedged Worker: let go at the liveness bound, unflushe
     const spinning = sandbox.runtime.eval('while (true) {}');
     let inFlight = 'pending';
     spinning.then(() => { inFlight = 'resolved'; }, (error) => { inFlight = error.name + ': ' + error.message; });
+    const called = performance.now();
     const disposing = sandbox.dispose();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const settledAtOnce = inFlight;
-    const { value: report, ms } = await elapsed(disposing);
+    const report = await disposing;
+    const ms = performance.now() - called;
     const fresh = await open();
     const reopened = (await fresh.runtime.eval('1 + 1')).ok;
     void fresh.dispose();
