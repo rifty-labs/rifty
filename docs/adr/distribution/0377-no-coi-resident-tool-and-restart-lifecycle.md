@@ -133,7 +133,7 @@ Candidates:
   A restart cut by `dispose()` throws before marking: the disposal flushes and reports itself.
   Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no
   per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
-  `occupied` past its `startupTimeoutMs` (README). Only the project replacement keeps
+  past its `startupTimeoutMs` a retryable reject, `occupied` or the handshake timeout (README). Only the project replacement keeps
   terminate-first now; "for those paths alone" means that one.
 
 ## Consequences

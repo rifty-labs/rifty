@@ -660,8 +660,11 @@ with the bounds, exceptions and window of `restart()` above; `unflushedWrites` f
 rules (a `sandbox.fs` write in flight at the call counts, though the flush may land it). Memory
 storage and generic mode let the Worker go within the call. `sandbox.runtime.dispose()` is the
 same call, typed `void`. Before opening the same namespace again, here or in another tab, await
-it: unawaited, the opening waits at the writer guard and answers `occupied` when the flush
-outlasts its `startupTimeoutMs` (retry once disposed; nothing is lost or torn).
+it: unawaited, the opening waits at the writer guard, and a flush that outlasts its
+`startupTimeoutMs` rejects it, retryable once disposed (nothing is lost or torn): `occupied`
+(`ERR_STORAGE_OCCUPIED`) when it was waiting at the guard, the handshake timeout
+(`NotImplementedError`, "did not complete … handshake") when that deadline passed while its
+Worker still imported.
 
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
