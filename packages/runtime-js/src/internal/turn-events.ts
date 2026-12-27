@@ -36,19 +36,13 @@ const {
   AbortController: NativeController,
   AbortSignal: NativeSignal,
   DOMException: NativeException,
-  Event: NativeEvent,
   EventTarget: NativeTarget,
 } = globalThis;
 const turns = new WeakMap<object, Handler>();
 
-/** Who `dispatchEvent` was called on, where the browser knows only the object behind. */
-const receivers = new WeakMap<object, object>();
-
 const isObject = (value: unknown): value is object => Object(value) === value;
 // The browser's own, from before `installTurnEvents` puts its wrappers there.
 let brand: NativeMethod;
-let phaseOf: NativeMethod;
-let targetOf: NativeMethod;
 
 /**
  * Whom a read through `target`'s traps ends on, as Node's reads of the symbols it keeps listeners
@@ -91,21 +85,15 @@ function behind(target: unknown): unknown {
   return target;
 }
 
-/** `value` the browser gives as `event`'s target, named as the program called it. */
-const named = (event: object, value: unknown): unknown =>
-  receivers.has(event) && value === apply(targetOf, event, []) && value !== null
-    ? receivers.get(event)
-    : value;
-
-/** Before `event` is dispatched on `target`: a dispatch under way keeps its receiver. */
-function receive(event: unknown, target: object, self: unknown): void {
+/** `native` on the object behind `target`; the browser's own object pays nothing for it. */
+function through(native: NativeMethod, target: unknown, args: unknown[]): unknown {
   try {
-    if (apply(phaseOf, event, []) !== 0) return;
-  } catch {
-    return;
+    return apply(native, target, args);
+  } catch (error) {
+    const self = behind(target);
+    if (self === target) throw error;
+    return apply(native, self, args);
   }
-  if (self === target) receivers.delete(event as object);
-  else receivers.set(event as object, target);
 }
 
 /**
@@ -129,7 +117,7 @@ function asTurn(listener: object): Handler {
     try {
       const result =
         typeof listener === 'function'
-          ? apply(listener, named(event, this), [event])
+          ? apply(listener, this, [event])
           : (listener as EventListenerObject).handleEvent(event);
       returned = true;
       return result;
@@ -183,11 +171,13 @@ function signalOf(value: unknown): unknown {
   return signal;
 }
 
-/** `signal` reaches the browser as its own object; the program's options are read once. */
+/** `signal` reaches the browser as its own object, read once. */
 function withSignal(args: unknown[]): unknown[] {
   const options = args[2];
   if (!isObject(options)) return args;
-  const { capture, once, passive, signal } = options as AddEventListenerOptions;
+  const { signal } = options as AddEventListenerOptions;
+  if (signal === undefined) return args;
+  const { capture, once, passive } = options as AddEventListenerOptions;
   return [args[0], args[1], { capture, once, passive, signal: signalOf(signal) }];
 }
 
@@ -238,45 +228,22 @@ export function installTurnEvents(): void {
   if (turnEvents.installed) return;
   turnEvents.installed = true;
   const { prototype } = NativeTarget;
-  const getterOf = (key: string) =>
-    Object.getOwnPropertyDescriptor(NativeEvent.prototype, key)?.get as NativeMethod;
   brand = prototype.removeEventListener as NativeMethod;
-  phaseOf = getterOf('eventPhase');
-  targetOf = getterOf('target');
   abortedOf = Object.getOwnPropertyDescriptor(NativeSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
   wrapMethod(prototype, 'addEventListener', (native, target, args) =>
-    apply(native, behind(target), withSignal(withTurn(target, args, asTurn))),
+    through(native, target, withSignal(withTurn(target, args, asTurn))),
   );
   // Not known: added before this module came, under its own identity.
   wrapMethod(prototype, 'removeEventListener', (native, target, args) =>
-    apply(
+    through(
       native,
-      behind(target),
+      target,
       withTurn(target, args, (listener) => turns.get(listener)),
     ),
   );
-  wrapMethod(prototype, 'dispatchEvent', (native, target, args) => {
-    const self = behind(target);
-    if (self !== target || receivers.has(args[0] as object)) {
-      if (self === target) apply(brand, self, ['', null]);
-      receive(args[0], target as object, self);
-    }
-    return apply(native, self, args);
-  });
-  for (const key of ['target', 'srcElement', 'currentTarget'])
-    wrapMethod(
-      NativeEvent.prototype,
-      key,
-      (native, event) => named(event as object, apply(native, event, [])),
-      'get',
-    );
-  wrapMethod(NativeEvent.prototype, 'composedPath', (native, event) =>
-    (apply(native, event, []) as unknown[]).map((step) => named(event as object, step)),
-  );
-  const through = (native: NativeMethod, target: unknown, args: unknown[]) =>
-    apply(native, behind(target), args);
+  wrapMethod(prototype, 'dispatchEvent', through);
   for (const key of ['aborted', 'reason']) wrapMethod(NativeSignal.prototype, key, through, 'get');
   wrapMethod(NativeSignal.prototype, 'throwIfAborted', through);
   // Chromium 116+.

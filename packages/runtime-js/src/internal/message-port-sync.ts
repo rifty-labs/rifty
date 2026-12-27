@@ -231,13 +231,13 @@ export function installMessagePortSync(
     if (signal?.aborted) return;
     signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
     if (state.added.some(same)) return;
-    const native = function (this: unknown, event: Event): void {
+    const native = (event: Event): void => {
       // The listener before it threw, and that was fatal. Not `addEventListener`'s: rifty's own ports
       // work on while the process ends (its children's output).
       if (!web && isActiveProcessExiting()) return;
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof MessageEvent ? event.data : event;
-      if (typeof listener === 'function') Reflect.apply(listener, web ? this : port, [value]);
+      if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
       else listener.handleEvent(value);
     };
     changing(port, state, () => {

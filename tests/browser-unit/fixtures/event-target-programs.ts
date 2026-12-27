@@ -1,7 +1,8 @@
 /**
  * An `EventTarget` reached through a `Proxy` or an heir object: Node keeps its listeners under
  * symbols, which both reach; the browser's own methods refuse them (`Illegal invocation`).
- * `@whatwg-node/server` (graphql-yoga) hands every request such a signal.
+ * `@whatwg-node/server` (graphql-yoga) hands every request such a signal. What the event and `this`
+ * name differs: compat `process.md`.
  */
 export const eventTargetThroughProxyProgram = `class Target extends EventTarget {
   #own = 1;
@@ -29,86 +30,39 @@ const receivers = {
 };
 for (const [name, target] of Object.entries(receivers)) {
   const seen = [];
-  const at = (event) =>
-    ['target', 'srcElement', 'currentTarget'].map((key) => event[key] === target).join() +
-    ' ' + event.composedPath().map((step) => step === target);
-  const listener = function (event) {
-    seen.push([this === target, at(event), event.eventPhase].join(' '));
-  };
+  const listener = (event) => seen.push(event.type + event.eventPhase);
   target.addEventListener('x', listener);
   target.addEventListener('x', listener);
-  target.addEventListener('x', { handleEvent: at }, { once: true });
-  target.addEventListener('x', () => seen.push('once'), { once: true });
+  target.addEventListener('x', { handleEvent: () => seen.push('object') }, { once: true });
   target.addEventListener('x', (event) => event.preventDefault(), { passive: false });
   const event = new Event('x', { cancelable: true });
-  const results = [target.dispatchEvent(event), at(event), target.dispatchEvent(event)];
+  const results = [target.dispatchEvent(event), target.dispatchEvent(event)];
   target.removeEventListener('x', listener);
   results.push(target.dispatchEvent(new Event('x')));
   console.log(name, seen, results);
 }
 {
+  // Both names reach one list.
   const target = new Target();
   const proxy = new Proxy(target, {});
   const calls = [];
-  const other = new EventTarget();
-  other.addEventListener('x', (event) => calls.push(event.target === other, event.currentTarget === other));
-  target.addEventListener('x', (event) => calls.push(event.target === proxy ? 'by proxy' : 'by target'));
-  const event = new Event('x');
-  proxy.dispatchEvent(event);
-  other.dispatchEvent(event);
-  target.dispatchEvent(event);
-  proxy.addEventListener('again', (event) => {
-    try {
-      proxy.dispatchEvent(event);
-    } catch (error) {
-      calls.push('recursion ' + (error instanceof Error), event.currentTarget === proxy);
-    }
-  });
-  proxy.dispatchEvent(new Event('again'));
-  proxy.addEventListener('own', function () {
-    calls.push(this === proxy);
-  });
-  target.dispatchEvent(new Event('own'));
-  console.log(calls);
-}
-{
-  // The event stays the program's: no key of it is read, added or replaced.
+  const listener = () => calls.push('heard');
+  target.addEventListener('x', listener);
+  proxy.dispatchEvent(new Event('x'));
+  proxy.removeEventListener('x', listener);
+  target.dispatchEvent(new Event('x'));
+  proxy.addEventListener('x', listener);
+  target.dispatchEvent(new Event('x'));
+  // Nothing of the program's own event is read or changed.
   class Own extends Event {
     currentTarget = 'field';
     get target() {
       return 'getter';
     }
-    get eventPhase() {
-      throw new Error('phase read');
-    }
-    composedPath() {
-      return ['method'];
-    }
   }
-  const target = new Target();
-  const proxy = new Proxy(target, {});
-  const calls = [];
-  const listener = function (event) {
-    calls.push(this === proxy, event.target === proxy);
-  };
-  // The browser's events have their own isTrusted.
-  const names = (event) => Object.getOwnPropertyNames(event).filter((name) => name !== 'isTrusted').join();
-  target.addEventListener('x', listener);
   for (const to of [target, proxy]) {
-    const own = new Own('x');
-    calls.push(to.dispatchEvent(own), own.target, own.currentTarget, own.composedPath()[0]);
-    calls.push(names(own));
-    const plain = new Event('x');
-    to.dispatchEvent(plain);
-    calls.push(names(plain));
-  }
-  calls.push(proxy.dispatchEvent(Object.seal(new Event('x'))));
-  const event = new Event('x');
-  proxy.dispatchEvent(event);
-  try {
-    EventTarget.prototype.dispatchEvent.call({}, event);
-  } catch (error) {
-    calls.push(error.name, event.target === proxy);
+    const own = Object.seal(new Own('x'));
+    calls.push(to.dispatchEvent(own), own.target, own.currentTarget);
   }
   // What answers each key with one more Proxy ends too, taken or refused.
   const mock = () => new Proxy(function () {}, { get: () => mock() });
@@ -118,8 +72,16 @@ for (const [name, target] of Object.entries(receivers)) {
     });
   for (const to of [mock(), deep({ bus: new Target() }).bus]) {
     try {
-      EventTarget.prototype.dispatchEvent.call(to, event);
+      EventTarget.prototype.dispatchEvent.call(to, new Event('x'));
     } catch {}
+  }
+  for (const to of [{}, 1]) {
+    try {
+      EventTarget.prototype.addEventListener.call(to, 'x', listener);
+      calls.push('taken');
+    } catch (error) {
+      calls.push(error.name);
+    }
   }
   console.log(calls.join());
 }
@@ -163,9 +125,7 @@ for (const [name, target] of Object.entries(receivers)) {
   const proxy = new Proxy(port1, {
     get: (port, key) => (typeof port[key] === 'function' ? port[key] : Reflect.get(port, key)),
   });
-  const listener = function (event) {
-    calls.push(this === proxy, event.target === proxy);
-  };
+  const listener = () => calls.push('heard');
   port1.addEventListener('message', listener);
   proxy.dispatchEvent(new Event('message'));
   proxy.removeEventListener('message', listener);
