@@ -1,0 +1,1 @@
+- The shell's async filesystem adapter supports creating and reading symbolic links in its injected namespace.

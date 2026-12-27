@@ -255,6 +255,8 @@ function adaptVfs(base: Vfs, writeFile: Vfs['writeFile']): Vfs {
     readdir: (path) => base.readdir(path),
     mkdir: (path, options) => base.mkdir(path, options),
     rm: (path, options) => base.rm(path, options),
+    symlink: (target, path) => base.symlink(target, path),
+    readlink: (path) => base.readlink(path),
     stat: (path) => base.stat(path),
     exists: (path) => base.exists(path),
     utimes: (path, atimeMs, mtimeMs) => base.utimes(path, atimeMs, mtimeMs),
