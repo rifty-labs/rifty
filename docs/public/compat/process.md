@@ -255,6 +255,7 @@ with live Node; these rows are every difference.
 | `PERSISTENT`, `TEMPORARY` | ⚠️ | Extra, Chromium's non-configurable constants `1` and `0`: nothing can remove them |
 | The global's prototype | ⚠️ | The browser's: it holds `PERSISTENT` and `TEMPORARY`, and `Object.setPrototypeOf(globalThis, …)` throws (an immutable prototype). `web-worker`@1.5.0 rebuilds it in each Worker and fails: `Property description must be an object: 0` |
 | `addEventListener`, `removeEventListener`, `dispatchEvent` | ⚠️ | `typeof` is `'undefined'` as in Node, but `'addEventListener' in globalThis` is `true`: the browser's global inherits them from `EventTarget`, whose prototype programs use, so an own `undefined` covers each |
+| `delete` of `atob`, `btoa`, `crypto`, `navigator`, `queueMicrotask`, `structuredClone` | ⚠️ | `delete globalThis.navigator` gives `true`, then `typeof navigator` is `'object'` (Node: `'undefined'`): the browser's prototype has it too, and rifty reads it there. Assigning or defining another value works as in Node |
 | `Symbol.for('rifty.realm.v1')` | ⚠️ | Extra, non-enumerable, all hosts: what rifty keeps once per realm, shared by separately built bundles. It holds no reach beyond the program's own Worker (isolate host: no host function) |
 | `ª` | ⚠️ | Extra, non-enumerable, all hosts: the async context mark in rewritten source reads it by name |
 | `Symbol.for('rifty.runtime-js.sandbox-toolchain.v1')` | ⚠️ | Extra, no-COI toolchain only: the installed `esbuild` stand-in reads it |
