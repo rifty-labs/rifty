@@ -67,7 +67,7 @@ if (role === 'server') {
     if (!ms) return process.send([connections, open]);
     process.send('busy', () => spin(ms));
   });
-  server.listen(0, HOST, () => process.send(server.address().port));
+  server.listen(Number(port), HOST, () => process.send(server.address().port));
 } else if (role === 'let go') {
   // Gone at once, and heard.
   net.connect(Number(port), HOST).unref().write('note');
@@ -81,8 +81,10 @@ if (role === 'server') {
 } else if (role === 'client') {
   const socket = net.connect(Number(port), HOST, () => clients[given](socket));
 } else {
+  // Ports of their own: without the table two processes' `listen(0)` may give one number.
+  let next = 4100;
   const serve = async (how) => {
-    const child = fork(file, ['server', how]);
+    const child = fork(file, ['server', how, ++next]);
     child.port = (await once(child, 'message'))[0];
     return child;
   };
