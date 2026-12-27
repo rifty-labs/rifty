@@ -9,8 +9,8 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import {
+  endlessScriptURL,
   installStackProjection,
-  ownScriptURL,
   setColumnShifts,
   setEndlessText,
   setScriptFile,
@@ -214,7 +214,7 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
-  const sourceURL = named && ownScriptURL(named, code);
+  const sourceURL = named && endlessScriptURL(named, code);
   if (sourceURL !== named) installStackProjection();
   const { source, shifts } = rewriteScript(code);
   if (sourceURL) {

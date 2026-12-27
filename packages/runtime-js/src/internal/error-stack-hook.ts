@@ -214,13 +214,25 @@ const noText = (): undefined => undefined;
 const ENDLESS_TEXTS = 1 << 24;
 const endless = new Map<string, number>();
 let endlessSize = 0;
+/** Of these a text whose name another had: that name and its own. */
+const renamed = new Map<string, readonly [string, string]>();
+
+/** {@link ownScriptURL} of a script {@link setEndlessText} keeps: a text run again is not compiled again. */
+export function endlessScriptURL(url: string, text: string): string {
+  const own = ownScriptURL(url, text);
+  if (own === url) return url;
+  const known = renamed.get(text);
+  if (known?.[0] === url) return known[1];
+  renamed.set(text, [url, own]);
+  return own;
+}
 
 /**
  * As {@link setScriptText}, of a script the realm's own global ran: no scope of it can hold a thing, so
  * nothing tells when its last closure ends. The newest texts are kept, of the others none is quoted.
  */
 export function setEndlessText(url: string, text: string): void {
-  if (!owner.hooked) return;
+  if (!owner.hooked || owner.texts.get(url) === text) return;
   setScriptText(url, text);
   endlessSize += text.length + 200 - (endless.get(url) ?? 0);
   endless.delete(url);
@@ -229,6 +241,8 @@ export function setEndlessText(url: string, text: string): void {
     if (endlessSize <= ENDLESS_TEXTS) return;
     endless.delete(old);
     endlessSize -= size;
+    const text = owner.texts.get(old);
+    if (typeof text === 'string' && renamed.get(text)?.[1] === old) renamed.delete(text);
     // A name of the program's stays taken: another text under it is another script.
     setScriptText(old, isSameNameURL(old) ? undefined : noText);
   }
