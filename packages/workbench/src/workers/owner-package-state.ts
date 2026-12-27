@@ -759,7 +759,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     reassertTemplateNodeModules,
     createNpmCommand: (
       runScript,
-      { mapInvocationContext, observeOperation, insideInstallScript, ...npm } = {},
+      { mapInvocationContext, observeOperation, shellOrigin, ...npm } = {},
     ) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
@@ -767,7 +767,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
-          ...(insideInstallScript ? {} : { onProjectInstalled: restore.installed }),
+          ...(shellOrigin === 'terminal' ? { onProjectInstalled: restore.installed } : {}),
           onInstallSettled: restore.settled,
           ...npm,
           ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),

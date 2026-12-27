@@ -10,6 +10,7 @@ async function open(
     | 'defer'
     | 'fallback'
     | 'manual'
+    | 'pretest'
     | 'reload'
     | 'nested'
     | 'failure'
@@ -67,6 +68,17 @@ async function open(
         files: {
           '/index.html': '<h1>installed</h1>',
           ...lock,
+          ...(mode === 'pretest'
+            ? {
+                '/package.json': JSON.stringify({
+                  scripts: {
+                    pretest: 'npm i --ignore-scripts',
+                    test: 'echo tested',
+                    postinstall: 'echo project-installed',
+                  },
+                }),
+              }
+            : {}),
           ...(hook
             ? {
                 '/package.json': JSON.stringify({
@@ -98,10 +110,20 @@ async function open(
         void run.exited.then(detach, detach);
         return run;
       }
-      if (mode === 'manual') {
+      if (mode === 'manual' || mode === 'pretest') {
         const terminal = session.terminals.open();
-        const exit = await terminal.run('npm install').exited;
-        if (exit.code !== 0) throw new Error('Manual npm install failed');
+        let text = '';
+        const detach = terminal.attach((chunk) => {
+          text += chunk;
+        });
+        const exit = await terminal.run(mode === 'manual' ? 'npm install' : 'npm test').exited;
+        detach();
+        if (exit.code !== 0) throw new Error(text);
+        if (
+          mode === 'pretest' &&
+          (!text.includes('npm: installed') || text.includes('project-installed'))
+        )
+          throw new Error(`Expected pretest to install without scripts: ${text}`);
       }
       let run = start();
       return {
@@ -222,6 +244,18 @@ test('run immediately after a manual install skips the install while OPFS saves'
     } finally {
       await host.evaluate((h) => h.close());
     }
+  }
+});
+
+test('an install in pretest leaves the first Run to execute postinstall', async ({ page }) => {
+  const host = await open(page, 'pretest');
+  try {
+    expect(await host.evaluate((h) => h.ready())).toContain('installed');
+    expect(await host.evaluate((h) => h.output())).toMatch(
+      /\$ npm install[\s\S]*\nproject-installed\r?\n[\s\S]*VITE/,
+    );
+  } finally {
+    await host.evaluate((h) => h.close());
   }
 });
 
