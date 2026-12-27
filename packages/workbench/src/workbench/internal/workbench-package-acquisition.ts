@@ -11,19 +11,31 @@ export type WorkbenchPackageAcquisition =
   | {
       readonly mode?: 'registry';
       readonly registryUrl: string;
+      readonly installOnRun?: true;
       readonly registryOrigin?: string;
       readonly eddy?: WorkbenchEddyOptions;
     }
-  | { readonly mode: 'snapshot-only'; readonly registryUrl?: never; readonly eddy?: never };
+  | {
+      readonly mode: 'snapshot-only';
+      readonly registryUrl?: never;
+      readonly installOnRun?: never;
+      readonly eddy?: never;
+    };
 
 export type NormalizedWorkbenchPackageAcquisition =
   | {
       readonly mode: 'registry';
       readonly registryUrl: string;
+      readonly installOnRun?: true;
       readonly registryOrigin?: string;
       readonly eddy?: Required<WorkbenchEddyOptions>;
     }
-  | { readonly mode: 'snapshot-only'; readonly registryUrl?: never; readonly eddy?: never };
+  | {
+      readonly mode: 'snapshot-only';
+      readonly registryUrl?: never;
+      readonly installOnRun?: never;
+      readonly eddy?: never;
+    };
 
 type EndpointUrl = (value: unknown, field: string, pathBase: boolean) => string;
 
@@ -95,9 +107,14 @@ function acquisition(
   keys(
     input,
     normalized ? ['mode', 'registryUrl'] : ['registryUrl'],
-    normalized ? ['registryOrigin', 'eddy'] : ['mode', 'registryOrigin', 'eddy'],
+    normalized
+      ? ['registryOrigin', 'eddy', 'installOnRun']
+      : ['mode', 'registryOrigin', 'eddy', 'installOnRun'],
     'packageAcquisition',
   );
+  const installOnRun = Object.hasOwn(input, 'installOnRun');
+  if (installOnRun && input.installOnRun !== true)
+    throw new TypeError('packageAcquisition.installOnRun must be true when supplied');
   let eddy: Required<WorkbenchEddyOptions> | undefined;
   if (input.eddy !== undefined || (normalized && Object.hasOwn(input, 'eddy'))) {
     const raw = data(input.eddy, 'packageAcquisition.eddy');
@@ -123,6 +140,7 @@ function acquisition(
   }
   return Object.freeze({
     mode: 'registry',
+    ...(installOnRun ? { installOnRun: true as const } : {}),
     ...(input.registryOrigin === undefined
       ? {}
       : { registryOrigin: registryOrigin(input.registryOrigin) }),

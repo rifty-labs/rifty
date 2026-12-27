@@ -1,8 +1,8 @@
 import { ClosedHandleError, ProjectBusyError } from './errors.ts';
 import { projectRelativePath, projectRuntimeShellWord } from './internal/node-command.ts';
 import { projectRuntimeShellLine } from './internal/project-runtime-acquisition.ts';
+import type { RuntimeAcquisition } from './internal/project-runtime-acquisition.ts';
 import type { PreviewAdvertisement, PreviewHandle, PreviewReadiness } from './preview-readiness.ts';
-import type { ProjectAcquisitionPlan } from './project-materialization.ts';
 import type { ProjectRuntime } from './project-session.ts';
 import {
   type ProjectTerminal,
@@ -15,7 +15,7 @@ export interface ViteProjectRuntimeDependencies {
   readonly ownerToken: string;
   readonly createPreviewReadiness: () => PreviewReadiness;
   readonly port?: number;
-  readonly acquisition?: ProjectAcquisitionPlan;
+  readonly acquisition?: RuntimeAcquisition;
 }
 
 export interface PreviewProjectRuntimeDependencies extends ViteProjectRuntimeDependencies {
