@@ -10,6 +10,9 @@ Date: 2026-06
 > error responses carry cross-origin-isolation headers — `SW_ROUTING_VERSION`
 > `3`→`4`.
 
+> Refined by ADR-0690 (2026-12-27): a client is refused by its creation URL too, so a SW restart
+> forgets no preview document.
+
 ## Context
 
 Soft Panels copies the real preview URL (`<origin>/preview/<port>/`); pasted

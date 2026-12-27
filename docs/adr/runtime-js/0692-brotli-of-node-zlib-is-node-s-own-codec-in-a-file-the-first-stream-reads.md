@@ -65,3 +65,15 @@ failed; vite-plugin-compression exited 0 with a `.br` of 6916 B where Node write
 - A call to the embedder's own `node:zlib` (isolate): bytes and memory of the embedder's process.
 - A line that a one-shot holds from its first write to its end: simpler, and a one-shot whose reader never
   comes would stop every other.
+
+## Decisions
+
+- 2026-12-27 — point 5, the window of 2^30 at quality 3 to 9: it did not lack memory. The allocator does not grow by 2 GiB
+  or more at once, so in a new process an input over one block failed, and after a small call it passed. The
+  module's `malloc` now grows by 1 GiB before such a request (not after it: a retry fails too): Node's bytes.
+  In the module, not in the handle: no start bundle grows. One such stream fits at a time; a second one fails
+  by point 6.
+- 2026-12-27 — point 6 names the codes of a write only. Where the stream is made, its dictionary included:
+  `ERR_ZLIB_INITIALIZATION_FAILED`. The decoder has one code for each of its
+  allocations: `ERR__ERROR_ALLOC_RING_BUFFER_1` and `_2`, `ERR__ERROR_ALLOC_TREE_GROUPS`,
+  `ERR__ERROR_ALLOC_BLOCK_TYPE_TREES`, `ERR__ERROR_ALLOC_CONTEXT_MODES`, `ERR__ERROR_ALLOC_CONTEXT_MAP`.

@@ -218,6 +218,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
 | 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
+| 0690 | A preview page sees its own address |
 
 ### npm-client
 
@@ -327,6 +328,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
 | 0635 | A project opens without its packages, and the user restores them |
+| 0695 | Run the first Workbench install in the terminal on request |
 
 ### toolchain-build
 
@@ -524,6 +526,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
+| 0693 | A port of a startBin program is one its own processes have open |
 
 ## Superseded (removed)
 
