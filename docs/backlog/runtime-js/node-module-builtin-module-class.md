@@ -41,9 +41,15 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
    starts behind the `--import` modules (Node: ahead of them).
 8. A replaced `prototype.load` that loads nothing: Node leaves `module.loaded` `false` and `paths`
    absent; rifty's record has `true` and the paths. A replaced `_load` finds the module of an
-   `import` in `Module._cache` already (Node); in rifty it is there once loaded.
+   `import` in `Module._cache` already (Node); in rifty it is there once loaded. `module.exports` a
+   wrapper assigns behind Node's `load`: the `import` still gives what the file exported, rifty the
+   assigned value. The names a CommonJS file re-exports are read before it runs; rifty reads them
+   behind the run for an `import()`, so a file that takes its own alias away loses them.
 9. `require` inside a CommonJS TypeScript file that `import` loaded: Node's goes past a replaced
    `_load`; rifty's by it.
+10. `_findPath`'s default conditions changed in place (`conditions.add('x')`; a `Set` of the wrapper's
+   own works) and a `_pathCache` entry a program writes: read by Node, not by rifty while no member
+   is replaced (the conditions: never).
 
 ## Challenge
 

@@ -24,6 +24,7 @@ module.exports = [before, require('./dep2'), () => { M._load = _load; }];`,
       'other/node_modules/pkg/index.js': "module.exports = 'other';",
       'other/node_modules/extra/index.js': "module.exports = 'extra';",
       'other/x.js': '',
+      'other/node_modules/.dot/client.js': "module.exports = 'dot';",
       'asked/dep.js': "module.exports = 'dep';",
       'asked/loads.js': "module.exports = require('./dep');",
       'asked/fails.js':
@@ -76,7 +77,7 @@ module.paths = [at('other/node_modules'), ...own];
 row('module.paths', run(() => require('pkg')), run(() => require.resolve('extra')));
 module.paths = own;
 own.unshift(at('other/node_modules'));
-row('module.paths in place', run(() => require('pkg')));
+row('module.paths in place', run(() => require('pkg')), run(() => require('.dot/client')));
 own.shift();
 own.push(at('other/node_modules'));
 row('module.paths behind', run(() => require.resolve('pkg')), run(() => require.resolve('extra')));
@@ -106,6 +107,11 @@ row('a load that throws', run(() => require('./asked/fails'))[2]);
 require('./asked/state').ready = true;
 row('is not remembered', ...under(M, '_resolveFilename', (resolve) => function (request) { return request === './asked/fails' ? at('lib/dep2.js') : resolve.apply(this, arguments); }, () => [run(() => require('./asked/fails.js')), run(() => require('./asked/fails'))]));
 row('remembered', ...under(M, '_resolveFilename', () => () => at('lib/dep2.js'), () => [run(() => require('./asked/dep')), run(() => require('./asked/loads')), run(() => require('linked')), run(() => M.createRequire(at('asked/x.js'))(at('asked/dep.js')))]));
+
+forget('asked/state.js');
+require('./asked/state');
+forget('asked/state.js');
+row('one gone from the cache is forgotten', ...under(M, '_resolveFilename', (resolve) => function (request) { return request === './asked/state' ? at('lib/dep2.js') : resolve.apply(this, arguments); }, () => [run(() => require('./asked/state')), typeof require('./asked/state.js'), run(() => require('./asked/state'))]));
 
 // Two tools over one another, the first gone first.
 const original = M._load;

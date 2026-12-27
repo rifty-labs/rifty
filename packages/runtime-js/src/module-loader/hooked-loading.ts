@@ -265,7 +265,7 @@ const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? te
 /** `loadedBy`: by {@link memo}, the file `require`'s short way loaded for a request. */
 export function createHookedLoading(
   seams: HookedLoadingSeams,
-  loadedBy: ReadonlyMap<string, string>,
+  loadedBy: Map<string, string>,
 ): HookedLoading {
   const { vfs, resolver, typeScript } = seams;
   const hooks = new ModuleHookChains();
@@ -276,11 +276,9 @@ export function createHookedLoading(
   const loaded = new Map<string, ResolvedModule>();
   /** The URL each file `import` loaded under hooks has, ES modules apart: those are one per URL. */
   const urls = new Map<string, string>();
-  /** CommonJS files read for a re-exporting importer's names, not run yet. */
+  /** CommonJS files read for `import` or for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
   const reexports = new Map<string, ResolvedModule | null>();
-  /** By the options its `_load` gets, the CommonJS file of an `import`: {@link HookedLoading.importedOptions}. */
-  const importedBy = new WeakMap<object, ResolvedModule>();
 
   const typeOf = (path: string): string | undefined =>
     isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
@@ -412,14 +410,18 @@ export function createHookedLoading(
         const cached = seams.required(before, owner);
         if (cached !== CJS_CACHE_MISS) return cached;
         required.delete(again);
+        loadedBy.delete(again);
       }
     }
-    const read = importedBy.get(options as object);
-    const { filename, url, format } = resolveCjs(request, parent, isMain, undefined, !!read);
-    const text = read?.id === filename ? read : undefined;
-    const state: CjsLoadState = text
-      ? { source: text.source, format: 'commonjs' }
-      : { ...readAhead.get(filename), url };
+    const { shouldSkipModuleHooks } = Object(options) as { shouldSkipModuleHooks?: unknown };
+    const { filename, url, format } = resolveCjs(
+      request,
+      parent,
+      isMain,
+      undefined,
+      !!shouldSkipModuleHooks,
+    );
+    const state: CjsLoadState = { ...readAhead.get(filename), url };
     if (format !== undefined) state.format = format;
     const early = request === url && url.startsWith('node:');
     if (!early) {
@@ -706,10 +708,9 @@ export function createHookedLoading(
       };
       return Object.assign(Object.create(null), { '.js': run });
     },
-    importedOptions(resolved) {
-      const options = { __proto__: null, shouldSkipModuleHooks: true };
-      importedBy.set(options, resolved);
-      return options;
+    importedOptions({ id, source }) {
+      readAhead.set(id, { source });
+      return { __proto__: null, shouldSkipModuleHooks: true };
     },
     reexport(specifier, from) {
       const key = `${from.id}\0${specifier}`;

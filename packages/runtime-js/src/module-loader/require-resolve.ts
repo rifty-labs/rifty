@@ -32,7 +32,9 @@ export interface RequireResolveSeams {
 export function createAsked(nodeModule: NodeModule, hooks: LoaderHooks) {
   const searched = new Map<string, readonly string[]>();
   function hasOwnPaths({ path, paths }: CjsModule, request: string): boolean {
-    if (request[0] === '.' || request[0] === '/') return false;
+    // Node's rule of `_resolveLookupPaths`: `.prisma/client` is a package.
+    const second = request[0] === '.' ? (request[1] ?? '/') : request[0];
+    if (second === '/' || (second === '.' && request[0] === '.')) return false;
     let known = searched.get(path);
     if (known === undefined) {
       known = nodeModulePaths(path);
