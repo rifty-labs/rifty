@@ -577,6 +577,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   try { blobWorkers = scope.parent !== scope && scope.parent.__riftyBlobWorkers; } catch (_) {}
   if (!blobWorkers || blobWorkers.port !== previewPort) blobWorkers = {
     port: previewPort,
+    // The Service Worker asks whose a Worker is (preview-address-script.ts).
+    started: new Set(),
     withBridge: withBridge,
     drop: function (url) {
       ['classic', 'module'].forEach(function (kind) {
@@ -592,8 +594,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       construct: function (target, args, newTarget) {
         // Not a TrustedScriptURL: a string of ours is none.
         var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
-        if (/^blob:/i.test(url))
+        if (/^blob:/i.test(url)) {
           args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
+          blobWorkers.started.add(args[0].split('#')[0]);
+        }
         return Reflect.construct(target, args, newTarget);
       }
     });

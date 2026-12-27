@@ -58,7 +58,7 @@ const COMMIT_GRACE_MS = 60_000;
 
 const isBackable = ({ left, at }: KnownClient): boolean =>
   left !== undefined && Date.now() - at < LEFT_FOR_MS;
-const isNameless = (client: Client): boolean => !client.url || client.url.startsWith('about:');
+const isNameless = (client: Client): boolean => !client.url || /^(about|blob):/.test(client.url);
 
 export class PreviewFrames {
   readonly #scope: ServiceWorkerGlobalScope;

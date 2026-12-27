@@ -55,6 +55,8 @@
         const form = add('form', (node) => Object.assign(node, { method: 'post', action: at(base, `${x}form${rel}`), rel, target: frame() }));
         form.submit();
       }
+      const text = `fetch(${JSON.stringify(at(base || location.origin, `${x}blob-worker`))}, { method: 'POST', body: 'x' })`;
+      new Worker(URL.createObjectURL(new Blob([text])));
     }
     new Worker(at('', 'worker', '/js'));
     new Worker(at('', 'module-worker', '/js'), { type: 'module' });

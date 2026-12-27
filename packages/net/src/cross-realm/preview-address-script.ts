@@ -67,7 +67,7 @@ const fresh = (it) => Date.now() - it.at < 1e4 && !it.event?.defaultPrevented;
 const add = (url, node, event, form) => { seen = seen.filter(fresh).concat({ url: resolve(url, node), event, form, at: Date.now() }); };
 const addForm = (form, event) => add(event?.submitter?.getAttribute('formaction') || form.getAttribute('action') || form.ownerDocument.URL, form, event, 1);
 const isLink = (node) => node.matches?.('a[href],area[href]');
-const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
+const isAbout = (win) => attempt(() => /^(about|blob):$/.test(win.location.protocol));
 const isBlank = (win) => attempt(() => !win.closed && win.location.href === 'about:blank');
 const children = (win) => Array.from(win).filter(isAbout).flatMap((child) => [child, ...children(child)]);
 const leaves = (win) => win.addEventListener('beforeunload', () => { if (isBlank(win)) left.push(win); });
@@ -158,7 +158,7 @@ const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceW
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
+}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation ? mine(navigation) : window.__riftyBlobWorkers.started.has(bare(nameless)))));
 });
 sw.startMessages();
 tell('${PREVIEW_PAGE_LISTENS}');
