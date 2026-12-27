@@ -55,6 +55,8 @@ const calls: Record<string, (esbuild: Esbuild) => unknown> = {
   bytes: (e) => e.transformSync(new TextEncoder().encode('let a = "ё"')),
   'a syntax error': (e) => e.transformSync('const a = ;', { loader: 'ts', logLevel: 'silent' }),
   'a warning': (e) => e.transformSync('if (x === -0) y', { logLevel: 'silent' }),
+  'a warning on stderr': (e) =>
+    e.transformSync('if (x === -0) y', { logLevel: 'warning', sourcefile: 'ё.js' }),
   'an unknown option': (e) => e.transformSync('1', { nope: 1 } as never),
   mangleCache: (e) =>
     e.transformSync('x.a_ + x.b_', { mangleProps: /_$/u, mangleCache: { a_: 'q' } }),
@@ -71,11 +73,19 @@ const calls: Record<string, (esbuild: Esbuild) => unknown> = {
 };
 
 function outcome(call: (esbuild: Esbuild) => unknown, esbuild: Esbuild): unknown {
+  let printed = '';
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((data) => {
+    printed += Buffer.from(data as Uint8Array).toString();
+    return true;
+  });
   try {
-    return { value: call(esbuild) };
+    const value = call(esbuild);
+    return { value, printed };
   } catch (error) {
     const { name, message, errors, warnings } = error as Error & Record<string, unknown>;
-    return { name, message, errors, warnings };
+    return { name, message, errors, warnings, printed };
+  } finally {
+    stderr.mockRestore();
   }
 }
 
@@ -91,6 +101,65 @@ describe("esbuild's synchronous calls without cross-origin isolation", () => {
     for (const [i, [name, call]] of Object.entries(calls).entries())
       expect(answers[i], name).toEqual(outcome(call, real));
   }, 60_000);
+
+  it('answer inside each other and after an error inside, with two esbuild modules', () => {
+    // As a project's own esbuild and the one tsx brings.
+    const own = [project().load('esbuild'), project().load('esbuild')] as const;
+    vi.stubEnv(ROUTE, '0');
+    const real = [project().load('esbuild-wasm'), project().load('esbuild-wasm')] as const;
+    /** `outer` reads an option that has `inner` compile a file: a broken one, then a good one. */
+    const nested = (outer: Esbuild, inner: Esbuild) => {
+      const seen: unknown[] = [];
+      const code = outer.transformSync('let a: number = 1', {
+        loader: 'ts',
+        get banner() {
+          const during = childProcess.execFileSync;
+          for (const text of ['let = ;', 'let b: number = 2'])
+            seen.push(
+              outcome((e) => e.transformSync(text, { loader: 'ts', logLevel: 'silent' }), inner),
+              childProcess.execFileSync === during,
+            );
+          return '/* in */';
+        },
+      }).code;
+      return [seen, code];
+    };
+    const thrown = (outer: Esbuild, inner: Esbuild) =>
+      outcome(
+        (e) =>
+          e.transformSync('a', {
+            get banner(): string {
+              return inner.transformSync('let = ;', { logLevel: 'silent' }).code;
+            },
+          }),
+        outer,
+      );
+    const all = ([a, b]: readonly [Esbuild, Esbuild]) =>
+      [nested(a, b), nested(b, a), nested(a, a), thrown(a, b), thrown(b, a), nested(a, b)] as const;
+
+    const starts = vi.spyOn(childProcess, 'execFileSync');
+    const program = childProcess.execFileSync;
+    const answers = all(own);
+    expect(starts).not.toHaveBeenCalled();
+    expect(childProcess.execFileSync).toBe(program);
+    starts.mockRestore();
+    expect(answers).toEqual(all(real));
+  }, 60_000);
+
+  it("leave `buildSync` and the program's own processes to `child_process`", () => {
+    const own = project().load('esbuild');
+    const refused = vi.spyOn(childProcess, 'execFileSync').mockImplementation(() => {
+      throw new Error('refused');
+    });
+    try {
+      own.transformSync('a');
+      expect(() => own.buildSync({ stdin: { contents: '1' }, write: false })).toThrow('refused');
+      expect(() => childProcess.execFileSync('node', ['-v'])).toThrow('refused');
+      expect(refused).toHaveBeenCalledTimes(2);
+    } finally {
+      refused.mockRestore();
+    }
+  });
 
   it('leave the environment and `child_process` as the program has them', () => {
     const { execFileSync } = childProcess;

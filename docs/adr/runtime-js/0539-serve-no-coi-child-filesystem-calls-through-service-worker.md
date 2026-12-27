@@ -103,7 +103,8 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   `esbuild.wasm`, with its arguments and input. The run has its whole input at once; with `fs` calls that answer at once Go
   reaches its exit inside one call, so nothing waits. The first way needs `SharedArrayBuffer`, absent without COI.
 - Only the start upstream is known to make, only while its call runs. Another start, a `wasm_exec.js` without `Go`, a run with
-  no exit: `NotImplementedError('esbuild.<name>')` naming the version. `buildSync` keeps `child_process.execFileSync`'s refusal.
+  no exit: `NotImplementedError('esbuild.<name>')` naming the version. `buildSync` keeps `child_process.execFileSync`'s refusal,
+  and so do upstream's own exports, which a plugin gets as `build.esbuild`: only the package's exports are wrapped.
 - Go's async `run` holds its instance (42 MB) until the caller's turn ends, and a chain of `require`s is one turn: the
   references are cut after the exit.
 - Rejected: `execFileSync` in general. The program shares the Worker that serves its child's files (ADR-0418 §5), so it would
