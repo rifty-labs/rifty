@@ -226,6 +226,8 @@ export function endlessScriptURL(url: string, text: string): string {
   if (own === url || !projectGuestHook()) return url;
   const known = renamed.get(text);
   if (known?.[0] === url) return known[1];
+  // The key is the string `texts` holds from now on, not an equal one it held.
+  renamed.delete(text);
   renamed.set(text, [url, own]);
   return own;
 }

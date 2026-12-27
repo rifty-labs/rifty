@@ -13,15 +13,16 @@ export default {
     const assigned = vm.runInThisContext('Error.prepareStackTrace = (e, trace) => trace; new Error()', { filename: '/v/hook.js' }).stack;
     console.log('assigned by the script', told(assigned[0]), assigned[0].getEvalOrigin());
 
-    const sources = { plain: 'new Error()', again: ' new Error()', own: 'new Error()\\n//# sourceURL=/own.js' };
+    const sources = { plain: 'new Error()', again: ' new Error()', own: 'new Error()\\n//# sourceURL=/own.js', nested: '(0, eval)("new Error(ID)")', 'nested, own': '(0, eval)("new Error(ID)")\\n//# sourceURL=/own.js' };
+    let id = 0; // V8 keeps the origin of an \`eval\` text it has compiled.
     for (const filename of ['/v/a.js', '/v/a b.js', '', undefined])
       for (const [name, source] of Object.entries(sources)) {
         Error.prepareStackTrace = raw;
-        const [site] = vm.runInThisContext(source, { filename }).stack;
+        const [site] = vm.runInThisContext(source.replace('ID', id++), { filename }).stack;
         const proto = Object.getPrototypeOf(site);
         let clone;
         try { clone = JSON.stringify(structuredClone(site)); } catch (e) { clone = e.name; }
-        console.log(JSON.stringify(filename), name, told(site), site.getEvalOrigin(), clone, proto.getLineNumber.call(site), Object.keys(site).length);
+        console.log(JSON.stringify(filename), name, told(site), String(site.getEvalOrigin()).replace(/:\\d+:\\d+\\)$/, ')'), clone, proto.getLineNumber.call(site), Object.keys(site).length);
       }
 
     const nested = vm.runInThisContext('eval("new Error()\\\\n//# sourceURL=/v/n.js")', { filename: '/v/n.js' }).stack;

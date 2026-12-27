@@ -326,7 +326,11 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
   if (columnOf !== undefined || script !== undefined)
     placeSite(callSite, url as string, columnOf, script);
   let projected = callSite;
-  if (evaluated) projected = runtimeProxy(callSite, evaluatedHandler);
+  if (evaluated) {
+    const place = evaluatedText(origin as string);
+    const text = evaluatedText(StringCtor(callSite));
+    defineMethods(callSite, { getEvalOrigin: () => place, toString: () => text });
+  }
   // An identity without offsets has only a name `sourceURL` could not hold.
   if (identity !== undefined && script === undefined)
     projected = runtimeProxy(callSite, projectionHandler(identity));
@@ -342,17 +346,10 @@ function evaluatedText(text: string): string {
   const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
   const named = apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
     IDENTITY_IN_ORIGIN_RE,
-    (url: string) => parseIdentity(url)?.name ?? url,
+    (url: string) => parseIdentity(url)?.filename ?? url,
   ]) as string;
   return withoutOwnNames(named);
 }
-
-const evaluatedHandler: ProxyHandler<CallSiteLike> = {
-  get(target, key) {
-    if (key !== 'toString' && key !== 'getEvalOrigin') return targetMember(target, key);
-    return () => evaluatedText(StringCtor(target[key]()));
-  },
-};
 
 function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike> {
   return {

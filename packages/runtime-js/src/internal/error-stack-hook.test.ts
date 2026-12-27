@@ -166,7 +166,7 @@ describe('endlessScriptURL', () => {
     expect(ofC).toContain('c.js');
   });
 
-  it('forgets the name with the text', () => {
+  it('forgets the name and the columns with the text', () => {
     run('/names/d.js', 'first');
     const own = run('/names/d.js', 'forgotten');
     const { shifted } = Reflect.get(realmRecord, STACK_HOOK_OWNER) as {

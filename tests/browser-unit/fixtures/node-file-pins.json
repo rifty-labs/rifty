@@ -15,6 +15,7 @@
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
     "stack-vm-script-frame-owners": "node",
     "stack-vm-script-frames": "node",
     "util-aborted": "node",
@@ -805,6 +806,7 @@
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
     "stack-vm-script-frame-owners": "node",
     "stack-vm-script-frames": "node",
     "util-aborted": "node",
@@ -1720,6 +1722,7 @@
   },
   "isolate": {
     "first-line-html-close": "node",
+    "stack-vm-script-assigns-hook": "node",
     "stack-vm-script-frame-owners": "node",
     "stack-vm-script-frames": "node",
     "timeout-state-module-global": "node",
