@@ -76,7 +76,7 @@ test.beforeAll(async () => {
     for await (const chunk of req) chunks.push(chunk);
     const basic = req.headers.authorization?.replace('Basic ', '');
     const login = basic === undefined ? 'no login' : Buffer.from(basic, 'base64').toString();
-    seen.push(`${req.method} ${login}`);
+    seen.push(`${req.method} ${login}${req.headers.cookie ? ' and a cookie' : ''}`);
     if (login !== 'me:new') {
       res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
       return res.end();
@@ -112,6 +112,8 @@ for (const realm of ['page', 'worker', 'blob worker'] as const) {
     vite = baseURL!;
     const { port } = server.address() as AddressInfo;
     const own = `https://own.test:${port}`;
+    // Of the page's user: git takes it nowhere.
+    await page.context().addCookies([{ name: 'login', value: '1', url: own, httpOnly: true }]);
     await page.goto(`${own}/unit-harness.html`);
 
     let windows = 0;
