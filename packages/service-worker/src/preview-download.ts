@@ -20,14 +20,16 @@ export function asDownload(request: Request, response: Response): Response {
   const { body, headers, status } = response;
   const location = headers.get('location');
   if (location !== null && REDIRECTS.has(status)) {
-    const { origin, pathname, search } = new URL(location, asked);
     const [named, path] = request.url.split(PREVIEW_DOWNLOAD_MARK);
-    const to = pathname + search;
-    if (origin === asked.origin)
+    const { origin } = asked;
+    // `redirectIntoPreview` has made it whole. Any other address is the browser's, as sent.
+    if (location.startsWith(`${origin}/`)) {
+      const to = location.slice(origin.length).replace(/#.*/, '');
       headers.set(
         'location',
         path ? named + PREVIEW_DOWNLOAD_MARK + to : to + PREVIEW_DOWNLOAD_MARK,
       );
+    }
     return response;
   }
   // The server's file name goes before the link's, even beside `inline`.

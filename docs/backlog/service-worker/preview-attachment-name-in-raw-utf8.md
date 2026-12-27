@@ -13,7 +13,7 @@ code: [packages/service-worker/src/preview-redirect.ts, packages/service-worker/
 
 Node writes a header's characters as bytes, so such a server sends `Buffer.from(name).toString('latin1')`. Chromium
 reads those bytes as UTF-8 from the network, and as Latin-1 in an answer of a service worker. A link with `download` is
-right already: `asDownload` escapes them (`escapeBytes`).
+right already: `asDownload` escapes them (`escapeBytes`), but a `%20` written out in such a name becomes a space there.
 
 ## Next
 

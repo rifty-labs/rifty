@@ -78,7 +78,7 @@ if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))
 frame.hidden = true;
 frame.referrerPolicy = 'no-referrer';
 frame.dataset.riftyDownload = Date.now();
-frame.src = name ? own + '/' + encodeURIComponent(name) + mark + path : path + mark;
+frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name) + mark + path : path + mark);
 old();
 host.document.documentElement.append(frame);
 setTimeout(old, ${DOWNLOAD_HEAD_MS});
@@ -101,13 +101,14 @@ if (saves || e.destination.sameDocument) seen = seen.filter((it) => it.url !== u
 else went = url;
 if (!saves || !url.startsWith(location.origin + '/')) return;
 e.preventDefault();
-const file = download = { url, name };
+const file = download = { url, name, e };
 Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preventDefault: { value: () => { file.off = 1; } } });
 }, win.navigation);
 on('navigateerror', (e) => {
 const file = download;
 went = download = 0;
-if (!file || file.off) return;
+// A navigation the program starts while it hears of the download ends it.
+if (!file || file.off || file.e.eventPhase) return;
 e.stopImmediatePropagation();
 save(file);
 }, win.navigation);

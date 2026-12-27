@@ -248,7 +248,8 @@ export function createPreviewInterceptor(
   const fetchHandler = (event: FetchEvent): void => {
     const { clientId, request } = event;
     const resultingClientId = event.resultingClientId || '';
-    const url = downloadUrl(request) ?? new URL(request.url);
+    const file = downloadUrl(request);
+    const url = file ?? new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
     if (url.origin !== scopeOrigin) return;
     const direct = matchPreviewUrl(url.pathname, previewPrefix);
@@ -270,6 +271,7 @@ export function createPreviewInterceptor(
           binding,
           transportErrorToken,
           (port, path, relative) => {
+            if (file) return scopeOrigin + buildPreviewPath(port, previewPrefix).slice(0, -1);
             const names = matchPreviewUrl(path, previewPrefix) !== null;
             if (direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.

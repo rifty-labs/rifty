@@ -33,7 +33,10 @@ createServer(async (req, res) => {
   }
   if (name === 'asked') return res.end(JSON.stringify(asked));
   asked.push([`${req.method} ${req.url}`, req.headers]);
-  if (name === 'redirect') return res.writeHead(302, { location: searchParams.get('to') }).end();
+  if (name === 'redirect') {
+    const to = Buffer.from(searchParams.get('to')).toString('latin1');
+    return res.writeHead(302, { location: to }).end();
+  }
   if (name === 'e206') return res.writeHead(206, { 'content-range': 'bytes 3-6/10' }).end('part');
   if (name === 'e304') return res.writeHead(304, { location: '/plain' }).end();
   if (name === 'e204') return res.writeHead(204).end();

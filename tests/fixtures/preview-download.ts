@@ -62,9 +62,9 @@ export async function downloadsOf(
   };
   /** What saves nothing: the next download is the first to come. */
   const nothing = async (name: string, act: () => Promise<unknown>) => {
+    const download = next();
     await act();
     const seen = await look();
-    const download = next();
     await link('/plain?after', 'after.txt', 'attached');
     rows[name] = { saved: `then ${await saved(await download)}`, ...seen };
     await look();
@@ -105,7 +105,7 @@ export async function downloadsOf(
     });
   for (const failure of ['e204', 'e206', 'e304', 'e404', 'e500', 'gone', 'cut'])
     await row(failure, () => link(`/${failure}`, 'a.txt', 'attached'));
-  for (const to of ['/plain?to', '/plain?to#own', `${own}/html?to#own`])
+  for (const to of ['/plain?to', '/plain?to#own', '../plain?up', '/файл?to', `${own}/html?to#own`])
     for (const name of ['a.txt', 'redirect', ''])
       await row(`redirect to ${to.replace(own, 'own ')} as "${name}"`, () =>
         link(`/redirect?to=${encodeURIComponent(to)}`, name, 'attached'),
@@ -120,6 +120,8 @@ export async function downloadsOf(
   await row('blob:', () =>
     frame.evaluate(`link(URL.createObjectURL(new Blob(['of the page'])), 'a.txt', 'attached')`),
   );
+  await row('moved by navigate', () => link('/plain', 'a.txt', 'moved by navigate'));
+  await nothing('moved and prevented', () => link('/plain', 'a.txt', 'moved and prevented'));
   await nothing('prevented by click', () => link('/plain', 'a.txt', 'prevented by click'));
   await nothing('prevented by navigate', () => link('/plain', 'a.txt', 'prevented by navigate'));
 
@@ -209,9 +211,10 @@ export async function ownTabSaves(page: Page, url: string): Promise<void> {
 export async function frameGoes(page: Page, open: (path: string) => Promise<Frame>): Promise<void> {
   await page.clock.install();
   const frames = page.locator('iframe[data-rifty-download]');
-  const save = async () => {
+  const save = async (before?: () => Promise<void>) => {
     const frame = await open('');
-    const download = page.waitForEvent('download');
+    await before?.();
+    const download = page.waitForEvent('download', { timeout: 5_000 });
     await frame.evaluate(`link('/plain', 'a.txt', 'attached')`);
     expect(await saved(await download)).toBe('a.txt: body of plain');
     return frame;
@@ -222,8 +225,15 @@ export async function frameGoes(page: Page, open: (path: string) => Promise<Fram
   });
   await frame.locator('text=body of html').waitFor();
   await page.clock.fastForward(6 * 60_000);
-  await save();
+  // The host may have its files elsewhere.
+  await save(() =>
+    page.evaluate(() => {
+      document.head.append(document.createElement('base'));
+      (document.querySelector('base') as HTMLBaseElement).href = 'http://127.0.0.1:9/';
+    }),
+  );
   expect(await frames.count()).toBe(1);
+  await page.evaluate(() => document.querySelector('base')?.remove());
 }
 
 /** The rows of a real Node server in the same browser; it serves until `use` ends. */

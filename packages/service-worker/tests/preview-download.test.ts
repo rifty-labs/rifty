@@ -62,10 +62,11 @@ describe('asDownload (ADR-0690)', () => {
   });
 
   it.each([
-    [undefined, '/b?c', `http://x/preview/5173/a.txt${MARK}/b?c`],
+    [undefined, 'http://x/b?c', `http://x/preview/5173/a.txt${MARK}/b?c`],
     [undefined, 'http://x/b#own', `http://x/preview/5173/a.txt${MARK}/b`],
-    [`/f${MARK}`, '/b#own', `/b${MARK}`],
+    [`/f${MARK}`, 'http://x/b#own', `/b${MARK}`],
     [undefined, 'https://other.test/b#own', 'https://other.test/b#own'],
+    [undefined, 'http://[', 'http://['],
   ])('%s goes on at a redirect to %s', (path, location, led) => {
     // The same answer: the browser ends a body nobody reads.
     const response = new Response('moved', { status: 302, headers: { location } });
