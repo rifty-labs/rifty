@@ -301,7 +301,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
     if (typeof then === 'function') apply(then as Fn, result, [undefined, report]);
   };
   const runRescue = (event: Event, self: unknown, state: DispatchState): void => {
-    const target = apply(h.currentTarget, event, []) as EventTarget | null;
+    const target = turnEvents.behind(apply(h.currentTarget, event, [])) as EventTarget | null;
     const entries = target
       ? list(target, apply(h.eventType, event, []) as string, false)
       : undefined;

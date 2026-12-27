@@ -141,7 +141,21 @@ for (const [name, target] of Object.entries(receivers)) {
   addAbortListener(controller.signal, heard('abort'));
   controller.abort();
   target.dispatchEvent(new Event('x'));
-  console.log(calls);
+  const stopped = new Proxy(new AbortController().signal, {});
+  stopped.addEventListener('abort', (event) => event.stopImmediatePropagation());
+  addAbortListener(stopped, heard('resists the stop'));
+  stopped.dispatchEvent(new Event('abort'));
+  // Options are read once.
+  const [first, second] = [new AbortController(), new AbortController()];
+  let reads = 0;
+  target.addEventListener('y', heard('another signal'), {
+    get signal() {
+      return ++reads === 1 ? first.signal : second.signal;
+    },
+  });
+  first.abort();
+  target.dispatchEvent(new Event('y'));
+  console.log(calls, reads);
 }
 {
   const calls = [];
@@ -159,6 +173,15 @@ for (const [name, target] of Object.entries(receivers)) {
   proxy.addEventListener('message', listener);
   port1.dispatchEvent(new Event('message'));
   proxy.removeEventListener('message', listener);
+  class Own extends Event {
+    currentTarget = 'field';
+  }
+  port1.addEventListener('message', function () {
+    calls.push(this === port1);
+  });
+  port1.dispatchEvent(new Own('message'));
+  proxy.onmessage = () => calls.push('onmessage');
+  port1.dispatchEvent(new Event('message'));
   port1.close();
   port2.close();
   console.log(calls);
@@ -191,6 +214,8 @@ const ways = {
   'a Proxy': (signal) => new Proxy(signal, {}),
   'a Proxy of a Proxy': (signal) => new Proxy(new Proxy(signal, {}), {}),
 };
+// util.aborted keeps it weakly.
+const held = {};
 const outcome = (promise) => promise.then((value) => 'value ' + value, (error) => error.name + ' ' + error.cause);
 (async () => {
   for (const [name, stand] of Object.entries(ways)) {
@@ -210,7 +235,7 @@ const outcome = (promise) => promise.then((value) => 'value ' + value, (error) =
       outcome(once(new EventEmitter(), 'x', { signal })),
       outcome(once(addAbortSignal(signal, new Readable({ read() {} })), 'end')),
       outcome(pipeline(new Readable({ read() {} }), async (from) => { for await (const _ of from); }, { signal })),
-      outcome(aborted(signal, {})),
+      outcome(aborted(signal, held)),
     ];
     const request = new Request('http://localhost/', { signal });
     controller.abort('why');
@@ -222,7 +247,7 @@ const outcome = (promise) => promise.then((value) => 'value ' + value, (error) =
       lines.push('threw ' + error);
     }
     lines.push(...(await Promise.all(waiting)));
-    console.log(name + ': ' + lines.join(' | '));
+    console.log(name + ': ' + lines.join(' | '), held);
   }
   for (const signals of [undefined, {}, [{}], [new Proxy({}, {})]]) {
     try {
@@ -267,6 +292,8 @@ const lazy = () => {
   });
   return [signal, (reason) => own.abort(reason)];
 };
+// util.aborted keeps it weakly.
+const held = {};
 const outcome = (promise) => promise.then((value) => 'value ' + value, (error) => error.name + ' ' + error.cause);
 (async () => {
   const [signal, abort] = lazy();
@@ -282,7 +309,7 @@ const outcome = (promise) => promise.then((value) => 'value ' + value, (error) =
     outcome(once(new EventEmitter(), 'x', { signal })),
     outcome(once(addAbortSignal(signal, new Readable({ read() {} })), 'end')),
     outcome(pipeline(new Readable({ read() {} }), async (from) => { for await (const _ of from); }, { signal })),
-    outcome(aborted(signal, {})),
+    outcome(aborted(signal, held)),
   ];
   const request = new Request('http://localhost/', { signal });
   const fetched = fetch('http://127.0.0.1:1/', { signal }).catch((error) => 'fetch ' + error);
@@ -291,9 +318,10 @@ const outcome = (promise) => promise.then((value) => 'value ' + value, (error) =
   lines.push(signal.aborted, signal.reason, any.aborted, any.reason);
   lines.push(request.signal.aborted, request.signal.reason, await fetched);
   lines.push(...(await Promise.all(waiting)));
-  console.log(lines.join(' | '));
+  console.log(lines.join(' | '), held);
   const done = AbortSignal.any([signal]); console.log(done.aborted, done.reason);
-  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})], [{ aborted: false }], [{ aborted: true, reason: 1 }], [null]]) {
+  const bare = Object.create(AbortSignal.prototype);
+  for (const signals of [undefined, {}, [{}], [new Proxy({}, {})], [{ aborted: false }], [{ aborted: true, reason: 1 }], [null], [bare], [bare]]) {
     try { const s = AbortSignal.any(signals); console.log('taken', s.aborted, s.reason); } catch (error) { console.log(error.name); }
   }
   for (const signal of [{}, { aborted: false }, null, 1]) {

@@ -30,8 +30,15 @@ const SOURCES = [
 ] as const;
 
 const { apply } = Reflect;
-// A program may replace the global one; the browser's reasons are of this one.
-const { AbortController, AbortSignal, DOMException, Event: NativeEvent, EventTarget } = globalThis;
+// A program may replace the global ones. Under names of their own: a bundle that has Node's classes
+// (the isolate's) would rename those, and a program reads a class's name.
+const {
+  AbortController: NativeController,
+  AbortSignal: NativeSignal,
+  DOMException: NativeException,
+  Event: NativeEvent,
+  EventTarget: NativeTarget,
+} = globalThis;
 const turns = new WeakMap<object, Handler>();
 
 /** Who `dispatchEvent` was called on, where the browser knows only the object behind. */
@@ -51,7 +58,7 @@ let targetOf: NativeMethod;
 function readThrough(target: object): unknown {
   const key = Symbol('kSelf');
   let self: unknown;
-  Reflect.defineProperty(EventTarget.prototype, key, {
+  Reflect.defineProperty(NativeTarget.prototype, key, {
     get(this: unknown) {
       self = this;
       return undefined;
@@ -61,7 +68,7 @@ function readThrough(target: object): unknown {
   try {
     void (target as { [key]?: undefined })[key];
   } finally {
-    Reflect.deleteProperty(EventTarget.prototype, key);
+    Reflect.deleteProperty(NativeTarget.prototype, key);
   }
   return self;
 }
@@ -108,7 +115,7 @@ function receive(event: unknown, target: object, self: unknown): void {
 function isDelivered(event: Event): boolean {
   if (!event.isTrusted || event.type !== 'abort') return event.isTrusted;
   const reason: unknown = (event.target as AbortSignal | null)?.reason;
-  return reason instanceof DOMException && reason.name === 'TimeoutError';
+  return reason instanceof NativeException && reason.name === 'TimeoutError';
 }
 
 function asTurn(listener: object): Handler {
@@ -156,34 +163,32 @@ let abortedOf: NativeMethod;
  * too (graphql-yoga's `request.signal`), gets one that aborts with it.
  */
 function signalOf(value: unknown): unknown {
+  if (!isObject(value)) return value;
   const self = behind(value);
   try {
     apply(abortedOf, self, []);
     return self;
   } catch {
-    if (!isObject(value) || !(value instanceof AbortSignal)) return value;
+    if (!(value instanceof NativeSignal)) return value;
   }
   let signal = followed.get(value);
   if (signal === undefined) {
-    const controller = new AbortController();
+    const controller = new NativeController();
     signal = controller.signal;
-    followed.set(value, signal);
     const abort = () => controller.abort(value.reason);
     if (value.aborted) abort();
     else value.addEventListener('abort', abort, { once: true });
+    followed.set(value, signal);
   }
   return signal;
 }
 
-/** `signal` reaches the browser as its own object. */
+/** `signal` reaches the browser as its own object; the program's options are read once. */
 function withSignal(args: unknown[]): unknown[] {
   const options = args[2];
   if (!isObject(options)) return args;
-  const { signal } = options as AddEventListenerOptions;
-  const self = signalOf(signal);
-  if (self === signal) return args;
-  const { capture, once, passive } = options as AddEventListenerOptions;
-  return [args[0], args[1], { capture, once, passive, signal: self }];
+  const { capture, once, passive, signal } = options as AddEventListenerOptions;
+  return [args[0], args[1], { capture, once, passive, signal: signalOf(signal) }];
 }
 
 function wrapMethod(
@@ -232,13 +237,13 @@ function wrapHandlers(owner: object): void {
 export function installTurnEvents(): void {
   if (turnEvents.installed) return;
   turnEvents.installed = true;
-  const { prototype } = EventTarget;
+  const { prototype } = NativeTarget;
   const getterOf = (key: string) =>
     Object.getOwnPropertyDescriptor(NativeEvent.prototype, key)?.get as NativeMethod;
   brand = prototype.removeEventListener as NativeMethod;
   phaseOf = getterOf('eventPhase');
   targetOf = getterOf('target');
-  abortedOf = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')
+  abortedOf = Object.getOwnPropertyDescriptor(NativeSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
   wrapMethod(prototype, 'addEventListener', (native, target, args) =>
@@ -272,13 +277,20 @@ export function installTurnEvents(): void {
   );
   const through = (native: NativeMethod, target: unknown, args: unknown[]) =>
     apply(native, behind(target), args);
-  for (const key of ['aborted', 'reason']) wrapMethod(AbortSignal.prototype, key, through, 'get');
-  wrapMethod(AbortSignal.prototype, 'throwIfAborted', through);
-  wrapMethod(AbortSignal, 'any', (native, target, args) => {
-    const [signals] = args as [Iterable<unknown> | undefined];
-    const all = typeof signals?.[Symbol.iterator] === 'function';
-    return apply(native, target, all ? [Array.from(signals as Iterable<unknown>, signalOf)] : args);
-  });
+  for (const key of ['aborted', 'reason']) wrapMethod(NativeSignal.prototype, key, through, 'get');
+  wrapMethod(NativeSignal.prototype, 'throwIfAborted', through);
+  // Chromium 116+.
+  const any = Object.getOwnPropertyDescriptor(NativeSignal, 'any');
+  if (any !== undefined) {
+    const value = runtimeProxy(any.value as NativeMethod, {
+      apply(native, target, args) {
+        const [signals] = args as [Iterable<unknown> | undefined];
+        const all = typeof signals?.[Symbol.iterator] === 'function';
+        return apply(native, target, all ? [Array.from(signals as object[], signalOf)] : args);
+      },
+    });
+    Object.defineProperties(NativeSignal, { any: { ...any, value } });
+  }
   for (const name of SOURCES) {
     const source = (globalThis as unknown as Record<string, { prototype: object } | undefined>)[
       name
