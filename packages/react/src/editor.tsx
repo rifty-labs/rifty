@@ -135,7 +135,10 @@ function EditorView({
           )}
           {error && <p role="alert">{error}</p>}
           {current?.instance && <span>{exitHint}</span>}
-          <div ref={host} style={{ height: 'var(--rifty-editor-height, 20rem)' }} />
+          <div
+            ref={host}
+            style={{ contain: 'inline-size layout', height: 'var(--rifty-editor-height, 20rem)' }}
+          />
         </>
       )}
     </section>

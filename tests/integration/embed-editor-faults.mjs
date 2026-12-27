@@ -96,6 +96,53 @@ async function closeDuringRename(browser, url) {
   await page.close();
 }
 
+async function checkEditorLayout(page, section) {
+  const root = page.locator('#root');
+  const layout = await page.addStyleTag({
+    content: `
+      #root { grid-template-columns: 1fr 1fr }
+      #root > :not(.code, iframe) { display: none }
+      .code, iframe { flex: 1; justify-self: stretch; border: 0 }
+    `,
+  });
+  for (const display of ['grid', 'flex']) {
+    for (const width of [800, 1200, 800]) {
+      await root.evaluate(
+        (node, { display, width }) => {
+          node.style.cssText = `display:${display}; width:${width}px`;
+        },
+        { display, width },
+      );
+      await expect(section).toHaveCSS('width', `${width / 2}px`);
+      await expect(page.locator('iframe')).toHaveCSS('width', `${width / 2}px`);
+      await expect(section.locator('.monaco-editor')).toHaveCSS('width', `${width / 2}px`);
+      assert.equal(await root.evaluate((node) => node.scrollWidth), width);
+    }
+  }
+  await root.evaluate((node) => node.removeAttribute('style'));
+  await layout.evaluate((node) => node.remove());
+}
+
+async function checkHostOverlay(page, lines) {
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('long file\n'.repeat(100));
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.locator('.code .monaco-editor').hover();
+  const bar = page.locator('.code .scrollbar.vertical.visible');
+  await expect(bar).toBeVisible();
+  const covered = await bar.evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed; inset:0; z-index:10';
+    document.body.append(overlay);
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+    overlay.remove();
+    return hit === overlay;
+  });
+  assert.ok(covered, 'Host overlay receives hits above the Monaco scrollbar');
+}
+
 export async function proveEditorFaults(browser, url) {
   await closeDuringRename(browser, url);
   await closeDuringInstall(browser, url);
@@ -193,6 +240,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(saved).toBeEnabled();
   const mounted = await page.locator('.code .monaco-editor').elementHandle();
   const section = page.locator('.code');
+  await checkEditorLayout(page, section);
   const hidden = await page.addStyleTag({
     content: '.code { visibility: hidden; pointer-events: none }',
   });
@@ -256,6 +304,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(editorStatus).toHaveText('Unsaved changes');
   assert.deepEqual(await bytes(), [...Buffer.from('\uFEFFXα\r\nβ\r\n')]);
 
+  await checkHostOverlay(page, lines);
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('local');

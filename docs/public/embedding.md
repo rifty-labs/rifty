@@ -199,6 +199,9 @@ Set `initialPath` to an absolute project path or omit it to start without a sele
 Place one `RiftyEditor` anywhere beneath it. Style its section with
 `className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
 Monaco loads on demand in a shadow root with its own styles and theme.
+Monaco measures characters using temporary spans under `document.body`.
+Scope rules like `span { display: block }` to your components. Page-wide
+rules can distort the editor gutter and push text out of view.
 Set `theme="dark"` or `theme="light"` (default). Switching themes keeps the draft.
 Tab indents and Shift+Tab outdents. Press Escape then Tab or Shift+Tab to
 leave the editor. Shift+Tab from Discard changes reaches Save.
