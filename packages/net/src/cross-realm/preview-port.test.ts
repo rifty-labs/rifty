@@ -572,6 +572,58 @@ describe('dispatchStruct (ADR-0086)', () => {
     expect(await ask('iframe')).toContain('<script');
   });
 
+  describe('an answer that names no type', () => {
+    const encoder = new TextEncoder();
+    /** What the browser gets of a server that writes `parts` and leaves the answer open. */
+    const open = async (port: number, mode: string, ...parts: string[]) => {
+      let tell = (_: 'silent' | 'left'): void => {};
+      const next = () =>
+        new Promise<string>((resolve) => {
+          tell = resolve;
+        });
+      const silent = next();
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            const part = parts.shift();
+            if (part !== undefined) controller.enqueue(encoder.encode(part));
+            else tell('silent');
+          },
+          cancel: () => tell('left'),
+        },
+        { highWaterMark: 0 },
+      );
+      cleanup.add(serveSiblingRealms(port, async () => new Response(body)));
+      const browser = { mode, destination: mode === 'navigate' ? 'iframe' : '' };
+      const request = { url: 'http://localhost/', method: 'GET', headers: {}, body: null, browser };
+      const response = await bridgeCrossRealmPreview(port).dispatchStruct(request);
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      return { response, reader, silent, next };
+    };
+    const text = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
+      new TextDecoder().decode((await reader.read()).value);
+
+    it.each([
+      ['navigate', 'text in a frame'],
+      ['cors', '<h1>of a fetch</h1>'],
+    ])('comes as it is written: %s, %s', async (mode, sent) => {
+      const { response, reader } = await open(5303, mode, sent);
+      expect(await text(reader)).toBe(sent);
+      expect(response.headers.has('content-type')).toBe(false);
+      await reader.cancel();
+    });
+
+    it('[fault: cancel] a page that goes while nothing is decided is told to the server', async () => {
+      const { reader, silent, next } = await open(5304, 'navigate', '  ', '<!doc');
+      const read = reader.read();
+      expect(await silent).toBe('silent');
+      const left = next();
+      await reader.cancel();
+      expect(await read).toMatchObject({ done: true });
+      expect(await left).toBe('left');
+    });
+  });
+
   it('sends what the Request does; a GET has no body', async () => {
     const seen: [string, string | null, number][] = [];
     cleanup.add(

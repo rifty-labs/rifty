@@ -23,6 +23,16 @@ function cspBlocksInlineScript(csp: string): boolean {
   return !governing.includes("'unsafe-inline'");
 }
 
+function warnOfCsp(headers: Headers): void {
+  const csp = headers.get('content-security-policy');
+  if (csp === null || !cspBlocksInlineScript(csp)) return;
+  // The CSP may allow more than this parse sees: the script goes in all the same.
+  console.error(
+    '[rifty/net] preview document CSP likely blocks the injected inline script — loopback WS in this page will fail, and the page sees the preview prefix in its address',
+    { csp },
+  );
+}
+
 /**
  * Body decode plan for the html injection: `null` — identity, inject as-is;
  * `'gzip' | 'deflate'` — decompress then inject; `undefined` — undecodable
@@ -112,27 +122,54 @@ function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: Page
   return new Blob([html.subarray(0, place), bridgeScriptTag(...script), html.subarray(place)]);
 }
 
-/** The head goes at once, the body at its end: the page can leave it before. */
-export function withPageScript(response: Response, ...script: PageScript): Response {
-  const headers = new Headers(response.headers);
+/** The names Chromium takes for no name. */
+const UNTYPED = /^[^/]*$|^(?:(?:unknown|application)\/unknown|\*\/\*)$/;
+/**
+ * How a body starts that Chromium shows as HTML when its type is not told: its own rule, measured on
+ * 108 and 148, not the one of the MIME Sniffing Standard. `tests/fixtures/preview-untyped` holds it
+ * to the browser of the day.
+ */
+const HTML_START =
+  /^[\t-\r ]*<(?:!doctype html|!--|script|html|head|iframe|h1|div|font|table|style|title|[abp])/i;
+/** It can still become one. */
+const UNDECIDED = /^[\t-\r ]*(?:<[\s\S]{0,12})?$/;
+const LOOKED_AT = 512;
+
+/** Every `content-disposition` but `inline` and one that names no kind. */
+const SAVED = /^\s*(?!inline\s*(?:;|$))[\w-]+\s*(?:;|$)/i;
+
+/**
+ * An answer as the preview's page gets it: with the page's script, if it is HTML. Without a type
+ * (`type`) only a navigation shows it, and the start of its body tells what it is, as in the browser.
+ * The head goes at once, HTML at its end, all else as it comes: the page can leave it before.
+ */
+export function withPageScript(
+  response: Response,
+  type: string,
+  navigates: boolean,
+  ...script: PageScript
+): Response {
   const { status, statusText } = response;
+  const headers = new Headers(response.headers);
+  let untyped = navigates && UNTYPED.test(type);
+  let asItComes = false;
+  if (type !== 'text/html' && !untyped) return response;
+  // A file is saved as it was sent.
+  if (navigates && SAVED.test(headers.get('content-disposition') ?? '')) return response;
+  if (untyped && /^nosniff$/i.test(headers.get('x-content-type-options') ?? '')) {
+    // Chromium shows it as text from the network, and saves it from a service worker.
+    headers.set('content-type', 'text/plain');
+    asItComes = true;
+  }
   // A page's accept-encoding was dropped: a coded html body is an unconditional compressor's.
   const format = htmlDecodeFormat(headers);
   if (format === undefined) {
-    // Without the script its loopback WebSocket would strand.
+    // Without the script its loopback WebSocket would strand, and Chromium saves what it cannot read.
     const feature = 'net.preview.ws-bridge-content-encoding';
-    console.error('[rifty/net] preview refuses to rewrite html', { feature });
+    console.error('[rifty/net] preview cannot decode an answer', { feature });
     throw new NotImplementedError(
       feature,
-      `text/html with content-encoding "${headers.get('content-encoding')}" cannot take the ADR-0189 ws-bridge injection (only gzip/deflate decode here)`,
-    );
-  }
-  const csp = headers.get('content-security-policy');
-  if (csp !== null && cspBlocksInlineScript(csp)) {
-    // The CSP may allow more than this parse sees: the script goes in all the same.
-    console.error(
-      '[rifty/net] preview document CSP likely blocks the injected inline script — loopback WS in this page will fail, and the page sees the preview prefix in its address',
-      { csp },
+      `${type || 'an answer without a content-type'} with content-encoding "${headers.get('content-encoding')}": the preview decodes only gzip and deflate`,
     );
   }
   headers.delete('content-encoding');
@@ -140,12 +177,19 @@ export function withPageScript(response: Response, ...script: PageScript): Respo
   headers.delete('content-length');
   const charset =
     /;\s*charset=["']?([^;"'\s]+)/i.exec(headers.get('content-type') ?? '')?.[1] ?? 'utf-8';
-  const bytes = (response.body as ReadableStream<Uint8Array>).getReader();
-  const reader = format === null ? bytes : decoded(bytes, format);
+  const sent = (response.body as ReadableStream<Uint8Array>).getReader();
+  const reader = format === null ? sent : decoded(sent, format);
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let broken: { readonly err: unknown } | undefined;
+  let start = '';
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
+      if (asItComes) {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+        return;
+      }
       if (broken) {
         await new Promise((resolve) => setTimeout(resolve, SHOWN_MS));
         throw broken.err;
@@ -155,14 +199,28 @@ export function withPageScript(response: Response, ...script: PageScript): Respo
           const { done, value } = await reader.read();
           if (done) break;
           parts.push(value as Uint8Array<ArrayBuffer>);
+          if (!untyped) continue;
+          start = (start + new TextDecoder('latin1').decode(value.subarray(0, LOOKED_AT))).slice(
+            0,
+            LOOKED_AT,
+          );
+          if (HTML_START.test(start)) untyped = false;
+          else if (start.length === LOOKED_AT || !UNDECIDED.test(start)) {
+            asItComes = true;
+            break;
+          }
         }
       } catch (err) {
         broken = { err };
-        if (parts.length === 0) throw err;
+        if (parts.length === 0 || untyped) throw err;
       }
-      const html = new Uint8Array(await new Blob(parts).arrayBuffer());
-      controller.enqueue(new Uint8Array(await withScript(html, charset, script).arrayBuffer()));
-      if (!broken) controller.close();
+      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+      if (untyped) controller.enqueue(bytes);
+      else {
+        warnOfCsp(headers);
+        controller.enqueue(new Uint8Array(await withScript(bytes, charset, script).arrayBuffer()));
+      }
+      if (!broken && !asItComes) controller.close();
     },
     cancel: (reason) => reader.cancel(reason),
   });

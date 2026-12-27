@@ -1,8 +1,8 @@
 /**
  * The page's client of a server in the project (ADR-0688): one exchange per request, as another process
  * has it, so an answer streams, a server busy or slow is waited for, and its death is told. An upload
- * is whole before it goes out. A `text/html` answer gets the page's script (ADR-0189, ADR-0690): its
- * head goes at once, its body at its end.
+ * is whole before it goes out. An HTML answer gets the page's script (ADR-0189, ADR-0690): its head
+ * goes at once, its body at its end.
  */
 import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
@@ -28,10 +28,8 @@ export interface CrossRealmPortHandler extends PortHandler {
   dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
 }
 
-function mediaType(headers: Headers): string | null {
-  const ct = headers.get('content-type');
-  if (ct === null) return null;
-  return ct.split(';', 1)[0]?.trim().toLowerCase() ?? null;
+function mediaType(headers: Headers): string {
+  return (headers.get('content-type') ?? '').replace(/;.*/, '').trim().toLowerCase();
 }
 
 export function bridgeCrossRealmPreview(
@@ -74,10 +72,10 @@ export function bridgeCrossRealmPreview(
         new Error(`nothing listens on port ${port}`),
         opts.table,
       );
-      if (!response.body || mediaType(response.headers) !== 'text/html') return response;
+      const navigates = browser?.mode === 'navigate';
       // A file is saved as it was sent.
-      if (browser?.mode === 'navigate' && browser.destination === '') return response;
-      return withPageScript(response, port, prefix);
+      if (!response.body || (navigates && browser.destination === '')) return response;
+      return withPageScript(response, mediaType(response.headers), navigates, port, prefix);
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});
