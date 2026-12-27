@@ -159,13 +159,17 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
 
   it('sends nothing when its Content-Length is not the length of the body', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
-    for (const length of [4, 6]) {
+    for (const [length, body] of [
+      [4, 'hello'],
+      [6, 'hello'],
+      [5, ''],
+    ] as const) {
       const req = https.request('https://api.example.com/', {
         method: 'POST',
         headers: { 'content-length': length },
       });
       const failed = errorOf(req);
-      req.end('hello');
+      req.end(body);
       expect(await failed).toMatchObject({ feature: 'http.request.content-length' });
     }
     expect(fetchSpy).not.toHaveBeenCalled();

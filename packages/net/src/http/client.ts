@@ -16,7 +16,12 @@ import { getHandler } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
-import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
+import {
+  BODYLESS_BY_DEFAULT,
+  type OutgoingHeaderValue,
+  invalidArgType,
+  nodeError,
+} from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { DirectSocket, socketRefusal } from './client-socket.ts';
 import {
@@ -173,17 +178,21 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     return { response: await exchangeWithPort(route.port, address, out) };
   }
   const told = headers['transfer-encoding'] ? undefined : headers['content-length'];
-  const gather = async (body: ReadableStream<Uint8Array>): Promise<ArrayBuffer> => {
-    const whole = await wholeBody(body, out.signal);
-    if (told !== undefined && Number(told) !== whole.byteLength)
+  const checkLength = (written: number): void => {
+    if (told !== undefined && Number(told) !== written)
       throw new NotImplementedError(
         'http.request.content-length',
-        `fetch sends the body's own length: ${whole.byteLength} bytes were written, the header says ${told}`,
+        `fetch sends the body's own length: ${written} bytes were written, the header says ${told}`,
       );
+  };
+  const { body } = out;
+  if (!body && !BODYLESS_BY_DEFAULT.has(out.method)) checkLength(0);
+  const gather = async (body: ReadableStream<Uint8Array>): Promise<ArrayBuffer> => {
+    const whole = await wholeBody(body, out.signal);
+    checkLength(whole.byteLength);
     out.socket.activity();
     return whole;
   };
-  const { body } = out;
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
   const response = await fetchHttp(out.url, {

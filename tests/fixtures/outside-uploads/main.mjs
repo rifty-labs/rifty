@@ -60,6 +60,15 @@ await show('a buffer used again', () =>
     });
   }),
 );
+await show("a program's own Response", async () => {
+  const { Response } = globalThis;
+  globalThis.Response = class {};
+  try {
+    return await post((req) => req.end('str'));
+  } finally {
+    globalThis.Response = Response;
+  }
+});
 const form = new FormData();
 form.append('name', 'value');
 form.append('file', createReadStream('big'), 'big');

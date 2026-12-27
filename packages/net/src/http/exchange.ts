@@ -3,6 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
+import { createHostResponse } from '@riftydev/io/internal/primitives';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
@@ -48,7 +49,7 @@ export async function wholeBody(
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    new Response(body).arrayBuffer().then(resolve, reject);
+    createHostResponse(body).arrayBuffer().then(resolve, reject);
   });
 }
 
