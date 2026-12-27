@@ -244,6 +244,16 @@ function networkBody(
   return stream;
 }
 
+/** The browser's `fetch` takes its own class alone; a Request's is of the global `AbortController`, a DOM library's too. */
+function browserSignal(signal: AbortSignal): AbortSignal {
+  const own = new AbortController();
+  if (Object.getPrototypeOf(own.signal) === Object.getPrototypeOf(signal)) return signal;
+  const abort = () => own.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  return own.signal;
+}
+
 /** One network body, owned by the JS Response; consumers never get a second view. */
 export function createGuestFetch(
   classes: FetchClasses,
@@ -294,7 +304,7 @@ export function createGuestFetch(
         method: request.method,
         headers,
         body,
-        signal,
+        signal: browserSignal(signal),
         redirect: request.redirect,
         // Node 24 has no HTTP cache, including force-cache/only-if-cached.
         cache: 'no-store',

@@ -1,2 +1,2 @@
-- `node:http`, `node:net` and the preview work after the program has put its own `Request`, `Response`, `Headers` or `AbortController` on the global object, as vitest's `environment: 'happy-dom'` does: `fetch` and `XMLHttpRequest` of a happy-dom page reach a server of the test (they ended in a CORS error).
+- `node:http`, `node:net` and the preview work after the program has put its own `Request`, `Response` or `Headers` on the global object, as vitest's `environment: 'happy-dom'` does: `fetch` and `XMLHttpRequest` of a happy-dom page reach a server of the test (they ended in a CORS error).
 - `server.listen({ signal })` takes any object with `aborted`, as Node: the `AbortSignal` of jsdom or happy-dom.
