@@ -29,11 +29,15 @@ function Host() {
   const [open, setOpen] = useState(true);
   const [draft, setDraft] = useState<UnsavedDocument>();
   const [active, setActive] = useState(first);
+  const [override, setOverride] = useState(false);
   const [shown, setShown] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setShown(!shown)}>
         Toggle editor
+      </button>
+      <button type="button" onClick={() => setOverride(!override)}>
+        Toggle border override
       </button>
       <button type="button" onClick={() => setActive(active === first ? second : first)}>
         Switch project
@@ -54,7 +58,9 @@ function Host() {
           initialPath="/file.txt"
           onUnsavedDocument={setDraft}
         >
-          {shown && <RiftyEditor className="code" />}
+          {shown && (
+            <RiftyEditor className="code" style={override ? { borderTopWidth: 7 } : undefined} />
+          )}
           <RiftyPreview title="Probe" />
         </RiftyProvider>
       )}

@@ -52,6 +52,19 @@ export async function proveEditorFaults(browser, url) {
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.insertText('X');
   await expect(saved).toBeEnabled();
+  const mounted = await page.locator('.code .monaco-editor').elementHandle();
+  const section = page.locator('.code');
+  await page.evaluate(() =>
+    document.body.style.setProperty('--rifty-editor-border', '5px solid currentColor'),
+  );
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  await button('Toggle border override').click();
+  await expect(section).toHaveCSS('border-top-width', '7px');
+  await button('Toggle border override').click();
+  await expect(section).toHaveCSS('border-top-width', '5px');
+  assert.ok(await mounted.evaluate((element) => element.isConnected));
+  await expect(lines).toContainText('Xα');
+  await expect(saved).toBeEnabled();
   await toggle.click();
   await expect(lines).toHaveCount(0);
   await toggle.click();

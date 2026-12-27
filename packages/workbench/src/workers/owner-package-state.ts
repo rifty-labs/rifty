@@ -484,7 +484,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             execution,
           );
           failedOver.delete(root);
-          if (request.type === 'terminal-install' && unrestored.get(root) === 'failed') {
+          const missing = request.type === 'terminal-install' ? unrestored.get(root) : undefined;
+          if (missing && !consumesFirstMaterialization) {
             // Storage may have refused this very lock; the installer does not rewrite an equal one.
             const lockPath = `${root}/package-lock.json`;
             const lock = optionalFile(options.fsSync, lockPath);
@@ -520,11 +521,17 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
-          if ('status' in installed) return installed;
-          return {
-            ...installed,
-            shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
-          };
+          const result =
+            'status' in installed
+              ? installed
+              : {
+                  ...installed,
+                  shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
+                };
+          // A manual command can exit while the stamp is still pending (ADR-0261).
+          if (missing === 'deferred' && result.packageJsonText !== null)
+            options.onInstallPending?.(false);
+          return result;
         } catch (error) {
           if (execution.priorSlug !== undefined) failedOver.set(root, execution.priorSlug);
           if (consumesFirstMaterialization) {
@@ -722,8 +729,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       (plan) => {
         if (plan.kind === 'install') {
           firstMaterializationPhases.set(key, 'deferred');
-          if (!originalNpm && options.onPackagesRestored)
-            unrestored.set(config.cfg.root, 'deferred');
+          if (!originalNpm && options.onInstallPending) unrestored.set(config.cfg.root, 'deferred');
         } else firstMaterializationPhases.delete(key);
       },
       () => firstMaterializationPhases.delete(key),
@@ -757,8 +763,12 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
-          onInstallKept: (root) => {
-            if (unrestored.delete(root)) options.onPackagesRestored?.();
+          onInstallSettled: (root, kept) => {
+            const reason = unrestored.get(root);
+            if (kept) {
+              unrestored.delete(root);
+              if (reason === 'failed') options.onPackagesRestored?.();
+            } else if (reason === 'deferred') options.onInstallPending?.(true);
           },
           ...npm,
           ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),

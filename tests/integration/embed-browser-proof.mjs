@@ -107,13 +107,21 @@ async function interruptFromSibling(browser, url) {
   await page.close();
 }
 
+async function invalidGate(browser, url) {
+  const page = await browser.newPage();
+  await page.goto(new URL('invalid-gate.html', url).href);
+  await expect(page.getByRole('alert')).toContainText('probeBaseUrl');
+  await expect(page.locator('#root')).not.toContainText(/Supported|Fallback/);
+  await page.close();
+}
+
 async function strictMode(browser, url) {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.text().includes('Workbench close failed')) errors.push(message.text());
+    if (/Workbench close failed|Warning:/.test(message.text())) errors.push(message.text());
   });
   // Keep registration pending across unmount + immediate remount. Real SW,
   // real owner, only the delivery of the first script is delayed.
@@ -142,8 +150,19 @@ async function strictMode(browser, url) {
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
   await checkTerminalViews(page, app);
   const guest = await app.elementHandle();
+  const theme = await page.addStyleTag({
+    content: 'main { --rifty-preview-background: green } .preview { border-top-width: 6px }',
+  });
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(0, 128, 0)');
   await button(page, 'Wide preview').click();
-  await expect(page.locator(frame)).toHaveCSS('border-top-width', '4px');
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(238, 238, 255)');
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '8px');
+  await expect(page.locator(frame)).toHaveCSS('border-right-width', '4px');
+  await button(page, 'Wide preview').click();
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(0, 128, 0)');
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  await theme.evaluate((node) => node.remove());
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   assert.equal(await guest.evaluate((element) => element.isConnected), true);
 
   const other = await context.newPage();
@@ -183,7 +202,10 @@ async function strictMode(browser, url) {
 export async function proveEmbed(url, dev, hmr) {
   const browser = await chromium.launch();
   try {
-    if (dev) return await strictMode(browser, url);
+    if (dev) {
+      await strictMode(browser, url);
+      return await invalidGate(browser, url);
+    }
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
