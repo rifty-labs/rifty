@@ -40,13 +40,18 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
       },
       600_000,
     );
-    // One error in several stores: Node's store or none, never another's.
-    it.each([0, 1, 2])(
-      'rejections, seed %i',
-      async (seed) => {
+    // One error in several stores: Node's store or none, never another's. A new one each time: Node's.
+    it.each(
+      ['one', 'new'].flatMap((errors) =>
+        ['every', 'pool', '1', '2'].map((kind) => [errors, kind] as const),
+      ),
+    )(
+      'rejections, %s error, %s',
+      async (errors, kind) => {
+        const exact = errors === 'new' && kind !== 'pool';
         const script = join(import.meta.dirname, 'async-context-rewrite/rejections.ts');
         const told = async (mode: 'node' | 'rifty', part: number) => {
-          const args = ['--import', 'tsx', script, mode, String(seed), String(part), '2'];
+          const args = ['--import', 'tsx', script, mode, errors, kind, String(part), '2'];
           const { stdout } = await promisify(execFile)(process.execPath, args, {
             cwd: root,
             maxBuffer: 1 << 28,
@@ -64,10 +69,10 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
             else
               expect([
                 text,
-                got.map((store, n) => (store === 'undefined' ? stores[n] : store)),
+                got.map((store, n) => (store === 'undefined' && !exact ? stores[n] : store)),
               ]).toEqual([text, stores]);
           });
-        expect(same).toBeGreaterThan(10_000);
+        expect(same).toBeGreaterThan(4_000);
       },
       600_000,
     );

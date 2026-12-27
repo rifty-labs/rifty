@@ -32,6 +32,7 @@ const heap = async (): Promise<number> => {
   }
   return process.memoryUsage().heapUsed;
 };
+class Own extends Promise<unknown> {}
 const shared = new Error('one for all');
 const handled: Record<string, () => Promise<unknown>> = {
   'a new error, caught by a reaction': () => program.own().catch(() => {}),
@@ -41,6 +42,9 @@ const handled: Record<string, () => Promise<unknown>> = {
   'one error, caught by a pattern': () => program.pattern(() => program.own(shared)),
   'one error, dropped by a finally': () => program.dropped(() => program.own(shared)),
   'one error all the time': () => program.own(shared).catch(() => {}),
+  'one error, of a thenable': () =>
+    program.caught(() => ({ then: (_: unknown, no: (e: Error) => void) => no(shared) })),
+  "one error, of the program's own promise": () => program.caught(() => Own.reject(shared)),
   "Promise's own": () => Promise.all([Promise.reject(new Error('own'))]).catch(() => {}),
 };
 

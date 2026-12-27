@@ -896,7 +896,11 @@
     "rejection-store-then": "node",
     "rejection-store-async": "node",
     "rejection-store-of-an-inner-call": "node",
-    "rejection-store-of-one-error-for-many": "node",
+    "rejection-store-of-one-error-for-many": {
+      "stdout": "lost: undefined\nlost: undefined\nlost: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-callbacks": "node",
     "rejection-store-sockets": "node",
     "rejection-store-uncaught": "node",
@@ -943,9 +947,23 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-one-error-again": {
+      "stdout": "finally continues: undefined\nfinally fails: next\nfinally fails: undefined\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: undefined\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: outer\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-many-ways": {
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: C\nclass: class\ndown A: A\ndown B: B\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: A\nshared B: B\nshared C: C\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-by-hand": {
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -1964,7 +1982,11 @@
     "rejection-store-then": "node",
     "rejection-store-async": "node",
     "rejection-store-of-an-inner-call": "node",
-    "rejection-store-of-one-error-for-many": "node",
+    "rejection-store-of-one-error-for-many": {
+      "stdout": "lost: undefined\nlost: undefined\nlost: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-callbacks": "node",
     "rejection-store-sockets": "node",
     "rejection-store-uncaught": "node",
@@ -2011,9 +2033,23 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-one-error-again": {
+      "stdout": "finally continues: undefined\nfinally fails: next\nfinally fails: undefined\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: undefined\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: outer\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-many-ways": {
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: C\nclass: class\ndown A: A\ndown B: B\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: A\nshared B: B\nshared C: C\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-by-hand": {
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -2970,7 +3006,7 @@
     },
     "rejection-store-sockets": {
       "stdout": "\n",
-      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at <root>/main.js:10:23\n    at T (<root>/main.js:3:29)\n    at Object.<anonymous> (<root>/main.js:9:1) {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at <root>/main.js:10:23\n    at T (<root>/main.js:3:38)\n    at Object.<anonymous> (<root>/main.js:9:1) {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "rejection-store-uncaught": {
@@ -3084,6 +3120,16 @@
     },
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-many-ways": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-by-hand": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     }

@@ -129,7 +129,7 @@ class State {
   /** `catch` of a `try` that may suspend: the function goes on, with what it caught. */
   d(reason: unknown): void {
     recover(this);
-    if (cell.active) handled(reason, this.v);
+    if (cell.active && this.v) handled(reason, this.v, this);
     this.v = undefined;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
@@ -141,7 +141,7 @@ class State {
   /** The function throws: its promise is rejected in this frame. */
   o(reason: unknown): unknown {
     this.d(reason);
-    return rejects(reason);
+    return rejects(reason, this);
   }
   /** The function is over, however it ended. */
   get x(): unknown {
@@ -312,7 +312,7 @@ function iterate(
         // Closed by a body that threw: the engine takes this one's rejection and tells nobody.
         else if (isPromise(awaited))
           primordials.PromisePrototypeThen(awaited, undefined, (reason) =>
-            handled(reason, awaited),
+            handled(reason, awaited, null),
           );
         return handed;
       };
@@ -439,11 +439,12 @@ function framed(value: object, then: Callback, frame: { f: object | null }, awai
     then(resolve: Callback, reject: Callback): unknown {
       cell.c = frame.f;
       let open = true;
-      const settles = (settle: Callback, note: Callback) => (result: unknown) => {
-        if (open && !awaited) note(result);
-        open = false;
-        settle(result);
-      };
+      const settles =
+        (settle: Callback, note: (value: unknown) => unknown) => (result: unknown) => {
+          if (open && !awaited) note(result);
+          open = false;
+          settle(result);
+        };
       try {
         return apply(then, value, [settles(resolve, () => {}), settles(reject, rejects)]);
       } catch (error) {
@@ -541,9 +542,12 @@ export function rejectedHere<T>(promise: T): T {
   return promise;
 }
 
+/** The reason a reaction took and hands on now. */
+let passing: unknown;
+
 /** A promise nobody can name is rejected with `reason` next, in this frame. */
-function rejects(reason: unknown): unknown {
-  if (cell.active) noteRejection(reason, cell.c);
+function rejects(reason: unknown, by: State | null = null): unknown {
+  if (cell.active) noteRejection(reason, cell.c, by, reason === passing);
   return reason;
 }
 
@@ -562,7 +566,10 @@ function reaction(fn: unknown, derived: { p?: unknown }, of?: object): Callback 
     cell.c = frame;
     let fails = true;
     try {
-      if (of !== undefined) handled(value, of);
+      if (of !== undefined) {
+        handled(value, of, null);
+        passing = value;
+      }
       // The engine's own answer to a rejection nobody takes here.
       if (typeof fn !== 'function') throw value;
       const result = inFrame(fn(value));
@@ -571,6 +578,7 @@ function reaction(fn: unknown, derived: { p?: unknown }, of?: object): Callback 
     } finally {
       if (fails && isPromise(derived.p)) rejected.set(derived.p, cell.c);
       cell.c = null;
+      passing = undefined;
     }
   };
 }

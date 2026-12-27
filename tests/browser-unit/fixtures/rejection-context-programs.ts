@@ -12,12 +12,18 @@ const file = (name: string, code: string): NodeFileProgram => ({
 });
 const HEAD = `const { AsyncLocalStorage } = require('async_hooks');
 const als = new AsyncLocalStorage();
-const T = (name, fn) => als.run(name, fn);
+const T = (name, fn, ...args) => als.run(name, fn, ...args);
 const fail = (name) => { throw new Error(name); };
 `;
 /** Many in one program, each named by its reason: the order of two is not the row's. */
 const SEEN = `const seen = [];
 process.on('unhandledRejection', (e) => seen.push((e?.message ?? e) + ': ' + als.getStore()));
+process.on('exit', () => console.log(seen.sort().join('\\n')));
+`;
+/** Each named by its promise: a store taken for another's shows. */
+const NAMED = `const names = new Map(), seen = [];
+const N = (name, promise) => { names.set(promise, name); return promise; };
+process.on('unhandledRejection', (e, promise) => seen.push(names.get(promise) + ': ' + als.getStore()));
 process.on('exit', () => console.log(seen.sort().join('\\n')));
 `;
 const store = (name: string, code: string, listens = SEEN): NodeFileProgram =>
@@ -212,6 +218,67 @@ for (const name in forms) {
   setTimeout(T, 5, 'next', async () => { throw e; });
 }
 `,
+  ),
+  // One error that goes several ways: each promise by its name.
+  store(
+    'of-one-error-many-ways',
+    `const cached = new Error('cached'), bad = async (e = cached) => { throw e; };
+// Taken from a promise of the program's own class, a thenable, a generator read as a stream.
+class P extends Promise {}
+T('A', async () => { try { await P.reject(cached); } catch {} });
+T('A', () => { require('stream').Readable.from((async function* () { throw cached; })()).on('error', () => {}).resume(); });
+['B', 'C'].forEach((name, i) => setTimeout(() => N('cached ' + name, T(name, () => bad())), 5 * (i + 1)));
+let connection;
+const db = { then(a, b) { return (connection ??= T('connects', async () => { await null; throw new Error('no db'); })).then(a, b); } };
+for (const name of ['A', 'B']) T(name, async () => { try { await db; } catch {} });
+setTimeout(() => N('lazy C', T('C', async () => { await db; })), 5);
+let ready;
+const init = () => ready ??= (async () => { await null; throw new Error('no db'); })();
+['A', 'B', 'C'].forEach((name, i) => setTimeout(() => N('released ' + name, T(name, async () => { try { await init(); } finally { await null; } })), 5 * i));
+let shared;
+const connect = () => shared ??= (async () => { await null; throw new Error('no db'); })();
+for (const name of ['A', 'B']) N('shared ' + name, T(name, async () => { await connect(); }));
+N('shared C', T('C', async () => { await Promise.resolve().then(connect); }));
+// A server that shuts down: one reason, thrown by a function and by the body of a loop.
+const down = AbortSignal.abort(new Error('shutdown'));
+N('down A', T('A', async () => { down.throwIfAborted(); }));
+N('down B', T('B', async () => { for await (const x of [1]) down.throwIfAborted(); }));
+// A new error, through a transaction's store.
+const passes = (name, fn) => N(name, T(name, async () => { try { await T('inner', fn); } finally { try { await bad(); } catch {} } }));
+const lost = () => new Promise((_, reject) => setTimeout(reject, 1, new Error('new')));
+passes('query', async () => { await lost(); });
+passes('class', async () => { await P.resolve(1).then(() => { throw new Error('new'); }); });
+passes('builder', async () => ({ then(a, b) { T('query', lost).then(a, b); } }));
+passes('awaited', async () => { await T('query', bad, new Error('new')); });
+passes('returned', async () => T('query', bad, new Error('new')));
+passes('all', async () => Promise.all([0, bad(new Error('new'))]));
+passes('builder, awaited', async () => { await { then(a, b) { T('query', bad, new Error('new')).then(a, b); } }; });
+`,
+    NAMED,
+  ),
+  // A pool that lost its connection: rifty may lose the store of a query passed on by hand.
+  store(
+    'of-one-error-by-hand',
+    `const queue = [], query = () => new Promise((_, reject) => queue.push(reject));
+N('A', T('A', async () => { await query(); }));
+T('B', async () => { try { await new Promise((resolve, reject) => { query().then(resolve, reject); }); } catch {} });
+N('C', T('C', async () => { try { await query(); } catch (e) { for (let i = 0; i < 4; i++) await null; throw e; } }));
+setTimeout(() => { const e = new Error('lost'); for (const reject of queue) reject(e); }, 5);
+// The same of async functions; the one passed on is caught, or is not.
+const by = (error) => { const e = new Error(error), fails = async () => { await null; throw e; }; return [fails, () => new Promise((resolve, reject) => { fails().then(resolve, reject); })]; };
+const [first, passed] = by('caught');
+N('caught A', T('A', async () => { await first(); }));
+T('B', async () => { try { await passed(); } catch {} });
+N('caught C', T('C', async () => { await first(); }));
+const [second, left] = by('left');
+N('left A', T('A', async () => { await second(); }));
+N('left B', T('B', async () => { await left(); }));
+N('left C', T('C', async () => { await second(); }));
+const down = async () => { throw closed; }, closed = new Error('closed');
+N('closed A', T('A', down));
+T('B', async () => Promise.allSettled([T('inner', down)]));
+`,
+    NAMED,
   ),
   // The engine tells a promise resolved with itself; what an overruled `return` gave stays unhandled.
   store(

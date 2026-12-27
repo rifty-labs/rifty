@@ -1,7 +1,8 @@
 /**
- * `rejections.ts <node|rifty> <seed> <part> <parts>`: programs whose async functions throw one error in
- * several stores, and the store each `unhandledRejection` listener reads, as JSON lines. Seed 0: every
- * `try` × `catch` × `finally` of `TRY`, `CATCH`, `FINALLY`; else random ones.
+ * `rejections.ts <node|rifty> <one|new> <kind> <part> <parts>`: programs whose async functions throw in
+ * several stores, one error or a new one each time, and the store each `unhandledRejection` listener
+ * reads, as JSON lines. `every`: `try` × `catch` × `finally` of `TRY`, `CATCH`, `FINALLY`; `pool`: three
+ * that wait for a query, each in every way of `WAITS`; else a seed of random ones.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { runInThisContext } from 'node:vm';
@@ -47,6 +48,37 @@ function* every(): Generator<string> {
                 const body = `for(let i=0;i<2;i++){try{${block}}${handler}${finalizer}${after}}`;
                 yield `const bad=${bad};${within(body)}${next}`;
               }
+}
+
+/** Every query waited for: one nobody does is the program's own `reject`, a gap (compat `modules.md`). */
+const QUERIES = [
+  'const Q=()=>new Promise((_,j)=>queue.push(j));',
+  'let o;const Q=()=>o??=new Promise((_,j)=>queue.push(j));',
+  'const Q=async()=>{await 0;throw e};',
+  'let o;const Q=()=>o??=(async()=>{await 0;throw e})();',
+];
+const HAND = [
+  'new Promise((r,j)=>{Q().then(r,j)})',
+  'new Promise((r,j)=>{Q().catch((x)=>j(x))})',
+  'new Promise((r,j)=>{(async()=>{try{r(await Q())}catch(x){j(x)}})()})',
+];
+const WAITS = [
+  ...['Q()', "T('inner',async()=>{await Q()})", ...HAND].flatMap((query) => [
+    `await ${query};`,
+    `try{await ${query}}catch{}`,
+  ]),
+  'try{await Q()}catch(x){for(let i=0;i<4;i++)await null;throw x}',
+  "try{await T('inner',async()=>{await Q()})}catch(x){await 0;throw x}",
+  'return Q();',
+  'await Q().then(()=>1);',
+  'try{await Q()}finally{await 0}',
+];
+function* pool(): Generator<string> {
+  for (const query of QUERIES)
+    for (const a of WAITS)
+      for (const b of WAITS)
+        for (const c of WAITS)
+          yield `const queue=[];${query}T('A',async()=>{${a}});T('B',async()=>{${b}});T('C',async()=>{${c}});setImmediate(()=>{for(const j of queue)j(e)});`;
 }
 
 function* random(seed: number): Generator<string> {
@@ -111,7 +143,7 @@ function* random(seed: number): Generator<string> {
   }
 }
 
-const [mode, seed, part, parts] = process.argv.slice(2);
+const [mode, errors, kind, part, parts] = process.argv.slice(2);
 const own =
   mode === 'rifty' ? new (asyncLocalStorage())<string>() : new AsyncLocalStorage<string>();
 const read = () => String(own.getStore());
@@ -125,9 +157,16 @@ process.on('unhandledRejection', (reason, promise) => {
 const T = (name: string, body: () => unknown) => own.run(name, body);
 let at = 0;
 const lines: string[] = [];
-for (const text of seed === '0' ? every() : random(Number(seed))) {
+const programs = kind === 'every' ? every() : kind === 'pool' ? pool() : random(Number(kind));
+for (const program of programs) {
   if (at++ % Number(parts) !== Number(part)) continue;
   told = [];
+  const text =
+    errors === 'new'
+      ? program
+          .replaceAll('throw e', "throw new Error('n')")
+          .replaceAll('j(e)', "j(new Error('n'))")
+      : program;
   const source = `((T,e)=>{${text}})`;
   (
     runInThisContext(mode === 'rifty' ? rewriteScript(source).source : source) as (

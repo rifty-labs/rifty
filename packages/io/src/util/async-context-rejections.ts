@@ -22,25 +22,54 @@ export const enqueueMicrotask = globalThis.queueMicrotask;
 /** Of the promises known by themselves. */
 export const rejected = new primordials.SafeWeakMap<object, object | null>();
 interface Rejections {
-  /** Of the promises rejected with this reason and not handled. */
+  /** Of the promises nobody can name that were rejected with this reason, and not handled. */
   readonly frames: (object | null)[];
   /** The first ones, rejected in a job that is over: who waits for one is resumed no sooner. */
   over: number;
-  /** One of several frames was handled, not known which: no more are told. */
+  /** The function that took the reason last. */
+  by: object | null;
+  /** The reason went more than one way. */
+  shared: boolean;
+  /** Since then: the frame taken off last, maybe another promise's. */
+  guess: object | null | undefined;
+  /** That was one of several frames: none is told. */
   closed: boolean;
 }
 const reasons = new primordials.SafeWeakMap<object, Rejections>();
 /** Promises whose rejection somebody took. */
 const met = new primordials.SafeWeakMap<object, true>();
 
-/** A promise nobody can name is rejected with `reason` next, in `frame`. */
-export function noteRejection(reason: unknown, frame: object | null): void {
+function close(of: Rejections): void {
+  of.closed = true;
+  of.frames.length = of.over = 0;
+}
+
+/**
+ * A promise nobody can name is rejected with `reason` next, in `frame`, by the function `by`.
+ * `on`: it only passes on what a reaction took.
+ */
+export function noteRejection(
+  reason: unknown,
+  frame: object | null,
+  by: object | null,
+  on: boolean,
+): void {
   if (!isObject(reason)) return;
   let of = reasons.get(reason);
+  const known = of !== undefined;
   if (of === undefined) {
-    of = { frames: [], over: 0, closed: false };
+    of = {
+      frames: [],
+      over: 0,
+      by: null,
+      shared: false,
+      guess: undefined,
+      closed: false,
+    };
     reasons.set(reason, of);
   }
+  if (known && !on && (by === null || of.by !== by)) of.shared = true;
+  if (of.guess !== undefined && of.guess !== frame) close(of);
   if (of.closed) return;
   const { frames } = of;
   frames[frames.length] = frame;
@@ -49,25 +78,45 @@ export function noteRejection(reason: unknown, frame: object | null): void {
   });
 }
 
-/** Somebody took the rejection of `promise`, which its event will not tell. */
-export function handled(reason: unknown, promise: unknown): void {
-  if (!isObject(reason) || !isPromise(promise) || met.has(promise)) return;
-  met.set(promise, true);
+/** `by`, a function or a reaction, took the rejection of `promise`: its event will not tell. */
+export function handled(reason: unknown, promise: unknown, by: object | null): void {
+  if (!isObject(reason)) return;
   const of = reasons.get(reason);
-  // Its frame is its own, or nobody told of it: the program's own `reject`.
-  if (of === undefined || of.over === 0 || rejected.has(promise)) return;
-  const { frames } = of;
-  for (let i = 1; i < of.over; i++) of.closed ||= frames[i] !== frames[0];
-  if (of.closed) frames.length = of.over = 0;
-  else told(reason);
+  if (of !== undefined) of.by = by;
+  if (!isPromise(promise)) return; // A thenable: whom it asked, a reaction told.
+  const again = met.has(promise);
+  met.set(promise, true);
+  if (of === undefined) return;
+  // Its frame is its own.
+  if (!again && rejected.has(promise)) return;
+  // Taken off already, or nobody told of it: the program's own `reject`.
+  if (again || of.over === 0) {
+    of.shared = true;
+    return;
+  }
+  const { frames, shared } = of;
+  for (let i = shared ? frames.length : of.over; i-- > 1; )
+    if (frames[i] !== frames[0]) {
+      close(of);
+      return;
+    }
+  const frame = take(of);
+  if (shared) of.guess = frame;
 }
 
-/** The first of the frames noted for `reason`, taken off. */
+function take(of: Rejections): object | null | undefined {
+  if (of.over > 0) of.over--;
+  return shift(of.frames);
+}
+
+/** The frame of the first promise rejected with `reason` that nobody took, for its event. */
 export function told(reason: unknown): object | null | undefined {
   const of = reasons.get(reason as object);
   if (of === undefined) return undefined;
-  if (of.over > 0) of.over--;
-  return shift(of.frames);
+  // Every rejection until now has its event in this turn: what comes next is told apart again.
+  of.guess = undefined;
+  of.closed = false;
+  return take(of);
 }
 
 interface Frame {
