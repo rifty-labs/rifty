@@ -59,7 +59,7 @@ export interface RunInRiftyOptions {
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
   /** The case's fs on rifty's OPFS-backed store (`run-in-rifty-store.ts`), not the memory one. */
   readonly opfsStore?: true;
-  /** The case's fs in the Workbench guest namespace (`run-in-rifty-store.ts`): several mounts. */
+  /** The case's fs in the Workbench guest namespace (`run-in-rifty-store.ts`): several mounts; cjs/esm only. */
   readonly guestMounts?: true;
 }
 

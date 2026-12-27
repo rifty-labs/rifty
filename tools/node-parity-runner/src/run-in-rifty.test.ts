@@ -226,6 +226,16 @@ describe('runInRifty', () => {
     ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
   });
 
+  it('rejects guestMounts where the namespace would not be the guest store', async () => {
+    expectNoWorkerStart();
+    const refused = 'RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore';
+    for (const testCase of [workerEnvCase, evalCase, { kind: 'child-worker', code: '' } as const])
+      await expect(runInRifty(testCase, { guestMounts: true })).rejects.toThrow(refused);
+    await expect(runInRifty({ code: '' }, { guestMounts: true, opfsStore: true })).rejects.toThrow(
+      refused,
+    );
+  });
+
   it('rejects mismatched preview and stdio options before Worker startup', async () => {
     expectNoWorkerStart();
     await expect(runInRifty(evalCase, { nodeCliEvalPreviewProbe: {} })).rejects.toThrow(

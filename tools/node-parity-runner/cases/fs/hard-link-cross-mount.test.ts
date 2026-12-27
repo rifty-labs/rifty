@@ -77,8 +77,11 @@ for(const [X,Y] of [[A,B],[B,A]])rows.push([X+'/f',Y+'/n'],[X+'/d',Y+'/n'],[X+'/
  [X+'/f',Y],[X+'/d/',Y+'/n']);
 // One mount: a directory's EPERM (Linux on every filesystem), a file's on mqueue below.
 rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
-// A name in an unwritable directory of a third filesystem (Linux: the root; rifty: above every mount).
-rows.push([B+'/f','/rifty-link-new']);
+// Above every mount, both names (Linux: the root's own filesystem): a directory's EPERM.
+rows.push(['/','/rifty-link-new']);
+// Above every mount against another, either way (Linux: the root's filesystem; a new name in its
+// unwritable directory): EXDEV.
+rows.push([B+'/f','/rifty-link-new'],['/',B+'/n']);
 // A symlinked directory onto the other mount: the walks, not the names asked, choose the mount.
 fs.symlinkSync(B,A+'/B');
 rows.push([A+'/B/f',A+'/n'],[A+'/B/',A+'/n'],[A+'/f',A+'/B/n'],[B+'/d',A+'/B/n'],[A+'/B',B+'/n']);

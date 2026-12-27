@@ -1312,9 +1312,10 @@ function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): v
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
     }
   }
-  // One store per case: an eval case's is its observer's.
-  if (options.guestMounts && (options.opfsStore || testCase.kind === 'node-cli-eval')) {
-    throw new TypeError('RunInRiftyOptions.guestMounts excludes opfsStore and kind node-cli-eval');
+  // The namespace is the case realm's store: a physical child has its own, an OPFS case another.
+  const plain = testCase.kind === undefined || testCase.kind === 'cjs' || testCase.kind === 'esm';
+  if (options.guestMounts && (options.opfsStore || !plain)) {
+    throw new TypeError('RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore');
   }
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(
