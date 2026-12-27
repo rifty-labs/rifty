@@ -64,6 +64,7 @@ import {
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import { installBesideOthers } from './install-beside-others.ts';
+import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
 
 export { installNotKeptReason };
 
@@ -144,8 +145,9 @@ export interface NpmShellCommandDeps {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
   readonly holdSaving?: () => () => void;
   readonly isAlone?: () => boolean;
-  /** The background install stamp decision (ADR-0261). */
-  readonly onInstallSettled?: (root: string, kept: boolean) => void;
+  /** The tree and the background stamp have independent completion points (ADR-0261). */
+  readonly onInstallPlaced?: (root: string) => void;
+  readonly onInstallSettled?: (root: string, result: InstallStampPromotionResult) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -334,7 +336,7 @@ async function runInstall(
 
   const root = normalizePath(ctx.cwd);
   try {
-    await packages.dispatch({
+    const installed = await packages.dispatch({
       type: 'terminal-install',
       project: () => {
         const slug = deps.projectSlug?.(root) ?? root;
@@ -351,11 +353,12 @@ async function runInstall(
       ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
-        deps.onInstallSettled?.(root, result.status === 'trusted');
+        deps.onInstallSettled?.(root, result);
         const reason = installNotKeptReason(result, ctx.cwd);
         if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
       },
     });
+    if (installed !== undefined) deps.onInstallPlaced?.(root);
     return 0;
   } catch (error) {
     if (error instanceof PackageAcquisitionError && error.failure === 'claim') {
