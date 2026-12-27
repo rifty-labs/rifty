@@ -1,7 +1,6 @@
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
-import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
   asyncToken,
@@ -12,11 +11,11 @@ import {
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type CjsAnalysis, analyzedCjsSource, cjsHelperNames } from './cjs-source-rewrite.ts';
+import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
-import { dynamicImportAttributes } from './import-attributes.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
@@ -73,7 +72,6 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(
     specifier: string,
@@ -84,6 +82,8 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
+  /** `cjsCache` got this module. */
+  published(resolved: ResolvedModule, module: CjsModule): void;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
@@ -184,22 +184,6 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
   return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
-/** `import()` of the CommonJS code in `filename`. */
-export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
-    importStarted();
-    try {
-      const name = toDynamicImportSpecifier(specifier);
-      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
-      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
-      return (await box).namespace;
-    } finally {
-      importSettled();
-    }
-  };
-}
-
 export function compileCjsSource(
   moduleObject: CjsModule,
   sourceText: string,
@@ -221,7 +205,7 @@ export function compileCjsSource(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const { source, shifts } = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis);
   installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
@@ -232,6 +216,7 @@ export function compileCjsSource(
       deps.childGlobal,
       shifts,
       known !== undefined,
+      undo,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),
@@ -410,6 +395,7 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
+  deps.published(resolved, moduleObject);
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -464,11 +450,4 @@ function failCjsRecord(
   detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
   throw error;
-}
-
-function toDynamicImportSpecifier(specifier: unknown): string {
-  if (typeof specifier === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol value to a string');
-  }
-  return String(specifier);
 }

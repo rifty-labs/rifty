@@ -54,7 +54,7 @@ import {
 import { packSerializedResponse } from './body-transport.ts';
 import { FirstWindowOwnerBinding } from './owner-binding-window.ts';
 import type { PreviewOwnerResolver } from './owner-resolver.ts';
-import { asDownload } from './preview-download.ts';
+import { asDownload, downloadUrl } from './preview-download.ts';
 import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
 import {
@@ -231,7 +231,8 @@ export function createPreviewInterceptor(
   const fetchHandler = (event: FetchEvent): void => {
     const { clientId, request } = event;
     const resultingClientId = event.resultingClientId || '';
-    const url = new URL(request.url);
+    const file = downloadUrl(request);
+    const url = file ?? new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
     if (url.origin !== scopeOrigin) return;
     const direct = matchPreviewUrl(url.pathname, previewPrefix);
@@ -254,9 +255,10 @@ export function createPreviewInterceptor(
           transportErrorToken,
           (port, path, relative) => {
             const names = matchPreviewUrl(path, previewPrefix) !== null;
-            if (direct && relative && (names || (navigates && wholeOrigin))) return null;
+            if (!file && direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
             const bare =
+              !file &&
               port === match.port &&
               (relative || !names) &&
               (!direct || (navigates && wholeOrigin));

@@ -32,6 +32,7 @@ import { ScmPanel } from '../components/ScmPanel.tsx';
 import { Splitter } from '../components/Splitter.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
 import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
+import { waitForTerminalPanel, warmTerminalPanel } from '../components/TerminalSlot.tsx';
 import type { EditorApi, EditorOpenFileOptions } from '../components/editor-host-core.ts';
 import { type EditorTabState, createEditorTabState } from '../components/editor-tab-state.ts';
 import { Icon } from '../components/icons.tsx';
@@ -192,7 +193,7 @@ export function App(props: AppProps) {
   const [agentPreview, setAgentPreview] = createSignal<PreviewPanelTarget>();
   const [sessions, setSessions] = createSignal<readonly TerminalSessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = createSignal('');
-  const [terminalFocusEpoch, setTerminalFocusEpoch] = createSignal(0);
+  const [terminalReveal, setTerminalReveal] = createSignal<{ focusId?: string }>();
   const [terminalHistory, setTerminalHistory] = createSignal<readonly TerminalHistoryRecord[]>(
     props.terminalPersistence.initialHistory,
   );
@@ -525,9 +526,10 @@ export function App(props: AppProps) {
     project.unsubscribePreviews();
     project.unsubscribeTerminal();
     terminalWriters.clear();
+    setSessions([]);
     await project.terminal.dispose();
     project.mirror.dispose();
-    setSessions([]);
+    setTerminalReveal(undefined);
     setActiveSessionId('');
     setScmSnapshot({ history: [], changes: [] });
     setPreviewPorts([]);
@@ -592,7 +594,6 @@ export function App(props: AppProps) {
           ? { kind: 'node-cli', displayName: preset.label }
           : undefined,
       );
-      setActiveSessionId(run.id);
       setRunState('starting');
       persistTerminalSession(project, run.id);
       void run.ready.then(
@@ -638,6 +639,7 @@ export function App(props: AppProps) {
     if (projectBusy()) throw new Error('Project transition is already running');
     const app = currentRuntime();
     setProjectBusy(true);
+    void warmTerminalPanel();
     const work = (async () => {
       await disposeBound();
       let context: PlaygroundAppProjectContext | null;
@@ -1184,10 +1186,7 @@ export function App(props: AppProps) {
       flashError('Open a project before creating a terminal');
       return;
     }
-    const created = project.terminal.createSession();
-    project.terminal.select(created.id);
-    setActiveSessionId(created.id);
-    setTerminalFocusEpoch((epoch) => epoch + 1);
+    setTerminalReveal({ focusId: project.terminal.createSession().id });
   }
 
   async function stopPrimaryProject(): Promise<void> {
@@ -1694,16 +1693,17 @@ export function App(props: AppProps) {
               collapsed={layout.consoleCollapsed()}
               sessions={sessions()}
               activeSessionId={activeSessionId()}
-              terminalFocusEpoch={terminalFocusEpoch()}
+              terminalReveal={terminalReveal()}
               onToggleCollapse={layout.toggleConsole}
               onSelectSession={(id) => {
                 bound()?.terminal.select(id);
-                setActiveSessionId(id);
+                setTerminalReveal({ focusId: id });
               }}
               onCreateSession={createTerminal}
-              onCloseSession={(id) => {
+              onCloseSession={(id, active) => {
                 terminalWriters.delete(id);
                 const closing = bound()?.terminal.closeSession(id);
+                if (active) setTerminalReveal({ focusId: activeSessionId() });
                 void closing?.catch((error: unknown) => {
                   flashError(`Terminal close failed: ${errorMessage(error)}`);
                 });
@@ -1734,9 +1734,10 @@ export function App(props: AppProps) {
                 context={project.context}
                 terminalUi={project.terminal}
                 preview={() => (bound() === project ? agentPreview() : undefined)}
-                showTerminal={() => {
+                showTerminal={(signal) => {
                   if (layout.consoleCollapsed()) layout.toggleConsole();
-                  setTerminalFocusEpoch((epoch) => epoch + 1);
+                  setTerminalReveal({});
+                  return waitForTerminalPanel(signal);
                 }}
                 onClose={() => setChatOpen(false)}
               />

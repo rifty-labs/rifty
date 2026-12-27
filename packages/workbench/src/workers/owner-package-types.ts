@@ -38,6 +38,8 @@ export interface OwnerNpmOperation {
 
 export interface OwnerNpmCommandOptions
   extends Pick<NpmShellCommandDeps, 'packageScripts' | 'toGuestPath' | 'relayed'> {
+  /** Only the project terminal can complete a deferred install (ADR-0695). */
+  readonly shellOrigin?: 'terminal' | 'npm-script';
   readonly observeOperation?: (operation: OwnerNpmOperation) => Promise<ShellCommandResult>;
   readonly mapInvocationContext?: (context: CommandContext) => CommandContext;
 }
@@ -61,6 +63,8 @@ export interface OwnerPackageStateOptions {
   readonly primeInitialPrefetch?: boolean;
   readonly vfs: Vfs;
   readonly fsSync: OwnerVfsAuthority;
+  /** Where a project's programs see it (ADR-0531). */
+  readonly publicRoot?: string;
   readonly installStampClaims: InstallStampClaimIo;
   readonly flush: () => Promise<PersistFailureReport | undefined>;
   readonly nodeWorkerRuntimeEnv: Readonly<Record<string, string>>;
@@ -70,6 +74,8 @@ export interface OwnerPackageStateOptions {
   readonly install?: InstallFn;
   /** Storage kept an install in a project that opened without its packages (ADR-0635). */
   readonly onPackagesRestored?: () => void;
+  /** A deferred install can run from memory before storage settles (ADR-0695). */
+  readonly onInstallPending?: (pending: boolean) => void;
   /** Optional consumer finalization, settled within the first installation. */
   readonly finalizeFirstInstall?: (input: OwnerInitialInstall) => Promise<boolean>;
   readonly resolverUrl?: () => string | undefined;

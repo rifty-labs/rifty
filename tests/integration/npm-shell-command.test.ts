@@ -1325,7 +1325,7 @@ describe('npm-shell-command — argv', () => {
     expect(rec.stderr.join('')).toContain("unknown subcommand 'publish'");
   });
 
-  it('refuses an UNKNOWN install flag instead of silently dropping it', async () => {
+  it('refuses an install flag it does not have; one npm does not know npm warns of', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const { install, calls } = makeRealInstall();
@@ -1335,10 +1335,16 @@ describe('npm-shell-command — argv', () => {
       createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
     );
 
-    const { exitCode, rec } = await runShell(shell, 'npm install --frozen-lockfile debug');
+    const { exitCode, rec } = await runShell(shell, 'npm install --global-style debug');
     expect(exitCode).toBe(1);
-    expect(rec.stderr.join('')).toContain("flag '--frozen-lockfile' not supported");
+    expect(rec.stderr.join('')).toContain("flag '--global-style' not supported");
     expect(calls).toEqual([]);
+    const unknown = await runShell(shell, 'npm install --frozen-lockfile debug');
+    expect(unknown.exitCode).toBe(0);
+    expect(unknown.rec.stderr.join('')).toContain(
+      'npm warn Unknown cli config "--frozen-lockfile"',
+    );
+    expect(calls).toHaveLength(1);
   });
 
   it('keeps --workspaces=false loud until npm workspace flags are supported', async () => {
@@ -1355,7 +1361,7 @@ describe('npm-shell-command — argv', () => {
     const { exitCode, rec } = await runShell(shell, 'npm install --workspaces=false');
 
     expect(exitCode).toBe(1);
-    expect(rec.stderr.join('')).toContain("flag '--workspaces=false' not supported");
+    expect(rec.stderr.join('')).toContain("flag '--no-workspaces' not supported");
     expect(calls).toEqual([]);
   });
 

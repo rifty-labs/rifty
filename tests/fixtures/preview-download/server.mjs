@@ -1,6 +1,7 @@
 // What a link with `download` can meet: names, errors, redirects, a body that comes in parts.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 
 const files = {
   plain: { 'content-type': 'text/csv' },
@@ -8,9 +9,23 @@ const files = {
   bare: { 'content-disposition': 'attachment' },
   inline: { 'content-disposition': 'inline; filename="inline.csv"' },
   star: { 'content-disposition': `attachment; filename="x.csv"; filename*=UTF-8''%D1%84.csv` },
+  unnamed: { 'content-disposition': 'attachment; filename=""' },
+  quoted: { 'content-disposition': 'attachment; x="a; filename=b"' },
+  typeless: { 'content-disposition': 'filename="typeless.csv"' },
+  // UTF-8 as it is: Node writes a header's characters as bytes.
+  raw: {
+    'content-disposition': Buffer.from('attachment; filename="файл 5%.csv"').toString('latin1'),
+  },
   html: { 'content-type': 'text/html' },
   untyped: {},
   empty: { 'content-type': 'text/csv' },
+};
+const coded = gzipSync('body of coded');
+const codings = {
+  coded: { 'content-type': 'text/csv' },
+  sized: { 'content-type': 'text/csv', 'content-length': coded.length },
+  codedhtml: { 'content-type': 'text/html' },
+  archive: { 'content-type': 'application/gzip' },
 };
 const port = Number(process.argv[2]);
 const asked = [];
@@ -26,7 +41,12 @@ createServer(async (req, res) => {
   }
   if (name === 'asked') return res.end(JSON.stringify(asked));
   asked.push([`${req.method} ${req.url}`, req.headers]);
-  if (name === 'redirect') return res.writeHead(302, { location: searchParams.get('to') }).end();
+  if (name === 'redirect') {
+    const to = Buffer.from(searchParams.get('to')).toString('latin1');
+    return res.writeHead(302, { location: to }).end();
+  }
+  if (name === 'e206') return res.writeHead(206, { 'content-range': 'bytes 3-6/10' }).end('part');
+  if (name === 'e304') return res.writeHead(304, { location: '/plain' }).end();
   if (name === 'e204') return res.writeHead(204).end();
   if (name === 'e404' || name === 'e500')
     return res.writeHead(Number(name.slice(1)), files.attach).end('<h1>no</h1>');
@@ -37,6 +57,8 @@ createServer(async (req, res) => {
     res.write('half');
     return setTimeout(() => res.destroy(), 100);
   }
+  if (name in codings)
+    return res.writeHead(200, { ...codings[name], 'content-encoding': 'gzip' }).end(coded);
   res.writeHead(200, files[name] ?? {});
   if (name === 'slow') {
     for (let part = 0; part < 8; part++) {

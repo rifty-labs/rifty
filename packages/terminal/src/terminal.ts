@@ -535,16 +535,10 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    // FitAddon reads parentElement.getComputedStyle — only valid once
-    // attached to a real DOM.
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
     this.loadWebglAddon();
     this.fit.fit();
-    // xterm measures the glyph cell at open() time. With a self-hosted webfont
-    // (font-display: swap) that is still loading, it measures the FALLBACK →
-    // wrong cell width → the real font swaps in mis-aligned ("strange"). Re-measure
-    // once fonts settle so the grid matches the font actually painted.
     this.remeasureFontOnLoad();
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.fit?.fit());
@@ -561,12 +555,7 @@ export class RiftyTerminal {
     this.writePrompt();
   }
 
-  /**
-   * Force xterm to re-measure the glyph cell once the terminal font has loaded.
-   * Reassigning `fontFamily` fires the options-change path that re-runs the char
-   * size measurement with the now-available webfont; `fit()` then re-derives
-   * rows/cols. No-op outside a browser (no `document.fonts`).
-   */
+  // open() can measure a fallback font. Reassigning fontFamily forces a new glyph measurement.
   private remeasureFontOnLoad(): void {
     const fonts = globalThis.document?.fonts;
     if (!fonts?.ready) return;
@@ -599,12 +588,15 @@ export class RiftyTerminal {
   }
 
   replaceLine(line: string, cursor = line.length): void {
-    const nextCursor = Math.max(0, Math.min(cursor, line.length));
-    this.renderBuffer(line, nextCursor);
+    this.setLine(line, cursor);
+    this.term.focus();
+  }
+
+  private setLine(line: string, cursor = line.length): void {
+    this.renderBuffer(line, Math.max(0, Math.min(cursor, line.length)));
     this.resetEditState();
     this.redoStack.length = 0;
     this.renderSuggestion();
-    this.term.focus();
   }
 
   redoLastEdit(): void {
@@ -622,10 +614,15 @@ export class RiftyTerminal {
   }
 
   /** Present an externally owned command through the ordinary echo/input/busy lifetime. */
-  async executeLine(line: string, execute: TerminalInputHandler): Promise<TerminalInputResult> {
+  async executeLine(
+    line: string,
+    execute: TerminalInputHandler,
+    options: { readonly focus?: boolean } = {},
+  ): Promise<TerminalInputResult> {
     if (this.disposed) throw new Error('Terminal is disposed');
     if (this.busy) throw new Error('Terminal input is busy');
-    this.replaceLine(line);
+    this.setLine(line);
+    if (options.focus !== false) this.term.focus();
     return this.executeBuffer(execute, false);
   }
 
@@ -1347,7 +1344,7 @@ export class RiftyTerminal {
     if (this.opts.inputValidator?.(this.buffer, this.cursorPos) === 'incomplete') {
       // Interactive Enter continues on the next line; an owned line has no continuation.
       if (interactive) this.insertPrintable('\n');
-      else this.replaceLine('');
+      else this.setLine('');
       return;
     }
     const line = this.buffer;

@@ -13,7 +13,12 @@ export function rpcString(value: unknown, owner: string): string {
 
 /** What `pgrep -f` (procps 4.0.4) reads of a command line; it crosses the ring, of 1 MiB, with the others. */
 const LINE_LIMIT = 131_072;
-export const tableLine = (command: string): string => command.slice(0, LINE_LIMIT);
+let titleOf = (line: string): string => line;
+/** What each list of processes shows of a command line: a program may name its process itself. */
+export const setProcessTitle = (title: typeof titleOf): void => {
+  titleOf = title;
+};
+export const tableLine = (command: string): string => titleOf(command).slice(0, LINE_LIMIT);
 
 export function decodeProcessSnapshot(value: unknown): ProcessSnapshot[] {
   if (!Array.isArray(value)) throw new TypeError('process.snapshot reply must be an array');

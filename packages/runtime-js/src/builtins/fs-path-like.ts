@@ -5,7 +5,7 @@
  */
 import { bytesToString } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
-import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
+import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 
 const reflectApply = Reflect.apply;
 const taTag = Object.getOwnPropertyDescriptor(
@@ -49,7 +49,7 @@ export function pathToString(p: PathLike, name = 'path'): string {
 
 function pathText(p: PathLike): string {
   if (typeof p === 'string') return p;
-  if (p instanceof URLConstructor) return fileURLToPathPosix(p);
+  if (isNodeUrl(p)) return fileURLToPathPosix(p);
   if (isUint8Array(p)) return bytesToString(p, 'utf8'); // a leading BOM is a name char
   throw new TypeError('fs path must be string, Buffer, or URL');
 }

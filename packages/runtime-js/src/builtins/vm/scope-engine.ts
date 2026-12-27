@@ -8,6 +8,7 @@ import { NotImplementedError } from '@riftydev/io';
 import {
   addMessageRewrite,
   restoreMessage,
+  setScriptText,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
@@ -39,8 +40,9 @@ import type {
   HostVmEngine,
 } from './types.ts';
 
-/** The two rewrites of a script, last first. */
+/** The two rewrites of a script, last first, and its text. */
 interface Columns {
+  readonly text: string;
   readonly edits: Int32Array;
   readonly shifts: Int32Array;
 }
@@ -76,8 +78,11 @@ function editedColumn(columns: Int32Array, line: number, column: number): number
     : column - end + (columns[edit + 4] as number);
 }
 
-/** A script's columns live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
-const ended = new FinalizationRegistry<string>((url) => setSourceColumn(url, undefined));
+/** A script's columns and text live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
+const ended = new FinalizationRegistry<string>((url) => {
+  setSourceColumn(url, undefined);
+  setScriptText(url, undefined);
+});
 
 /** On the first line stand `head`, part of what the rewrites had, and `before` them their caller's. */
 function sourceColumnOf(columns: Columns, head: number, before: number) {
@@ -91,17 +96,20 @@ function sourceColumnOf(columns: Columns, head: number, before: number) {
   };
 }
 
-/** The `sourceURL` of a script whose columns were moved. */
+/** The `sourceURL` of a script whose columns were moved; its text is `columns.text`. */
 function placed(
   columns: Columns,
-  code: string,
   { filename, lineOffset = 0, columnOffset = 0 }: CompiledScript,
   head: number,
   before = 0,
 ): string | undefined {
   const at = sourceColumnOf(columns, head, before);
-  const url = hostScriptSourceURL(code, filename, lineOffset, columnOffset, at);
-  if (url !== undefined) ended.register(columns, url);
+  const url = hostScriptSourceURL(columns.text, filename, lineOffset, columnOffset, at);
+  if (url !== undefined) {
+    const held = new WeakRef(columns);
+    setScriptText(url, () => held.deref()?.text);
+    ended.register(columns, url);
+  }
   return url;
 }
 
@@ -109,13 +117,18 @@ function contextOf(sandbox: object, codeGeneration?: ContextCodeGeneration): Sco
   let context = contexts.get(sandbox);
   if (!context) {
     maskContextText(originalText);
-    const made: ScopeContext = new ScopeContext(sandbox, codeGeneration, (source) =>
-      execute(compiled(source, 'eval'), made, true),
-    );
-    context = made;
-    contexts.set(sandbox, made);
+    context = newContext(sandbox, codeGeneration);
   }
   return context;
+}
+
+/** Without `sandbox`: a context whose global object is an ordinary one. */
+function newContext(sandbox?: object, codeGeneration?: ContextCodeGeneration): ScopeContext {
+  const made: ScopeContext = new ScopeContext(sandbox, codeGeneration, (source) =>
+    execute(compiled(source, 'eval'), made, true),
+  );
+  contexts.set(made.sandbox, made);
+  return made;
 }
 
 const PARAMETERS = Object.values(RUNNER_NAMES).join();
@@ -137,8 +150,8 @@ function compile(
     // `compileFunction` asks the engine itself.
     throw params ? error : unknownSyntax(code, error, script);
   }
-  const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
-  const url = script && placed(columns, code, script, head.length);
+  const columns = { text: code, edits: source.columns, shifts: Int32Array.from(shifts) };
+  const url = script && placed(columns, script, head.length);
   const { quoted } = source;
   const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name, quoted.has(name)));
   // Read as it is, unless the code also assigns to it: the scope object lets nothing change it.
@@ -233,8 +246,8 @@ function compileInMain(
   new HostFunction(...params, code); // the body and the parameters by themselves
   const head = functionHead(params);
   const { source, shifts } = rewriteScript(`${head}${code}\n})`, false, IMPORT);
-  const columns = { edits: new Int32Array(), shifts: Int32Array.from(shifts) };
-  const url = placed(columns, code, script, head.length, MAIN_HEAD_LENGTH);
+  const columns = { text: code, edits: new Int32Array(), shifts: Int32Array.from(shifts) };
+  const url = placed(columns, script, head.length, MAIN_HEAD_LENGTH);
   return mainFunction(source, url, importModule, columns);
 }
 
@@ -251,6 +264,10 @@ export const scopeEngine: HostVmEngine = {
   },
   initContext(context, codeGeneration) {
     contextOf(context, codeGeneration);
+  },
+  createGlobal(codeGeneration) {
+    maskContextText(originalText);
+    return newContext(undefined, codeGeneration).global as ContextObject;
   },
   run(script, context: ContextObject) {
     return execute(compiled(script.code, script), contextOf(context), false, importer(script));

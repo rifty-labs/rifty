@@ -2,8 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
-import { takeIgnoreScripts } from './npm-config.ts';
-import { takeLogLevel } from './npm-log.ts';
+import { isReadSetting } from './npm-config.ts';
 import {
   NPM_ALIASES,
   NPM_COMMANDS,
@@ -12,11 +11,9 @@ import {
   NPM_TEXT_OPTIONS,
   NPM_VALUE_OPTIONS,
 } from './npm-names.ts';
-import { scriptWords } from './npm-script-arguments.ts';
 
 export type NpmRoute =
-  /** `args`: `--prefix`, the command by its name, the other words in order. A script's `--prefix` has only log level options before it. */
-  | { readonly by: 'rifty'; readonly args: readonly string[] }
+  | { readonly by: 'rifty' }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
 
@@ -77,8 +74,8 @@ function shorthand(name: string): readonly string[] | null {
 export interface NpmArguments {
   /** The command and its operands. */
   readonly remain: readonly string[];
-  /** `argv` less the command. */
-  readonly rest: readonly string[];
+  /** The options by their whole names. */
+  readonly options: readonly string[];
   readonly usage: boolean;
   readonly version: boolean;
 }
@@ -86,30 +83,28 @@ export interface NpmArguments {
 /** npm's own reading of its arguments (nopt with `@npmcli/config`'s types). */
 export function parseNpmArguments(argv: readonly string[]): NpmArguments {
   const remain: string[] = [];
-  let rest = argv;
+  const names: string[] = [];
   const said = { usage: false, version: false, versions: false };
-  const keep = (index: number, operand = argv[index]!, ...option: string[]) => {
-    if (remain.length === 0) rest = [...argv.slice(0, index), ...option, ...argv.slice(index + 1)];
-    remain.push(operand);
-  };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
     if (/^-{2,}$/.test(arg)) {
-      for (let rest = index + 1; rest < argv.length; rest++) keep(rest);
+      remain.push(...argv.slice(index + 1));
       break;
     }
     if (!arg.startsWith('-') || arg.length === 1) {
-      keep(index);
+      remain.push(arg);
       continue;
     }
     const equals = arg.indexOf('=');
     const typed = (equals < 0 ? arg : arg.slice(0, equals)).replace(/^-+/, '');
     const inline = equals < 0 ? undefined : arg.slice(equals + 1);
-    const options = shorthand(typed) ?? [typed];
+    const short = shorthand(typed);
+    const options = short ?? [typed];
     for (const [nth, option] of options.entries()) {
       // A shorthand that carries its value leaves the next argument alone.
-      if (option.includes(':')) {
-        if (inline !== undefined) keep(index, inline, arg.slice(0, equals));
+      if (short && option.includes(':')) {
+        names.push(option.split(':')[0]!);
+        if (inline !== undefined) remain.push(inline);
         continue;
       }
       let name = option;
@@ -120,6 +115,7 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
       }
       const isNo = name !== option;
       name = expand(OPTIONS, name) ?? name;
+      names.push(name);
       const last = nth === options.length - 1;
       const next = last ? (inline ?? argv[index + 1]) : undefined;
       const consume = () => {
@@ -142,42 +138,20 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
       )
         consume();
       // A flag takes no other value: npm reads the word after `=` as an operand.
-      else if (inline !== undefined) keep(index, inline, arg.slice(0, equals));
+      else if (inline !== undefined) remain.push(inline);
       if (name === 'usage' || name === 'version' || name === 'versions') said[name] = value;
     }
   }
-  return { remain, rest, usage: said.usage, version: said.version || said.versions };
-}
-
-/**
- * A script by its name and the words for it: what rifty's runner reads as npm does. `npm run`
- * without a name lists the scripts; other options are the original's.
- */
-function plainScript(command: string, words: readonly string[]): boolean {
-  const { rest } = takeIgnoreScripts(takeLogLevel(words).rest);
-  const named = command === 'run' ? rest.slice(1) : rest;
-  return (
-    (command !== 'run' || (rest[0] !== undefined && !rest[0].startsWith('-'))) &&
-    scriptWords(named).flags.length === 0
-  );
-}
-
-/** Where `--prefix` is when only log level options are before it, else -1. */
-function leadingPrefix(rest: readonly string[]): number {
-  const at = rest.findIndex((word) => word === '--prefix' || word.startsWith('--prefix='));
-  return takeLogLevel(rest.slice(0, Math.max(at, 0))).rest.length === 0 ? at : -1;
-}
-
-/** Where an install's `--prefix` is, else -1. */
-function installPrefix(rest: readonly string[]): number {
-  const end = rest.indexOf('--');
-  return rest
-    .slice(0, end < 0 ? rest.length : end)
-    .findIndex((word) => word === '-C' || word === '--prefix' || word.startsWith('--prefix='));
+  return {
+    remain,
+    options: names,
+    usage: said.usage,
+    version: said.version || said.versions,
+  };
 }
 
 export function routeNpm(argv: readonly string[]): NpmRoute {
-  const { remain, rest, usage, version } = parseNpmArguments(argv);
+  const { remain, options, usage, version } = parseNpmArguments(argv);
   // These print and stop, whatever the command.
   if (usage || version || remain.length === 0) return { by: 'original' };
   const command = npmCommandName(remain[0]!);
@@ -185,11 +159,10 @@ export function routeNpm(argv: readonly string[]): NpmRoute {
   const refused = command === 'audit' && remain[1] === 'fix' ? 'audit fix' : command;
   if (Object.hasOwn(REFUSED, refused))
     return { by: 'refusal', command: refused, instead: REFUSED[refused]! };
-  const at = INSTALLS.has(command) ? installPrefix(rest) : leadingPrefix(rest);
-  const inline = rest[at]?.startsWith('--prefix=');
-  const prefix = at < 0 ? [] : inline ? [rest[at]!] : ['--prefix', ...rest.slice(at + 1, at + 2)];
-  const words = at < 0 ? rest : [...rest.slice(0, at), ...rest.slice(at + prefix.length)];
-  if (!(SCRIPTS.has(command) ? plainScript(command, words) : INSTALLS.has(command)))
-    return { by: 'original' };
-  return { by: 'rifty', args: [...prefix, command, ...words] };
+  // Rifty's runner takes a script by its name; `npm run` alone lists them, and other options of it
+  // are the original's.
+  const isPlain = (command !== 'run' || remain.length > 1) && options.every(isReadSetting);
+  return INSTALLS.has(command) || (SCRIPTS.has(command) && isPlain)
+    ? { by: 'rifty' }
+    : { by: 'original' };
 }

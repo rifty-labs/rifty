@@ -33,7 +33,7 @@ class ThrewValues extends Map<string, unknown> {
 }
 
 /** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
-function isGap(error: unknown): boolean {
+export function isGap(error: unknown): boolean {
   try {
     return error instanceof NotImplementedError;
   } catch {
@@ -89,8 +89,10 @@ export function cjsNamespaceFor(
   let threw: Map<string, unknown> | undefined;
   for (const name of state.namedValues.keys()) {
     let value: unknown;
+    // Node's snapshot takes own properties alone, and asking `null` for one is its TypeError.
+    const own = record.kind === 'builtin' || Object.hasOwn(outer as object, name);
     try {
-      value = (outer as Record<string, unknown> | null | undefined)?.[name];
+      if (own) value = (outer as Record<string, unknown>)[name];
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.

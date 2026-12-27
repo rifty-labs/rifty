@@ -2013,6 +2013,27 @@ describe('pty-server', () => {
     expect(exit && exit.type === 'pty:exit' && exit.env.FOO).toBe('bar');
   });
 
+  it('`cd -` works in a session opened with what the one before it ended with', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const fileSystem = new MemoryFsSync();
+    for (const dir of ['/work', '/next']) fileSystem.mkdirSync(dir, { recursive: true });
+    const server = createPtyServer({
+      send: (f) => out.push(f),
+      makeShell: (seed) => new Shell({ fileSystem, cwd: seed?.cwd ?? '/', env: seed?.env ?? {} }),
+    });
+    const run = async (sid: string, line: string) => {
+      const tty = { cols: 80, rows: 24, isTTY: true };
+      await server.handleFrame({ type: 'pty:exec', sid, rid: sid, line, ...tty });
+      const exit = out.find((f) => f.type === 'pty:exit' && f.rid === sid);
+      if (exit?.type !== 'pty:exit') throw new Error(`${line} did not exit`);
+      return exit;
+    };
+    server.handleFrame({ type: 'pty:open', sid: 's1', cwd: '/work' });
+    const { cwd, env } = await run('s1', 'cd /next');
+    server.handleFrame({ type: 'pty:open', sid: 's2', cwd, env });
+    expect(await run('s2', 'cd -')).toMatchObject({ code: 0, cwd: '/work' });
+  });
+
   it('passes the pty session id to the shell factory', () => {
     const seen: string[] = [];
     const server = createPtyServer({

@@ -5,9 +5,9 @@ import {
   type InstallScriptHost,
   type InstallScriptPackage,
 } from '@riftydev/npm-client';
-import type { CommandContext, CommandProcess, ForegroundSignals } from '@riftydev/shell';
+import type { CommandProcess, ForegroundSignals } from '@riftydev/shell';
 import { lifecycleEnv, scriptFailureReport } from './npm-lifecycle.ts';
-import { npmLog } from './npm-log.ts';
+import { type NpmOutput, npmLog } from './npm-log.ts';
 import type { NpmSignalListener } from './shell-processes.ts';
 
 /** What a host that starts processes brings. */
@@ -45,7 +45,7 @@ export function installScriptHost(
   starter: PackageScriptStarter,
   options: {
     /** npm's own; its `env` is `npmCommandEnv`. */
-    readonly context: CommandContext;
+    readonly context: NpmOutput;
     /** The project's `allowScripts`. */
     readonly allowScripts: unknown;
   },
@@ -180,7 +180,7 @@ export function unreviewedScripts(
 }
 
 /** Failures that end as npm's: a package's script, `npm ci` over a lock it cannot install. The exit code. */
-export function reportAsNpm(error: unknown, context: CommandContext): number | undefined {
+export function reportAsNpm(error: unknown, context: NpmOutput): number | undefined {
   if (error instanceof Error && (error as { code?: unknown }).code === 'EUSAGE') {
     const lines = ['code EUSAGE', '', ...error.message.split('\n')];
     npmLog(context).error(lines.map((line) => `npm error ${line}`.trimEnd().concat('\n')).join(''));

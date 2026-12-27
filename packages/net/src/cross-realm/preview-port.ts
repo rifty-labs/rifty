@@ -24,7 +24,7 @@ export interface PreviewDispatchStruct {
 export interface CrossRealmPortHandler extends PortHandler {
   /** Takes no new request. One already asked goes on: its server may have closed the port alone. */
   dispose(): void;
-  /** ADR-0086: as `handler(Request)`, without the Request. */
+  /** For the service worker (ADR-0086): no Request, and the answer decoded. */
   dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
 }
 
@@ -46,18 +46,23 @@ export function bridgeCrossRealmPreview(
   let torn = false;
   // A page starts without them (`../page.ts`). Not with the first request: Chromium keeps an `import()`
   // that failed until the page is loaded again.
-  const loaded = Promise.all([import('./loopback.ts'), import('./preview-html.ts')]);
+  const loaded = Promise.all([
+    import('./loopback.ts'),
+    import('./preview-coding.ts'),
+    import('./preview-html.ts'),
+  ]);
   loaded.catch(() => {});
 
   const send = async (
     { url, method, body, browser }: Omit<PreviewDispatchStruct, 'headers'>,
     headers: Iterable<[string, string]>,
+    toWorker: boolean,
     signal = new AbortController().signal,
   ): Promise<Response> => {
     const bytes = method === 'GET' || method === 'HEAD' ? null : body;
     let response: Response | undefined;
     try {
-      const [{ requestSiblingRealm }, { withPageScript }] = await loaded;
+      const [{ requestSiblingRealm }, { withoutCoding }, { withPageScript }] = await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
       response = await requestSiblingRealm(
@@ -65,7 +70,7 @@ export function bridgeCrossRealmPreview(
         {
           url,
           method,
-          // The browser decodes no answer of a service worker.
+          // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
           headers: [...headers].filter(([name]) => name !== 'accept-encoding'),
           body: bytes && new Response(bytes as BodyInit).body,
           signal,
@@ -74,10 +79,12 @@ export function bridgeCrossRealmPreview(
         new Error(`nothing listens on port ${port}`),
         opts.table,
       );
-      if (!response.body || mediaType(response.headers) !== 'text/html') return response;
-      // A file is saved as it was sent.
-      if (browser?.mode === 'navigate' && browser.destination === '') return response;
-      return withPageScript(response, port, prefix);
+      const html = response.body !== null && mediaType(response.headers) === 'text/html';
+      // The page's own `httpGet` decodes for itself, as in Node.
+      if (toWorker || html) response = withoutCoding(response);
+      // A file is saved without the script.
+      const saves = browser?.mode === 'navigate' && browser.destination === '';
+      return html && !saves ? withPageScript(response, port, prefix) : response;
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});
@@ -88,10 +95,10 @@ export function bridgeCrossRealmPreview(
   const handler = (async (request: Request): Promise<Response> => {
     const { url, method, headers, signal } = request;
     const body = torn ? null : request.body && new Uint8Array(await request.arrayBuffer());
-    return send({ url, method, body }, headers, signal);
+    return send({ url, method, body }, headers, false, signal);
   }) as CrossRealmPortHandler;
   Object.defineProperty(handler, kPreviewBridge, { value: true });
-  handler.dispatchStruct = (req) => send(req, Object.entries(req.headers));
+  handler.dispatchStruct = (req) => send(req, Object.entries(req.headers), true);
   handler.dispose = (): void => {
     torn = true;
   };

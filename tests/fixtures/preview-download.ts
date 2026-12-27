@@ -62,9 +62,9 @@ export async function downloadsOf(
   };
   /** What saves nothing: the next download is the first to come. */
   const nothing = async (name: string, act: () => Promise<unknown>) => {
+    const download = next();
     await act();
     const seen = await look();
-    const download = next();
     await link('/plain?after', 'after.txt', 'attached');
     rows[name] = { saved: `then ${await saved(await download)}`, ...seen };
     await look();
@@ -83,11 +83,17 @@ export async function downloadsOf(
   frame = await open('');
 
   await look();
-  for (const file of ['plain', 'attach', 'bare', 'inline', 'star', 'html', 'untyped', 'empty'])
-    for (const name of ['a.txt', ''])
+  const named = ['attach', 'bare', 'inline', 'star', 'unnamed', 'quoted', 'typeless', 'raw'];
+  for (const file of ['plain', ...named, 'html', 'untyped', 'empty'])
+    for (const name of ['a.txt', 'report', ''])
       await row(`${file} as "${name}"`, () => link(`/${file}?q=1#hash`, name, 'attached'));
-  for (const name of ['../b/c.txt', 'a"b;%41 ф.txt', "it's (1)*.txt"])
+  for (const file of ['coded', 'sized', 'codedhtml', 'archive'])
+    for (const name of ['a.txt', 'a.csv.gz', ''])
+      await row(`${file} as "${name}"`, () => link(`/${file}`, name, 'attached'));
+  // The last is a name cut in the middle of an emoji.
+  for (const name of ['../b/c.txt', '..', 'a"b;%41 #1? ф.txt', "it's (1)*.txt", 'cut\ud83d.txt'])
     await row(`plain as "${name}"`, () => link('/plain', name, 'attached'));
+  await row('a path like the prefix', () => link('/preview/5173x', '', 'attached'));
   await row('the root', () => link('/slow/..', '', 'attached'));
   for (const how of ['detached', 'dispatched'])
     await row(how, () => link(`/plain?${how}`, 'a.txt', how));
@@ -101,12 +107,13 @@ export async function downloadsOf(
       await link('/plain?user', 'a.txt');
       await frame.locator('#link').click(options as object);
     });
-  for (const failure of ['e204', 'e404', 'e500', 'gone', 'cut'])
+  for (const failure of ['e204', 'e206', 'e304', 'e404', 'e500', 'gone', 'cut'])
     await row(failure, () => link(`/${failure}`, 'a.txt', 'attached'));
-  for (const to of ['/plain?to', '/plain?to#own', `${own}/html?to#own`])
-    await row(`redirect to ${to.replace(own, 'own ')}`, () =>
-      link(`/redirect?to=${encodeURIComponent(to)}`, 'a.txt', 'attached'),
-    );
+  for (const to of ['/plain?to', '/plain?to#own', '../plain?up', '/файл?to', `${own}/html?to#own`])
+    for (const name of ['a.txt', 'redirect', ''])
+      await row(`redirect to ${to.replace(own, 'own ')} as "${name}"`, () =>
+        link(`/redirect?to=${encodeURIComponent(to)}`, name, 'attached'),
+      );
   // The page is about to leave for the other origin there (`beforeunload`), and stays here: compat.
   await row('redirect to another origin', () =>
     link(`/redirect?to=${encodeURIComponent(`${foreign}/attach`)}`, 'a.txt', 'attached'),
@@ -117,6 +124,8 @@ export async function downloadsOf(
   await row('blob:', () =>
     frame.evaluate(`link(URL.createObjectURL(new Blob(['of the page'])), 'a.txt', 'attached')`),
   );
+  await row('moved by navigate', () => link('/plain', 'a.txt', 'moved by navigate'));
+  await nothing('moved and prevented', () => link('/plain', 'a.txt', 'moved and prevented'));
   await nothing('prevented by click', () => link('/plain', 'a.txt', 'prevented by click'));
   await nothing('prevented by navigate', () => link('/plain', 'a.txt', 'prevented by navigate'));
 
@@ -184,7 +193,8 @@ export async function ownTabSaves(page: Page, url: string): Promise<void> {
   const click = async (path: string) => {
     await tab.goto(new URL(`${url}${path}`, page.url()).href);
     await tab.evaluate('look()');
-    await tab.evaluate(`link('/plain', 'a.txt', 'attached')`);
+    // Relative: with the prefix, that a tab keeps.
+    await tab.evaluate(`link('plain', 'a.txt', 'attached')`);
   };
   const download = tab.waitForEvent('download');
   await click('');
@@ -199,6 +209,40 @@ export async function ownTabSaves(page: Page, url: string): Promise<void> {
     .toContain('frame-src');
   expect(any).toBe(false);
   await tab.close();
+}
+
+/** A frame whose page is gone goes with the next download. */
+export async function frameGoes(page: Page, open: (path: string) => Promise<Frame>): Promise<void> {
+  await page.clock.install();
+  const frames = page.locator('iframe[data-rifty-download]');
+  const save = async (before?: () => Promise<void>) => {
+    const frame = await open('');
+    await before?.();
+    const download = page.waitForEvent('download', { timeout: 5_000 });
+    await frame.evaluate(`link('/plain', 'a.txt', 'attached')`);
+    expect(await saved(await download)).toBe('a.txt: body of plain');
+    return frame;
+  };
+  const frame = await save();
+  await frame.evaluate(() => {
+    setTimeout(() => location.assign('/html'));
+  });
+  await frame.locator('text=body of html').waitFor();
+  await page.clock.fastForward(6 * 60_000);
+  // The host may have its files elsewhere, and a style for its frames.
+  await save(() =>
+    page.evaluate(() => {
+      document.head.append(document.createElement('base'), document.createElement('style'));
+      (document.querySelector('base') as HTMLBaseElement).href = 'http://127.0.0.1:9/';
+      (document.head.lastChild as HTMLStyleElement).textContent = 'iframe { display: block }';
+    }),
+  );
+  expect(await frames.count()).toBe(1);
+  expect(await frames.boundingBox()).toBeNull();
+  await page.evaluate(() => {
+    document.querySelector('base')?.remove();
+    document.head.lastChild?.remove();
+  });
 }
 
 /** The rows of a real Node server in the same browser; it serves until `use` ends. */

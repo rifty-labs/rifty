@@ -9,7 +9,12 @@ const HOST = {
   '@riftydev/io': ['NotImplementedError'],
   '@riftydev/io/internal': ['asyncContext', 'noteBuiltInPrototype'],
   acorn: ['parse'],
-  '../../internal/error-stack-hook.ts': ['addMessageRewrite', 'restoreMessage', 'setSourceColumn'],
+  '../../internal/error-stack-hook.ts': [
+    'addMessageRewrite',
+    'restoreMessage',
+    'setScriptText',
+    'setSourceColumn',
+  ],
   '../../internal/host-function.ts': ['HostFunction'],
   '../../internal/node-received.ts': ['outOfRange'],
   '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
@@ -25,6 +30,7 @@ const HOST = {
   './callsite-projection.ts': ['sourceColumn'],
   './realm-snapshot.ts': ['realmGlobals', 'realmMembers'],
   './script-offsets.ts': ['hostScriptSourceURL'],
+  './types.ts': ['isVmContext'],
 };
 
 await generateHostScript({

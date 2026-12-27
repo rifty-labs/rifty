@@ -146,8 +146,9 @@ export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
 /** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
 /**
- * Page → SW: the fragment, with the link's name behind it, of a request whose answer is saved, not
- * shown. No server sees a fragment, and a redirect keeps it.
+ * Page → SW: the fragment of a request whose answer is saved, not shown. Behind it is the path to
+ * ask for, and the request's own path ends in the link's name: the browser names the file by it. A
+ * link without a name: nothing behind it.
  */
 export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
 

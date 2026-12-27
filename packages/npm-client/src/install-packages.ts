@@ -26,6 +26,7 @@ import {
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { assertNativeSupported, nativeSupported } from './native-gate.ts';
 import { normalizePackageBin } from './package-bin.ts';
+import { KeyNotSentError } from './registry.ts';
 import { assertShimSupported, isPatched } from './shadow-shims.ts';
 import { extractPackageTarGz } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
@@ -76,7 +77,11 @@ export function createDownloads(
       ...{ name: packageName, version, resolved: resolved! },
       ...(integrity && { integrity }),
     };
-    const got: FetchAndUnpackResult = await slots.run(() => fetchAndUnpackToCache(spec, ctx));
+    // npm asks for an alias by its own name.
+    const getTarball = (url: string) => ctx.getTarball(url, name);
+    const got: FetchAndUnpackResult = await slots.run(() =>
+      fetchAndUnpackToCache(spec, { ...ctx, getTarball }),
+    );
     onPackage({ name, version, cacheHit: got.cacheHit });
     const files = await extractPackageTarGz(got.bytes).catch((error) => {
       if (error.code === 'EINVALIDPACKAGETAR' || error.name === 'NotImplementedError') throw error;
@@ -135,37 +140,73 @@ function leaveOut(
   for (const gone of npm.dropOptional(node)) if (!out.has(gone)) out.set(gone, error);
 }
 
-/** npm says nothing of them; rifty has reasons of its own. `unread` has the errors of packages the
- * tree is without. */
+/** `unread`: the errors of packages the tree is without, by the name the registry was asked for. */
+export interface Omissions {
+  readonly dropped: Dropped;
+  readonly unread: ReadonlyMap<string, unknown>;
+}
+
+/** The name and the range of `npm:<name>@<range>`. */
+export function aliasOf(spec: string): readonly [string, string] | undefined {
+  const [, name, range] = /^npm:(@?[^@]+)(?:@(.*))?$/.exec(spec) ?? [];
+  return name === undefined ? undefined : [name, range || '*'];
+}
+
+const platformOf = ({ package: pkg }: ArboristNode) =>
+  pkg as { readonly cpu?: string[]; readonly os?: string[] };
+
+/** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. None
+ * when it is there, or not for this platform. */
+export function omissionOf(
+  { name, spec, to }: ArboristEdge,
+  omissions: Omissions,
+  seen = new Set<ArboristNode>(),
+): unknown {
+  if (!to?.version) return omissions.unread.get(aliasOf(spec)?.[0] ?? name);
+  const own = omissions.dropped.get(to);
+  if (own !== undefined || !to.inert || seen.has(to)) return own;
+  const { cpu, os } = platformOf(to);
+  if (os || !nativeSupported({ cpu })) return undefined;
+  seen.add(to);
+  for (const edge of to.edgesOut.values()) {
+    if (edge.type !== 'prod' && edge.type !== 'peer') continue;
+    const error = omissionOf(edge, omissions, seen);
+    if (error !== undefined) return error;
+  }
+  return undefined;
+}
+
+/** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
   { root, leftOut }: InstallTree,
   policy: TreePolicy,
-  dropped: Dropped,
-  unread: ReadonlyMap<string, unknown>,
+  omissions: Omissions,
+  onWarning?: (line: string) => void,
 ): void {
+  const withoutKey = new Map<string, string>();
   for (const from of [root, ...placedPackages(root)]) {
-    if (isSubstituted(from, policy)) continue;
-    for (const { name, spec, type, to } of from.edgesOut.values()) {
+    if (from.inert || isSubstituted(from, policy)) continue;
+    for (const edge of from.edgesOut.values()) {
+      const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
-      const { cpu, os } = (to?.package ?? {}) as {
-        readonly cpu?: string[];
-        readonly os?: string[];
-      };
-      const error = to?.version ? dropped.get(to) : unread.get(name);
-      if (error !== undefined)
+      const error = omissionOf(edge, omissions);
+      if (error instanceof KeyNotSentError && onWarning)
+        withoutKey.set(error.packageName, error.message);
+      else if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
         );
-      else if (to?.inert && !nativeSupported({ cpu }))
+      else if (to?.inert && !nativeSupported({ cpu: platformOf(to).cpu }))
         console.warn(
           `npm: skipped optional native dependency ${name}@${spec} (expected — rifty runs JS+WASI only, ADR-0051)`,
         );
       else if (to?.inert)
         console.warn(
-          `npm: skipped optional dependency ${name}@${spec} (os: ${JSON.stringify(os)})`,
+          `npm: skipped optional dependency ${name}@${spec} (os: ${JSON.stringify(platformOf(to).os)})`,
         );
     }
   }
+  for (const [name, reason] of withoutKey) onWarning?.(`optional ${name} is left out: ${reason}`);
 }
 
 function refusal(node: ArboristNode, policy: PackagePolicy): unknown {

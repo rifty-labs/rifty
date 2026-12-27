@@ -4,6 +4,7 @@ import { openFrame } from '../browser-unit/fixtures/page-address.ts';
 import {
   downloadFiles,
   downloadsOf,
+  frameGoes,
   ownTabSaves,
   shopFiles,
   shopSaves,
@@ -67,6 +68,7 @@ test('a file is saved as from a real Node server, and the page sees no more of i
     await withNode(browser, async ({ rows, port }) => {
       const open = (path: string) => openFrame(page, `${project.url}${path}`, 'program');
       expect(await downloadsOf(page, open, PORT, port)).toEqual(await rows);
+      await frameGoes(page, open);
     });
     await ownTabSaves(page, project.url);
   } finally {

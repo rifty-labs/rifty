@@ -34,6 +34,16 @@ function link(href, name, how) {
   if (how === 'prevented by click') a.addEventListener('click', (event) => event.preventDefault());
   if (how === 'prevented by navigate')
     navigation.addEventListener('navigate', (event) => event.preventDefault(), { once: true });
+  if (how?.startsWith('moved'))
+    navigation.addEventListener(
+      'navigate',
+      (event) => {
+        history.pushState(null, '', '/moved');
+        seen.push(`cancelled ${event.defaultPrevented}`);
+        if (how === 'moved and prevented') event.preventDefault();
+      },
+      { once: true },
+    );
   if (how === 'dispatched') a.dispatchEvent(new MouseEvent('click'));
   else if (how) a.click();
 }

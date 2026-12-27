@@ -290,7 +290,7 @@ test('keeps the honest ceiling loud and explains each gap on demand', async ({ p
   const chips = page.locator('.ceil-chip');
   await expect(chips).toHaveText([
     '⚠node:https — fetch-backed',
-    '✕raw TCP connect',
+    '✕raw TCP protocols',
     '✕native modules',
     '⚠node:sqlite — in-memory',
     '⚠node:vm — shared built-ins',
@@ -304,7 +304,7 @@ test('keeps the honest ceiling loud and explains each gap on demand', async ({ p
   await tcp.click();
   await expect(tcp).toHaveAttribute('aria-pressed', 'true');
   await expect(note).toHaveText(
-    'raw TCP connect: Raw sockets throw. The HttpFramedSocket is HTTP-framed only.',
+    'raw TCP protocols: A socket carries HTTP/1.1, to your servers and, through fetch, outside. Any other protocol throws.',
   );
   await tcp.click();
   await expect(tcp).toHaveAttribute('aria-pressed', 'false');
