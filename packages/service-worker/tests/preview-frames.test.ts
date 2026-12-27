@@ -197,6 +197,18 @@ describe('a client the SW does not know (it restarted)', () => {
     expect(after.interceptor.isPreviewDocumentClient('new', inner.url)).toBe(true);
   });
 
+  it('is not waited for as the owner when the browser lists it first (it has the focus)', async () => {
+    const shell = host();
+    const taken = vi.fn();
+    const guest = { ...page('guest', 'http://x/preview/5173/'), postMessage: taken };
+    const sw = install([guest, shell]);
+    const answer = sw.fetchEvent('/word.js', { clientId: 'guest', referrer: 'http://x/main.js' });
+    await vi.waitFor(() => expect(sw.interceptor.isPreviewDocumentClient('host')).toBe(false));
+    sw.ready(shell, [5173]);
+    expect(await (await answer)?.text()).toBe('5173 /word.js');
+    expect(taken).not.toHaveBeenCalled();
+  });
+
   it('is the host’s, and says so, when the browser refuses the storage', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refused = { open: () => Promise.reject(new Error('quota')) } as unknown as CacheStorage;

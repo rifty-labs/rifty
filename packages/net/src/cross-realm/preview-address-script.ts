@@ -22,6 +22,7 @@ import {
  * page did in the last ten seconds that may open a window: a click or a submit unless the page
  * cancelled it; `went`, its last navigation to another document; else a window or a frame of its
  * own that is still blank. `watch` covers `about:` children too, they have no script of their own;
+ * a frame's `load` never reaches the window, so that one is on the document;
  * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
  */
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
@@ -56,7 +57,7 @@ const click = (e) => { const link = e.composedPath().find(isLink); if (link) add
 on('click', click);
 on('auxclick', click);
 on('submit', (e) => addForm(e.target, e));
-on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); });
+on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }, doc);
 on('navigate', (e) => { if (!e.destination.sameDocument) went = bare(e.destination.url); }, win.navigation);
 on('navigateerror', () => { went = 0; }, win.navigation);
 const wrap = (owner, name, before) => {

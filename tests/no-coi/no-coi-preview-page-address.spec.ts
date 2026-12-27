@@ -64,7 +64,7 @@ async function openProject(page: Page, files: Record<string, string>, packages =
     serve: (name: string, args: string[], port: number): Promise<string> =>
       sandbox.evaluate(
         async (sandbox, input) => (await sandbox.toolchain.startBin(input)).previewUrl,
-        { cwd: '/app', binPath: bin(name), args, port },
+        { cwd: '/app', binPath: bin(name), args, port, timeoutMs: 60_000 },
       ),
     dispose: () => sandbox.evaluate((sandbox) => sandbox.dispose()),
   };

@@ -77,7 +77,10 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     clientId: string | null,
     port: number,
   ): Promise<Client | null> {
-    const owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    let owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    // The first window may be the program's page: it is listed first when it has the focus.
+    if (!clientId && owner && (await this.#isUntrusted(owner)))
+      owner = (await this.#hostWindow(scope)) ?? owner;
     const registry = this.#registries.get(scope);
     if (clientId || !owner) {
       if (
@@ -115,6 +118,16 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
           !registry?.clientAdvertisedPorts(candidate.id),
       ) as Client | undefined) ?? owner
     );
+  }
+
+  #isUntrusted(client: Client): boolean | Promise<boolean> {
+    return this.#isUntrustedSource?.(client.id, client.url) ?? false;
+  }
+
+  async #hostWindow(scope: ServiceWorkerGlobalScope): Promise<Client | null> {
+    for (const client of await scope.clients.matchAll({ type: 'window' }))
+      if (!(await this.#isUntrusted(client))) return client;
+    return null;
   }
 
   // ADR-0160: which ready windows advertised `port`. 'unique' carries the only
