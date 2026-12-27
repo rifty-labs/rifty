@@ -263,10 +263,20 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
     });
   }
   Object.setPrototypeOf(fn, Object.getPrototypeOf(original));
-  return Object.defineProperties(
-    asOwnPromisified(fn),
-    Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap,
-  );
+  return Object.defineProperties(asOwnPromisified(fn), ownDescriptors(original));
+}
+
+/** An absent module's function: a read of its `prototype` throws its name (ADR-0621 §2). */
+function prototypeThrows(fn: object): boolean {
+  const own = Object.getOwnPropertyDescriptor(fn, 'prototype');
+  return own?.get !== undefined && !own.configurable;
+}
+
+/** The original's, for its wrapper; one whose `prototype` throws leaves the wrapper its own. */
+function ownDescriptors(original: object): PropertyDescriptorMap {
+  const own = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
+  if (prototypeThrows(original)) Reflect.deleteProperty(own, 'prototype');
+  return own;
 }
 
 function asOwnPromisified<F extends object>(fn: F): F {
@@ -308,7 +318,7 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
       (e) => deferTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
   }
-  const descriptors = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
+  const descriptors = ownDescriptors(original);
   // A deleted one throws, as in Node.
   const { length, name } = descriptors as Record<'length' | 'name', PropertyDescriptor>;
   if (typeof length.value === 'number') length.value++;
@@ -350,7 +360,7 @@ export function deprecate<T extends Deprecatable>(
   }
   if (modifyPrototype) {
     Object.setPrototypeOf(deprecated, fn);
-    if (fn.prototype) deprecated.prototype = fn.prototype;
+    if (!prototypeThrows(fn) && fn.prototype) deprecated.prototype = fn.prototype;
     Object.defineProperty(deprecated, 'length', {
       ...Object.getOwnPropertyDescriptor(fn, 'length'),
     });
