@@ -65,7 +65,7 @@ function ConsoleViews() {
 }
 
 function App() {
-  const [draft, setDraft] = useState<UnsavedDocument>();
+  const [drafts, setDrafts] = useState<Array<UnsavedDocument & { id: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [projectOptions, setProjectOptions] = useState(options);
   const [failureOutput, setFailureOutput] = useState('');
@@ -74,12 +74,20 @@ function App() {
   return (
     <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>
-      {draft && (
-        <label>
-          Unsaved changes to {draft.path}
-          <textarea readOnly value={draft.text} />
-        </label>
-      )}
+      {drafts.map((draft) => (
+        <div key={draft.id}>
+          <label>
+            Unsaved changes to {draft.path}
+            <textarea readOnly value={draft.text} />
+          </label>
+          <button
+            type="button"
+            onClick={() => setDrafts((items) => items.filter((item) => item !== draft))}
+          >
+            Dismiss draft
+          </button>
+        </div>
+      ))}
       <CapabilitiesGate
         probeBaseUrl="/rifty/"
         persistence={options.storage.persistence}
@@ -102,7 +110,10 @@ function App() {
               project={project}
               initialPath="/src/message.ts"
               onEditorBusyChange={setBusy}
-              onUnsavedDocument={setDraft}
+              onUnsavedDocument={(draft) => {
+                const recovered = { ...draft, id: crypto.randomUUID() };
+                setDrafts((items) => [...items, recovered]);
+              }}
               onStartupFailureOutput={setFailureOutput}
             >
               <button

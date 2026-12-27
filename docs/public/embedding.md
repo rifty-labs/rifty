@@ -66,8 +66,14 @@ const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
-    '/index.html': '<h1>Hello from rifty</h1>',
     '/vite.config.js': 'export default { clearScreen: false };',
+    '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
+    '/src/main.ts': `import { message } from './message.ts'
+const render = value => { document.querySelector('#app').textContent = value }
+render(message)
+if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(module.message))
+`,
+    '/src/message.ts': 'export const message = "Hello from rifty";\n',
   },
 });
 
@@ -75,7 +81,7 @@ export function Workspace() {
   return (
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
-      <RiftyProvider options={options} project={project} initialPath="/index.html">
+      <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
         <RiftyTerminal className="console" style={{ height: 180 }} />
         <RiftyEditor className="source" />
         <RiftyPreview title="Live preview" className="preview" />
@@ -150,15 +156,16 @@ Save commits the version opened by the editor. The [example](../../apps/embed-ex
 accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
 A conflict leaves your text in place. Copy it before choosing Discard changes,
 which reloads the current project file. Invalid UTF-8 and line endings Monaco
-would normalize on open report an error.
+would normalize on open report an error. If a file has no line breaks,
+Enter inserts LF on every platform.
 
 Hiding the editor retains its draft in the provider. Pass
 `onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
 controls while busy. Save or discard to unlock them. For forced teardown
 or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
 any active save settles. Keep recovery UI outside the provider, as in the
-example. Without this callback, forced teardown logs a warning and loses
-the draft. Page unload requests the browser’s warning while dirty.
+example. Keep each draft until the user dismisses it. Without this callback,
+forced teardown logs a warning and loses the draft. Page unload requests the browser’s warning while dirty.
 
 ## Run the repository example
 

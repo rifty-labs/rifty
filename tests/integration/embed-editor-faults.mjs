@@ -32,6 +32,11 @@ async function closeDuringInstall(browser, url) {
   await expect(page.getByLabel('Unsaved changes to /package.json')).toHaveValue(
     /^draft\{"name":"saved",/u,
   );
+  assert.ok(
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+    ),
+  );
   await page.getByText('Toggle project').click();
   await expect(lines).toContainText('{"name":"saved",', { timeout: 60_000 });
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Ready', { timeout: 120_000 });
@@ -40,7 +45,10 @@ async function closeDuringInstall(browser, url) {
 
 export async function proveEditorFaults(browser, url) {
   await closeDuringInstall(browser, url);
-  const page = await browser.newPage();
+  // Exercise Monaco's Windows default alongside existing CRLF and BOM input.
+  const page = await browser.newPage({
+    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`,
+  });
   const downloads = [];
   page.on('download', (download) => downloads.push(download.suggestedFilename()));
   const errors = [];
@@ -72,7 +80,7 @@ export async function proveEditorFaults(browser, url) {
   assert.deepEqual(assets, []);
   await page.addStyleTag({
     content:
-      '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px }',
+      '.code { border: 3px solid currentColor; text-transform: uppercase; text-align: center; word-spacing: 10px; font-variant: small-caps; font-style: italic; text-shadow: 2px 2px red; direction: rtl }',
   });
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
@@ -91,6 +99,10 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toContainText('α', { useInnerText: true });
   await expect(lines).toHaveCSS('text-align', 'left');
   await expect(lines).toHaveCSS('word-spacing', '0px');
+  await expect(lines).toHaveCSS('font-variant', 'normal');
+  await expect(lines).toHaveCSS('font-style', 'normal');
+  await expect(lines).toHaveCSS('text-shadow', 'none');
+  await expect(lines).toHaveCSS('direction', 'ltr');
   assert.equal(await page.evaluate(() => 'monaco' in window), false);
   await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
@@ -157,6 +169,14 @@ export async function proveEditorFaults(browser, url) {
   assert.deepEqual(await bytes(), [...Buffer.from('external')]);
   await button('Discard changes').click();
   await expect(lines).toContainText('external');
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('more');
+  await saved.click();
+  await expect(page.getByRole('status')).toHaveText('Saved');
+  assert.deepEqual(await bytes(), [...Buffer.from('external\nmore')]);
+
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('recovery');

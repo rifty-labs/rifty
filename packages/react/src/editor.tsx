@@ -48,7 +48,7 @@ function EditorView({
       stylesheet.textContent = monaco.styles;
       const node = document.createElement('div');
       node.style.cssText =
-        'height:100%; text-align:left; text-transform:none; word-spacing:normal; text-indent:0; direction:ltr';
+        'all:initial; display:block; height:100%; direction:ltr; text-align:left';
       const ariaContainerElement = document.createElement('div');
       shadow.replaceChildren(stylesheet, node, ariaContainerElement);
       let escape = false;
@@ -79,7 +79,10 @@ function EditorView({
         instance.dispose();
         shadow.replaceChildren();
       };
-      const value = () => instance.getModel()!.getValue(undefined, true);
+      const model = instance.getModel()!;
+      // With no existing line break, use the guest's LF instead of the host OS default.
+      if (model.getLineCount() === 1) model.setEOL(0 /* EndOfLineSequence.LF */);
+      const value = () => model.getValue(undefined, true);
       if (value() !== text) {
         dispose();
         dispose = undefined;

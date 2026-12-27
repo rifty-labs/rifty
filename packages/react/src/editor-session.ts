@@ -170,11 +170,9 @@ export function createEditorSession(
 
     async close() {
       closed = true;
-      window.removeEventListener('beforeunload', warnOnExit);
-      await saving;
-      if (!file) return;
       try {
-        if (dirty) {
+        await saving;
+        if (dirty && file) {
           if (recover) recover({ path: file.path, text });
           else
             console.error(
@@ -182,7 +180,8 @@ export function createEditorSession(
             );
         }
       } finally {
-        await file.close({ dirty: 'discard' });
+        window.removeEventListener('beforeunload', warnOnExit);
+        await file?.close({ dirty: 'discard' });
       }
     },
   };

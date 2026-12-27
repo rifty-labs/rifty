@@ -66,7 +66,11 @@ function Host() {
           project={active}
           initialPath={location.search === '?manifest' ? '/package.json' : '/file.txt'}
           onEditorBusyChange={(busy) => setForm({ busy })}
-          onUnsavedDocument={setDraft}
+          onUnsavedDocument={(draft) => {
+            if (window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+              throw new Error('Unload warning missing during handoff');
+            setDraft(draft);
+          }}
         >
           {shown && <RiftyEditor className="code" style={style} theme={dark ? 'dark' : 'light'} />}
           <RiftyPreview title="Probe" />

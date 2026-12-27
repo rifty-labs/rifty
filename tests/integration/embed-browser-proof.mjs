@@ -105,6 +105,24 @@ async function interruptFromSibling(browser, url) {
   await expect(button(page, 'Close project')).toBeEnabled();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(page.frameLocator(frame).locator('#app')).toHaveText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('second draft');
+  await page.locator('.xterm-rows').click();
+  await page.keyboard.press('Control+c');
+  const drafts = page.getByLabel('Unsaved changes to /src/message.ts');
+  await expect(drafts).toHaveCount(2, { timeout: 30_000 });
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').first().click();
+  await expect(drafts).toHaveValue('second draft');
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();
 }
 
