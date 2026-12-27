@@ -122,6 +122,7 @@ it('a directory too large to be listed is refused, and ends a subscription it gr
   store.writeFileSync('/w/a.js', new Uint8Array([1, 2, 3]));
   await pass(600);
   expect(heard.splice(0)).toEqual([why]);
+  await parcelWatcher.unsubscribe('/w', callback, options);
   huge = '';
   await parcelWatcher.subscribe('/w', callback, options);
   store.writeFileSync('/w/a.js', new Uint8Array([1]));
@@ -161,7 +162,8 @@ it('is silent of a directory that is itself ignored, and of one made again after
   await parcelWatcher.unsubscribe('/w', callback, options);
 });
 
-// Natively the thread pool decides: 1 run of 10 ends the second `subscribe` before the `unsubscribe`.
+// Natively the thread pool decides: 27 runs of 300 (Node 24.16.0, 2.6.0) ended the second `subscribe`
+// before the `unsubscribe`. So the browser specs compare the answers alone.
 it('calls made at once end in their order, and the last one holds', async () => {
   const order: string[] = [];
   const calls = (['subscribe', 'unsubscribe', 'subscribe'] as const).map((name) =>

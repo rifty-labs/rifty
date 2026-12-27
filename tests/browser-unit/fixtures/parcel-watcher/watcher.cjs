@@ -203,6 +203,16 @@ const others = {
     await unsubscribe();
     return [...calls, ended, await first.unsubscribe()];
   },
+  // Which one ends first the native thread pool decides (`binding.test.ts`).
+  'three calls at once': async (root) => {
+    const mine = () => {};
+    const calls = ['subscribe', 'unsubscribe', 'subscribe'].map((name) =>
+      watcher[name](root, mine),
+    );
+    const answers = await Promise.all(calls.map((call) => failure(() => call)));
+    await watcher.unsubscribe(root, mine);
+    return answers;
+  },
   'one function again, its root gone': async (root) => {
     const { mine, seen, unsubscribe } = await watch(root);
     fs.rmSync(root, { recursive: true });
