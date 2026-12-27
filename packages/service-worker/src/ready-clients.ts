@@ -41,6 +41,8 @@ export interface ReadyClientsRegistry {
   clientAdvertisedPorts(id: string): boolean;
   /** Did this ready client advertise this concrete preview port? */
   clientOwnsPort(id: string, port: number): boolean;
+  /** Did this ready client advertise both ports under one owner token (or none)? */
+  clientOwnsTogether(id: string, port: number, other: number): boolean;
   /**
    * Wait until the given client is ready, or until `timeoutMs` elapses.
    * Resolves with `'ready'` on success, `'timeout'` when the timer fires,
@@ -96,8 +98,9 @@ export function createReadyClientsRegistry(
   const warned = new Set<string>();
   const ownerTokens = new Map<string, string>();
   // ADR-0160: per-clientId advertised preview ports, so falsy-clientId traffic
-  // routes to the window owning the requested port.
-  const portsByClient = new Map<string, Set<number>>();
+  // routes to the window owning the requested port. A page may hold several projects: each port
+  // keeps the token it was named under.
+  const portsByClient = new Map<string, Map<number, string | undefined>>();
   let nextRequestIdCounter = 1;
 
   function markReady(id: string): void {
@@ -152,6 +155,15 @@ export function createReadyClientsRegistry(
     },
     clientOwnsPort(id, port): boolean {
       return ready.has(id) && (portsByClient.get(id)?.has(port) ?? false);
+    },
+    clientOwnsTogether(id, port, other): boolean {
+      const ports = portsByClient.get(id);
+      return (
+        ready.has(id) &&
+        !!ports?.has(port) &&
+        ports.has(other) &&
+        ports.get(port) === ports.get(other)
+      );
     },
     waitForReady(id, timeoutMs): Promise<'ready' | 'timeout' | 'mismatch'> {
       if (mismatched.has(id)) return Promise.resolve('mismatch');
@@ -211,13 +223,15 @@ export function createReadyClientsRegistry(
         ? data.ports.filter((p): p is number => Number.isInteger(p))
         : [];
       if (type === SW_PREVIEW_READY) {
-        if (typeof data.ownerToken === 'string' && data.ownerToken.length > 0) {
-          ownerTokens.set(clientId, data.ownerToken);
-        }
+        const token =
+          typeof data.ownerToken === 'string' && data.ownerToken.length > 0
+            ? data.ownerToken
+            : undefined;
+        if (token !== undefined) ownerTokens.set(clientId, token);
         if (ports.length > 0) {
-          const set = portsByClient.get(clientId) ?? new Set<number>();
-          for (const p of ports) set.add(p);
-          portsByClient.set(clientId, set);
+          const named = portsByClient.get(clientId) ?? new Map<number, string | undefined>();
+          for (const p of ports) named.set(p, token);
+          portsByClient.set(clientId, named);
         }
         markReady(clientId);
       } else if (ports.length > 0) {

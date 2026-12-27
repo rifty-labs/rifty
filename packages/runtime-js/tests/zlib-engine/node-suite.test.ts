@@ -1,9 +1,9 @@
 /**
- * Unit 2 Acceptance 2 (ADR-0573), suite half: Node v24.16.0's own deflate-family
- * `test/parallel/test-zlib*.js` (47; brotli/zstd out of scope), each in its own Node process with
- * `binding.Zlib` and `binding.crc32` swapped for the product's (swap-binding.cjs), under Node's own
+ * Unit 2 Acceptance 2 (ADR-0573), suite half: Node v24.16.0's own deflate and Brotli
+ * `test/parallel/test-zlib*.js` (55; zstd out of scope), each in its own Node process with the zlib
+ * binding's handles and `crc32` swapped for the product's (swap-binding.cjs), under Node's own
  * lib/zlib.js and `stream.Transform`. Every file passes; the files that write through a handle are
- * counted, not assumed (36 write; `test-zlib-crc32.js` calls the product's crc32).
+ * counted, not assumed (44 write; `test-zlib-crc32.js` calls the product's crc32).
  */
 // The child process loads these; imported here so `vitest --changed` relates this test to them.
 import '../../src/zlib-engine/engine';
@@ -20,6 +20,7 @@ import { NODE_FIXTURES } from './harness';
 
 const TSX_CJS = createRequire(import.meta.url).resolve('tsx/cjs');
 const SWAP = fileURLToPath(new URL('./swap-binding.cjs', import.meta.url));
+const BY_TURNS = fileURLToPath(new URL('./timer-by-turns.cjs', import.meta.url));
 // Outside the repo: runtime-js's `"type": "module"` would make Node's CJS tests ESM, and their
 // test/.tmp.N dirs stay out of the tree.
 const root = mkdtempSync(join(tmpdir(), 'zlib-engine-suite-'));
@@ -38,7 +39,7 @@ const NO_WRITE = [
   'test-zlib-deflate-constructors.js',
   'test-zlib-failed-init.js',
   'test-zlib-flush-flags.js',
-  'test-zlib-maxOutputLength.js', // brotli only
+  'test-zlib-invalid-arg-value-brotli-compress.js',
   'test-zlib-not-string-or-buffer.js',
   'test-zlib-object-write.js',
   'test-zlib-unused-weak.js',
@@ -51,6 +52,7 @@ function run(
 ): Promise<{ file: string; ok: boolean; why: string; writes: number; crcs: number }> {
   const src = readFileSync(join(dir, file), 'utf8');
   const flags = (src.match(/^\/\/ Flags: (.*)$/m)?.[1] ?? '').split(/\s+/).filter(Boolean);
+  if (file === 'test-zlib-brotli-16GB.js') flags.push('-r', BY_TURNS);
   const id = ++serial;
   const trace = join(root, `writes.${id}`);
   const env = {
@@ -64,7 +66,7 @@ function run(
       process.execPath,
       [...flags, '--require', TSX_CJS, '-r', SWAP, join(dir, file)],
       { cwd: root, env, timeout: 180_000, maxBuffer: 64 << 20 },
-      (err, _out, stderr) => {
+      (err, out, stderr) => {
         let writes = 0;
         let crcs = 0;
         try {
@@ -74,10 +76,12 @@ function run(
             crcs += c ?? 0;
           }
         } catch {}
+        // The message whole, up to its stack: what an assertion compares stands under its first line.
+        const message = stderr.match(/^\w*Error\b.*?(?=\n +at |$(?!\n))/ms)?.[0];
         const why = err
-          ? (stderr.split('\n').find((l) => /Error|assert|not ok/.test(l)) ?? `exit ${err.code}`)
+          ? `exit ${err.code}: ${message ?? (stderr || out)}`.replace(/\s+/g, ' ')
           : '';
-        res({ file, ok: !err, why: why.trim().slice(0, 200), writes, crcs });
+        res({ file, ok: !err, why: why.trim().slice(0, 400), writes, crcs });
       },
     );
   });
@@ -97,13 +101,13 @@ async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Prom
   return out;
 }
 
-describe("Node v24.16.0's deflate-family test-zlib*.js over the product handle", () => {
-  it('every file passes; 36 of the 47 write through the handle', { timeout: 600_000 }, async () => {
-    expect(files.length).toBe(47);
+describe("Node v24.16.0's deflate and Brotli test-zlib*.js over the product handle", () => {
+  it('every file passes; 44 of the 55 write through the handle', { timeout: 600_000 }, async () => {
+    expect(files.length).toBe(55);
     const results = await pool(files, 8, run);
     expect(results.filter((r) => !r.ok).map((r) => `${r.file}: ${r.why}`)).toEqual([]);
     expect(results.filter((r) => r.writes === 0).map((r) => r.file)).toEqual(NO_WRITE);
-    expect(results.filter((r) => r.writes > 0).length).toBe(36);
+    expect(results.filter((r) => r.writes > 0).length).toBe(44);
     // test-zlib-crc32.js goes through lib/zlib.js's binding.crc32: the product's.
     expect(results.find((r) => r.file === 'test-zlib-crc32.js')?.crcs).toBeGreaterThan(0);
   });

@@ -39,3 +39,16 @@ one line per edit with a line table (a frame between two edits has no exact answ
   (Node 2.5 µs; the CallSites of a guest's hook 35 µs).
 - V8 still writes what no hook sees: the origin of a guest's `eval`, the text after `delete Error.prepareStackTrace`
   (compat modules.md "CJS stack positions", "ESM stack positions").
+
+## Corrections
+
+- 2026-12-27: the record is a compilation's, not a name's, and has its text for `assert(x)`. V8 tells a frame's script
+  by `sourceURL` alone, so while a compilation of that name lives another one gets a name of its own, read back as the
+  file (`ownScriptURL`): before, a function of a reloaded file lost its columns. The record ends with the module's last
+  closure: an outer function captures an object the realm holds weakly, and an unread `error.stack` holds its frames'
+  functions. CommonJS text is the string given to `eval`, which V8 keeps as the script's own, with the edits undone
+  (`original`): no copy. Heap of the loader in Node: 620 modules of `next` 16.5.3 38.7–39.4 → 39.3–40.0 MB, `require('jsdom')` 13.7 → 14.1 MB.
+  `vm.runInThisContext` and `node -e` have no such scope: the newest 16 M characters are kept, and about 100 bytes of
+  name and columns for each text. An engine that calls no `prepareStackTrace` (Firefox) keeps one name for all.
+  Rejected: a checksum and the file read again (a reload has no old file); `toString` of the outer function (it holds
+  the module's bytecode: 1.8 MB for jsdom).

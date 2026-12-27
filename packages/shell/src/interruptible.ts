@@ -1,5 +1,14 @@
 import type { LineReader } from './fds.ts';
-import type { StdinReader } from './types.ts';
+import type { ShellCommand, StdinReader } from './types.ts';
+
+/** Loading the implementation may outlive the command. Check again before it can act. */
+export function lazyCommand(load: () => Promise<ShellCommand>): ShellCommand {
+  return async (args, ctx) => {
+    const run = await load();
+    ctx.signal?.throwIfAborted();
+    return run(args, ctx);
+  };
+}
 
 /**
  * A command's input: a read that names no signal of its own ends with the line, by throwing the

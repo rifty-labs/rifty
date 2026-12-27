@@ -1,10 +1,19 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
-import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
+import { visibleModule } from './cjs-cache.ts';
+import { lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
-import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
+import { cjsNamespaceFor, isGap, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
+import { parseJsonModule } from './json-module.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
-import type { ResolvedModule, Resolver } from './resolver.ts';
+import {
+  type CjsModule,
+  type ModuleRecord,
+  type ModuleRegistry,
+  createModuleRecord,
+} from './registry.ts';
+import { deleteInstances, moduleKey } from './resolved-module-read.ts';
+import { isBrokenEsModule } from './resolver-profile.ts';
+import type { ResolvedModule, ResolvedPath, Resolver } from './resolver.ts';
 
 // Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
 const NODE_NAMES: Record<string, readonly string[] | undefined> = Object.create(null);
@@ -26,25 +35,31 @@ interface FileNamespace {
   primed?: Record<string, unknown>;
   /** An import finished: later ones do not run the file. */
   loaded?: Record<string, unknown>;
+  /** Its names. */
+  names?: ReadonlySet<string>;
 }
 
-interface StaticNameNode {
-  readonly names: Set<string>;
-  readonly reexports: StaticNameNode[];
-  opaque: boolean;
+/** A re-exported file. Its `load` hooks run on `read`: a file whose names are known is not loaded. */
+export interface Reexport {
+  readonly id: string;
+  readonly read: () => ResolvedModule;
+}
+
+interface NamesAhead {
+  readonly written: string;
+  readonly names: ReadonlySet<string>;
 }
 
 export interface CjsInteropAuthority {
-  staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
-  importJob(id: string): Promise<NamespaceBox> | undefined;
+  staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   importBuiltin(id: string): Promise<NamespaceBox>;
   importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox>;
   loadSyncForImport(resolved: ResolvedModule, execute: () => unknown): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   /** Whether an `import()` or a static import has this module's namespace. */
-  imported(id: string): boolean;
-  /** Whether the file's namespace, once made, is of the CommonJS record it has now. */
-  current(id: string): boolean;
+  imported(key: string): boolean;
+  /** `require.cache` got this module, about to run `resolved`: names read before are its own. */
+  published(resolved: ResolvedModule, module: CjsModule): void;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -60,103 +75,100 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
-  /** A re-exported module's text under hooks; null for one Node reads no names of. */
-  readonly reexport?: (
-    specifier: string,
-    from: ResolvedModule,
-  ) => ResolvedModule | null | undefined;
+  /** `require.cache`. */
+  readonly cache: Record<string, CjsModule>;
+  /** Whether `require` hands the file to the `.js` handler: the re-exports Node reads names of. */
+  readonly runsAsJs: (path: string) => boolean;
+  /** A re-export under hooks; null for one Node reads no names of. */
+  readonly reexport?: (specifier: string, from: ResolvedModule) => Reexport | null | undefined;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
   const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
   const importJobs = new Map<string, CjsImportJob>();
   const fileNamespaces = new Map<string, FileNamespace>();
   const builtinIds = new Set<string>();
-  const lexCache = new Map<
-    string,
-    { readonly written: string; readonly result: CjsStaticExports }
-  >();
+  /** Node keeps a CommonJS module's names with the module, whatever its file holds since. */
+  const keptNames = new WeakMap<object, ReadonlySet<string>>();
+  /** Those of files that have not run: they have no module yet. */
+  const namesAhead = new Map<string, NamesAhead>();
 
-  function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
-    const hit = lexCache.get(resolved.id);
-    // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
-    const written = resolved.written ?? resolved.source;
-    if (hit?.written === written) return hit.result;
-    const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { written, result });
-    return result;
+  /** The file's names, if read before; `written`: only as those of this text. */
+  function knownNames(id: string, written?: string): ReadonlySet<string> | undefined {
+    const shown = visibleModule(options.cache, id);
+    if (shown) return keptNames.get(shown);
+    const ahead = namesAhead.get(id);
+    return written === undefined || ahead?.written === written ? ahead?.names : undefined;
   }
 
-  function buildStaticNameNode(
-    resolved: ResolvedModule,
-    nodes: Map<string, StaticNameNode>,
-  ): StaticNameNode {
-    const key = `${resolved.kind}\0${resolved.id}`;
-    const cached = nodes.get(key);
-    if (cached) return cached;
-    const node: StaticNameNode = { names: new Set(), reexports: [], opaque: false };
-    nodes.set(key, node);
-
-    if (resolved.kind === 'esm') {
-      node.opaque = true;
-      return node;
+  /** Node's `cjsPreparseModuleExports`: the names in a file's text, then those of its re-exports. */
+  function namesInFile(resolved: ResolvedModule): ReadonlySet<string> {
+    const { id } = resolved;
+    // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
+    const written = resolved.written ?? resolved.source;
+    // Hooks may give `import` and `require` two texts of one module: the one read first names it.
+    const known = knownNames(id, resolved.hooked === undefined ? written : undefined);
+    if (known) return known;
+    const lexed = lexCjsStaticExports(resolved.source);
+    const names = new Set(lexed.names);
+    // Before the re-exports: one that leads back here gets the names found so far.
+    const shown = visibleModule(options.cache, id);
+    if (shown) keptNames.set(shown, names);
+    else namesAhead.set(id, { written, names });
+    try {
+      for (const specifier of lexed.reexports) {
+        for (const name of namesReexported(specifier, resolved)) names.add(name);
+      }
+    } catch (error) {
+      // As Node, the next import finds the names so far; a gap of rifty's is found again.
+      if (isGap(error)) {
+        namesAhead.delete(id);
+        if (shown) keptNames.delete(shown);
+      }
+      throw error;
     }
-    node.names.add('default');
+    return names;
+  }
+
+  function namesReexported(specifier: string, from: ResolvedModule): Iterable<string> {
+    const hooked = options.reexport?.(specifier, from);
+    if (hooked === null) return [];
+    if (hooked !== undefined) return knownNames(hooked.id) ?? namesInFile(hooked.read());
+    let target: ResolvedPath;
+    try {
+      target = resolver.resolvePath(specifier, { fromFile: from.id, esm: false });
+    } catch {
+      return []; // Node skips one it cannot resolve; a failed read is the import's error.
+    }
+    if (target.kind === 'builtin') return [];
+    const child = resolver.readResolved(target.path);
+    return options.runsAsJs(child.id) ? namesInFile(child) : [];
+  }
+
+  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> {
+    const known = fileNamespaces.get(moduleKey(resolved))?.names;
+    if (known !== undefined) return known;
+    const names = new Set<string>();
+    if (resolved.kind === 'esm') return names;
+    names.add('default');
     if (resolved.kind === 'builtin') {
-      for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
+      for (const name of Object.keys(loadBuiltin(resolved.id))) names.add(name);
       // ADR-0623: every name Node exports links; one the object lacks reads what its property
       // reads (`undefined`), so presence checks on the object see what they saw before.
       const node24 = NODE_NAMES[resolved.id];
-      for (let i = 0; node24 && i < node24.length; i++) node.names.add(node24[i] as string);
-      return node;
+      for (let i = 0; node24 && i < node24.length; i++) names.add(node24[i] as string);
+      return names;
     }
     if (resolved.kind === 'json') {
-      const outer = JSON.parse(resolved.source) as unknown;
+      const outer = parseJsonModule(resolved.source, resolved.id);
       if (outer !== null && typeof outer === 'object') {
-        for (const name of Object.keys(outer)) node.names.add(name);
+        for (const name of Object.keys(outer)) names.add(name);
       }
-      return node;
+      return names;
     }
-    if (resolved.kind === 'text') return node;
-
-    node.names.add('module.exports');
-    const lexed = cachedStaticExports(resolved);
-    for (const name of lexed.names) node.names.add(name);
-    for (const specifier of lexed.reexports) {
-      const hooked = options.reexport?.(specifier, resolved);
-      if (hooked === null) continue;
-      const child = hooked ?? resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      // Node's lexer reads a `.ts` as written, whatever its format.
-      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
-      node.reexports.push(buildStaticNameNode(child, nodes));
-    }
-    return node;
-  }
-
-  function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null {
-    const nodes = new Map<string, StaticNameNode>();
-    const root = buildStaticNameNode(resolved, nodes);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const node of nodes.values()) {
-        for (const child of node.reexports) {
-          if (child.opaque && !node.opaque) {
-            node.opaque = true;
-            changed = true;
-          }
-          for (const name of child.names) {
-            if (name === 'default' || node.names.has(name)) continue;
-            node.names.add(name);
-            changed = true;
-          }
-        }
-      }
-    }
-    return root.opaque ? null : root.names;
-  }
-
-  function knownNames(resolved: ResolvedModule): ReadonlySet<string> {
-    return staticImportNames(resolved) ?? new Set();
+    if (resolved.kind === 'text') return names;
+    names.add('module.exports');
+    for (const name of namesInFile(resolved)) names.add(name);
+    return names;
   }
 
   function builtinRecord(id: string, outer: Record<string, unknown>): ModuleRecord {
@@ -178,7 +190,9 @@ export function createCjsInteropAuthority(options: {
     if (cached?.kind === 'builtin' && cached.outer === outer) return cached.promise;
     const resolved: ResolvedModule = { id, kind: 'builtin', source: '', packageRoot: null };
     const promise = Promise.resolve(
-      boxNamespace(cjsNamespaceFor(builtinRecord(id, outer), undefined, knownNames(resolved))),
+      boxNamespace(
+        cjsNamespaceFor(builtinRecord(id, outer), undefined, staticImportNames(resolved)),
+      ),
     );
     importJobs.set(id, { kind: 'builtin', outer, promise });
     return promise;
@@ -193,24 +207,42 @@ export function createCjsInteropAuthority(options: {
     return file;
   }
 
+  /** A URL with a query or hash has a namespace of its own over the file's one run, as in Node. */
+  const namespaceOf = (
+    record: ModuleRecord,
+    file: FileNamespace,
+    resolved: ResolvedModule,
+    names: ReadonlySet<string>,
+  ) => {
+    file.names = names;
+    // Not there yet where a guest's getter on `require.cache` gave the module.
+    keptNames.set(record, names);
+    namesAhead.delete(resolved.id);
+    return cjsNamespaceFor(
+      resolved.suffix === undefined
+        ? record
+        : Object.create(record, { cjsNamespace: { writable: true } }),
+      file.primed,
+      names,
+    );
+  };
+
   function loadedNamespace(
     resolved: ResolvedModule,
     execute: () => unknown,
   ): Record<string, unknown> {
     // Taken before the run: `invalidate()` during it starts a new one.
-    const file = fileNamespace(resolved.id);
+    const file = fileNamespace(moduleKey(resolved));
     if (file.loaded) return file.loaded;
+    // Before the run, as Node: the body may register a handler or enter a cycle itself.
+    const names = resolved.kind === 'json' ? undefined : staticImportNames(resolved);
     const earlier = cjsRecord(resolved.id);
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
-    // Its hook compiled ES module text.
-    if (record?.kind === 'esm' && record.state === 'loaded') {
-      // Node: `import` is loading this very ES module.
-      if (record !== earlier) throw requireCycleError(resolved.id);
-      file.loaded = record.exports;
-      return file.loaded;
-    }
-    if (!record || !Object.is(record.exports, exports)) {
+    const isEsm = record?.kind === 'esm' && record.state === 'loaded';
+    // Its hook compiled ES module text. Node: `import` is loading this very ES module.
+    if (isEsm && record !== earlier) throw requireCycleError(resolved.id);
+    if (!record || isEsm || !Object.is(record.exports, exports)) {
       // The registry does not hold what `require.cache` answered: a later run of the file, one
       // that threw, or an entry the guest assigned.
       record = createModuleRecord(resolved.id, resolved.kind);
@@ -220,35 +252,42 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    file.loaded = cjsNamespaceFor(record, file.primed, knownNames(resolved));
+    file.loaded = namespaceOf(record, file, resolved, names ?? staticImportNames(resolved));
     return file.loaded;
   }
 
   function importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox> {
-    const cachedJob = importJobs.get(resolved.id);
+    const cachedJob = importJobs.get(moduleKey(resolved));
     if (cachedJob) return cachedJob.promise;
 
     const captured = cjsRecord(resolved.id);
-    const file = fileNamespace(resolved.id);
+    const file = fileNamespace(moduleKey(resolved));
     let resolveJob!: (box: NamespaceBox) => void;
     let rejectJob!: (error: unknown) => void;
     const promise = new Promise<NamespaceBox>((resolve, reject) => {
       resolveJob = resolve;
       rejectJob = reject;
     });
-    importJobs.set(resolved.id, { kind: 'module', promise });
+    importJobs.set(moduleKey(resolved), { kind: 'module', promise });
 
     if (captured?.state === 'loading' && captured.kind !== 'esm') {
+      let names: ReadonlySet<string>;
+      try {
+        names = staticImportNames(resolved);
+      } catch (error) {
+        rejectJob(error);
+        return promise;
+      }
       // One checkpoint observes that exact synchronous require generation.
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            file.loaded = cjsNamespaceFor(captured, file.primed, knownNames(resolved));
+            file.loaded = namespaceOf(captured, file, resolved, names);
             resolveJob(boxNamespace(file.loaded));
             return;
           }
           if (captured.state === 'errored') {
-            const currentJob = importJobs.get(resolved.id);
+            const currentJob = importJobs.get(moduleKey(resolved));
             if (currentJob?.promise !== promise) {
               rejectJob(
                 captured.error ??
@@ -271,6 +310,9 @@ export function createCjsInteropAuthority(options: {
     try {
       resolveJob(boxNamespace(loadedNamespace(resolved, execute)));
     } catch (error) {
+      // A text that does not parse leaves nothing at its URL, as in Node.
+      if (resolved.kind === 'json' || isBrokenEsModule(resolved.source))
+        importJobs.delete(moduleKey(resolved));
       rejectJob(error);
     }
     return promise;
@@ -282,7 +324,11 @@ export function createCjsInteropAuthority(options: {
   ): Record<string, unknown> {
     if (resolved.kind === 'builtin') {
       const outer = loadBuiltin(resolved.id);
-      return cjsNamespaceFor(builtinRecord(resolved.id, outer), undefined, knownNames(resolved));
+      return cjsNamespaceFor(
+        builtinRecord(resolved.id, outer),
+        undefined,
+        staticImportNames(resolved),
+      );
     }
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge bypassed the ESM job graph: ${resolved.id}`);
@@ -293,25 +339,32 @@ export function createCjsInteropAuthority(options: {
   function primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
     if (resolved.kind === 'builtin') {
       const outer = loadBuiltin(resolved.id);
-      return cjsNamespaceFor(builtinRecord(resolved.id, outer), undefined, knownNames(resolved));
+      return cjsNamespaceFor(
+        builtinRecord(resolved.id, outer),
+        undefined,
+        staticImportNames(resolved),
+      );
     }
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge requested a non-ESM namespace: ${resolved.id}`);
     }
-    const file = fileNamespace(resolved.id);
+    const file = fileNamespace(moduleKey(resolved));
     if (file.loaded) return file.loaded;
-    file.primed ??= primeCjsNamespace(resolved.kind, knownNames(resolved));
+    file.primed ??= primeCjsNamespace(resolved.kind, staticImportNames(resolved));
     return file.primed;
   }
 
   return {
     staticImportNames,
-    imported: (id) => importJobs.has(id) || fileNamespaces.get(id)?.loaded !== undefined,
-    current(id) {
-      const loaded = fileNamespaces.get(id)?.loaded;
-      return loaded === undefined || cjsRecord(id)?.cjsNamespace === loaded;
+    imported: (key) => importJobs.has(key) || fileNamespaces.get(key)?.loaded !== undefined,
+    published(resolved, module) {
+      const { id, hooked, source, written = source } = resolved;
+      const ahead = namesAhead.get(id);
+      // Another text of the file: Node had the names on a module the program has evicted since.
+      if (ahead && (hooked !== undefined || ahead.written === written))
+        keptNames.set(module, ahead.names);
+      namesAhead.delete(id);
     },
-    importJob: (id) => importJobs.get(id)?.promise,
     importBuiltin,
     importCjs,
     loadSyncForImport,
@@ -328,12 +381,12 @@ export function createCjsInteropAuthority(options: {
       if (id === undefined) {
         importJobs.clear();
         fileNamespaces.clear();
-        lexCache.clear();
       } else {
-        importJobs.delete(id);
-        fileNamespaces.delete(id);
-        lexCache.delete(id);
+        deleteInstances(importJobs, id);
+        deleteInstances(fileNamespaces, id);
       }
+      // Whole: a file's names hold those of its re-exports. A module that ran keeps its own.
+      namesAhead.clear();
     },
   };
 }

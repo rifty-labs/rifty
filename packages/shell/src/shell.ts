@@ -38,6 +38,7 @@ import {
   outputsOf,
   redirected,
   rootFds,
+  untilClosed,
   untouched,
   writerOf,
 } from './fds.ts';
@@ -49,7 +50,7 @@ import { type ShellCompletionResult, createShellCompleter } from './language-ser
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
-import { physicalCwd, programDirName } from './program-dirs.ts';
+import { programDirName } from './program-dirs.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -61,7 +62,7 @@ import {
 import type { Command, Source } from './script-tree.ts';
 import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Interrupted, Jump, Replaced, Return, State } from './shell-state.ts';
+import { Exit, Interrupted, Jump, Replaced, Return, State, inherited } from './shell-state.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -210,18 +211,11 @@ export class Shell {
     this.shName = options.shName;
     this.process = options.process ?? false;
     this.name = options.shName ?? 'bash';
-    const env = options.env ?? {};
+    const given = { env: options.env ?? {}, cwd: normalizePath(options.cwd ?? '/') };
+    const { env, cwd, exported } = this.program
+      ? { ...given, exported: Object.keys(given.env) }
+      : inherited(given, this.shName === undefined, () => this.activeFileSystem());
     const vars = Object.entries(this.vars(env));
-    const exported = Object.keys(env);
-    let cwd = normalizePath(options.cwd ?? '/');
-    if (this.shName !== undefined) {
-      // dash keeps an inherited `PWD` that names the cwd (getcwd's); its programs get it either way.
-      const at = (path: string) => physicalCwd(this.activeFileSystem(), path);
-      cwd = at(cwd);
-      if (env.PWD?.startsWith('/') && at(env.PWD) === cwd) cwd = env.PWD;
-      vars.push(['PWD', cwd]);
-      exported.push('PWD');
-    }
     const { params, options: flags = [] } = options.sh ?? {};
     const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
@@ -246,9 +240,7 @@ export class Shell {
       {
         move: (path, ctx) => {
           const state = this.states.get(ctx) ?? this.state;
-          state.vars.set('OLDPWD', state.vars.get('PWD') ?? state.cwd).set('PWD', path);
-          if (this.shName !== undefined) state.exported.add('OLDPWD').add('PWD');
-          state.cwd = path;
+          state.move(path, this.shName === undefined);
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
         previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
@@ -310,8 +302,10 @@ export class Shell {
     return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
+  /** What a terminal keeps of its session; where it is it keeps by itself. */
   envSnapshot(): Record<string, string> {
-    return this.state.env();
+    const { PWD, ...own } = this.state.env();
+    return own;
   }
 
   registerCommand(name: string, cmd: ShellCommand): void {
@@ -566,6 +560,7 @@ export class Shell {
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
   private async runShLine(line: string, sh: ShLine, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
+    ctx.lendOutput?.();
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
       return await runForegroundSh(ctx, async (scope) => {
@@ -642,12 +637,18 @@ export class Shell {
     const { foreground } = options;
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
+    let closed = false;
+    let lent = false;
+    const output = untilClosed(() => closed && !lent);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
       env: call.env,
-      stdout: writerOf(fds, 1),
-      stderr,
+      stdout: output(writerOf(fds, 1)),
+      stderr: output(stderr),
+      lendOutput: () => {
+        lent = true;
+      },
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
@@ -681,20 +682,20 @@ export class Shell {
         // Validate rich exits while command errors still use the shell's clean
         // diagnostic path rather than leaking a host stack.
         shellCommandExitCode(raced);
+        // An output hook can abort synchronously, before the race starts.
+        closed = signal.aborted && !options.awaitAbortSettlement;
         return raced;
       }
-      if (!options.awaitAbortSettlement) {
-        // Prompt-abort hosts detach from a non-cooperative handler; supervise
-        // physical children with awaitAbortSettlement instead.
-        void running.then(undefined, () => {});
-        throw new Interrupted();
-      }
+      // abortRace already observes a detached handler's eventual rejection.
+      if (!options.awaitAbortSettlement) throw new Interrupted();
       const settled = await running;
       shellCommandExitCode(settled);
       // A `sh` dies by the key itself; after `exec` it is the program.
       const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
       throw new Interrupted(died ? undefined : settled);
     } catch (err) {
+      // A return, a supervised one after the abort too, can leave a report pending (npm durability).
+      closed = !(err instanceof Interrupted && options.awaitAbortSettlement);
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();

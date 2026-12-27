@@ -5,7 +5,7 @@ import type { ReplicaAdmissionEvent } from './opfs-replica-types.ts';
 import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { chunkedFileStream } from './opfs.ts';
-import { normalizeAbsolute } from './path.ts';
+import { assertLinkTarget, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
 class ReplicaVfs implements Vfs {
@@ -78,6 +78,19 @@ class ReplicaVfs implements Vfs {
     );
   }
 
+  async symlink(target: string, path: string): Promise<void> {
+    const normalized = normalizeAbsolute(path);
+    assertLinkTarget(target, normalized);
+    return this.native(normalized, 'file', () =>
+      this.sync().persistMutation(() => this.sync().symlinkSync(target, normalized)),
+    );
+  }
+
+  async readlink(path: string): Promise<string> {
+    const normalized = normalizeAbsolute(path);
+    return this.read(normalized, 'file', () => this.store.readlink(normalized));
+  }
+
   async chmod(path: string, mode: number): Promise<void> {
     const normalized = normalizeAbsolute(path);
     return this.native(normalized, 'file', () =>
@@ -129,6 +142,7 @@ export async function createReplicaPair(
   options: {
     readonly ioReportTimeoutMs?: number;
     readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
+    readonly dirs?: readonly string[];
   },
 ): Promise<{
   readonly vfs: Vfs;
@@ -140,10 +154,19 @@ export async function createReplicaPair(
     options.ioReportTimeoutMs,
     options.onAdmission,
   );
+  const now = Date.now();
+  // `dirs` are only in the live tree, under what was restored: each opening makes them again until a
+  // mutation at one saves it.
+  const initialImage = [
+    ...(options.dirs ?? []).map(
+      (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
+    ),
+    ...images,
+  ];
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {
-    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage: images });
+    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage });
   } catch (error) {
     store.closeAfter(Promise.resolve());
     throw error;

@@ -9,7 +9,7 @@
  * worker realms (a raw WASI guest skips both). So every Node worker realm —
  * owner shell, dev-server child, node-entry CLI, AND the worker_threads pthread
  * children Rolldown's `@emnapi/*` WASI binding spawns — is shaped before the
- * entry evaluates.
+ * entry evaluates. The no-COI toolchain Worker takes the `TextDecoder` one alone (ADR-0694).
  *
  * Two shims, both forced by running real Rolldown-in-browser:
  *   - `global === globalThis` — Node parity; `@emnapi/*` references bare `global`

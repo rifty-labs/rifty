@@ -220,7 +220,7 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only exact copied QuickJS, SQLite, amaro, node-crypto and zlib binaries', () => {
+  it('admits only exact copied QuickJS, SQLite, amaro, node-crypto, zlib and Brotli binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
@@ -230,6 +230,7 @@ describe('esbuild carrier retirement', () => {
       ['amaro.wasm', '../../packages/runtime-js/src/typescript/generated/amaro.wasm'],
       ['node-crypto.wasm', '../../packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'],
       ['zlib.wasm', '../../packages/runtime-js/src/zlib-engine/generated/zlib.wasm'],
+      ['brotli.wasm', '../../packages/runtime-js/src/zlib-engine/generated/brotli.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);
@@ -268,20 +269,14 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits the exact lexer literal while rejecting unknown adjacent inline WASM', () => {
+  it("rejects cjs-module-lexer's inlined wasm: assets carry its JS lexer", () => {
     const source = readFileSync(
       new URL(
         '../../packages/runtime-js/node_modules/cjs-module-lexer/dist/lexer.mjs',
         import.meta.url,
       ),
-      'utf8',
     );
-    const literal = source.match(/AGFzbQ[A-Za-z0-9+/]*={0,2}/u)?.[0];
-    expect(literal).toHaveLength(29_556);
-    const allowed = `export const lexer = ${JSON.stringify(literal)};`;
-    expect(assetViolations('lexer.js', Buffer.from(allowed))).toEqual([]);
-    const unknown = 'export const unknown = "AGFzbQEAAAA=";';
-    expect(assetViolations('lexer.js', Buffer.from(allowed + unknown))).toContainEqual(
+    expect(assetViolations('lexer.js', source)).toContainEqual(
       expect.stringContaining('inline WebAssembly base64 prefix'),
     );
   });

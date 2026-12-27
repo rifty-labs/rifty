@@ -6,16 +6,16 @@
 import { guestMaxCpus, realmRecord } from '@riftydev/io';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 
-// Shared by every copy of runtime-js in the realm: the engine's getter, before the guest's.
+// Shared by every copy of runtime-js in the realm: the engine's getter on the engine's `navigator`
+// (a program may replace the global one: vitest's jsdom does).
 const HOST_GETTER = Symbol.for('rifty.runtime-js.host-hardware-concurrency.v1');
 const { apply } = Reflect;
 const { min } = Math;
 
 /** The host reading (the OS boundary): the engine's `hardwareConcurrency`, else 1. */
 function hostCpus(): number {
-  if (typeof navigator === 'undefined') return 1;
-  const host = (realmRecord as { [HOST_GETTER]?: (this: unknown) => unknown })[HOST_GETTER];
-  const value = host === undefined ? navigator.hardwareConcurrency : apply(host, navigator, []);
+  const read = (realmRecord as { [HOST_GETTER]?: () => unknown })[HOST_GETTER];
+  const value = read === undefined ? globalThis.navigator?.hardwareConcurrency : read();
   return typeof value === 'number' ? value : 1;
 }
 
@@ -28,13 +28,14 @@ export function guestCpuCount(): number {
  * realm): the accessor stays where the engine put it, keeps its receiver check, answers the count.
  */
 export function installGuestHardwareConcurrency(): void {
-  if (typeof navigator === 'undefined' || Object.hasOwn(realmRecord, HOST_GETTER)) return;
+  const { navigator } = globalThis;
+  if (navigator === undefined || Object.hasOwn(realmRecord, HOST_GETTER)) return;
   for (let p: object | null = Object.getPrototypeOf(navigator); p; p = Object.getPrototypeOf(p)) {
     const descriptor = Object.getOwnPropertyDescriptor(p, 'hardwareConcurrency');
     if (descriptor === undefined) continue;
     const host = descriptor.get;
     if (host === undefined || !descriptor.configurable) return;
-    Object.defineProperty(realmRecord, HOST_GETTER, { value: host });
+    Object.defineProperty(realmRecord, HOST_GETTER, { value: () => apply(host, navigator, []) });
     const { get } = Object.getOwnPropertyDescriptor(
       {
         get hardwareConcurrency() {

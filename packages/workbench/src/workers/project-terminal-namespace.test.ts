@@ -5,10 +5,13 @@ import {
   type VfsMutationGuard,
   type VfsMutationIntent,
 } from '@riftydev/vfs';
-import { createMemoryFs, linkStore } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkStore, setWriteCount, writeCount } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
-import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
+import {
+  ProjectTerminalFsSync,
+  createProjectTerminalNamespace,
+} from './project-terminal-namespace.ts';
 
 const ROOT = '/.rifty/workbench/v2/projects/project-a/tree';
 // These rows pin the project-at-`/` mapping (ADR-0280 seam); ADR-0531 rows cover the mounts.
@@ -534,4 +537,18 @@ it('rejects an alias to a read-only twin before submitting any worktree targets'
       await check(['/home/project/first', '/home/project/lib/x']);
     }),
   ).rejects.toMatchObject({ code: 'EROFS', path: '/.rifty/twins/pkg/x' });
+});
+
+it('a mounted twin moves the count a poll of fs.watch asks for: nothing is written (ADR-0701)', () => {
+  setWriteCount(() => 0);
+  const store = seededProject();
+  store.mkdirSync('/cached/twin', { recursive: true });
+  const view = new ProjectTerminalFsSync(store, createGuestLayout('/home/project', ROOT));
+  const before = writeCount();
+  view.mountTwin('/.rifty/twins/pkg@1/node_modules/pkg', '/cached/twin');
+  const mounted = writeCount();
+  expect(mounted).not.toBe(before);
+  view.mountTwin('/.rifty/twins/pkg@1/node_modules/pkg', '/cached/twin');
+  expect(writeCount()).toBe(mounted);
+  setWriteCount(() => null);
 });

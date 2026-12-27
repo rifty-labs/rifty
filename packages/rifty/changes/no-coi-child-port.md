@@ -1,0 +1,2 @@
+- no-COI `toolchain.startBin`: the port may be opened by a process the bin started, at any depth, so `next dev --webpack` starts and its page is in the preview; a bin that opens and closes the port first, looking for a free one (`react-router-serve`), is waited for. They were refused: `did not listen on port`, `is not live` (ADR-0693).
+- no-COI `toolchain.startBin` waits 30 s for the port, not 10 s, or its new `startupTimeoutMs`, which the refusal names: real `next dev` needs up to 11 s on a slow machine. A bin that ends first is still refused at once (ADR-0693).

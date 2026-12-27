@@ -10,6 +10,7 @@ import {
   createEsmJob,
   currentJob,
   dropPreparation,
+  hasEsmJob,
   isActivelyEvaluating,
   observeAsyncJob,
   rebuildExports,
@@ -25,18 +26,26 @@ import {
 } from './esm-job-state.ts';
 import type { AsyncGraph, EsmJob, EsmLoaderDeps, PreparedEsm, SyncGraph } from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
+import type { ModuleRecord } from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 export type { EsmLoaderDeps } from './esm-job-types.ts';
 export { rebuildExports } from './esm-job-state.ts';
 
+/** The record of an ES module; a CommonJS run of the file before it was rewritten leaves the name. */
+function recordOf(resolved: ResolvedModule, { registry }: EsmLoaderDeps): ModuleRecord | undefined {
+  const record = registry.get(moduleKey(resolved));
+  if (record?.state !== 'loaded' || hasEsmJob(registry, record.id)) return record;
+  registry.invalidate(record.id);
+}
+
 function getOrCreateDependencyJob(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
   mode: 'async' | 'sync',
 ): { readonly job: EsmJob; readonly created: boolean } {
-  const existingRecord = deps.registry.get(moduleKey(resolved));
+  const existingRecord = recordOf(resolved, deps);
   if (existingRecord) {
     const job = currentJob(existingRecord, deps);
     if (job) return { job, created: false };
@@ -301,7 +310,11 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
       crossedAsyncBoundary = true;
       await owner;
     }
-    if (!crossedAsyncBoundary) await Promise.resolve();
+    // Node 24.16.0: an import instantiates on its fourth turn and evaluates on its fifth, behind
+    // the jobs queued since it began.
+    if (!crossedAsyncBoundary) for (let turn = 0; turn < 4; turn += 1) await undefined;
+    for (const job of graph.jobs.values()) job.instantiated = true;
+    if (!crossedAsyncBoundary) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
     releaseAsyncGraph(graph);
@@ -309,37 +322,38 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
 }
 
 /**
- * Modules (`moduleKey`) a refused `require()` reached. Node keeps their `ModuleJobSync`s, instantiated, and a later
+ * Modules by `moduleKey` that a refused `require()` read. Node keeps their `ModuleJobSync`s, instantiated, and a later
  * `import()` of one settles on that module's own status, not its cycle root's
  * (lib/internal/modules/esm/module_job.js `ModuleJobSync.run`, v24.16.0).
  */
-const requiredIdsByRegistry = new WeakMap<EsmLoaderDeps['registry'], Set<string>>();
+const requiredByRegistry = new WeakMap<EsmLoaderDeps['registry'], Map<string, ResolvedModule>>();
 
-function requiredIds(deps: EsmLoaderDeps): Set<string> {
-  let ids = requiredIdsByRegistry.get(deps.registry);
-  if (!ids) {
-    ids = new Set();
-    requiredIdsByRegistry.set(deps.registry, ids);
+function requiredOf({ registry }: EsmLoaderDeps): Map<string, ResolvedModule> {
+  let required = requiredByRegistry.get(registry);
+  if (!required) {
+    required = new Map();
+    requiredByRegistry.set(registry, required);
   }
-  return ids;
+  return required;
 }
 
 /** `loader.invalidate(id?)`: a new generation of the module has no refused `require()` behind it. */
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const weakMapGet = WeakMap.prototype.get;
-const setHas = Set.prototype.has;
+const mapGet = Map.prototype.get;
 
 /** Asked on every import of a file not read as ESM: guest code may have replaced the methods. */
-export function isRefusedRequire(registry: EsmLoaderDeps['registry'], id: string): boolean {
-  const ids = safeReflectApply(weakMapGet, requiredIdsByRegistry, [registry]) as
-    | Set<string>
-    | undefined;
-  return ids !== undefined && (safeReflectApply(setHas, ids, [id]) as boolean);
+export function refusedRequire(
+  registry: EsmLoaderDeps['registry'],
+  key: string,
+): ResolvedModule | undefined {
+  const required = safeReflectApply(weakMapGet, requiredByRegistry, [registry]);
+  return required && safeReflectApply(mapGet, required, [key]);
 }
 
 export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: string): void {
-  if (id === undefined) requiredIdsByRegistry.delete(registry);
-  else deleteInstances(requiredIdsByRegistry.get(registry) ?? new Set(), id);
+  if (id === undefined) requiredByRegistry.delete(registry);
+  else deleteInstances(requiredByRegistry.get(registry) ?? new Map(), id);
 }
 
 /**
@@ -357,11 +371,11 @@ function ownStatusResult(job: EsmJob): Promise<NamespaceBox> | undefined {
 
 /** Import-side entry: one promise and one evaluation authority per ESM record. */
 export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promise<NamespaceBox> {
-  const existing = deps.registry.get(moduleKey(resolved));
+  const existing = recordOf(resolved, deps);
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
-      if (requiredIds(deps).has(moduleKey(resolved))) {
+      if (requiredOf(deps).has(moduleKey(resolved))) {
         const own = ownStatusResult(job);
         if (own) return own;
       }
@@ -370,8 +384,6 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
         void runAsyncGraph(job, deps, false);
       return job.promise;
     }
-    if (existing.state === 'loaded') return Promise.resolve(boxNamespace(existing.exports));
-    if (existing.state === 'errored') return Promise.reject(existing.error);
   }
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
   const job = createEsmJob(record, resolved, 'async');
@@ -381,7 +393,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
 
 /** Node 24 synchronous require(ESM) entry. */
 export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unknown {
-  const existing = deps.registry.get(moduleKey(resolved));
+  const existing = recordOf(resolved, deps);
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
@@ -400,19 +412,24 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
         throw failed ? job.cycleRoot?.error : job.error;
       }
+      const waits = job.mode === 'async' && (job.phase === 'preparing' || job.phase === 'prepared');
+      if (waits && !job.instantiated) throw requireRaceError(resolved.id);
       if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+      if (waits) {
+        // Node `job.runSync()`: the import finds it evaluated.
+        evaluateSyncJob(job, deps, new Set());
+        return requireResult(job);
+      }
       if (isActivelyEvaluating(job) || job.mode === 'sync') throw requireCycleError(resolved.id);
       throw requireRaceError(resolved.id);
     }
     if (existing.kind !== 'esm' && existing.state === 'loading') {
       throw requireCycleError(resolved.id);
     }
-    if (existing.state === 'loaded') return existing.exports;
-    if (existing.state === 'errored') throw existing.error;
   }
 
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
-  const root = createEsmJob(record, resolved, 'sync');
+  const root = createEsmJob(record, requiredOf(deps).get(record.id) ?? resolved, 'sync');
   const graph: SyncGraph = { owned: new Set([root]), visiting: new Set() };
   try {
     prepareSyncGraph(root, deps, graph);
@@ -423,7 +440,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   }
   if (graphHasTopLevelAwait(root, deps, new Set())) {
     const error = requireAsyncModuleError(resolved.id);
-    for (const job of graph.owned) requiredIds(deps).add(moduleKey(job.resolved));
+    for (const job of graph.owned) requiredOf(deps).set(moduleKey(job.resolved), job.resolved);
     rollbackJobs(graph.owned, deps, error);
     throw error;
   }

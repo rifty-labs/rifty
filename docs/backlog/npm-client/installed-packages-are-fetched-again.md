@@ -32,8 +32,8 @@ A tarball that does not come:
   | `.bin/opt` removed | removed | stays, command made again |
   | the command's file removed | removed | stays, no command |
 
-Without a lock the registry is also asked for the metadata of each installed package: npm writes a lock
-without `resolved` and `integrity` there.
+Without a lock, and with a tree record that is out of date, the registry is also asked for the metadata of
+each installed package: npm writes a lock without `resolved` and `integrity` there.
 
 ## Next
 
