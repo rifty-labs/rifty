@@ -60,6 +60,10 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
   not named yet is waited for, two rounds at most and only if pages of the last run are alive; it got
   a 503 at once before.
+- **A redirect** (`service-worker/src/preview-redirect.ts`): `Location` with a loopback address and a port
+  that the owner who answered serves leads to that port's address in the preview; without the prefix
+  if the request came without it and the port is the same. Any other port or host is left as sent. In
+  the SW, on the way to the browser: a client inside the project reads the server's own header.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
@@ -77,7 +81,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - Hosts that read `frame.contentWindow.location` see the program's address: no prefix, no port.
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
-  host, `performance` names the prefixed URL in a frame's first document, a tab of its own.
+  host, `performance` names the prefixed URL in a frame's first document, a tab of its own, no CORS
+  between ports, a link or `location.href` with `http://localhost:<port>`.
 - Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is
   not measured. Without the Navigation API both stay as they were.
 - Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the

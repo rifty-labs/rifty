@@ -51,6 +51,7 @@
 import {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_ADDRESS_TIMING,
+  buildPreviewPath,
   normalizePreviewPrefix,
   parsePreviewPath,
 } from '@riftydev/io';
@@ -249,6 +250,7 @@ export function createPreviewInterceptor(
     const url = new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
     if (url.origin !== scopeOrigin) return;
+    const direct = matchPreviewUrl(url.pathname, previewPrefix);
     const navigates = request.mode === 'navigate';
     const route = (
       match: { port: number; path: string },
@@ -264,6 +266,12 @@ export function createPreviewInterceptor(
           ownerClientId,
           binding,
           transportErrorToken,
+          // A page without its prefix stays without it.
+          (port) =>
+            scopeOrigin +
+            (port === match.port && !direct
+              ? ''
+              : buildPreviewPath(port, previewPrefix).slice(0, -1)),
         ).then((response) => forEventSource(request, response, transportErrorToken));
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
@@ -272,7 +280,6 @@ export function createPreviewInterceptor(
     const known = frames.get(clientId) ?? frames.get(resultingClientId);
     const knownFrame = known === 'host' ? undefined : known;
 
-    const direct = matchPreviewUrl(url.pathname, previewPrefix);
     if (direct) {
       const frameClientId = resultingClientId || clientId;
       let ownerClientId: string | null = frameClientId || null;

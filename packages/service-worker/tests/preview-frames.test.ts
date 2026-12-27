@@ -26,18 +26,18 @@ interface FakeClient {
 }
 
 /** The program's answer names what reached it. */
-function host(): FakeClient {
+function host(id = 'host', location?: string): FakeClient {
   return {
-    id: 'host',
+    id,
     type: 'window',
     url: 'http://x/',
     frameType: 'top-level',
     postMessage(message, transfer = []) {
       const { request } = message as { request: { port: number; url: string } };
       (transfer[0] as MessagePort).postMessage({
-        status: 200,
+        status: location === undefined ? 200 : 302,
         statusText: '',
-        headers: {},
+        headers: location === undefined ? {} : { location },
         body: new TextEncoder().encode(`${request.port} ${new URL(request.url).pathname}`),
       });
     },
@@ -434,6 +434,44 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('network');
     expect(sw.fetchEvent('/api/x', { clientId: 'host' })).toBeUndefined();
+  });
+});
+
+describe('a redirect to `http://localhost:3000/x` by the program at 5173', () => {
+  const byGuest = { clientId: 'guest', referrer: 'http://x/preview/5173/' };
+  const location = async (answer: Promise<Response> | undefined) =>
+    (await answer)?.headers.get('location');
+
+  it('leads to that port in the preview once its own host names it', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const sw = install([shell, page('guest', 'http://x/live/5173/')], undefined, '/live/');
+    sw.ready(shell, [5173]);
+    vi.useFakeTimers();
+    const answer = location(sw.fetchEvent('/api', byGuest));
+    // A SW that has just restarted waits for the port to be named.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+    sw.ready(shell, [3000]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await answer).toBe('http://x/live/3000/x');
+  });
+
+  it('is left as it is when only a project of another tab listens there', async () => {
+    const shell = host('host', 'http://localhost:3000/x');
+    const other = host('other');
+    const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    sw.ready(other, [3000]);
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://localhost:3000/x');
+  });
+
+  it('keeps the form of address the request had when it leads to its own port', async () => {
+    const shell = host('host', '/login');
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173]);
+    expect(await location(sw.fetchEvent('/api', byGuest))).toBe('http://x/login');
+    expect(await location(sw.fetchEvent('/preview/5173/', { clientId: 'host' }))).toBe(
+      'http://x/preview/5173/login',
+    );
   });
 });
 
