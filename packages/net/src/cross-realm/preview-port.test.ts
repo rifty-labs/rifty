@@ -4,7 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { deflateSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from '../net.ts';
@@ -139,21 +139,21 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     await expect(reader.read()).rejects.toThrow('gone');
   });
 
-  it('refuses html with an undecodable content-encoding LOUD (no silent uninjected pass)', async () => {
+  it.each([
+    ['br', 'text/html'],
+    ['zstd', 'application/json'],
+    ['gzip, br', 'text/plain'],
+  ])('refuses %s of %s LOUD: nothing here decodes it', async (coding, type) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const headers = { 'content-type': type, 'content-encoding': coding };
     cleanup.add(
-      serveSiblingRealms(5115, async () => {
-        return new Response(new Uint8Array([1, 2, 3]), {
-          status: 200,
-          headers: { 'content-type': 'text/html', 'content-encoding': 'br' },
-        });
-      }),
+      serveSiblingRealms(5115, async () => new Response(new Uint8Array([1, 2, 3]), { headers })),
     );
-    const handler = bridgeCrossRealmPreview(5115);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
+    const response = await bridgeCrossRealmPreview(5115)(new Request('http://preview.local/'));
     expect(response.status).toBe(502);
-    expect(await response.text()).toContain('content-encoding');
+    expect(await response.text()).toContain(`content-encoding "${coding.replace('gzip, ', '')}"`);
+    expect(errors).toHaveBeenCalledOnce();
+    errors.mockRestore();
   });
 
   // `привет` in windows-1251 between ASCII. The page reads each as it reads what Node sends (Chromium 148).
@@ -217,21 +217,33 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     }
   });
 
-  it('leaves content-encoded non-HTML byte-identical', async () => {
-    const compressedish = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02]);
-    cleanup.add(
-      serveSiblingRealms(5116, async () => {
-        return new Response(compressedish, {
-          status: 200,
-          headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5116);
-    cleanup.add(handler.dispose);
+  // All codings beside live Node: `tests/browser-unit/preview-coded.spec.ts`.
+  it('decodes what is no HTML too, and leaves its headers', async () => {
+    const coded = gzipSync(deflateRawSync('{"a":1}'));
+    const headers = {
+      'content-type': 'application/json',
+      'content-encoding': 'deflate, gzip',
+      'content-length': String(coded.byteLength),
+    };
+    cleanup.add(serveSiblingRealms(5116, async () => new Response(coded, { headers })));
+    const response = await bridgeCrossRealmPreview(5116)(new Request('http://preview.local/'));
+    expect(Object.fromEntries(response.headers)).toMatchObject(headers);
+    expect(await response.json()).toEqual({ a: 1 });
+  });
 
-    const response = await handler(new Request('http://preview.local/'));
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(compressedish);
+  it('a page that leaves a coded answer ends it at the server', async () => {
+    const left = Promise.withResolvers<unknown>();
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new Uint8Array(gzipSync('one'))),
+      cancel: left.resolve,
+    });
+    const headers = { 'content-type': 'text/plain', 'content-encoding': 'gzip' };
+    cleanup.add(serveSiblingRealms(5125, async () => new Response(body, { headers })));
+    const response = await bridgeCrossRealmPreview(5125)(new Request('http://preview.local/'));
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('one');
+    await reader.cancel();
+    await left.promise;
   });
 
   it('does not double-inject an already-marked document', async () => {

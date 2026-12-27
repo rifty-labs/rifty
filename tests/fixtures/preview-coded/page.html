@@ -1,0 +1,86 @@
+<!doctype html><html><head></head><body><script type="module">
+/** No answer is one too. */
+const soon = (what) => Promise.race([what, new Promise((resolve) => setTimeout(resolve, 5_000, 'nothing'))]);
+const url = (name) => `/answer?name=${encodeURIComponent(name)}`;
+const HEADERS = ['content-type', 'content-length', 'content-encoding', 'content-range', 'etag'];
+const headers = (get) => HEADERS.map((name) => get(name)).join(' | ');
+/** Short: the text. Long: its length and hash. */
+const told = (bytes) => {
+  if (bytes.length > 200) return `${bytes.length} ${bytes.reduce((hash, byte) => (hash * 31 + byte) | 0, 0)}`;
+  return new TextDecoder().decode(bytes);
+};
+const read = async (answer) => {
+  if (answer.body === null) return null;
+  const parts = [];
+  try {
+    for await (const part of answer.body) parts.push(part);
+  } catch (error) {
+    return `${error.name} after ${parts.length > 0 ? 'some' : 'nothing'}`;
+  }
+  return told(new Uint8Array(await new Blob(parts).arrayBuffer()));
+};
+const asked = async (name, init) => {
+  const answer = await fetch(url(name), { cache: 'no-store', ...init }).catch((error) => error);
+  if (answer instanceof Error) return answer.name;
+  return [answer.status, headers((header) => answer.headers.get(header)), await read(answer)];
+};
+const xhr = (name) => new Promise((resolve) => {
+  const request = new XMLHttpRequest();
+  request.open('GET', url(name));
+  request.onload = () => resolve([request.status, headers((header) => request.getResponseHeader(header)), request.responseText]);
+  request.onerror = () => resolve('error');
+  request.send();
+});
+const loaded = (name, attributes) => soon(new Promise((resolve) => {
+  const element = Object.assign(document.createElement(name), attributes);
+  element.onload = () => resolve(element);
+  element.onerror = () => resolve('error');
+  document.body.append(element);
+}));
+
+const answers = {};
+for (const name of await (await fetch('/names')).json()) answers[name] = { get: await soon(asked(name)), head: await soon(asked(name, { method: 'HEAD' })) };
+
+const lines = async () => {
+  const reader = (await fetch('/lines?name=lines')).body.pipeThrough(new TextDecoderStream()).getReader();
+  const seen = [(await reader.read()).value];
+  await fetch('/next?name=lines');
+  for (let part = await reader.read(); !part.done; part = await reader.read()) seen.push(part.value);
+  return seen;
+};
+const events = () => new Promise((resolve) => {
+  const source = new EventSource('/events?name=events');
+  const seen = [];
+  source.onmessage = ({ data }) => {
+    seen.push(data);
+    fetch('/next?name=events');
+    if (seen.length === 2) { source.close(); resolve(seen); }
+  };
+  source.onerror = () => { source.close(); resolve([...seen, 'error']); };
+});
+const left = async () => {
+  const gone = new AbortController();
+  const answer = await fetch('/lines?name=gone', { signal: gone.signal });
+  const { value } = await answer.body.getReader().read();
+  gone.abort();
+  return [new TextDecoder().decode(value), await (await fetch('/left')).text()];
+};
+const cut = async () => read(await fetch('/cut'));
+await loaded('script', { src: url('script') });
+await loaded('link', { rel: 'stylesheet', href: url('style') });
+const image = await loaded('img', { src: url('image') });
+const frame = await loaded('iframe', { src: url('plain') });
+globalThis.result = {
+  answers,
+  xhr: { gzip: await soon(xhr('gzip')), 'gzip twice': await soon(xhr('gzip twice')), 'text said to be gzip': await soon(xhr('text said to be gzip')) },
+  lines: await soon(lines()),
+  events: await soon(events()),
+  left: await soon(left()),
+  cut: await soon(cut()),
+  script: globalThis.loaded,
+  module: await import(url('module')).then((module) => module.default, (error) => error.name),
+  style: getComputedStyle(document.body).color,
+  image: image.naturalWidth,
+  document: frame.contentDocument?.body.textContent,
+};
+</script></body></html>

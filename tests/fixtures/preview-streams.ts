@@ -22,10 +22,14 @@ export const previewStreamFiles = filesOf('preview-streams');
 /** The same of whole documents: their charsets, their codings and what is wrong with those. */
 export const previewDocumentFiles = filesOf('preview-documents');
 
+/** Bodies in every `content-encoding`, asked for by nobody. */
+export const previewCodedFiles = filesOf('preview-coded');
+
 export const previewStreamsInNode = (browser: Browser, query: string) =>
   inNode(browser, 'preview-streams', query);
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
+export const previewCodedInNode = (browser: Browser) => inNode(browser, 'preview-coded', '');
 
 /** The same page of a real Node server in the same browser. */
 async function inNode(browser: Browser, name: string, query: string): Promise<unknown> {
