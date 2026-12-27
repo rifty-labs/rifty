@@ -9,18 +9,20 @@ import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
+// `node:assert`'s own failures: jest quotes the program's line, no frame of rifty's.
+const asserts = join(process.cwd(), 'tests/fixtures/assert-report/equal.test.js');
 const projects = [
   {
     title: 'jest 29.7: node, jsdom and happy-dom environments',
     fixtures: 'tests/no-coi/fixtures/jest',
     lock: 'nocoi-jest',
-    total: 'Tests:       2 failed, 10 passed, 12 total',
+    total: 'Tests:       12 failed, 11 passed, 23 total',
   },
   {
     title: 'jest 30 and ts-jest: node and jsdom environments',
     fixtures: 'tests/browser-unit/fixtures/jest-30',
     lock: 'bu-jest-30',
-    total: 'Tests:       5 failed, 8 passed, 13 total',
+    total: 'Tests:       15 failed, 9 passed, 24 total',
   },
 ];
 const commands = ['npx jest', 'npx jest --runInBand'];
@@ -66,6 +68,8 @@ for (const { title, fixtures, lock: name, total } of projects)
     if (lock !== undefined) files['package-lock.json'] = lock;
     for (const file of await readdir(fixtures))
       files[file] = await readFile(join(fixtures, file), 'utf8');
+
+    files['equal.test.js'] = await readFile(asserts, 'utf8');
 
     const native: Run[] = [];
     const cwd = await mkdtemp(join(tmpdir(), 'rifty-jest-'));

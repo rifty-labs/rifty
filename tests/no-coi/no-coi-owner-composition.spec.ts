@@ -142,9 +142,13 @@ test('an absent part refuses while the program is still held', async ({ page, br
   // An op that waited for what runs a program hangs here: the deadline is past this test's timeout.
   test.setTimeout(60_000);
   const held: Route[] = [];
+  const asked = Promise.withResolvers<void>();
   await page.route('**/workers/no-coi-owner-program.ts*', (route) => {
     held.push(route);
+    asked.resolve();
   });
+  // The refusals need no network: unawaited, they can end before the browser reports the request.
+  await page.exposeFunction('programAsked', () => asked.promise);
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
     async ({ root, worker }) => {
@@ -158,6 +162,7 @@ test('an absent part refuses while the program is still held', async ({ page, br
       });
       try {
         await sandbox.fs.writeFile('/app/package.json', '{"name":"app","version":"1.0.0"}\n');
+        await (globalThis as unknown as { programAsked(): Promise<void> }).programAsked();
         const install = await sandbox.toolchain
           .install({ cwd: '/app', registryUrl: 'http://127.0.0.1:1/npm-registry' })
           .then(

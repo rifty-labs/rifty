@@ -142,6 +142,7 @@ export async function createReplicaPair(
   options: {
     readonly ioReportTimeoutMs?: number;
     readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
+    readonly dirs?: readonly string[];
   },
 ): Promise<{
   readonly vfs: Vfs;
@@ -153,10 +154,19 @@ export async function createReplicaPair(
     options.ioReportTimeoutMs,
     options.onAdmission,
   );
+  const now = Date.now();
+  // `dirs` are only in the live tree, under what was restored: each opening makes them again until a
+  // mutation at one saves it.
+  const initialImage = [
+    ...(options.dirs ?? []).map(
+      (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
+    ),
+    ...images,
+  ];
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {
-    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage: images });
+    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage });
   } catch (error) {
     store.closeAfter(Promise.resolve());
     throw error;

@@ -107,8 +107,9 @@ property — the `files` layout's parallel per-path lanes — keeps fsync strict
    request, on OPFS one own commit later (≤ ~0.66 s if as large).
 4. **Errors.** A batch's failure enters the ledger (ADR-0425): an fsync
    then waits (§1; the owner realm's `fsyncSync` answers in the call instead)
-   and is `EIO` for that file or a file under a failed directory, and the `flush()` report — so the no-COI command-end flush and
-   Workbench receipts — is dirty. `close` reports nothing, as Linux local
+   and is `EIO` for that file, a file under a failed directory or the directory a
+   failed path is in (its entry and time went with it), and the `flush()`
+   report — so the no-COI command-end flush and Workbench receipts — is dirty. `close` reports nothing, as Linux local
    filesystems. The fsync that was answered before the failure stays answered
    (as Linux: the error goes to the next one). The program went on past it,
    and a later batch alone (a journal's delete) would land without the lost
@@ -203,3 +204,5 @@ root and grew while the disk refused: three review rounds of one class.)
 - 2026-12-26 — Consequences «SDK `stopResident()`/`dispose()` (no flush, unchanged)»: `stopResident()`
   now flushes the window's fsync'd writes, with `restart()`'s bounds (ADR-0377 correction
   2026-12-26); `dispose()` unchanged.
+- 2026-12-27 — same Consequences, for `dispose()`: it flushes them too, with the same bounds (ADR-0377
+  correction 2026-12-27).

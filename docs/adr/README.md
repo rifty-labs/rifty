@@ -164,7 +164,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
 | 0686 | An ES module is one instance per URL; its path stays its file |
+| 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
+| 0701 | A poll of fs.watch asks how often the store was written |
 
 ### runtime-wasi
 
@@ -202,6 +204,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
+| 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 | 0703 | A main program without isolation has Node's global names only |
 
 ### service-worker
@@ -218,6 +221,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
 | 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
+| 0690 | A preview page sees its own address |
 
 ### npm-client
 
@@ -327,6 +331,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
 | 0635 | A project opens without its packages, and the user restores them |
+| 0695 | Run the first Workbench install in the terminal on request |
 
 ### toolchain-build
 
@@ -524,6 +529,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
+| 0693 | A port of a startBin program is one its own processes have open |
+| 0694 | A program without isolation has SharedArrayBuffer for one thread |
 
 ## Superseded (removed)
 
@@ -688,6 +695,7 @@ superseded.
 | 0352 engine code loading | 0352 / note 2026-12-17 | QuickJS code is fetched lazily, together with its WASM; the loaded engine is in the realm table |
 | 0352 dynamic host bootstrap / publish-before-import proof | 0352 / note 2026-08-11 | static sealed entry admits one-shot init only after listener install and host URL publication |
 | 0351 no-other-pre-entry-consumer proof clause | 0351 / note 2026-08-11 | physical node-eval parity wrapper awaits runtime readiness; product registrations remain direct |
+| 0348 §2 second lexer pass, ESM re-export ceiling | 0687 / note 2026-12-27 | Node's lexer keeps a name another assignment gives, and its loader takes no name from an ES module behind a CommonJS re-export |
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |
 | 0009 unconditional async-wrapper assumption | 0348 / note 2026-08-10 | one AST transform feeds async import and synchronous require evaluators |
 | 0030 raw ArrayBuffer copy/deferred clauses | 0350 / note 2026-08-11 | ArrayBuffer and SharedArrayBuffer inputs alias backing storage; typed arrays still copy |

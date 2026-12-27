@@ -1,5 +1,6 @@
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { registerBuiltins } from '@riftydev/io';
 import { installHttpRegistry } from '@riftydev/net';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
@@ -12,13 +13,22 @@ import { createProxiedRegistryClient } from './registry-fetch.ts';
 // As every worker entry does.
 registerBuiltins([baseBuiltins]);
 
-/** The embedder's proxy of `https://packages.test`: it answers `/registry/…`, 404 but for `open`. */
+/** The embedder's proxy of `https://packages.test`: it answers `/registry/…`, 404 but for `open`;
+ * `/moved/<status>` is signed and sent to another host, which answers with it. */
 const seen: { readonly url: string; readonly headers: string }[] = [];
 let server: Server;
 let base: string;
 beforeAll(async () => {
   server = createServer((request, response) => {
     seen.push({ url: request.url!, headers: JSON.stringify(request.headers) });
+    const [, moved] = /^\/moved\/(\d+)/.exec(request.url!) ?? [];
+    if (moved) {
+      const { port } = server.address() as AddressInfo;
+      const location = `http://localhost:${port}/${moved}?signature=${SECRET}`;
+      return response.writeHead(302, { location }).end();
+    }
+    const [, status] = /^\/(\d+)\?/.exec(request.url!) ?? [];
+    if (status) return response.writeHead(Number(status)).end();
     const found = /(?:\/|%2F)open(?:-1\.0\.0\.tgz)?$/.test(request.url!);
     response.writeHead(found ? 200 : 404).end('{"name":"open","versions":{}}');
   });
@@ -69,12 +79,15 @@ it.each([
 });
 
 it('a registry in a directory of the connected host goes through the proxy too', async () => {
-  const { registry, own } = await registryWith('@acme:registry=https://packages.test/npm/\n');
+  const { registry, own } = await registryWith(
+    `@acme:registry=https://packages.test/npm/\n//packages.test/:_authToken=${SECRET}\n`,
+  );
   // The resolver has the packages of the whole host.
   expect(own).toBe(true);
   await registry.getPackument('@acme/open');
   await registry.getPackument('open');
   expect(seen.map(({ url }) => url)).toEqual(['/registry/npm/@acme%2Fopen', '/registry/open']);
+  for (const { headers } of seen) expect(headers).not.toContain(SECRET);
 });
 
 it('a private package of the connected registry: says that the key was not sent', async () => {
@@ -82,12 +95,50 @@ it('a private package of the connected registry: says that the key was not sent'
     `//registry.npmjs.org/:_authToken=${SECRET}\nregistry=https://registry.npmjs.org/\n`,
   );
   await expect(registry.getPackument('@acme/secret')).rejects.toThrow(
-    /^Failed to fetch packument @acme\/secret: 404: the key for https:\/\/registry\.npmjs\.org\/ was not sent, it would pass through the registry proxy$/,
+    /^Failed to fetch packument @acme\/secret: 404: the key of npm's settings for https:\/\/registry\.npmjs\.org\/ was not sent: the request goes through the registry proxy$/,
   );
   // The address of `.npmrc`, not the embedder's `https://packages.test`.
   await expect(
     registry.getTarball('https://registry.npmjs.org/@acme/secret/-/secret-1.0.0.tgz'),
-  ).rejects.toThrow(/404: the key for https:\/\/registry\.npmjs\.org\/ was not sent/);
+  ).rejects.toThrow(
+    /404: the key of npm's settings for https:\/\/registry\.npmjs\.org\/ was not sent/,
+  );
+});
+
+it('the address of the proxy with another scheme is the proxy', async () => {
+  const { host } = new URL(base);
+  const { registry } = await registryWith(`//${host}/:_authToken=${SECRET}\n`);
+  await registry.getTarball(`https://${host}/registry/open/-/open-1.0.0.tgz`);
+  expect(seen.map(({ url }) => url)).toEqual(['/registry/open/-/open-1.0.0.tgz']);
+  expect(seen[0]!.headers).not.toContain(SECRET);
+});
+
+it.each([
+  [401, true, ', which gets no key'],
+  [403, true, ', which gets no key'],
+  [404, true, ', which gets no key'],
+  [410, true, ''],
+  [404, false, ''],
+])('a host the registry sends to answers %i, a key: %s', async (status, hasKey, end) => {
+  const { host, port } = new URL(base);
+  const key = hasKey ? `//${host}/:_authToken=${SECRET}\n` : '';
+  const { registry } = await registryWith(`registry=http://${host}/\n${key}`);
+  const at = `http://${host}/moved/${status}`;
+  const error = await registry.getTarball(at).catch((failure) => failure);
+  expect(error.message).toBe(
+    `Failed to fetch tarball ${at}: ${status}: http://${host}/ sends to http://localhost:${port}/${end}`,
+  );
+  expect(inspect(error)).not.toContain(SECRET);
+});
+
+it('a query of the registry’s address is not in the error', async () => {
+  const { host } = new URL(base);
+  const { registry } = await registryWith(`registry=http://${host}/npm?token=${SECRET}\n`);
+  await expect(registry.getPackument('closed')).rejects.toThrow(
+    `Failed to fetch packument closed: 404: http://${host}/npm`,
+  );
+  const error = await registry.getPackument('closed').catch((failure) => failure);
+  expect(inspect(error)).not.toContain(SECRET);
 });
 
 it('an address that is not one is named without its text', async () => {
@@ -98,24 +149,16 @@ it('an address that is not one is named without its text', async () => {
   );
 });
 
-it.each([
-  ['a key', '', `//127.0.0.1:9/:_authToken=${SECRET}\n`, '//127.0.0.1:9/:_authToken'],
-  ['a login in the address', `joe:${SECRET}@`, '', 'registry'],
-])(
-  '%s is refused by its name and its file, before any request',
-  async (_name, login, key, says) => {
-    const { registry } = await registryWith(`registry=http://${login}127.0.0.1:9/\n${key}`);
-    const words = `Not implemented: npm.registry-key (${says} in /app/.npmrc: npm would send a login to http://127.0.0.1:9/, rifty does not yet)`;
-    await expect(registry.getPackument('open')).rejects.toThrow(words);
-    await expect(registry.getTarball('http://127.0.0.1:9/open.tgz')).rejects.toThrow(
-      key === '' ? 'is down' : words,
+it.each([`_authToken=${SECRET}я`, `_authToken=${SECRET}\u0001`])(
+  'a key that cannot be sent is refused without its text: %j',
+  async (key) => {
+    const { registry } = await registryWith(
+      `registry=http://127.0.0.1:9/\n//127.0.0.1:9/:${key}\n`,
     );
+    const error = await registry.getPackument('open').catch((failure) => failure);
+    expect(error.message).toBe(
+      'the key for http://127.0.0.1:9/ has a character no HTTP header can carry',
+    );
+    expect(error.cause).toBeUndefined();
   },
 );
-
-it('a login in the address of the lock is refused by its file', async () => {
-  const { registry } = await registryWith('');
-  await expect(registry.getTarball(`http://joe:${SECRET}@127.0.0.1:9/open.tgz`)).rejects.toThrow(
-    '(resolved in package-lock.json: npm would send a login to http://127.0.0.1:9/, rifty does not yet)',
-  );
-});

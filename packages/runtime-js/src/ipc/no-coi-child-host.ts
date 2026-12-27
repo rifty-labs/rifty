@@ -35,8 +35,38 @@ const END_RPC = 'no-coi-child.end';
 /** By token: how to end it; `null`: its end overtook its start, which then starts nothing. */
 const hosted = new Map<string, (() => void) | null>();
 
-/** `siblings`: the tokens its parent started, which end with that parent. */
-export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string>): void {
+/** By token: the ports a child has open, and the child of the owner's realm it descends from. */
+const listening = new Map<string, { readonly root: string; readonly ports: readonly number[] }>();
+const portWatches = new Set<() => void>();
+
+function setPorts(token: string, root: string, ports: readonly number[]): void {
+  if (ports.length > 0) listening.set(token, { root, ports });
+  else if (!listening.delete(token)) return;
+  for (const changed of [...portWatches]) changed();
+}
+
+/** Ports of the children this realm starts from now on, and of theirs. */
+export function noCoiChildPorts(): {
+  list(): number[];
+  /** `changed`: any child opened or closed one. Returns how to stop. */
+  watch(changed: () => void): () => void;
+} {
+  const before = new Set(hosted.keys());
+  return {
+    list: () =>
+      [...listening.values()].filter(({ root }) => !before.has(root)).flatMap(({ ports }) => ports),
+    watch(changed) {
+      portWatches.add(changed);
+      return () => void portWatches.delete(changed);
+    },
+  };
+}
+
+/** `parent`: the hosted child that asks; its children end with it. */
+export function hostNoCoiChild(
+  request: NoCoiChildRequest,
+  parent?: { readonly root: string; readonly children: Set<string> },
+): void {
   const { token, init, transfer, events } = request;
   const refuse = (message: string | null): void => {
     if (message !== null) events.postMessage({ type: 'error', message });
@@ -64,6 +94,7 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
     refuse(error instanceof Error ? error.message : String(error));
     return;
   }
+  const root = parent?.root ?? token;
   const children = new Set<string>();
   const host = new MessageChannel();
   let live = true;
@@ -74,11 +105,12 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
     caller.end();
     host.port1.close();
     events.close();
-    siblings?.delete(token);
+    parent?.children.delete(token);
     for (const child of [...children]) endNoCoiChild(child);
+    setPorts(token, root, []);
   };
   hosted.set(token, end);
-  siblings?.add(token);
+  parent?.children.add(token);
   worker.addEventListener('error', (event) => {
     event.preventDefault();
     // After its end the lane is closed: nothing more reaches the parent.
@@ -93,10 +125,19 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
   };
   worker.addEventListener('message', ready);
   host.port1.onmessage = (event: MessageEvent) => {
-    const [lane, ...ports] = event.ports;
-    const frame = event.data as { token?: unknown; init?: unknown; end?: unknown } | null;
+    const [lane, ...transfer] = event.ports;
+    const frame = event.data as {
+      token?: unknown;
+      init?: unknown;
+      end?: unknown;
+      ports?: unknown;
+    } | null;
     if (typeof frame?.end === 'string') {
       endNoCoiChild(frame.end);
+      return;
+    }
+    if (Array.isArray(frame?.ports)) {
+      setPorts(token, root, frame.ports);
       return;
     }
     // A start it sent before its end is not delivered: the port is closed.
@@ -105,8 +146,8 @@ export function hostNoCoiChild(request: NoCoiChildRequest, siblings?: Set<string
       return;
     }
     hostNoCoiChild(
-      { token: frame.token, init: frame.init as NoCoiChildInit, transfer: ports, events: lane },
-      children,
+      { token: frame.token, init: frame.init as NoCoiChildInit, transfer, events: lane },
+      { root, children },
     );
   };
 }

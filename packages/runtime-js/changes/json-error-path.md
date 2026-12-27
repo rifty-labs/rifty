@@ -1,0 +1,3 @@
+- A JSON file that does not parse names itself in the error, by `require`, `import` and `node <file>`: `<path>: Unexpected token …`, as in Node.
+- A `package.json` that is broken or half-saved stops `node`, `require` and `import` with Node's `ERR_INVALID_PACKAGE_CONFIG: Invalid package config <path>.`; it was read as an absent one. What Node skips in it (a trailing comma inside `scripts`) is skipped, and a mended file is read again.
+- `import` of a CommonJS file with an unreached `module.exports = require('./absent')` loads it, as in Node; it failed with `MODULE_NOT_FOUND`.

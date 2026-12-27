@@ -21,11 +21,14 @@ const filesOf = (name: string): Readonly<Record<string, string>> =>
 export const previewStreamFiles = filesOf('preview-streams');
 /** The same of whole documents: their charsets, their codings and what is wrong with those. */
 export const previewDocumentFiles = filesOf('preview-documents');
+/** WebSockets of a page and of its Workers, and a server whose process ends and starts again. */
+export const previewSocketFiles = filesOf('preview-sockets');
 
 export const previewStreamsInNode = (browser: Browser, query: string) =>
   inNode(browser, 'preview-streams', query);
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
+export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
 
 /** The same page of a real Node server in the same browser. */
 async function inNode(browser: Browser, name: string, query: string): Promise<unknown> {

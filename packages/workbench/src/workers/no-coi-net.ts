@@ -62,6 +62,7 @@ async function startBin(
       cwd: input.cwd,
       args: input.args,
       requestedPort: input.port,
+      timeoutMs: input.startupTimeoutMs,
       twinSubstitution,
       saveWrites: owner.saveWrites,
     });

@@ -47,6 +47,17 @@ otherwise routing falls back to the historical first controlled window bridge.
   nothing guarantees. Worker owners do not reply through the page: neither affected nor covered.
 - Cross-realm scope statement: ADR-0017.
 
+### A page's own address
+
+A page in a preview frame takes `/preview/<port>` off its URL (ADR-0690). `preview-frames.ts`
+knows each client as a page of a port or as the host's: by the document the SW served (one
+record in Cache Storage, `rifty-preview-frames`, keeps that over a SW restart), by the URL the
+client was created with, and for a navigation without a client (a new
+frame or window) by asking the pages, 3 s at most. The host passes the SW by; only while a
+program's page is open does the first request of a client it has neither served nor found as it
+started (an `about:` frame, a page loaded past it) go through `respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
+before `createPreviewInterceptor`.
+
 ### Configured preview prefix
 
 Workbench's published `dist/assets/sw.js` can be copied as a static script.
@@ -70,8 +81,7 @@ rifty-synthesized 502/503 responses carry a defense-in-depth nonce against
 accidental or upstream-HTTP header collisions and stale v7 SWs are refused
 during control proof (ADR-0040 routing bump; `SW_FRAME_VERSION` stays `'1'`
 because the new frame fields are additive optional; note same-origin preview
-documents can still self-sabotage readiness and `previewDocumentClients` resets
-on SW idle restart). Optional PONG `previewPrefix` defaults to `/preview/`.
+documents can still self-sabotage readiness). Optional PONG `previewPrefix` defaults to `/preview/`.
 Workbench's transferred-port proof compares actual controller identity,
 versions, non-empty `transportErrorToken`, and prefix. Existing owner binding
 and HTTP request frames stay unchanged.
@@ -101,7 +111,8 @@ fall back to a controlled window with a one-shot `console.warn`. When the first
 fallback candidate is not ready, the binding prefers an already-ready window so a
 copied top-level preview tab does not steal its own preview request from the
 playground shell. See `owner-resolver.ts` and ADR-0031 for the fallback
-rationale.
+rationale. `ownsTogether` (optional) says whether two ports are of one project: a redirect
+from one to the other then stays in the preview.
 
 Copied top-level preview URLs (`/preview/<port>/` opened outside the playground
 shell) may have no controlling window owner token, or the browser may enumerate
@@ -143,7 +154,8 @@ per-field semantics.
 `@riftydev/io/preview-protocol` (`PREVIEW_PREFIX_RE`, `PREVIEW_LOCAL_HOST`,
 `synthesizePreviewUrl` return shape / synthesized Host, `parsePreviewPath`), (b) the preview-frame port
 context that routes root-relative iframe requests to the same preview port
-by iframe `clientId` or same-origin `/preview/<port>/` request referrer, and
+by iframe `clientId` (kept over a SW restart), the client's creation URL, the page that started a navigation
+without a client, or same-origin `/preview/<port>/` request referrer, and
 (c) the owner-fallback and owner-scoping rules in the
 preview owner bindings, including the unambiguous Worker fallback for copied
 top-level preview URLs and the ready-window preference for no-clientId fallback.

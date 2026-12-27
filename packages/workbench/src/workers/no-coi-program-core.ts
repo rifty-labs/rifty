@@ -30,6 +30,7 @@ import {
 import {
   createRuntimeProgram,
   installRuntimeGlobals,
+  installSharedMemoryTolerantTextDecoder,
   loadSelectedVmEngine,
 } from '@riftydev/runtime-js/internal/runtime-worker';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -64,6 +65,7 @@ export function install(list: NoCoiOwnerProgramList) {
   // QuickJS, where selected (ADR-0142): its WASM before the first program, as boot did on main.
   const vmEngine = loadSelectedVmEngine();
   installRuntimeGlobals(list.fetch);
+  installSharedMemoryTolerantTextDecoder();
   installEventLoopKeepalive();
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
   markSharedRealm();

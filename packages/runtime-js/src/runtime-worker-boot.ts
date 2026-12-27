@@ -23,7 +23,13 @@ import {
 } from './internal/sandbox-toolchain-realm.ts';
 import { composeRuntimeWorkerFs } from './internal/worker-fs-composition.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
-import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
+import {
+  type EvalRequest,
+  type EvalResult,
+  type HostMessage,
+  PROGRAM_DIRS,
+  type ToolchainWorkerMessage,
+} from './protocol.ts';
 import type { RuntimeProgram } from './runtime-program.ts';
 import {
   checkedRuntimeFsFlush,
@@ -51,7 +57,7 @@ export {
   invalidateRuntimeWorkerModules,
   setRuntimeWorkerFsComposition,
 } from './internal/worker-fs-composition.ts';
-export { SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
+export { PROGRAM_DIRS, SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
 export { checkedRuntimeFsFlush, handleWorkerFsRequest, serializeRuntimeError };
 
 type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {
@@ -177,6 +183,7 @@ export function bootRuntimeWorker(
         opfs,
         startup.storage ?? (isSandboxToolchainRealm() ? { persistence: 'preferred' } : undefined),
         (event) => post({ type: 'progress', operation: 'boot', ...event }),
+        PROGRAM_DIRS,
       );
       backend = initialized.backend;
       reason = initialized.reason;
@@ -204,6 +211,15 @@ export function bootRuntimeWorker(
 
     if (backend === 'memory')
       post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
+
+    for (const dir of PROGRAM_DIRS) {
+      try {
+        if (!syncMirror().statSyncOrNull(dir)?.isDirectory) syncMirror().mkdirSync(dir, {});
+      } catch {
+        // Saved bytes in its place stay the user's: the sandbox opens, so they can be moved.
+        post({ type: 'stderr', chunk: `[rifty] ${dir} is not a directory\n` });
+      }
+    }
 
     // Preload the QuickJS WASM engine into the boot promise (ADR-0142) so a
     // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready

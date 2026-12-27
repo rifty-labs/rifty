@@ -370,16 +370,11 @@ test('the no-COI toolchain carries the builtins of a COI project in the same ord
   const onNoCoiHost = await noCoiLists(headerless);
   expect(onNoCoiHost.coi).toBe(false);
 
-  for (const { coi, lists } of [onCoiHost, onNoCoiHost]) {
+  for (const { lists } of [onCoiHost, onNoCoiHost]) {
     expect(lists).toHaveLength(4);
     for (const list of lists) {
       expect(list.builtins).toEqual(expected);
-      expectGlobals(
-        list,
-        TOOLCHAIN_GLOBALS,
-        // The page has none without cross-origin isolation.
-        coi ? ['Navigator'] : ['Navigator', 'SharedArrayBuffer'],
-      );
+      expectGlobals(list, TOOLCHAIN_GLOBALS, ['Navigator']);
     }
   }
 });
