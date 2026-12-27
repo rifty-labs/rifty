@@ -145,8 +145,8 @@ export interface NpmShellCommandDeps {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
   readonly holdSaving?: () => () => void;
   readonly isAlone?: () => boolean;
-  /** The tree and the background stamp have independent completion points (ADR-0261). */
-  readonly onInstallPlaced?: (root: string) => void;
+  /** The whole project command and the background stamp settle independently (ADR-0693). */
+  readonly onProjectInstalled?: (root: string) => void;
   readonly onInstallSettled?: (root: string, result: InstallStampPromotionResult) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
@@ -336,7 +336,7 @@ async function runInstall(
 
   const root = normalizePath(ctx.cwd);
   try {
-    const installed = await packages.dispatch({
+    await packages.dispatch({
       type: 'terminal-install',
       project: () => {
         const slug = deps.projectSlug?.(root) ?? root;
@@ -358,7 +358,6 @@ async function runInstall(
         if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
       },
     });
-    if (installed !== undefined) deps.onInstallPlaced?.(root);
     return 0;
   } catch (error) {
     if (error instanceof PackageAcquisitionError && error.failure === 'claim') {

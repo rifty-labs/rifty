@@ -38,6 +38,8 @@ export interface OwnerNpmOperation {
 
 export interface OwnerNpmCommandOptions
   extends Pick<NpmShellCommandDeps, 'packageScripts' | 'toGuestPath' | 'relayed'> {
+  /** This shell belongs to another install's lifecycle. */
+  readonly insideInstallScript?: boolean;
   readonly observeOperation?: (operation: OwnerNpmOperation) => Promise<ShellCommandResult>;
   readonly mapInvocationContext?: (context: CommandContext) => CommandContext;
 }

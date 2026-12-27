@@ -477,7 +477,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           firstMaterializationPhases.set(firstMaterializationKey, 'consuming');
         }
         try {
-          if (consumesFirstMaterialization && execution.priorSessionSlug === slug)
+          if (request.type === 'terminal-install' && execution.priorSessionSlug === slug)
             await restore.checkInterruptedLock(root);
           const installed = await executeNpmInstallOperation(
             parsed.request,
@@ -745,7 +745,10 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     projectSave: (input, operation) => packages.projectSave(input, operation),
     reserveChildAdmission,
     reassertTemplateNodeModules,
-    createNpmCommand: (runScript, { mapInvocationContext, observeOperation, ...npm } = {}) => {
+    createNpmCommand: (
+      runScript,
+      { mapInvocationContext, observeOperation, insideInstallScript, ...npm } = {},
+    ) => {
       return async (args, context) => {
         let initialInstallFinalized = false;
         const invocation = restore.invocation();
@@ -753,7 +756,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
-          onInstallPlaced: invocation.placed,
+          ...(insideInstallScript ? {} : { onProjectInstalled: invocation.installed }),
           onInstallSettled: invocation.settled,
           ...npm,
           ...(mapInvocationContext === undefined ? {} : { mapInvocationContext }),
@@ -762,11 +765,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           },
         });
         const config = configured;
-        const execute = async () => {
-          const result = await command(args, context);
-          invocation.finished(result);
-          return result;
-        };
+        const execute = () => Promise.resolve(command(args, context));
         if (observeOperation === undefined) return execute();
         return observeOperation({
           args,
