@@ -39,8 +39,8 @@ ADR-0152 §1 extension now carries a dated note in ADR-0152 and a dated README
    and `length` stay native. It is installed with the other realm-compat shims
    (pre-entry, before guest code runs) and skipped when the realm already has
    `MessagePort.prototype.ref` (the Node host). A second bundle reuses the same
-   realm-wide state. Rifty's own channels created after the install are also
-   recorded. That is harmless, because rifty never calls `ref()`.
+   realm-wide state. Rifty's own channels are the native ones, taken when its modules
+   load (2026-12-27): their `'message'` listener holds nothing.
 2. **Handle class.** `ref`/`unref`/`hasRef` go on `MessagePort.prototype`
    (enumerable methods, as in Node). Each port has one referenced flag. `ref()`
    sets it and adds one keepalive ref; `unref()` clears it and releases that ref.
@@ -48,10 +48,11 @@ ADR-0152 §1 extension now carries a dated note in ADR-0152 and a dated README
    hold. They return `undefined`, and a non-port receiver throws
    `TypeError: Illegal invocation`. A fresh port is unreferenced.
 3. **Close releases the pair.** The `close()` wrapper calls the native close,
-   marks both ends of the recorded pair closed and releases the closed one. The
-   other keeps its ref until its `'close'` event (2026-12-27; before: until the
-   call), as Node: one with unread messages holds the process. `ref()` on a
-   closed port does nothing.
+   marks both ends of the recorded pair closed. Each keeps its ref until its
+   `'close'` event (2026-12-27; before: until the call), as Node: one with unread
+   messages holds the process. After it `ref()` does nothing. An end whose peer
+   moved away lets go at the call. A process that shares its realm (no-COI
+   commands) closes at its end the ports that held it (`captureHeldPorts`).
 4. **No release after a transfer.** One transfer check covers every entry point
    that can move a port: `MessagePort.prototype.postMessage`, `structuredClone`,
    `Worker.prototype.postMessage` and the realm's global `postMessage`. It reads
@@ -89,14 +90,14 @@ Each gap is a named throw, or is listed in `docs/public/compat/process.md`:
   other emitter methods throw by name. `'close'` (2026-12-27): of a pair whose both
   ends are here the realm knows the end, so both are told, the other end after what the
   closed one posted (posts and arrivals are counted, no message is added). The event
-  comes in the loop's closing phase (`queueClosing`: behind the check phase, last
-  closed first). The object a port moved from is told too. Of a split pair the realm does
+  comes in the loop's closing phase (`queueClosing`: libuv's stack of closing handles,
+  behind the messages and the check phase before it, last closed first), in the async
+  context of the channel. The object a port moved from is told too. Of a split pair the realm does
   not know: `on('close')` there, and a transfer of the other end of a port with such a
   listener, throw `NotImplementedError('MessagePort.close-event')`.
 - **Close timing.** After `close()`, Node's `hasRef()` stays `true` until its
-  close-callback phase, and `ref()` can still set it in that window. Rifty's
-  returns `false` at once on the end that was closed. The program ends at the same
-  point in both.
+  close-callback phase, and `ref()` can still set it in that window. Rifty's too, but
+  of a split pair: `false` at once. The program ends at the same point in both.
 - **Reflection.** `Function.prototype.toString` on `MessageChannel` and on the
   wrapped methods shows the Proxy/wrapper, not native code.
 

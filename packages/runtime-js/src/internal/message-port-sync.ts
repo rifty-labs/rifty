@@ -8,12 +8,16 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
+import { type asyncContext, runTurn, turnEvents, turnMustWait } from '@riftydev/io/internal';
 import { isActiveProcessExiting } from '../builtins/process-lifecycle-events.ts';
 import { pollCallbackQueue } from '../builtins/timers-poll.ts';
 import { queueClosing } from '../builtins/timers.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
+
+// A DOM environment (happy-dom, jsdom) puts its own over the global ones; a port takes the realm's.
+const NativeEvent = globalThis.Event;
+const NativeMessageEvent = globalThis.MessageEvent;
 
 type Listener = ((value: unknown) => unknown) | { handleEvent(value: unknown): unknown };
 /** What a moved port's posts need of `worker_threads`, which not every realm holds. */
@@ -59,6 +63,8 @@ export interface PortRealm {
   detached(port: object): boolean;
   /** An end whose pair was made here and is still here whole. */
   whole(port: object): PairEnd | undefined;
+  /** The async context a port was made in, one that came by a transfer: the current one. */
+  frame(port: object): typeof asyncContext.c;
   /** Its `'close'` event was: `ref` holds nothing any more. */
   over(port: object): void;
   /** Its first `'message'` listener came, or its last one left: as Node, `ref()` or `unref()`. */
@@ -229,7 +235,7 @@ export function installMessagePortSync(
     if (held !== undefined && heard)
       dispatchEvent.call(
         port,
-        new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
+        new NativeMessageEvent('message', { data: held.data, ports: [...held.ports] }),
       );
     endIfClosed(port);
   };
@@ -251,14 +257,31 @@ export function installMessagePortSync(
       if ((state?.arrived ?? 0) < pair.peer.posted || state?.held.length) return;
     }
     told.add(port);
-    dispatchEvent.call(port, new Event('close'));
-    states.delete(port);
     realm.over(port);
+    dispatchEvent.call(port, new NativeEvent('close'));
+    states.delete(port);
     if (pair) endPeer(pair.peer.port);
   };
-  const endSoon = (port: MessagePort): void => queueClosing(() => end(port), true);
+  /** What it posted here has not come to the other end's listener. */
+  const posting = (port: MessagePort): boolean => {
+    const pair = realm.whole(port);
+    const state = pair && states.get(pair.peer.port);
+    if (!pair || !state || realm.detached(pair.peer.port)) return false;
+    if (listened(pair.peer.port, state))
+      return state.arrived < pair.posted || state.held.length > 0;
+    return state.flowing && state.arrived < pair.posted;
+  };
+  const closingPhase = (port: MessagePort, peer: boolean): void =>
+    queueClosing(() => end(port), {
+      peer,
+      polls: () => !peer && posting(port),
+      frame: realm.frame(port),
+    });
+  const endSoon = (port: MessagePort): void => {
+    if (!told.has(port)) closingPhase(port, false);
+  };
   /** Node's loop does not wait for this one unless the port is referenced. */
-  const endPeer = (port: MessagePort): void => queueClosing(() => end(port), false);
+  const endPeer = (port: MessagePort): void => closingPhase(port, true);
   const endIfClosed = (port: MessagePort): void => {
     if (realm.whole(port)?.closed && !realm.detached(port)) endPeer(port);
   };
@@ -304,7 +327,7 @@ export function installMessagePortSync(
       // work on while the process ends (its children's output).
       if (!web && isActiveProcessExiting()) return;
       if (once) remove(port, type, listener, capture);
-      const value = !web && event instanceof MessageEvent ? event.data : event;
+      const value = !web && event instanceof NativeMessageEvent ? event.data : event;
       if (typeof listener === 'function') Reflect.apply(listener, port, [value]);
       else listener.handleEvent(value);
     };

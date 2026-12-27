@@ -1523,6 +1523,7 @@
     "worker-threads-port-close": "node",
     "worker-threads-port-listener-holds": "node",
     "worker-threads-port-close-loop": "node",
+    "worker-threads-port-close-phase": "node",
     "worker-threads-port-close-unheld": {
       "exitCode": 0,
       "stderr": "",
@@ -1665,6 +1666,7 @@
     "tla-worker-port-unref": "node",
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
+    "tla-unsettled-after-child": "node",
     "tla-before-exit": "node",
     "tla-frame-await-line": "node",
     "tla-frame-next-line": "node",

@@ -311,6 +311,11 @@ http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
       'answering.cjs',
       `const http = process.getBuiltinModule('http'); http.createServer(() => process.exit(4)).listen(4583, () => http.get('http://127.0.0.1:4583').on('error', () => {}));`,
     );
+    await project.fs.writeFile(
+      'ported.cjs',
+      `const { port1, port2 } = new MessageChannel(); port2.postMessage('got');
+port1.on('message', (text) => { console.log(text); new MessageChannel().port1.close(); process.exit(0); });`,
+    );
     await sandbox.runtime.eval(
       `require('node:http').createServer((q, s) => s.end('the page')).listen(4582)`,
     );
@@ -331,6 +336,8 @@ http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
       await command('node ask.cjs'),
       await command('node answering.cjs'),
       await command('node again.cjs'),
+      // A port's listener held the process its `exit()` ended.
+      await command('node ported.cjs; node again.cjs'),
       // Declared: the open request could still call into the second program (Node: 'up').
       await command('node answering.cjs; node again.cjs'),
     ];
@@ -346,6 +353,7 @@ http.createServer().on('error', () => {}).listen(4583); process.exit(6);`,
     [0, 'retained', 'the page'],
     [4, 'replaced', ''],
     [0, 'retained', 'up\n'],
+    [0, 'retained', 'got\nup\n'],
     [1, 'replaced', '', 'no-coi.nodeAfterLiveExit'],
   ]);
 });

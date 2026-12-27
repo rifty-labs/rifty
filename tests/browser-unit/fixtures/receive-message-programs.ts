@@ -263,7 +263,7 @@ const eachInAProcess = (
 const programs = {
 ${programs}};
 for (const [name, program] of Object.entries(programs)) {
-  const source = 'const { MessageChannel, Worker } = require("node:worker_threads");' +
+  const source = 'const { MessageChannel, MessagePort, Worker } = require("node:worker_threads");' +
     'const { port1: a, port2: b } = new MessageChannel();' +
     'const log = (name) => () => console.log(name);(' + program + ')()';
   console.log(name + ': ' + execFileSync(process.execPath, ['-e', source], { encoding: 'utf8' }).trim().split('\\n').join(', '));
@@ -355,6 +355,108 @@ const PORT_CLOSE_LOOP = eachInAProcess(`  'after a web listener left, the port m
     const w = new Worker('require("node:worker_threads").parentPort.once("message", (p) => p.close())', { eval: true });
     w.postMessage(a, [a]);
     w.on('exit', log('exit'));
+  },
+`);
+/** The closing phase: before the next immediate, the last closed first, each with its own context. */
+const PORT_CLOSE_PHASE = eachInAProcess(`  'each in the context of its channel': () => {
+    const { AsyncLocalStorage } = require('node:async_hooks');
+    const als = new AsyncLocalStorage();
+    const print = (what) => () => console.log(what, als.getStore());
+    for (const id of ['one', 'two']) {
+      const { port1, port2 } = als.run(id, () => new MessageChannel());
+      als.run('listens', () => {
+        port1.on('close', print('on'));
+        port1.addEventListener('close', print('web'));
+        port2.on('close', print('peer'));
+        port2.ref();
+      });
+      als.run('closes', () => port1.close(print('callback')));
+    }
+  },
+  'of two channels': () => {
+    const other = new MessageChannel();
+    a.close(log('a'));
+    other.port2.close(log('other'));
+    b.close(log('b'));
+  },
+  'many': () => {
+    for (let i = 0; i < 4; i++) {
+      const { port1, port2 } = new MessageChannel();
+      port2.on('close', log('peer ' + i));
+      port2.ref();
+      port1.close(log('own ' + i));
+    }
+  },
+  'before the immediates of its turn': () => setImmediate(() => {
+    setImmediate(() => { console.log('next'); setImmediate(log('after it')); });
+    b.on('close', log('peer'));
+    b.ref();
+    a.close(() => { console.log('close'); setImmediate(log('from close')); });
+    setImmediate(log('next too'));
+  }),
+  'after those of the main script': () => {
+    a.close(log('close'));
+    setImmediate(log('i1'));
+    Promise.resolve().then(() => setImmediate(log('i2')));
+    process.nextTick(() => setImmediate(log('i3')));
+  },
+  'from a timer': () => setTimeout(() => {
+    setImmediate(log('immediate'));
+    a.close(log('close'));
+  }, 5),
+  'inside a close': () => a.close(() => {
+    console.log('close');
+    new MessageChannel().port1.close(log('inner'));
+    setImmediate(log('immediate'));
+    process.nextTick(log('tick'));
+    Promise.resolve().then(log('job'));
+  }),
+  'hasRef() in it': () => {
+    b.on('close', () => console.log('peer', b.hasRef()));
+    b.ref();
+    a.on('message', () => {});
+    a.close(() => console.log('own', a.hasRef()));
+    console.log(a.hasRef());
+  },
+  'hasRef() after close()': () => {
+    const f = () => {};
+    const { port1, port2 } = new MessageChannel();
+    port1.on('message', f);
+    port1.close();
+    port1.off('message', f);
+    a.on('message', f);
+    a.close();
+    a.unref();
+    b.on('message', f);
+    port2.ref();
+    console.log(port1.hasRef(), port2.hasRef(), a.hasRef(), b.hasRef(), (a.ref(), a.hasRef()));
+    const moved = new MessageChannel().port1;
+    moved.on('message', f);
+    structuredClone(moved, { transfer: [moved] }).close();
+    console.log(moved.hasRef());
+  },
+  'in beforeExit': () => {
+    const after = new MessageChannel();
+    after.port1.close(log('once'));
+    process.on('beforeExit', () => { console.log('beforeExit'); a.close(); after.port1.close(); after.port2.close(); });
+  },
+  'the closed end moves': () => {
+    a.close(log('close'));
+    console.log(structuredClone(b, { transfer: [b] }) instanceof MessagePort);
+  },
+  'under a DOM environment': () => {
+    for (const name of ['Event', 'MessageEvent']) globalThis[name] = class {};
+    a.on('message', console.log);
+    a.on('message', log('also'));
+    a.on('close', log('close'));
+    b.postMessage(1);
+    b.close();
+  },
+  'a throw': () => {
+    process.once('uncaughtException', (error) => console.log('caught', error));
+    a.close(log('third'));
+    new MessageChannel().port1.close(() => { throw 'boom'; });
+    new MessageChannel().port1.close(log('first'));
   },
 `);
 /** Node refs a port with its first `'message'` listener and unrefs it with the last one. */
@@ -873,6 +975,11 @@ port1.close();
   {
     name: 'worker-threads-port-close-loop',
     files: { 'main.js': PORT_CLOSE_LOOP },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-threads-port-close-phase',
+    files: { 'main.js': PORT_CLOSE_PHASE },
     argv: ['main.js'],
   },
   {

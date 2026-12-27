@@ -1,8 +1,8 @@
 # Compatibility matrix — vitest
 
 Hand-maintained public claim surface for `vitest run` inside the rifty browser shell. The claim is
-exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592), run through the
-installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
+exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592); vitest 3 has a
+row of its own. It is run through the installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
 exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
 2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 

@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { deferTask, isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -479,6 +479,9 @@ export const afterDueTimers = dueReads.after;
 // MessageChannel (Chromium), which keeps setImmediate ahead of a setTimeout(0)
 // task; else setTimeout(0) (realm-specific, no check phase).
 interface ImmediateItem {
+  readonly id: number;
+  /** A close callback's: messages of the poll phase before it are still on their way. */
+  readonly polls?: (() => boolean) | undefined;
   handle: Immediate;
   /** The process that queued it: it runs there, and holds that one. */
   scope: Scope;
@@ -536,6 +539,8 @@ function runImmediate(item: ImmediateItem): void {
   }
 }
 let nextImmediateId = 1;
+/** No immediate's id: a close callback. */
+const CLOSING = 0;
 
 const hostSetImmediate: ((fn: () => void) => unknown) | null =
   typeof globalThis.setImmediate === 'function' ? globalThis.setImmediate.bind(globalThis) : null;
@@ -551,16 +556,60 @@ const unrefImmediateHost = nativeImmediatePort?.unref?.bind(nativeImmediatePort)
 
 /** An immediate runs: the loop is in its check phase. */
 let checking = false;
+/** The last immediate of that phase: those queued while it runs are of the next one. */
+let phaseEnd = 0;
+/** Close callbacks: queued, and those of the closing phase that runs. libuv keeps both as a stack. */
+let closings: ImmediateItem[] = [];
+let closing: ImmediateItem[] = [];
+/** Host turns queued for them which have not come. */
+let closingTurns = 0;
+/** They wait for a check phase that has not begun. */
+let nextPhase = false;
 
-/** One host turn per immediate, bound to its id: a cleared immediate's turn runs nothing. */
-function runImmediateTurn(id: number): void {
+function takeImmediate(id: number): ImmediateItem | undefined {
   const item = immediates.get(id);
-  if (item === undefined || turnMustWait(() => runImmediateTurn(id))) return;
+  if (item === undefined) return undefined;
   immediates.delete(id);
+  if (id > phaseEnd) phaseEnd = nextImmediateId - 1;
+  return item;
+}
+
+/** What the loop runs next while close callbacks wait: the check phase to its end, then all of them. */
+function takeNext(): ImmediateItem | undefined {
+  if (closing.length === 0) {
+    if (nextPhase) phaseEnd = nextImmediateId - 1;
+    nextPhase = false;
+    const [id = Number.POSITIVE_INFINITY] = immediates.keys();
+    if (closings.length === 0 || id <= phaseEnd) return takeImmediate(id);
+    closing = closings;
+    closings = [];
+  }
+  return closing.pop();
+}
+
+/**
+ * One host turn per immediate, bound to its id: a cleared immediate's turn runs nothing. While close
+ * callbacks wait (`CLOSING`: a turn queued for one) a turn runs whatever is next: as many turns as
+ * there is to run.
+ */
+function runImmediateTurn(id: number): void {
+  // The check phase they wait for has not begun: the browser brings each message in a task of its own.
+  const polling = nextPhase && closings.some(({ polls }) => polls?.());
+  if (polling && id === CLOSING) {
+    queueTurn(id);
+    return;
+  }
+  const inOrder =
+    !polling && (id === CLOSING || closingTurns + closings.length + closing.length > 0);
+  if (!inOrder && !immediates.has(id)) return;
+  if (turnMustWait(() => runImmediateTurn(id))) return;
+  if (id === CLOSING) closingTurns -= 1;
+  const item = inOrder ? takeNext() : takeImmediate(id);
+  if (item === undefined) return;
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
-  checking = true;
+  checking = item.id !== CLOSING;
   try {
     runImmediate(item);
   } finally {
@@ -574,17 +623,21 @@ if (channel) {
   unrefImmediateHost?.();
 }
 
+function queueTurn(id: number): void {
+  if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
+  else if (channel) channel.port2.postMessage(id);
+  else hostSetTimeout(() => runImmediateTurn(id), 0);
+}
+
 function queueImmediate(fn: Callback, args: unknown[], scope: Scope): ImmediateHandle {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  const item = { handle, scope, refed: false, args, frame: asyncContext.c };
+  const item = { id, handle, scope, refed: false, args, frame: asyncContext.c };
   immediates.set(id, item);
   // After the entry: a guest's `Map.prototype.set` that throws leaves no hold.
   holdLoop(item, true);
-  if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
-  else if (channel) channel.port2.postMessage(id);
-  else hostSetTimeout(() => runImmediateTurn(id), 0);
+  queueTurn(id);
   if (scope.child?.retired()) clearImmediate(handle);
   return handle;
 }
@@ -593,21 +646,35 @@ export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle 
   return queueImmediate(fn, args, root);
 }
 
-/** libuv keeps its closing handles as a stack. */
-const closings: (() => void)[] = [];
-
 /**
- * @internal A handle's close callback, in the loop's closing phase: behind the immediates of this
- * check phase, or of the next one. `holds`: the loop waits for it.
+ * @internal A handle's close callback, in the loop's closing phase: after this check phase, else after
+ * the next one. `peer`: of the end of a pair whose other end closed: the loop does not wait for it,
+ * and several run in the order their other ends' callbacks did. `polls`, `frame`: `ImmediateItem`'s.
  */
-export function queueClosing(run: () => void, holds: boolean): void {
-  const queue = () => {
-    closings.push(run);
-    const turn = setImmediate(() => closings.pop()?.());
-    if (!holds) turn.unref();
+export function queueClosing(
+  run: () => void,
+  { peer, polls, frame }: { peer: boolean } & Pick<ImmediateItem, 'polls' | 'frame'>,
+): void {
+  const handle = new Immediate(CLOSING, run);
+  const item = { id: CLOSING, polls, handle, scope: root, refed: false, args: [], frame };
+  if (peer) closings.unshift(item);
+  else closings.push(item);
+  if (!checking) nextPhase = true;
+  if (!peer) holdLoop(item, true);
+  closingTurns += 1;
+  queueTurn(CLOSING);
+}
+
+/** @internal Returns what drops the close callbacks queued since. */
+export function captureClosings(): () => void {
+  const before = new Set([...closings, ...closing]);
+  return () => {
+    for (const item of [...closings, ...closing]) {
+      if (before.has(item)) continue;
+      item.handle._onImmediate = null;
+      holdLoop(item, false);
+    }
   };
-  if (checking) queue();
-  else deferTask(queue);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll
