@@ -2226,7 +2226,8 @@ body {
 }
 .rf-palette__item-hint {
   margin-left: auto;
-  flex: none;
+  max-width: 55%;
+  overflow-wrap: anywhere;
   font: 400 11px / 14px var(--rf-font-mono);
   color: var(--rf-text-ghost);
 }

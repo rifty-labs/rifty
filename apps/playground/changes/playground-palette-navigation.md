@@ -1,1 +1,1 @@
-- Speed up command palette opening, filtering and keyboard navigation in large workspaces.
+- Speed up command palette opening, filtering and keyboard navigation in large workspaces. Wrap deep paths so files with the same name stay distinguishable.

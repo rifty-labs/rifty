@@ -168,3 +168,57 @@ test('offscreen rows defer layout and a live append preserves manual scroll', as
   await last.click();
   expect(await controls.evaluate((c) => c.runs)).toEqual([256]);
 });
+
+for (const width of [1280, 320]) {
+  test(`deep paths stay readable through keyboard selection at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await gotoHarness(page);
+    const prefix = `src/${'project/'.repeat(13)}`;
+    const paths = [`${prefix}a/index.ts`, `${prefix}b/index.ts`];
+    const files = [...Array.from({ length: 40 }, (_, i) => `${i}/index.ts`), ...paths];
+    const runs = await page.evaluateHandle(async (files) => {
+      const { mountPalette } = await import('/src/browser-unit/command-palette-harness.tsx');
+      const palette = mountPalette(document.body);
+      const runs: string[] = [];
+      palette.setItems(
+        files.map((path) => ({
+          id: path,
+          label: 'index.ts',
+          hint: path,
+          section: 'Files',
+          run: () => runs.push(path),
+        })),
+      );
+      palette.setOpen(true);
+      const fonts = await document.fonts.load('400 11px "JetBrains Mono"');
+      if (!fonts.length) throw new Error('missing palette font');
+      return runs;
+    }, files);
+    const active = page.locator('button[data-active=true]');
+    for (let i = 1; i < files.length - paths.length; i++) await page.keyboard.press('ArrowDown');
+    for (const path of paths) {
+      await page.keyboard.press('ArrowDown');
+      await expect(active).toContainText(path);
+      await expect(active).toBeInViewport({ ratio: 31 / 32 });
+      for (const part of ['label', 'hint']) {
+        const fits = await active.locator(`.rf-palette__item-${part}`).evaluate((span) => {
+          const row = span.closest('button')!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          const text = range.getBoundingClientRect();
+          return (
+            text.width > 0 &&
+            text.left >= row.left &&
+            text.right <= row.right &&
+            text.top >= row.top - 1 &&
+            text.bottom <= row.bottom + 1 &&
+            span.scrollWidth <= span.clientWidth
+          );
+        });
+        expect(fits, part).toBe(true);
+      }
+    }
+    await page.keyboard.press('Enter');
+    expect(await runs.evaluate((values) => values)).toEqual([paths[1]]);
+  });
+}
