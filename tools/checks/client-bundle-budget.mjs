@@ -80,15 +80,16 @@
  * the npm image analysis lookup in the no-COI owner realm (ADR-0684): sha512Base64, the table read,
  * analysisTableLookup and its wiring, +936/+454 (1839093/617572; main at 52f14410 1838157/617118, local
  * packed runs on one merge, the PR's product files taken from main for the second).
- * 2026-12-27, sw only: 27000/10000 → 24000/9300, down to the fact (the manager's decision): the Worker owner of
+ * 2026-12-27, sw gzip only: 10000 → 9300, down to the fact (the manager's decision): the Worker owner of
  * a preview port is gone (ADR-0123 note), -4819/-1200. By sum, not a run: packed 25901/9387 before downloads
  * (probe 52061592699) and the source deltas since give about 21900/8550. Room for the preview's HTTP `Origin`,
- * cookies and page script: about 600 gzip by estimate (downloads took 351), 150 spare.
+ * cookies and page script: about 600 gzip by estimate (downloads took 351), 150 spare. min stays: ×1.5
+ * of the recorded evidence is 26009.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
   main: { min: 76_000, gzip: 26_000 },
-  sw: { min: 24_000, gzip: 9_300 },
+  sw: { min: 27_000, gzip: 9_300 },
   generic: { min: 1_628_000, gzip: 511_000 },
   toolchain: { min: 720_000, gzip: 226_000 },
 };
