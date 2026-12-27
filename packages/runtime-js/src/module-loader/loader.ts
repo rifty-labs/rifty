@@ -131,10 +131,8 @@ function createModuleLoaderCore(
   let mainId: string | undefined;
   let mainEsm: string | undefined;
   let pendingMain: MainClaim | undefined;
-  // Node's replaceable `.js` translator publishes a CJS `require.cache`
-  // projection even when the same file already has an independent ESM job.
-  // Keeping that projection separate prevents import-first ESM records from
-  // bypassing a later custom hook while preserving normal CJS cache identity.
+  // The CommonJS record a replaced `.js` handler makes of a file that has an ES module job already:
+  // apart, so that job's record does not bypass the handler.
   // Also `require`'s CommonJS instance of a file `import` reads as ESM (`besideImport`).
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
@@ -172,7 +170,9 @@ function createModuleLoaderCore(
     resolver,
     loadBuiltin: loadBuiltinForLoader,
     reexport: (specifier, from) =>
-      from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),
+      from.hooked !== undefined || nodeModule.asked()
+        ? hooks.loading.reexport(specifier, from)
+        : undefined,
   });
   // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
   const viaJsHook = (id: string): boolean =>
@@ -301,7 +301,7 @@ function createModuleLoaderCore(
   function loadMain(file: string, onMain: MainClaim['onMain']): unknown {
     mainInstaller = onMain;
     try {
-      return nodeModule.Module._load(file, null, true);
+      return nodeModule.Module._load(file, null, true, undefined);
     } finally {
       mainInstaller = undefined;
     }
@@ -403,12 +403,14 @@ function createModuleLoaderCore(
     };
   };
 
-  /** Node's CommonJS translator: the `Module._load` of the moment loads the file, its answer is not read. */
+  /** Node's CommonJS translator: the `Module._load` of the moment loads a file not loaded yet, its answer is not read. */
   const runImported = (resolved: ResolvedModule): unknown => {
     const { id, kind, hooked } = resolved;
-    if (kind !== 'cjs' || hooked !== undefined || isTypeScriptFile(id) || !nodeModule.asked())
+    const own = kind !== 'cjs' || hooked || isTypeScriptFile(id);
+    if (own || !nodeModule.asked() || cjsCache()[id]?.loaded)
       return executeCjs(resolved, importedCjsDeps(resolved));
-    nodeModule.Module._load(id, undefined, pendingMain?.id === id, undefined);
+    const options = hooks.active ? hooks.loading.importedOptions(resolved) : undefined;
+    nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
     return (cjsCache()[id] ?? registry.get(id) ?? { exports: {} }).exports;
   };
 
@@ -521,9 +523,7 @@ function createModuleLoaderCore(
       }
       const job = cjsInterop.importJob(id);
       if (job) return job;
-      // Drop the SECOND resolve+read+scope-walk: carry the already-resolved
-      // module (perf #14). The id-only path stays for direct id callers
-      // (cjs/interop), which never hold a ResolvedModule.
+      // For direct id callers (cjs/interop), which never hold a ResolvedModule (perf #14).
       // As `import` resolves: ESM syntax detection on with or without `require(esm)`.
       return deps.loadAsyncResolved(readResolvedById(id, true));
     },
@@ -568,7 +568,7 @@ function createModuleLoaderCore(
         const cached = tryLoadCachedCjs(target.path, registry, cjsCache(), parent);
         if (cached !== CJS_CACHE_MISS) return cached;
       }
-      return deps.loadSync(resolver.readResolved(target.path), parent);
+      return deps.loadSync(hooks.read(parent, specifier, target.path), parent);
     }) as CjsRequire;
     req.resolve = createRequireResolve(resolveSeams, from, parent);
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
@@ -583,7 +583,10 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active || nodeModule.asked()) return detachedRequire(from)(specifier);
+      if (hooks.active || nodeModule.asked()) {
+        const inside = vfs.statSyncOrNull(from)?.isDirectory;
+        return detachedRequire(inside ? joinPath(from, '[module]') : from)(specifier);
+      }
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -683,10 +686,8 @@ function createModuleLoaderCore(
     let returned = false;
     try {
       let loaded: Promise<NamespaceBox>;
-      if (nodeModule.runMain() !== undefined) {
-        nodeModule.Module.runMain(specifier);
-        loaded = Promise.resolve(boxNamespace({}));
-      } else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
+      if (nodeModule.runMain(specifier)) loaded = Promise.resolve(boxNamespace({}));
+      else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
         loaded = Promise.resolve(boxNamespace({ default: loadMain(specifier, onMain) }));
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);

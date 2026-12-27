@@ -22,7 +22,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS } from './cjs-cache.ts';
-import { DEFAULT_CONDITIONS, createCjsResolution } from './cjs-resolution.ts';
+import { createCjsResolution } from './cjs-resolution.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
@@ -152,6 +152,8 @@ export interface HookedLoading extends LoadingMembers {
   ): { readonly source: string; readonly format: string | undefined };
   /** How the CommonJS or data module a load hook answered to `import` runs. */
   importedExtensions(resolved: ResolvedModule): CjsExtensions;
+  /** What the `_load` that runs this CommonJS file of an `import` gets: the hooks have answered for it. */
+  importedOptions(resolved: ResolvedModule): object;
   /** The module a CommonJS module loaded under hooks re-exports; null where Node reads no names. */
   reexport(specifier: string, from: ResolvedModule): ResolvedModule | null;
   invalidate(id?: string): void;
@@ -260,7 +262,11 @@ const FORMAT_KIND: Readonly<Record<string, ModuleKind>> = {
 };
 const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 
-export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
+/** `loadedBy`: by {@link memo}, the file `require`'s short way loaded for a request. */
+export function createHookedLoading(
+  seams: HookedLoadingSeams,
+  loadedBy: ReadonlyMap<string, string>,
+): HookedLoading {
   const { vfs, resolver, typeScript } = seams;
   const hooks = new ModuleHookChains();
   const states = new WeakMap<object, CjsLoadState>();
@@ -273,6 +279,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
   const reexports = new Map<string, ResolvedModule | null>();
+  /** By the options its `_load` gets, the CommonJS file of an `import`: {@link HookedLoading.importedOptions}. */
+  const importedBy = new WeakMap<object, ResolvedModule>();
 
   const typeOf = (path: string): string | undefined =>
     isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
@@ -291,10 +299,12 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     (seams.loadBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
 
   const { Module } = seams;
+  const defaults: ReadonlySet<string> = new Set(defaultConditions('require'));
   const { _resolveFilename, _findPath, _resolveLookupPaths } = createCjsResolution(
     Module,
     resolver,
     realPath,
+    defaults,
   );
 
   interface Resolved {
@@ -302,12 +312,16 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     readonly url?: string | undefined;
     readonly format?: string | null | undefined;
   }
-  /** Node `resolveForCJSWithHooks`; `asked`: the options of a `require.resolve`. */
+  /**
+   * Node `resolveForCJSWithHooks`; `asked`: the options of a `require.resolve`; `passed`: by a file
+   * `import` has taken through the hooks.
+   */
   function resolveCjs(
     request: string,
     parent: ModuleInstance | null | undefined,
     isMain: boolean,
     asked?: unknown,
+    passed = false,
   ): Resolved {
     const step = (specifier: string, options: unknown): Resolved => {
       if (asked === undefined && `${specifier}`.startsWith('node:')) {
@@ -317,7 +331,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       }
       return { filename: plain(Module._resolveFilename(specifier, parent, isMain, options)) };
     };
-    if (!hooks.resolves) return step(request, asked);
+    if (passed || !hooks.resolves) return step(request, asked);
     const parentURL = parent
       ? (states.get(parent)?.url ?? (parent.filename ? filenameToUrl(parent.filename) : undefined))
       : undefined;
@@ -332,7 +346,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         const { filename, ...result } = step(specifier, {
           __proto__: null,
           paths: (asked as { paths?: unknown } | undefined)?.paths,
-          conditions: own === undefined || own === conditions ? DEFAULT_CONDITIONS : new Set(own),
+          conditions: own === undefined || own === conditions ? defaults : new Set(own),
         });
         return {
           __proto__: null,
@@ -389,27 +403,23 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
 
   const memo = (parent: ModuleInstance, request: string): string =>
     `${(parent as unknown as CjsModule).path}\0${request}`;
-  /** Node's `relativeResolveCache`, and what the loader's short way has loaded. */
-  function remembered(parent: ModuleInstance, request: string): string | undefined {
-    const known = required.get(memo(parent, request));
-    if (known !== undefined) return known;
-    const { path } = parent as unknown as CjsModule;
-    const file = resolver.requiredFrom(path, request);
-    return file !== undefined && file in Module._cache ? file : undefined;
-  }
-
-  const load: LoadingMembers['_load'] = (request, parent, isMain = false) => {
+  const load: LoadingMembers['_load'] = (request, parent, isMain = false, options = undefined) => {
     const owner = parent as CjsModule | undefined;
     if (parent) {
-      const before = remembered(parent, request);
+      const again = memo(parent, request);
+      const before = required.get(again) ?? loadedBy.get(again);
       if (before !== undefined) {
         const cached = seams.required(before, owner);
         if (cached !== CJS_CACHE_MISS) return cached;
-        required.delete(memo(parent, request));
+        required.delete(again);
       }
     }
-    const { filename, url, format } = resolveCjs(request, parent, isMain);
-    const state: CjsLoadState = { ...readAhead.get(filename), url };
+    const read = importedBy.get(options as object);
+    const { filename, url, format } = resolveCjs(request, parent, isMain, undefined, !!read);
+    const text = read?.id === filename ? read : undefined;
+    const state: CjsLoadState = text
+      ? { source: text.source, format: 'commonjs' }
+      : { ...readAhead.get(filename), url };
     if (format !== undefined) state.format = format;
     const early = request === url && url.startsWith('node:');
     if (!early) {
@@ -696,6 +706,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       };
       return Object.assign(Object.create(null), { '.js': run });
     },
+    importedOptions(resolved) {
+      const options = { __proto__: null, shouldSkipModuleHooks: true };
+      importedBy.set(options, resolved);
+      return options;
+    },
     reexport(specifier, from) {
       const key = `${from.id}\0${specifier}`;
       const known = reexports.get(key);
@@ -722,6 +737,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       return found;
     },
     invalidate(id) {
+      // As the resolver's caches: not told apart by module.
+      for (const key of Object.keys(Module._pathCache)) delete Module._pathCache[key];
       if (id === undefined) {
         for (const map of [required, loaded, urls, readAhead, reexports]) map.clear();
         return;

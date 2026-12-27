@@ -22,7 +22,13 @@ import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './h
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { isTextFile, isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
+import type { CjsModule } from './registry.ts';
+import {
+  type ResolvedModule,
+  isTextFile,
+  isTypeScriptFile,
+  nodeExtname,
+} from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
 /** The file's `sourceURL`. */
@@ -74,6 +80,8 @@ export interface LoaderHooks {
   readonly active: boolean;
   /** Reads the file. A failure is not kept. */
   readonly loading: HookedLoading;
+  /** The file `require`'s short way loads for a request, noted as in Node's `relativeResolveCache`. */
+  read(parent: CjsModule, request: string, path: string): ResolvedModule;
   /** {@link HookedLoading.remembers}, while the file is read. */
   remembers(parent: ModuleInstance, request: string): boolean;
   invalidate(id?: string): void;
@@ -81,16 +89,26 @@ export interface LoaderHooks {
 
 export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
   let loading: HookedLoading | undefined;
+  const loadedBy = new Map<string, string>();
   return {
     get active() {
       return loading?.active === true;
     },
     get loading() {
       create ??= open();
-      loading ??= create(seams);
+      loading ??= create(seams, loadedBy);
       return loading;
     },
+    read(parent, request, path) {
+      const file = seams.resolver.readResolved(path);
+      if (!(file.id in seams.Module._cache)) loadedBy.set(`${parent.path}\0${request}`, file.id);
+      return file;
+    },
     remembers: (parent, request) => loading?.remembers(parent, request) === true,
-    invalidate: (id) => loading?.invalidate(id),
+    invalidate(id) {
+      loading?.invalidate(id);
+      if (id === undefined) loadedBy.clear();
+      for (const [key, file] of loadedBy) if (file === id) loadedBy.delete(key);
+    },
   };
 }

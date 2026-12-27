@@ -24,7 +24,10 @@ module.exports = [before, require('./dep2'), () => { M._load = _load; }];`,
       'other/node_modules/pkg/index.js': "module.exports = 'other';",
       'other/node_modules/extra/index.js': "module.exports = 'extra';",
       'other/x.js': '',
+      'asked/dep.js': "module.exports = 'dep';",
+      'asked/loads.js': "module.exports = require('./dep');",
     },
+    links: { 'node_modules/linked': '../other/node_modules/extra' },
   },
   code: `
 const M = require('module');
@@ -90,6 +93,13 @@ row('_cache back', require('./lib/data.json') === kept);
 under(M, '_extensions', (table) => ({ ...table, '.js': (m, file) => { m.exports = 'table ' + path.basename(file); } }), () => { forget('lib/late.js'); row('_extensions', run(() => require('./lib/late'))); });
 forget('lib/late.js');
 row('_extensions back', run(() => require('./lib/late')));
+
+// Node remembers what \`require\` loaded for a directory's request, not what \`require.resolve\` answered.
+require.resolve('./asked/dep');
+require('./asked/loads');
+require(at('asked/dep.js'));
+require('linked');
+row('remembered', ...under(M, '_resolveFilename', () => () => at('lib/dep2.js'), () => [run(() => require('./asked/dep')), run(() => require('./asked/loads')), run(() => require('linked')), run(() => M.createRequire(at('asked/x.js'))(at('asked/dep.js')))]));
 
 // Two tools over one another, the first gone first.
 const original = M._load;

@@ -12,6 +12,13 @@ export default {
         '{"exports":{"custom":"./custom.js","default":"./default.js"}}',
       'node_modules/c/custom.js': "module.exports = 'custom';",
       'node_modules/c/default.js': "module.exports = 'default';",
+      'node_modules/d/package.json':
+        '{"exports":{"require":"./require.js","default":"./default.js"}}',
+      'node_modules/d/require.js': "module.exports = 'require';",
+      'node_modules/d/default.js': "module.exports = 'default';",
+      'node_modules/e/package.json': '{"exports":{"extra":"./extra.js","default":"./default.js"}}',
+      'node_modules/e/extra.js': "module.exports = 'extra';",
+      'node_modules/e/default.js': "module.exports = 'default';",
       'node_modules/fs/index.js': "module.exports = 'package fs';",
       'package.json': '{"imports":{"#own":"./lib/dep.js"}}',
     },
@@ -47,6 +54,14 @@ row('and out of it', typeof require('fs').readFileSync);
 
 row('conditions', path.basename(M._resolveFilename('c', module, false, { conditions: new Set(['custom']) })), path.basename(M._resolveFilename('c', module)), path.basename(M._resolveFilename('c', module, false, { conditions: new Set(['custom']) })), require('c'));
 row('_findPath of a builtin name', path.relative(__dirname, M._findPath('fs', [at('node_modules')])), M._findPath('#own', [at('node_modules')]));
+const find = M._findPath;
+const given = [];
+M._findPath = function (request, paths, isMain, conditions) {
+  given.push([...conditions].sort());
+  return find.call(this, request, paths, isMain, new Set([...conditions, 'extra']));
+};
+row('conditions _findPath gets', run(() => require('d')), run(() => require('e')), given);
+M._findPath = find;
 row('_preloadModules', run(() => M._preloadModules(['#own'])));
 const url = new URL('file:///x/lib/x.js');
 const parent = (filename) => ({ id: 'x', filename, paths: [] });

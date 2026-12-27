@@ -100,8 +100,6 @@ export interface Resolver {
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
-  /** The file `require` has resolved this request of `dir` to. */
-  requiredFrom(dir: string, request: string): string | undefined;
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -289,7 +287,6 @@ export function createResolver(
     readResolved: finish,
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
-    requiredFrom: (dir, request) => resolveCache.get(`0\0${dir}\0${request}`),
     resolve(specifier, opts) {
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {

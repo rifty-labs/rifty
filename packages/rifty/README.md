@@ -188,8 +188,8 @@ the hashed files as well makes each child process wait for one more round trip.
 Eight files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (26 KB gzipped, the first compression), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
-gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
+`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
+gzipped, the first `module.registerHooks()`, `-r` preload, replaced loading member of `Module` or call of one, `require.resolve` with `paths`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not

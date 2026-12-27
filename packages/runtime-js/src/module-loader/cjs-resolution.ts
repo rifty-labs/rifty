@@ -19,10 +19,6 @@ import type { CjsModule } from './registry.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 
-/** What `_resolveFilename` gets for the defaults: Node's `options.conditions` is a `Set`. */
-export const DEFAULT_CONDITIONS: ReadonlySet<string> = new Set();
-const underSet = <T>(given: Iterable<string> | undefined, run: () => T): T =>
-  given === undefined || given === DEFAULT_CONDITIONS ? run() : withConditions([...given], run);
 /** A package scope ends at `node_modules`. */
 const IN_NO_PACKAGE = '/node_modules/[module]';
 
@@ -30,7 +26,12 @@ export function createCjsResolution(
   Module: (new (id: string, parent?: ModuleInstance | null) => ModuleInstance) & ModuleTables,
   resolver: Resolver,
   realPath: (path: string) => string,
+  /** What the members get for the defaults: Node's `options.conditions` is a `Set`. */
+  defaults: ReadonlySet<string>,
 ): Pick<LoadingMembers, '_resolveFilename' | '_findPath' | '_resolveLookupPaths'> {
+  const underSet = <T>(given: Iterable<string> | undefined, run: () => T): T =>
+    given === undefined || given === defaults ? run() : withConditions([...given], run);
+
   const _resolveLookupPaths: LoadingMembers['_resolveLookupPaths'] = (request, parent) => {
     if (isLoaderBuiltin(request)) return null;
     if (request[0] !== '.' || (request.length > 1 && !'./'.includes(request[1] as string))) {
@@ -68,7 +69,7 @@ export function createCjsResolution(
     if (!absolute && !paths?.length) return false;
     const dirs = absolute ? [''] : (paths as readonly string[]);
     // Node keeps no answer of an `exports`, so none of other conditions.
-    const kept = conditions === undefined || conditions === DEFAULT_CONDITIONS;
+    const kept = conditions === undefined || conditions === defaults;
     const key = `${request}\0${dirs.join('\0')}`;
     const known = Module._pathCache[key];
     if (known && kept) return known;
@@ -97,7 +98,7 @@ export function createCjsResolution(
     validators.validateString(request, 'request');
     if (isLoaderBuiltin(request)) return request;
     const given = options as { paths?: unknown; conditions?: Iterable<string> } | null | undefined;
-    const conditions = given?.conditions || DEFAULT_CONDITIONS;
+    const conditions = given?.conditions || defaults;
     let paths: string[] | null;
     if (typeof given !== 'object' || given === null)
       paths = Module._resolveLookupPaths(request, parent);
@@ -122,7 +123,7 @@ export function createCjsResolution(
       const name = !imports || (parent?.id !== 'internal/preload' && hasImports(from));
       const own = name && underSet(conditions, () => find(request, from, imports ? undefined : []));
       if (own) {
-        if (!imports && conditions === DEFAULT_CONDITIONS)
+        if (!imports && conditions === defaults)
           Module._pathCache[`${request}\0${paths?.join('\0')}`] = own;
         return own;
       }

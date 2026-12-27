@@ -104,8 +104,8 @@ export interface NodeModule {
   readonly Module: Function & { prototype: object } & Record<string, unknown> & ModuleTables;
   /** Whether loading for `parent` (none: the process's main) meets a replaced member. */
   asked(parent?: ModuleInstance): boolean;
-  /** `Module.runMain`, when the program replaced it. */
-  runMain(): ModuleTables['runMain'] | undefined;
+  /** Starts the main program by the `Module.runMain` a preload put in place; false: none did. */
+  runMain(main: string): boolean;
 }
 
 /**
@@ -272,6 +272,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     parent.paths = M._nodeModulePaths('.');
     for (const request of requests) parent.require(request);
     isPreloading = false;
+    mainRunner = M.runMain;
   };
   let isPreloading = false;
 
@@ -313,8 +314,10 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     main: string = globalThis.process.argv[1] as string,
   ) {
     if (binding.importMain?.(pathModule.resolve(main))) return;
-    M._load(main, null, true);
+    M._load(main, null, true, undefined);
   };
+  // Node takes it behind the `-r` preloads, ahead of the `--import` modules.
+  let mainRunner: ModuleTables['runMain'] = runMain;
   // Node 24.16.0's own-key order, less the members rifty does not implement.
   Object.assign(M, {
     ...(binding.cache && {
@@ -380,7 +383,11 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       (parent !== undefined && parent.require !== requireDefault) ||
       (M.prototype as typeof proto).load !== load ||
       (M.prototype as typeof proto)._compile !== binding.compile,
-    runMain: () => (M.runMain === runMain ? undefined : M.runMain),
+    runMain(main) {
+      if (mainRunner === runMain) return false;
+      reflectApply(mainRunner, M, [main]);
+      return true;
+    },
   };
 }
 

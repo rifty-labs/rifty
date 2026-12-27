@@ -35,6 +35,15 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
 6. Odd inputs: `_load(null)` → `TypeError` (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`;
    `options.conditions` an array → `TypeError` (`conditions.has`), rifty takes it; a parent whose
    `filename` getter changes its answer, on a `#` request: Node reads it three times, rifty twice.
+7. The main program under a replaced `_findPath`: Node asks it for the main's file (`(path, null, true)`)
+   before it chooses between the loaders, so an answer `alt.mjs` starts that file in place of
+   `main.mjs`; rifty asks it for a CommonJS main only. A `Module.runMain` a `-r` preload put in place
+   starts behind the `--import` modules (Node: ahead of them).
+8. A replaced `prototype.load` that loads nothing: Node leaves `module.loaded` `false` and `paths`
+   absent; rifty's record has `true` and the paths. A replaced `_load` finds the module of an
+   `import` in `Module._cache` already (Node); in rifty it is there once loaded.
+9. `require` inside a CommonJS TypeScript file that `import` loaded: Node's goes past a replaced
+   `_load`; rifty's by it.
 
 ## Challenge
 
