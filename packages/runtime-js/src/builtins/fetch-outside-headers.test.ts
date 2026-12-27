@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { outsideHeaders } from './fetch/outside-headers.ts';
 import { riftyProcess } from './process.ts';
+import { captureProcessStdio } from './stdio-fd-source.ts';
 
 const url = new URL('http://api.example/x');
 const sent = (entries: [string, string][], to = url) => outsideHeaders('http.request', to, entries);
@@ -10,8 +11,8 @@ describe('headers of http.request outside the page', () => {
   const emitWarning = vi.spyOn(riftyProcess, 'emitWarning').mockImplementation(() => {});
   afterEach(() => {
     emitWarning.mockClear();
-    // Each case is another program: what it was told of goes by its `stderr`.
-    riftyProcess.stderr = Object.create(riftyProcess.stderr);
+    // Each case is another program, as a no-COI command is.
+    captureProcessStdio(riftyProcess);
   });
 
   it.each([
@@ -48,6 +49,23 @@ describe('headers of http.request outside the page', () => {
       expect(emitWarning.mock.calls[0]?.[0]).toContain(`http.request: the '${name}' header`);
     },
   );
+
+  it('sends the request of a program that replaced its stderr or emitWarning', () => {
+    const { stderr } = riftyProcess;
+    try {
+      for (const broken of [undefined, null, 'text']) {
+        Object.defineProperty(riftyProcess, 'stderr', { get: () => broken, configurable: true });
+        expect(sent([['cookie', '1']])).toEqual([]);
+      }
+    } finally {
+      Object.defineProperty(riftyProcess, 'stderr', { value: stderr, writable: true });
+    }
+    expect(emitWarning).toHaveBeenCalledTimes(1);
+    emitWarning.mockImplementationOnce(() => {
+      throw new Error('no warnings');
+    });
+    expect(sent([['origin', 'http://o']])).toEqual([]);
+  });
 
   it.each([
     ['http://api.example/x', 'api.example', false],

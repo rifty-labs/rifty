@@ -21,7 +21,9 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 3. **Silent**: headers every client sets and no answer depends on (`connection`, `accept-encoding`, …), and `sec-*`.
 4. **Refused** (`http.request.headers`): `trailer`, `upgrade` on an ordinary request, a `transfer-encoding` other than
    `chunked`, a wrong `content-length`: the server would read another message.
-5. A program is known by its `stderr`: in no-COI all commands of a project share one process object.
+5. Once per name whoever sent it first: after `http.request` told of `cookie`, a `net.Socket` of the same program does
+   not. `fetch` counts apart. A program is known by its fds: in no-COI all commands of a project share one process
+   object, and a program may replace `process.stderr`.
 
 ## Consequences
 

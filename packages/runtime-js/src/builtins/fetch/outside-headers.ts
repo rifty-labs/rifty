@@ -1,6 +1,7 @@
 /** What a browser carries outside of the headers `http.request` or a `net.Socket` wrote. */
 import { NotImplementedError } from '@riftydev/io';
 import { publicNodeProcess } from '../process-public.ts';
+import { PROCESS_FDS } from '../stdio-fd-source.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 /** The browser puts its own in place of the program's. */
@@ -27,16 +28,21 @@ const MEANING = new Map([
   ],
 ]);
 
-/** By the `stderr` it is told on: a no-COI project's commands share one process, each with its own. */
+/** By a process's fds, not its replaceable `stderr`: a no-COI project's commands share one process, each with its own. */
 const warnedHeaders = new WeakMap<object, Set<string>>();
 
 export function warnOnce(key: string, message: string): void {
-  const { stderr } = publicNodeProcess() as { stderr: object };
-  const warned = warnedHeaders.get(stderr) ?? new Set();
-  warnedHeaders.set(stderr, warned);
+  const process = publicNodeProcess() as { [PROCESS_FDS]?: object };
+  const program = process[PROCESS_FDS] ?? process;
+  const warned = warnedHeaders.get(program) ?? new Set();
+  warnedHeaders.set(program, warned);
   if (warned.has(key)) return;
   warned.add(key);
-  installFetchPlatformBindings().emitWarning(message, { code: 'RIFTY_FETCH_HEADER' });
+  try {
+    installFetchPlatformBindings().emitWarning(message, { code: 'RIFTY_FETCH_HEADER' });
+  } catch {
+    // Node says nothing here: a program whose `emitWarning` throws has its request all the same.
+  }
 }
 
 /**
