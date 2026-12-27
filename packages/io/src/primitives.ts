@@ -48,6 +48,7 @@ export {
   hasPortTable,
   inheritPortTable,
   leavePort,
+  ownsPort,
   portOwner,
   portTableForWorker,
   takePort,
@@ -63,4 +64,6 @@ export {
   fetchNodeNetwork,
   nodeNetworkLoop,
   type NodeNetworkFetch,
+  uploadingFetch,
+  wholeBody,
 } from './host-fetch.ts';

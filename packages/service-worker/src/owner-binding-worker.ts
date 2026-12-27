@@ -37,8 +37,8 @@
  *
  * Cited ADRs:
  * - ADR-0011 — sync IPC + worker-as-process; provides `Client.type === 'worker'`.
- * - ADR-0017 — `@riftydev/net` cross-realm bridge; `ports` mirrors the
- *   Worker's `serveCrossRealmPreview(port, …)` registrations.
+ * - ADR-0017 — `@riftydev/net` cross-realm bridge; `ports` mirrors
+ *   the ports the Worker has bound.
  * - ADR-0040 — `SW_FRAME_VERSION` / `SW_ROUTING_VERSION` split; `ports`
  *   and `ownerToken` are additive frame fields.
  * - ADR-0043 — Vite-in-Worker; §"Follow-ups" called for this binding.
