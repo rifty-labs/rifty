@@ -142,10 +142,11 @@ it('every accepted key has its values here', () => {
   expect(Object.keys(VALUES).sort()).toEqual([...ACCEPTED].sort());
 });
 
-/** Declared in compat git.md: 7 digits in these verbs; no `index` line and no quoted name in a patch. */
+/** Declared in compat git.md: 7 digits in these verbs; no `index` line and no quoted name in a patch; no hook of `commit -a`. */
 const DECLARED: Record<string, RegExp> = {
   'core.abbrev': /^(diff|show|checkout|switch|tag|merge)\b/,
   'core.quotepath': /^show$/,
+  'advice.ignoredhook': /^commit -a/,
 };
 it(
   'a setting changes the answer of a verb where it changes that of git',
