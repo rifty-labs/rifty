@@ -6,6 +6,7 @@ import {
   checkTerminalViews,
   expectMissingFileTree,
   hasWorkbenchClaim,
+  trackProjectWorkers,
 } from './embed-dev-loop.mjs';
 import { proveEditorFaults } from './embed-editor-faults.mjs';
 
@@ -118,6 +119,7 @@ async function invalidGate(browser, url) {
 async function strictMode(browser, url) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -193,7 +195,7 @@ async function strictMode(browser, url) {
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
-  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await expectWorkersClosed();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();

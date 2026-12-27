@@ -13,6 +13,33 @@ export function hasWorkbenchClaim(page) {
   );
 }
 
+// Restarts reuse worker URLs. Record distinct lifetimes before navigation.
+export function trackProjectWorkers(page) {
+  const events = [];
+  const start = Date.now();
+  const record = (event) => events.push(`+${Date.now() - start}ms ${event}`);
+  let next = 0;
+  page.on('worker', (worker) => {
+    const id = ++next;
+    record(`worker ${id} opened ${worker.url()}`);
+    worker.on('close', () => record(`worker ${id} closed`));
+  });
+  page.on('console', (message) => {
+    if (message.text().includes('Workbench close failed')) record(message.text());
+  });
+  return async function expectWorkersClosed() {
+    try {
+      await expect
+        .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
+        .toEqual([]);
+    } catch (error) {
+      record(`Workbench claim held: ${await hasWorkbenchClaim(page).catch(String)}`);
+      console.error(events.join('\n'));
+      throw error;
+    }
+  };
+}
+
 async function livePreview(page, open, message) {
   const [response] = await Promise.all([
     page.waitForResponse(
