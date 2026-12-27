@@ -49,7 +49,15 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
   return {
     async mount(port: number): Promise<{ readonly port: number; readonly previewUrl: string }> {
       asked.add(port);
-      await mount(port).routed;
+      const preview = mount(port);
+      await preview.routed;
+      // Its Worker went meanwhile, and the port may be the next one's: the start fails as one that
+      // was still on its way.
+      if (mounts.get(port) !== preview)
+        throw Object.assign(new Error('Worker was disposed'), {
+          name: 'WorkerTerminated',
+          effects: { applied: 'unknown', persistence: 'unknown' },
+        });
       return { port, previewUrl: `${PREVIEW_BASE}${port}/` };
     },
     show(ports: readonly number[]): void {

@@ -34,7 +34,7 @@ describe('createSandboxPreviews', () => {
   });
   const read = async () => {
     for (const answer of unread.splice(0)) answer();
-    await vi.waitFor(async () => turn());
+    await turn();
     await turn();
   };
 
@@ -76,6 +76,15 @@ describe('createSandboxPreviews', () => {
     expect(done).not.toHaveBeenCalled();
     await read();
     expect(done).toHaveBeenCalledWith({ port: 3000, previewUrl: '/preview/3000/' });
+  });
+
+  it('gives no URL of a Worker that went meanwhile, also where the next one has the port', async () => {
+    const first = previews.mount(3000);
+    previews.clear();
+    const second = previews.mount(3000);
+    await expect(first).rejects.toMatchObject({ name: 'WorkerTerminated' });
+    await read();
+    await expect(second).resolves.toEqual({ port: 3000, previewUrl: '/preview/3000/' });
   });
 
   it('waits 5 s for a Service Worker that does not answer', async () => {

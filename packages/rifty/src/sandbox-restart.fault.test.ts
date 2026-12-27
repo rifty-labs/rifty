@@ -9,6 +9,7 @@ import {
   type ToolchainHostMessage,
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
+import { SW_PING } from '@riftydev/service-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ToolchainSandbox, createSandbox } from './index.ts';
 import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
@@ -507,5 +508,84 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
       resident: null,
     });
     sandbox.dispose();
+  });
+});
+
+describe('a start whose port the Service Worker has not read yet', () => {
+  let unread: MessagePort[];
+  beforeEach(() => {
+    BoundaryWorker.backend = 'memory';
+    unread = [];
+    const controller = {
+      postMessage(message: { type: string }, transfer?: [MessagePort]) {
+        if (message.type === SW_PING && transfer) unread.push(transfer[0]);
+      },
+    };
+    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    vi.stubGlobal('navigator', { serviceWorker });
+  });
+  const launch = (index: number) =>
+    worker(index).sent.findLast((m) => m.type === 'toolchain' && m.request.op === 'start-bin');
+  const listens = async (index: number) => {
+    await vi.waitFor(() => expect(launch(index)).toBeDefined());
+    const message = launch(index);
+    if (message?.type !== 'toolchain') throw new Error('no start-bin request');
+    worker(index).emit({
+      type: 'toolchain-result',
+      result: { id: message.request.id, ok: true, value: { port: 5193 } },
+    } as never);
+    await idle();
+  };
+  const starting = async () => {
+    const sandbox = await open();
+    const started = sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+      port: 5193,
+    });
+    const outcome = started.then(
+      (value: unknown) => value,
+      (error: Error) => error.name,
+    );
+    await listens(0);
+    expect(unread).toHaveLength(1);
+    return { sandbox, outcome };
+  };
+
+  it('fails with dispose()', async () => {
+    const { sandbox, outcome } = await starting();
+    sandbox.dispose();
+    await expect(outcome).resolves.toBe('WorkerTerminated');
+  });
+
+  it('fails with restart(), whose own start has the URL', async () => {
+    const { sandbox, outcome } = await starting();
+    const preview = { src: '' };
+    const restarting = sandbox.restart({ preview });
+    await vi.waitFor(() => expect(BoundaryWorker.instances).toHaveLength(2));
+    await expect(outcome).resolves.toBe('WorkerTerminated');
+    worker(1).ready();
+    await listens(1);
+    expect(preview.src).toBe('');
+    for (const port of unread) port.postMessage('read');
+    await expect(restarting).resolves.toMatchObject({ resident: { port: 5193 } });
+    expect(preview.src).toBe('/preview/5193/?riftyRestart=1');
+    sandbox.dispose();
+  });
+
+  it('dispose() during the restart: it fails and leaves `preview.src` alone', async () => {
+    const { sandbox } = await starting();
+    const preview = { src: '' };
+    const restarting = sandbox.restart({ preview }).then(
+      () => 'done',
+      (error: Error) => error.name,
+    );
+    await vi.waitFor(() => expect(BoundaryWorker.instances).toHaveLength(2));
+    worker(1).ready();
+    await listens(1);
+    sandbox.dispose();
+    await expect(restarting).resolves.toBe('WorkerTerminated');
+    expect(preview.src).toBe('');
   });
 });

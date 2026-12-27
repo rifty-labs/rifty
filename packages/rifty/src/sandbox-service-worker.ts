@@ -161,31 +161,33 @@ export function previewCapability<T extends { readonly feature: string }>(
 const ROUTED_WAIT_MS = 5_000;
 
 /**
- * The Service Worker has read what this page posted before. A request goes to it past the page's
- * messages, so a port just named may still be unknown there: 503. At once where none controls the
- * page.
+ * Until the Service Worker has read what this page posted before: a request goes to it past the
+ * page's messages, so a port just named may still be unknown there (503). No wait where none
+ * controls the page. `stop` ends the wait.
  */
-function messagesRead(): Promise<void> {
+function messagesRead(): { readonly read: Promise<void>; stop(): void } {
   const controller = globalThis.navigator?.serviceWorker?.controller;
-  if (!controller) return Promise.resolve();
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    const done = (): void => {
+  if (!controller) return { read: Promise.resolve(), stop() {} };
+  const { port1, port2 } = new MessageChannel();
+  let stop = (): void => {};
+  const read = new Promise<void>((resolve) => {
+    stop = () => {
       clearTimeout(timer);
       port1.close();
       resolve();
     };
-    const timer = setTimeout(done, ROUTED_WAIT_MS);
-    port1.onmessage = done;
-    controller.postMessage(
-      { type: SW_PING, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
-      [port2],
-    );
+    const timer = setTimeout(stop, ROUTED_WAIT_MS);
+    port1.onmessage = stop;
   });
+  controller.postMessage(
+    { type: SW_PING, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
+    [port2],
+  );
+  return { read, stop };
 }
 
 export interface ToolchainPreview {
-  /** Its URL works. */
+  /** Its URL works, or it is torn. */
   readonly routed: Promise<void>;
   tear(): void;
 }
@@ -214,9 +216,11 @@ export function mountToolchainPreview(port: number, ownerToken: string): Toolcha
     },
     { ownerToken, ports: [port] },
   );
+  const { read, stop } = messagesRead();
   return {
-    routed: messagesRead(),
+    routed: read,
     tear() {
+      stop();
       tearSw();
       unregister();
       bridge.dispose();
