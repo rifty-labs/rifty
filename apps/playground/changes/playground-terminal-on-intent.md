@@ -1,1 +1,1 @@
-- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message in the terminal.
+- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message. Focus requests stay with the project that made them.

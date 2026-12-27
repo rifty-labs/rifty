@@ -75,7 +75,7 @@ export function TerminalPanel(props: {
   onRawInput?(data: TerminalRawInput): void;
   onResize?(dims: TerminalDims): void;
   onLink?(uri: string, event: MouseEvent): void;
-  focusEpoch?: number;
+  focusRequest?: { readonly from: Element | null };
   testId?: string;
 }) {
   let container: HTMLDivElement | undefined;
@@ -301,10 +301,6 @@ export function TerminalPanel(props: {
     closeHistory(false);
   };
 
-  const focusTerminalSoon = () => {
-    requestAnimationFrame(() => term?.focus());
-  };
-
   const choosePaletteItem = (item: PaletteItem | undefined) => {
     if (!item) return;
     if (item.action) item.action();
@@ -388,13 +384,11 @@ export function TerminalPanel(props: {
     term.mount(container);
     const mounted = term;
     disposePresenter = props.bindPresenter?.(async (line, execute) => {
-      // executeLine focuses synchronously, even if the user moved on during import.
-      const keepFocus = props.focusEpoch ? null : document.activeElement;
-      const running = mounted.executeLine(line, (submitted) =>
-        execute(submitted, { cols: mounted.cols, rows: mounted.rows }),
+      const result = await mounted.executeLine(
+        line,
+        (submitted) => execute(submitted, { cols: mounted.cols, rows: mounted.rows }),
+        { focus: false },
       );
-      if (keepFocus instanceof HTMLElement && terminalOwnsFocus()) keepFocus.focus();
-      const result = await running;
       scheduleTerminalBufferRefresh();
       if (result === undefined)
         throw new Error(
@@ -402,7 +396,6 @@ export function TerminalPanel(props: {
         );
       return result;
     });
-    if ((props.focusEpoch ?? 0) > 0) focusTerminalSoon();
     scheduleTerminalBufferRefresh();
     props.attach((chunk, stream) => {
       term?.write(chunk, stream);
@@ -479,9 +472,12 @@ export function TerminalPanel(props: {
   });
 
   createEffect(() => {
-    const epoch = props.focusEpoch ?? 0;
-    if (epoch <= 0 || !term) return;
-    focusTerminalSoon();
+    const request = props.focusRequest;
+    if (!request) return;
+    const frame = requestAnimationFrame(() => {
+      if (isActive() && document.activeElement === request.from) term?.focus();
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
   });
 
   onCleanup(() => {

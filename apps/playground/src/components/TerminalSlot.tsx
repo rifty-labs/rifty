@@ -15,7 +15,7 @@ export function warmTerminalPanel(): Promise<void> {
     },
     (error: unknown) => {
       setFailure(
-        `Terminal failed to load: ${error instanceof Error ? error.message : String(error)}. Reload the page to retry.`,
+        `Terminal failed to load: ${error instanceof Error ? error.message : String(error)}. Back up unsaved or in-memory work before reloading to retry.`,
       );
     },
   );
@@ -43,11 +43,13 @@ export async function waitForTerminalPanel(signal?: AbortSignal): Promise<void> 
   if (message) throw new Error(message);
 }
 
-export function TerminalSlot(props: Parameters<Renderer>[0]) {
-  // A focus request made while downloading expires if the user moves elsewhere.
-  let requestedFrom: Element | null = null;
+type SlotProps = Omit<Parameters<Renderer>[0], 'focusRequest'> & { focusEpoch?: number };
+
+export function TerminalSlot(props: SlotProps) {
+  // Remember where focus was requested, even if the renderer is still loading.
+  const [focusRequest, setFocusRequest] = createSignal<{ from: Element | null }>();
   createEffect(() => {
-    requestedFrom = !renderer() && props.focusEpoch ? document.activeElement : null;
+    setFocusRequest(props.focusEpoch ? { from: document.activeElement } : undefined);
   });
   return (
     <Show
@@ -59,11 +61,7 @@ export function TerminalSlot(props: Parameters<Renderer>[0]) {
         </Show>
       }
     >
-      {(Panel) => {
-        const stale =
-          requestedFrom && requestedFrom !== document.activeElement ? props.focusEpoch : 0;
-        return <Panel {...props} focusEpoch={props.focusEpoch === stale ? 0 : props.focusEpoch} />;
-      }}
+      {(Panel) => <Panel {...props} focusRequest={focusRequest()} />}
     </Show>
   );
 }
