@@ -11,6 +11,8 @@ export default {
     const { defineProperty } = Object;
     const iterator = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
     const { decode } = TextDecoder.prototype;
+    const { startsWith } = String.prototype;
+    const { URL } = globalThis;
     const fail = (name) => () => { throw Error(name); };
     function first(what, run, read) {
       let result;
@@ -22,14 +24,18 @@ export default {
         Object.defineProperty = defineProperty;
         Object.defineProperty(Array.prototype, Symbol.iterator, iterator);
         TextDecoder.prototype.decode = decode;
+        String.prototype.startsWith = startsWith;
+        globalThis.URL = URL;
       }
       console.log(what, result === undefined ? read() : result.message);
     }
     const replaceObject = () => {
       TextDecoder.prototype.decode = fail('decode');
+      globalThis.URL = { createObjectURL() {} }; // a test's stub
       Object.defineProperty = fail('defineProperty');
     };
     const replaceAll = () => {
+      String.prototype.startsWith = fail('startsWith');
       Object.defineProperty(Array.prototype, Symbol.iterator, { value: fail('iterator') });
       replaceObject();
     };

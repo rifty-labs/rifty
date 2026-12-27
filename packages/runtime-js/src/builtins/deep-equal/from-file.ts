@@ -1,4 +1,4 @@
-import { type AssetFile, loadScript } from '../../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadScript } from '../../internal/asset-file.ts';
 import { nodeComparisonsUrl } from './generated/asset-url.ts';
 
 export interface Comparisons {
@@ -19,7 +19,7 @@ export interface NodeComparisonsHost {
 const FILE: AssetFile = {
   name: 'node-comparisons.js',
   neededBy: 'assert.deepEqual / util.isDeepStrictEqual',
-  sibling: nodeComparisonsUrl,
+  sibling: atLoad(nodeComparisonsUrl),
 };
 
 /** `generated/node-comparisons.js` over its bindings; the isolate guest, which has no file, holds the text here. */

@@ -228,7 +228,8 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
 
 /** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
-  return comparisons().isDeepStrictEqual(val1, val2, skipPrototype);
+  const { isDeepStrictEqual } = comparisons();
+  return isDeepStrictEqual(val1, val2, skipPrototype);
 }
 
 const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
