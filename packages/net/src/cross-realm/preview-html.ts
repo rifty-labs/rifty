@@ -106,13 +106,6 @@ function utf16(html: Uint8Array, charset: string): string | null {
   }
 }
 
-/**
- * A charset told in the body counts in the first 1024 bytes only: the script goes behind it. Not past a
- * script, which has to find ours, nor past a policy, which may forbid it.
- */
-const CHARSET =
-  /^(?:(?!<script|<!--|<meta\s[^>]*security-policy)[\s\S])*?<meta\s[^>]*charset[^>]*>/i;
-
 /** The script is ASCII but for its comments, and goes between the bytes of the document, which keeps its charset. */
 function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: PageScript): Blob {
   const wide = utf16(html, charset);
@@ -123,11 +116,9 @@ function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: Page
     ]);
   const mark = html[0] === 0xef && html[1] === 0xbb && html[2] === 0xbf ? 3 : 0;
   // One character a byte.
-  const text = new TextDecoder('latin1').decode(html.subarray(mark));
-  const at = bridgeScriptPlace(text);
+  const at = bridgeScriptPlace(new TextDecoder('latin1').decode(html.subarray(mark)));
   if (at === null) return new Blob([html]);
-  const told = CHARSET.exec(text.slice(0, 1024))?.[0].length ?? 0;
-  const place = mark + Math.max(at, told);
+  const place = mark + at;
   return new Blob([html.subarray(0, place), bridgeScriptTag(...script), html.subarray(place)]);
 }
 

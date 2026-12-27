@@ -98,12 +98,6 @@ const cases = {
   ),
   html: sent({}, HTML),
   text: sent({}, RU),
-  // A browser looks for it here in the first 1024 bytes only.
-  'html, charset in the body': sent({}, `<body><meta charset="utf-8">${HTML}`),
-  'text/html, charset in the body': sent(
-    { 'content-type': 'text/html' },
-    `<body><meta charset="utf-8">${HTML}`,
-  ),
   'an error': sent({}, HTML, 500),
   'no content': sent({}, undefined, 204),
   'not modified': sent({}, undefined, 304),
