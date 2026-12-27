@@ -106,6 +106,13 @@ function utf16(html: Uint8Array, charset: string): string | null {
   }
 }
 
+/**
+ * A charset told in the body counts in the first 1024 bytes only: the script goes behind it. Not past a
+ * script, which has to find ours, nor past a policy, which may forbid it.
+ */
+const CHARSET =
+  /^(?:(?!<script|<!--|<meta\s[^>]*security-policy)[\s\S])*?<meta\s[^>]*charset[^>]*>/i;
+
 /** The script is ASCII but for its comments, and goes between the bytes of the document, which keeps its charset. */
 function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: PageScript): Blob {
   const wide = utf16(html, charset);
@@ -116,9 +123,11 @@ function withScript(html: Uint8Array<ArrayBuffer>, charset: string, script: Page
     ]);
   const mark = html[0] === 0xef && html[1] === 0xbb && html[2] === 0xbf ? 3 : 0;
   // One character a byte.
-  const at = bridgeScriptPlace(new TextDecoder('latin1').decode(html.subarray(mark)));
+  const text = new TextDecoder('latin1').decode(html.subarray(mark));
+  const at = bridgeScriptPlace(text);
   if (at === null) return new Blob([html]);
-  const place = mark + at;
+  const told = CHARSET.exec(text.slice(0, 1024))?.[0].length ?? 0;
+  const place = mark + Math.max(at, told);
   return new Blob([html.subarray(0, place), bridgeScriptTag(...script), html.subarray(place)]);
 }
 
@@ -155,7 +164,7 @@ export function withPageScript(
   let asItComes = false;
   if (type !== 'text/html' && !untyped) return response;
   // A file is saved as it was sent.
-  if (navigates && SAVED.test(headers.get('content-disposition') ?? '')) return response;
+  if (SAVED.test(headers.get('content-disposition') ?? '')) return response;
   if (untyped && /^nosniff$/i.test(headers.get('x-content-type-options') ?? '')) {
     // Chromium shows it as text from the network, and saves it from a service worker.
     headers.set('content-type', 'text/plain');
@@ -212,7 +221,7 @@ export function withPageScript(
         }
       } catch (err) {
         broken = { err };
-        if (parts.length === 0 || untyped) throw err;
+        if (parts.length === 0) throw err;
       }
       const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
       if (untyped) controller.enqueue(bytes);

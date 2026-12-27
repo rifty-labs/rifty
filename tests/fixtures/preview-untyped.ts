@@ -30,7 +30,7 @@ async function shownOf(page: Page, url: string): Promise<Shown> {
   const { seen, scripted } = (await frame.evaluate('result')) as Pick<Shown, 'seen' | 'scripted'>;
   const tabs: Record<string, string> = {};
   const inTabs: string[] = [];
-  for (const name of ['html', 'text', 'html, nosniff']) {
+  for (const name of ['html', 'html, charset in the body', 'text', 'html, nosniff']) {
     const tab = await page.context().newPage();
     const at = new URL(`${url}case?name=${encodeURIComponent(name)}`, page.url()).href;
     // A file to save is an error of `goto`, and leaves the tab empty.

@@ -582,8 +582,12 @@ describe('dispatchStruct (ADR-0086)', () => {
           tell = resolve;
         });
       const silent = next();
+      let cut = (): void => {};
       const body = new ReadableStream<Uint8Array>(
         {
+          start: (controller) => {
+            cut = () => void silent.then(() => controller.error(new Error('cut')));
+          },
           pull: (controller) => {
             const part = parts.shift();
             if (part !== undefined) controller.enqueue(encoder.encode(part));
@@ -598,7 +602,7 @@ describe('dispatchStruct (ADR-0086)', () => {
       const request = { url: 'http://localhost/', method: 'GET', headers: {}, body: null, browser };
       const response = await bridgeCrossRealmPreview(port).dispatchStruct(request);
       const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-      return { response, reader, silent, next };
+      return { response, reader, silent, next, cut };
     };
     const text = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
       new TextDecoder().decode((await reader.read()).value);
@@ -612,6 +616,21 @@ describe('dispatchStruct (ADR-0086)', () => {
       expect(response.headers.has('content-type')).toBe(false);
       await reader.cancel();
     });
+
+    it.each(['Report', ' <!doc'])(
+      '[fault: cut] %s of a server that broke ends broken',
+      async (sent) => {
+        const { reader, cut } = await open(5305, 'navigate', sent);
+        let got = '';
+        const all = (async () => {
+          for (let it = await reader.read(); !it.done; it = await reader.read())
+            got += new TextDecoder().decode(it.value);
+        })();
+        cut();
+        await expect(all).rejects.toThrow();
+        expect(got).toBe(sent);
+      },
+    );
 
     it('[fault: cancel] a page that goes while nothing is decided is told to the server', async () => {
       const { reader, silent, next } = await open(5304, 'navigate', '  ', '<!doc');

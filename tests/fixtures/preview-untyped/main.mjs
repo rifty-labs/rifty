@@ -98,6 +98,12 @@ const cases = {
   ),
   html: sent({}, HTML),
   text: sent({}, RU),
+  // A browser looks for it here in the first 1024 bytes only.
+  'html, charset in the body': sent({}, `<body><meta charset="utf-8">${HTML}`),
+  'text/html, charset in the body': sent(
+    { 'content-type': 'text/html' },
+    `<body><meta charset="utf-8">${HTML}`,
+  ),
   'an error': sent({}, HTML, 500),
   'no content': sent({}, undefined, 204),
   'not modified': sent({}, undefined, 304),
@@ -142,6 +148,7 @@ const cases = {
 };
 
 let go = () => {};
+const begun = [];
 const left = [];
 const routes = {
   // A frame takes the charset nobody told from the page around it.
@@ -165,9 +172,10 @@ const routes = {
   },
   begun: (name, res) => {
     res.on('close', () => left.push(`${name}: finished ${res.writableFinished}`));
-    res.write(' <!doc');
+    res.write(' <!doc', () => begun.push(name));
   },
-  left: (_, res) => sent({ 'content-type': 'application/json' }, JSON.stringify(left))(res),
+  told: (_, res) =>
+    sent({ 'content-type': 'application/json' }, JSON.stringify({ begun, left }))(res),
 };
 
 http
