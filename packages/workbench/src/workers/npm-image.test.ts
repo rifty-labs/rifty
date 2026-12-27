@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView, setWriteCount, writeCount } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NPM_IMAGE_PIN_HINT } from '../../../../tools/publishing/npm-image-pin.mjs';
 import { buildNpmImage, npmSource } from '../../../../tools/publishing/npm-image.mjs';
@@ -295,4 +295,14 @@ it('externalNpm resolves the mounted commands and still checks project admission
     stderr: '',
     error: { code: 'EACCES', message: 'Command is prohibited: npm' },
   });
+});
+
+it('a mounted image moves the count a poll of fs.watch asks for: nothing is written (ADR-0701)', () => {
+  setWriteCount(() => 0);
+  const store = new MemoryFsSync();
+  const project = createNoCoiProjectFs(store);
+  const before = writeCount();
+  project.mount(npmMount(store, image));
+  expect(writeCount()).not.toBe(before);
+  setWriteCount(() => null);
 });

@@ -52,7 +52,9 @@ for (const [where, line] of Object.entries(LINES))
       },
       { root, files, line },
     );
-    expect(observed.stdout.trim().split('\n'), observed.stderr).toEqual(WAYS.split(' '));
+    expect(observed.stdout.trim().split('\n'), observed.stderr).toEqual(
+      WAYS.split(' ').map((way) => `heard ${way}`),
+    );
     expect(observed.exitCode).toBe(0);
   });
 

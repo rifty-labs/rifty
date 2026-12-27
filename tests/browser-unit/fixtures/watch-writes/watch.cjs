@@ -6,8 +6,14 @@ const fs = require('node:fs');
 const WASI_WRITER =
   'AGFzbQEAAAABGQNgCX9/f39/fn5/fwF/YAR/f39/AX9gAAACRgIWd2FzaV9zbmFwc2hvdF9wcmV2aWV3MQlwYXRoX29wZW4AABZ3YXNpX3NuYXBzaG90X3ByZXZpZXcxCGZkX3dyaXRlAAEDAgECBQMBAAEHEwIGbWVtb3J5AgAGX3N0YXJ0AAIKKAEmAEEDQQBBAEEGQQBCwABCAEEAQTAQABpBMCgCAEEQQQFBNBABGgsLJwMAQQALBnctc2VsZgBBEAsIIAAAAAkAAAAAQSALCWZyb20gd2FzaQ==';
 
+const ended = (emitter, event) => new Promise((resolve) => emitter.once(event, resolve));
 const sh = (line) => () =>
-  exec(line, (error, _out, stderr) => error && console.log(`failed: ${line}: ${stderr}`));
+  new Promise((resolve) => {
+    exec(line, (error, _out, stderr) => {
+      if (error) console.log(`failed: ${line}: ${stderr}`);
+      resolve();
+    });
+  });
 const ways = {
   self: () => fs.writeFileSync('w-self', '1'),
   handle: () => {
@@ -26,12 +32,13 @@ const ways = {
   },
   rename: () => fs.renameSync('w-self', 'w-rename'),
   promise: () => fs.promises.writeFile('w-promise', '1'),
-  stream: () => fs.createWriteStream('w-stream').end('1'),
-  child: () => spawn('node', ['-e', "require('fs').writeFileSync('w-child', '1')"]),
-  thread: () =>
-    new (require('node:worker_threads').Worker)("require('fs').writeFileSync('w-thread', '1')", {
-      eval: true,
-    }),
+  stream: () => ended(fs.createWriteStream('w-stream').end('1'), 'close'),
+  child: () => ended(spawn('node', ['-e', "require('fs').writeFileSync('w-child', '1')"]), 'close'),
+  thread: () => {
+    const { Worker } = require('node:worker_threads');
+    const write = "require('fs').writeFileSync('w-thread', '1')";
+    return ended(new Worker(write, { eval: true }), 'exit');
+  },
   sh: sh('echo 1 > w-sh'),
   mkdir: sh('mkdir w-mkdir'),
   cp: sh('cp w-sh w-cp'),
@@ -57,15 +64,25 @@ const NAMES = {
   hostRemove: 'w-host',
 };
 
+const REST = 600; // More than a poll of `fs.watch`: what was written before is reported, the watcher rests.
+const STUCK = 15_000;
+
 let heard = () => {};
 const watcher = fs.watch('.', { recursive: true }, (_event, name) => heard(name));
 (async () => {
   for (const way of process.argv.slice(2)) {
-    await new Promise((resolve) => {
+    await new Promise((resolve) => setTimeout(resolve, REST));
+    const stuck = setTimeout(() => {
+      console.log(`no event: ${way}`);
+      process.exit(1);
+    }, STUCK);
+    const event = new Promise((resolve) => {
       heard = (name) => name === (NAMES[way] ?? `w-${way}`) && resolve();
-      ways[way]();
     });
-    console.log(way);
+    await ways[way]();
+    await event;
+    clearTimeout(stuck);
+    console.log(`heard ${way}`);
   }
   watcher.close();
 })();

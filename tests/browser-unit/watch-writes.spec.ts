@@ -1,19 +1,11 @@
 /**
  * A poll of `fs.watch` reads nothing until the project's store was written (ADR-0701), so every way
- * to write it has to be counted: a way that is not leaves the program waiting here for ever.
+ * to write it has to be counted: of a way that is not, the program hears nothing.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
-import {
-  bootOwner,
-  closeOwner,
-  execLine,
-  gotoHarness,
-  readOwnerFile,
-  removeOwnerPath,
-  writeOwnerFile,
-} from './fixtures.ts';
+import { bootOwner, closeOwner, execLineKeys, gotoHarness } from './fixtures.ts';
 
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const WAYS =
@@ -40,17 +32,13 @@ for (const persistence of ['ephemeral', 'required'] as const)
       },
     });
     try {
-      const run = execLine(page, `node watch.cjs ${WAYS} > out.txt`);
-      run.catch(() => {}); // Stuck at a way: the polls below name it.
-      const out = async () => (await readOwnerFile(page, '/scratch/out.txt')).text;
-      await expect.poll(out, { timeout: 30_000 }).toContain('host: write');
-      await writeOwnerFile(page, '/scratch/w-host', '1');
-      await expect.poll(out).toContain('host: remove');
-      await removeOwnerPath(page, '/scratch/w-host');
-      expect((await run).exit).toBe(0);
-      expect(
-        (await out()).split('\n').filter((line) => line && !line.startsWith('host: ')),
-      ).toEqual(WAYS.split(' '));
+      // To the terminal: an output file in the project would wake the poll for the write under test.
+      const { exit, out } = await execLineKeys(page, `node watch.cjs ${WAYS}`, [
+        { after: 'host: write', file: '/scratch/w-host', text: '1' },
+        { after: 'host: remove', file: '/scratch/w-host', text: null },
+      ]);
+      expect(out.match(/(?<=^heard ).*?(?=\r?$)/gm)?.join(' '), out).toBe(WAYS);
+      expect(exit.code).toBe(0);
     } finally {
       await closeOwner(page);
     }

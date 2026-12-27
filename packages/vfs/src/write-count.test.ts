@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FsSync } from './fs-sync.ts';
+import type { FsSync, OpenFile } from './fs-sync.ts';
+import type { OpfsFsSync } from './opfs-sync.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
-import { countWrites, setWriteCount, writeCount } from './write-count.ts';
+import { countMount, countWrites, setWriteCount, writeCount } from './write-count.ts';
 
 const bytes = new Uint8Array([1]);
 const store = (): FsSync => {
@@ -14,7 +15,68 @@ const store = (): FsSync => {
 
 afterEach(() => setWriteCount(() => null));
 
-const writes: Record<string, (fs: FsSync) => unknown> = {
+/**
+ * Every member of the stores an owner has, by what it does to the tree: a new one does not compile
+ * until it is placed here, and a `write` until {@link writes} runs it.
+ */
+const STORE = {
+  openFileSync: 'read',
+  existsSync: 'read',
+  readFileBytesSync: 'read',
+  readFileRangeSync: 'read',
+  syncFile: 'read',
+  readdirSync: 'read',
+  statSync: 'read',
+  statSyncOrNull: 'read',
+  lstatSync: 'read',
+  readlinkSync: 'read',
+  realpathSync: 'read',
+  describe: 'read',
+  writeFileSync: 'write',
+  writeFileRangeSync: 'write',
+  mkdirSync: 'write',
+  rmSync: 'write',
+  renameSync: 'write',
+  copyFileSync: 'write',
+  cpSync: 'write',
+  symlinkSync: 'write',
+  chmodSync: 'write',
+  utimes: 'write',
+  lutimesSync: 'write',
+  loadFixture: 'write',
+  restoreStatSync: 'write',
+  // OPFS: when bytes reach the disk; `persistMutation` runs one of the writes above.
+  flush: 'read',
+  fence: 'read',
+  holdSaving: 'read',
+  hasPendingInside: 'read',
+  readBarrier: 'read',
+  isPersistenceClean: 'read',
+  closeAll: 'read',
+  persistMutation: 'read',
+  // OPFS: takes over what another realm wrote; no product code calls them.
+  preloadContent: 'read',
+  refreshIndex: 'read',
+  openSync: 'read',
+} as const satisfies Record<keyof MemoryFsSync | keyof OpfsFsSync, 'read' | 'write'>;
+const OPEN_FILE = {
+  ino: 'read',
+  pathSync: 'read',
+  readRangeSync: 'read',
+  statSync: 'read',
+  syncFile: 'read',
+  closeSync: 'read',
+  writeRangeSync: 'write',
+  truncateSync: 'write',
+  utimes: 'write',
+  chmodSync: 'write',
+} as const satisfies Record<keyof OpenFile, 'read' | 'write'>;
+type WritesOf<T> = { [K in keyof T]: T[K] extends 'write' ? K : never }[keyof T] & string;
+
+const writes: Record<
+  WritesOf<typeof STORE> | `handle ${WritesOf<typeof OPEN_FILE>}`,
+  (fs: FsSync) => unknown
+> = {
   writeFileSync: (fs) => fs.writeFileSync('/n', bytes),
   writeFileRangeSync: (fs) => fs.writeFileRangeSync('/f', bytes, null),
   mkdirSync: (fs) => fs.mkdirSync('/m', {}),
@@ -73,18 +135,15 @@ describe('the count of a store', () => {
     expect(writeCount()).toBe(before);
   });
 
-  it('is asked for every call of the store that is no read', () => {
-    const reads =
-      /^(?:constructor|exists|stat|lstat|readdir|readFile|readlink|realpath|openFile|syncFile|describe)/;
-    const names = Object.getOwnPropertyNames(MemoryFsSync.prototype).filter((n) => !reads.test(n));
-    expect(names.sort()).toEqual(
-      Object.keys(writes)
-        .filter((n) => !n.includes(' '))
-        .sort(),
-    );
+  it('moves with a mount: another tree is shown, nothing is written', () => {
+    store();
+    const before = writeCount();
+    countMount();
+    expect(writeCount()).not.toBe(before);
   });
 });
 
 it('nobody counts: null', () => {
+  countMount();
   expect(writeCount()).toBeNull();
 });

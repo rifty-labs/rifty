@@ -16,21 +16,27 @@ owner (~25 µs with isolation, ~1 ms without). A dev server left open read its p
 1. **One place.** The owner's composition counts on the raw store (`countWrites`), below every view: a program, its
    children and threads, `sh`, `git`, npm, the editor, `sandbox.fs`, install claims all end there. The methods are
    replaced on the store object itself, so a holder of the raw store counts too. A call that throws counts: it may have
-   changed a part.
+   changed a part. Counting starts as the store is installed, before the first view over it: no file is open
+   earlier, so none writes past the count.
+   A view that shows another tree with nothing written, a package mounted into it, adds to the number of its realm
+   (`countMount`).
 2. **One question.** `fs.writes` on the `fs.*` channel, the same with isolation and without; a Worker of a guest passes
    it on. No answer (`null`: a host that counts nothing, the isolate host) = the poll looks each time, as before.
 3. The number is taken before the look, and kept only after a full one: a write during a look, between `watch()` and the
-   first poll, or seen by the halfway poll of the files alone, shows at the next.
+   first poll, or seen by the halfway poll of the files alone, shows at the next. A read moves nothing a poll compares: the
+   store keeps the access time as it was (Node's `watchFile` does not hear of a read either).
 4. No full look "to be sure": without isolation one of a few thousand files takes seconds. Instead a test runs every way
    to write (`tests/browser-unit/watch-writes.spec.ts`, `tests/no-coi/no-coi-watch-writes.spec.ts`, live-Node program),
-   and `write-count.test.ts` fails when the store gets a writer that is not counted.
+   and `write-count.test.ts` does not compile while a member of a store or of its open file is not placed as a read or a
+   write.
 5. One number for the whole store, not one per directory: a write would have to find every watched ancestor, a rename and a
    link two, and a mistake there loses an event. The price is named: a write anywhere makes every poll look, so while
    something writes all the time (a build cache) nothing is won, and nothing lost.
 
-What a watcher reports, and when, is unchanged. Measured idle, share of a core, before → after (AMD 9950X, Chromium of
-Playwright, 2026-12-27; an empty page 1 %): jest 29 `--watchAll` on 60 files 101 → 1.8 %, without isolation 12.8 → 0.6 %;
-`next dev` on 1 000 files 25 → 3.6 %; `tsc --watch` on 60 files 7.8 → 2.2 %; vite on 60 files 6.4 → 3.0 %.
+What a watcher reports, and when, is unchanged. Measured idle, share of a core, the same build with every poll looking →
+with the number (AMD 9950X, Chromium of Playwright, 2026-12-27; an empty page 1 %): jest 29 `--watchAll` on 60 files
+101 → 1.8 %, without isolation 12.8 → 0.6 %; `next dev` on 1 000 files 25 → 3.6 %; `tsc --watch` on 60 files 7.8 → 2.2 %;
+vite on 60 files 6.4 → 3.0 %.
 
 ## Alternatives
 

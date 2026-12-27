@@ -18,12 +18,21 @@ const WRITES = [
 const OWN_WRITES = ['loadFixture', 'restoreStatSync'] as const;
 
 let source: () => number | null = () => null;
+let mounts = 0;
 
 /**
- * How often the realm's store was written: the same number as before = nothing in it changed.
+ * How often what the realm shows of its store changed: the same number as before = nothing did.
  * `null`: nobody counts, a caller has to look.
  */
-export const writeCount = (): number | null => source();
+export function writeCount(): number | null {
+  const count = source();
+  return count === null ? null : count + mounts;
+}
+
+/** A view of this realm shows another tree (a package mounted), with nothing written. */
+export function countMount(): void {
+  mounts += 1;
+}
 
 /** In a guest realm: the owner counts, it is asked. */
 export function setWriteCount(read: () => number | null): void {
@@ -33,7 +42,7 @@ export function setWriteCount(read: () => number | null): void {
 /**
  * Counts every change of the realm's store itself, not of a view over it: whichever view, tab or
  * process it comes through, it ends in one of these calls. One that throws counts too, it may have
- * changed a part.
+ * changed a part. Not a write to an open file with no name left: no path shows it.
  */
 export function countWrites(store: FsSync): void {
   let count = 0;
