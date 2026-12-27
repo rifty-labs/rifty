@@ -1,6 +1,7 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
-import { type FsSync, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
