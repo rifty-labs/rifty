@@ -22,7 +22,7 @@ Rejected: every `require` Node's way (every program would hold or fetch the port
 
 ## Consequences
 
-- The start bundle is smaller by about 0.7 KB gzipped (the narrower members left it), `module-hooks.js` larger by 1.7 KB.
-- A repeated `require` costs 50–110 ns more for the comparisons (approximate, Node host; ~0.5 µs before); under a replaced member it costs about what Node's does.
+- The start bundle is smaller by about 0.5 KB gzipped (the narrower members left it), `module-hooks.js` larger by 1.7 KB.
+- A repeated `require` costs 50–150 ns more for the comparisons (approximate, Node host; ~0.5 µs before); under a replaced member it costs about what Node's does.
 - A `require` on Node's way takes about 14 frames, Node 9: under the default `Error.stackTraceLimit` a stack names fewer callers.
 - A change of what the short way means (a new module kind, a twin rule) has Node's way as its second place, as ADR-0652 says of hooks. Parity `modules/module-patched-*`.
