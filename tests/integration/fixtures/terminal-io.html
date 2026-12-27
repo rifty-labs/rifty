@@ -29,7 +29,10 @@
   });
   const root = createRoot(document.getElementById('root'));
   root.render(h(StrictMode, null, h(RiftyProvider, { options, project },
-    h(RiftyTerminal),
+    h('div', { id: 'panels', style: { display: 'grid', gridTemplateRows: '1fr 1fr', height: 600 } },
+      h('div', { style: { flex: 1 } }, 'Host panel'),
+      h('div', { style: { flex: 1 } }, h(RiftyTerminal, { style: { height: '100%' } })),
+    ),
     h(RiftyTerminal, {
       'aria-label': 'Split',
       style: { '--rifty-terminal-background': '#fff', '--rifty-terminal-foreground': '#111' },

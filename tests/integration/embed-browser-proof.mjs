@@ -151,12 +151,54 @@ async function checkComposition(page, primary, split) {
   await cdp.detach();
 }
 
+async function checkSplitLayout(page, primary, split) {
+  const panels = page.locator('#panels');
+  const sibling = panels.getByText('Host panel');
+  const mounted = await primary.locator('.xterm').elementHandle();
+  const rows = primary.locator('.xterm-rows > div');
+  const lineHeight = await rows.first().evaluate((row) => row.getBoundingClientRect().height);
+  const lastSize = split
+    .locator('.xterm-rows > div')
+    .filter({ hasText: /^rows=/u })
+    .last();
+  for (const [display, height] of [
+    ['grid', 600],
+    ['flex', 500],
+  ]) {
+    await panels.evaluate((node, display) => {
+      node.style.display = display;
+      node.style.flexDirection = 'column';
+    }, display);
+    for (const [step, pixels] of [height, 1200, height].entries()) {
+      await panels.evaluate((node, pixels) => {
+        node.style.height = `${pixels}px`;
+      }, pixels);
+      await expect(sibling).toHaveCSS('height', `${pixels / 2}px`);
+      await expect(primary).toHaveCSS('height', `${pixels / 2}px`);
+      const expected = Math.floor(pixels / 2 / lineHeight);
+      await expect(rows).toHaveCount(expected);
+      if (step > 0) await expect(lastSize).toHaveText(`rows=${expected}.`);
+    }
+  }
+  await panels.evaluate((node) => {
+    node.style.flexDirection = 'row';
+    node.lastElementChild.style.flex = 'initial';
+  });
+  await expect(primary).toBeVisible();
+  await panels.evaluate((node) => {
+    node.style.cssText = '';
+  });
+  await expect(primary).toBeVisible();
+  assert.ok(await mounted.evaluate((node) => node.isConnected));
+}
+
 async function terminalIo(browser, url) {
   const page = await browser.newPage();
   await page.goto(new URL('terminal-io.html', url).href);
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
   const primary = page.getByRole('region', { name: 'Terminal' });
   const split = page.getByRole('region', { name: 'Split' });
+  await expect(split).toHaveCSS('height', '256px');
   await checkSelectedText(page, primary);
   await checkSelectedText(page, split);
   for (const [word, decoration] of [
@@ -186,6 +228,7 @@ async function terminalIo(browser, url) {
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
   await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
   await checkComposition(page, primary, split);
+  await checkSplitLayout(page, primary, split);
   await page.evaluate(() => window.closeProject());
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await page.close();

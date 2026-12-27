@@ -27,6 +27,15 @@ In 5.5.0 `src/browser/services/CoreBrowserService.ts` disposes the event
 forwarder but leaves `ScreenDprMonitor` listening. 6.0.0 registers the monitor
 for disposal. Counts measure listeners, not retained projects or workers.
 
+Another 5.5.0 disposal fault in packed React at `cbb769fdac`, same Chromium.
+Keep one view live. Use React `flushSync` to mount a second. From a
+`MessageChannel` task, unmount it with `flushSync` as soon as its shadow
+root contains `.xterm-screen`. Five of five attempts raised a page
+`TypeError` reading `dimensions` in `Viewport.syncScrollArea`. Zero of five
+with a zero-delay timer before unmount. The constructor in
+`src/browser/Viewport.ts` schedules that callback without cancelling it
+on disposal. Check both faults when evaluating an upgrade.
+
 React disposes xterm directly. Playground's TerminalPanel does so through
 `@riftydev/terminal`. Both use 5.5.0. Only React and bare xterm measured.
 At the next shared terminal dependency review, a coordinated upgrade is a

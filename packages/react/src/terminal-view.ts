@@ -8,7 +8,9 @@ const layout = `
 ${styles}
 :host { display: block; height: 16rem; }
 .surface {
-  all: initial; display: block; height: 100%; overflow: hidden;
+  all: initial; display: block; overflow: hidden;
+  /* Fill a definite host. Only one line contributes to intrinsic panel height. */
+  height: 1lh; min-height: 100%; max-height: 100%;
   visibility: inherit; pointer-events: inherit;
 }
 .xterm .composition-view {

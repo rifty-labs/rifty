@@ -116,6 +116,10 @@ height via class or style (default 16rem), and set the inherited colors
 `--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
 Give additional views distinct `aria-label` values.
 
+For a split panel, use `style={{ height: '100%' }}` inside a parent with
+a definite height. With no height to resolve that percentage against,
+the terminal falls back to one line. Omit the height for the 16rem default.
+
 Each view shows the same running command. The last resized view sets the
 process dimensions. The preview command receives xterm input through a pipe,
 without TTY echo. Ctrl+C and Ctrl+\\ signal the run, so interrupting Vite also
