@@ -213,11 +213,11 @@ new Worker('./none.cjs');`,
   expect(seen).toEqual({ events, refused: true, ready: false });
 });
 
-test('no-COI: real `npm run dev` of Next 16 is shown by its event, an edit is a hot update', async ({
+test('no-COI: real Next 16: `npm run dev` is shown by its event, an edit is a hot update, `startBin` serves it', async ({
   page,
   baseURL,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   const manifest = JSON.parse(
     readFileSync(new URL('../registry-locks/bu-next-image/package.json', import.meta.url), 'utf8'),
   );
@@ -276,7 +276,8 @@ export default function Page() {
     document.body.append(frame);
   }, url);
   const button = page.frameLocator('iframe').locator('#count');
-  await expect(button).toHaveText('one 0', { timeout: 60_000 });
+  // Next builds the page when it is first asked for: 20 to 45 s, 67 s beside other load.
+  await expect(button).toHaveText('one 0', { timeout: 180_000 });
   await button.click();
   await expect(button).toHaveText('one 1');
   await page.evaluate(async () => {
@@ -287,16 +288,38 @@ export default function Page() {
   });
   // Its state stays: a hot update, not a reload.
   await expect(button).toHaveText('two 1', { timeout: 60_000 });
-  const { worker, last } = await page.evaluate(async () => {
+  const { worker, last, startBin } = await page.evaluate(async () => {
     const { run, seen } = globalThis as unknown as {
       run: ReturnType<ReturnType<ToolchainSandbox['project']>['run']>;
       seen: Seen;
     };
     const { worker } = await run.stop();
-    const told = await Promise.all(seen.told);
-    seen.sandbox.dispose();
-    return { worker, last: told.slice(-2).map(([what]) => what) };
+    const last = (await Promise.all(seen.told)).slice(-2).map(([what]) => what);
+    const { sandbox } = seen;
+    await sandbox.fs.writeFile(
+      '/next/node_modules/.bin/dev',
+      "#!/usr/bin/env node\nimport('../../next.cjs');\n",
+    );
+    await sandbox.fs.writeFile(
+      '/next/next.cjs',
+      `process.env.NEXT_TEST_WASM_DIR = 'node_modules/@next/swc-wasm-nodejs';
+process.env.NEXT_TELEMETRY_DISABLED = '1';
+require('./node_modules/next/dist/bin/next');
+`,
+    );
+    // Its port is opened by a process it starts, 4 to 11 s later: within the default limit.
+    const { previewUrl } = await sandbox.toolchain.startBin({
+      cwd: '/next',
+      binPath: '/next/node_modules/.bin/dev',
+      args: ['dev', '--webpack', '-p', '3000'],
+      port: 3000,
+    });
+    const response = await fetch(previewUrl);
+    const button = /<button[^>]*>[^<]*/.exec(await response.text())?.[0];
+    sandbox.dispose();
+    return { worker, last, startBin: [response.status, button] };
   });
   // The page's own socket to Next was open: that Worker goes, and tells its ports closed before.
   expect({ worker, last }).toEqual({ worker: 'replaced', last: ['', 'exit reset'] });
+  expect(startBin).toEqual([200, '<button id="count">two null']);
 });
