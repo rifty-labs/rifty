@@ -51,6 +51,13 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
 10. `_findPath`'s default conditions changed in place (`conditions.add('x')`; a `Set` of the wrapper's
    own works) and a `_pathCache` entry a program writes: read by Node, not by rifty while no member
    is replaced (the conditions: never).
+11. A path found on one way is not known on the other (Node: one `_pathCache`): `require.resolve('./a')`,
+   then `.js` deleted from `require.extensions` and put back behind `.json`, then a wrapped `_load` →
+   Node `a.js`, rifty `a.json`.
+12. Under `registerHooks`: a `load` hook that throws for a re-exported file fails the `import` in Node;
+   rifty skips the names and lets a replaced `_load` answer. A first hook registered inside a wrapper
+   of `_load` that an `import` called: Node keeps the text it has read, rifty asks the hook.
+13. `_load(request, module)` without `isMain`: `_resolveFilename` gets `undefined`, rifty's `false`.
 
 ## Challenge
 
