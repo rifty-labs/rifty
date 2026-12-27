@@ -653,4 +653,11 @@ describe('worker-runtime-dedup', () => {
       expect(() => inspectPlayground(root)).toThrow(/node-worker/u);
     }
   });
+
+  it('refuses a build without the Service Worker: git has none to fall back on', () => {
+    const { root } = playgroundFixture(['node-worker']);
+    expect(() => inspectPlayground(root)).not.toThrow();
+    rmSync(join(root, 'apps/playground/dist/sw.js'));
+    expect(() => inspectPlayground(root)).toThrow(/dist\/sw\.js \(run pnpm build:playground\)/u);
+  });
 });

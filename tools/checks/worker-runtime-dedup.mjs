@@ -196,6 +196,11 @@ export function inspectPlayground(root = ROOT) {
   const kernel = findWorker('kernel-worker', 'quickjs-kernel-worker-host');
   const execSyncGuest = findWorker('execsync-harness-guest');
   const sw = join(distDir, 'sw.js');
+  if (!existsSync(sw)) {
+    throw new Error(
+      `Missing playground Service Worker: ${relative(root, sw)} (run pnpm build:playground)`,
+    );
+  }
 
   const specs = [
     { name: 'page', guestRunning: false, phases: [{ label: 'static', entries: [pageEntry] }] },
