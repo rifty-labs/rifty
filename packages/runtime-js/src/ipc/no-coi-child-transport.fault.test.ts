@@ -202,3 +202,54 @@ describe('the sandbox id', () => {
     expect(one.noCoiSandboxId()).not.toBe(two.noCoiSandboxId());
   });
 });
+
+describe("a child's fs request once the owner's guest died before its final flush (ADR-0697)", () => {
+  it('is not run, and none in flight is answered: no error reaches the live child', async () => {
+    vi.resetModules();
+    const owner = await import('./no-coi-child-transport.ts');
+    const { getKernelHandlers } = await import('@riftydev/kernel/internal/rpc');
+    const target = new EventTarget();
+    const { port1, port2 } = new MessageChannel();
+    owner.installNoCoiChildFsOwner(target, () => {});
+    target.dispatchEvent(
+      Object.assign(new Event('message'), {
+        data: { type: 'no-coi-child-fs-connect', endpoint: 'https://h/s/t', workerUrl: 'w' },
+        ports: [port1],
+      }),
+    );
+    const caller = new URL(owner.openNoCoiChildRoute(false).transport.endpoint).searchParams.get(
+      'caller',
+    );
+    const ran: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    getKernelHandlers().register('held', async () => {
+      ran.push('held');
+      await held;
+      throw new Error('EPERM: the store is sealed');
+    });
+    getKernelHandlers().register('later', () => void ran.push('later'));
+    const replies: unknown[] = [];
+    const ask = (method: string) => {
+      const reply = new MessageChannel();
+      reply.port2.onmessage = (event) => replies.push(event.data);
+      return port1.onmessage!.call(port1, {
+        data: { caller, bytes: encodeRequest({ method, payload: null }) },
+        ports: [reply.port1],
+      } as unknown as MessageEvent);
+    };
+    await ask('later');
+    await vi.waitFor(() => expect(replies).toHaveLength(1));
+    const inFlight = ask('held');
+    owner.stopNoCoiChildRequests();
+    release();
+    await inFlight;
+    await ask('later');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect({ ran, replies: replies.length }).toEqual({ ran: ['later', 'held'], replies: 1 });
+    port1.close();
+    port2.close();
+  });
+});

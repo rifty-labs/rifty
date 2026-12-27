@@ -1,0 +1,727 @@
+import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
+
+// ADR-0697: before the final flush of restart()/stopResident()/dispose() the old Worker's guest dies
+// in place. Nothing it runs after the stop's answer writes, serves, binds, sends or reports.
+const root = process.cwd().replaceAll('\\', '/');
+const PORT = 5197;
+const SIDE = 5198;
+const EGRESS = 5199;
+const callers = ['restart', 'stopResident', 'dispose'] as const;
+type Caller = (typeof callers)[number];
+const call = (caller: Caller) =>
+  caller === 'restart' ? "sandbox.restart({ preview: { src: '' } })" : `sandbox.${caller}()`;
+
+/**
+ * Opens a required-OPFS sandbox in `namespace` with a resident bin at `/res` whose `cli.js` is
+ * `cli`, then runs `body` with `sdk`, `sandbox`, `open` (same options, `extra` merged), `start` (the
+ * resident), `read(sandbox, paths)`, `hold(ms)` (from now each native segment write waits `ms` on
+ * the host clock: slow storage) and `out` (the sandbox's stdout lines so far).
+ */
+function inPage<T>(page: Page, namespace: string, cli: string, body: string): Promise<T> {
+  return page.evaluate(
+    async ({ root, namespace, cli, body, port, replica }) => {
+      const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const open = (extra: Record<string, unknown> = {}) =>
+        sdk.createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { namespace, persistence: 'required' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+          ...extra,
+        });
+      const sandbox = await open();
+      const out: string[] = [];
+      let partial = '';
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type !== 'stdout') return;
+        const lines = (partial + event.chunk).split('\n');
+        partial = lines.pop() ?? '';
+        out.push(...lines);
+      });
+      const read = async (
+        from: { fs: { readFile(path: string, encoding: 'utf8'): Promise<string> } },
+        paths: readonly string[],
+      ) => {
+        const disk: Record<string, string> = {};
+        for (const path of paths)
+          disk[path] = await from.fs
+            .readFile(path, 'utf8')
+            .catch((error: { code?: string }) => String(error.code));
+        return disk;
+      };
+      // The OS boundary only: the realm's own code runs as shipped, on the host clock (not the guest's).
+      const hold = async (ms: number) => {
+        const patched = await sandbox.runtime.eval(
+          `${replica}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: ${ms} })));`,
+        );
+        if (!patched.ok) throw new Error('native boundary patch failed');
+      };
+      await sandbox.fs.writeFile(
+        '/res/node_modules/w/package.json',
+        '{"name":"w","type":"commonjs"}',
+      );
+      await sandbox.fs.writeFile('/res/node_modules/w/cli.js', cli);
+      const binPath = '/res/node_modules/.bin/w';
+      await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../w/cli.js');\n");
+      const start = () => sandbox.toolchain.startBin({ cwd: '/res', binPath, args: [], port });
+      try {
+        const run = new Function(
+          'sdk',
+          'sandbox',
+          'open',
+          'start',
+          'read',
+          'hold',
+          'out',
+          `return (async () => {${body}})()`,
+        );
+        return await run(sdk, sandbox, open, start, read, hold, out);
+      } finally {
+        void sandbox.dispose();
+      }
+    },
+    { root, namespace, cli, body, port: PORT, replica: nativeReplicaProbeSource },
+  ) as Promise<T>;
+}
+
+/** Another sandbox of the origin; `client.ask(code)` evals `code` there, returns what it logged. */
+const client = (namespace: string) => `
+  const client = await open({ storage: { namespace: '${namespace}', persistence: 'required' } });
+  const printed = [];
+  client.runtime.on((event) => { if (event.type === 'stdout') printed.push(event.chunk); });
+  client.ask = async (code) => {
+    const from = printed.length;
+    const result = await client.runtime.eval(code);
+    if (!result.ok) throw new Error(result.error.message);
+    return JSON.parse(printed.slice(from).join(''));
+  };`;
+/** Logs `{ fetched, bound }` for `port`, from another realm. */
+const probe = (port: number) => `
+  let fetched, bound;
+  try { fetched = await (await fetch('http://127.0.0.1:${port}/')).text(); } catch { fetched = 'failed'; }
+  try {
+    await new Promise((resolve, reject) => {
+      const server = require('node:http').createServer();
+      server.once('error', reject);
+      server.listen(${port}, () => server.close(resolve));
+    });
+    bound = 'bound';
+  } catch (error) { bound = error.code; }
+  console.log(JSON.stringify({ fetched, bound }));`;
+
+for (const caller of callers)
+  test(`${caller}(): another realm's request loop across the stop loses no answered write`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // Each request writes, then answers: an answer the old resident gave is a write it took.
+    const cli = `const fs = require('node:fs');
+fs.mkdirSync('/res/out', { recursive: true });
+const boot = String(Math.random());
+require('node:http').createServer((q, s) => {
+  const v = new URL(q.url, 'http://x').searchParams.get('v');
+  fs.writeFileSync('/res/out/' + v + '.txt', v);
+  s.end('served ' + v + ' ' + boot);
+}).listen(${PORT});`;
+    const observed = await inPage<{ unflushed: boolean; served: number; lost: number[] }>(
+      page,
+      `kit-stop-loop-${caller}`,
+      cli,
+      `
+      await start();
+      ${client(`kit-stop-loop-client-${caller}`)}
+      // Until the old resident stops answering (restart: until the relaunched one answers).
+      const looping = client.ask(\`
+        const served = [];
+        let first;
+        for (let k = 0, end = Date.now() + 5000; Date.now() < end; k++) {
+          let text;
+          try { text = await (await fetch('http://127.0.0.1:${PORT}/?v=' + k)).text(); }
+          catch { if (served.length > 0) break; else continue; }
+          const [, v, boot] = text.split(' ');
+          first ??= boot;
+          if (boot !== first) break;
+          served.push(Number(v));
+        }
+        console.log(JSON.stringify(served));\`);
+      while (!(await sandbox.fs.readFile('/res/out/3.txt', 'utf8').then(() => true, () => false)));
+      const report = await ${call(caller)};
+      const served = await looping;
+      const reader = ${caller === 'dispose' ? 'await open()' : 'sandbox'};
+      const disk = await read(reader, served.map((v) => '/res/out/' + v + '.txt'));
+      if (reader !== sandbox) void reader.dispose();
+      void client.dispose();
+      const lost = served.filter((v) => disk['/res/out/' + v + '.txt'] !== String(v));
+      return { unflushed: report.unflushedWrites, served: served.length, lost };
+      `,
+    );
+    expect(observed.served).toBeGreaterThan(3);
+    // 0 of N lost, or the report says so.
+    expect(observed.unflushed ? [] : observed.lost).toEqual([]);
+  });
+
+// A writer on the guest's own timer, each turn: what the page saw it write is on disk.
+const ticker = `const fs = require('node:fs');
+fs.mkdirSync('/res/out', { recursive: true });
+const boot = String(Math.random()).slice(2);
+let n = 0;
+setInterval(() => { fs.writeFileSync('/res/out/tick-' + boot + '.txt', String(++n)); process.stdout.write('T ' + boot + ' ' + n + '\\n'); }, 1);
+require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`;
+// dispose() is not here: its caller sees no event past the call.
+for (const caller of ['restart', 'stopResident'] as const)
+  for (const storage of ['fast', 'slow'] as const)
+    test(`${caller}(), ${storage} storage: a timer writer loses no write the page saw`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.goto('/no-coi-harness.html');
+      const observed = await inPage<{ unflushed: boolean; seen: number; persisted: number }>(
+        page,
+        `kit-stop-ticker-${caller}-${storage}`,
+        ticker,
+        `
+        await start();
+        ${storage === 'slow' ? 'await hold(2000);' : ''}
+        while (!out.some((line) => line.endsWith(' 50')))
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        const boot = out[0].split(' ')[1];
+        const report = await ${call(caller)};
+        const ticks = out.filter((line) => line.split(' ')[1] === boot);
+        const seen = Math.max(...ticks.map((line) => Number(line.split(' ')[2])));
+        const file = '/res/out/tick-' + boot + '.txt';
+        const persisted = Number((await read(sandbox, [file]))[file]);
+        return { unflushed: report.unflushedWrites, seen, persisted };
+        `,
+      );
+      expect(observed.unflushed).toBe(false);
+      expect(observed.persisted).toBeGreaterThanOrEqual(observed.seen);
+    });
+
+for (const caller of callers)
+  test(`${caller}(): a continuation that wakes after the stop binds, writes and sends nothing`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // `/arm` writes (the flush then waits for it, held) and starts three continuations: a host timer
+    // and a digest, never a guest timer, resume each after the stop (an idle Worker takes it at once;
+    // a loop of digests would hold the stop's message behind it, measured).
+    const cli = `const fs = require('node:fs');
+const http = require('node:http');
+fs.mkdirSync('/res/out', { recursive: true });
+const big = new Uint8Array(1 << 24);
+const later = () => new Promise((r) => scheduler.postTask(r, { delay: 600 })).then(() => crypto.subtle.digest('SHA-256', big));
+http.createServer((q, s) => {
+  if (q.url !== '/arm') return s.end('ok');
+  fs.writeFileSync('/res/out/armed.txt', 'armed');
+  const at = Date.now();
+  later().then(() => http.createServer((q2, s2) => s2.end('late')).listen(${SIDE}));
+  later().then(() => fs.writeFileSync('/res/out/late.txt', 'late'));
+  later().then(() => fetch('http://127.0.0.1:${EGRESS}/late'));
+  s.end('armed ' + at);
+}).listen(${PORT});`;
+    const observed = await inPage<{
+      unflushed: boolean;
+      calledBeforeWake: boolean;
+      duringWait: boolean;
+      side: unknown;
+      egress: unknown;
+      disk: unknown;
+    }>(
+      page,
+      `kit-stop-late-${caller}`,
+      cli,
+      `
+      await start();
+      ${client(`kit-stop-late-client-${caller}`)}
+      await client.ask(\`globalThis.hits = [];
+        require('node:http').createServer((q, s) => { hits.push(q.url); s.end('ok'); }).listen(${EGRESS});
+        console.log('null');\`);
+      await hold(4000);
+      const armed = await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/arm')).text()))");
+      const [word, at] = armed.split(' ');
+      if (word !== 'armed') throw new Error('not armed');
+      const calledBeforeWake = Date.now() < Number(at) + 600;
+      let settled = false;
+      const waiting = ${call(caller)}.finally(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const side = await client.ask(\`${probe(SIDE)}\`);
+      const egress = await client.ask('console.log(JSON.stringify(hits))');
+      const duringWait = !settled;
+      const report = await waiting;
+      const reader = ${caller === 'dispose' ? 'await open()' : 'sandbox'};
+      const disk = await read(reader, ['/res/out/armed.txt', '/res/out/late.txt']);
+      if (reader !== sandbox) void reader.dispose();
+      void client.dispose();
+      return { unflushed: report.unflushedWrites, calledBeforeWake, duringWait, side, egress, disk };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      calledBeforeWake: true,
+      duringWait: true,
+      side: { fetched: 'failed', bound: 'bound' },
+      egress: [],
+      disk: { '/res/out/armed.txt': 'armed', '/res/out/late.txt': 'ENOENT' },
+    });
+  });
+
+test('stopResident(): past the stop every way out of the dead program goes nowhere', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop. What each did is kept where
+  // only this test reads it (the realm's globals, by the browser's own debugger).
+  const cli = `const fs = require('node:fs');
+const http = require('node:http');
+const { spawn, spawnSync, exec, execSync, fork } = require('node:child_process');
+const { Worker } = require('node:worker_threads');
+const seen = (globalThis.seen = {});
+// Each way out, tried by the dead program; one that neither throws nor settles within 1 s is \`pending\`.
+const tried = async ([name, way]) => {
+  try {
+    const value = await Promise.race([
+      Promise.resolve().then(way),
+      new Promise((r) => scheduler.postTask(() => r(tried), { delay: 1000 })),
+    ]);
+    seen[name] = value === tried ? 'pending' : 'done';
+  } catch (error) {
+    seen[name] = typeof error?.code === 'string' ? error.code : error?.name + ': ' + error?.message;
+  }
+};
+const called = (start) => new Promise((resolve, reject) => start((error) => (error ? reject(error) : resolve())));
+const ran = (child) => new Promise((resolve, reject) => child.on('error', reject).on('exit', resolve));
+const leaf = '/res/leaf.js';
+let fd, stream, channel, sqlite;
+http.createServer((q, s) => {
+  if (q.url !== '/arm') return s.end('ok');
+  fs.writeFileSync(leaf, "require('node:fs').writeFileSync('/res/leak.txt', 'leaf')");
+  fd = fs.openSync('/res/fd.txt', 'w');
+  stream = fs.createWriteStream('/res/stream.txt');
+  channel = new BroadcastChannel('leak');
+  try { sqlite = require('node:sqlite'); } catch (error) { sqlite = error; }
+  new Promise((r) => stream.once('open', r)).then(() => s.end('armed'));
+  new Promise((r) => scheduler.postTask(r, { delay: 800 })).then(async () => {
+    await Promise.all(Object.entries({
+      'fs sync': () => fs.appendFileSync('/res/leak.txt', 'sync'),
+      'fs callback': () => called((cb) => fs.appendFile('/res/leak.txt', 'callback', cb)),
+      'fs promise': () => fs.promises.appendFile('/res/leak.txt', 'promise'),
+      fd: () => fs.writeSync(fd, 'fd'),
+      stream: () => called((cb) => stream.write('stream', cb)),
+      // no-COI has no node:sqlite alive either (compat modules.md): its require's error, kept.
+      sqlite: () => { if (sqlite instanceof Error) throw sqlite; new sqlite.DatabaseSync('/res/leak.db').exec('CREATE TABLE t(v)'); },
+      'console.log': () => console.log('LEAK log'),
+      'console.error': () => console.error('LEAK error'),
+      stderr: () => process.stderr.write('LEAK stderr\\n'),
+      'fd 1': () => fs.writeSync(1, 'LEAK fd 1\\n'),
+      spawn: () => ran(spawn(process.execPath, [leaf])),
+      spawnSync: () => { const { error } = spawnSync(process.execPath, [leaf]); if (error) throw error; },
+      execSync: () => execSync(\`node \${leaf}\`),
+      exec: () => called((cb) => exec(\`node \${leaf}\`, cb)),
+      fork: () => ran(fork(leaf)),
+      Worker: () => ran(new Worker(leaf)),
+      'signal listener': () => process.on('SIGINT', () => console.log('LEAK signal')),
+      listen: () => http.createServer().listen(${SIDE}),
+      'http.get': () => new Promise((resolve, reject) => http.get({ port: ${EGRESS}, path: '/http.get' }, resolve).on('error', reject)),
+      'fetch loopback': () => fetch('http://127.0.0.1:${EGRESS}/fetch'),
+      'fetch outside': () => fetch('https://leak.test/fetch'),
+      WebSocket: () => new WebSocket('ws://127.0.0.1:${EGRESS}/ws'),
+      'BroadcastChannel new': () => new BroadcastChannel('leak').postMessage('leak'),
+      'BroadcastChannel open': () => channel.postMessage('leak'),
+    }).map(tried));
+    // Its own end, last.
+    for (const way of Object.entries({
+      exit: () => process.exit(7),
+      reallyExit: () => process.reallyExit(7),
+      'kill self': () => process.kill(process.pid, 'SIGKILL'),
+      abort: () => process.abort(),
+    }))
+      await tried(way);
+    globalThis.over = true;
+  });
+}).listen(${PORT});`;
+  const outside: string[] = [];
+  page.context().on('request', (request) => {
+    if (request.url().includes('leak.test')) outside.push(request.url());
+  });
+  await page.evaluate(
+    async ({ root, cli, port, egress, hold }) => {
+      const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const open = (namespace: string) =>
+        sdk.createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { namespace, persistence: 'required' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+      const sandbox = await open('kit-stop-ways');
+      const client = await open('kit-stop-ways-client');
+      const printed: string[] = [];
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout' || event.type === 'stderr') printed.push(event.chunk ?? '');
+      });
+      await sandbox.fs.writeFile('/res/node_modules/w/cli.js', cli);
+      await sandbox.fs.writeFile(
+        '/res/node_modules/.bin/w',
+        "#!/usr/bin/env node\nimport('../w/cli.js');\n",
+      );
+      await sandbox.toolchain.startBin({
+        cwd: '/res',
+        binPath: '/res/node_modules/.bin/w',
+        args: [],
+        port,
+      });
+      const listening = await client.runtime.eval(`globalThis.hits = [];
+        require('node:http')
+          .createServer((q, s) => { hits.push(q.url); s.end('ok'); })
+          .on('upgrade', (q, socket) => { hits.push(q.url); socket.destroy(); })
+          .listen(${egress});`);
+      if (!listening.ok) throw new Error('no egress server');
+      if (!(await sandbox.runtime.eval(hold)).ok) throw new Error('native boundary patch failed');
+      if (!(await client.runtime.eval(`await fetch('http://127.0.0.1:${port}/arm')`)).ok)
+        throw new Error('not armed');
+      Object.assign(globalThis, {
+        kept: { sandbox, client, printed, waiting: sandbox.stopResident() },
+      });
+    },
+    {
+      root,
+      cli,
+      port: PORT,
+      egress: EGRESS,
+      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 2500 })));`,
+    },
+  );
+  const old = async () => {
+    for (const worker of page.workers())
+      if (await worker.evaluate(() => 'seen' in globalThis).catch(() => false)) return worker;
+    throw new Error('the old Worker is gone');
+  };
+  const workers = page.workers().length;
+  const seen = await (await old()).evaluate(async () => {
+    while (!('over' in globalThis)) await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
+    return (globalThis as unknown as { seen: Record<string, string> }).seen;
+  });
+  const spawned = page.workers().length - workers;
+  const after = await page.evaluate(
+    async ({ egress, side }) => {
+      const { kept } = globalThis as unknown as {
+        kept: {
+          sandbox: {
+            dispose(): Promise<unknown>;
+            fs: { readFile(path: string, encoding: 'utf8'): Promise<string> };
+          };
+          client: {
+            dispose(): Promise<unknown>;
+            runtime: {
+              eval(code: string): Promise<{ ok: boolean }>;
+              on(listener: (event: { type: string; chunk?: string }) => void): void;
+            };
+          };
+          printed: string[];
+          waiting: Promise<{ unflushedWrites: boolean }>;
+        };
+      };
+      const told: string[] = [];
+      kept.client.runtime.on((event) => {
+        if (event.type === 'stdout') told.push(event.chunk ?? '');
+      });
+      await kept.client.runtime.eval(`let bound;
+        try {
+          await new Promise((resolve, reject) => {
+            const server = require('node:http').createServer();
+            server.once('error', reject);
+            server.listen(${side}, () => server.close(resolve));
+          });
+          bound = 'bound';
+        } catch (error) { bound = error.code; }
+        console.log(JSON.stringify({ hits, bound }));`);
+      const inWait = told.length > 0;
+      const report = await kept.waiting;
+      const disk: Record<string, string> = {};
+      for (const path of ['/res/leak.txt', '/res/leak.db', '/res/fd.txt', '/res/stream.txt'])
+        disk[path] = await kept.sandbox.fs
+          .readFile(path, 'utf8')
+          .catch((error: { code?: string }) => String(error.code));
+      void kept.client.dispose();
+      void kept.sandbox.dispose();
+      return {
+        report,
+        inWait,
+        egress: JSON.parse(told.join('')),
+        disk,
+        printed: kept.printed.join(''),
+      };
+    },
+    { egress: EGRESS, side: SIDE },
+  );
+  expect({ seen, spawned, outside, ...after }).toEqual({
+    seen: {
+      'fs sync': 'RIFTY_PROCESS_EXIT',
+      'fs callback': 'pending',
+      'fs promise': 'pending',
+      fd: 'RIFTY_PROCESS_EXIT',
+      stream: 'pending',
+      sqlite: 'MODULE_NOT_FOUND',
+      // Output reaches no one: `printed`.
+      'console.log': 'done',
+      'console.error': 'done',
+      stderr: 'done',
+      'fd 1': 'RIFTY_PROCESS_EXIT',
+      spawn: 'RIFTY_PROCESS_EXIT',
+      spawnSync: 'RIFTY_PROCESS_EXIT',
+      execSync: 'RIFTY_PROCESS_EXIT',
+      exec: 'RIFTY_PROCESS_EXIT',
+      fork: 'RIFTY_PROCESS_EXIT',
+      Worker: 'RIFTY_PROCESS_EXIT',
+      'signal listener': 'done',
+      listen: 'RIFTY_PROCESS_EXIT',
+      'http.get': 'pending',
+      'fetch loopback': 'TypeError: fetch failed',
+      'fetch outside': 'RIFTY_PROCESS_EXIT',
+      WebSocket: 'RIFTY_PROCESS_EXIT',
+      'BroadcastChannel new': 'RIFTY_PROCESS_EXIT',
+      'BroadcastChannel open':
+        "InvalidStateError: Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed",
+      exit: 'RIFTY_PROCESS_EXIT',
+      reallyExit: 'RIFTY_PROCESS_EXIT',
+      'kill self': 'RIFTY_PROCESS_EXIT',
+      abort: 'TypeError: process.abort is not a function', // alive too: backlog runtime-js/process-abort-missing
+    },
+    spawned: 0,
+    outside: [],
+    report: { unflushedWrites: false, resident: null },
+    inWait: true,
+    egress: { hits: [], bound: 'bound' },
+    disk: {
+      '/res/leak.txt': 'ENOENT',
+      '/res/leak.db': 'ENOENT',
+      '/res/fd.txt': '',
+      '/res/stream.txt': '',
+    },
+    printed: '',
+  });
+});
+
+for (const caller of callers)
+  test(`${caller}(): a runBin in flight ends as on main, never as a clean exit`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{ unflushed: boolean; outcome: string }>(
+      page,
+      `kit-stop-run-bin-${caller}`,
+      `require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
+      `
+      await sandbox.fs.writeFile('/res/node_modules/h/hang.js', "console.log('HANG'); setInterval(() => {}, 1000);");
+      await sandbox.fs.writeFile('/res/node_modules/.bin/h', "#!/usr/bin/env node\\nimport('../h/hang.js');\\n");
+      let outcome = 'pending';
+      sandbox.toolchain.runBin({ cwd: '/res', binPath: '/res/node_modules/.bin/h', args: [] }).then(
+        (result) => { outcome = 'resolved ' + JSON.stringify(result); },
+        (error) => { outcome = error.name + ': ' + error.message; },
+      );
+      while (!out.includes('HANG')) await new Promise((resolve) => setTimeout(resolve, 10));
+      sandbox.runtime.writeFile('/res/pending.txt', 'pending');
+      const report = await ${call(caller)};
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { unflushed: report.unflushedWrites, outcome };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      outcome: 'WorkerTerminated: Worker was disposed',
+    });
+  });
+
+for (const caller of callers)
+  test(`${caller}(): an eval in flight at the stop never answers; it ends with the Worker`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{ unflushed: boolean; outcome: string; late: boolean }>(
+      page,
+      `kit-stop-eval-${caller}`,
+      `require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
+      `
+      await start();
+      await hold(3000);
+      let outcome = 'pending';
+      // Its code resumes after the stop, on the host clock: the guest's own timers die with it.
+      sandbox.runtime
+        .eval("console.log('EVAL'); await new Promise((r) => scheduler.postTask(r, { delay: 600 })); console.log('LATE');")
+        .then(
+          (result) => { outcome = 'resolved ' + JSON.stringify(result); },
+          (error) => { outcome = error.name + ': ' + error.message; },
+        );
+      while (!out.includes('EVAL')) await new Promise((resolve) => setTimeout(resolve, 10));
+      sandbox.runtime.writeFile('/res/pending.txt', 'pending');
+      const report = await ${call(caller)};
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { unflushed: report.unflushedWrites, outcome, late: out.includes('LATE') };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      outcome: 'WorkerTerminated: Worker was disposed',
+      late: false,
+    });
+  });
+
+for (const caller of callers)
+  test(`${caller}(): an install in flight takes no write past the stop; it ends as on main`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{ unflushed: boolean; outcome: string; disk: unknown }>(
+      page,
+      `kit-stop-install-${caller}`,
+      `require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
+      `
+      await sandbox.fs.writeFile('/inst/package.json', '{"name":"inst","version":"1.0.0"}');
+      await hold(3000);
+      let outcome = 'pending';
+      sandbox.toolchain.install({ cwd: '/inst', registryUrl: '/npm-registry' }).then(
+        () => { outcome = 'resolved'; },
+        (error) => { outcome = error.name + ': ' + error.message; },
+      );
+      // Its lock is written; its stamp follows its own fence, which the held storage keeps open.
+      while (!(await sandbox.fs.readFile('/inst/package-lock.json', 'utf8').then(() => true, () => false)))
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      const report = await ${call(caller)};
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const reader = ${caller === 'dispose' ? 'await open()' : 'sandbox'};
+      const disk = await read(reader, ['/inst/package-lock.json', '/inst/node_modules/.rifty-install-stamp.json']);
+      if (reader !== sandbox) void reader.dispose();
+      return { unflushed: report.unflushedWrites, outcome, disk: Object.fromEntries(Object.entries(disk).map(([path, text]) => [path, text === 'ENOENT' ? text : 'present'])) };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      outcome: 'WorkerTerminated: Worker was disposed',
+      disk: {
+        '/inst/package-lock.json': 'present',
+        '/inst/node_modules/.rifty-install-stamp.json': 'ENOENT',
+      },
+    });
+  });
+
+test('stopResident(): a child process is not ended at the stop; its fs requests land nothing new', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // Declared (PR 2 ends children at the stop; backlog flush-wait-serves-sibling-realms): a child's
+  // server still answers until the page's end. Its writes reach the owner's store: the first past
+  // the stop gets no answer (the writer, held in it, answers nothing either), so it sees no error;
+  // each write it saw done is on disk.
+  const cli = `const { spawn } = require('node:child_process');
+spawn('node', ['/res/server.js'], { stdio: 'inherit' });
+spawn('node', ['/res/writer.js'], { stdio: 'inherit' });
+require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`;
+  const observed = await inPage<{
+    unflushed: boolean;
+    during: unknown;
+    writer: unknown;
+    inWait: boolean;
+    after: unknown;
+    seen: number;
+    persisted: number;
+  }>(
+    page,
+    'kit-stop-child',
+    cli,
+    `
+    await sandbox.fs.writeFile('/res/server.js', "require('node:http').createServer((q, s) => s.end('child')).listen(${SIDE}, () => console.log('LISTENING'));");
+    await sandbox.fs.writeFile('/res/writer.js', "const fs = require('node:fs'); let n = 0; const errors = []; setInterval(() => { try { fs.writeFileSync('/res/child.txt', String(++n)); console.log('K ' + n); } catch (error) { errors.push(error.code); } }, 20); require('node:http').createServer((q, s) => s.end(JSON.stringify(errors))).listen(${EGRESS});");
+    await start();
+    ${client('kit-stop-child-client')}
+    while (!out.includes('LISTENING') || !out.includes('K 20'))
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    await hold(5000);
+    let settled = false;
+    const waiting = sandbox.stopResident().finally(() => { settled = true; });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const during = settled ? 'settled' : await client.ask(\`${probe(SIDE)}\`);
+    const writer = await client.ask(\`
+      let answer;
+      try { answer = await (await fetch('http://127.0.0.1:${EGRESS}/', { signal: AbortSignal.timeout(1500) })).text(); }
+      catch (error) { answer = error.name; }
+      console.log(JSON.stringify(answer));\`);
+    const inWait = !settled;
+    const report = await waiting;
+    const after = await client.ask(\`${probe(SIDE)}\`);
+    void client.dispose();
+    const seen = Math.max(...out.filter((line) => line.startsWith('K ')).map((line) => Number(line.slice(2))));
+    const persisted = Number((await read(sandbox, ['/res/child.txt']))['/res/child.txt']);
+    return { unflushed: report.unflushedWrites, during, writer, inWait, after, seen, persisted };
+    `,
+  );
+  expect(observed).toMatchObject({
+    unflushed: false,
+    during: { fetched: 'child', bound: 'EADDRINUSE' },
+    writer: 'TimeoutError',
+    inWait: true,
+    after: { fetched: 'failed', bound: 'bound' },
+  });
+  expect(observed.persisted).toBeGreaterThanOrEqual(observed.seen);
+});
+
+for (const caller of callers)
+  test(`${caller}(): no toolchain Worker is kept`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const toolchainWorkers = () =>
+      page.workers().filter((worker) => worker.url().includes('no-coi-toolchain-worker')).length;
+    const before = await page.evaluate(
+      async ({ root, port }) => {
+        const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await sdk.createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { namespace: 'kit-stop-workers', persistence: 'required' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        await sandbox.fs.writeFile(
+          '/res/node_modules/w/cli.js',
+          `require('node:http').createServer((q, s) => s.end('ok')).listen(${port});`,
+        );
+        await sandbox.fs.writeFile(
+          '/res/node_modules/.bin/w',
+          "#!/usr/bin/env node\nimport('../w/cli.js');\n",
+        );
+        await sandbox.toolchain.startBin({
+          cwd: '/res',
+          binPath: '/res/node_modules/.bin/w',
+          args: [],
+          port,
+        });
+        (globalThis as { kept?: unknown }).kept = sandbox;
+      },
+      { root, port: PORT },
+    );
+    void before;
+    expect(toolchainWorkers()).toBe(1);
+    await page.evaluate(async (caller) => {
+      const sandbox = (
+        globalThis as unknown as { kept: Record<string, (arg?: unknown) => Promise<unknown>> }
+      ).kept;
+      await (caller === 'restart' ? sandbox.restart({ preview: { src: '' } }) : sandbox[caller]());
+    }, caller);
+    await expect.poll(toolchainWorkers).toBe(caller === 'dispose' ? 0 : 1);
+    await page.evaluate(() =>
+      (globalThis as unknown as { kept: { dispose(): Promise<unknown> } }).kept.dispose(),
+    );
+    await expect.poll(toolchainWorkers).toBe(0);
+  });

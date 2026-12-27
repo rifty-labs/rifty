@@ -119,9 +119,10 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     nativeReplicaProbeSource,
     `
     // Native OPFS boundary: the segment write carrying this path never settles. The realm then
-    // spins (after the probe answered), so the vfs's own 30 s report timer cannot answer the flush:
-    // only the page-side total lets the Worker go.
-    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; setTimeout(() => { while (true) {} }, ${RESTART_LIVENESS_TIMEOUT_MS * 1.5}); return new Promise(() => {}); });");
+    // spins (after the probe answered; on the host clock: the guest's timers die at the stop,
+    // ADR-0697), so the vfs's own 30 s report timer cannot answer the flush: only the page-side
+    // total lets the Worker go.
+    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; scheduler.postTask(() => { while (true) {} }, { delay: ${RESTART_LIVENESS_TIMEOUT_MS * 1.5} }); return new Promise(() => {}); });");
     if (!patched.ok) throw new Error('native boundary patch failed');
     // The probe answers late (behind this CPU turn) but live: the total still counts from the call.
     const busy = sandbox.runtime.eval('const t = Date.now(); while (Date.now() - t < ${0.7 * RESTART_LIVENESS_TIMEOUT_MS}) {}').then(() => performance.now());

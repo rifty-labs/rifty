@@ -57,6 +57,7 @@ class BoundaryWorker {
 }
 
 const DIR = { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 };
+const STOPPED = { ok: true } as const;
 const FLUSHED = { ok: true, value: { applied: 'yes', persistence: 'flushed' } } as const;
 const BUSY = {
   ok: false,
@@ -117,10 +118,10 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const restarting = replace(sandbox);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat']);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    expect(worker(0).fsOps()).toEqual(['stop']);
+    worker(0).answer('stop', STOPPED);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     expect(worker(0).terminated).toBe(false);
     expect(BoundaryWorker.instances).toHaveLength(1);
     worker(0).answer('flush', FLUSHED);
@@ -140,7 +141,7 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     expect(worker(0).terminated).toBe(false);
     expect(BoundaryWorker.instances).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).fsOps()).toEqual(['stop']);
     await expect(replaced(1, restarting)).resolves.toEqual({
       unflushedWrites: true,
       resident: null,
@@ -149,7 +150,7 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     // Reported once: the next restart over an answered flush is clean.
     const next = replace(sandbox);
     await idle();
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(replaced(2, next)).resolves.toEqual({ unflushedWrites: false, resident: null });
@@ -162,9 +163,9 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const restarting = replace(sandbox);
     // A late but live answer does not restart the storage clock.
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await vi.advanceTimersByTimeAsync(RESTART_FLUSH_TIMEOUT_MS - RESTART_LIVENESS_TIMEOUT_MS);
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     expect(worker(0).terminated).toBe(false);
     expect(BoundaryWorker.instances).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -184,7 +185,7 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const restarting = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', {
       ok: false,
@@ -205,12 +206,12 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const restarting = replace(sandbox);
     await idle();
-    worker(0).answer('stat', BUSY);
+    worker(0).answer('stop', BUSY);
     await expect(replaced(1, restarting)).resolves.toEqual({
       unflushedWrites: true,
       resident: null,
     });
-    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).fsOps()).toEqual(['stop']);
     sandbox.dispose();
   });
 
@@ -218,7 +219,7 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const restarting = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', BUSY);
     await expect(replaced(1, restarting)).resolves.toEqual({
@@ -235,14 +236,14 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
       name: 'SandboxRestartBusyError',
     });
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, first)).resolves.toEqual({ unflushedWrites: false, resident: null });
     const second = replace(sandbox);
     await idle();
-    expect(worker(1).fsOps()).toEqual(['stat']);
-    worker(1).answer('stat', { ok: true, value: DIR });
+    expect(worker(1).fsOps()).toEqual(['stop']);
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(replaced(2, second)).resolves.toEqual({ unflushedWrites: false, resident: null });
@@ -286,7 +287,7 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const restarting = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', { ok: true, value: { applied: 'yes', persistence: 'unknown' } });
     await expect(replaced(1, restarting)).resolves.toEqual({
@@ -443,7 +444,7 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
     } as never);
     // Launched before the stop ended it: the caller gets its resident.
     await expect(starting).resolves.toEqual({ port: 5193, previewUrl: '/preview/5193/' });
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, stopping)).resolves.toEqual({
@@ -452,7 +453,7 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
     });
     const restarting = sandbox.restart({ preview: { src: '' } });
     await idle();
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await idle();
@@ -471,9 +472,9 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
     const restarting = sandbox.restart({ preview: { src: '' } });
     await expect(sandbox.stopResident()).rejects.toMatchObject({ name: 'SandboxRestartBusyError' });
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, restarting)).resolves.toEqual({
       unflushedWrites: false,
@@ -489,9 +490,9 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
       name: 'SandboxRestartBusyError',
     });
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, stopping)).resolves.toEqual({
       unflushedWrites: false,
@@ -525,11 +526,11 @@ describe('dispose() storage wait (OPFS)', () => {
     await expect(evaluating).rejects.toMatchObject(WORKER_DISPOSED);
     await expect(reading).rejects.toMatchObject(WORKER_DISPOSED);
     expect(worker(0).terminated).toBe(false);
-    expect(worker(0).fsOps().at(-1)).toBe('stat');
+    expect(worker(0).fsOps().at(-1)).toBe('stop');
     worker(0).emit({ type: 'stdout', chunk: 'late\n' });
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
-    expect(worker(0).fsOps().slice(-2)).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps().slice(-2)).toEqual(['stop', 'flush']);
     expect(worker(0).terminated).toBe(false);
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -544,7 +545,7 @@ describe('dispose() storage wait (OPFS)', () => {
     const disposing = dispose(sandbox);
     await expect(writing).rejects.toMatchObject(WORKER_DISPOSED);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -556,8 +557,8 @@ describe('dispose() storage wait (OPFS)', () => {
     expect(dispose(sandbox)).toBe(first);
     expect(sandbox.runtime.dispose()).toBe(first);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat']);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    expect(worker(0).fsOps()).toEqual(['stop']);
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(first).resolves.toEqual({ unflushedWrites: false });
@@ -579,9 +580,9 @@ describe('dispose() storage wait (OPFS)', () => {
     const sandbox = await open();
     const disposing = dispose(sandbox);
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await vi.advanceTimersByTimeAsync(RESTART_FLUSH_TIMEOUT_MS - RESTART_LIVENESS_TIMEOUT_MS);
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     expect(worker(0).terminated).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(worker(0).terminated).toBe(true);
@@ -592,7 +593,7 @@ describe('dispose() storage wait (OPFS)', () => {
     const sandbox = await open();
     const disposing = dispose(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', {
       ok: false,
@@ -610,9 +611,9 @@ describe('dispose() storage wait (OPFS)', () => {
     const sandbox = await open();
     const disposing = dispose(sandbox);
     await idle();
-    worker(0).answer('stat', BUSY);
+    worker(0).answer('stop', BUSY);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
-    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).fsOps()).toEqual(['stop']);
     expect(worker(0).terminated).toBe(true);
   });
 
@@ -631,7 +632,7 @@ describe('dispose() storage wait (OPFS)', () => {
     const sandbox = await open();
     const disposing = dispose(sandbox);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).fsOps()).toEqual(['stop']);
     worker(0).emit({ type: 'toolchain-terminal' } as never);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     expect(worker(0).terminated).toBe(true);
@@ -657,7 +658,7 @@ describe('dispose() storage wait (OPFS)', () => {
     // The page's preview table: nothing mounted for the disposed sandbox.
     expect(getHandler(5197)).toBeNull();
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -680,7 +681,7 @@ describe('dispose() storage wait (OPFS)', () => {
     // 'terminated' is Stop's promise (sandbox-project.ts): the outcome waits for the disposal.
     expect(terminatedAtCompletion).toBeUndefined();
     // Only the disposal lets the Worker go: here when the probe is refused busy.
-    worker(0).answer('stat', BUSY);
+    worker(0).answer('stop', BUSY);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     await expect(completion).resolves.toMatchObject({
       status: 'failed',
@@ -731,7 +732,7 @@ describe('dispose() storage wait (OPFS)', () => {
     if (disposing === undefined) throw new Error('no replacement began');
     expect(worker(0).terminated).toBe(false);
     expect(terminatedAtCompletion).toBeUndefined();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await vi.advanceTimersByTimeAsync(0);
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -770,7 +771,7 @@ describe('dispose() storage wait (OPFS)', () => {
     const disposing = dispose(sandbox);
     await expect(run).rejects.toMatchObject(WORKER_DISPOSED);
     expect(worker(1).terminated).toBe(false);
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     expect(worker(1).terminated).toBe(false);
     worker(1).answer('flush', FLUSHED);
@@ -786,13 +787,13 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const replacing = replace(sandbox);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).fsOps()).toEqual(['stop']);
     const disposing = dispose(sandbox);
     await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
     expect(worker(0).terminated).toBe(false);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat', 'stat']);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    expect(worker(0).fsOps()).toEqual(['stop', 'stop']);
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     // The cut replacement's wait is not a loss: the disposal's own flush landed.
@@ -805,13 +806,13 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const replacing = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).fsOps()).toEqual(['stop', 'flush']);
     const disposing = dispose(sandbox);
     await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', { ok: false, error: { name: 'Error', message: 'EIO' } });
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -824,8 +825,8 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     const disposing = dispose(sandbox);
     await expect(replace(sandbox)).rejects.toThrow('Sandbox is disposed');
     await idle();
-    expect(worker(0).fsOps()).toEqual(['stat']);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    expect(worker(0).fsOps()).toEqual(['stop']);
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -840,13 +841,13 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     });
     const replacing = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
     expect(worker(0).terminated).toBe(false);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -858,7 +859,7 @@ describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
     const sandbox = await open();
     const replacing = replace(sandbox);
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await idle();
@@ -945,7 +946,7 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
         .sent.slice(sentBefore)
         .map((m) => m.type),
     ).toEqual(['fs']);
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -963,7 +964,7 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
       },
     });
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(replaced(1, restarting)).resolves.toEqual({
@@ -973,8 +974,8 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
     if (retained === undefined) throw new Error('beforeStart did not run');
     const disposing = dispose(sandbox);
     await expect(retained.writeFile('/after.txt', 'late')).rejects.toMatchObject(NOT_RUNNING);
-    expect(worker(1).fsOps()).toEqual(['stat']);
-    worker(1).answer('stat', { ok: true, value: DIR });
+    expect(worker(1).fsOps()).toEqual(['stop']);
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     // The refusal claims unknown effects, as on main: the marker counts it.
@@ -997,7 +998,7 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
       (error: Error) => error.message,
     );
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await idle();
@@ -1006,7 +1007,7 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
     // The disposal owns the report: the resumed restart does not answer one.
     await expect(restartOutcome).resolves.toBe('Sandbox was disposed during restart');
     if (disposing === undefined) throw new Error('beforeStart did not run');
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -1047,7 +1048,7 @@ it('dispose() while the replacement connects its children: the bridge is let go 
   });
   const restarting = sandbox.restart({ preview: { src: '' } });
   await idle();
-  worker(0).answer('stat', { ok: true, value: DIR });
+  worker(0).answer('stop', STOPPED);
   await idle();
   worker(0).answer('flush', FLUSHED);
   await idle();
@@ -1059,7 +1060,7 @@ it('dispose() while the replacement connects its children: the bridge is let go 
   // No bridge was opened for a disposed sandbox, so none failed to connect.
   expect(container.messageListeners.size).toBe(0);
   expect(warns).toEqual([]);
-  worker(1).answer('stat', { ok: true, value: DIR });
+  worker(1).answer('stop', STOPPED);
   await idle();
   worker(1).answer('flush', FLUSHED);
   await disposing;
@@ -1099,7 +1100,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     const disposing = dispose(sandbox);
     expect(getHandler(5198)).toBeNull();
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -1120,7 +1121,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
       (error: Error) => error.message,
     );
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await idle();
@@ -1131,7 +1132,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
     expect(beforeStart).not.toHaveBeenCalled();
     await idle();
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -1151,7 +1152,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     expect(later).toEqual([]);
     if (disposing === undefined) throw new Error('no dispose');
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -1176,7 +1177,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
       (error: Error) => error.message,
     );
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await idle();
@@ -1186,7 +1187,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
     if (disposing === undefined) throw new Error('the setter never ran');
     await idle();
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: true });
@@ -1201,7 +1202,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
       (error: Error) => error.message,
     );
     await idle();
-    worker(0).answer('stat', { ok: true, value: DIR });
+    worker(0).answer('stop', STOPPED);
     await idle();
     worker(0).answer('flush', FLUSHED);
     await idle();
@@ -1213,7 +1214,7 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     await expect(outcome).resolves.toBe('Sandbox was disposed during restart');
     expect(getHandler(5199)).toBeNull();
     await idle();
-    worker(1).answer('stat', { ok: true, value: DIR });
+    worker(1).answer('stop', STOPPED);
     await idle();
     worker(1).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
@@ -1234,7 +1235,7 @@ it('dispose() lets the child bridge go within the call (OPFS)', async () => {
   expect(container.messageListeners.size).toBe(0);
   expect(worker(0).terminated).toBe(false);
   await idle();
-  worker(0).answer('stat', { ok: true, value: DIR });
+  worker(0).answer('stop', STOPPED);
   await idle();
   worker(0).answer('flush', FLUSHED);
   await expect(disposing).resolves.toEqual({ unflushedWrites: false });

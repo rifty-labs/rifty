@@ -1130,6 +1130,29 @@ describe('spawnToolchainRuntime trust boundary', () => {
   });
 });
 
+describe('toolchain stopGuest() (ADR-0697)', () => {
+  it("asks the Worker's fs lane to stop; its refusal is the call's; after close() it still goes", async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = admitToolchain(runtime);
+    await runtime.toolchainReady;
+    const answer = (result: Record<string, unknown>) => {
+      const request = worker.sent.at(-1);
+      if (request?.type !== 'fs' || request.request.op !== 'stop') throw new Error('no stop sent');
+      worker.emit({ type: 'fs-result', result: { id: request.request.id, ...result } } as never);
+    };
+    const refused = runtime.stopGuest();
+    answer({ ok: false, error: { name: 'SandboxToolchainBusyError', message: 'busy' } });
+    await expect(refused).rejects.toMatchObject({ name: 'SandboxToolchainBusyError' });
+    const peer = runtime.close();
+    const stopped = peer.stopGuest();
+    answer({ ok: true });
+    await expect(stopped).resolves.toBeUndefined();
+    await expect(runtime.stopGuest()).rejects.toMatchObject({ code: 'RUNTIME_NOT_RUNNING' });
+    runtime.dispose();
+  });
+});
+
 describe('toolchain close()', () => {
   it('callers see what dispose() leaves them; only the returned fs reaches the running Worker', async () => {
     installFakeWorker();
@@ -1151,7 +1174,7 @@ describe('toolchain close()', () => {
       args: [],
     });
     const sent = worker.sent.length;
-    const fs = runtime.close();
+    const { fs } = runtime.close();
     const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
     const notRunning = {
       name: 'WorkerTerminated',
