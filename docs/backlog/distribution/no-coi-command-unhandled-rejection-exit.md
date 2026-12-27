@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: Settle the remaining no-COI in-process terminals as Node exits
 created: 2026-09-11
-why: "A no-COI command that ends beside a live handle replaces its realm, a declared gap thrown from a callback has no status, and runBin leaves its handles and terminal state behind"
+why: "A no-COI command that ends beside a live handle replaces its realm, and runBin leaves its handles and terminal state behind"
 user_story: "As an embedder running agent commands, I want every command's end to be a process's end, with nothing of it left in the realm the next one runs in."
 sources: [docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/adr/distribution/0423-keep-no-coi-invocation-settlement-generic.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-worker.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts]
@@ -31,8 +31,8 @@ Still not Node's:
 
 A declared gap (`NotImplementedError`) thrown at the top level or from a callback: the report is on stderr, the
 run is `failed`, `exitCode` null, `error` the structured gap (Node, which has no gap there, runs on).
-Open fork: that SDK contract (`tests/no-coi/no-coi-agent-sdk.spec.ts`,
-`no-coi-project-command.ts` `terminalExitCode`) or Node's status 1 for any throw?
+Decided 2026-12-27: it stays so, not status 1: the embedder must tell a gap of rifty from the program's own
+failure (`tests/no-coi/no-coi-agent-sdk.spec.ts`, `no-coi-project-command.ts` `terminalExitCode`).
 
 Not loud: runBin keeps such a handle (ADR-0423 retains live refcounts), so its
 callbacks run after runBin returned, in the reused realm; Node's process is

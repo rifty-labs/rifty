@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { VENDOR } from '../publishing/generate-node-events.mjs';
 import { PRELUDE, generate } from '../publishing/generate-node-internals.mjs';
 import { CODES, INTERNALS } from '../publishing/node-internals.mjs';
-import { acorn, buildModuleSet } from '../publishing/node-module-set.mjs';
+import { acorn, buildModuleSet, loaderSource } from '../publishing/node-module-set.mjs';
 
 type Statement = { start: number; end: number };
 const statements = (text: string): string[] =>
@@ -38,6 +38,13 @@ const RENAMED = [
 describe('generate-node-internals', () => {
   it('carries the listed modules, each once', () => {
     expect(modules.map((m) => m.id).sort()).toEqual(Object.keys(INTERNALS).sort());
+  });
+
+  it("refuses a primordial that is none of Node's", () => {
+    const set = { modules: [], found: { bindings: {}, internalBindings: [] } };
+    const source = (primordials: string[]) => () => loaderSource('x', 'f', { ...set, primordials });
+    expect(source(['ArrayPrototypePush'])).not.toThrow();
+    expect(source(['ArrayPrototypePush', 'NoSuch'])).toThrow('x: no primordial NoSuch');
   });
 
   it('upstream statements, unedited, in upstream order', async () => {
