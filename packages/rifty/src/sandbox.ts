@@ -18,7 +18,10 @@ import {
 } from '@riftydev/runtime-js/internal';
 import type { SyncFsBridge } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
-import { freezeDeep } from './freeze-deep.ts';
+import {
+  type SandboxCapabilityReport,
+  toolchainCapabilityReport,
+} from './sandbox-capability-report.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import { admitModeOptions } from './sandbox-mode-options.ts';
@@ -34,7 +37,6 @@ import {
   bootServiceWorker,
   connectChildBridge,
   isHardReloaded,
-  previewCapability,
   previewRefusal,
 } from './sandbox-service-worker.ts';
 
@@ -93,25 +95,10 @@ export type SandboxOpening<T extends Sandbox> = Promise<T> & {
 
 export type CreateSandboxOptions = GenericCreateSandboxOptions | ToolchainCreateSandboxOptions;
 
-export type SandboxCapabilityFeature =
-  | { readonly feature: string; readonly status: 'working' }
-  | {
-      readonly feature: string;
-      readonly status: 'degraded';
-      readonly warning: string;
-      readonly value?: number;
-    }
-  | {
-      readonly feature: string;
-      readonly status: 'throwing';
-      readonly error: { readonly name: 'NotImplementedError'; readonly feature: string };
-    };
-
-export interface SandboxCapabilityReport {
-  readonly schemaVersion: 1;
-  readonly tier: 'shared-memory-free';
-  readonly features: readonly SandboxCapabilityFeature[];
-}
+export type {
+  SandboxCapabilityFeature,
+  SandboxCapabilityReport,
+} from './sandbox-capability-report.ts';
 
 export interface SandboxResidentBin {
   readonly port: number;
@@ -154,6 +141,10 @@ export interface SandboxRestartReport {
   readonly resident: SandboxResidentBin | null;
 }
 
+export interface SandboxDisposeReport {
+  readonly unflushedWrites: boolean;
+}
+
 export interface Sandbox {
   /** Framework-agnostic JS runtime controller (`eval` / `reset` / `on` / …). */
   readonly runtime: RuntimeController;
@@ -173,11 +164,13 @@ export interface Sandbox {
   /** Set only when service-worker registration failed (preview unavailable, rest works). */
   readonly swError?: string;
   /**
-   * Tear down the runtime worker. Realm-global state (the VFS backend and the
-   * registered service worker) is intentionally left in place — see the
-   * realm-scoped note on {@link createSandbox}.
+   * Tear down the runtime worker. Toolchain mode: the sandbox refuses and in-flight calls reject
+   * within the call; on OPFS the Worker is let go once its writes are on disk, with `restart()`'s
+   * bounds; until then its servers still answer other realms and hold their ports (README).
+   * Realm-global state (the VFS backend and the registered service worker) is intentionally left
+   * in place — see the realm-scoped note on {@link createSandbox}.
    */
-  dispose(): void;
+  dispose(): Promise<SandboxDisposeReport>;
 }
 
 export interface ToolchainSandbox extends Sandbox {
@@ -202,43 +195,6 @@ export interface SandboxDeps {
   readonly spawn?: (opts: RuntimeOptions) => RuntimeController;
   readonly logger?: Pick<Console, 'warn' | 'error'>;
 }
-
-const TOOLCHAIN_CAPABILITY_REPORT = freezeDeep({
-  schemaVersion: 1,
-  tier: 'shared-memory-free',
-  features: [
-    { feature: 'fs', status: 'working' },
-    { feature: 'npm.install', status: 'working' },
-    { feature: 'node_modules.bin', status: 'working' },
-    { feature: 'child_process.spawn.stdio', status: 'working' },
-    {
-      feature: 'child_process.spawn',
-      status: 'working',
-    },
-    {
-      feature: 'worker_threads.Worker',
-      status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
-    },
-    {
-      feature: 'os.parallelism',
-      status: 'degraded',
-      warning: 'reports one CPU; host parallelism is not exposed',
-      value: 1,
-    },
-    {
-      feature: 'child_process.execSync',
-      status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'child_process.execSync' },
-    },
-    {
-      feature: 'toolchain.threaded-wasm',
-      status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
-    },
-    { feature: 'toolchain.dev-hmr', status: 'working' },
-  ],
-} satisfies SandboxCapabilityReport);
 
 export const COI_REQUIRED_MESSAGE =
   'rifty: cross-origin isolation is not active — SharedArrayBuffer and Atomics ' +
@@ -378,6 +334,8 @@ async function bootSandbox(
     ...(swError === undefined ? {} : { swError }),
     dispose() {
       runtime.dispose();
+      // The page-realm VFS outlives the Worker: nothing to wait for.
+      return Promise.resolve({ unflushedWrites: false });
     },
   };
 }
@@ -522,9 +480,8 @@ async function bootToolchainSandbox(
       assertOperable();
       return await current.reset();
     },
-    dispose() {
-      disposeSandbox();
-    },
+    // Same disposal; the shared controller type says void (README).
+    dispose: () => disposeSandbox(),
     on: events.on,
     writeFile(path, content) {
       assertOperable();
@@ -557,7 +514,7 @@ async function bootToolchainSandbox(
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
           await replaceWorker({ stop: true, forget: false }).catch((error) => {
-            current.dispose();
+            letGo(current);
             throw error;
           });
         });
@@ -576,6 +533,7 @@ async function bootToolchainSandbox(
       // Another start in its place, also one that fails.
       if (residentEnded && current.isReady()) residentRequest = null;
       const resident = await current.toolchain.startBin(input);
+      assertLive(); // answered in a disposal's tick: no preview after its teardown
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
       return await previews.mount(resident.port);
@@ -588,17 +546,28 @@ async function bootToolchainSandbox(
     writable: false,
   });
 
-  function disposeSandbox(): void {
-    if (disposed) return;
+  let disposal: Promise<SandboxDisposeReport> | null = null;
+  // Once disposed, the disposal alone ends its Worker (it may still be flushing it).
+  const letGo = (target: ToolchainRuntimeController) => disposed || target.dispose();
+  function disposeSandbox(): Promise<SandboxDisposeReport> {
+    if (disposal !== null) return disposal;
     disposed = true;
+    const target = current;
+    if (pendingWrites > 0) unflushedMarker = true;
+    // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
+    const flushed = flushBeforeRestart(target, target.close());
+    const end = (landed: boolean): SandboxDisposeReport => {
+      target.dispose();
+      return { unflushedWrites: unflushedMarker || !landed };
+    };
+    disposal = typeof flushed === 'boolean' ? Promise.resolve(end(flushed)) : flushed.then(end);
+    // Published first: a caller the teardown ever reached would get this same wait.
     closeChildBridge();
     previews.clear();
     detachCurrent();
-    current.dispose();
     events.clear();
+    return disposal;
   }
-
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
     operation:
@@ -609,6 +578,10 @@ async function bootToolchainSandbox(
     if (restarting) throw restartBusyError();
     restarting = true;
     const explicit = 'flush' in operation;
+    // At each resumption: once disposed, the disposal owns the Worker, the marker and the report.
+    const live = (): void => {
+      if (disposed) throw new Error('Sandbox was disposed during restart');
+    };
     try {
       let relaunch: SandboxRestartOptions | null = null;
       if ('restart' in operation) {
@@ -628,7 +601,9 @@ async function bootToolchainSandbox(
       }
       // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
       const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
-      if (flushed !== true && !(await flushed)) unflushedMarker = true;
+      const landed = flushed === true || (await flushed);
+      live();
+      if (!landed) unflushedMarker = true;
       // After the wait: a startBin answered during it is stopped too.
       // `restart()` still knows a server that ended by itself, over a command too.
       if ('stop' in operation && (operation.forget !== false || !residentEnded))
@@ -641,7 +616,7 @@ async function bootToolchainSandbox(
       detachCurrent();
       events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
-      if (disposed) throw new Error('Sandbox was disposed during restart');
+      live(); // an exit listener may have disposed
       current.dispose();
       closeChildBridge();
 
@@ -650,6 +625,7 @@ async function bootToolchainSandbox(
       const detachStartup = logToolchainStartup(current, logger);
       try {
         await current.toolchainReady;
+        live();
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
         current.installProgram();
@@ -657,10 +633,12 @@ async function bootToolchainSandbox(
         detachStartup();
       }
       if (activation !== null) await current.restoreToolchainState(activation);
+      live();
       // The restored controller owns recovery now, including writes from a failing callback.
       activation = null;
       const restored = current;
       await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
+      live();
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null && (explicit || !residentEnded)) {
@@ -668,11 +646,13 @@ async function bootToolchainSandbox(
         const refusal = previewRefusal(sw, childBridge?.routesPreview);
         if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
+        live();
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;
         resident = await previews.mount(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
+        live(); // a host's src setter may have disposed
       }
       const unflushedWrites = unflushedMarker;
       unflushedMarker = false;
@@ -705,14 +685,18 @@ async function bootToolchainSandbox(
             unflushedMarker = true;
         },
         async replace(target) {
-          if (disposed || restarting) {
-            target.dispose();
-            return 'terminated';
+          if (!disposed && !restarting) {
+            if (target !== current) return 'replaced';
+            unflushedMarker = true;
+            // A dispose() cutting this restart: the disposal still owns the Worker's end.
+            await replaceWorker({ restart: { preview: { src: '' } } }).catch((error) => {
+              if (!disposed) throw error;
+            });
+            if (!disposed) return 'replaced';
           }
-          if (target !== current) return 'replaced';
-          unflushedMarker = true;
-          await replaceWorker({ restart: { preview: { src: '' } } });
-          return 'replaced';
+          letGo(target);
+          await disposal; // at a disposed sandbox the command ends with its Worker (Stop's promise)
+          return 'terminated';
         },
       });
     },
@@ -722,34 +706,10 @@ async function bootToolchainSandbox(
     capabilities: options.capabilities,
     toolchain,
     get capabilityReport() {
-      return freezeDeep({
-        ...TOOLCHAIN_CAPABILITY_REPORT,
-        features: [
-          ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
-            feature.feature.startsWith('child_process.spawn') && childBridge === null
-              ? {
-                  feature: feature.feature,
-                  status: 'throwing' as const,
-                  error: {
-                    name: 'NotImplementedError' as const,
-                    feature: 'child_process.spawn.service-worker',
-                  },
-                }
-              : previewCapability(sw, feature, childBridge?.routesPreview),
-          ),
-          options.vmEngine === 'quickjs'
-            ? { feature: 'node:vm', status: 'working' as const }
-            : {
-                feature: 'node:vm',
-                status: 'degraded' as const,
-                warning:
-                  "host engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
-              },
-        ],
-      });
+      return toolchainCapabilityReport(sw, childBridge, options.vmEngine);
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
-    restart,
+    restart: (restart) => replaceWorker({ restart, flush: true }),
     stopResident() {
       return replaceWorker({ stop: true });
     },

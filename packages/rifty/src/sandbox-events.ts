@@ -16,7 +16,8 @@ export function createSandboxEvents() {
   };
   return {
     on,
-    clear: () => inTurn(() => handlers.clear()),
+    /** At once: a handler that disposes is the last to hear (ADR-0377). */
+    clear: () => handlers.clear(),
     emit: (event: RuntimeEvent) =>
       inTurn(() => {
         for (const handler of handlers) {

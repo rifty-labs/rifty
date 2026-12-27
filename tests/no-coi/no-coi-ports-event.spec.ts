@@ -205,6 +205,76 @@ test('no-COI: no port is told after its Worker: restart, stopResident, the end, 
   ]);
 });
 
+test('no-COI: after a restart, also of a program that crashed, its new ports are told once and the old are gone', async ({
+  page,
+}) => {
+  await open(page);
+  const { events, left, urls } = await page.evaluate(async (port) => {
+    const { sandbox, told, next } = Reflect.get(globalThis, 'seen') as Seen;
+    const events: Told[] = [];
+    const take = async (count: number) => {
+      for (let i = 0; i < count; i += 1) events.push(await next());
+    };
+    const get = (at: number | string) =>
+      fetch(typeof at === 'string' ? at : `/preview/${at}/`).then(
+        async (response) => (response.ok ? await response.text() : response.status),
+        () => 'failed',
+      );
+    // The child's port is of the old Worker alone: the program opens it when it is asked to.
+    const both = async () => {
+      await get(`/preview/${port}/fork`);
+      await take(1);
+    };
+    await sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/ports',
+      args: [String(port)],
+      port,
+    });
+    await take(1);
+    await both();
+    const preview = { src: '' };
+    const urls: unknown[] = [];
+    await sandbox.restart({ preview });
+    await take(3);
+    urls.push(preview.src, await get(preview.src), await get(port + 1));
+    await both();
+    await get(`/preview/${port}/crash`);
+    await take(2);
+    urls.push(await get(port), await get(port + 1));
+    await sandbox.restart({ preview });
+    await take(2);
+    urls.push(preview.src, await get(preview.src), await get(port + 1));
+    await both();
+    // Told in order: anything told twice would be before these two.
+    await sandbox.stopResident();
+    await take(2);
+    const left = told.length - events.length;
+    await sandbox.dispose();
+    return { events, left, urls };
+  }, PORT + 10);
+  const [port, child] = [PORT + 10, PORT + 11];
+  const up = [[`${port}`, ['main']]];
+  const both = [[`${port} ${child}`, ['main', 'child']]];
+  const none = [['', []]];
+  expect(events).toEqual([
+    ...up,
+    ...both,
+    ...[...none, ['exit reset', []], ...up],
+    ...both,
+    ...[...none, ['exit exited', []]],
+    ...[['exit reset', []], ...up],
+    ...both,
+    ...[...none, ['exit reset', []]],
+  ]);
+  expect(left).toBe(0);
+  expect(urls).toEqual([
+    ...[`/preview/${port}/?riftyRestart=1`, 'main', 503],
+    ...[503, 503],
+    ...[`/preview/${port}/?riftyRestart=2`, 'main', 503],
+  ]);
+});
+
 test('no-COI: each listener hears the ports in order, also where one stops the program', async ({
   page,
 }) => {

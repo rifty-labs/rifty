@@ -1136,3 +1136,68 @@ describe('spawnToolchainRuntime trust boundary', () => {
     expect(worker.sent).toEqual([]);
   });
 });
+
+describe('toolchain close()', () => {
+  it('callers see what dispose() leaves them; only the returned fs reaches the running Worker', async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = admitToolchain(runtime);
+    await runtime.toolchainReady;
+    const events: string[] = [];
+    runtime.on((event) => events.push(event.type));
+    const evaluating = runtime.eval('1');
+    const observer = { started() {}, stopping() {}, output() {} };
+    const command = runtime.command(
+      { project: { root: '/app' }, command: 'true', cwd: '/app', env: {} },
+      observer,
+    );
+    command.result.catch(() => {});
+    const running = runtime.toolchain.runBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+    });
+    const sent = worker.sent.length;
+    const fs = runtime.close();
+    const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
+    const notRunning = {
+      name: 'WorkerTerminated',
+      code: 'RUNTIME_NOT_RUNNING',
+      message: 'Runtime is not running',
+    };
+    await expect(evaluating).rejects.toMatchObject(disposed);
+    await expect(command.result).rejects.toMatchObject(disposed);
+    // Still awaiting readiness at close(): refused as on a terminated controller.
+    await expect(running).rejects.toMatchObject(notRunning);
+    expect(() => runtime.writeStdin('x')).toThrow('Runtime is not running');
+    expect(() => runtime.writeFile('/a', 'a')).toThrow('Runtime is not running');
+    expect(() => command.stop()).toThrow('Runtime is not running');
+    await expect(runtime.fs.stat('/')).rejects.toMatchObject(notRunning);
+    await expect(runtime.projectFs({ root: '/app' }).stat('a')).rejects.toMatchObject(notRunning);
+    await expect(
+      runtime.toolchain.install({ cwd: '/app', registryUrl: '/r' }),
+    ).rejects.toMatchObject(notRunning);
+    expect(() => runtime.connectChildProcesses('/e', new MessageChannel().port1)).toThrow(
+      'toolchain Worker is unavailable',
+    );
+    runtime.installProgram();
+    worker.emit({ type: 'stdout', chunk: 'late\n' });
+    expect(events).toEqual([]);
+    expect(worker.sent.slice(sent)).toEqual([]);
+    const stat = fs.stat('/');
+    const request = worker.sent.at(-1);
+    if (request?.type !== 'fs') throw new Error('the returned fs sent nothing');
+    worker.emit({
+      type: 'fs-result',
+      result: {
+        id: request.request.id,
+        ok: true,
+        value: { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 },
+      },
+    } as never);
+    await expect(stat).resolves.toMatchObject({ isDirectory: true });
+    expect(worker.terminated).toBe(false);
+    runtime.dispose();
+    expect(worker.terminated).toBe(true);
+  });
+});

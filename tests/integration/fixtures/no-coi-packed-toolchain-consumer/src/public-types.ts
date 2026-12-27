@@ -7,6 +7,7 @@ import type {
   SandboxCommandOutcome,
   SandboxCommandOutput,
   SandboxCommandRun,
+  SandboxDisposeReport,
   SandboxPreviewTarget,
   SandboxProject,
   SandboxProjectOptions,
@@ -102,6 +103,10 @@ const restartFields: Promise<readonly [boolean, SandboxResidentBin | null]> = re
 void restartFields;
 // @ts-expect-error preview is required
 void sandbox.restart({});
+
+const disposal: Promise<SandboxDisposeReport> = sandbox.dispose();
+const disposalField: Promise<boolean> = disposal.then((report) => report.unflushedWrites);
+void disposalField;
 
 // @ts-expect-error registryUrl is required
 void toolchain.install({ cwd: '/project' });

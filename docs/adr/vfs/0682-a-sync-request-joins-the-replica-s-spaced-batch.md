@@ -204,3 +204,5 @@ root and grew while the disk refused: three review rounds of one class.)
 - 2026-12-26 — Consequences «SDK `stopResident()`/`dispose()` (no flush, unchanged)»: `stopResident()`
   now flushes the window's fsync'd writes, with `restart()`'s bounds (ADR-0377 correction
   2026-12-26); `dispose()` unchanged.
+- 2026-12-27 — same Consequences, for `dispose()`: it flushes them too, with the same bounds (ADR-0377
+  correction 2026-12-27).

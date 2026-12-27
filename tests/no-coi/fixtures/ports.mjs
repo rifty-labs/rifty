@@ -37,6 +37,12 @@ const does = {
 const main = await serve(port, async (req, res) => {
   const what = req.url.slice(1);
   if (what === 'end') return res.end('end', () => process.exit(0));
+  if (what === 'crash')
+    return res.end('crash', () =>
+      setTimeout(() => {
+        throw new Error('crash');
+      }),
+    );
   if (what === 'again' || what === 'later') {
     res.end('again');
     const pause = what === 'again' ? 50 : 60_000;

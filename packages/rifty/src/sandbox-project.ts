@@ -176,7 +176,7 @@ export function createSandboxProject(
       } catch (error) {
         call = { result: Promise.reject(error), stop() {} };
       }
-      const completion: Promise<SandboxCommandOutcome> = call.result
+      const outcome: Promise<SandboxCommandOutcome> = call.result
         .then(
           async (result): Promise<SandboxCommandOutcome> => {
             if (!result.requiresTermination) settled = true;
@@ -231,6 +231,8 @@ export function createSandboxProject(
           },
         )
         .finally(() => listeners.clear());
+      // Until then its effects are unknown to a report, as a write's in flight.
+      const completion = owner.mutate(() => outcome);
       return Object.freeze({
         completion,
         stop() {
