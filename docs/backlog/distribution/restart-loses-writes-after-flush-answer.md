@@ -1,9 +1,9 @@
 ---
 area: distribution
 status: draft
-title: restart() loses a write running code makes after the flush was asked, reporting false
+title: restart(), stopResident() and dispose() lose a write running code makes after the flush was asked, reporting false
 created: 2026-12-24
-why: On OPFS, public `restart()` flushes the old Worker, then terminates it; guest code still running can write after the flush snapshot its pending ops, and that write is lost while `unflushedWrites` stays false
+why: On OPFS, public `restart()` (and `stopResident()`, `dispose()`: same chokepoint) flushes the old Worker, then terminates it; guest code still running can write after the flush snapshot its pending ops, and that write is lost while `unflushedWrites` stays false
 sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, packages/rifty/README.md]
 code: [packages/rifty/src/sandbox-restart.ts, packages/runtime-js/src/host.ts, packages/runtime-js/src/runtime-worker-boot.ts, packages/workbench/src/workers/no-coi-owner-core.ts]
 ---
@@ -22,6 +22,12 @@ refuse fs; a resident bin, an async `eval` (the fs handler awaits `evalTurn()`, 
 is not covered by the barrier and dies with the realm unless a later commit persists it before
 termination; the report says `false`.
 
+Since #1754 `dispose()` waits through the same chokepoint, and a request another realm of the
+origin sends to the guest's servers during the wait is such code (backlog
+`flush-wait-serves-sibling-realms`). Measured 2026-12-27 (one-off probe, not kept), Chromium, real OPFS, a client sandbox
+fetching the resident in a loop across `dispose()`: 12/12 runs lost the writes of the last 2–4
+requests served (served, not on disk in a fresh sandbox), every report `unflushedWrites: false`.
+
 Why inherent today: one toolchain realm both runs the guest and holds its unflushed writes, and the
 page can only terminate that realm, not pause it. Any page-side flush-then-terminate leaves the
 window; reporting `true` whenever code might run would make every resident restart dirty.
@@ -34,9 +40,13 @@ Separate, pre-existing (not touched by #1399): `runtime.isReady()` answers `true
 `stderr` or `exit` (`reason: 'error'`) listener on a crashed Worker — the `host.ts` crash handler
 emits before it sets `ready = false`. #1399 avoids it for `exit` (error) listeners only: the
 sandbox marks the crashed controller in its own `exit` listener, which runs before the caller's.
-A `restart()` or (since #1728) `stopResident()` called from the crash's `stderr` diagnostic
-(`[worker error] …`, emitted first) still probes the dead Worker and waits the 1 s liveness bound
-(report correct: `true`).
+A `restart()`, (since #1728) `stopResident()` or (since #1754) `dispose()` called from the
+crash's `stderr` diagnostic (`[worker error] …`, emitted first) still probes the dead Worker and
+waits the 1 s liveness bound (report correct: `true`; for `dispose()` the crash handler terminates
+the Worker in the same turn, once the listener returns, and only the promise waits — PR #1754
+review round 4). The chokepoint cannot tell at
+that moment: the controller still answers ready; moving `ready = false` ahead of the emits in
+`host.ts` would, but changes what every crash listener reads from `isReady()`.
 
 ## Challenge
 

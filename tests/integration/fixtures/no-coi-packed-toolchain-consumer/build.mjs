@@ -44,6 +44,7 @@ for (const name of [
   'brotli.wasm',
   'node-crypto.wasm',
   'amaro.wasm',
+  'node-assert.js',
   'node-domain.js',
   'node-members.js',
   'node-glob.js',

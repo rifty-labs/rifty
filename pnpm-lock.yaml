@@ -419,9 +419,6 @@ importers:
       acorn:
         specifier: ^8.16.0
         version: 8.16.0
-      cjs-module-lexer:
-        specifier: 2.2.0
-        version: 2.2.0
       quickjs-emscripten-core:
         specifier: 0.32.0
         version: 0.32.0
@@ -435,6 +432,9 @@ importers:
       '@types/semver':
         specifier: 7.7.1
         version: 7.7.1
+      cjs-module-lexer:
+        specifier: 2.2.0
+        version: 2.2.0
       jsdom:
         specifier: 26.1.0
         version: 26.1.0

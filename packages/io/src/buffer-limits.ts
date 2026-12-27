@@ -46,7 +46,7 @@ function longestString(): number {
 }
 
 /** The engine's `String::kMaxLength`. */
-export const kStringMaxLength: number = longestString();
+export const kStringMaxLength: number = /* @__PURE__ */ longestString();
 
 /** Node's `buffer.constants`: a plain object, its two members read-only. */
 export function bufferConstants(): {

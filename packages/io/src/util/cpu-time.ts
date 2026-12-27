@@ -31,21 +31,26 @@ interface CpuTime extends CpuReading {
   process: number;
 }
 
-const now = performance.now.bind(performance);
+// Pure, so a bundle that uses none of this drops it: the published chunk it lies in is a page's too.
+const now = /* @__PURE__ */ performance.now.bind(performance);
 // Realm-wide, as `turn.ts`: every bundle's copy adds to the one sum.
 const KEY = Symbol.for('rifty.io.cpu-time.v1');
-const realm = realmRecord as { [KEY]?: CpuTime };
-const cpu: CpuTime = realm[KEY] ?? {
-  user: 0,
-  system: 0,
-  idle: 0,
-  loopStart: 0,
-  since: 0,
-  running: false,
-  asked: false,
-  process: 0,
-};
-if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: cpu });
+const cpu = /* @__PURE__ */ ((): CpuTime => {
+  const realm = realmRecord as { [KEY]?: CpuTime };
+  if (realm[KEY] !== undefined) return realm[KEY];
+  const value = {
+    user: 0,
+    system: 0,
+    idle: 0,
+    loopStart: 0,
+    since: 0,
+    running: false,
+    asked: false,
+    process: 0,
+  };
+  Object.defineProperty(realm, KEY, { value });
+  return value;
+})();
 
 /** Its task runs right behind the microtasks. */
 type AfterJobs = (run: () => void) => void;

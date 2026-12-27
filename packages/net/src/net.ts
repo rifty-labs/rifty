@@ -14,11 +14,13 @@ import {
   getDefaultHighWaterMark,
   hasPortTable,
   primordials,
+  resistingOnceOptions,
   takePort,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
+import { Headers, Response } from '@riftydev/io/internal/web-classes';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
@@ -192,16 +194,16 @@ function validatePort(port: number | string): number {
 }
 
 /** `net.js` `addServerAbortSignalOption` */
-function closeOnAbort(server: Server, signal: unknown): void {
+function closeOnAbort(server: Server, signal: AbortSignal | undefined): void {
   if (signal === undefined) return;
-  if (!(signal instanceof AbortSignal))
+  if (signal === null || typeof signal !== 'object' || !('aborted' in signal))
     throw invalidArgType('options.signal', 'an instance of AbortSignal', signal);
   const onAborted = (): void => void server.close();
   if (signal.aborted) {
     deferTick(onAborted);
     return;
   }
-  signal.addEventListener('abort', onAborted, { once: true });
+  signal.addEventListener('abort', onAborted, resistingOnceOptions());
   server.once('close', () => signal.removeEventListener('abort', onAborted));
 }
 

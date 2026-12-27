@@ -33,3 +33,26 @@ export function watchPorts({ listPorts, subscribe, post }: PortWatchDeps): () =>
   report();
   return unsubscribe;
 }
+
+// Node's globals replace the realm's timers, and those stop with the process.
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+
+/**
+ * As {@link watchPorts}, once per turn and only a set that changed: a port the program closes as it
+ * listens (the search for a free one) is not told.
+ */
+export function watchOpenPorts({ listPorts, subscribe, post }: PortWatchDeps): () => void {
+  let told = '';
+  let waiting = false;
+  return subscribe(() => {
+    if (waiting) return;
+    waiting = true;
+    hostSetTimeout(() => {
+      waiting = false;
+      const ports = listPorts();
+      if (ports.join() === told) return;
+      told = ports.join();
+      post(ports);
+    }, 0);
+  });
+}

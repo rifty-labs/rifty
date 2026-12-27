@@ -17,6 +17,7 @@ import {
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 

@@ -66,7 +66,7 @@ describe.each(backends)('%s directory mtime', (_name, make) => {
 });
 
 describe('a reopened store', () => {
-  function replica(initialImage: readonly ReplicaImage[]) {
+  function replica(initialImage: readonly ReplicaImage[], isFull = () => false) {
     const disk = new Map<string, ReplicaImage>(initialImage.map((image) => [image.path, image]));
     const refuse = () => Promise.reject(new Error('replica only'));
     const fs = new OpfsFsSync(
@@ -77,6 +77,7 @@ describe('a reopened store', () => {
         replica: {
           assertWritable: () => {},
           commit: async (_operations: unknown, records: readonly ReplicaRecord[]) => {
+            if (isFull()) throw new DOMException('full', 'QuotaExceededError');
             for (const record of records) {
               if (record.kind !== 'delete') disk.set(record.path, record);
               else
@@ -109,6 +110,40 @@ describe('a reopened store', () => {
     const { fs } = replica(first.images());
     expect(fs.statSync(directory).mtime).toBe(START + 5000);
     expect(fs.statSync('/a').mtime).toBe(START);
+  });
+
+  it('a time set beside a change inside goes with it, what else is inside stays saved', async () => {
+    const first = replica([]);
+    first.fs.mkdirSync('/a/d', { recursive: true });
+    first.fs.writeFileSync('/a/d/f', bytes);
+    await first.fs.flush();
+    vi.setSystemTime(START + 5000);
+    first.fs.writeFileSync('/a/d/new', bytes);
+    first.fs.utimes('/a/d', 1000, 2000);
+    expect(first.fs.isPersistenceClean('/a/d/f')).toBe(true);
+    await first.fs.flush();
+    expect(replica(first.images()).fs.statSync('/a/d')).toMatchObject({ atime: 1000, mtime: 2000 });
+    // Alone it is a change of its own; so it is once the batch of the change inside has started.
+    first.fs.utimes('/a/d', 1000, 3000);
+    await first.fs.flush();
+    expect(replica(first.images()).fs.statSync('/a/d').mtime).toBe(3000);
+    first.fs.writeFileSync('/a/d/new', bytes);
+    const saved = first.fs.flush();
+    await Promise.resolve();
+    first.fs.utimes('/a/d', 1000, 4000);
+    await saved;
+    await first.fs.flush();
+    expect(replica(first.images()).fs.statSync('/a/d').mtime).toBe(4000);
+  });
+
+  it('the async surface tells that a time beside a change inside was not saved', async () => {
+    let isFull = false;
+    const { fs } = replica([], () => isFull);
+    fs.mkdirSync('/a/d', { recursive: true });
+    await fs.flush();
+    isFull = true;
+    fs.writeFileSync('/a/d/new', bytes);
+    await expect(fs.persistMutation(() => fs.utimes('/a/d', 1000, 2000))).rejects.toThrow('full');
   });
 
   it('a directory stored without a time is as new as the opening', () => {

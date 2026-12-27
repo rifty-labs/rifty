@@ -1,0 +1,6 @@
+{
+  "name": "jsdom",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "jsdom": "31.3.0", "vite": "7.3.6", "vitest": "5.1.2" }
+}

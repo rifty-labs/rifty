@@ -12,7 +12,7 @@
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { basename, joinPath } from '@riftydev/vfs/internal';
+import { VfsError, basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { name } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -115,6 +115,35 @@ interface Watched {
   changed?(entry: ReadEntry): boolean;
 }
 
+/** Reads the owner gave no answer to: a `VfsError` is one. */
+let unanswered = 0;
+function missed(error: unknown): void {
+  if (!(error instanceof VfsError)) unanswered += 1;
+}
+
+/**
+ * For one poll: `null` = nothing in the store changed since the last look that ended in the returned
+ * call, so there is nothing to read (ADR-0701). The count is taken before the look: what is written
+ * during it shows at the next. An owner may give no answer (without isolation: busy for 30 s): to
+ * the count, and the poll looks; to a read of a look, and that look does not count.
+ */
+function writesSince(): () => (() => void) | null {
+  let seen: number | null = null;
+  return () => {
+    let count: number | null = null;
+    try {
+      count = writeCount();
+    } catch {
+      // Look, as where nobody counts.
+    }
+    if (count !== null && count === seen) return null;
+    const before = unanswered;
+    return () => {
+      if (unanswered === before) seen = count;
+    };
+  };
+}
+
 type ProcessTimers = Pick<SameRealmCallbacks['timers'], 'setInterval' | 'clearInterval'>;
 
 /**
@@ -133,6 +162,8 @@ class WatchPoll {
     const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
+    // The newcomer's first reads may have had no answer: a poll at rest looks once more.
+    poll.unwritten = writesSince();
     poll.updateRef();
     return poll;
   }
@@ -144,6 +175,7 @@ class WatchPoll {
   private readonly watchers = new Set<FSWatcher>();
   private readonly queue = pollCallbackQueue();
   private halfway = false;
+  private unwritten = writesSince();
 
   private constructor(
     private readonly polls: Map<number, WatchPoll>,
@@ -155,6 +187,8 @@ class WatchPoll {
 
   private run(): void {
     this.halfway = !this.halfway;
+    const looked = this.unwritten();
+    if (looked === null) return;
     const read = new Map<string, FileSnapshot>();
     const entry: ReadEntry = (path) => {
       const snapshot = read.get(path) ?? snapshotFile(path, false);
@@ -169,6 +203,7 @@ class WatchPoll {
         if (watched && files === !!watched.changed) this.deliver(watcher, watched.take(entry));
       }
     }
+    looked();
   }
 
   /**
@@ -301,7 +336,8 @@ function snapshotFile(p: string, follow = true): FileSnapshot {
       isFile: s.isFile,
       isDirectory: s.isDirectory,
     };
-  } catch {
+  } catch (error) {
+    missed(error);
     return { exists: false, size: 0, mtime: 0, isFile: false, isDirectory: false };
   }
 }
@@ -351,7 +387,8 @@ function snapshotDir(
     let entries: readonly { name: string; isDirectory: boolean }[];
     try {
       entries = syncMirror().readdirSync(abs);
-    } catch {
+    } catch (error) {
+      missed(error);
       return;
     }
     for (const { name, isDirectory } of entries) {
@@ -603,9 +640,13 @@ export function watchFile(
     return;
   }
   const initial = snapshotFile(target);
+  const unwritten = writesSince();
   const entry: PollEntry = {
     timer: setInterval(() => {
+      const looked = unwritten();
+      if (looked === null) return;
       const next = snapshotFile(target);
+      looked();
       if (entry.notifyMissingOnce && !next.exists) {
         // Missing at watchFile() time and still missing: Node invokes the
         // listener ONCE with all fields zeroed (curr === prev === zeros).

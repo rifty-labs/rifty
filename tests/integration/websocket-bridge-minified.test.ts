@@ -25,7 +25,7 @@ const { webSocketBridgeClientScript } = await import(
 );
 
 it('ships without comments, indentation and long local names', () => {
-  const text = webSocketBridgeClientScript({ previewPortFromPath: true });
+  const text = webSocketBridgeClientScript({ previewPort: 5173 });
   expect(text.split('\n').length).toBeLessThan(5);
   expect(text.length).toBeLessThan(12_000);
 });

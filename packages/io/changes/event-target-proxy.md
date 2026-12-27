@@ -1,0 +1,1 @@
+- A listener of `addAbortListener` leaves through a `Proxy` over its signal, as in Node.

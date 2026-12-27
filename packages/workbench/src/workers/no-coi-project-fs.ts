@@ -1,6 +1,7 @@
 import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
 import {
   VfsError,
+  countMount,
   dirname,
   layeredFile,
   normalizePath,
@@ -223,6 +224,7 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     fs,
     mount(next: ReturnType<typeof npmMount>) {
       image = next;
+      countMount();
     },
     activate(policy: NoCoiProjectFsPolicy): () => void {
       if (active !== null) throw new Error('project filesystem policy is already active');

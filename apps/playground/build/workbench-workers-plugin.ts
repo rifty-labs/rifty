@@ -140,6 +140,7 @@ export function workbenchWorkersPlugin(
         'node-crypto.wasm',
         'zlib.wasm',
         'brotli.wasm',
+        'node-assert.js',
         'node-domain.js',
         'node-members.js',
         'node-glob.js',

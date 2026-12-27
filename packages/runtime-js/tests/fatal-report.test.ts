@@ -36,16 +36,23 @@ function riftyReport(source: string): string {
   throw new Error('program did not throw');
 }
 
+/** A frame of `node:assert`, Node's own file here too: its place there is another, its function is not. */
+const ASSERT_FRAME = /^ {4}at (.+) \(node:assert:\d+:\d+\)\n/gmu;
+const assertFrames = (report: string) => [...report.matchAll(ASSERT_FRAME)].map(([, name]) => name);
+
 async function againstNode(source: string): Promise<{ node: string; rifty: string }> {
   const oracle = await runNodeFileOracle({
     name: 'unit',
     files: { 'main.js': source },
     argv: ['main.js'],
   });
+  const report = riftyReport(source);
+  expect(assertFrames(report)).toEqual(assertFrames(oracle.stderr));
+  // The oracle's go with every other `node:` frame.
+  const stderr = report.replace(ASSERT_FRAME, '');
   return {
     node: nodeFileExpected(oracle).stderr,
-    rifty: nodeFileNormalized({ stdout: '', stderr: riftyReport(source), exitCode: 1 }, '/p')
-      .stderr,
+    rifty: nodeFileNormalized({ stdout: '', stderr, exitCode: 1 }, '/p').stderr,
   };
 }
 
