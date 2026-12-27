@@ -5,10 +5,11 @@ import type { ParityCase } from '../../src/types.ts';
  * `rmdirSync` with `recursive`), with and without `force`, `maxRetries`/`retryDelay` accepted: a tree, a
  * missing name, a file, a link to a directory (the link goes), a dangling link, a path through a file, a
  * trailing slash (`d/`, `L/`: the link stays), `''`, `d/.`, `d/sub/..`, `d/..`, `sub/../d`, a parent link
- * (`L/sub`), the cwd and its ancestor. An operand ending in `..`: sync forms only — Node's async `rimraf` removes
- * the entries concurrently, through the operand, so removing the one its `..` climbs out of (`d/sub/../sub`)
- * leaves a varying sibling behind (`backlog/runtime-js/fs-rm-async-dotdot-operand-not-node`). Each cell from inside a fresh `w/c<n>`: the result (code|errno|syscall|path|message, the root redacted) and
- * the tree after.
+ * (`L/sub`), the cwd and its ancestor, `d/sub/..` with `sub` alone in `d`. An operand ending in `..`: sync forms
+ * only — Node's async `rimraf` removes the entries concurrently, through the operand, so removing the one its `..`
+ * climbs out of (`d/sub/../sub`) leaves a varying sibling behind; `d/..` also rifty's own difference
+ * (`backlog/runtime-js/fs-rm-async-dotdot-operand-not-node`). Each cell from inside a fresh `w/c<n>`: the result
+ * (code|errno|syscall|path|message, the root redacted) and the tree after.
  */
 export default {
   cwd: '/project',
@@ -46,6 +47,8 @@ const one=async(label,form,opts,dir,cwd,operand)=>{let r;
    // The cwd itself, then an ancestor of it, by absolute path.
    let c=cell();await one(form+' '+name+' cwd',form,opts,c,c+'/d',c+'/d');
    c=cell();await one(form+' '+name+' cwd ancestor',form,opts,c,c+'/d/sub',c+'/d');
+   // d/sub/.. with sub alone in d: no sibling to race, d stays.
+   c=cell();fs.rmdirSync(c+'/d/e');fs.unlinkSync(c+'/d/g');await one(form+' '+name+' "d/sub/.." alone',form,opts,c,c,'d/sub/..');
   }
  fs.rmSync(ROOT+'/w',{recursive:true,force:true});
 })();`,

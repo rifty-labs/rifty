@@ -37,8 +37,9 @@ paths climb out of: a sibling not yet removed is `ENOENT`, counted as gone, and 
 `sub/../d` climbs out of `sub`, outside the tree: no race. Sync forms: no race.
 
 Probe `reference/fs-rm-async-dotdot-node-probe.cjs`, Node 24.16.0, 2000 fresh cells per row, each in its own
-`mktemp -d` dir (3 levels below it). Every async row of `d/..` and `d/sub/..` is one class: rows that showed
-0 flips here flipped in the case loop below. `sub/../d` (async) and every sync row: 2000/2000 one answer.
+fresh dir (3 levels below it). `sub/../d` (async) and every sync row: 2000/2000 one answer. Every async row of
+`d/..` and `d/sub/..` is one class: rows with 0 flips here flip in a longer run (30000 cells per row, 2 levels
+down as in the case: each of the 20 rows ≥ 2 answers).
 
 | form, options | `d/..` (Node) | `d/sub/..` (Node) |
 |---|---|---|
@@ -54,16 +55,19 @@ Probe `reference/fs-rm-async-dotdot-node-probe.cjs`, Node 24.16.0, 2000 fresh ce
 | `promises.rmdir` retries | 1999 `./`, 1 `f` | 2000 majority |
 | **total** | 19982 `./`, 18 one entry left | 19988 majority, 12 one entry of `d` left |
 
-`d/..` minority: the cell keeps exactly that one entry. `d/sub/..` majority: `./ ./L@d ./X@nope ./d/ ./f=F ./sub/`
-(`d` empty); minority: `d/e/` or `d/g` kept too. Every result `ok`.
+`d/..` minority: one entry kept; in the 300000-cell run, twice two (`L@d X@nope`, `X@nope f=F`). `d/sub/..`
+majority: `./ ./L@d ./X@nope ./d/ ./f=F ./sub/` (`d` empty); minority: `d/e/`, `d/g` or both kept too. Every
+result `ok`.
 
-The case runs the sync forms only for an operand ending in `..`. Case's Node side, 2000 runs each, fresh dir each:
-before, 16 runs differ from the rest (each one async `d/sub/..` row); after, 2000/2000 byte-identical.
+The case runs the sync forms only for an operand ending in `..`, and every form on `d/sub/..` with `sub` alone in
+`d` (no sibling: no race; its async rows keep `removedAtOnce`'s `climbs` guard proven). Case's Node side, 2000
+runs each, fresh dir each: before, 16 runs differ from the rest (each one async `d/sub/..` row); after,
+2000/2000 byte-identical.
 
 Rifty today, deterministic:
 
 - `d/sub/..`, all 10 async rows: Node's majority (`d` empty).
-- `d/..`, all 10 async rows: `./ ./f=F ./sub/` — **not one of Node's outcomes**: 20000 Node runs never kept
-  two entries, nor `f` with `sub`. A real difference (above), not the race; open.
+- `d/..`, all 10 async rows: `./ ./f=F ./sub/` — **never Node's** in 300000 runs (30000 per row): Node keeps
+  nothing, rarely one entry, twice two, never `f` with `sub`. A real difference (above), not the race; open.
 
 Owner: manager npm epic (reported from the PR above).
