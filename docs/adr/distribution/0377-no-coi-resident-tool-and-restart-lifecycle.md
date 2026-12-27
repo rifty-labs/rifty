@@ -130,9 +130,12 @@ Candidates:
   (a call still awaiting readiness), as a terminated one does; only the probe and flush reach the
   Worker, through the fs `close()` returns. Only termination waits; until it, as in the
   restart()/stopResident() wait, the guest's servers answer the origin's other realms and keep
-  their ports (declared, manager 2026-12-27; backlog `flush-wait-serves-sibling-realms`). Once disposed, only the disposal terminates:
-  the runBin-retirement failure path and the project's stuck-command recovery leave the Worker to it.
-  A restart cut by `dispose()` throws before marking: the disposal flushes and reports itself.
+  their ports (declared, manager 2026-12-27; backlog `flush-wait-serves-sibling-realms`). The
+  disposal promise, published before any teardown (a teardown callback calling `dispose()` gets it),
+  alone owns the end: terminate, marker, report. The runBin-retirement failure path leaves the
+  Worker to it; a project command's completion awaits it, then answers `'terminated'` (the disposal
+  never awaits the command: busy probe, no flush); a restart resumed after `dispose()` rejects at its
+  next resumption, before marking, terminating or connecting children.
   Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no
   per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
   past its `startupTimeoutMs` a retryable reject, `occupied` or the handshake timeout (README). Only the project replacement keeps

@@ -24,7 +24,7 @@ termination; the report says `false`.
 
 Since #1754 `dispose()` waits through the same chokepoint, and a request another realm of the
 origin sends to the guest's servers during the wait is such code (backlog
-`flush-wait-serves-sibling-realms`). Measured 2026-12-27, Chromium, real OPFS, a client sandbox
+`flush-wait-serves-sibling-realms`). Measured 2026-12-27 (one-off probe, not kept), Chromium, real OPFS, a client sandbox
 fetching the resident in a loop across `dispose()`: 12/12 runs lost the writes of the last 2–4
 requests served (served, not on disk in a fresh sandbox), every report `unflushedWrites: false`.
 

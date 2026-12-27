@@ -23,7 +23,7 @@ hard containment.
 The current host controls are cooperative lifecycle controls:
 
 - `sandbox.dispose()` tears down the SDK runtime Worker created by `createSandbox()`. On OPFS
-  storage it first waits for the Worker's writes (up to 1 s for an unanswering Worker, 30 s in
+  storage (toolchain mode) it first waits for the Worker's writes (up to 1 s for an unanswering Worker, 30 s in
   total): until its promise settles guest code still runs, and its servers answer the origin's
   other realms (`packages/rifty/README.md`).
 - Kernel Worker handles expose kill/terminate paths for Worker-backed child processes.

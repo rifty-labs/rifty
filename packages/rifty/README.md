@@ -654,11 +654,12 @@ slow) may be lost without counting in `unflushedWrites` (backlog
 `await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
 before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
 unknown effects; one still awaiting the Worker's readiness: "Runtime is not running",
-`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`),
+`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`, once the Worker is let go;
+a `restart()`/`stopResident()` in progress rejects "Sandbox was disposed during restart"),
 preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
 Worker is let go only once its files are on disk, with the bounds, exceptions and window of
 `restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` write in flight at the
-call counts, though the flush may land it). Until the promise settles the guest's servers still
+call, or a `beforeStart` fs kept and called past it, counts, though nothing may be lost). Until the promise settles the guest's servers still
 answer the origin's other realms (another sandbox, another tab) and keep their ports, as during
 the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog
 `flush-wait-serves-sibling-realms`); such a request's write is code running during the flush

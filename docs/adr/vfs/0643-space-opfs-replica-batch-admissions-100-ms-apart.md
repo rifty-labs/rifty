@@ -276,4 +276,5 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   «SDK `dispose`/`stopResident` … reopens without those writes»: `stopResident()` now flushes
   before replacing, with `restart()`'s bounds (ADR-0377 correction 2026-12-26); `dispose()` keeps §6.
 - 2026-12-27 — same §6 and Consequences, for `dispose()`: it flushes too, with the same bounds, before
-  letting the Worker go (ADR-0377 correction 2026-12-27); only a closed page reopens without those writes.
+  letting the Worker go (ADR-0377 correction 2026-12-27); past those bounds, on a failed write, a busy
+  owned op or a crash it reopens without them, reported `unflushedWrites`; a closed page, unreported.

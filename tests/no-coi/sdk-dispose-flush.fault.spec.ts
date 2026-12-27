@@ -247,40 +247,74 @@ test('dispose() over a CPU-wedged Worker: let go at the liveness bound, unflushe
   expect(observed.ms).toBeLessThan(2.5 * RESTART_LIVENESS_TIMEOUT_MS);
 });
 
-test('dispose() while a project command owns the Worker: let go at once; the command fails as on main', async ({
+/** Runs `command` in a project at `/res` until it prints ENTERED, then disposes; the times count
+ * from the dispose() call. The command's completion is the disposal's to end (no cycle: the
+ * disposal never waits on it). */
+const commandAtDispose = (command: string) => `
+    const project = sandbox.project({ root: '/res' });
+    await project.fs.writeFile('package.json', '{"name":"res","version":"1.0.0"}');
+    await project.fs.writeFile('spin.js', "process.stdout.write('ENTERED\\\\n'); setTimeout(() => { while (true); }, 50);");
+    let entered;
+    const entrance = new Promise((resolve) => { entered = resolve; });
+    const active = project.run(${JSON.stringify(command)});
+    active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); });
+    await Promise.race([entrance, active.completion.then(() => { throw new Error('command never entered'); })]);
+    const called = performance.now();
+    let disposedMs = -1;
+    let completedMs = -1;
+    const disposing = sandbox.dispose().then((report) => { disposedMs = performance.now() - called; return report; });
+    const completing = active.completion.then((done) => { completedMs = performance.now() - called; return done; });
+    const report = await disposing;
+    const { status, exitCode, effects, worker, error } = await completing;
+    return { report, disposedMs, completedMs, outcome: { status, exitCode, effects, worker, error: error.name + ': ' + error.message } };
+    `;
+type CommandAtDispose = {
+  report: unknown;
+  disposedMs: number;
+  completedMs: number;
+  outcome: unknown;
+};
+const failedAsOnMain = {
+  status: 'failed',
+  exitCode: null,
+  effects: { applied: 'unknown', persistence: 'unknown' },
+  worker: 'terminated',
+  error: 'WorkerTerminated: Worker was disposed',
+};
+
+test('dispose() while a project command waits on I/O: let go at once; the command fails as on main, at the termination', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  const observed = await inPage<{ report: unknown; ms: number; outcome: unknown }>(
+  const observed = await inPage<CommandAtDispose>(
     page,
     'kit-dispose-command',
     listen,
-    `
-    const project = sandbox.project({ root: '/res' });
-    await project.fs.writeFile('package.json', '{"name":"res","version":"1.0.0"}');
-    let entered;
-    const entrance = new Promise((resolve) => { entered = resolve; });
-    const active = project.run('echo ENTERED && sleep 20');
-    active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); });
-    await Promise.race([entrance, active.completion.then(() => { throw new Error('command never entered'); })]);
-    const { value: report, ms } = await elapsed(sandbox.dispose());
-    const { status, exitCode, effects, worker, error } = await active.completion;
-    return { report, ms, outcome: { status, exitCode, effects, worker, error: error.name + ': ' + error.message } };
-    `,
+    commandAtDispose('echo ENTERED && sleep 20'),
   );
-  expect(observed).toMatchObject({
-    report: { unflushedWrites: true },
-    outcome: {
-      status: 'failed',
-      exitCode: null,
-      effects: { applied: 'unknown', persistence: 'unknown' },
-      worker: 'terminated',
-      error: 'WorkerTerminated: Worker was disposed',
-    },
-  });
+  expect(observed).toMatchObject({ report: { unflushedWrites: true }, outcome: failedAsOnMain });
   // Busy is answered at once: no liveness wait.
-  expect(observed.ms).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.disposedMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.completedMs).toBeGreaterThanOrEqual(observed.disposedMs);
+});
+
+test('dispose() while a project command holds the CPU: within the liveness bound; the command fails as on main, at the termination', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const observed = await inPage<CommandAtDispose>(
+    page,
+    'kit-dispose-command-cpu',
+    listen,
+    commandAtDispose('node spin.js'),
+  );
+  expect(observed).toMatchObject({ report: { unflushedWrites: true }, outcome: failedAsOnMain });
+  // The spinning child runs in its own Worker: the toolchain Worker still answers busy, at once
+  // (1.7 ms measured); a loop that held the toolchain Worker itself is the CPU-wedged row's bound.
+  expect(observed.disposedMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.completedMs).toBeGreaterThanOrEqual(observed.disposedMs);
 });
 
 test('a flush slower than the next opening: that opening answers occupied; once disposed, it opens with every write', async ({
@@ -317,7 +351,7 @@ require('node:http').createServer((q, s) => {
     void disposing.then(() => { disposedMs = performance.now() - t0; });
     const early = await open({ startupTimeoutMs: ${startupTimeoutMs} }).then(
       (opened) => { void opened.dispose(); return 'opened'; },
-      (error) => sdk.sandboxErrorKind(error),
+      (error) => sdk.sandboxErrorKind(error) ?? error.name + ': ' + error.message,
     );
     const report = await disposing;
     const fresh = await open();
@@ -330,23 +364,30 @@ require('node:http').createServer((q, s) => {
     `,
   );
   expect(observed).toMatchObject({
-    early: 'occupied',
     report: { unflushedWrites: false },
     disk: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`/res/out/f${i}.txt`, `F${i}`])),
   });
+  // What the README names: occupied, or the handshake timeout while the flushing Worker holds it.
+  expect(observed.early).toMatch(/^(occupied$|NotImplementedError: .*handshake)/);
   // The opening's own deadline sits ≥2× below how long the old Worker really lived.
   expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
 });
 
 // Declared (manager 2026-12-27; backlog flush-wait-serves-sibling-realms): until the wait ends the
-// page sends nothing new, but the guest's servers still answer the origin's other realms and keep
-// their ports; after the await they do neither. The fix flips `during` for every caller.
-const recorder = `require('node:http').createServer((q, s) => {
+// page sends nothing new, but the old resident still answers the origin's other realms and keeps
+// its port; after the await only restart()'s relaunched one does. The fix flips `during` for all three.
+const recorder = `const boot = String(Math.random());
+require('node:http').createServer((q, s) => {
   require('node:fs').writeFileSync('/res/seen' + q.url.replaceAll('/', '-'), q.url);
-  s.end('served ' + q.url);
+  s.end('served ' + q.url + ' ' + boot);
 }).listen(${PORT});`;
-for (const caller of ['dispose', 'stopResident'] as const)
-  test(`${caller}() wait: the resident still answers another realm and holds its port; after the await neither`, async ({
+const afterWait = {
+  dispose: { fetched: 'failed', bound: 'bound' },
+  stopResident: { fetched: 'failed', bound: 'bound' },
+  restart: { fetched: 'served /after', bound: 'EADDRINUSE', by: 'relaunched' },
+};
+for (const caller of ['dispose', 'stopResident', 'restart'] as const)
+  test(`${caller}() wait: the old resident still answers another realm and holds its port; after the await it does not`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -376,23 +417,26 @@ for (const caller of ['dispose', 'stopResident'] as const)
           } catch (error) { bound = error.code; }
           console.log(JSON.stringify({ fetched, bound }));\`);
         if (!result.ok) throw new Error(result.error.message);
-        return JSON.parse(out.slice(from).join(''));
+        const { fetched, bound } = JSON.parse(out.slice(from).join(''));
+        const [served, url, by] = fetched.split(' ');
+        return by === undefined ? { fetched, bound } : { fetched: served + ' ' + url, bound, by };
       };
       const before = await probe('before');
       // Two writes < 100 ms apart: the flush waits for the spaced batch (ADR-0643), the window is open.
       sandbox.runtime.writeFile('/res/one.txt', 'one');
       sandbox.runtime.writeFile('/res/two.txt', 'two');
-      const waiting = sandbox.${caller}();
+      const waiting = ${caller === 'restart' ? "sandbox.restart({ preview: { src: '' } })" : `sandbox.${caller}()`};
       const during = await probe('during'); // sent within the wait: the old Worker answers it
       await waiting;
       const after = await probe('after');
       void client.dispose();
-      return { before, during, after };
+      const who = (r) => r.by === undefined ? r : { ...r, by: r.by === before.by ? 'old' : 'relaunched' };
+      return { before: who(before), during: who(during), after: who(after) };
       `,
     );
     expect(observed).toEqual({
-      before: { fetched: 'served /before', bound: 'EADDRINUSE' },
-      during: { fetched: 'served /during', bound: 'EADDRINUSE' },
-      after: { fetched: 'failed', bound: 'bound' },
+      before: { fetched: 'served /before', bound: 'EADDRINUSE', by: 'old' },
+      during: { fetched: 'served /during', bound: 'EADDRINUSE', by: 'old' },
+      after: afterWait[caller],
     });
   });
