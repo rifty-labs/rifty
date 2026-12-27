@@ -1,7 +1,7 @@
 /** `.git` that is a file: a submodule, a linked worktree, `--separate-git-dir`. */
 import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
-import { VfsError, joinPath } from '@riftydev/vfs/internal';
+import { VfsError, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 
 /** The line on stderr; git's own ends with 128 as well. */
 export class GitfileError extends Error {
@@ -45,5 +45,23 @@ export async function initAt<T>(vfs: Vfs, dir: string, init: () => Promise<T>): 
   } catch (error) {
     const absent = error instanceof VfsError && ['ENOENT', 'ENOTDIR'].includes(error.code);
     throw target !== undefined && absent ? refusal(dir, target) : error;
+  }
+}
+
+/**
+ * Walk up from `start` for the directory that holds a VALID `.git` (real git's
+ * repository discovery). Validity = `.git/HEAD` exists — a bare `mkdir .git`,
+ * an empty/partial `.git` is NOT a repo, so discovery keeps walking up (else a
+ * stray `.git` would make a non-repo falsely look clean). A `.git` FILE ends the
+ * search: `GitfileError`. Returns the repo root, or `null` if none governs.
+ */
+export async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
+  let dir = normalizePath(start);
+  for (;;) {
+    if (await vfs.exists(joinPath(dir, '.git/HEAD'))) return dir;
+    await refuseGitfile(vfs, dir);
+    const parent = dirname(dir);
+    if (parent === dir) return null; // reached `/` without finding a valid `.git`
+    dir = parent;
   }
 }

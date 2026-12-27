@@ -413,3 +413,13 @@ export function redirected(root: Fds, moved: MovedFds): Fds {
 }
 /** They are as the process got them. */
 export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);
+
+/** A job holds the pipes it was given; the returned call lets go of all but the `kept`. */
+export function hold(fds: Fds): (kept?: readonly Fd[]) => void {
+  const holds = new Map<Fd, () => void>();
+  for (const fd of new Set(fds.values()))
+    fd.held?.push(new Promise((resolve) => holds.set(fd, resolve)));
+  return (kept = []) => {
+    for (const [fd, release] of holds) if (!kept.includes(fd)) release();
+  };
+}

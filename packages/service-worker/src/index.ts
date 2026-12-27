@@ -22,15 +22,12 @@ export {
   canTransferReadableStream,
   packSerializedResponse,
   FirstWindowOwnerBinding,
-  PortAwareOwnerBinding,
   FirstWindowOwnerResolver,
-  WorkerOwnerBinding,
   DEFAULT_READY_TIMEOUT_MS,
 } from './preview-bridge.ts';
 export type {
   FirstWindowOwnerBindingOptions,
   MessageHandlerHooks,
-  PortAwareOwnerBindingOptions,
   PreviewBridgeOptions,
   PreviewHandler,
   PreviewInterceptor,
@@ -41,9 +38,6 @@ export type {
   ReadinessSubscription,
   SerializedRequest,
   SerializedResponse,
-  WorkerOwnerBindingLogger,
-  WorkerOwnerBindingOptions,
-  WorkerPortOwnerResolution,
 } from './preview-bridge.ts';
 export {
   SW_CLAIM,

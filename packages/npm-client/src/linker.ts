@@ -229,10 +229,23 @@ export async function linkInstallPackageFiles(
 /** bin-links `fixBin`: `0o777 & ~umask` on each linked bin's target. */
 const EXEC_MODE = 0o755;
 
-const shimEncoder = new TextEncoder();
+export function packageBinTarget(claim: PackageBinClaim): string {
+  return `../${claim.owner}/${claim.target}`;
+}
 
 export function packageBinShim(claim: PackageBinClaim): string {
-  return `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
+  return `#!/usr/bin/env node\nimport('${packageBinTarget(claim)}');\n`;
+}
+
+/** bin-links `fixBin`: env would look for `node\r`. */
+async function dropHashbangCr(vfs: Vfs, path: string): Promise<void> {
+  const bytes = await vfs.readFile(path);
+  const cr = bytes.indexOf(0x0a) - 1;
+  if (bytes[0] !== 0x23 || bytes[1] !== 0x21 || cr < 3 || bytes[cr] !== 0x0d) return;
+  const fixed = new Uint8Array(bytes.length - 1);
+  fixed.set(bytes.subarray(0, cr));
+  fixed.set(bytes.subarray(cr + 1), cr);
+  await vfs.writeFile(path, fixed);
 }
 
 export async function linkInstallPackageBins(
@@ -246,25 +259,30 @@ export async function linkInstallPackageBins(
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
-    const shimPath = joinPath(binDir, claim.command);
+    const binPath = joinPath(binDir, claim.command);
     // Real npm leaves a link here: a write would go through it, into a package's own file.
-    await vfs.rm(shimPath, { force: true });
+    await vfs.rm(binPath, { force: true });
     await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {
       await vfs.chmod(targetPath, EXEC_MODE);
+      await dropHashbangCr(vfs, targetPath);
     } catch (error) {
-      // As npm: a command whose file the tarball lacks is no command.
-      if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
-      continue;
+      const { code } = error as { code?: unknown };
+      // As npm: a command whose file the tarball lacks is no command; a directory is linked.
+      if (code === 'ENOENT') continue;
+      if (code !== 'EISDIR') throw error;
     } finally {
       await checkpoint();
     }
-    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
-    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
-    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
-    await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
-    await vfs.chmod(shimPath, EXEC_MODE);
+    try {
+      await vfs.symlink(packageBinTarget(claim), binPath);
+    } catch (error) {
+      // Per-file OPFS cannot store a link (ADR-0596).
+      if ((error as { feature?: unknown }).feature !== 'opfs.files.symlink') throw error;
+      await vfs.writeFile(binPath, packageBinShim(claim));
+      await vfs.chmod(binPath, EXEC_MODE);
+    }
     await checkpoint();
   }
 }

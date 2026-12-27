@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { chromium, expect } from '@playwright/test';
+
+import {
+  expectMissingTerminal,
+  hasWorkbenchClaim,
+  trackProjectWorkers,
+} from './embed-dev-loop.mjs';
+
+const frame = 'iframe[title="Live preview"]';
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+async function unsupported(browser, url, isolated) {
+  const page = await browser.newPage();
+  const openings = [];
+  page.context().on('request', (request) => {
+    if (/\/(sw|owner-worker)\.js$/u.test(request.url())) openings.push(request.url());
+  });
+  if (isolated) {
+    await page.context().route('**/support-worker.js?*', (route) => route.abort());
+  } else {
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      const { 'cross-origin-embedder-policy': _policy, ...headers } = response.headers();
+      await route.fulfill({ response, headers });
+    });
+  }
+  await page.goto(url);
+  assert.equal(await page.evaluate(() => crossOriginIsolated), isolated);
+  await expect(page.getByText('This browser or deployment cannot run the project.')).toBeVisible({
+    timeout: 30_000,
+  });
+  assert.deepEqual(openings, []);
+  await expect(page.locator('button,iframe')).toHaveCount(0);
+  await page.close();
+}
+
+async function failedInstall(browser, url) {
+  const page = await browser.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
+  const context = page.context();
+  const release = Promise.withResolvers();
+  let requested = false;
+  await context.route('**/npm-registry/vite', async (route) => {
+    requested = true;
+    await release.promise;
+    await route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+  await page.goto(url);
+  await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
+  assert.equal(await hasWorkbenchClaim(page), true);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  release.resolve();
+  await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await expectWorkersClosed();
+  await page.close();
+}
+
+async function invalidGate(browser, url) {
+  const page = await browser.newPage();
+  await page.goto(new URL('invalid-gate.html', url).href);
+  await expect(page.getByRole('alert')).toContainText('probeBaseUrl');
+  await expect(page.locator('#root')).not.toContainText(/Supported|Fallback/);
+  await page.close();
+}
+
+async function previewStyles(browser, url) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.goto(new URL('preview-style.html', url).href);
+  const heading = page.frameLocator(frame).locator('h1');
+  await expect(heading).toHaveText('Live', { timeout: 120_000 });
+  const guest = await heading.elementHandle();
+  async function compare(style, themed = true) {
+    const [plain, preview] = await page.evaluate(
+      ({ style, themed }) => {
+        window.paint(style, themed);
+        return [...document.querySelectorAll('iframe')].map((node) => {
+          const css = getComputedStyle(node);
+          return [
+            css.borderTop,
+            css.borderRight,
+            css.borderBottom,
+            css.borderLeft,
+            css.backgroundColor,
+            css.padding,
+          ];
+        });
+      },
+      { style, themed },
+    );
+    assert.deepEqual(preview, plain, JSON.stringify({ style, themed }));
+  }
+  await compare(undefined, false);
+  await compare({ border: 'none' }, false);
+  await compare(undefined);
+  for (const style of [
+    { border: 'none', background: 'none' },
+    { border: 0, background: 'transparent' },
+    { border: 'var(--accent)', backgroundColor: 'yellow' },
+    { border: 'none', borderTop: '1px solid red' },
+    { border: '1px solid red', borderBottom: 'none' },
+    { borderTop: 'none', background: 'white' },
+    { borderTopWidth: 9, backgroundColor: 'yellow' },
+    { border: '', background: undefined },
+  ]) {
+    await compare({ padding: 3, ...style });
+    await compare(undefined);
+  }
+  assert.equal(await guest.evaluate((element) => element.isConnected), true);
+  await page.evaluate(() => window.closeProject());
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function strictMode(browser, url) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const expectWorkersClosed = trackProjectWorkers(page);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (/Workbench close failed|Warning:/.test(message.text())) errors.push(message.text());
+  });
+  // Keep registration pending across unmount + immediate remount. Real SW,
+  // real owner, only the delivery of the first script is delayed.
+  let registration;
+  await context.route(
+    '**/sw.js',
+    (route) => {
+      registration = route;
+    },
+    { times: 1 },
+  );
+  await page.goto(url);
+  await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
+  await expect(button(page, 'Wide preview')).toBeVisible();
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await registration.continue();
+
+  const app = page.frameLocator(frame).locator('#app');
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  const guest = await app.elementHandle();
+  const theme = await page.addStyleTag({
+    content: 'main { --rifty-preview-background: green } .preview { border-top-width: 6px }',
+  });
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(0, 128, 0)');
+  await button(page, 'Wide preview').click();
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(238, 238, 255)');
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '8px');
+  await expect(page.locator(frame)).toHaveCSS('border-right-width', '4px');
+  await button(page, 'Wide preview').click();
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(0, 128, 0)');
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  await theme.evaluate((node) => node.remove());
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  assert.equal(await guest.evaluate((element) => element.isConnected), true);
+
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(other.getByRole('alert')).toContainText('WorkbenchOriginOccupiedError', {
+    timeout: 30_000,
+  });
+  await expect(other.locator('iframe')).toHaveCount(0);
+  await expect(app).toHaveText('Hello from rifty');
+  await other.close();
+
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  assert.equal(await hasWorkbenchClaim(page), true);
+  await button(page, 'Close project').click();
+  await expectWorkersClosed();
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+export async function proveEmbed(url, dev, hmr) {
+  const browser = await chromium.launch();
+  try {
+    if (dev) {
+      await strictMode(browser, url);
+      await previewStyles(browser, url);
+      return await invalidGate(browser, url);
+    }
+    await unsupported(browser, url, false);
+    await unsupported(browser, url, true);
+    await failedInstall(browser, url);
+    const page = await browser.newPage();
+    const tarballs = [];
+    page.context().on('response', (response) => {
+      if (response.status() === 200 && response.url().endsWith('.tgz'))
+        tarballs.push(response.url());
+    });
+    await expectMissingTerminal(page, url, hmr);
+    const proxy = new URL('/npm-registry/', url).href;
+    assert.ok(
+      tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),
+      tarballs.join('\n'),
+    );
+    assert.ok(
+      tarballs.every((href) => href.startsWith(proxy)),
+      tarballs.join('\n'),
+    );
+  } finally {
+    await browser.close();
+  }
+}

@@ -4,7 +4,16 @@
  * local registry; every file below `node_modules` is compared.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -175,6 +184,7 @@ afterAll(async () => {
 interface Project {
   write(path: string, text: string): Promise<void>;
   read(path: string): Promise<string>;
+  readlink(path: string): Promise<string>;
   remove(path: string): Promise<void>;
   link(target: string, path: string): Promise<void>;
   /** `named`: as `npm install <named>` does it. */
@@ -227,6 +237,7 @@ async function npmProject(): Promise<Project> {
       await mkdir(dirname(join(cwd, path)), { recursive: true });
       await writeFile(join(cwd, path), text);
     },
+    readlink: (path) => readlink(join(cwd, path)),
     read: (path) => readFile(join(cwd, path), 'utf8'),
     async remove(path) {
       await seen();
@@ -265,6 +276,7 @@ async function riftyProject(): Promise<Project & { readonly vfs: Vfs }> {
       await vfs.mkdir(dirname(`/project/${path}`), { recursive: true });
       await vfs.writeFile(`/project/${path}`, text);
     },
+    readlink: (path) => vfs.readlink(`/project/${path}`),
     read: (path) => vfs.readFileText(`/project/${path}`),
     remove: (path) => vfs.rm(`/project/${path}`, { recursive: true, force: true }),
     link: async (target, path) => backend.symlink(`/project/${target}`, `/project/${path}`),
@@ -444,17 +456,11 @@ it.each<[string, readonly Dependencies[]]>([
     // esbuild's own script fails here.
     await project.write('.npmrc', 'ignore-scripts=true');
     for (const step of steps) await project.install({ esbuild: '0.28.0', ...step });
-    const launcher = await project.read('node_modules/.bin/esbuild');
-    const bins = { esbuild: 'only-in-0.28.0.js', 'esbuild-wasm': 'bin/esbuild' };
-    const isOwner = async ([name, bin]: [string, string]) =>
-      launcher.includes(`'../${name}/`) ||
-      launcher === (await project.read(`node_modules/${name}/${bin}`).catch(() => null));
-    const found = await Promise.all(Object.entries(bins).map(isOwner));
-    return Object.keys(bins).filter((_name, index) => found[index]);
+    return (await project.readlink('node_modules/.bin/esbuild')).split('/')[1];
   };
   const npm = await owners(await npmProject());
-  expect(npm).toHaveLength(1);
-  expect(await owners(await riftyProject())).toEqual(npm);
+  expect(['esbuild', 'esbuild-wasm']).toContain(npm);
+  expect(await owners(await riftyProject())).toBe(npm);
 });
 
 it('a new version keeps the nested copy both versions need, and nothing else', async () => {

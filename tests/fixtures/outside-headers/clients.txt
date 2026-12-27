@@ -1,0 +1,6 @@
+axios POST body
+axios with a cookie jar GET 
+undici.fetch POST body
+undici, another host GET 
+ws open
+S3 PUT 200
