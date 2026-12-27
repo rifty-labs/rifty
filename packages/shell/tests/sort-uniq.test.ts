@@ -3,9 +3,14 @@ import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { records, turns } from '../src/commands/_records.ts';
 import { Shell } from '../src/index.ts';
+
+// Loaded once: otherwise a test's timer fires while the command loads, not while it works.
+beforeAll(() =>
+  Promise.all([import('../src/commands/sort.ts'), import('../src/commands/uniq.ts')]),
+);
 
 const fixture = JSON.parse(
   readFileSync(new URL('../fixtures/sort-uniq/linux.json', import.meta.url), 'utf8'),
@@ -109,21 +114,34 @@ for (const [flags, first] of [
   }
 }
 
+for (const line of ['sort missing', 'uniq missing', 'uniq a b c', 'help sort']) {
+  it(`${line}: an abort while the command loads leaves nothing to print`, async () => {
+    const stop = new AbortController();
+    let out = '';
+    const run = new Shell({ cwd: '/', fileSystem: new MemoryFsSync() }).run(line, {
+      signal: stop.signal,
+      awaitAbortSettlement: true,
+      onOutput: (chunk) => {
+        out += new TextDecoder().decode(chunk);
+      },
+    });
+    stop.abort();
+    expect([(await run).exitCode, out]).toEqual([130, '']);
+  });
+}
+
 for (const line of ['sort', 'uniq']) {
   it(`${line}: a timer's abort arrives in a stdin of ready chunks without a separator`, async () => {
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 1);
-    const end = Date.now() + 1000;
-    let drained = false;
-    const read = async () => {
-      drained = Date.now() > end;
-      return drained ? null : new Uint8Array([97]);
-    };
+    let left = 3_000_000;
+    const read = async () => (left-- > 0 ? new Uint8Array([97]) : null);
     const result = await new Shell({ cwd: '/', fileSystem: new MemoryFsSync() }).run(line, {
       signal: stop.signal,
       stdin: { read },
     });
-    expect([result.exitCode, result.stdout, drained]).toEqual([130, '', false]);
+    expect([result.exitCode, result.stdout]).toEqual([130, '']);
+    expect(left).toBeGreaterThan(0);
   });
 }
 

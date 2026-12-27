@@ -39,6 +39,7 @@ import { falseCmd, trueCmd } from './commands/true-false.ts';
 import { uname } from './commands/uname.ts';
 import { wc } from './commands/wc.ts';
 import { which } from './commands/which.ts';
+import { lazyCommand } from './interruptible.ts';
 import type { ShellCommand } from './types.ts';
 
 export function coreCommandNames(): string[] {
@@ -65,11 +66,12 @@ export function builtinCommands(
     clear,
     touch,
     head,
-    help: async (args, ctx) =>
-      (await import('./commands/help.ts')).help(listRegisteredCommandNames)(args, ctx),
+    help: lazyCommand(async () =>
+      (await import('./commands/help.ts')).help(listRegisteredCommandNames),
+    ),
     tail,
-    sort: async (args, ctx) => (await import('./commands/sort.ts')).sort(args, ctx),
-    uniq: async (args, ctx) => (await import('./commands/uniq.ts')).uniq(args, ctx),
+    sort: lazyCommand(async () => (await import('./commands/sort.ts')).sort),
+    uniq: lazyCommand(async () => (await import('./commands/uniq.ts')).uniq),
     wc,
     basename,
     dirname,
