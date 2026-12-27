@@ -32,12 +32,11 @@ export {
   fatalReportText,
   fatalStatusAfterReport,
   isFatalExitSignal,
-  onNodeProcessFatal,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export { ownErrors } from './throw-place.ts';
-export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
+export { exitNodeProcessAfterJobs, onNodeProcessFatal } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';

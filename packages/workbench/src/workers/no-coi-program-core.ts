@@ -118,8 +118,7 @@ async function runBin(
     // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
     evaluating = true;
     await new HostPromise<void>((resolve, reject) => {
-      // A task later: an entry the error came from has settled.
-      onNodeProcessFatal(riftyProcess, () => hostSetTimeout(resolve, 0));
+      onNodeProcessFatal(riftyProcess, resolve);
       const evaluate = async (): Promise<void> => {
         try {
           await runNodeEntry({

@@ -438,8 +438,8 @@ export function forgetNodeProcessFatal(): void {
   lifecycleTarget(undefined)?.exit.forgetFatal();
 }
 
-/** `ended` is called once an error has ended `process`: no more of its entry is waited for. */
-export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+/** `ended` is called as an error ends `process`. */
+export function hearNodeProcessFatal(process: unknown, ended: () => void): void {
   naturalExitState(process).onFatal = ended;
 }
 

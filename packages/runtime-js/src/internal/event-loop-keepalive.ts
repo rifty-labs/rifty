@@ -17,6 +17,7 @@ import {
   beginNodeProcessNaturalExit,
   dispatchUncaughtException,
   emitProcessBeforeExit,
+  hearNodeProcessFatal,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   readNodeProcessTerminal,
@@ -626,6 +627,15 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
     const drained = awaitDrain({ ...opts, entryPending: () => pending });
     void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
   });
+}
+
+/**
+ * `ended`: an error has ended `process`; its entry's evaluation, still unsettled, may never settle.
+ * A host task after it: an entry the error came from has settled.
+ */
+export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+  const { hostSetTimeout } = keepaliveState();
+  hearNodeProcessFatal(process, () => void hostSetTimeout(ended, 0));
 }
 
 /**
