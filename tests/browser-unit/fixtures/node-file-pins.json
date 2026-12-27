@@ -904,7 +904,7 @@
     "rejection-store-of-one-frozen": "node",
     "rejection-store-of-one-error-twice": "node",
     "rejection-store-of-one-error-in-two": {
-      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\nwaited: one\nwaited: two\n",
+      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: one\nwaited: two\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1966,7 +1966,7 @@
     "rejection-store-of-one-frozen": "node",
     "rejection-store-of-one-error-twice": "node",
     "rejection-store-of-one-error-in-two": {
-      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\nwaited: one\nwaited: two\n",
+      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: one\nwaited: two\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2982,7 +2982,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-in-two": {
-      "stdout": "again: undefined\ncaught by the second: undefined\ncaught by the second: undefined\nkept: undefined\nwaited: undefined\nwaited: undefined\n",
+      "stdout": "again: undefined\ncaught by the second: undefined\ncaught by the second: undefined\nkept: undefined\none of two handled: undefined\none of two handled: undefined\nwaited: undefined\nwaited: undefined\n",
       "stderr": "",
       "exitCode": 0
     },

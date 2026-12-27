@@ -197,6 +197,10 @@ T('two', async () => { try { await passed; } catch (e) { throw e; } });
 let kept;
 T('one', async () => { try { await shared('kept'); } catch (e) { kept = e; } });
 T('two', () => setTimeout(() => new Promise((_, reject) => reject(kept)), 20));
+// Handled is one of two that threw it.
+const both = new Error('one of two handled');
+T('one', async () => { await null; throw both; });
+T('two', async () => { await T('inner', async () => { await null; throw both; }); });
 let again;
 T('one', async () => { throw (again = new Error('again')); }).catch(() => {});
 T('two', () => setTimeout(() => new Promise((_, reject) => reject(again)), 20));
