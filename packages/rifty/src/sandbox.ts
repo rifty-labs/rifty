@@ -18,7 +18,10 @@ import {
 } from '@riftydev/runtime-js/internal';
 import type { SyncFsBridge } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
-import { toolchainCapabilityReport } from './sandbox-capability-report.ts';
+import {
+  type SandboxCapabilityReport,
+  toolchainCapabilityReport,
+} from './sandbox-capability-report.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import { admitModeOptions } from './sandbox-mode-options.ts';
