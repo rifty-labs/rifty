@@ -79,6 +79,10 @@ const p: P = { a: 1 };
 ${say.replace('(fn)', '(fn: () => void)').replace('e.message', '(e as Error).message')}say(() => assert(p.a as number > 2));
 say(() => { const q: number = 0; assert.ok(q satisfies number, undefined); });
 `,
+  'types.mts': `import assert from 'node:assert';
+const n: number = 1;
+try { assert((n as number) > 2); } catch (e) { console.log(JSON.stringify((e as Error).message)); }
+`,
   'types.cts': `const assert: typeof import('node:assert') = require('node:assert');
 try { assert((1 as number) > 2); } catch (e) { console.log(JSON.stringify((e as Error).message)); }
 `,
@@ -125,7 +129,7 @@ say(() => new vm.Script('const own = 0; assert(own)', { filename: 'own.js', line
 export default {
   kind: 'child-worker',
   cwd: '/project',
-  expectedPhysicalWorkers: 14,
+  expectedPhysicalWorkers: 15,
   setup: {
     files: Object.fromEntries(
       Object.entries(files).map(([name, text]) => [`project/${name}`, text]),
@@ -135,7 +139,7 @@ export default {
 const run = (...argv) => new Promise((done) => execFile('node', argv, (e, out, err) =>
   done([argv[0], out + (/AssertionError.*?:([^]*?)\\n +at /.exec(err)?.[1] ?? err), e?.code ?? 0].join('\\n'))));
 Promise.all([
-  ...['main.cjs', 'crlf.cjs', 'hashbang.cjs', 'bom.cjs', 'again.cjs', 'main.mjs', 'types.ts', 'types.cts', 'hooks.cjs', 'vm.cjs'].map((name) => run(name)),
+  ...['main.cjs', 'crlf.cjs', 'hashbang.cjs', 'bom.cjs', 'again.cjs', 'main.mjs', 'types.ts', 'types.mts', 'types.cts', 'hooks.cjs', 'vm.cjs'].map((name) => run(name)),
   run('--enable-source-maps', 'built.cjs'), run('built.cjs'), run('--enable-source-maps', 'unmapped.cjs'),
   run('-e', 'try { require("assert")(1 === 2) } catch (e) { console.log(e.message) }'),
 ]).then((all) => console.log(all.join('\\n')));

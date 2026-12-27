@@ -47,7 +47,7 @@ one line per edit with a line table (a frame between two edits has no exact answ
   file (`ownScriptURL`): before, a function of a reloaded file lost its columns. The record ends with the module's last
   closure: an outer function captures an object the realm holds weakly, and an unread `error.stack` holds its frames'
   functions. CommonJS text is the string given to `eval`, which V8 keeps as the script's own, with the edits undone
-  (`original`): no copy. Heap of the loader in Node: 620 modules of `next` 16.5.3 as before, `require('jsdom')` 13.7 → 14.1 MB.
+  (`original`): no copy. Heap of the loader in Node: 620 modules of `next` 16.5.3 38.7–39.4 → 39.3–40.0 MB, `require('jsdom')` 13.7 → 14.1 MB.
   `vm.runInThisContext` and `node -e` have no such scope: the newest 16 M characters are kept, and about 100 bytes of
   name and columns for each text. An engine that calls no `prepareStackTrace` (Firefox) keeps one name for all.
   Rejected: a checksum and the file read again (a reload has no old file); `toString` of the outer function (it holds
