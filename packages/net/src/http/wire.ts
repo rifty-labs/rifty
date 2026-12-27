@@ -316,6 +316,10 @@ class Exchange {
     if (!this.#upload) this.#release();
   }
 
+  get known(): boolean {
+    return this.#known;
+  }
+
   /** A write waits for the server to read. */
   get blocked(): boolean {
     return this.#room !== undefined;
@@ -383,6 +387,8 @@ export class Wire {
   async write(chunk: Buffer): Promise<void> {
     const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
+    // What arrives starts the server's wait again.
+    if (this.#due === 'next') this.#due = undefined;
     if (this.#due === 'fin') {
       if (this.#reset)
         throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE', syscall: 'write' });
@@ -437,7 +443,7 @@ export class Wire {
     this.#ended = true;
     this.#tools.turn(() => {
       // A server may answer before it has the whole of an upload.
-      const answered = this.#shut || (this.#uploading && !this.#exchange);
+      const answered = this.#shut || this.#uploading?.known;
       if (this.#decoder.partial && !answered) {
         done(refusal('incomplete'));
         return;

@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // What a connection does next is decided by the order of events on it: every short one, against Node.
 // F, S, U: a request answered at once, in two parts, before its upload is whole. s, u: its rest.
 // H: half a head. E: end(). C: server.close(). K: closeIdleConnections(). A: closeAllConnections(). P, R: pause, resume.
-// D: destroy(). `,`: all that is due has come. `half`: allowHalfOpen.
+// D: destroy(). N: end() in the first 'data' to come. W: most of the server's keepAliveTimeout goes by. `,`: all that is due has come. `half`: allowHalfOpen.
 // Left out, each in compat: two requests at once, end() inside a request, destroy() or the server's
 // close in the tick of a write.
 const c: ParityCase = {
@@ -31,13 +31,16 @@ const c: ParityCase = {
       server.on('clientError', (err, socket) => socket.destroy());
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
       const socket = net.connect({ port: server.address().port, host: '127.0.0.1', allowHalfOpen });
+      let onData = () => {};
       const wanted = [];
       const come = async (part) => { while (!text.includes(part) && !socket.destroyed && !socket.isPaused()) await wait(5); text = ''; };
       socket.on('data', (data) => {
         text += data.toString('latin1');
+        onData();
         for (const part of data.toString('latin1').match(/HTTP\/1\.1 \d+|fast|sl|ow|no\b/g) ?? []) log.push(part.slice(-4).trim());
       });
-      for (const event of ['end', 'finish', 'close']) socket.on(event, () => log.push(event));
+      // N: Node's answer is one part, here its head comes first, and 'finish' behind that.
+      for (const event of name.includes('N') ? ['end', 'close'] : ['end', 'finish', 'close']) socket.on(event, () => log.push(event));
       socket.on('error', (err) => log.push('error ' + err.code));
       const write = (data, part) => {
         const at = ++writes;
@@ -59,9 +62,11 @@ const c: ParityCase = {
         P: () => socket.pause(),
         R: () => socket.resume(),
         D: () => socket.destroy(),
+        N: () => { onData = () => { onData = () => {}; socket.end(); }; },
       };
       await new Promise((resolve) => socket.on('connect', resolve));
       for (const step of name) {
+        if (step === 'W') { await wait(700); continue; }
         if (step !== ',') { events[step](); continue; }
         for (const part of wanted.splice(0)) await come(part);
         await wait(60);
@@ -96,6 +101,7 @@ const c: ParityCase = {
         }
       }
     }
+    for (const name of ['NU,', 'NF,', 'U,WuW,F,', 'U,WuWW', 'F,WHWh,', 'F,WHWW', 'S,Cs,', 'S,C,s,A', 'S,K,s,K', 'U,u,H,A', 'U,A', 'F,H,A']) names.add(name);
     // Nothing asked, nothing due: only a close of either side is to be told.
     const all = [...names].filter((name) => /[EDFSUH]/.test(name)).flatMap((name) => [[name, false], [name, true]]);
     const lines = [];
