@@ -13,7 +13,7 @@ export class Exit {
     readonly code: number,
     /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
-    /** How the program `exec` ran ended, or the signal the shell died of: EXIT does not run. */
+    /** How the program of `exec` ended, or the signal the shell died of: EXIT does not run. */
     readonly by?: ProcessExit,
     /** The `exit` command, not an error or `set -e`. */
     readonly typed = false,

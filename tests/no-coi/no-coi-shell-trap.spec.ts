@@ -15,6 +15,8 @@ const LINES = [
   "exec > log.txt; trap 'echo bye' EXIT; echo hi",
   "trap 'echo redirected' EXIT; exec > log.txt; true",
   "trap 'rm lock' EXIT; exec definitely_missing > lock",
+  "echo busy > lock; trap 'rm lock' EXIT; exec ./no-such 2> /dev/null; echo after",
+  "echo busy > lock; trap 'rm lock' EXIT; exec / 2> /dev/null; echo after",
   "trap 'echo bye' EXIT; exec echo replaced",
   "trap 'echo bye:$?' EXIT; node -e 'process.exit(5)'; echo $?",
   'echo next; trap',

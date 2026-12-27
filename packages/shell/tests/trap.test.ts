@@ -251,6 +251,13 @@ for (const program of ['/bin/dash', '/bin/bash']) {
     "trap 'echo [$X]' EXIT; X=1 eval 'exit 3'",
     "trap 'echo clean:$?' EXIT; (exec definitely_missing) 2>/dev/null; echo $?",
     "trap 'echo clean:$?' EXIT; exec definitely_missing 2>/dev/null; echo next",
+    // A path goes to execve: bash runs no EXIT when that fails, dash does.
+    "trap 'echo clean:$?' EXIT; exec ./no-such 2>/dev/null; echo next",
+    "trap 'echo clean:$?' EXIT; exec / 2>/dev/null; echo next",
+    "trap 'echo clean:$?' EXIT; f() { exec ./no-such 2>/dev/null; }; f; echo next",
+    "(trap 'echo sub:$?' EXIT; exec ./no-such 2>/dev/null; echo no); echo out:$?",
+    "(trap 'echo sub:$?' EXIT; exec definitely_missing 2>/dev/null; echo no); echo out:$?",
+    "s=$(trap 'echo sub:$?' EXIT; exec ./no-such 2>/dev/null); echo out:$?:$s",
     ...(bash ? [] : ["trap 'echo l; return 6' EXIT; false", 'trap "echo \'q\'" EXIT; trap; exit']),
   ])(`the last run of ${program}: %s`, async (line) => {
     const env = { PATH: '/usr/bin:/bin' };

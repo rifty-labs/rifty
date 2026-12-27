@@ -20,10 +20,12 @@ Line builtins run before command lookup, so `hasCommand('[')`/`commandNames()` d
 Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
 
 - Signals beyond INT and EXIT (`trap … EXIT INT TERM` is refused whole), bash's `-l`, `-P`, `--help`.
+  A refusal leaves the traps as they were; a redirect of that command has opened its file by then.
 - `trap '' INT; sh f.sh` in COI: the file's Worker does not know that INT is ignored and dies of the
   key. `sh -c` does. Needs the disposition in the Worker's launch.
 - `run.stop()` of a no-COI command runs no action: the shell is cancelled, only a `node` with a
-  SIGINT listener hears it (`no-coi-project-command.ts`).
+  SIGINT listener hears it (`no-coi-project-command.ts`). `trap 'rm lock' EXIT; echo > lock; sleep 60`
+  stopped leaves `lock`.
 - A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
 - `break` in an INT action leaves the loop's status 0, dash 130.
 - A `( )` that TERM ends (`kill $!`): bash runs its EXIT, rifty does not.

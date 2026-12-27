@@ -452,8 +452,10 @@ const exec: Builtin = async (call, { bash, notices, exec: start }) => {
     if (!(error instanceof Exit)) throw error;
     if (onInt) state.setTrap('onInt', onInt);
     // A typed line goes on.
-    if (!notices) throw error;
-    return error.code;
+    if (notices) return error.code;
+    // bash has given its actions up when execve fails: no EXIT.
+    if (bash && name.includes('/')) throw new Exit(error.code, true, error.exit);
+    throw error;
   }
   throw new Exit(shellCommandExitCode(result), true, exactExit(result));
 };
