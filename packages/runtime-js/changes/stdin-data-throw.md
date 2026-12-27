@@ -1,0 +1,1 @@
+- A program that handles an exception from a `process.stdin` data listener via `uncaughtException` keeps reading pipes and terminals through EOF. A redirected file waits for another read, as in Node.

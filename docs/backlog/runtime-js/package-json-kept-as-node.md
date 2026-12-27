@@ -3,14 +3,14 @@ area: runtime-js
 status: draft
 title: A package.json is read as it is now where Node keeps what it found, or did not, for the whole program
 created: 2026-12-27
-why: A program that writes or removes a package.json after a load looked there gets another module or format than in Node; a child without cross-origin isolation asks its owner again for each package.json that is not there.
-sources: [https://github.com/rifty-labs/rifty/pull/1818]
-code: [packages/runtime-js/src/module-loader/package-lookup.ts, packages/runtime-js/src/module-loader/resolver.ts]
+why: A program that writes or removes a package.json after a load looked there gets another module or format than in Node; a child without cross-origin isolation asks its owner again for most package.json files that are not there.
+sources: [https://github.com/rifty-labs/rifty/pull/1818, https://github.com/rifty-labs/rifty/pull/1791]
+code: [packages/runtime-js/src/module-loader/resolver.ts]
 ---
 
 ## Context
 
-Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty keeps the text of one it found while the file is there (a `stat` each time), and never that there was none. `main` before #1818 the same, but for one row. Checked on all three, 2026-12-27.
+Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty keeps the text of one it found while the file is there (a `stat` each time). That there was none it keeps in one place (#1791): on the way from a module that calls its own `require` for a file or a package, not a builtin, to its package (parity `modules/package-json-kept`). Checked against live Node, 2026-12-27.
 
 After a first load that looked there, Node keeps its answer and rifty has the new one:
 
@@ -19,8 +19,7 @@ After a first load that looked there, Node keeps its answer and rifty has the ne
 | `none/package.json` with `main`, `none/index.js` required before | `index.js` | the `main` |
 | the same file where a directory named `package.json` stood | `index.js` | the `main` |
 | `package.json` removed, its `main` required before | the `main` | `index.js` |
-| a directory put in its place | the `main` | `index.js` (before #1818 the `main`) |
-| `{"type":"module"}` beside a `.js` loaded before; another `.js` there, or in a directory below | CommonJS | ES module |
+| `{"type":"module"}` beside a `.js` loaded before that required nothing but builtins; another `.js` there, or in a directory below | CommonJS | ES module |
 | a package put into a `node_modules` that was there, after a failed `require` or `import` of it | not found | loads |
 | a package put into a nearer `node_modules` that was there, after a `require` of the outer one | the outer one | the nearer one |
 | a package's `package.json`, a `.js` of the package loaded before | not found | loads |
@@ -32,9 +31,9 @@ The other way, a reading kept where Node has made none: a `package.json` changed
 
 ## Why it is not done
 
-#1818 kept absences in three forms, and each time review found a place where rifty kept one Node had not asked for: the program then broke where `main` ran it as Node does. Keeping found files with no `stat` breaks the same way (a removed file still answers). rifty asks more than Node does and earlier: for twins, ahead of the `.js` handler, for a main before its `--import` modules, above a package with no file to load.
+#1818 tried wider memories in three forms, and each time review found a place where rifty kept one Node had not asked for: the program then broke where `main` ran it as Node does. #1791 tried all ~90 ways to ask (branch `package-json-memory-full`, commit `87c505f16afb62928f6a9c2957505e185e1bbd11`, parity `package-json-asked`): 15 % more lookups saved, a dozen programs broken on the way. Keeping found files with no `stat` breaks the same way (a removed file still answers), and so does taking any loaded file for a file without a look (parity `modules/package-json-written`, `file-to-directory`). rifty asks more than Node does and earlier: for twins, ahead of the `.js` handler, for a main before its `--import` modules, above a package with no file to load.
 
-The price: `require('@babel/core')` 1,211 store calls, 607 with the memory, 1,733 before #1818; `import` 2,022, 1,089 and 3,156.
+The price: `require('@babel/core')` 882 store calls, `import` of it 1,550; with the widest memory of #1818 (on a `main` before #1791) 607 and 1,089. Reading a `package.json` with no `stat` before it saves 1 % of them (874 and 1,529): not worth its code.
 
 Parity `modules/package-json-memory` holds the places where Node has asked for nothing: a memory must keep it green.
 

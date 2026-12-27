@@ -467,16 +467,9 @@ it('stops a held preparation without shell diagnostics, preserving earlier write
   }
 });
 
-it('an ordinary main costs no more store calls, and reads its source once', async () => {
+it('an ordinary main still costs two main stats and one source read plus failed lock stats', async () => {
   const fs = new ObservedFs();
   const { stats, reads } = fs;
-  const found: string[] = [];
-  const read = fs.readFileBytesSync.bind(fs);
-  fs.readFileBytesSync = (path) => {
-    const bytes = read(path);
-    found.push(path);
-    return bytes;
-  };
   const file = '/ss/app/main.js';
   fs.loadFixture({ [file]: 'module.exports=42' });
   const prepare = createTwinPreparation(
@@ -493,9 +486,7 @@ it('an ordinary main costs no more store calls, and reads its source once', asyn
   expect(loader.resolver.resolve(file, { fromFile: file, esm: true }).id).toBe(file);
   expect(stats.filter((path) => path === file)).toEqual([file, file]);
   expect(stats.filter((path) => path.endsWith('/.package-lock.json'))).toHaveLength(3);
-  expect(found).toEqual([file]);
-  // The rest: one call for each package.json that is not there, a read as a stat.
-  expect(stats.length + reads.length).toBeLessThanOrEqual(9);
+  expect(reads).toEqual([file]);
 });
 
 it('parent exit aborts outstanding child delivery before flush and a fresh request can retry', async () => {

@@ -1,0 +1,1 @@
+- WASI `poll_oneoff` counts time spent checking stdin once: an absolute deadline no longer wakes early, and one that has passed no longer hides ready stdin or stdout, as in Node.

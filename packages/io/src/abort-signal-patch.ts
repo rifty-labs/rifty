@@ -19,6 +19,7 @@ import {
   type SafeWeakRefLike,
   primordials,
 } from './primordials/node-primordials.ts';
+import { turnEvents } from './util/turn.ts';
 
 interface SafeSetLike<T> {
   add(value: T): unknown;
@@ -339,7 +340,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
 
   const patched = {
     addEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
-      const self = (this ?? h.g) as EventTarget;
+      const self = turnEvents.behind(this ?? h.g) as EventTarget;
       // biome-ignore lint/style/noArguments: exact arguments forwarded to native addEventListener.
       const args = arguments;
       const options = args[2] as unknown;
@@ -421,7 +422,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
       }
     },
     removeEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
-      const self = (this ?? h.g) as EventTarget;
+      const self = turnEvents.behind(this ?? h.g) as EventTarget;
       // biome-ignore lint/style/noArguments: exact arguments forwarded to native removeEventListener.
       const args = arguments;
       if (args.length < 2 || typeof type === 'symbol' || !registry.get(self))

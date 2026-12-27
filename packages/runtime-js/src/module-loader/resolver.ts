@@ -12,8 +12,12 @@ import {
   ERR_UNSUPPORTED_DIR_IMPORT,
   requireNotFound,
 } from './not-found-errors.ts';
-import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
-import { type PkgCache, findPackageScope, readPackageJson } from './package-lookup.ts';
+import {
+  type ExportsField,
+  type PackageJson,
+  parsePackageConfig,
+  readWhole,
+} from './package-config.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -35,7 +39,7 @@ import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
-const { SafeMap } = primordials;
+const { SafeMap, StringPrototypeIncludes } = primordials;
 const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -61,6 +65,8 @@ export interface ResolveOptions {
   readonly main?: boolean;
   /** The file a `file:` URL names and no other, as Node's `import`: the main module's. */
   readonly exact?: boolean;
+  /** A module's own `require`, as Node gave it: `fromFile` is its file. */
+  readonly byModule?: boolean;
 }
 
 /**
@@ -118,7 +124,18 @@ export interface Resolver {
   clearCaches(): void;
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
+  /** The next program of a loader that outlives one looks for its package.json anew. */
+  forgetAbsent(): void;
 }
+
+/** By absolute path of a package.json. */
+export const createPkgCache = () => ({
+  /** Parsed once (perf #5), good while the file is there. */
+  parsed: new SafeMap<string, PackageJson>(),
+  /** Where a module's `require` found none on the way to its own package. Kept as Node keeps it. */
+  absent: new SafeMap<string, true>(),
+});
+type PkgCache = ReturnType<typeof createPkgCache>;
 
 export function createResolver(
   store: FsSync,
@@ -136,7 +153,7 @@ export function createResolver(
   // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
   // would silently flip ESM/CJS classification.
   // Node's own maps: a guest's `Map.prototype.get` run mid-lookup could move the file about to be read.
-  const pkgCache = new SafeMap<string, PackageJson>();
+  const pkgCache = createPkgCache();
   // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
   // file-id. NEVER caches not-found (guest writes / npm install create files
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
@@ -144,8 +161,12 @@ export function createResolver(
   const resolveCache = new SafeMap<string, string>();
   // Directories `require` asked from whose package.json is whole: kept as the parse is.
   const askedFrom = new SafeMap<string, true>();
-  // Files read as modules: one asking has its directory for good (Node `module.path`).
-  const loadedFiles = new SafeMap<string, true>();
+  // Files read as modules: one asks from its directory without a look whether it is one.
+  const modules = new SafeMap<string, true>();
+  const forgetAbsent = () => {
+    pkgCache.absent.clear();
+    askedFrom.clear();
+  };
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new SafeMap<string, string | null>();
   const tsconfigResolutionCache = new SafeMap<string, TsconfigPathResolution | null>();
@@ -157,8 +178,8 @@ export function createResolver(
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
+    modules.set(resolved.id, true);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
-    loadedFiles.set(resolved.id, true);
     return resolved;
   };
   // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
@@ -168,7 +189,7 @@ export function createResolver(
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
   const dirOf = (file: string): string =>
-    !loadedFiles.has(file) && vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
+    vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
   const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
@@ -186,7 +207,8 @@ export function createResolver(
     }
 
     const itself = specifier === opts.fromFile && isAbsolute(specifier);
-    const fromDir = itself ? dirname(opts.fromFile) : dirOf(opts.fromFile);
+    const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
+    const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
     // URL dispatch is ESM-only. CJS sends every string through its ordinary
     // alias/path/package pipeline; URL-looking names may resolve as filenames.
     if (opts.esm && hasURLScheme(specifier, 'data')) {
@@ -255,7 +277,8 @@ export function createResolver(
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     // Node's `require` reads the asking package first.
     if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
-      const asking = findScope(joinPath(fromDir, 'package.json'));
+      const keep = opts.byModule && fromDir !== opts.fromFile;
+      const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
       if (asking?.broken) throw asking.broken;
       void asking?.pkg.exports;
       askedFrom.set(fromDir, true);
@@ -300,11 +323,12 @@ export function createResolver(
     }
   };
   return {
+    forgetAbsent,
     clearCaches() {
-      pkgCache.clear();
+      forgetAbsent();
+      pkgCache.parsed.clear();
       resolveCache.clear();
-      askedFrom.clear();
-      loadedFiles.clear();
+      modules.clear();
       canonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
@@ -369,7 +393,9 @@ function importNotFound(
     if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile, false);
     if (subpath === '') {
       const manifest = joinPath(packageDir, 'package.json');
-      const { main = 'index.js' } = readPackageJson(vfs, pkgCache, manifest) ?? {};
+      const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
+        ? readPackageJson(vfs, pkgCache, manifest)
+        : {};
       return new ERR_PACKAGE_NOT_FOUND(joinPath(packageDir, main), fromFile, false);
     }
     path = joinPath(packageDir, subpath);
@@ -555,8 +581,9 @@ function resolveAsDirectory(
   dir: string,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
 ): string | null {
-  const pkg = readPackageJson(vfs, pkgCache, joinPath(dir, 'package.json'));
-  if (pkg !== null) {
+  const pkgPath = joinPath(dir, 'package.json');
+  if (vfs.existsSync(pkgPath)) {
+    const pkg = readPackageJson(vfs, pkgCache, pkgPath);
     readWhole(pkg);
     const main = pickMainEntry(pkg, order.useModuleField);
     if (main) {
@@ -585,9 +612,9 @@ function resolveBareSpecifier(
   const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
+  const climbs = StringPrototypeIncludes(specifier, '/..');
   for (const nodeModulesDir of lookup ?? nodeModulesPaths(fromDir)) {
-    // Node `_findPath`: nothing is asked for below a directory that is not there.
-    if (vfs.statSyncOrNull(nodeModulesDir)?.isDirectory !== true) continue;
+    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) continue;
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
     if (exported !== null) return exported;
 
@@ -675,9 +702,9 @@ function resolvePackageExports(
   if (parsed === null) return null;
   const pkgDir = joinPath(nodeModulesDir, parsed.name);
   const pkgJsonPath = joinPath(pkgDir, 'package.json');
+  if (vfs.statSyncOrNull(pkgJsonPath)?.isFile !== true) return null;
   const importing = esm ? ` while importing "${specifier}" from ${fromFile}` : undefined;
   const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath, importing);
-  if (pkg === null) return null;
   readWhole(pkg);
   if (pkg.exports === undefined || pkg.exports === null) return null;
 
@@ -745,8 +772,15 @@ function resolveImportsSpecifier(
   }
   if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
   // Bare specifier — recurse through the normal bare resolver.
-  const from = joinPath(dir, 'package.json');
-  return resolveBareSpecifier(vfs, pkgCache, resolved, dir, from, esm, order);
+  return resolveBareSpecifier(
+    vfs,
+    pkgCache,
+    resolved,
+    dir,
+    joinPath(dir, 'package.json'),
+    esm,
+    order,
+  );
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {
@@ -868,8 +902,51 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
   return out;
 }
 
+/** `path`'s package.json, kept once read (perf #5); a broken one is read again next time, as in Node. */
+function readPackageJson(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  path: string,
+  importing?: string,
+): PackageJson {
+  const hit = pkgCache.parsed.get(path);
+  if (hit !== undefined) return hit;
+  const parsed = parsePackageConfig(vfs.readFileBytesSync(path), path, importing);
+  pkgCache.parsed.set(path, parsed);
+  return parsed;
+}
+
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
   if (pkg.main) return pkg.main;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
+}
+
+/** Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one (`EIO`: whoever asks). `keep`: see `absent`. */
+export function findPackageScope(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  filePath: string,
+  keep = false,
+): { dir: string; pkg: PackageJson; broken?: unknown } | null {
+  let dir = dirname(filePath);
+  while (true) {
+    if (basename(dir) === 'node_modules') return null;
+    const candidate = joinPath(dir, 'package.json');
+    if (!pkgCache.absent.has(candidate)) {
+      if (vfs.statSyncOrNull(candidate)?.isFile) {
+        try {
+          return { dir, pkg: readPackageJson(vfs, pkgCache, candidate), broken: undefined };
+        } catch (broken) {
+          if ((broken as { code?: unknown }).code === 'EIO') throw broken;
+          return { dir, pkg: {}, broken };
+        }
+      }
+      if (keep) pkgCache.absent.set(candidate, true);
+    }
+    if (dir === '/') return null;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
 }

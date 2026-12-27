@@ -152,6 +152,12 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
   `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
 - an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
+- a `package.json` the program itself writes, changes or removes after a load looked there: `package-json-kept-as-node`.
+- a module that has called `require` keeps that it had no `package.json` where Node does not (reviews, 2026-12-27): it asked for a
+  builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
+  Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
+  `module.filename` runs for `require` of a builtin too.
+- `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
 - the `imported from …` end of `ERR_PACKAGE_PATH_NOT_EXPORTED` (PR #1393 review, 2026-12-24): absent for a

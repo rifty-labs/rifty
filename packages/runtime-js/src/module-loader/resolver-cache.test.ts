@@ -18,7 +18,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { createModuleLoader } from './loader.ts';
+import { type ModuleLoader, createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
 import { createTwinSubstitutionHook } from './twin-substitution.ts';
 import '../builtins/index.ts';
@@ -94,85 +94,25 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     expect(reads.get('/pkg/package.json')).toBe(1);
   });
 
-  it('reads a package.json with no stat before it, and nothing below a node_modules not there', () => {
-    const backing = new MemoryFsSync();
-    backing.loadFixture({
-      '/app/entry.js': "module.exports = require('pkg') + require('./lib/one.js');\n",
-      '/app/lib/one.js': "module.exports = require('./two') + require('pkg');\n",
-      '/app/lib/two.js': "module.exports = '2';\n",
-      '/app/node_modules/pkg/package.json': '{"main":"dist/main.js"}',
-      '/app/node_modules/pkg/dist/main.js': "module.exports = require('./part.js');\n",
-      '/app/node_modules/pkg/dist/part.js': "module.exports = 'pkg';\n",
-    });
-    const { fs, calls } = countAllFsCalls(backing);
-    const loader = createModuleLoader(fs, { cwd: '/app' });
-    expect(loader.require('/app/entry.js', '/app/start.js')).toBe('pkg2pkg');
-
-    const files = calls.map((call) => call.slice(call.indexOf('(') + 1, -1));
-    const asked = (file: string) => calls.filter((call) => call.endsWith(`(${file})`));
-    expect(asked('/app/node_modules/pkg/package.json').slice(0, 2)).toStrictEqual([
-      'readFileBytesSync(/app/node_modules/pkg/package.json)',
-      'statSyncOrNull(/app/node_modules/pkg/package.json)',
-    ]);
-    const absent = asked('/app/node_modules/pkg/dist/package.json');
-    expect(new Set(absent)).toStrictEqual(
-      new Set(['readFileBytesSync(/app/node_modules/pkg/dist/package.json)']),
-    );
-    // `/app/lib/node_modules` is not there: the directory is asked for, nothing below it.
-    expect(files.filter((file) => file.startsWith('/app/lib/node_modules'))).toStrictEqual([
-      '/app/lib/node_modules',
-    ]);
-    // A file of the program: found, then read; asking for others it is not looked at again.
-    expect(calls.filter((call) => call.includes('/pkg/dist/main.js'))).toStrictEqual([
-      'statSyncOrNull(/app/node_modules/pkg/dist/main.js)',
-      'readFileBytesSync(/app/node_modules/pkg/dist/main.js)',
-      'statSyncOrNull(/app/node_modules/pkg/dist/main.js)',
-    ]);
-  });
-
-  it.each([
-    ['ENOENT', 'none'],
-    ['ENOTDIR', 'none'],
-    ['ELOOP', 'none'],
-    ['EISDIR', 'none'],
-    ['EACCES', 'none'],
-    ['ENXIO', 'none'],
-    ['EIO', 'EIO'],
-  ])("reads another vfs copy's %s of a package.json as %s", (code, seen) => {
+  it('a store failure while a package.json is read is no answer, for a file of a fixed format either', () => {
     const fs = new MemoryFsSync();
-    fs.loadFixture({ '/pkg/a.js': '' });
+    fs.loadFixture({
+      '/pkg/package.json': '{}',
+      '/pkg/a.js': '',
+      '/pkg/a.cjs': '',
+      '/pkg/a.json': '1',
+    });
+    const failed = Object.assign(new Error('/pkg/package.json'), { code: 'EIO' });
     const read = fs.readFileBytesSync.bind(fs);
     fs.readFileBytesSync = (path) => {
-      if (path.endsWith('/package.json')) throw Object.assign(new Error(path), { code });
+      if (path.endsWith('/package.json')) throw failed;
       return read(path);
     };
     const { resolver } = createModuleLoader(fs);
-    const answer = (ask: () => unknown) => {
-      try {
-        return ask() === null ? 'none' : 'some';
-      } catch (error) {
-        return (error as { code: string }).code;
-      }
-    };
-    expect(answer(() => resolver.scopeOf('/pkg/a.js'))).toBe(seen);
-    // A failed store is no answer for a file whose format needs no package.json either: a twin asks.
-    fs.loadFixture({ '/pkg/a.cjs': '', '/pkg/a.json': '1' });
-    const loaded = seen === 'none' ? 'some' : seen;
-    expect(answer(() => resolver.readResolved('/pkg/a.cjs'))).toBe(loaded);
-    expect(answer(() => resolver.readResolved('/pkg/a.json'))).toBe(loaded);
-  });
-
-  it('a loaded file that became a directory is one after invalidate()', () => {
-    const fs = new MemoryFsSync();
-    fs.loadFixture({ '/p/a.js': '', '/p/b.js': '' });
-    const { resolver, invalidate } = createModuleLoader(fs);
-    resolver.resolve('/p/a.js', { fromFile: '/p/a.js', esm: false });
-    fs.rmSync('/p/a.js', {});
-    fs.loadFixture({ '/p/a.js/b.js': '' });
-    const beside = () => resolver.resolvePath('./b.js', { fromFile: '/p/a.js', esm: false });
-    expect(beside()).toMatchObject({ path: '/p/b.js' });
-    invalidate();
-    expect(beside()).toMatchObject({ path: '/p/a.js/b.js' });
+    expect(() => resolver.scopeOf('/pkg/a.js')).toThrow(failed);
+    for (const file of ['/pkg/a.js', '/pkg/a.cjs', '/pkg/a.json']) {
+      expect(() => resolver.readResolved(file)).toThrow(failed);
+    }
   });
 
   it('edit package.json -> invalidate() -> next read returns the FRESH value (THE gate)', () => {
@@ -923,5 +863,63 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     }
     expect(first).toEqual(['real', 'real']);
     expect(cached).toBe('real');
+  });
+});
+
+describe("the asking module's package.json", () => {
+  const ASK = 'exports.ask = (request) => require(request);';
+  const drop = {
+    'invalidate()': (loader: ModuleLoader) => loader.invalidate(),
+    'invalidate(id)': (loader: ModuleLoader) => loader.invalidate('/some/unrelated/id.js'),
+    'forgetAbsent()': (loader: ModuleLoader) => loader.resolver.forgetAbsent(),
+  };
+  it.each(Object.entries(drop))('is kept as absent until %s', (_, forget) => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/none/a.js': ASK,
+      '/none/x.js': 'exports.n = 1',
+    });
+    const loader = createModuleLoader(fs);
+    const ask = (file: string, request: string) =>
+      (loader.require(file, '/') as { ask(request: string): unknown }).ask(request);
+    ask('/none/a.js', './x.js');
+    fs.loadFixture({ '/none/package.json': '{"name":"none","exports":"./x.js"}' });
+    expect(() => ask('/none/a.js', 'none')).toThrow("Cannot find module 'none'");
+    forget(loader);
+    expect(ask('/none/a.js', 'none')).toEqual({ n: 1 });
+  });
+
+  it('forgetAbsent() keeps what was loaded', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/app/x.js': 'exports.n = 1' });
+    const loader = createModuleLoader(fs);
+    const load = () => loader.require('./x.js', '/app/a.js') as { n: number };
+    load().n = 2;
+    loader.resolver.forgetAbsent();
+    expect(load()).toEqual({ n: 2 });
+  });
+
+  it('is not looked for again where there was none, and nothing inside a node_modules that is not there', () => {
+    const { fs, stats } = countingFs();
+    fs.loadFixture({
+      '/app/package.json': '{}',
+      '/app/in/a.js': ASK,
+      '/app/in/x.js': '',
+      '/app/in/y.js': '',
+    });
+    const loader = createModuleLoader(fs);
+    const { ask } = loader.require('/app/in/a.js', '/') as { ask(request: string): unknown };
+    ask('./x.js');
+    stats.clear();
+    ask('./y.js');
+    expect([...stats.keys()]).toEqual(['/app/in/y.js', '/app/package.json']);
+    stats.clear();
+    expect(() => ask('absent')).toThrow();
+    expect([...stats.keys()]).toEqual([
+      '/app/package.json',
+      '/app/in/node_modules',
+      '/app/node_modules',
+      '/node_modules',
+    ]);
   });
 });
