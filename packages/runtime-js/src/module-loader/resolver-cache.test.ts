@@ -138,6 +138,27 @@ describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
     }
   });
 
+  it.each([
+    ['ENOENT', 'none'],
+    ['ENOTDIR', 'none'],
+    ['ELOOP', 'none'],
+    ['EISDIR', 'none'],
+    ['EACCES', 'none'],
+    ['ENXIO', 'none'],
+    ['EIO', 'EIO'],
+  ])("reads another vfs copy's %s of a package.json as %s", (code, seen) => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/pkg/a.js': '' });
+    const read = fs.readFileBytesSync.bind(fs);
+    fs.readFileBytesSync = (path) => {
+      if (path.endsWith('/package.json')) throw Object.assign(new Error(path), { code });
+      return read(path);
+    };
+    const { resolver } = createModuleLoader(fs);
+    const scope = resolver.scopeOf('/pkg/a.js');
+    expect(scope === null ? 'none' : (scope.broken as { code: string }).code).toBe(seen);
+  });
+
   it('forgetAbsent() drops the absences alone', () => {
     const { fs, reads } = countingFs();
     fs.loadFixture({ '/pkg/a.js': '', '/pkg/in/a.js': '', '/pkg/package.json': '{"name":"p"}' });
