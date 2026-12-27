@@ -208,6 +208,7 @@
       "link": [
         "-Wl,-z,stack-size=262144",
         "-Wl,--stack-first",
+        "-Wl,--wrap=malloc",
         "-Wl,--no-entry",
         "-Wl,--strip-debug",
         "-Wl,--export=BrotliEncoderCreateInstance",
@@ -225,7 +226,6 @@
         "-Wl,--export=BrotliDecoderDecompressStream",
         "-Wl,--export=BrotliDecoderGetErrorCode",
         "-Wl,--export=BrotliDecoderErrorString",
-        "-Wl,--export=malloc",
         "-Wl,--export=free"
       ],
       "wasmOpt": [
@@ -236,8 +236,8 @@
       ]
     },
     "wasm": {
-      "bytes": 453647,
-      "sha256": "e841f30c702401ecead8549bfc9868d625b6fb08ba30b245f3c13f98ea344662"
+      "bytes": 453666,
+      "sha256": "00fead0ae01b0767c6fb5ed19cd5ca0511028a8a9e4e1e92d72f2ed396caf07d"
     }
   }
 }
