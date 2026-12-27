@@ -1,0 +1,1 @@
+- HTTP replies written to `req.socket` in small pieces now scan each header byte once and release buffered header bytes on completion or disconnect.

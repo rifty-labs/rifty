@@ -2,7 +2,7 @@
  * The bytes a server writes to its connection → the fetch `Response` its client gets (ADR-0154):
  * the head resolves it, the body streams under backpressure, framing is taken off.
  */
-import { NotImplementedError, bytesToString, unpooledConcat, unpooledCopy } from '@riftydev/io';
+import { NotImplementedError, bytesToString, unpooledCopy } from '@riftydev/io';
 import { runTurn } from '@riftydev/io/internal';
 
 export function connectionReset(): Error {
@@ -43,7 +43,7 @@ export class Reply {
   readonly #limit: number;
   readonly #hooks: ReplyHooks;
   #framing: Framing = 'head';
-  #head: Uint8Array | undefined;
+  #head: { bytes: Uint8Array; used: number; tail: number } | undefined;
   #left = 0;
   #line = '';
   #last = false;
@@ -107,20 +107,48 @@ export class Reply {
   write(bytes: Uint8Array): void {
     let rest = bytes;
     if (this.#framing === 'head') {
-      rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
-      let end = -1;
-      // By bytes: a body in the same piece may be long.
-      do end = rest.indexOf(13, end + 1);
-      while (end !== -1 && latin1(rest.subarray(end, end + 4)) !== '\r\n\r\n');
-      if (end === -1) {
-        this.#head = unpooledCopy(rest);
-        return;
-      }
-      this.#open(latin1(rest.subarray(0, end)));
-      rest = rest.subarray(end + 4);
+      const end = this.#readHead(bytes);
+      if (!end) return;
+      rest = bytes.subarray(end);
     }
     if (this.#framing === 'chunked') this.#dechunk(rest);
     else if (this.#framing === 'sized') this.#take(rest);
+  }
+
+  /** Bytes through CRLF CRLF in this write, or zero while the head is incomplete. */
+  #readHead(bytes: Uint8Array): number {
+    const length = bytes.byteLength;
+    if (!length) return 0;
+    const head = this.#head;
+    let tail = head?.tail ?? 0;
+    for (let i = 0; i < length; i++) {
+      // Keep the last four bytes across writes. Stop before a possibly large body.
+      tail = (tail << 8) | bytes[i]!;
+      if (tail !== 0x0d0a0d0a) continue;
+      const end = i + 1;
+      if (head) {
+        const prefix = latin1(head.bytes.subarray(0, head.used));
+        this.#open((prefix + latin1(bytes.subarray(0, end))).slice(0, -4));
+      } else this.#open(latin1(bytes.subarray(0, end - 4)));
+      this.#head = undefined;
+      return end;
+    }
+
+    // The writer can reuse its bytes. Grow geometrically even for bytewise writes.
+    if (!head) {
+      this.#head = { bytes: new Uint8Array(bytes), used: length, tail };
+    } else {
+      const used = head.used + length;
+      if (used > head.bytes.length) {
+        const next = new Uint8Array(Math.max(used, head.bytes.length * 2));
+        next.set(head.bytes);
+        head.bytes = next;
+      }
+      head.bytes.set(bytes, head.used);
+      head.used = used;
+      head.tail = tail;
+    }
+    return 0;
   }
 
   /** `done` at once while there is room, else when the reader has taken everything. */
@@ -144,6 +172,7 @@ export class Reply {
   }
 
   #fail(err: Error): void {
+    this.#head = undefined;
     this.#framing = 'done';
     this.#answer.reject(err);
     // The reader first gets what was sent.
