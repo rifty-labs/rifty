@@ -2,7 +2,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** `process.config` as Node's object; what a package reads from it, not the options Node was built with. */
 const c: ParityCase = {
-  kind: 'worker-env', // rifty's own process: the plain run has the host's
+  kind: 'stdin', // rifty's own process: the plain run has the host's
+  stdin: [],
   code: `
     const { value, ...attributes } = Object.getOwnPropertyDescriptor(process, 'config');
     console.log(attributes, value === process.config, Object.keys(value).sort());
