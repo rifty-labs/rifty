@@ -17,6 +17,7 @@ import {
   setLetters,
 } from './builtin-options.ts';
 import { type Builtin, parse } from './builtin.ts';
+import type { Call } from './builtin.ts';
 import { isLineBuiltin } from './command-names.ts';
 import { encodeText } from './commands/_line-text.ts';
 import { resolve, strerror } from './commands/_shared.ts';
@@ -25,7 +26,6 @@ import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
-import type { Call } from './runner.ts';
 import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import { trap } from './traps.ts';
@@ -170,7 +170,7 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
     throw new Exit(2, false);
   }
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
-  if (word === undefined) throw new Exit(last);
+  if (word === undefined) throw new Exit(last, true, undefined, true);
   const n = bashNumber(word);
   if (n === undefined) {
     report(`exit: ${word}: numeric argument required`);
@@ -182,7 +182,7 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
     report('exit: too many arguments');
     throw state.exitTrap ? new Exit(state.exitTrap.status) : new Exit(1, false);
   }
-  throw new Exit(Number(BigInt.asUintN(8, n)));
+  throw new Exit(Number(BigInt.asUintN(8, n)), true, undefined, true);
 };
 
 /** The one number `return` and `shift` take; none: `otherwise`. */
@@ -433,7 +433,7 @@ const command: Builtin = async (call, { bash, run, find }) => {
   return found ? 0 : bash ? 1 : 127;
 };
 
-const exec: Builtin = async (call, { bash, exec: start }) => {
+const exec: Builtin = async (call, { bash, notices, exec: start }) => {
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
   const [name, ...args] = parsed.rest;
@@ -441,7 +441,20 @@ const exec: Builtin = async (call, { bash, exec: start }) => {
     call.keep();
     return 0;
   }
-  const result = await start({ ...call, name, args });
+  const { state } = call;
+  const { onInt } = state;
+  // The program does not have the shell's actions; a shell that finds none keeps them.
+  if (onInt) state.setTrap('onInt', undefined);
+  let result: Awaited<ReturnType<typeof start>>;
+  try {
+    result = await start({ ...call, name, args });
+  } catch (error) {
+    if (!(error instanceof Exit)) throw error;
+    if (onInt) state.setTrap('onInt', onInt);
+    // A typed line goes on.
+    if (!notices) throw error;
+    return error.code;
+  }
   throw new Exit(shellCommandExitCode(result), true, exactExit(result));
 };
 

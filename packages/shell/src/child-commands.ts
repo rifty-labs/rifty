@@ -15,6 +15,7 @@ import {
   type ChildCommandFound,
   type ChildCommandIo,
   type ChildCommandLookup,
+  type ChildCommandProgram,
   type ChildCommandStdio,
   type ExecCommandOptions,
   type LookupAt,
@@ -138,7 +139,12 @@ async function runSh(
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }
-      : { binSh: true, shName: zero, sh: { params, options: flags }, process: !!becomes }),
+      : {
+          binSh: true,
+          shName: zero,
+          sh: { params, options: flags, deaf: io.deaf === true },
+          process: !!becomes,
+        }),
     externalNpx: externalNpx?.(),
     ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
     assertCommand,
@@ -159,7 +165,18 @@ async function runSh(
           ? shellLookup(ctx.argv0 ?? name, fs, argv, at, options)
           : { kind: 'machine', name };
       if (found.kind === 'refusal') throw found.error;
-      return start(io, name, argv, found, ctx, becomes);
+      if (found.kind !== 'program') return start(io, name, argv, found, ctx, becomes);
+      const around = shell.around;
+      const run: ChildCommandProgram = (child) =>
+        found.run({
+          ...child,
+          deaf: around.ignoresInt,
+          listenInt: (listener) => {
+            around.carry(listener !== undefined);
+            child.listenInt?.(listener);
+          },
+        });
+      return start(io, name, argv, { ...found, run }, ctx, becomes);
     });
   }
   try {
@@ -279,9 +296,9 @@ export async function runShFile(
   const program = { text, zero: file, params: args, options: flags, ...(becomes && { becomes }) };
   try {
     const end = await runSh(program, options, io);
-    // How its last program died is a status to sh; an interrupted sh died of it itself. Without
-    // `becomes` its starter tells that death from the program's that `exec` put in its place.
     if (end.signal === null || io.signal?.aborted || !becomes) return end;
+    // The sh, or the program `exec` put in its place, died of it: so does this process.
+    if (io.pid !== undefined) options.processes?.signal(io.pid, end.signal);
     return { code: 128 + SIGNALS[end.signal], signal: null };
   } catch (error) {
     if (error instanceof Replaced) return error;

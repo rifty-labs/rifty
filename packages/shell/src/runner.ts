@@ -22,13 +22,11 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
-import { Exit, Interrupted, Jump, Return, type State, Unassignable } from './shell-state.ts';
-import { action, finish } from './traps.ts';
+import { Exit, Interrupted, Jump, type State, Unassignable, endOf } from './shell-state.ts';
+import { INT, afterCommand, finish } from './traps.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
-
-export type { Call };
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -69,6 +67,7 @@ export interface RunnerHost {
   checkpoint?(): void;
   /** Ends the shell's own reads. */
   readonly signal?: AbortSignal;
+  readonly last?: boolean;
 }
 
 export class Runner {
@@ -141,8 +140,8 @@ export class Runner {
       state,
       run,
       (text) => this.evaluate({ text }, state, fds, 'exit trap', main),
+      this.bash && main && !this.host.last,
       this.bash,
-      main,
     );
   }
 
@@ -153,16 +152,14 @@ export class Runner {
       this.host.checkpoint?.();
       const next = program[index + 1]?.join ?? ';';
       const run = async (): Promise<void> => {
+        const { exit } = state;
         await (stages.length === 1
           ? this.command(stages[0]!, state, fds, main)
           : this.pipeline(stages, state, fds));
-        if (state.pendingInt) {
-          state.pendingInt = false;
-          if (state.onInt)
-            await action(state, state.onInt, (text) =>
-              this.evaluate({ text }, state, fds, 0, main),
-            );
-        }
+        if (state.pendingInt || state.exit.signal)
+          await afterCommand(state, this.bash, exit, (text) =>
+            this.evaluate({ text }, state, fds, 0, main),
+          );
       };
       if (negate || next !== ';') {
         try {
@@ -209,6 +206,7 @@ export class Runner {
       const own = new Map(fds);
       if (input) own.set(0, input);
       if (next) own.set(1, next.output);
+      const { keys } = state.top;
       exit = await this.subshell(state, own, (s) => {
         s.inner = state.inner;
         if (this.bash && stage.kind !== 'simple') s.loops = 0;
@@ -220,6 +218,10 @@ export class Runner {
         throw next && error instanceof Interrupted ? new Interrupted() : error;
       });
       if (shellCommandExitCode(exit) !== 0) failed = exit;
+      if (next && state.top.keys !== keys) {
+        exit = INT; // the later stages had the key too
+        break;
+      }
       input = next?.input;
       if (next) await this.released(next.output);
       this.host.checkpoint?.();
@@ -242,14 +244,13 @@ export class Runner {
     if (!this.bash) {
       own.jobs.clear();
       own.exitTrap = state.exitTrap;
-    }
+    } else own.forked = true;
     try {
-      await this.finish(() => run(own), own, fds, false);
+      await state.inside(own, () => this.finish(() => run(own), own, fds, false));
       return own.ended;
     } catch (error) {
-      if (error instanceof Exit) return error.exit;
-      if (error instanceof Return) return { code: error.code & 255, signal: null };
-      if (error instanceof Jump) return own.exit;
+      const end = endOf(error, own);
+      if (end) return end;
       throw error;
     }
   }
@@ -634,7 +635,7 @@ export class Runner {
         const source = this.bash || file === undefined ? called.source : { ...called.source, file };
         const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);
         return await this.deeper(name, state, redirected, at, () =>
-          state.call(name, args, assigned, run),
+          state.call(name, args, assigned, run, this.bash),
         );
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
@@ -760,6 +761,7 @@ export class Runner {
     const inner = new Map(fds).set(1, output.output);
     const exit = await this.subshell(state, inner, async (own) => {
       // bash starts it without `set -e`; dash without the test around it.
+      own.forked = false;
       if (this.bash) {
         own.errexit = false;
         own.exitTrap = state.exitTrap;

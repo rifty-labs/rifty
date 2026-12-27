@@ -232,3 +232,70 @@ for (const bash of [true, false]) {
     });
   });
 }
+
+// The shell ends with its line, as `-c`'s does (`last`): EXIT is part of the run.
+for (const program of ['/bin/dash', '/bin/bash']) {
+  const bash = program === '/bin/bash';
+  it.each([
+    "trap 'echo bye' EXIT; echo hi",
+    "trap 'exit 3' EXIT; true",
+    "trap 'echo bye:$?' EXIT; false",
+    "trap 'echo once' EXIT; exit 4",
+    "trap 'echo redirected' EXIT; exec > /dev/null; echo hidden",
+    "f() { local file=L; trap 'echo clean:$?:$file' EXIT; exit 7; }; f",
+    "f() { local file=L; trap 'echo clean:$?:$file:$1:$#' EXIT; exit 7; }; set -- a b; f q",
+    "f() { local v=in; g; }; g() { local w=gg; exit 4; }; trap 'echo $v:$w' EXIT; v=out; f",
+    "f() { local v=in; return 4; }; trap 'echo $?:$v' EXIT; v=out; f",
+    "trap 'echo [$X]' EXIT; f() { exit 3; }; g() { X=2 f; }; X=1 g",
+    "trap 'echo [$X]' EXIT; X=0; f() { false; }; set -e; X=1 f",
+    "trap 'echo [$X]' EXIT; X=1 eval 'exit 3'",
+    "trap 'echo clean:$?' EXIT; (exec definitely_missing) 2>/dev/null; echo $?",
+    "trap 'echo clean:$?' EXIT; exec definitely_missing 2>/dev/null; echo next",
+    ...(bash ? [] : ["trap 'echo l; return 6' EXIT; false", 'trap "echo \'q\'" EXIT; trap; exit']),
+  ])(`the last run of ${program}: %s`, async (line) => {
+    const env = { PATH: '/usr/bin:/bin' };
+    const oracle = spawnSync(program, ['-c', line], { encoding: 'utf8', env });
+    const shell = new Shell({ fileSystem: new MemoryFsSync(), ...(!bash && { shName: 'sh' }) });
+    expect(await shell.run(line, { last: true })).toMatchObject({
+      stdout: oracle.stdout,
+      stderr: oracle.stderr,
+      exitCode: oracle.status,
+    });
+  });
+}
+
+// bash 5.3.9 on a PTY: `exec` that finds nothing leaves a typed shell, its traps too.
+it('a typed exec that fails keeps the shell and its traps', async () => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  const line = "trap 'echo got' INT; trap 'echo bye' EXIT; exec definitely_missing; echo after:$?";
+  const terminalInput = { raw: false, setRaw() {} };
+  expect((await shell.run(line, { terminalInput })).stdout).toBe('after:127\n');
+  expect((await shell.run('trap')).stdout).toBe(
+    "trap -- 'echo bye' EXIT\ntrap -- 'echo got' SIGINT\n",
+  );
+});
+
+it.each(["trap 'echo new' EXIT TERM", 'trap - EXIT TERM', "trap '' INT EXIT HUP"])(
+  'a refused signal changes no trap: %s',
+  async (line) => {
+    const shell = new Shell({ fileSystem: new MemoryFsSync() });
+    await shell.run("trap 'echo old; echo gone > lock' EXIT");
+    await expect(shell.run(line)).rejects.toThrow(/shell\.trap\.signal/u);
+    expect((await shell.run('trap')).stdout).toBe("trap -- 'echo old; echo gone > lock' EXIT\n");
+    expect(await shell.run('exit 3; cat lock')).toMatchObject({ stdout: 'old\n', exitCode: 3 });
+  },
+);
+
+// dash 0.5.12 and bash 5.3.9: what is ignored when a shell starts stays so.
+it.each([
+  "sh -c 'kill -INT $$; echo ok'",
+  `sh -c 'trap "echo no" INT; kill -INT $$; echo ok'`,
+  "sh -c 'trap - INT; kill -INT $$; echo ok'",
+  "env X=1 sh -c 'kill -INT $$; echo ok'",
+])('a sh inherits an ignored INT: %s', async (line) => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  expect(await shell.run(`trap '' INT; ${line}; echo after:$?`)).toMatchObject({
+    stdout: 'ok\nafter:0\n',
+    stderr: '',
+  });
+});

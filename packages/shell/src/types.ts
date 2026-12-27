@@ -170,6 +170,8 @@ export interface RunOptions {
   readonly terminalInput?: TerminalInput;
   /** The terminal's signals to this run's foreground programs. */
   readonly foreground?: ForegroundSignals;
+  /** The shell ends with this run, as `bash -c`'s: its EXIT action is part of the run. */
+  readonly last?: boolean;
   /** Install or remove the shell process's SIGINT listener. */
   readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** The process this shell is, when it is not the terminal's own. */

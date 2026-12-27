@@ -6,11 +6,10 @@ import {
   shellCommandExitCode,
   signalName,
 } from '@riftydev/io/internal/primitives';
-import { type Builtin, type BuiltinHost, parse } from './builtin.ts';
+import { type Builtin, type BuiltinHost, type Call, parse } from './builtin.ts';
 import { writerOf } from './fds.ts';
 import { type Job, type Jobs, describe } from './jobs.ts';
 import type { ShellProcesses } from './processes.ts';
-import type { Call } from './runner.ts';
 import { Interrupted } from './shell-state.ts';
 
 const KILL_USAGE =
@@ -93,6 +92,7 @@ function send(
   if (pid === owner.pid()) {
     if (number === 0) return;
     if (number === SIGNALS.SIGINT) {
+      if (owner.deaf) return;
       if (owner.onInt === undefined) {
         if (owner.listen) sendSignal(host.processes, pid, number);
         throw new Interrupted();

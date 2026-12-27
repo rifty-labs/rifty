@@ -64,6 +64,8 @@ export interface ChildCommandIo extends ChildCommandStdio {
   /** The process the program is. */
   readonly pid?: number;
   readonly listenInt?: (listener: (() => void) | undefined) => void;
+  /** INT is ignored where it starts. */
+  readonly deaf?: boolean;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,

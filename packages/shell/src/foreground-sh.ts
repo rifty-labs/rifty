@@ -2,6 +2,7 @@
 import { SIGNALS, type SignalName } from '@riftydev/io';
 import { eitherSignal } from './abort-race.ts';
 import { IGNORED, type ShellProcesses } from './processes.ts';
+import type { State } from './shell-state.ts';
 import type { Shell } from './shell.ts';
 import type { CommandContext, ForegroundSignals, ProcessExit, RunOptions } from './types.ts';
 
@@ -19,7 +20,11 @@ type ShScope = Pick<
   | 'terminal'
   | 'terminalInput'
   | 'hostRun'
-> & { readonly process?: number; readonly awaitAbortSettlement: true };
+> &
+  Pick<RunOptions, 'listenInt'> & {
+    readonly process?: number;
+    readonly awaitAbortSettlement: true;
+  };
 
 /**
  * A key the shell does not catch ends it whatever its
@@ -28,7 +33,9 @@ type ShScope = Pick<
 export async function runForegroundSh(
   ctx: CommandContext,
   run: (scope: ShScope, died: () => boolean) => Promise<ProcessExit>,
-  catchesInt?: () => boolean,
+  /** The sh's own; absent: another program stands there. */
+  state?: State,
+  listenInt?: State['listen'],
 ): Promise<ProcessExit> {
   const { foreground, signal } = ctx;
   const scope: ShScope = {
@@ -45,7 +52,8 @@ export async function runForegroundSh(
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
-  if (foreground === undefined) return run(scope, () => false);
+  if (foreground === undefined)
+    return run({ ...scope, ...(listenInt && { listenInt }) }, () => false);
   const line = new AbortController();
   const cancel = (): void => line.abort();
   if (signal?.aborted) cancel();
@@ -60,7 +68,7 @@ export async function runForegroundSh(
     join(deliver) {
       programs++;
       const leave = foreground.join((sent) => {
-        if (!IGNORED.has(sent) && !(sent === 'SIGINT' && catchesInt?.())) died ??= sent;
+        if (!IGNORED.has(sent) && !(sent === 'SIGINT' && state?.catchesInt)) died ??= sent;
         deliver(sent);
       });
       return (diedOf) => {
@@ -69,9 +77,24 @@ export async function runForegroundSh(
       };
     },
   };
+  // While it catches INT it is a program of its terminal itself, between two commands too.
+  let leave: ReturnType<ForegroundSignals['join']> | undefined;
+  const hear: State['listen'] = (listener) => {
+    listenInt?.(listener);
+    leave?.(null);
+    leave =
+      listener &&
+      foreground.join((sent) => {
+        if (sent === 'SIGINT') listener();
+        else if (!IGNORED.has(sent)) {
+          died ??= sent;
+          if (programs === 0) line.abort();
+        }
+      });
+  };
   try {
     const exit = await run(
-      { ...scope, signal: line.signal, foreground: own },
+      { ...scope, signal: line.signal, foreground: own, ...(state && { listenInt: hear }) },
       () => died !== undefined,
     );
     if (died === undefined) return exit;
@@ -87,16 +110,17 @@ export async function runShellProcess(
   ctx: CommandContext,
   processes: ShellProcesses,
   shell: Shell,
+  state: State,
   line: string,
-  catchesInt: () => boolean,
-  inherited: RunOptions['listenInt'],
+  caller: State | undefined,
 ): Promise<ProcessExit> {
+  state.deaf = caller?.ignoresInt === true;
   const stop = new AbortController();
   const own =
     ctx.process?.replace || ctx.replaces
       ? undefined
       : processes.start('sh', ctx.process?.pid, (sent) => stop.abort(sent));
-  const listenInt = own ? own.listenInt : inherited;
+  const listenInt = own ? own.listenInt : caller?.top.listen;
   const signal = ctx.signal && eitherSignal(ctx.signal, stop.signal);
   try {
     const exit = await runForegroundSh(
@@ -106,11 +130,11 @@ export async function runShellProcess(
           onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
           ...scope,
           ...(own && { process: own.pid }),
-          ...(listenInt && { listenInt }),
         });
         return result.exit;
       },
-      catchesInt,
+      state,
+      listenInt,
     );
     return stop.signal.aborted ? { code: null, signal: stop.signal.reason } : exit;
   } finally {

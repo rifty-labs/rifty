@@ -149,3 +149,46 @@ sleep 5
     await closeOwner(page);
   }
 });
+
+// dash 0.5.12 and an interactive bash 5.3.9, each on its own PTY, 2026-12-27.
+test('Ctrl-C reaches every shell that waits', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'trap-group', template: 'hidden-empty' });
+  const interrupt = async (line: string) => {
+    const { out, exit } = await execLineKeys(page, line, [{ after: 'READY', key: '\x03' }]);
+    return [out.replace('READY\n^C', ''), exit.signal ?? exit.code];
+  };
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/wait.cjs',
+      "console.error('READY'); setInterval(() => {}, 1000)",
+    );
+    const got = "trap 'echo got:$?' INT; ";
+    for (const [script, ...expected] of [
+      [`${got}(node wait.cjs; echo no); echo after:$?`, 'got:130\nafter:130\n', 0],
+      [`${got}x=$(node wait.cjs); echo after:$?`, 'got:130\nafter:130\n', 0],
+      [`${got}node wait.cjs | cat; echo after:$?`, 'got:130\nafter:130\n', 0],
+      [`${got}sh -c 'node wait.cjs; echo no'; echo after:$?`, 'got:130\nafter:130\n', 0],
+      ["trap 'echo got; exit 5' INT; echo READY; while :; do :; done", 'got\n', 5],
+      // Without an action it dies of the key, after the sh that has one.
+      [`sh -c 'trap "echo in; exit 6" INT; node wait.cjs'; echo no`, 'in\n', 'SIGINT'],
+      ["(trap 'echo in; exit 6' INT; node wait.cjs); echo no", 'in\n', 'SIGINT'],
+      ["trap '' INT; sh -c 'echo READY; sleep .5; echo in'; echo after:$?", 'in\nafter:0\n', 0],
+    ] as const) {
+      await writeOwnerFile(page, '/scratch/group.sh', script);
+      for (const line of ['sh group.sh', "sh -c '. ./group.sh'"])
+        expect.soft(await interrupt(line), `${line}: ${script}`).toEqual(expected);
+    }
+    for (const [line, ...expected] of [
+      ["(trap 'rm lock' EXIT; echo busy > lock; node wait.cjs); echo no", '', 'SIGINT'],
+      ["trap 'echo got' INT; echo READY; for i in 1 2; do sleep 5; echo no; done", '', 'SIGINT'],
+      ["trap - INT; for i in 1 2; do sh -c 'node wait.cjs'; echo no; done", '', 'SIGINT'],
+    ] as const) {
+      expect.soft(await interrupt(line), line).toEqual(expected);
+    }
+    expect((await execLine(page, 'echo lock*')).out).toBe('lock*\n');
+  } finally {
+    await closeOwner(page);
+  }
+});

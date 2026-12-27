@@ -17,7 +17,17 @@ commands use `type` and `trap` most.
 Line builtins run before command lookup, so `hasCommand('[')`/`commandNames()` do not list them
 (ADR-0362's one inventory: open).
 
-Remaining for `trap`: signals beyond INT and EXIT, full option handling.
+Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
+
+- Signals beyond INT and EXIT (`trap … EXIT INT TERM` is refused whole), bash's `-l`, `-P`, `--help`.
+- `trap '' INT; sh f.sh` in COI: the file's Worker does not know that INT is ignored and dies of the
+  key. `sh -c` does. Needs the disposition in the Worker's launch.
+- `run.stop()` of a no-COI command runs no action: the shell is cancelled, only a `node` with a
+  SIGINT listener hears it (`no-coi-project-command.ts`).
+- A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
+- `break` in an INT action leaves the loop's status 0, dash 130.
+- A `( )` that TERM ends (`kill $!`): bash runs its EXIT, rifty does not.
+- A `Shell` without a host's process table: a child `sh` does not find `$$` (`kill: No such process`).
 
 Builtin help on a typed line (2026-12-27). `exit --help; echo after:$?` on GNU bash 5.3.9
 prints help beginning with `exit: exit [n]`, then `after:2`, and ends with 0. In rifty's

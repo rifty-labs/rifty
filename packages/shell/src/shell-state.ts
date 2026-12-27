@@ -13,9 +13,15 @@ export class Exit {
     readonly code: number,
     /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
-    /** How the program `exec` ran ended, when not by a status. */
+    /** How the program `exec` ran ended, or the signal the shell died of: EXIT does not run. */
     readonly by?: ProcessExit,
+    /** The `exit` command, not an error or `set -e`. */
+    readonly typed = false,
   ) {}
+
+  static raise(code: number): never {
+    throw new Exit(code);
+  }
 
   get exit(): ProcessExit {
     return this.by ?? { code: this.code & 255, signal: null };
@@ -71,17 +77,78 @@ export class State {
   /** In ( ) bash keeps the enclosing EXIT's status for errors, but bare exit reads $?. */
   exitTrap: { status: number; active: boolean } | undefined;
   onInt: string | undefined;
+  /** INT was ignored when this sh started: POSIX lets no trap change that. */
+  deaf = false;
   pendingInt = false;
+  /** The shell this is, or whose words it stands in to read. */
+  self: State = this;
+  /** The shell that waits for this subshell. */
+  within: State | undefined;
+  /** bash's ( ) or stage: a key that ends it runs its EXIT. A typed line's is a job of its own. */
+  forked = false;
+  /** The process it runs in: that one alone listens, and knows its innermost running subshell. */
+  top: State = this;
+  leaf: State = this;
+  /** Those that reached a shell which does not ignore them. */
+  keys = 0;
+  /** A sh it runs in its own realm acts on INT: this process ends of the key after that one. */
+  carries = false;
+  /** Cuts the running command, unless a program under it has the key itself. */
   interrupt: (() => void) | undefined;
+  /** A typed line's program runs, a job of its own: the key is not the shell's. */
+  program = false;
   listen: ((listener: (() => void) | undefined) => void) | undefined;
-  setInt(action: string | undefined): void {
-    this.onInt = action;
-    this.listen?.(action === undefined ? undefined : () => this.receiveInt());
+  get ignoresInt(): boolean {
+    return this.deaf || this.onInt === '';
   }
+  /** One of the running shells acts on INT or ignores it: the key does not just end the line. */
+  get catchesInt(): boolean {
+    for (let at: State | undefined = this.top.leaf; at; at = at.within)
+      if (at.deaf || at.onInt !== undefined || (at.forked && at.onExit)) return true;
+    return false;
+  }
+  setTrap(on: 'onInt' | 'onExit', action: string | undefined): void {
+    if (on === 'onExit' || !this.deaf) this[on] = action;
+    this.top.listens();
+  }
+  /** Where its process's INT comes from; none: its run is over. */
+  hear(listen: State['listen']): void {
+    this.listen?.(undefined);
+    this.listen = listen;
+    this.listens();
+  }
+  listens(): void {
+    this.listen?.(this.catchesInt || this.carries ? () => this.receiveInt() : undefined);
+  }
+  carry(on: boolean): void {
+    this.top.carries = on;
+    this.top.listens();
+  }
+  /** The innermost shell and those that wait for it get one key. Each acts after its command. */
   receiveInt(): void {
-    if (!this.onInt) return;
-    this.pendingInt = true;
-    this.interrupt?.();
+    const { leaf, interrupt, program } = this.top;
+    for (let at = program ? undefined : leaf; at; ) {
+      if (!at.ignoresInt) at.pendingInt = true;
+      const { forked, within }: State = at;
+      at = forked && !within?.within ? undefined : within;
+    }
+    if (leaf.ignoresInt) return;
+    this.top.keys++;
+    interrupt?.();
+  }
+  /** Runs `own`, a subshell of this one. */
+  async inside<T>(own: State, run: () => Promise<T>): Promise<T> {
+    const { top } = this;
+    own.self = own;
+    own.within = this.self;
+    const { leaf } = top;
+    top.leaf = own;
+    try {
+      return await run();
+    } finally {
+      top.leaf = leaf;
+      top.listens();
+    }
   }
 
   exit: ProcessExit = { code: 0, signal: null };
@@ -301,11 +368,16 @@ export class State {
 
   /**
    * A command's own assignments, in force and exported while it runs; a name gone from `assigned`
-   * by then stays.
+   * by then stays, and all where the shell `ends` there.
    */
-  async lend<T>(assigned: ReadonlyMap<string, string>, run: () => T | Promise<T>): Promise<T> {
+  async lend<T>(
+    assigned: ReadonlyMap<string, string>,
+    run: () => T | Promise<T>,
+    ends: (error: Exit) => boolean = () => false,
+  ): Promise<T> {
     // `X=1 command eval …`: in force already.
     if (assigned.size === 0 || this.frame?.assigned === assigned) return run();
+    let ended = false;
     const hidden = new Map([...assigned.keys()].map((name) => [name, this.variable(name)]));
     this.frame = { assigned, hidden, outer: this.frame };
     for (const [name, value] of assigned) {
@@ -315,10 +387,13 @@ export class State {
     }
     try {
       return await run();
+    } catch (error) {
+      ended = error instanceof Exit && ends(error);
+      throw error;
     } finally {
       const { hidden: left, outer } = this.frame!;
       this.frame = outer;
-      this.restore([...left].filter(([name]) => assigned.has(name)));
+      if (!ended) this.restore([...left].filter(([name]) => assigned.has(name)));
     }
   }
 
@@ -339,19 +414,28 @@ export class State {
     params: readonly string[],
     assigned: ReadonlyMap<string, string>,
     run: () => Promise<void>,
+    bash: boolean,
   ): Promise<void> {
     const { params: before, loops, running } = this;
-    await this.lend(assigned, async () => {
+    // EXIT runs where the shell ended: the function's variables are there, in bash `$1` too.
+    const ends = (error: Exit): boolean => !bash || error.typed;
+    const body = async (): Promise<void> => {
       const frame: Frame = { hidden: new Map(), outer: this.frame };
       Object.assign(this, { params, loops: 0, frame, running: name });
+      let left = false;
       try {
         await this.returning(run);
+      } catch (error) {
+        left = error instanceof Exit && ends(error);
+        throw error;
       } finally {
         const { hidden, options, outer } = this.frame!;
-        this.restore(hidden);
-        Object.assign(this, { params: before, loops, frame: outer, running }, options);
+        if (!left) this.restore(hidden);
+        const back = left && bash ? this.params : before;
+        Object.assign(this, { params: back, loops, frame: outer, running }, options);
       }
-    });
+    };
+    await this.lend(assigned, body, ends);
   }
 
   /** `return` ends `run`. */
@@ -379,7 +463,7 @@ export class State {
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
-    own.owner = this.owner;
+    Object.assign(own, { owner: this.owner, top: this.top, self: this.self, deaf: this.deaf });
     if (here || this.onInt === '') own.onInt = this.onInt;
     if (here || this.onExit === '') own.onExit = this.onExit;
     own.inheritedTraps = this.inheritedTraps;
@@ -410,4 +494,11 @@ export class State {
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
 export class Interrupted {
   constructor(readonly exit: ProcessExit = { code: null, signal: 'SIGINT' }) {}
+}
+
+/** How what left `own` ended it; none: that is no end of a shell. */
+export function endOf(left: unknown, own: State): ProcessExit | undefined {
+  if (left instanceof Exit) return left.exit;
+  if (left instanceof Return) return { code: left.code & 255, signal: null };
+  return left instanceof Jump ? own.ended : undefined;
 }
