@@ -108,6 +108,33 @@ async function interruptFromSibling(browser, url) {
   await page.close();
 }
 
+async function terminalIo(browser, url) {
+  const page = await browser.newPage();
+  await page.goto(new URL('terminal-io.html', url).href);
+  await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
+  const primary = page.getByRole('region', { name: 'Terminal' });
+  const split = page.getByRole('region', { name: 'Split' });
+  await primary.locator('.xterm-rows').click();
+  await page.keyboard.press('a');
+  await page.keyboard.press('Tab');
+  await expect(split.locator('.xterm-rows')).toContainText('stdin=6109.');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(split.locator('textarea')).toBeFocused();
+  await page.keyboard.press('b');
+  await expect(primary.locator('.xterm-rows')).toContainText('stdin=61091b62.');
+  const rows = split.locator('.xterm-rows > div');
+  const before = await rows.count();
+  await split.evaluate((node) => {
+    node.style.height = '420px';
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  await expect(primary.locator('.xterm-rows')).toContainText(`rows=${await rows.count()}.`);
+  await page.evaluate(() => window.closeProject());
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await page.close();
+}
+
 async function invalidGate(browser, url) {
   const page = await browser.newPage();
   await page.goto(new URL('invalid-gate.html', url).href);
@@ -273,6 +300,7 @@ export async function proveEmbed(url, dev, proof) {
   try {
     if (dev) {
       await strictMode(browser, url);
+      await terminalIo(browser, url);
       await previewStyles(browser, url);
       return await invalidGate(browser, url);
     }

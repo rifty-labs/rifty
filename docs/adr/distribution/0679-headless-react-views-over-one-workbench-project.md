@@ -1,4 +1,4 @@
-# ADR 0694: Headless React views over one Workbench project
+# ADR 0679: Headless React views over one Workbench project
 
 Status: Accepted
 Date: 2026-12

@@ -140,10 +140,17 @@ height via class or style (default 16rem), and set the inherited colors
 Give additional views distinct `aria-label` values.
 
 Each view shows the same running command. The last resized view sets the
-process dimensions. Keystrokes go to its stdin. Ctrl+C and Ctrl+\\ signal the
-run, so interrupting Vite also ends the preview. Hide a terminal by unmounting
-it. Other views and the run stay live. Remounts replay recent output, with an
-omission marker when the provider trims its history above one million characters.
+process dimensions. The preview command receives xterm input through a pipe,
+without TTY echo. Ctrl+C and Ctrl+\\ signal the run, so interrupting Vite also
+ends the preview. Tab goes to the guest. Press Escape then Tab or Shift+Tab
+to leave the terminal. The guest still receives Escape.
+
+Unmounting a view leaves the others and the run live. Remounts replay recent
+output. Above one million characters the provider keeps the last 500,000
+and prepends an omission marker. The marker can scroll out of xterm's
+1,000-line scrollback. Guests that send terminal queries can receive
+[extra stdin replies](../backlog/distribution/react-terminal-query-replay.md)
+from split views and replay.
 
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and
@@ -176,6 +183,9 @@ Set `initialPath` to an absolute project path or omit it to start without a sele
 Place one `RiftyEditor` anywhere beneath it. Style its section with
 `className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
 Monaco loads on demand in a shadow root with its own styles and theme.
+Set `theme="dark"` or `theme="light"` (default). Switching themes keeps the draft.
+Tab indents and Shift+Tab outdents. Press Escape then Tab or Shift+Tab to
+leave the editor. Shift+Tab from Discard changes reaches Save.
 Serve Vite’s emitted JS chunks alongside the app. Plain text editing needs
 no separate Monaco worker, CDN, global configuration or language service.
 

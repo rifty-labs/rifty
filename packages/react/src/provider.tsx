@@ -64,22 +64,25 @@ export function RiftyProvider({
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
+  const reportBusy = useRef(onEditorBusyChange);
   const reportOutput = useRef(onStartupFailureOutput);
   useLayoutEffect(() => {
+    reportBusy.current = onEditorBusyChange;
     reportOutput.current = onStartupFailureOutput;
-  }, [onStartupFailureOutput]);
+  }, [onEditorBusyChange, onStartupFailureOutput]);
   const current = result?.options === options && result.project === project ? result : null;
   const active = current && 'value' in current ? current.value.editor : undefined;
   const busy = active?.busy ?? false;
   useLayoutEffect(() => active?.onUnsavedDocument(onUnsavedDocument), [active, onUnsavedDocument]);
   useLayoutEffect(() => {
     if (!busy) return;
-    onEditorBusyChange?.(true);
-    return () => onEditorBusyChange?.(false);
-  }, [busy, onEditorBusyChange]);
+    reportBusy.current?.(true);
+    return () => reportBusy.current?.(false);
+  }, [busy]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: initialPath only seeds a new session.
   useEffect(() => {
     let disposed = false;
+    let run: ProjectRun<PreviewHandle> | undefined;
     let editor: EditorSession | undefined;
     let detach: (() => void) | undefined;
     setResult(undefined);
@@ -89,7 +92,7 @@ export function RiftyProvider({
       if (!workbench || disposed) return;
       const session = await workbench.openProject(project);
       if (disposed) return;
-      const run = session.run();
+      run = session.run();
       editor = createEditorSession(session.documents, initialPath ?? null, () => {
         if (disposed) return;
         setResult((current) =>
@@ -136,6 +139,9 @@ export function RiftyProvider({
       const release = opening.then(
         async (workbench) => {
           try {
+            // A manifest save can be waiting for the install this run owns.
+            if (editor?.saving)
+              void run?.close().catch((error: unknown) => console.error('Run close failed', error));
             await editor?.close();
           } finally {
             await workbench?.close();
