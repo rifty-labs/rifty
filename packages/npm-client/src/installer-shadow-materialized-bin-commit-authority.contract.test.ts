@@ -124,7 +124,7 @@ function registry(...entries: readonly RegistryEntry[]): FixtureRegistry {
 }
 
 function launcher(packageName: string, target: string): string {
-  return `#!/usr/bin/env node\nimport('../${packageName}/${target}');\n`;
+  return `../${packageName}/${target}`;
 }
 
 function writeText(data: string | Uint8Array): string {
@@ -308,6 +308,12 @@ describe('shadow materialized-bin commit authority', () => {
       locks: [] as string[],
       reports: [] as string[],
     };
+    const symlink = vfs.symlink.bind(vfs);
+    vi.spyOn(vfs, 'symlink').mockImplementation(async (target, path) => {
+      await symlink(target, path);
+      phases.push('bins');
+      completed.bins.push(path);
+    });
     const writeFile = vfs.writeFile.bind(vfs);
     vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
       await writeFile(path, data);
@@ -317,9 +323,6 @@ describe('shadow materialized-bin commit authority', () => {
       } else if (aliasPaths.includes(path)) {
         phases.push('aliases');
         completed.aliases.push(path);
-      } else if (binPaths.includes(path)) {
-        phases.push('bins');
-        completed.bins.push(path);
       } else if (path.startsWith('/project/node_modules/')) {
         phases.push('files');
         completed.files.push(path);
@@ -357,7 +360,7 @@ describe('shadow materialized-bin commit authority', () => {
         'lock',
         ...Array<string>(expectedReports.length).fill('reports'),
       ]);
-    expect.soft(await vfs.readFileText(binPaths[0]!)).toBe(launcher('esbuild', 'bin/esbuild'));
+    expect.soft(await vfs.readlink(binPaths[0]!)).toBe(launcher('esbuild', 'bin/esbuild'));
     expect.soft(result.lockfile.packages['node_modules/esbuild']?.bin).toEqual({
       esbuild: 'bin/esbuild',
     });
@@ -393,7 +396,7 @@ describe('shadow materialized-bin commit authority', () => {
       esbuildRecipe.materialization.files,
     );
     expect
-      .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+      .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
       .toBe(launcher('esbuild', 'bin/esbuild'));
     expect.soft(fresh.lockfile.packages['node_modules/esbuild']?.bin).toEqual({
       esbuild: 'bin/esbuild',
@@ -419,7 +422,7 @@ describe('shadow materialized-bin commit authority', () => {
       esbuildRecipe.materialization.files,
     );
     expect
-      .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+      .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
       .toBe(launcher('esbuild', 'bin/esbuild'));
     expect(replay.lockfile).toEqual(fresh.lockfile);
   });
@@ -439,7 +442,7 @@ describe('shadow materialized-bin commit authority', () => {
 
       for (const _install of ['fresh', 'replay']) {
         await install('fixture', '1.0.0', dependencies, options);
-        expect(await vfs.readFileText('/project/node_modules/.bin/esbuild')).toBe(
+        expect(await vfs.readlink('/project/node_modules/.bin/esbuild')).toBe(
           launcher('esbuild', 'bin/esbuild'),
         );
       }
@@ -453,7 +456,7 @@ describe('shadow materialized-bin commit authority', () => {
     });
     const vfs = await project();
     const options = { vfs, cwd: '/project', registry: registry(rival), onSubstitution: () => {} };
-    const launcherText = () => vfs.readFileText('/project/node_modules/.bin/esbuild');
+    const launcherText = () => vfs.readlink('/project/node_modules/.bin/esbuild');
 
     await install('fixture', '1.0.0', { 'provider-z': '1.0.0' }, options);
     expect(await launcherText()).toBe(launcher('provider-z', 'bin/provider.js'));
@@ -488,7 +491,7 @@ describe('shadow materialized-bin commit authority', () => {
 
     const bins = await vfs.readdir('/project/node_modules/.bin');
     expect(bins.map(({ name }) => name)).toEqual(['shared']);
-    expect(await vfs.readFileText('/project/node_modules/.bin/shared')).toBe(
+    expect(await vfs.readlink('/project/node_modules/.bin/shared')).toBe(
       launcher('provider-a', 'bin/a.js'),
     );
     expect(await vfs.readFileText('/.bin/outside')).toBe('kept');
@@ -577,7 +580,7 @@ describe('shadow materialized-bin commit authority', () => {
       });
 
       expect
-        .soft(await vfs.readFileText('/project/node_modules/.bin/shared'))
+        .soft(await vfs.readlink('/project/node_modules/.bin/shared'))
         .toBe(launcher('provider-z', 'bin/provider.js'));
       expect
         .soft(result.packages.find(({ name }) => name === 'lightningcss-wasm')?.bin)
@@ -640,7 +643,7 @@ describe('shadow materialized-bin commit authority', () => {
       esbuildRecipe.materialization.files,
     );
     expect
-      .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+      .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
       .toBe(launcher('esbuild', 'bin/esbuild'));
     expect(reports).toEqual([ESBUILD_REDIRECT_REPORT, ESBUILD_REPORT]);
   });
@@ -695,7 +698,7 @@ describe('shadow materialized-bin commit authority', () => {
       },
     );
     expect
-      .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+      .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
       .toBe(launcher('esbuild', 'bin/esbuild'));
     expect(reports).toEqual([ESBUILD_REDIRECT_REPORT, ESBUILD_REPORT]);
   });
@@ -707,14 +710,14 @@ describe('shadow materialized-bin commit authority', () => {
       const launcherPath = '/project/node_modules/.bin/esbuild';
       const failure = Object.assign(new Error(`${code}: package-bin write denied`), { code });
       const reports: string[] = [];
-      const writeFile = vfs.writeFile.bind(vfs);
+      const symlink = vfs.symlink.bind(vfs);
       let rejectLauncher = true;
-      vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
+      vi.spyOn(vfs, 'symlink').mockImplementation(async (data, path) => {
         if (rejectLauncher && path === launcherPath) {
           rejectLauncher = false;
           throw failure;
         }
-        await writeFile(path, data);
+        await symlink(data, path);
       });
 
       await expect(
@@ -745,7 +748,7 @@ describe('shadow materialized-bin commit authority', () => {
           onSubstitution: (line) => reports.push(line),
         },
       );
-      expect.soft(await vfs.readFileText(launcherPath)).toBe(launcher('esbuild', 'bin/esbuild'));
+      expect.soft(await vfs.readlink(launcherPath)).toBe(launcher('esbuild', 'bin/esbuild'));
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
       expect(reports).toEqual([ESBUILD_REDIRECT_REPORT, ESBUILD_REPORT]);
     },
@@ -905,7 +908,7 @@ describe('shadow materialized-bin commit authority', () => {
       );
       expect.soft(await vfs.readFileText(faultPath)).toBe(rollupNativeShim);
       expect
-        .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+        .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
         .toBe(launcher('esbuild', 'bin/esbuild'));
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
       expect(reports).toEqual([ESBUILD_REDIRECT_REPORT, ESBUILD_REPORT, ROLLUP_REPORT]);
@@ -961,7 +964,7 @@ describe('shadow materialized-bin commit authority', () => {
         esbuildRecipe.materialization.files,
       );
       expect
-        .soft(await vfs.readFileText('/project/node_modules/.bin/esbuild'))
+        .soft(await vfs.readlink('/project/node_modules/.bin/esbuild'))
         .toBe(launcher('esbuild', 'bin/esbuild'));
       expect.soft(await vfs.exists('/project/package-lock.json')).toBe(true);
       expect(reports).toEqual([ESBUILD_REDIRECT_REPORT, ESBUILD_REPORT]);

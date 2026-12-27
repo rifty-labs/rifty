@@ -152,11 +152,13 @@ async function project(manifest: Record<string, unknown>) {
     (await vfs.exists(path)) ? (await vfs.readdir(path)).map(({ name }) => name).sort() : [];
   const run = (options: Partial<InstallOptions> = {}) =>
     install({ vfs, cwd: CWD, registry: new Registry(packages), scripts: host, ...options });
-  const files = async (): Promise<Record<string, string>> => {
-    const all: Record<string, string> = {};
+  const files = async () => {
+    const all: Record<string, string | { link: string }> = {};
     const walk = async (dir: string): Promise<void> => {
-      for (const { name, isDirectory } of await vfs.readdir(dir))
+      for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(dir))
         if (isDirectory) await walk(`${dir}/${name}`);
+        else if (isSymbolicLink)
+          all[`${dir}/${name}`] = { link: await vfs.readlink(`${dir}/${name}`) };
         else all[`${dir}/${name}`] = await vfs.readFileText(`${dir}/${name}`);
     };
     await walk(CWD);
@@ -362,7 +364,8 @@ describe('install scripts of packages', () => {
       const vfs = new MemoryVfs();
       for (const [path, text] of Object.entries(await p.files())) {
         await vfs.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-        await vfs.writeFile(path, text);
+        if (typeof text === 'string') await vfs.writeFile(path, text);
+        else await vfs.symlink(text.link, path);
       }
       await p.run({ vfs, keptTree });
       expect(await vfs.readFileText(`${CWD}/node_modules/plain/x.js`)).toBe(x);
@@ -407,7 +410,7 @@ describe('install scripts of packages', () => {
       await p.run();
       await p.write({ dependencies: { needed: '1.1.0', carrier: '1.0.0', outer: '1.0.0' } });
       let [writes, last] = [0, cut];
-      for (const change of ['mkdir', 'writeFile', 'rm'] as const) {
+      for (const change of ['mkdir', 'writeFile', 'rm', 'symlink'] as const) {
         const real = p.vfs[change].bind(p.vfs) as (...args: unknown[]) => Promise<void>;
         Object.assign(p.vfs, {
           [change]: async (...args: unknown[]) => {

@@ -93,10 +93,15 @@ export async function finishedPackages(
   const recorded = recordedPackages(record);
   const { locate } = treeReader(vfs, cwd);
   const without = new Set<string>();
-  for (const { nodeModulesDir, command, owner, target } of bins)
-    for (const path of [`.bin/${command}`, `${owner}/${target}`])
-      if (!(await vfs.exists(joinPath(cwd, nodeModulesDir, path))))
-        without.add(`${nodeModulesDir}/${owner}`);
+  for (const { nodeModulesDir, command, owner, target } of bins) {
+    // Raw stores refuse exists() on a link. Check the entry and its target separately.
+    const bin = `${nodeModulesDir}/.bin/${command}`;
+    if (
+      (await locate(bin))?.at !== bin ||
+      !(await vfs.exists(joinPath(cwd, nodeModulesDir, owner, target)))
+    )
+      without.add(`${nodeModulesDir}/${owner}`);
+  }
   for (const { relativePath, package: pkg } of incoming) {
     const before = recorded[relativePath];
     const next = lockfile.packages[relativePath];

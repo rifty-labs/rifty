@@ -75,9 +75,10 @@ owner tree at another path.
    (`/dev/mqueue`), which has no hard links and needs no root. The
    per-file OPFS layout (`files`) keeps modes in memory only and refuses
    `symlink` (`opfs.files.symlink`) — the replica layout persists both.
-7. **npm-client** places what it placed before (`.bin` launcher shims, tar links
-   dropped as pacote does); it now leaves npm's modes: tar modes through
-   pacote's formula, each linked bin and its shim 0o755.
+7. **npm-client** creates relative `.bin` links to `../<owner>/<bin>`. Each
+   target gets 0o755. Other tar modes follow pacote's formula. Tar links
+   are dropped. Only `opfs.files.symlink` keeps the executable import launcher
+   on the per-file layout. Recursive execution there can load the bin as a dependency.
 
 ## Alternatives
 

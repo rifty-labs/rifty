@@ -200,7 +200,7 @@ export async function npmBesideRifty(
     runtimeTier: 'coi' | 'no-coi',
     urls: string[] = [],
   ): Promise<RiftyProject> => {
-    const open = async (stored: Files) => {
+    const open = async (stored: { files: Files; links: Files } = { files: {}, links: {} }) => {
       const { vfs, fsSync: fileSystem } = createMemoryFs();
       await vfs.mkdir('/project', { recursive: true });
       const write = async (files: Files) => {
@@ -209,7 +209,11 @@ export async function npmBesideRifty(
           await vfs.writeFile(`/project/${path}`, text);
         }
       };
-      await write(stored);
+      await write(stored.files);
+      for (const [path, text] of Object.entries(stored.links)) {
+        await vfs.mkdir(dirname(`/project/${path}`), { recursive: true });
+        await vfs.symlink(text, `/project/${path}`);
+      }
       const deps = {
         vfs,
         runtimeTier,
@@ -248,27 +252,35 @@ export async function npmBesideRifty(
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};
+        const links: Record<string, string> = {};
         const walk = async (at: string): Promise<void> => {
-          for (const { name, isDirectory } of await vfs.readdir(`/project/${at}`)) {
+          for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(`/project/${at}`)) {
             if (isDirectory) await walk(`${at}${name}/`);
+            else if (isSymbolicLink)
+              links[`${at}${name}`] = await vfs.readlink(`/project/${at}${name}`);
             else files[`${at}${name}`] = await vfs.readFileText(`/project/${at}${name}`);
           }
         };
         await walk('');
-        return files;
+        return { files, links };
       };
       const run = async (line: string) => {
         const { exitCode, stdout, stderr } = await shell.run(line);
         await packageAcquisitionAuthority.quiesce();
-        const after = await read();
-        const commands = Object.entries(after)
+        const { files, links } = await read();
+        const commands = Object.entries(links)
           .filter(([path]) => path.includes('/.bin/'))
-          .map(([path, shim]) => [path, LAUNCHED.exec(shim)?.[1] ?? '?']);
-        return outcome(exitCode, `${stdout}${stderr}`, after, Object.fromEntries(commands));
+          .map(([path, target]) => [path, LAUNCHED.exec(target)?.[1] ?? '?']);
+        return outcome(
+          exitCode,
+          `${stdout}${stderr}`,
+          { ...files, ...links },
+          Object.fromEntries(commands),
+        );
       };
       return { write, read, run };
     };
-    let session = await open({});
+    let session = await open();
     return {
       write: (files) => session.write(files),
       run: (line) => session.run(line),

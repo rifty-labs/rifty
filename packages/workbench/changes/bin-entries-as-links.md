@@ -1,0 +1,1 @@
+- The no-COI installer follows directory links before `..` in `mkdir` and `writeFile`. Nested commands such as `nodemon --exec ts-node` run the installed Node program as main.

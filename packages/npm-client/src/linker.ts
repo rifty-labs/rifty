@@ -5,7 +5,7 @@
  * tarball there. npm's Arborist decides the path (`install-tree.ts`), not here.
  */
 
-import type { Vfs } from '@riftydev/vfs';
+import { NotImplementedError, type Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionLockfileTrace } from './internal/shadow/planner.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
@@ -229,10 +229,12 @@ export async function linkInstallPackageFiles(
 /** bin-links `fixBin`: `0o777 & ~umask` on each linked bin's target. */
 const EXEC_MODE = 0o755;
 
-const shimEncoder = new TextEncoder();
+export function packageBinTarget(claim: PackageBinClaim): string {
+  return `../${claim.owner}/${claim.target}`;
+}
 
 export function packageBinShim(claim: PackageBinClaim): string {
-  return `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
+  return `#!/usr/bin/env node\nimport('${packageBinTarget(claim)}');\n`;
 }
 
 export async function linkInstallPackageBins(
@@ -246,9 +248,9 @@ export async function linkInstallPackageBins(
     const binDir = joinPath(root, claim.nodeModulesDir, '.bin');
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
-    const shimPath = joinPath(binDir, claim.command);
+    const binPath = joinPath(binDir, claim.command);
     // Real npm leaves a link here: a write would go through it, into a package's own file.
-    await vfs.rm(shimPath, { force: true });
+    await vfs.rm(binPath, { force: true });
     await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
     try {
@@ -260,11 +262,15 @@ export async function linkInstallPackageBins(
     } finally {
       await checkpoint();
     }
-    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
-    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
-    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
-    await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
-    await vfs.chmod(shimPath, EXEC_MODE);
+    try {
+      await vfs.symlink(packageBinTarget(claim), binPath);
+    } catch (error) {
+      // Per-file OPFS cannot store a link (ADR-0596).
+      if (!(error instanceof NotImplementedError && error.feature === 'opfs.files.symlink'))
+        throw error;
+      await vfs.writeFile(binPath, packageBinShim(claim));
+      await vfs.chmod(binPath, EXEC_MODE);
+    }
     await checkpoint();
   }
 }

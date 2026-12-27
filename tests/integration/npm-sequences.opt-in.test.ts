@@ -149,7 +149,7 @@ async function riftyProject(checkout: string, tier: 'coi' | 'no-coi'): Promise<P
           )
         : [],
     owner: async (name) =>
-      BIN_OWNER.exec((await read(`node_modules/.bin/${name}`)) ?? '')?.[1] ?? '?',
+      BIN_OWNER.exec(await vfs.readlink(at(`node_modules/.bin/${name}`)))?.[1] ?? '?',
     run: async (line) => {
       const { exitCode, stdout, stderr } = await shell.run(line);
       await packageAcquisitionAuthority.quiesce();

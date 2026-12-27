@@ -2,6 +2,7 @@ import { link } from '@riftydev/npm-client';
 import { syncMirror } from '@riftydev/vfs';
 import { resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { InstallMirrorVfs } from './install-mirror-vfs.ts';
 import { SyncMirrorVfs } from './sync-mirror-vfs.ts';
 
 describe('SyncMirrorVfs.writeFile — Node fs parity (sibling-drift contract vs MemoryVfs)', () => {
@@ -172,7 +173,8 @@ describe('npm-client over a tree real npm wrote', () => {
       },
     ]);
     expect(text('/p/node_modules/old/cli.js')).toBe('old');
-    expect(text('/p/node_modules/.bin/x')).toContain('../new/cli.js');
+    expect(fs.readlinkSync('/p/node_modules/.bin/x')).toBe('../new/cli.js');
+    expect(text('/p/node_modules/.bin/x')).toBe('new');
   });
 });
 
@@ -180,12 +182,16 @@ it('exports and restores links made by the async installer, including a dangling
   const { exportWorkspaceArchive, importWorkspaceArchive } = await import('./workspace-archive.ts');
   resetSyncMirror();
   const fs = new SyncMirrorVfs();
-  await fs.mkdir('/p/node_modules/.bin', { recursive: true });
-  await fs.mkdir('/p/node_modules/cli');
-  await fs.writeFile('/p/node_modules/cli/main', 'text');
-  await fs.chmod('/p/node_modules/cli/main', 0o755);
+  await link(fs, '/p', [
+    {
+      name: 'cli',
+      version: '1.0.0',
+      dependencies: {},
+      bin: { tool: 'main' },
+      files: { main: new TextEncoder().encode('text') },
+    },
+  ]);
   await fs.symlink('node_modules/.bin', '/p/commands');
-  await fs.symlink('../cli/main', '/p/commands/tool');
   await fs.symlink('../gone', '/p/commands/missing');
   const archive = exportWorkspaceArchive(syncMirror(), '/p', { exclude: [] });
   resetSyncMirror();
@@ -262,4 +268,20 @@ it('refuses an empty or NUL target and takes no name', async () => {
   await expect(fs.symlink('', '/empty')).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(fs.symlink('a\0', '/nul')).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
   expect(await fs.readdir('/')).toEqual([]);
+});
+
+it.each(['mkdir', 'writeFile'])('InstallMirrorVfs.%s walks links before ..', async (method) => {
+  resetSyncMirror();
+  const fs = new InstallMirrorVfs(undefined, new SyncMirrorVfs());
+  await fs.mkdir('/p/real/sub', { recursive: true });
+  await fs.symlink('real/sub', '/p/alias');
+  await fs.writeFile('/p/name', 'beside');
+  if (method === 'mkdir') {
+    await fs.mkdir('/p/alias/../name', { recursive: true });
+    expect((await fs.stat('/p/real/name')).isDirectory).toBe(true);
+  } else {
+    await fs.writeFile('/p/alias/../name', 'new');
+    expect(await fs.readFileText('/p/real/name')).toBe('new');
+  }
+  expect(await fs.readFileText('/p/name')).toBe('beside');
 });

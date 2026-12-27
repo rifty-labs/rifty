@@ -575,7 +575,7 @@ describe('install — package ingress preflight (ADR-0261)', () => {
         ]),
       );
     const options = { vfs, cwd: '/proj', registry: new FakeRegistry(db) };
-    const holder = () => vfs.readFileText('/proj/node_modules/.bin/shared');
+    const holder = () => vfs.readlink('/proj/node_modules/.bin/shared');
     const both = { 'a-cli': '1.0.0', 'z-cli': '1.0.0' };
     await install('root', '1.0.0', { 'a-cli': '1.0.0' }, options);
     await install('root', '1.0.0', both, options);
@@ -1109,17 +1109,13 @@ describe('install — package.json defaults', () => {
     const first = await install({ vfs, cwd: '/proj', registry: firstRegistry });
 
     expect(first.lockfile.packages['node_modules/cli']?.bin).toEqual({ cli: 'bin/cli.js' });
-    expect(await vfs.readFileText('/proj/node_modules/.bin/cli')).toBe(
-      "#!/usr/bin/env node\nimport('../cli/bin/cli.js');\n",
-    );
+    expect(await vfs.readlink('/proj/node_modules/.bin/cli')).toBe('../cli/bin/cli.js');
 
     await vfs.rm('/proj/node_modules/.bin/cli');
     const second = await install({ vfs, cwd: '/proj', registry: new FakeRegistry(db) });
 
     expect(second.lockfile.packages['node_modules/cli']?.bin).toEqual({ cli: 'bin/cli.js' });
-    expect(await vfs.readFileText('/proj/node_modules/.bin/cli')).toBe(
-      "#!/usr/bin/env node\nimport('../cli/bin/cli.js');\n",
-    );
+    expect(await vfs.readlink('/proj/node_modules/.bin/cli')).toBe('../cli/bin/cli.js');
   });
 });
 
@@ -1803,7 +1799,7 @@ describe('install — file modes (ADR-0596)', () => {
       (fsSync.statSync(`/proj/node_modules/${path}`).mode ?? 0) & 0o777;
     expect(mode('modes/run.sh')).toBe(0o744);
     expect(mode('modes/cli.js')).toBe(0o755);
-    expect(mode('.bin/modes')).toBe(0o755);
+    expect(fsSync.readlinkSync('/proj/node_modules/.bin/modes')).toBe('../modes/cli.js');
     expect(mode('modes/lib.js')).toBe(0o644);
   });
 });
@@ -1854,4 +1850,67 @@ describe('install — beside the thread’s other work (ADR-0309)', () => {
     expect(longest).toBeGreaterThan(0);
     expect(longest).toBeLessThan(atMost);
   });
+});
+
+it('[fault: torn-state] restores the link, target bytes and tree record when publishing a new bin fails', async () => {
+  const { vfs, fsSync } = createMemoryFs();
+  const cwd = '/project';
+  const bin = `${cwd}/node_modules/.bin/tool`;
+  const original = `${cwd}/node_modules/cli/main.js`;
+  const record = `${cwd}/node_modules/.package-lock.json`;
+  const db = new Map<string, Map<string, FakeRegistryEntry>>();
+  for (const name of ['cli', 'added']) {
+    const entry = await makeEntry(
+      name,
+      '1.0.0',
+      {},
+      { bin: { tool: 'main.js' }, scripts: { install: 'true' } },
+      { 'main.js': name },
+    );
+    db.set(name, new Map([['1.0.0', entry]]));
+  }
+  const registry = new FakeRegistry(db);
+  const scripts = {
+    rename: async (from: string, to: string) => fsSync.renameSync(from, to),
+    remove: (path: string) => vfs.rm(path, { recursive: true, force: true }),
+    async run({ command }: { command: string }) {
+      const { spawnSync } = await import('node:child_process');
+      const {
+        status: code,
+        signal,
+        stdout,
+        stderr,
+      } = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8', env: { PATH: '/usr/bin' } });
+      return { code, signal, stdout, stderr };
+    },
+  };
+  await vfs.mkdir(cwd);
+  const first = { cli: '1.0.0' };
+  const both = { ...first, added: '1.0.0' };
+  const run = (dependencies: Record<string, string>) =>
+    install('app', '1.0.0', dependencies, { vfs, cwd, registry, scripts });
+  await run(first);
+  await vfs.writeFile(original, 'kept');
+  await run(first);
+  const before = await vfs.readFileText(record);
+  const lock = await vfs.readFileText(`${cwd}/package-lock.json`);
+  const symlink = vfs.symlink.bind(vfs);
+  const full = Object.assign(new Error('quota'), { code: 'ENOSPC' });
+  vfs.symlink = async (target, path) => {
+    if (path === bin) {
+      expect(await vfs.readdir(`${cwd}/node_modules/.bin`)).not.toContainEqual(
+        expect.objectContaining({ name: 'tool' }),
+      );
+      throw full;
+    }
+    return symlink(target, path);
+  };
+  await expect(run(both)).rejects.toBe(full);
+  expect(await vfs.readlink(bin)).toBe('../cli/main.js');
+  expect(await vfs.readFileText(original)).toBe('kept');
+  expect(await vfs.readFileText(record)).toBe(before);
+  expect(await vfs.readFileText(`${cwd}/package-lock.json`)).toBe(lock);
+  vfs.symlink = symlink;
+  await run(both);
+  expect(await vfs.readlink(bin)).toBe('../added/main.js');
 });
