@@ -229,7 +229,7 @@ export async function provePopups(page: Page, url: string): Promise<void> {
 export async function proveHostKeepsItsOwn(page: Page, url: string): Promise<void> {
   const host = new URL(page.url()).pathname;
   const isHost = (target: Frame | Page) =>
-    target.evaluate(() => document.querySelector('script[src*="harness"]') !== null);
+    target.evaluate(() => document.querySelector('main') !== null);
   const frame = await openFrame(page, url, 'program');
   // The program shows a frame of the host's URL, stands there and links there. In this order: Chromium
   // loads no frame whose URL two of its ancestors have.

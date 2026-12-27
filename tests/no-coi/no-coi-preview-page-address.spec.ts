@@ -119,18 +119,16 @@ test('a React Router framework app hydrates at it, in dev', async ({ page }) => 
   }
 });
 
+// `react-router-serve` is refused by `startBin` (“port 3000 is not live”): a server of the app's own.
 test('a React Router framework app hydrates at it, built', async ({ page }) => {
   test.setTimeout(240_000);
-  const project = await openProject(page, pageAddressFiles('framework/'));
+  const project = await openProject(page, {
+    ...pageAddressFiles('framework/'),
+    '/node_modules/.bin/serve': "#!/usr/bin/env node\nimport('../../serve.mjs');\n",
+  });
   try {
     await project.run('react-router', ['build']);
-    // `PORT=3000 react-router-serve`: without it the program tries the port first, and `startBin`
-    // takes that for the server.
-    await project.write(
-      '/node_modules/.bin/serve-3000',
-      "#!/usr/bin/env node\nprocess.env.PORT = '3000';\nimport('../@react-router/serve/dist/cli.js');\n",
-    );
-    const url = await project.serve('serve-3000', ['./build/server/index.js'], 3000);
+    const url = await project.serve('serve', [], 3000);
     await proveFramework(page, url, REACT_ROUTER);
   } finally {
     await project.dispose();
