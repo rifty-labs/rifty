@@ -46,7 +46,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
-| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
+| Vitest 5 and 4 on Vite 7: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2 and 4.1.12 on vite 7.3.8: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). Slower to start a test file, 1.5–2.5 s each on the development server (AMD 9950X, 2026-12-27), so Vitest 5 adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
 | Vite 8 | ❌ | `npm install` refuses the newest (`Not implemented: lightningcss.version`, for its `lightningcss ^1.33.0`). Its Rolldown needs threads: Vite 8.0.16 installs, and `vitest run` exits 1 with `Not implemented: worker_threads.Worker` (`backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) |
 | `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
 | Vitest 3 | ❌ | No test runs: with 3.2.7 on Vite 7 each file fails on a `TypeError` in its pool |

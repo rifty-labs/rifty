@@ -10,12 +10,16 @@ const root = process.cwd().replaceAll('\\', '/');
 const LINES = ['npm test', 'cp broken.txt broken.test.ts && npm test'];
 const FILES = ['vitest.config.ts', 'sum.ts', 'sum.test.ts', 'packages.test.ts', 'broken.txt'];
 
-/** Test files finish in any order; rifty's npm prints no `> name` line of its own. */
+/**
+ * Test files finish in any order; rifty's npm prints no `> name` line of its own; how long the workers
+ * took to start, and Vitest 5's advice from it, is timing.
+ */
+const LEFT_OUT = /^(?:$|> | *Isolate {2}| *at least ~)/;
 const lines = (run: Run) => ({
   ...run,
   out: run.out
     .split('\n')
-    .filter((line) => line !== '' && !line.startsWith('> '))
+    .filter((line) => !LEFT_OUT.test(line))
     .sort(),
 });
 
