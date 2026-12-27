@@ -325,6 +325,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   let terminalFs: FsSync = authority;
   const { npmImageUrl } = config;
   const npmImageMode = config.npmImageMode ?? 'replace';
+  const originalNpm = !!npmImageUrl && npmImageMode === 'replace';
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   const guestFileSystem = (projectRoot: string) =>
@@ -425,9 +426,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             request.projectRoot,
             packageFs,
           );
-          // Saved files always go through the protected restore path (ADR-0635).
-          const originalNpm = !!npmImageUrl && npmImageMode === 'replace';
-          return originalNpm || (!request.saved && acquisition.installOnRun === true)
+          // The opt-in leaves saved projects on ADR-0635's protected restore path.
+          const defer =
+            !request.saved && acquisition.mode === 'registry' && acquisition.installOnRun;
+          return originalNpm || defer
             ? packageState.activateAndEnsure({
                 ...project,
                 firstMaterialization: { kind: 'install' },
