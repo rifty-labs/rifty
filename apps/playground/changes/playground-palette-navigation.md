@@ -1,0 +1,1 @@
+- Speed up command palette filtering and keyboard navigation in large workspaces.
