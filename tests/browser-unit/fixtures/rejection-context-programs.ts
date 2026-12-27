@@ -256,6 +256,41 @@ passes('builder, awaited', async () => { await { then(a, b) { T('query', bad, ne
 `,
     NAMED,
   ),
+  // What an async function returns after a suspension: the engine's `then` of it, and nobody else's.
+  store(
+    'of-a-returned-promise',
+    `const held = () => { let give; const p = new Promise((...both) => { give = both; }); return [p, ...give]; };
+const later = (turns, fn) => { let after = Promise.resolve(); while (turns--) after = after.then(() => {}); after.then(() => { fn(); }); };
+const reads = (name) => function () { const read = name + ': ' + als.getStore(); if (!seen.includes(read)) seen.push(read); }.bind(null);
+const throws = () => { throw new Error('thrown'); };
+const returns = {
+  given: (p) => async () => { await 0; return p; },
+  'finally return': (p) => async () => { try { await 0; return p; } finally { return; } },
+  'finally break': (p) => async () => { while (true) try { await 0; return p; } finally { break; } },
+  'finally throws': (p) => async () => { try { await 0; return p; } finally { throws(); } },
+  'finally throws, returned': (p, one = 1) => async () => { try { try { await 0; return p; } finally { throws(); } } catch { return one; } },
+};
+// Asked by others in every job around the function's end, and long after it. From callbacks made before any run: they have no frame.
+for (const name in returns) for (let turns = 0; turns < 8; turns++) for (const other of [undefined, 'other']) setImmediate(() => {
+  const p = Promise.resolve(), ask = () => { p.then(reads(name + ' asked by ' + other)); };
+  later(turns, other ? () => T(other, ask) : ask);
+  T('function', returns[name](p)).catch(() => {});
+});
+const kept = Promise.resolve();
+setTimeout(() => kept.then(reads('finally throws, caught')), 50);
+setImmediate(() => T('function', async () => { try { try { await 0; return kept; } finally { throws(); } } catch {} }));
+const [asked, , lost] = held(), other = Promise.withResolvers();
+N('asked', T('asked', async () => { await 0; return asked; }));
+N('other', other.promise);
+later(4, () => asked.then(other.resolve, other.reject));
+setTimeout(() => lost(new Error('lost')), 5);
+const fails = async () => { await null; throw new Error('new'); };
+N('cleaned', T('cleaned', async () => { try { await 0; return fails(); } finally { try { await fails(); } catch {} } }));
+N('may jump', T('may jump', async () => { while (true) try { await 0; return fails(); } finally { await 0; if (!throws) break; } }));
+N('from a loop', T('from a loop', async () => { for await (const x of (async function* () { try { yield 1; } finally { await 0; } })()) return fails(); }));
+`,
+    NAMED,
+  ),
   // A pool that lost its connection: rifty may lose the store of a query passed on by hand.
   store(
     'of-one-error-by-hand',
@@ -274,9 +309,24 @@ const [second, left] = by('left');
 N('left A', T('A', async () => { await second(); }));
 N('left B', T('B', async () => { await left(); }));
 N('left C', T('C', async () => { await second(); }));
-const down = async () => { throw closed; }, closed = new Error('closed');
-N('closed A', T('A', down));
-T('B', async () => Promise.allSettled([T('inner', down)]));
+// Three that ask at once: a pool's query, one connection, a function that throws one error.
+const passes = (ask) => new Promise((resolve, reject) => { ask().then(resolve, reject); });
+const three = (name, ask, wait) => { N(name + ' A', T('A', async () => { await ask(); })); T('B', async () => { try { await ask(); } catch {} }); N(name + ' C', T('C', async () => { await wait(ask); })); };
+const all = [], gone = new Error('gone');
+three('pool', () => new Promise((_, reject) => all.push(reject)), (ask) => ask());
+setTimeout(() => { for (const reject of all) reject(gone); }, 5);
+// Of a pool's three only one is not caught.
+const some = [], asks = () => new Promise((_, reject) => some.push(reject));
+N('one of three', T('A', async () => { await asks(); }));
+for (const name of ['B', 'C']) T(name, async () => { try { await asks(); } catch {} });
+setTimeout(() => { const e = new Error('gone'); for (const reject of some) reject(e); }, 5);
+const closed = new Error('closed');
+let connection;
+three('connection', () => connection ??= (async () => { await 0; throw new Error('refused'); })(), passes);
+three('thrown', async () => { await 0; throw closed; }, passes);
+const stopped = new Error('stopped'), stop = async () => { throw stopped; };
+N('stopped A', T('A', stop));
+T('B', async () => Promise.allSettled([T('inner', stop)]));
 `,
     NAMED,
   ),

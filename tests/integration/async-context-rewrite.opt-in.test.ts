@@ -72,7 +72,8 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
                 got.map((store, n) => (store === 'undefined' && !exact ? stores[n] : store)),
               ]).toEqual([text, stores]);
           });
-        expect(same).toBeGreaterThan(4_000);
+        // A pool's error is of several stores, so most of it is told in none.
+        expect(same).toBeGreaterThan(errors === 'one' && kind === 'pool' ? 1_000 : 4_000);
       },
       600_000,
     );

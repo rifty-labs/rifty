@@ -1,6 +1,5 @@
 import { primordials } from '../primordials/node-primordials.ts';
 import {
-  Returned,
   enqueueMicrotask,
   handled,
   isObject,
@@ -108,6 +107,8 @@ class State {
   f: object | null | 0 | undefined = undefined;
   /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
+  /** The promise it returns, unless a `finally` does otherwise. */
+  q: object | undefined = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
@@ -129,7 +130,7 @@ class State {
   /** `catch` of a `try` that may suspend: the function goes on, with what it caught. */
   d(reason: unknown): void {
     recover(this);
-    if (cell.active && this.v) handled(reason, this.v, this);
+    if (cell.active && this.v) handled(reason, this.v);
     this.v = undefined;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
@@ -141,7 +142,8 @@ class State {
   /** The function throws: its promise is rejected in this frame. */
   o(reason: unknown): unknown {
     this.d(reason);
-    return rejects(reason, this);
+    this.q = undefined;
+    return rejects(reason);
   }
   /** The function is over, however it ended. */
   get x(): unknown {
@@ -211,6 +213,7 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
+  if (state.q !== undefined) returns(state.q, cell.c);
   if (state.f !== undefined && cell.n === 0) cell.c = null;
 }
 
@@ -230,17 +233,23 @@ class Operand {
 }
 
 /**
- * What an async function returns: a native promise too, the engine calls its `then` in a job.
- * `suspended`: the function did, so it may be its own promise. A class apart: one for both and V8
- * inlines neither.
+ * What an async function returns: a native promise too, the engine calls its `then` in a job. With
+ * `state` the function may have suspended, so it may be its own promise, which the engine tells: it
+ * gets it as it is. A class apart: one for both
+ * and V8 inlines neither.
  */
 class Given {
   ª: unknown;
-  constructor(value: unknown, suspended?: 0) {
+  constructor(value: unknown, state?: State) {
+    if (state !== undefined) state.q = undefined;
     if (!cell.active) this.ª = value;
     else if (!isPromise(value) || getPrototypeOf(value) !== NativePromise.prototype)
       this.ª = inFrame(value);
-    else this.ª = suspended === 0 ? Returned.in(value, cell.c) : rejecting(value, cell.c);
+    else if (state === undefined) this.ª = rejecting(value, cell.c);
+    else {
+      this.ª = value;
+      state.q = value;
+    }
   }
 }
 const rejecting = (promise: object, frame: object | null): object => ({
@@ -312,7 +321,7 @@ function iterate(
         // Closed by a body that threw: the engine takes this one's rejection and tells nobody.
         else if (isPromise(awaited))
           primordials.PromisePrototypeThen(awaited, undefined, (reason) =>
-            handled(reason, awaited, null),
+            handled(reason, awaited),
           );
         return handed;
       };
@@ -439,12 +448,11 @@ function framed(value: object, then: Callback, frame: { f: object | null }, awai
     then(resolve: Callback, reject: Callback): unknown {
       cell.c = frame.f;
       let open = true;
-      const settles =
-        (settle: Callback, note: (value: unknown) => unknown) => (result: unknown) => {
-          if (open && !awaited) note(result);
-          open = false;
-          settle(result);
-        };
+      const settles = (settle: Callback, note: Callback) => (result: unknown) => {
+        if (open && !awaited) note(result);
+        open = false;
+        settle(result);
+      };
       try {
         return apply(then, value, [settles(resolve, () => {}), settles(reject, rejects)]);
       } catch (error) {
@@ -542,12 +550,9 @@ export function rejectedHere<T>(promise: T): T {
   return promise;
 }
 
-/** The reason a reaction took and hands on now. */
-let passing: unknown;
-
 /** A promise nobody can name is rejected with `reason` next, in this frame. */
-function rejects(reason: unknown, by: State | null = null): unknown {
-  if (cell.active) noteRejection(reason, cell.c, by, reason === passing);
+function rejects(reason: unknown): unknown {
+  if (cell.active) noteRejection(reason, cell.c);
   return reason;
 }
 
@@ -566,10 +571,7 @@ function reaction(fn: unknown, derived: { p?: unknown }, of?: object): Callback 
     cell.c = frame;
     let fails = true;
     try {
-      if (of !== undefined) {
-        handled(value, of, null);
-        passing = value;
-      }
+      if (of !== undefined) handled(value, of);
       // The engine's own answer to a rejection nobody takes here.
       if (typeof fn !== 'function') throw value;
       const result = inFrame(fn(value));
@@ -578,7 +580,6 @@ function reaction(fn: unknown, derived: { p?: unknown }, of?: object): Callback 
     } finally {
       if (fails && isPromise(derived.p)) rejected.set(derived.p, cell.c);
       cell.c = null;
-      passing = undefined;
     }
   };
 }
@@ -594,13 +595,26 @@ function chain(then: Callback, promise: unknown, onFulfilled: unknown, onRejecte
   return derived.p;
 }
 
-/** The engine's own call for a promise an async function returned: the function's is rejected with it. */
+/** What a function gave the engine to resolve it with: the job after this one calls its `then`. */
+let adopts: { p: object; f: object | null } | undefined;
+
+/** The function ends here with `promise`: nothing gets between this job and the engine's. */
+function returns(p: object, f: object | null): void {
+  enqueueMicrotask(() => {
+    adopts = { p, f };
+    enqueueMicrotask(() => {
+      adopts = undefined;
+    });
+  });
+}
+
+/** The engine's own call for such a promise: the function's is rejected with it. */
 function adopted(then: Callback, promise: unknown, resolve: unknown, reject: unknown): unknown {
-  if (cell.c !== null || typeof resolve !== 'function' || typeof reject !== 'function') return;
-  if (!Returned.has(promise)) return;
-  if (primordials.FunctionPrototypeToString(resolve) !== 'function () { [native code] }') return;
-  cell.c = Returned.out(promise);
-  const derived = chain(then, promise, resolve, (reason: unknown) => reject(rejects(reason)));
+  if (adopts === undefined || adopts.p !== promise) return;
+  cell.c = adopts.f;
+  adopts = undefined;
+  const settle = reject as Callback;
+  const derived = chain(then, promise, resolve, (reason: unknown) => settle(rejects(reason)));
   cell.c = null;
   return derived;
 }

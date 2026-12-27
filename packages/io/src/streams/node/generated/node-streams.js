@@ -3019,16 +3019,16 @@ async function every(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*
 
 async function find(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   {/*\u00AA*/try{/*\u00AA*/for await (const result of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
-    return new(\u00AA.q)( result,0).\u00AA;
+    return new(\u00AA.q)( result,\u00AAc).\u00AA;
   }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
-  return new(\u00AA.q)( undefined,0).\u00AA;
+  return new(\u00AA.q)( undefined,\u00AAc).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 async function forEach(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   validateFunction(fn, 'fn');
   async function forEachFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
-    return new(\u00AA.q)( kEmpty,0).\u00AA;
+    return new(\u00AA.q)( kEmpty,\u00AAc).\u00AA;
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
   // eslint-disable-next-line no-unused-vars
   {/*\u00AA*/try{/*\u00AA*/for await (const unused of  \u00AA.i(map.call(this, forEachFn, options),"map.call(...) is not a function or its return value is not async iterable",\u00AAc)){/*\u00AA*/\u00AAc.b;try{;}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
@@ -3038,9 +3038,9 @@ function filter(fn, options) {
   validateFunction(fn, 'fn');
   async function filterFn(value, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     if (new(\u00AA.a)(await new(\u00AA.w)( fn(value, options),\u00AAc).\u00AA,\u00AAc)?.\u00AA) {
-      return new(\u00AA.q)( value,0).\u00AA;
+      return new(\u00AA.q)( value,\u00AAc).\u00AA;
     }
-    return new(\u00AA.q)( kEmpty,0).\u00AA;
+    return new(\u00AA.q)( kEmpty,\u00AAc).\u00AA;
   }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
   return map.call(this, filterFn, options);
 }
@@ -3096,7 +3096,7 @@ async function reduce(reducer, initialValue, options) {const \u00AAc=new \u00AA.
   }catch(\u00AAe){throw \u00AAc.t(\u00AAe)} finally {\u00AAc.r;
     ac.abort();
   }
-  return new(\u00AA.q)( initialValue,0).\u00AA;
+  return new(\u00AA.q)( initialValue,\u00AAc).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 async function toArray(options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
@@ -3114,7 +3114,7 @@ async function toArray(options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     }
     ArrayPrototypePush(result, val);
   }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
-  return new(\u00AA.q)( result,0).\u00AA;
+  return new(\u00AA.q)( result,\u00AAc).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 function flatMap(fn, options) {

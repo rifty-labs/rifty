@@ -2336,7 +2336,7 @@ ${kMultilinePrompt.description}`
                 data = new \u00AA.a(await new \u00AA.w(fs.promises.readFile(this[kHistoryPath], "utf8"), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
               } catch (err) {
                 \u00AAc.d(err);
-                return new \u00AA.q(this[kHandleHistoryInitError](err, onReadyCallback), 0).\u00AA;
+                return new \u00AA.q(this[kHandleHistoryInitError](err, onReadyCallback), \u00AAc).\u00AA;
               }
               if (data) {
                 this[kHistory] = RegExpPrototypeSymbolSplit(/\r?\n+/, data, this[kSize]);
@@ -2358,7 +2358,7 @@ ${kMultilinePrompt.description}`
               new \u00AA.a(await new \u00AA.w(this[kFlushHistory](), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
             } catch (err) {
               \u00AAc.d(err);
-              return new \u00AA.q(this[kHandleHistoryInitError](err, onReadyCallback), 0).\u00AA;
+              return new \u00AA.q(this[kHandleHistoryInitError](err, onReadyCallback), \u00AAc).\u00AA;
             }
           } catch (\u00AAe) {
             throw \u00AAc.o(\u00AAe);

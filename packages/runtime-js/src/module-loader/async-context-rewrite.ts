@@ -8,7 +8,8 @@
 //   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª
 //   yield X        new(ª?.a)(yield new(ª.w)(X,ªc,1).ª,ªc)?.ª  async generators
 //   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
-//   return X       return new(ª.q)(X).ª                       async functions; `(X,0)` in one that suspends
+//   return X       return new(ª.q)(X).ª                       async functions; `(X,ªc)` in one that suspends,
+//                                                             but under a `finally` that may jump
 //   catch (e) {…}  catch (e) {ªc.d(e);…}                      when the try can suspend; `(ªe/*ª*/)` where it has no name
 //   try {…} catch ({ a }) {…}
 //                  try{ /*ª*/try {…}catch(ªe){throw ªc.t(ªe)}} catch ({ a }) {ªc.r;…}
@@ -141,6 +142,8 @@ interface Scope {
   suspends: boolean;
   /** The wraps of what its `return`s give. */
   readonly returns?: number[];
+  /** It holds a `return`, `break` or `continue`. */
+  jumps?: boolean;
   /** Its body cannot be a block: not rewritten, so it loses the store. */
   readonly skipped?: boolean;
 }
@@ -360,7 +363,7 @@ export function collectAsyncContextWraps(
     const at = wraps.length;
     wraps.push({ start: body.start, end: body.end, open: '', close: '' });
     walk(block ? statements : body, scope);
-    if (scope.suspends) scope.returns?.forEach(suspended);
+    if (scope.suspends) for (const at of scope.returns ?? []) suspended(at);
     if (scope.suspends || (scope.async && statements.length > 0)) {
       const open = !scope.suspends ? THROWS : scope.generator ? GENERATOR_OPEN : OPEN;
       wraps[at] = {
@@ -375,7 +378,7 @@ export function collectAsyncContextWraps(
   /** The operand of a `return` in a function that suspends. */
   function suspended(at: number): void {
     const { close, ...operand } = wraps[at] as EsmWrap;
-    wraps[at] = { ...operand, close: close.replace(').ª', ',0).ª') };
+    wraps[at] = { ...operand, close: close.replace(').ª', ',ªc).ª') };
   }
 
   function suspend(scope: Scope): void {
@@ -439,7 +442,12 @@ export function collectAsyncContextWraps(
           }
         }
         break;
+      case 'BreakStatement':
+      case 'ContinueStatement':
+        scope.jumps = true;
+        break;
       case 'ReturnStatement': {
+        scope.jumps = true;
         const argument = node.argument as Node | null;
         if (scope.async && argument) {
           if (scope.generator) {
@@ -458,6 +466,7 @@ export function collectAsyncContextWraps(
         const handler = node.handler as Node | null;
         const finalizer = node.finalizer as Node | null;
         const outer = scope.suspends;
+        const before = scope.returns?.length ?? 0;
         scope.suspends = false;
         // Placeholders, as a function's: what the `try` with its handler threw, what its block did.
         const at = wraps.length;
@@ -484,7 +493,12 @@ export function collectAsyncContextWraps(
               : { ...none, close: TELL };
             enter(finalizer);
           }
+          const within = scope.returns?.length;
+          const { jumps } = scope;
+          scope.jumps = false;
           walk(finalizer, scope);
+          if (scope.jumps) scope.returns?.splice(before, (within ?? 0) - before);
+          scope.jumps ||= jumps;
         }
         scope.suspends ||= outer;
         return;

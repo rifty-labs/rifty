@@ -966,7 +966,8 @@
       "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "rejection-store-of-a-returned-promise": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -2052,7 +2053,8 @@
       "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nclosed A: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "rejection-store-of-a-returned-promise": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -3132,6 +3134,7 @@
       "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "rejection-store-of-a-returned-promise": "node"
   }
 }
