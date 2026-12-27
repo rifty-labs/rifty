@@ -429,6 +429,222 @@ http.createServer((q, s) => {
     });
   });
 
+/** A forked child that keeps what its parent's end looks like, served on SIDE; it prints `KID`. */
+const KEEPING_KID = `const got = { heard: [], input: '', inputEnded: false };
+process.on('message', (m) => got.heard.push(m));
+process.stdin.on('data', (d) => { got.input += d; });
+process.stdin.on('end', () => { got.inputEnded = true; });
+process.on('error', (e) => { got.error = e.code; });
+const back = setInterval(() => process.connected && process.send('back'), 50);
+process.on('disconnect', () => {
+  got.heard.push('disconnect');
+  got.connected = process.connected;
+  clearInterval(back);
+  process.send('after', (e) => { got.sendCallback = e?.code; });
+  process.send('after');
+});
+require('node:http').createServer((q, s) => s.end(JSON.stringify(got))).listen(${SIDE}, () => console.log('KID'));`;
+/**
+ * Node 24.16.0, its parent SIGKILLed past `send('early')` and `stdin.write('early')`
+ * (`fork(kid, { stdio: ['pipe', 'inherit', 'inherit', 'ipc'] })`): that message, then one
+ * 'disconnect'; `connected` false, `send` ERR_IPC_CHANNEL_CLOSED (to the callback; 'error' without
+ * one); its input ends; it lives on.
+ */
+const KILLED_PARENT_KID = {
+  heard: ['early', 'disconnect'],
+  input: 'early',
+  inputEnded: true,
+  connected: false,
+  sendCallback: 'ERR_IPC_CHANNEL_CLOSED',
+  error: 'ERR_IPC_CHANNEL_CLOSED',
+};
+
+test("stopResident(): its child hears the dead parent's end as a killed parent's, whatever the dead program does", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // The child is read at the stop and again past 1.5 s after `/arm`, when the dead program has tried
+  // its handle's whole IPC surface; its listener keeps what the child still sends it.
+  const cli = `const later = () => new Promise((r) => scheduler.postTask(r, { delay: 1500 }));
+const heard = (globalThis.heard = []);
+const kid = require('node:child_process').fork('/res/kid.js', { stdio: ['pipe', 'inherit', 'inherit', 'ipc'] });
+kid.on('message', (m) => heard.push(m));
+kid.on('error', () => {});
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/arm') return s.end('ok');
+  // A write the flush waits on (\`hold\`): the dead realm runs on meanwhile.
+  require('node:fs').writeFileSync('/res/armed.txt', 'armed');
+  kid.send('early');
+  kid.stdin.write('early');
+  later().then(() => {
+    const tried = {};
+    for (const [name, verb] of Object.entries({
+      connected: () => kid.connected,
+      send: () => kid.send('late'),
+      disconnect: () => kid.disconnect(),
+      kill: () => kid.kill(),
+      'stdin.write': () => kid.stdin.write('late'),
+      'stdin.end': () => kid.stdin.end(),
+      unref: () => kid.unref(),
+      ref: () => kid.ref(),
+    }))
+      try { tried[name] = String(verb()); } catch (error) { tried[name] = error?.code ?? String(error); }
+    globalThis.heardAtTry = heard.length;
+    globalThis.tried = tried;
+  });
+  s.end('armed ' + Date.now());
+}).listen(${PORT});`;
+  await page.evaluate(
+    async ({ root, cli, kid, port, side, hold }) => {
+      const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const open = (namespace: string) =>
+        sdk.createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { namespace, persistence: 'required' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+      const sandbox = await open('kit-stop-ipc');
+      const client = await open('kit-stop-ipc-client');
+      const printed: string[] = [];
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout') printed.push(event.chunk ?? '');
+      });
+      await sandbox.fs.writeFile('/res/kid.js', kid);
+      await sandbox.fs.writeFile('/res/node_modules/w/cli.js', cli);
+      await sandbox.fs.writeFile(
+        '/res/node_modules/.bin/w',
+        "#!/usr/bin/env node\nimport('../w/cli.js');\n",
+      );
+      await sandbox.toolchain.startBin({
+        cwd: '/res',
+        binPath: '/res/node_modules/.bin/w',
+        args: [],
+        port,
+      });
+      for (
+        const end = Date.now() + 20000;
+        !printed.join('').includes('KID');
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      )
+        if (Date.now() > end) throw new Error('no child');
+      if (!(await sandbox.runtime.eval(hold)).ok) throw new Error('native boundary patch failed');
+      const told: string[] = [];
+      client.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout') told.push(event.chunk ?? '');
+      });
+      if (
+        !(
+          await client.runtime.eval(
+            `console.log(await (await fetch('http://127.0.0.1:${port}/arm')).text())`,
+          )
+        ).ok
+      )
+        throw new Error('not armed');
+      const at = Number(told.join('').split(' ')[1]);
+      const waiting = sandbox.stopResident();
+      const kept = {
+        sandbox,
+        client,
+        told,
+        waiting,
+        settled: false,
+        atStop: undefined as unknown,
+        readBeforeTry: false,
+      };
+      void waiting.finally(() => {
+        kept.settled = true;
+      });
+      // The child as the stop leaves it: read until it has heard the end, short of the dead
+      // program's try.
+      let atStop: { heard: string[] };
+      do {
+        const from = told.length;
+        await client.runtime.eval(
+          `console.log(await (await fetch('http://127.0.0.1:${side}/')).text())`,
+        );
+        atStop = JSON.parse(told.slice(from).join(''));
+      } while (!atStop.heard.includes('disconnect') && Date.now() < at + 1200);
+      kept.atStop = atStop;
+      kept.readBeforeTry = Date.now() < at + 1500;
+      Object.assign(globalThis, { kept });
+    },
+    {
+      root,
+      cli,
+      kid: KEEPING_KID,
+      port: PORT,
+      side: SIDE,
+      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 4000 })));`,
+    },
+  );
+  const old = await (async () => {
+    for (const worker of page.workers())
+      if (await worker.evaluate(() => 'heard' in globalThis).catch(() => false)) return worker;
+    throw new Error('the old Worker is gone');
+  })();
+  // What the dead program tried, and what its listener heard 500 ms past that.
+  const parent = await old.evaluate(async () => {
+    const realm = globalThis as unknown as {
+      tried?: unknown;
+      heard: unknown[];
+      heardAtTry: number;
+    };
+    while (realm.tried === undefined)
+      await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
+    await new Promise((r) => scheduler.postTask(r, { delay: 500 }));
+    return { tried: realm.tried, heardPastTry: realm.heard.length - realm.heardAtTry };
+  });
+  const after = await page.evaluate(async (side) => {
+    const { kept } = globalThis as unknown as {
+      kept: {
+        sandbox: { dispose(): Promise<unknown> };
+        client: {
+          dispose(): Promise<unknown>;
+          runtime: { eval(code: string): Promise<{ ok: boolean }> };
+        };
+        told: string[];
+        waiting: Promise<{ unflushedWrites: boolean }>;
+        settled: boolean;
+        atStop: unknown;
+        readBeforeTry: boolean;
+      };
+    };
+    const from = kept.told.length;
+    await kept.client.runtime.eval(
+      `console.log(await (await fetch('http://127.0.0.1:${side}/')).text())`,
+    );
+    const kid = JSON.parse(kept.told.slice(from).join(''));
+    const inWait = !kept.settled;
+    const report = await kept.waiting;
+    void kept.client.dispose();
+    void kept.sandbox.dispose();
+    const { atStop, readBeforeTry } = kept;
+    return { unflushed: report.unflushedWrites, readBeforeTry, inWait, atStop, kid };
+  }, SIDE);
+  expect({ ...parent, ...after }).toEqual({
+    tried: {
+      connected: 'false',
+      send: 'false',
+      disconnect: 'undefined',
+      kill: 'RIFTY_PROCESS_EXIT',
+      'stdin.write': 'false',
+      'stdin.end': '[object Object]',
+      unref: 'undefined',
+      ref: 'undefined',
+    },
+    heardPastTry: 0,
+    unflushed: false,
+    readBeforeTry: true,
+    inWait: true,
+    atStop: KILLED_PARENT_KID,
+    kid: KILLED_PARENT_KID,
+  });
+});
+
 test('stopResident(): past the stop every way out of the dead program goes nowhere', async ({
   page,
 }) => {
@@ -784,7 +1000,8 @@ test('stopResident(): a child process is not ended at the stop; its fs requests 
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   // Declared (PR 2 ends children at the stop; backlog flush-wait-serves-sibling-realms): a child's
-  // server still answers until the page's end. Its writes reach the owner's store: the first past
+  // server still answers until the page's end; a forked one's too, its IPC ended at the stop (its
+  // child hears the dead parent's end…). Its writes reach the owner's store: the first past
   // the stop gets no answer (the writer, held in it, answers nothing either), so it sees no error;
   // each write it saw done is on disk.
   const cli = `const { spawn } = require('node:child_process');

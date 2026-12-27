@@ -14,8 +14,9 @@ Found in the cross-review of PR #1754; the owner realm's part is closed by ADR-0
 `tests/no-coi/sdk-dispose-flush.fault.spec.ts` "… wait:" flipped). Left, declared by the manager
 (2026-12-27, PR 1 of quiesce-before-flush): a child process realm serves its own ports to siblings
 (`no-coi-child-entry.ts` net builtins), and nothing ends it at the stop. Its fs requests past the stop get
-no answer (it waits in the first, lands nothing, sees no error), so only a child that does not write keeps
-serving. Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): a child process is not ended at the stop …"
+no answer (it waits in the first, lands nothing, sees no error; a page busy past the 30 s total bound:
+the Service Worker's relay fails it 30 s in, `child filesystem transport failed (504); mutation outcome
+unknown`), so only a child that does not write keeps serving; a forked one too, its IPC ended at the stop. Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): a child process is not ended at the stop …"
 (`during: { fetched: 'child', bound: 'EADDRINUSE' }`).
 
 What would close it: the owner ends its children at the stop, before the barrier, with ADR-0548's

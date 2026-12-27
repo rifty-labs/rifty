@@ -20,11 +20,23 @@ it('in one turn: only fs answers reach the page, the store takes no new write wh
   vi.stubGlobal('self', { postMessage: (message: { type: string }) => posted.push(message.type) });
   const { ownGuest, stopOwner } = await import('./no-coi-owner-stop.ts');
   const died: string[] = [];
-  ownGuest({ stopGuest: () => died.push('installed') });
+  // Its death's own last write: the store is sealed ahead of it.
+  const dying: unknown[] = [];
+  ownGuest({
+    stopGuest: () => {
+      died.push('installed');
+      try {
+        fsSync.writeFileSync('/a/dying.txt', new Uint8Array([3]));
+      } catch (error) {
+        dying.push((error as { code?: unknown }).code);
+      }
+    },
+  });
 
   // The store the owner passes: its install composition's over the realm's.
   stopOwner(createNoCoiInstallContext().applicationFs);
   expect(died).toEqual(['installed']);
+  expect(dying).toEqual(['EPERM']);
   for (const type of ['toolchain-result', 'stdout', 'toolchain-terminal', 'fs-result'])
     self.postMessage({ type });
   expect(posted).toEqual(['fs-result']);
@@ -36,8 +48,29 @@ it('in one turn: only fs answers reach the page, the store takes no new write wh
   expect((await flushing).total).toBe(0);
   expect(batches.flat()).toContain('/a/pending.txt');
   expect(batches.flat()).not.toContain('/a/late.txt');
+  expect(batches.flat()).not.toContain('/a/dying.txt');
   // A program that installs after the stop dies as it installs.
   ownGuest({ stopGuest: () => died.push('later') });
   expect(died).toEqual(['installed', 'later']);
+  vi.unstubAllGlobals();
+});
+
+it('a stop ahead of the program seals the store all the same', async () => {
+  vi.resetModules();
+  const { installOpfsFs: install } = await import('@riftydev/vfs/internal/opfs');
+  const batches: string[][] = [];
+  const { fsSync } = await install(
+    nativeReplica(async () => {}, batches),
+    { layout: 'replica' },
+  );
+  vi.stubGlobal('self', { postMessage: () => {} });
+  const { stopOwner } = await import('./no-coi-owner-stop.ts');
+  const { createNoCoiInstallContext: compose } = await import('./no-coi-install-context.ts');
+  stopOwner(compose().applicationFs);
+  expect(() => fsSync.writeFileSync('/early.txt', new Uint8Array([1]))).toThrow(
+    expect.objectContaining({ code: 'EPERM' }),
+  );
+  await fsSync.flush();
+  expect(batches.flat()).not.toContain('/early.txt');
   vi.unstubAllGlobals();
 });

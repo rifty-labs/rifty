@@ -1,3 +1,3 @@
 - A toolchain Worker's fs lane takes `stop` (`stopGuest()`, also on what `close()` returns): the page's probe before its final flush (ADR-0697). The no-COI owner answers no child fs request after it.
 - A channel of rifty's own (ports, loopback, preview) opened after the program died is refused: a dead program's loopback `fetch` or request no longer reaches another realm.
-- A program that died of a signal sends its child no IPC message (`child.send` unwinds): the no-COI owner's children are same-realm, whose channel the death does not end.
+- A no-COI owner's program dead at the stop ends its children's IPC as a Worker child's parent does: the child hears one `disconnect`, its `connected` is `false`, and the dead program's `send`/`disconnect` reach it no more (before: the channel stayed open).

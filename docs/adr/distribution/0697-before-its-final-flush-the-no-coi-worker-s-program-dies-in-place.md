@@ -30,14 +30,18 @@ Within the wait the old resident answered other realms and held its port (backlo
      every mutation's first line asks it (`EPERM`). The drain, HEAD commit and `flush` do not
      go through it: `commit()` asks only the writer guard, released after the settled barrier;
    - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
-     it until the realm ends (nested Workers end with it, ADR-0548);
+     it until the realm ends (nested Workers end with it, ADR-0548), or, a page busy past the 30 s total
+     bound, gets the Service Worker relay's failure 30 s into it (`child filesystem transport failed
+     (504); mutation outcome unknown`);
    - the program dies, as a child realm's at its death (ADR-0651): the mirror unwinds every fs call with
      the exit signal (the store's `flush` stays); the net ends every port, claim, path and connection of
      the realm and lets the realm's lock go (`leaveRealm()`, called, not a hook): without a table of ports
      a peer tells the end of a connection by that lock alone; `guestDied()` last: its timers, immediates
-     and stdin stop, its egress, `listen` and `child.send` unwind (an owner's child is same-realm: its IPC
-     does not end at the death, as a Worker child's does). A program that installs after the stop dies as
-     it installs;
+     and stdin stop, its egress and `listen` unwind; its children's input and IPC end (ADR-0651's dead
+     parent, now also for the owner's child, whose handle is the kernel's same-realm kind: its Worker runs
+     apart): the child hears one `disconnect`, as Node's child of a killed parent, and the handle is
+     disconnected, so the dead program's `send`/`disconnect` deliver nothing. A program that installs
+     after the stop dies as it installs;
    - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
      `self.close()`): the page's flush may come late, the page terminates it after.
 3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. ADR-0651's
@@ -56,8 +60,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
 - Child-process realms are not ended at the stop: their servers answer the origin's other realms until
-  terminate (declared row; backlog `flush-wait-serves-sibling-realms`, narrowed). Their writes land nothing
-  past it.
+  terminate (declared row; backlog `flush-wait-serves-sibling-realms`, narrowed), a forked one's too (its
+  IPC ended, its server holds it). Their writes land nothing past it.
 - A guest's loop of host promises (digests back to back) holds the stop's message until it yields: the stop
   is when the Worker takes it; what ran before it is flushed.
 - The owner's hooks are close, abort and end calls that do not throw; the net's end runs before

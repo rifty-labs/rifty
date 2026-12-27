@@ -4,7 +4,7 @@ status: draft
 title: A program that runs in the embedder's own Worker (no-COI project command, `runBin`, `runtime.eval`) sees the browser's global names
 created: 2026-11-17
 why: environment detection by global presence (`typeof self`, `scheduler`) picks browser branches real Node never takes; sinon's fake timers fail there
-sources: [docs/adr/runtime-js/0675-a-guest-program-s-global-object-has-node-s-names.md, docs/public/compat/process.md, tests/browser-unit/builtin-lists.spec.ts]
+sources: [docs/adr/runtime-js/0675-a-guest-program-s-global-object-has-node-s-names.md, docs/adr/distribution/0697-before-its-final-flush-the-no-coi-worker-s-program-dies-in-place.md, docs/public/compat/process.md, tests/browser-unit/builtin-lists.spec.ts]
 code: [packages/runtime-js/src/runtime-program.ts, packages/runtime-js/src/internal/guest-realm.ts]
 ---
 
@@ -38,6 +38,14 @@ printed: `queueMicrotask`, `structuredClone`, `atob`, `btoa`, `crypto`, `navigat
 2026-12-26: jest 30.5.2's node environment is such a package. Its global inherits from the realm's, so
 `_global.scheduler` in `@sinonjs/fake-timers` 15.5.0 runs the browser's getter on another object: `Illegal invocation`,
 every test file of that environment (`npm-client/jest-30-native-resolver`).
+
+2026-12-27 (PR #1827 review probe, Chromium, no-COI owner, `stopResident()` with storage held): past the page's
+stop (ADR-0697) the dead program's code a host promise resumes 800 ms later still reaches them: `XMLHttpRequest`
+read off `globalThis` sends (`loadend`, the request seen at the page's network as `https://leak.test/xhr`);
+`indexedDB.open`, `caches.open` and `navigator.locks.request` succeed; the realm's `postMessage` is a function (the
+stop lets only `fs-result` through it). Every Node way out unwinds there. Same on main, where the program lives on
+until terminate. Declared in PR #1827, not an ordinary program's way out (the user's review bar). Kill condition
+for this part: such a call past the stop leaves nothing (no request, no store opened), or the names are gone as here.
 
 ## Question
 
