@@ -156,6 +156,31 @@ it.each([
   [`f() { (${CLEAN}echo READY; sleep .3); echo no; }; f; echo no`, 'READY\nclean:0\n', 'SIGINT'],
   [`(${CLEAN}(echo READY; sleep .3); echo no); echo no`, 'READY\nclean:0\n', 'SIGINT'],
   [`${CLEAN}echo READY; sleep .3; echo no`, 'READY\n', 'SIGINT'],
+  // A $( ) that dies with its child runs none, unless a ( ) is around it or its own words ran.
+  ...[GOT, ''].map(
+    (got) =>
+      [
+        `${got}echo keep > lock; x=$(trap 'echo cap; rm lock' EXIT; echo READY >&2; sleep .3; echo no); echo after:$?:$x; cat lock`,
+        `READY\n${got && 'got:130\nafter:130:\nkeep\n'}`,
+        got ? 0 : 'SIGINT',
+      ] as const,
+  ),
+  [
+    `${GOT}x=$(trap 'echo cap' EXIT; echo READY >&2; (sleep .3)); echo $?:$x`,
+    'READY\ngot:130\n130:\n',
+    0,
+  ],
+  [`${GOT}x=$(trap 'echo cap' EXIT; echo in); echo $?:$x`, '0:in cap\n', 0],
+  [
+    `(x=$(trap 'echo cap >&2' EXIT; echo READY >&2; sleep .3); echo no); echo no`,
+    'READY\ncap\n',
+    'SIGINT',
+  ],
+  [
+    `x=$(trap 'echo cap >&2' EXIT; echo READY >&2; while :; do :; done); echo no`,
+    'READY\ncap\n',
+    'SIGINT',
+  ],
   // A program that handles the key: the ( ) or $( ) that waited for it goes on, whatever its status.
   ...[0, 3].map(
     (code) =>

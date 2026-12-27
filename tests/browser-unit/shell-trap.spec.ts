@@ -236,7 +236,15 @@ console.error('READY'); setInterval(() => {}, 1000)`,
     expect
       .soft(await execLine(page, 'timeout 3 sh term.sh; echo $?'))
       .toEqual({ out: 'READY\n124\n', exit: 0 });
-    // Interactive bash: the ( ) goes on where its program handled the key.
+    // Interactive bash runs no EXIT of a $( ) that dies with its child.
+    expect
+      .soft(
+        await interrupt(
+          "trap 'echo got' INT; echo keep > kept; x=$(trap 'echo cap; rm kept' EXIT; node wait.cjs); echo after:$?:$x; trap - INT; cat kept",
+        ),
+      )
+      .toEqual(['got\nafter:130:\nkeep\n', 0]);
+    // The ( ) goes on where its program handled the key.
     for (const code of [0, 3])
       expect
         .soft(

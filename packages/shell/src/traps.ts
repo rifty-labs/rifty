@@ -121,7 +121,7 @@ export async function finish(
     if (error instanceof Exit) {
       // bash runs EXIT when INT ends it, an interactive one that of its ( ) alone. `$?` is the
       // status before a command the key cut.
-      if (error.by === INT && bash && !typed) cut = true;
+      if (error.by === INT && bash && !typed && !state.skipsExit) cut = true;
       else if (error.by || (typed && !error.ends)) throw error;
       else state.exit = error.exit;
     } else if (error instanceof Return) state.status = error.code & 255;
@@ -169,6 +169,7 @@ export async function afterCommand(
   state.pendingInt = false;
   if (state.onInt === undefined) {
     if (state.exit.signal) state.exit = before;
+    else state.childDied = false;
     throw new Exit(130, false, INT);
   }
   if (state.onInt) await action(state, state.onInt, evaluate);
@@ -238,6 +239,7 @@ export async function interruptibleCommand(
       return result;
     } catch (error) {
       if (!(error instanceof Interrupted) || signal.aborted || !cut.signal.aborted) throw error;
+      if (program) state.waited(INT);
       if (own !== 'read' || (bash && !typed)) return INT;
       if (!bash) return 1;
     } finally {

@@ -88,6 +88,8 @@ export class State {
   forked = false;
   /** bash but the interactive shell itself: see {@link waited}. */
   waits = false;
+  /** The child it waited for died of INT. */
+  childDied = false;
   /** The process it runs in: that one alone listens, and knows its innermost running subshell. */
   top: State = this;
   leaf: State = this;
@@ -107,7 +109,7 @@ export class State {
   /** One of the running shells acts on INT or ignores it: the key does not just end the line. */
   get catchesInt(): boolean {
     for (let at: State | undefined = this.top.leaf; at; at = at.within)
-      if (at.deaf || at.onInt !== undefined || (at.forked && at.onExit)) return true;
+      if (at.deaf || at.onInt !== undefined || (at.within && at.waits && at.onExit)) return true;
     return false;
   }
   setTrap(on: 'onInt' | 'onExit', action: string | undefined): void {
@@ -124,7 +126,14 @@ export class State {
   }
   /** A child it waited for ended. A bash without an action dies of INT only where the child did. */
   waited({ signal }: ProcessExit): void {
-    if (this.waits && this.onInt === undefined && signal !== 'SIGINT') this.pendingInt = false;
+    this.childDied = signal === 'SIGINT';
+    if (this.waits && this.onInt === undefined && !this.childDied) this.pendingInt = false;
+  }
+  /** Interactive bash runs no EXIT of a $( ) that a key ends with its child, unless in a ( ). */
+  get skipsExit(): boolean {
+    let at: State | undefined = this.childDied ? this : undefined;
+    while (at?.within && !at.forked) at = at.within;
+    return at !== undefined && !at.within;
   }
   listens(): void {
     const hearing = this.catchesInt || this.carries;
