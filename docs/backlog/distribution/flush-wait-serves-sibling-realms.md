@@ -19,7 +19,7 @@ closed then (preview torn, `ToolchainRuntimeController.close()` refuses every ne
 guest server keeps answering other realms of the origin: `registerPort`
 (`packages/net/src/registry.ts`) opens `serveSiblingRealms` (`cross-realm/loopback.ts`) — a
 BroadcastChannel per port, where it also refuses the port to other realms — and holds the port's
-Web Lock (ADR-0705); only `unregisterPort` or the realm's termination closes them. `restart()` and
+Web Lock (ADR-0731); only `unregisterPort` or the realm's termination closes them. `restart()` and
 `stopResident()` on main have the same window (`replaceWorker` awaits `flushBeforeRestart(current)`
 before `current.dispose()`).
 

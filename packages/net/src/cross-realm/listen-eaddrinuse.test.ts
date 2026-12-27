@@ -1,5 +1,5 @@
 /**
- * `listen()` of a port another realm has (ADR-0705). Both realms are this one: the owner is what every
+ * `listen()` of a port another realm has (ADR-0731). Both realms are this one: the owner is what every
  * bound port has, without its entry here. Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`.
  */
 
@@ -25,7 +25,7 @@ afterEach(() => {
   }
 });
 
-describe('listen() cross-realm EADDRINUSE (ADR-0705)', () => {
+describe('listen() cross-realm EADDRINUSE (ADR-0731)', () => {
   it('emits a Node-shaped EADDRINUSE and does not keep the port when a sibling realm owns it', async () => {
     const port = 7411;
     const sibling = siblingOwner(port);

@@ -14,7 +14,7 @@ code: [packages/net/src/cross-realm/preview-port.ts, packages/net/src/cross-real
 no-COI only: a second COI Workbench on one origin does not open (`WorkbenchOriginOccupiedError`, ADR-0293), and
 its processes find each other's ports in a table of their own (ADR-0671).
 
-The per-port `BroadcastChannel`, and the port's Web Lock, which `listen` takes (ADR-0705), are
+The per-port `BroadcastChannel`, and the port's Web Lock, which `listen` takes (ADR-0731), are
 named by the port alone, and both span the origin. No request says which project it is of, the
 preview's neither since ADR-0688.
 

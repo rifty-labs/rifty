@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/test.ts';
 
-// ADR-0705. The twin with a table of ports: `tests/browser-unit/port-owner.spec.ts`.
+// ADR-0731. The twin with a table of ports: `tests/browser-unit/port-owner.spec.ts`.
 const root = process.cwd().replaceAll('\\', '/');
 const program = fileURLToPath(new URL('./fixtures/port-owner.mjs', import.meta.url));
 const options = {
@@ -18,13 +18,13 @@ const options = {
   },
 };
 
-/** The first of four ports free on this machine, for the real Node. */
+/** The first of five ports free on this machine, for the real Node. */
 async function freePorts(): Promise<number> {
   for (;;) {
     const first = createServer().listen(0);
     await once(first, 'listening');
     const { port } = first.address() as AddressInfo;
-    const rest = [1, 2, 3].map((i) => createServer().listen(port + i));
+    const rest = [1, 2, 3, 4].map((i) => createServer().listen(port + i));
     const free = await Promise.allSettled(rest.map((server) => once(server, 'listening')));
     for (const server of [first, ...rest]) server.close();
     if (free.every(({ status }) => status === 'fulfilled')) return port;
@@ -52,7 +52,9 @@ test('no-COI: who has a port while its owner computes, closes or is killed: as i
     },
     { root, options, source: readFileSync(program, 'utf8') },
   );
-  expect(rifty).toEqual({ stdout: node.stdout, exitCode: 0, stderr: '' });
+  // Linux refuses both of two that listen at one moment, 3 times in 5000. rifty may not.
+  const stdout = node.stdout.replace(' EADDRINUSE and EADDRINUSE', '');
+  expect(rifty).toEqual({ stdout, exitCode: 0, stderr: '' });
 });
 
 // #1830: the claim was won while the relaunched resident, which had just answered, computed.

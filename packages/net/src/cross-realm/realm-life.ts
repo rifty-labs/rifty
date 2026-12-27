@@ -19,11 +19,6 @@ const locks: LockManager | undefined = globalThis.navigator?.locks;
 /** Whether this host has the locks a realm's life is told by. */
 export const REALM_LOCKS = locks !== undefined;
 
-/** How long Chromium lets a terminated Worker compute on, its locks held. */
-const TERMINATED_THREAD_MS = 2_000;
-/** A port's lock not granted by then is a living realm's. */
-export const PORT_LOCK_WAIT_MS = TERMINATED_THREAD_MS + 300;
-
 /** This realm's name in its first frames to another. */
 export const REALM: string = Math.random().toString(36).slice(2);
 

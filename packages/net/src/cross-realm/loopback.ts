@@ -50,6 +50,8 @@ type ExchangeFrame =
   | { readonly type: 'accept'; readonly realm: string }
   /** To a probe: the owner heard no such request, unless its `accept` is on its way. */
   | { readonly type: 'unseen'; readonly sent: number }
+  /** The realm that has the port now heard the request before it had it: another may have run it. */
+  | { readonly type: 'again' }
   | {
       readonly type: 'head';
       readonly status: number;
@@ -82,7 +84,7 @@ const WINDOW_BYTES = 2.5 * 1024 * 1024;
 
 export const portName = (port: number): string =>
   channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
-const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
+export const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
 
 const randomId = (): string => Math.random().toString(36).slice(2);
 
@@ -138,6 +140,7 @@ class RealmExchange {
   #credited: (() => void) | undefined;
   onAccept: ((realm: string) => void) | undefined;
   onUnseen: ((sent: number) => void) | undefined;
+  onAgain: (() => void) | undefined;
   onHead: ((head: Extract<ExchangeFrame, { type: 'head' }>) => void) | undefined;
 
   /** The client's socket on its event loop: held while it sends or waits, not while its reader is behind. */
@@ -335,6 +338,9 @@ class RealmExchange {
       case 'unseen':
         this.onUnseen?.(frame.sent);
         break;
+      case 'again':
+        this.onAgain?.();
+        break;
       case 'head':
         this.onHead?.(frame);
         break;
@@ -360,10 +366,10 @@ class RealmExchange {
   };
 }
 
-/** The kernel's backlog: what other realms send to a port from its `listen` until it is served. */
+/** What other realms sent to a port since this one's `listen`, which has yet to have it. */
 interface Backlog {
   readonly channel: BroadcastChannel;
-  readonly frames: MessageEvent[];
+  readonly frames: (OpenFrame | ProbeFrame)[];
 }
 const backlogs = new Map<number, Backlog>();
 
@@ -374,8 +380,8 @@ export function openBacklog(
 ): { readonly ask: () => void; readonly settled: () => void } {
   const probe = randomId();
   const channel = openHostBroadcastChannel(portName(port));
-  const frames: MessageEvent[] = [];
-  channel.onmessage = (event) => void frames.push(event);
+  const frames: Backlog['frames'] = [];
+  channel.onmessage = ({ data }) => void frames.push(data);
   backlogs.set(port, { channel, frames });
   const answers = openHostBroadcastChannel(exchangeName(probe));
   answers.onmessage = answered;
@@ -393,23 +399,26 @@ export function dropBacklog(port: number): void {
 
 /** A bound port answers the other realms until the returned teardown. */
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
-  const { channel, frames } = backlogs.get(port) ?? {
-    channel: openHostBroadcastChannel(portName(port)),
-    frames: [],
-  };
+  const backlog = backlogs.get(port);
   backlogs.delete(port);
-  const hear = ({ data }: MessageEvent<OpenFrame | ProbeFrame>): void => {
+  const channel = backlog?.channel ?? openHostBroadcastChannel(portName(port));
+  channel.onmessage = ({ data }: MessageEvent<OpenFrame | ProbeFrame>) => {
     // The thread of an ended process may run on: the port is another's.
     if (!ownsPort(port)) return;
     if ('probe' in data) void unseen(data);
     else void answer(data, handler);
   };
-  channel.onmessage = hear;
-  // After 'listening', and in a task of its own (`answer`).
-  const waiting = frames.length > 0 ? setTimeout(() => frames.forEach(hear)) : undefined;
+  // The port's last owner may have run a request kept here. Its `accept` went out in the turn that heard
+  // the request, so before the lock that gave the port away: the client has it, or it is on its way.
+  const kept = new Set<string>();
+  for (const frame of backlog?.frames ?? []) {
+    if (!('probe' in frame)) {
+      kept.add(frame.requestId);
+      postOnce(frame.requestId, { type: 'again' });
+    } else if (!kept.has(frame.probe)) void unseen(frame);
+  }
   const release = holdPort(port);
   return () => {
-    clearTimeout(waiting);
     channel.close();
     release();
   };
@@ -541,6 +550,7 @@ export async function requestSiblingRealm(
     let broken = false;
     let owner: string | undefined;
     let sent = 0;
+    let again = false;
     const send = (): void => {
       sent++;
       const open: OpenFrame = {
@@ -580,6 +590,7 @@ export async function requestSiblingRealm(
     // The locks tell who is there, not the clock: that one only asks. No waiting request for a lock:
     // Node 24.16 grants none when the thread that holds it is terminated.
     ask = async () => {
+      if (again) return;
       if (owner !== undefined) {
         if (!(await realmAlive(owner))) gone(hangUp(), () => true);
       } else if (holder === 0) exchange.reset(refused);
@@ -594,10 +605,18 @@ export async function requestSiblingRealm(
     };
     exchange.onUnseen = (of) => {
       // It had heard the request, or this is to an earlier one.
-      if (owner !== undefined || of !== sent) return;
-      // Only here is a request sent again: its run has the port from `listen` on, but never heard it.
+      if (owner !== undefined || again || of !== sent) return;
+      // Its run has the port from `listen` on, but never heard it.
       if (table && portOwner(port) === holder) send();
       else letGo();
+    };
+    exchange.onAgain = () => {
+      again = true;
+      // For the delivery of an `accept` alone: it was sent before the port was let go.
+      setTimeout(() => {
+        again = false;
+        if (owner === undefined && !exchange.over.aborted) send();
+      }, LAST_FRAMES_MS);
     };
     exchange.onHead = (head) => {
       // A client that drops the response closes the connection.

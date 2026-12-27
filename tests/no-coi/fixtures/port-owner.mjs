@@ -18,15 +18,22 @@ const listenOn = (port) =>
 if (role === 'server') {
   const port = Number(own);
   let server;
-  const listen = (then) => {
+  let posts = 0;
+  const listen = (then, forOne = false) => {
     server = http
-      .createServer((req, res) => res.end('the child'))
+      .createServer((req, res) => {
+        if (req.method === 'POST') posts++;
+        res.end('the child');
+        if (forOne) server.close();
+      })
       .on('listening', () => process.send('listening'))
       .on('error', (err) => process.send(err.code))
       .listen(port, then);
   };
   process.on('message', async (message) => {
     if (message === 'listen') listen();
+    if (message === 'listen for one request') listen(undefined, true);
+    if (message === 'posts') process.send(posts);
     if (message === 'listen and tell') {
       listen();
       process.send('told');
@@ -35,6 +42,15 @@ if (role === 'server') {
       listen();
       process.send('told');
       compute(800);
+    }
+    if (message === 'listen, tell and compute briefly') {
+      listen();
+      process.send('told');
+      compute(120);
+    }
+    if (message === 'compute briefly') {
+      process.send('computing');
+      compute(60);
     }
     if (message === 'listen, compute in the callback') listen(() => compute(1200));
     if (message === 'compute' || message === 'compute long') {
@@ -65,11 +81,14 @@ if (role === 'server') {
     child.send(message);
     return answer;
   };
-  const answers = () =>
+  const answers = (method = 'GET') =>
     new Promise((resolve) => {
       http
-        .get({ port, agent: false }, (res) => res.on('data', (data) => resolve(String(data))))
-        .on('error', (err) => resolve(err.code));
+        .request({ port, method, agent: false }, (res) =>
+          res.on('data', (data) => resolve(String(data))),
+        )
+        .on('error', (err) => resolve(err.code))
+        .end();
     });
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const a = await start();
@@ -133,6 +152,22 @@ if (role === 'server') {
     console.log(`a client told as it does "${message}":`, ...got);
   }
 
+  for (const message of ['listen and tell', 'listen, tell and compute briefly']) {
+    const got = new Set();
+    for (let i = 0; i < 10; i++) {
+      await tell(a, 'listen for one request');
+      await tell(a, 'compute briefly');
+      await tell(b, message);
+      const outcome = said(b);
+      const answer = await answers('POST');
+      got.add(`${answer}, the other ${await outcome}`);
+      if ((await outcome) === 'listening') await tell(b, 'close');
+    }
+    const posts = [await tell(a, 'posts'), await tell(b, 'posts')];
+    console.log(`the owner answers one and closes, another does "${message}":`, ...got);
+    console.log('each request run once:', posts.join(' and '));
+  }
+
   const both = new Set();
   for (let i = 0; i < 10; i++) {
     const outcomes = await Promise.all([tell(a, 'listen'), tell(b, 'listen')]);
@@ -141,14 +176,22 @@ if (role === 'server') {
   }
   console.log('two at once:', ...both);
 
-  for (const [i, end] of ['SIGTERM', 'SIGKILL', 'SIGKILL while it computes'].entries()) {
+  const ends = [
+    'SIGTERM',
+    'SIGKILL',
+    'SIGKILL while it computes',
+    'SIGKILL while it computes, as its killer does then',
+  ];
+  for (const [i, end] of ends.entries()) {
     const child = await start(port + 1 + i);
     await tell(child, 'listen');
-    if (i === 2) await tell(child, 'compute long');
+    if (i >= 2) await tell(child, 'compute long');
     const gone = once(child, 'exit');
     child.kill(end.split(' ')[0]);
     await gone;
-    console.log(`after ${end}:`, await listenOn(port + 1 + i));
+    const next = listenOn(port + 1 + i);
+    if (i === 3) compute(3000);
+    console.log(`after ${end}:`, await next);
   }
   const gone = [a, b].map((child) => once(child, 'exit'));
   a.kill();

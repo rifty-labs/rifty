@@ -235,7 +235,7 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
         sandbox.runtime.eval(
           `const p = require('node:http').createServer((q, s) => { s.end('page'); ${then} }).listen(4577);`,
         );
-      // Until the call another realm has the port, and computes (ADR-0705): the page's server binds.
+      // Until the call another realm has the port, and computes (ADR-0731): the page's server binds.
       const hold = () =>
         new Promise<() => void>((held) => {
           void navigator.locks.request('rifty:port:4577', () => new Promise<void>(held));

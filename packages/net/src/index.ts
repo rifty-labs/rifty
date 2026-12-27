@@ -54,5 +54,5 @@ export type {
 } from './ws.ts';
 
 export { leaveRealm } from './cross-realm/realm-life.ts';
-/** Gives up a port taken by `listen` (ADR-0705), beside `unregisterPort`. */
+/** Gives up a port taken by `listen` (ADR-0731), beside `unregisterPort`. */
 export { releasePort } from './cross-realm/port-claim.ts';

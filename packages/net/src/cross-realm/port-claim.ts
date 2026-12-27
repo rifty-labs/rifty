@@ -1,13 +1,14 @@
 /**
- * `listen(port)` where the processes share no memory (ADR-0705, no-COI): the port is the Web Lock
- * `rifty:port:<n>`, which answers for its owner while that one computes. A lock tells a living owner from
- * a killed one only by the time it is held, so an owner that is not busy says itself that it is there.
+ * `listen(port)` where the processes share no memory (ADR-0731, no-COI): the port is the Web Lock
+ * `rifty:port:<n>`, which answers for its owner while that one computes. The lock of a killed owner is
+ * held on for a time without a bound (2 s of its killer's own thread, more for a nested one). So no clock
+ * tells it from a living one: that says itself that it is there, once it is free to.
  */
 import { leavePort } from '@riftydev/io';
 
 import { type PortHandler, holdLoop } from '../port-registrations.ts';
 import { dropBacklog, openBacklog } from './loopback.ts';
-import { PORT_LOCK_WAIT_MS, leavePortLock, takePortLock } from './realm-life.ts';
+import { leavePortLock, takePortLock } from './realm-life.ts';
 
 /** Of two that listen at one time the one that waits asks the other before it serves. */
 const ASK_MS = 50;
@@ -89,6 +90,7 @@ export function claimPort(port: number, handler?: PortHandler): Promise<boolean>
   };
   const giveUp = (): void => {
     over.abort();
+    leavePortLock(port); // Granted, and refused before it was won.
     dropBacklog(port);
   };
   const finish = (won: boolean): void => {
@@ -98,12 +100,7 @@ export function claimPort(port: number, handler?: PortHandler): Promise<boolean>
     settle(won);
   };
   const unhold = holdLoop();
-  let asked = 0;
-  const clock = setInterval(() => {
-    backlog.ask();
-    // Counted, not timed: a thread that computed hears of its grant before the next one.
-    if (++asked === Math.ceil(PORT_LOCK_WAIT_MS / ASK_MS)) finish(false);
-  }, ASK_MS);
+  const clock = setInterval(backlog.ask, ASK_MS);
   (clock as { unref?(): void }).unref?.();
   claiming.set(port, {
     won,
@@ -117,7 +114,8 @@ export function claimPort(port: number, handler?: PortHandler): Promise<boolean>
     asked: false,
     handler,
   });
-  takePortLock(port, over.signal, () => finish(true));
+  // An owner that let go may have refused before: its answer is here already.
+  takePortLock(port, over.signal, () => setTimeout(() => finish(true)));
   backlog.ask();
   return won;
 }

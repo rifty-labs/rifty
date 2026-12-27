@@ -207,7 +207,7 @@ function closeOnAbort(server: Server, signal: AbortSignal | undefined): void {
   server.once('close', () => signal.removeEventListener('abort', onAborted));
 }
 
-/** Bind in the realm's port registry; another realm's owner of the port wins (ADR-0705). */
+/** Bind in the realm's port registry; another realm's owner of the port wins (ADR-0731). */
 function bind(server: Server, requested: number): void {
   const refuse = (): void =>
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
@@ -466,7 +466,7 @@ function defineServer(): ServerConstructor {
     return this;
   } as Server['listen'];
 
-  /** Node reads it from the handle; a port still being claimed (ADR-0705) is not listening yet. */
+  /** Node reads it from the handle; a port still being claimed (ADR-0731) is not listening yet. */
   Object.defineProperty(proto, 'listening', {
     configurable: true,
     enumerable: true,
