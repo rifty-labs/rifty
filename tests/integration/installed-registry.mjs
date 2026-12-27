@@ -225,7 +225,7 @@ export async function startInstalledRegistry(packages, options = {}) {
         versions[entry.manifest.version] = {
           ...entry.manifest,
           dist: {
-            tarball: `${origin}${tarballPath}`,
+            tarball: `${options.tarballOrigin ?? origin}${tarballPath}`,
             integrity: entry.integrity,
             shasum: entry.shasum,
           },
