@@ -81,6 +81,17 @@ function* pool(): Generator<string> {
           yield `const queue=[];${query}T('A',async()=>{${a}});T('B',async()=>{${b}});T('C',async()=>{${c}});setImmediate(()=>{for(const j of queue)j(e)});`;
 }
 
+const REACTIONS = [
+  '.catch(()=>{})',
+  '.catch((x)=>{throw x})',
+  '.catch(async(x)=>{throw x})',
+  '.catch(async(x)=>{await 0;throw x})',
+  '.catch((x)=>Promise.reject(x))',
+  '.then(()=>1,async(x)=>{await 0;return bad()})',
+  '.finally(()=>{})',
+  '.finally(async()=>{await 0})',
+  '.finally(()=>bad())',
+];
 function* random(seed: number): Generator<string> {
   let state = seed;
   const pick = <T>(list: readonly T[]): T => {
@@ -104,8 +115,7 @@ function* random(seed: number): Generator<string> {
           () => `(${fn(deep)})()`,
           () => `Promise.all([${call(deep - 1)},${call(deep - 1)}])`,
           () => `Promise.allSettled([${call(deep - 1)}])`,
-          () => `Promise.resolve(${call(deep - 1)}).catch(()=>{})`,
-          () => `Promise.resolve(${call(deep - 1)}).finally(()=>{})`,
+          () => `Promise.resolve(${call(deep - 1)})${pick(REACTIONS)}`,
           () => `Promise.resolve().then(()=>${call(deep - 1)})`,
           () =>
             `(async()=>{for await(const y of T(${store()},async function*(){yield 1;${statements(deep - 1)}})){${statements(deep - 1)}}})()`,

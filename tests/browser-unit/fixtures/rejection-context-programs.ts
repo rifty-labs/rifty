@@ -243,6 +243,10 @@ N('shared C', T('C', async () => { await Promise.resolve().then(connect); }));
 const down = AbortSignal.abort(new Error('shutdown'));
 N('down A', T('A', async () => { down.throwIfAborted(); }));
 N('down B', T('B', async () => { for await (const x of [1]) down.throwIfAborted(); }));
+// One has failed with it, another passes it on.
+const both = new Error('both');
+N('fails', T('fails', async () => { await { then() { throw both; } }; }));
+N('passes on', T('passes on', async () => { await Promise.resolve(T('inner', async () => { await null; throw both; })).finally(() => {}); }));
 // A new error, through a transaction's store.
 const passes = (name, fn) => N(name, T(name, async () => { try { await T('inner', fn); } finally { try { await bad(); } catch {} } }));
 const lost = () => new Promise((_, reject) => setTimeout(reject, 1, new Error('new')));
@@ -251,6 +255,9 @@ passes('class', async () => { await P.resolve(1).then(() => { throw new Error('n
 passes('builder', async () => ({ then(a, b) { T('query', lost).then(a, b); } }));
 passes('awaited', async () => { await T('query', bad, new Error('new')); });
 passes('returned', async () => T('query', bad, new Error('new')));
+passes('logged', async () => { await T('query', () => bad(new Error('new')).catch(async (e) => { throw e; })); });
+passes('logged, waits', async () => { await T('query', () => bad(new Error('new')).catch(async (e) => { await null; throw e; })); });
+passes('logged twice', async () => { const log = async (e) => { await null; throw e; }; await T('query', () => bad(new Error('new'))).catch(log).catch(log); });
 passes('all', async () => Promise.all([0, bad(new Error('new'))]));
 passes('builder, awaited', async () => { await { then(a, b) { T('query', bad, new Error('new')).then(a, b); } }; });
 `,
@@ -324,6 +331,12 @@ const closed = new Error('closed');
 let connection;
 three('connection', () => connection ??= (async () => { await 0; throw new Error('refused'); })(), passes);
 three('thrown', async () => { await 0; throw closed; }, passes);
+// Passed on by hand twice, while the same goes to one that fails and one that catches.
+const more = [], waits = () => new Promise((_, reject) => more.push(reject));
+N('twice A', T('A', async () => { await waits(); }));
+T('B', async () => { try { await waits(); } catch {} });
+N('twice C', T('C', async () => { await passes(() => passes(waits)); }));
+setTimeout(() => { const e = new Error('gone'); for (const reject of more) reject(e); }, 5);
 const stopped = new Error('stopped'), stop = async () => { throw stopped; };
 N('stopped A', T('A', stop));
 T('B', async () => Promise.allSettled([T('inner', stop)]));
