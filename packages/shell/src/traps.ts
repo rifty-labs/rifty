@@ -3,6 +3,7 @@ import { abortRace, eitherSignal } from './abort-race.ts';
 import { trapLetters } from './builtin-options.ts';
 import type { Builtin, Call } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
+import { exactExit } from './exit-status.ts';
 import { writerOf } from './fds.ts';
 import { bashSignal, dashSignal } from './job-builtins.ts';
 import { Exit, Interrupted, Return, type State } from './shell-state.ts';
@@ -118,8 +119,9 @@ export async function finish(
     if (typed) return;
   } catch (error) {
     if (error instanceof Exit) {
-      // Interactive bash: a ( ) the key ended runs its EXIT; `$?` is the status before that command.
-      if (error.by === INT && bash && state.within) cut = true;
+      // bash runs EXIT when INT ends it, an interactive one that of its ( ) alone. `$?` is the
+      // status before a command the key cut.
+      if (error.by === INT && bash && !typed) cut = true;
       else if (error.by || (typed && !error.ends)) throw error;
       else state.exit = error.exit;
     } else if (error instanceof Return) state.status = error.code & 255;
@@ -157,7 +159,7 @@ export async function afterCommand(
     // Interactive bash ends the line when a program dies of it, in a loop even with an action.
     if (
       bash &&
-      !state.within &&
+      !state.waits &&
       state.exit.signal === 'SIGINT' &&
       (state.loops > 0 || state.onInt === undefined)
     )
@@ -166,12 +168,12 @@ export async function afterCommand(
   }
   state.pendingInt = false;
   if (state.onInt === undefined) {
-    state.exit = before;
+    if (state.exit.signal) state.exit = before;
     throw new Exit(130, false, INT);
   }
+  if (state.onInt) await action(state, state.onInt, evaluate);
   // dash: an action inside EXIT gives back the status EXIT began with.
   if (!bash && state.exitTrap) state.status = state.exitTrap.status;
-  if (state.onInt) await action(state, state.onInt, evaluate);
 }
 
 /** The two of the shell's own words that wait. */
@@ -226,12 +228,14 @@ export async function interruptibleCommand(
     };
     top.program = typed && program;
     try {
-      return await run({
+      const result = await run({
         ...scope,
         signal: either.signal,
         race: abort.race,
         options: { ...options, foreground: joined },
       });
+      if (program) state.waited(exactExit(result));
+      return result;
     } catch (error) {
       if (!(error instanceof Interrupted) || signal.aborted || !cut.signal.aborted) throw error;
       if (own !== 'read' || (bash && !typed)) return INT;

@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { Shell } from '../src/shell.ts';
@@ -51,6 +54,50 @@ for (const program of ['/bin/dash', '/bin/bash']) {
     });
   });
 }
+
+/** `kill -INT $$` is for that shell alone: a subshell that sends it goes on, unlike under Ctrl-C. */
+const LOCK = "f=lock; (trap 'rm $f; echo clean:$?' EXIT; echo x > $f; kill -INT $$; echo in";
+const SENT: readonly string[] = [
+  `${LOCK}); echo after:$?; ls`,
+  `${LOCK}; exit 3); echo after:$?; ls`,
+  `trap 'echo main:$?' EXIT; ${LOCK}; exit 3) || echo or; echo after:$?; ls`,
+  `trap 'echo got:$?' INT; ${LOCK}; exit 3); echo after:$?; ls`,
+  `trap 'exit 9' INT; ${LOCK}); echo after:$?; ls`,
+  `trap '' INT; ${LOCK}); echo after:$?; ls`,
+  "trap 'echo got' INT; (trap 'echo mine' INT; kill -INT $$; echo in); echo after:$?",
+  '( (kill -INT $$; echo in); echo mid); echo after:$?',
+  "trap 'echo main:$?' EXIT; x=$(kill -INT $$; echo in); echo after:$?",
+  "trap 'echo main:$?; exit 5' EXIT; false; kill -INT $$; echo after",
+  "trap 'echo main:$?' EXIT; f() { kill -INT $$; echo in; }; f || echo or; echo after",
+];
+for (const program of ['/bin/dash', '/bin/bash'])
+  it.each(SENT)(`${program} -c, a signal to $$: %s`, async (line) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'trap-'));
+    const env = { PATH: '/usr/bin:/bin' };
+    const oracle = spawnSync(program, ['-c', line], { encoding: 'utf8', env, cwd });
+    rmSync(cwd, { recursive: true });
+    const bash = program === '/bin/bash';
+    const shell = new Shell({ fileSystem: new MemoryFsSync(), ...(!bash && { shName: 'sh' }) });
+    const { stdout, stderr, exit } = await shell.run(line, { last: bash });
+    expect({ stdout, stderr, exit }).toEqual({
+      stdout: oracle.stdout,
+      stderr: oracle.stderr,
+      exit: { code: oracle.status, signal: oracle.signal },
+    });
+  });
+
+// An interactive bash 5.3.9 on a PTY, 2026-12-27.
+it.each([
+  [`${LOCK}); echo after:$?`, 'in\nclean:0\n', 'SIGINT'],
+  [`trap 'echo main' EXIT; ${LOCK}; exit 3) || echo or; echo after`, 'in\nclean:0\n', 'SIGINT'],
+  [`trap 'echo got:$?' INT; ${LOCK}; exit 3); echo after:$?`, 'in\nclean:0\ngot:3\nafter:3\n', 0],
+  ['for i in 1 2; do (kill -INT $$; echo in$i); done; echo after', 'in1\n', 'SIGINT'],
+])('a typed line, a signal to $$: %s', async (line, stdout, end) => {
+  const shell = new Shell({ fileSystem: new MemoryFsSync() });
+  const result = await shell.run(line);
+  expect([result.stdout, result.exit.signal ?? result.exitCode]).toEqual([stdout, end]);
+  expect((await shell.run('ls; echo next')).stdout).toBe('next\n');
+});
 
 it('typed traps live across lines until exit', async () => {
   const shell = new Shell({ fileSystem: new MemoryFsSync() });

@@ -174,6 +174,8 @@ test('Ctrl-C reaches every shell that waits', async ({ page }) => {
       // Without an action it dies of the key, after the sh that has one.
       [`sh -c 'trap "echo in; exit 6" INT; node wait.cjs'; echo no`, 'in\n', 'SIGINT'],
       ["(trap 'echo in; exit 6' INT; node wait.cjs); echo no", 'in\n', 'SIGINT'],
+      // The key comes before `sleep` starts.
+      [`sh -c 'trap "echo in; exit 6" INT; (echo READY; sleep 5)'; echo no`, 'in\n', 'SIGINT'],
       ["trap '' INT; sh -c 'echo READY; sleep .5; echo in'; echo after:$?", 'in\nafter:0\n', 0],
     ] as const) {
       await writeOwnerFile(page, '/scratch/group.sh', script);
@@ -188,6 +190,64 @@ test('Ctrl-C reaches every shell that waits', async ({ page }) => {
       expect.soft(await interrupt(line), line).toEqual(expected);
     }
     expect((await execLine(page, 'echo lock*')).out).toBe('lock*\n');
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// The same shells, 2026-12-27.
+test('a sh without an INT action dies of the key, however its child takes it', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'trap-none', template: 'hidden-empty' });
+  const interrupt = async (line: string) => {
+    const { out, exit } = await execLineKeys(page, line, [{ after: 'READY', key: '\x03' }]);
+    return [out.replace('READY\n^C', ''), exit.signal ?? exit.code];
+  };
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/wait.cjs',
+      "console.error('READY'); setInterval(() => {}, 1000)",
+    );
+    await writeOwnerFile(
+      page,
+      '/scratch/serve.cjs',
+      `process.on('SIGINT', () => {
+  console.log('closing');
+  setTimeout(() => { console.log('closed'); process.exit(+process.argv[2]) }, 50);
+});
+console.error('READY'); setInterval(() => {}, 1000)`,
+    );
+    for (const [script, out] of [
+      ["sh -c 'node wait.cjs; echo no'; echo no", ''],
+      ["trap 'echo no' INT; trap - INT; sh -c 'node wait.cjs; echo no'; echo no", ''],
+      ["sh -c 'node serve.cjs 0; echo no'; echo no", 'closing\nclosed\n'],
+      ["x=$(sh -c 'node serve.cjs 0 >&2; echo no'); echo no", 'closing\nclosed\n'],
+    ] as const) {
+      await writeOwnerFile(page, '/scratch/none.sh', script);
+      expect.soft(await interrupt('sh none.sh'), script).toEqual([out, 'SIGINT']);
+    }
+    // A listener for INT takes no other signal.
+    await writeOwnerFile(
+      page,
+      '/scratch/term.sh',
+      `trap 'echo no' INT; sh -c 'trap "echo no" INT; node wait.cjs; echo no'; echo no`,
+    );
+    expect
+      .soft(await execLine(page, 'timeout 3 sh term.sh; echo $?'))
+      .toEqual({ out: 'READY\n124\n', exit: 0 });
+    // Interactive bash: the ( ) goes on where its program handled the key.
+    for (const code of [0, 3])
+      expect
+        .soft(
+          await interrupt(
+            `(trap 'rm lock; echo clean' EXIT; echo > lock; node serve.cjs ${code}; echo in:$?); echo after:$?`,
+          ),
+        )
+        .toEqual([`closing\nclosed\nin:${code}\nclean\nafter:0\n`, 0]);
+    expect((await execLine(page, 'echo lock*; ps | grep -c "none\\|serve\\|wait"')).out).toBe(
+      'lock*\n0\n',
+    );
   } finally {
     await closeOwner(page);
   }

@@ -396,6 +396,7 @@ export class Shell {
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
       state.pid = () => options.process ?? this.processes.rootPid?.() ?? 1;
+      state.waits = options.last === true && this.shName === undefined;
       state.hear(intOf(options, this.shName === undefined));
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);

@@ -10,7 +10,6 @@ import { type Builtin, type BuiltinHost, type Call, parse } from './builtin.ts';
 import { writerOf } from './fds.ts';
 import { type Job, type Jobs, describe } from './jobs.ts';
 import type { ShellProcesses } from './processes.ts';
-import { Interrupted } from './shell-state.ts';
 
 const KILL_USAGE =
   'kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]';
@@ -93,11 +92,8 @@ function send(
     if (number === 0) return;
     if (number === SIGNALS.SIGINT) {
       if (owner.deaf) return;
-      if (owner.onInt === undefined) {
-        if (owner.listen) sendSignal(host.processes, pid, number);
-        throw new Interrupted();
-      }
-      owner.pendingInt = !!owner.onInt;
+      // It is that shell's alone: a subshell that sends it goes on.
+      owner.pendingInt = owner.onInt !== '';
       return;
     }
   }

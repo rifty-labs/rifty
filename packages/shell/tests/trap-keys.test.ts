@@ -9,7 +9,7 @@ import { Shell } from '../src/shell.ts';
 import type { ForegroundSignals, RunOptions } from '../src/types.ts';
 
 /** `terminal`: the key goes to what joined the foreground. `process`: the sh is a Worker, its process gets it. */
-async function press(line: string, by: 'terminal' | 'process', sh: boolean) {
+async function press(line: string, by: 'terminal' | 'process', sh: boolean, wait = 20) {
   const programs = new Set<(signal: SignalName) => void>();
   const run = new AbortController();
   const foreground: ForegroundSignals = {
@@ -48,7 +48,8 @@ async function press(line: string, by: 'terminal' | 'process', sh: boolean) {
       out += chunk;
       if (out.split('READY').length - 1 === keys) return;
       keys++;
-      setTimeout(key, 20);
+      if (wait) setTimeout(key, wait);
+      else key();
     },
   });
   expect(programs.size).toBe(0);
@@ -58,6 +59,9 @@ async function press(line: string, by: 'terminal' | 'process', sh: boolean) {
 
 const GOT = "trap 'echo got:$?' INT; ";
 const CLEAN = "trap 'echo clean:$?' EXIT; ";
+const HANDLES = (code: number): string =>
+  `sh -c 'trap "exit ${code}" INT; echo READY >&2; sleep .3; echo no'`;
+const POST = "trap 'echo READY; sleep .3; echo post:$?' EXIT; ";
 const SH: readonly [string, string, number | string][] = [
   [`${GOT}(echo READY; sleep .3); echo after:$?`, 'READY\ngot:130\nafter:130\n', 0],
   [`${GOT}x=$(echo READY >&2; sleep .3); echo after:$?`, 'READY\ngot:130\nafter:130\n', 0],
@@ -102,6 +106,11 @@ const SH: readonly [string, string, number | string][] = [
     'READY\ngot:130\nREADY\ngot:130\nafter\n',
     0,
   ],
+  // In EXIT the action reads 130, and what follows it the status EXIT began with.
+  [`${GOT}${POST}exit 7`, 'READY\ngot:130\npost:7\n', 7],
+  [`trap 'exit $?' INT; ${POST}exit 7`, 'READY\n', 130],
+  [`trap 'echo got:$?; exit' INT; ${POST}exit 7`, 'READY\ngot:130\n', 7],
+  [`trap 'exit 5' INT; ${POST}exit 7`, 'READY\n', 5],
   [
     "trap '' INT; (echo READY; sleep .1; echo sub) | cat; echo after:$?",
     'READY\nsub\nafter:0\n',
@@ -147,6 +156,18 @@ it.each([
   [`f() { (${CLEAN}echo READY; sleep .3); echo no; }; f; echo no`, 'READY\nclean:0\n', 'SIGINT'],
   [`(${CLEAN}(echo READY; sleep .3); echo no); echo no`, 'READY\nclean:0\n', 'SIGINT'],
   [`${CLEAN}echo READY; sleep .3; echo no`, 'READY\n', 'SIGINT'],
+  // A program that handles the key: the ( ) or $( ) that waited for it goes on, whatever its status.
+  ...[0, 3].map(
+    (code) =>
+      [
+        `(${CLEAN}${HANDLES(code)}; echo in:$?); echo after:$?`,
+        `READY\nin:${code}\nclean:0\nafter:0\n`,
+        0,
+      ] as const,
+  ),
+  [`(${CLEAN}(${HANDLES(3)}); echo in:$?); echo after`, 'READY\nin:3\nclean:0\nafter\n', 0],
+  [`${GOT}x=$(${HANDLES(3)}; echo in:$?); echo after:$?:$x`, 'READY\ngot:0\nafter:0:in:3\n', 0],
+  [`(${CLEAN}true; sh -c 'echo READY; sleep .3'; echo no); echo no`, 'READY\nclean:0\n', 'SIGINT'],
   // Its own words alone: the key is the shell's.
   [
     `trap 'echo got; n=1' INT; n=0; echo READY; while [ $n = 0 ]; do :; done; echo $?:$n`,
@@ -155,4 +176,9 @@ it.each([
   ],
 ] as const)('a typed bash line: %s', async (line, out, end) => {
   expect(await press(line, 'terminal', false)).toEqual([out, end]);
+});
+
+it('a key between two commands of a nested sh', async () => {
+  const line = `sh -c 'trap "echo in; exit 6" INT; (echo READY; sleep .3)'; echo no`;
+  expect(await press(line, 'terminal', true, 0)).toEqual(['READY\nin\n', 'SIGINT']);
 });

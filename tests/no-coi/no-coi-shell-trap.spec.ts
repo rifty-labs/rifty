@@ -1,7 +1,7 @@
 // Each `project.run` has a shell of its own: its EXIT action is part of the run, as `bash -c`'s.
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from './fixtures/test.ts';
 
@@ -19,6 +19,9 @@ const LINES = [
   "echo busy > lock; trap 'rm lock' EXIT; exec / 2> /dev/null; echo after",
   "trap 'echo bye' EXIT; exec echo replaced",
   "trap 'echo bye:$?' EXIT; node -e 'process.exit(5)'; echo $?",
+  "echo > lock; (trap 'rm lock; echo clean' EXIT; kill -INT $$; exit 3); echo after:$?",
+  "echo > lock; trap 'rm lock; echo bye:$?' EXIT; kill -INT $$; echo after",
+  "sh -c 'kill -INT $$'; echo after:$?",
   'echo next; trap',
 ] as const;
 
@@ -42,7 +45,9 @@ async function onBash(line: string): Promise<Result> {
     for (const name of (await readdir(cwd)).sort())
       files[name] = await readFile(join(cwd, name), 'utf8');
     const stderr = run.stderr.replace(/^bash: line \d+: /gmu, 'bash: ');
-    return { exitCode: run.status, stdout: run.stdout, stderr, files };
+    // A run tells a signal as `$?` does.
+    const exitCode = run.status ?? 128 + constants.signals[run.signal!];
+    return { exitCode, stdout: run.stdout, stderr, files };
   } finally {
     await rm(cwd, { recursive: true });
   }

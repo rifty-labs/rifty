@@ -156,6 +156,7 @@ export class Runner {
         await (stages.length === 1
           ? this.command(stages[0]!, state, fds, main)
           : this.pipeline(stages, state, fds));
+        if (stages[1] || stages[0]!.kind === 'subshell') state.waited(state.exit);
         if (state.pendingInt || state.exit.signal)
           await afterCommand(state, this.bash, exit, (text) =>
             this.evaluate({ text }, state, fds, 0, main),
@@ -244,7 +245,7 @@ export class Runner {
     if (!this.bash) {
       own.jobs.clear();
       own.exitTrap = state.exitTrap;
-    } else own.forked = true;
+    } else own.forked = own.waits = true;
     try {
       await state.inside(own, () => this.finish(() => run(own), own, fds, false));
       return own.ended;

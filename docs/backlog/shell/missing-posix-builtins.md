@@ -26,6 +26,14 @@ Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
 - `run.stop()` of a no-COI command runs no action: the shell is cancelled, only a `node` with a
   SIGINT listener hears it (`no-coi-project-command.ts`). `trap 'rm lock' EXIT; echo > lock; sleep 60`
   stopped leaves `lock`.
+- A script line of the built-in npm (`runNestedShellCommand`) hears no key, and its `$$` is 1.
+  `npm run lock` with `echo > lk.$$; trap 'rm lk.$$' EXIT; trap 'exit 4' INT; sleep 3`, Ctrl-C: npm 11
+  with dash removes the file and ends with 4, rifty leaves `lk.1` and ends with 130. A normal end
+  runs EXIT in both.
+- `echo $(kill -INT $$; echo in)`: bash and dash die before `echo` runs, rifty after it printed `in`.
+- `(kill -INT $$) &`: the shell dies after its current command, not in it.
+- A typed `( )` whose pipeline ends of the key in its last stage alone (`node server.cjs | cat`):
+  bash goes on in it, rifty ends the line.
 - A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
 - `break` in an INT action leaves the loop's status 0, dash 130.
 - A `( )` that TERM ends (`kill $!`): bash runs its EXIT, rifty does not.

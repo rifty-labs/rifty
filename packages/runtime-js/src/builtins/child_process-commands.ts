@@ -320,11 +320,14 @@ export function startHostProcess(
       const exit = await run({
         pid: own.pid,
         listenInt: (listener) =>
-          io.onSignal((signal) => {
-            if (!listener || signal !== 'SIGINT') return false;
-            listener();
-            return true;
-          }),
+          io.onSignal(
+            listener &&
+              (() => {
+                listener();
+                return true;
+              }),
+            'SIGINT',
+          ),
         cwd: at.cwd,
         env: at.env,
         // A read without a signal is the program's own (its commands run in its process): killed,

@@ -86,6 +86,8 @@ export class State {
   within: State | undefined;
   /** bash's ( ) or stage: a key that ends it runs its EXIT. A typed line's is a job of its own. */
   forked = false;
+  /** bash but the interactive shell itself: see {@link waited}. */
+  waits = false;
   /** The process it runs in: that one alone listens, and knows its innermost running subshell. */
   top: State = this;
   leaf: State = this;
@@ -98,6 +100,7 @@ export class State {
   /** A typed line's program runs, a job of its own: the key is not the shell's. */
   program = false;
   listen: ((listener: (() => void) | undefined) => void) | undefined;
+  private hearing = false;
   get ignoresInt(): boolean {
     return this.deaf || this.onInt === '';
   }
@@ -113,12 +116,22 @@ export class State {
   }
   /** Where its process's INT comes from; none: its run is over. */
   hear(listen: State['listen']): void {
+    if (this.onInt === undefined) this.pendingInt = false;
+    this.hearing = false;
     this.listen?.(undefined);
     this.listen = listen;
     this.listens();
   }
+  /** A child it waited for ended. A bash without an action dies of INT only where the child did. */
+  waited({ signal }: ProcessExit): void {
+    if (this.waits && this.onInt === undefined && signal !== 'SIGINT') this.pendingInt = false;
+  }
   listens(): void {
-    this.listen?.(this.catchesInt || this.carries ? () => this.receiveInt() : undefined);
+    const hearing = this.catchesInt || this.carries;
+    // Taken off and put back, it would miss a key between the two.
+    if (hearing === this.hearing) return;
+    this.hearing = hearing;
+    this.listen?.(hearing ? () => this.receiveInt() : undefined);
   }
   carry(on: boolean): void {
     this.top.carries = on;

@@ -1,3 +1,4 @@
 - Cleanup scripts can use `trap` for INT and EXIT, inspect `$?` in the action and use `$$` for a per-shell filename. Ctrl-C reaches every shell that waits, inside `( )`, `$( )`, a pipeline or another `sh`. A terminal's `sh -c` now has a PID of its own.
 - After `exec` fails in `sh`, the script's EXIT action runs. At the terminal the line goes on and keeps its traps.
 - `RunOptions.last`: the shell ends with this run, so its EXIT action is part of it.
+- `kill -INT $$` inside `( )` is for the shell it names: the `( )` goes on and runs its EXIT action. A bash `( )` also goes on where its program handled Ctrl-C.
