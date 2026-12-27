@@ -20,7 +20,9 @@ npm process leaves the decision pending. An install script's server cannot
 prove runtime readiness.
 Storage settles independently (ADR-0261). The latest tree at that root counts,
 even when a script installed it. A refusal keeps or restores pending work.
-A retry repairs a lock the storage failure ledger names, including after an interrupted write.
+On retry the OPFS replica captures the live entries its ledger still names in the
+stamp's scope, including deletions and replaced subtrees (ADR-0682). npm may skip
+unchanged files. Only the usual durability proof promotes the stamp.
 A pending install alone raises no health issue.
 
 ## Consequences

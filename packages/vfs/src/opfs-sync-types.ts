@@ -42,6 +42,11 @@ export interface PersistFailureReport {
   readonly anyFailure?: (predicate: (path: string) => boolean) => boolean;
 }
 
+// Internal to owners that retry a failed operation. Admission alone proves nothing.
+export interface ReplicaFailureReport extends PersistFailureReport {
+  readonly retryReplicaFailures?: (matches: (path: string) => boolean) => void;
+}
+
 /** {@link OpfsFsSync.flush} options (ADR-0359): `onProgress` observes REAL
  * settled counts over the flush-time watermark — `total` = ops pending at the
  * call, `persisted` = the subset since settled successfully. Events-out only;
