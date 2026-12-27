@@ -3,6 +3,7 @@ import {
   type Lines,
   playImageNpm,
   playPrivateRegistry,
+  playStoredKey,
 } from '../browser-unit/fixtures/npm-registry-settings/scenario.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -60,6 +61,12 @@ test('a scope’s own registry: with its key, without CORS, moved, from ~/.npmrc
   page,
 }) => {
   await playPrivateRegistry(page, opened(page, {}));
+});
+
+test('the browser’s storage has the key in .npmrc alone', async ({ page }) => {
+  await playStoredKey(page, opened(page, {}, { persistence: 'required' }), () =>
+    page.evaluate(() => (window as unknown as { sandbox: { dispose(): void } }).sandbox.dispose()),
+  );
 });
 
 test('npm of the image asks the registry of .npmrc: view, outdated, audit', async ({ page }) => {

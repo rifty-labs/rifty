@@ -182,6 +182,78 @@ export async function playPrivateRegistry(
   }
 }
 
+/** Of each place the origin has stored `text` at, what is before it. */
+const storedBefore = (page: Page, text: string): Promise<string[]> =>
+  page.evaluate(async (wanted) => {
+    const found: string[] = [];
+    const look = (stored: string) => {
+      const [, ...after] = stored.split(wanted);
+      let at = -wanted.length;
+      for (const _ of after) {
+        at = stored.indexOf(wanted, at + wanted.length);
+        found.push(stored.slice(Math.max(0, at - 11), at));
+      }
+    };
+    const walk = async (directory: FileSystemDirectoryHandle): Promise<void> => {
+      for await (const [name, handle] of directory.entries()) {
+        look(name);
+        if (handle.kind === 'directory') await walk(handle as FileSystemDirectoryHandle);
+        else look(await (await (handle as FileSystemFileHandle).getFile()).text());
+      }
+    };
+    await walk(await navigator.storage.getDirectory());
+    look(JSON.stringify({ ...localStorage }));
+    look(JSON.stringify({ ...sessionStorage }));
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        look(JSON.stringify([request.url, ...request.headers]));
+        look((await (await cache.match(request))?.text()) ?? '');
+      }
+    }
+    for (const { name } of await indexedDB.databases()) {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name!);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      for (const store of database.objectStoreNames) {
+        const rows = await new Promise<unknown[]>((resolve, reject) => {
+          const request = database.transaction(store).objectStore(store).getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        look(JSON.stringify(rows));
+      }
+      database.close();
+    }
+    return found;
+  }, text);
+
+/** `open` keeps the project in the browser's storage; `close` ends the session. */
+export async function playStoredKey(
+  page: Page,
+  open: (files: Readonly<Record<string, string>>) => Promise<Lines>,
+  close: () => Promise<void>,
+): Promise<void> {
+  const registry = await privateRegistry();
+  try {
+    const lines = await open({
+      '.npmrc': `@acme:registry=http:${registry.address}/moved/\n${registry.address}/:_authToken=${TOKEN}\n`,
+      'package.json': JSON.stringify({ dependencies: { [NAME]: '1.0.0' } }),
+    });
+    const [installed] = await lines(['npm install']);
+    expect(installed!.exit, installed!.out).toBe(0);
+    expect(registry.asked).toContain(`/moved/${NAME} Bearer ${TOKEN}`);
+    await close();
+    // The lock and npm's record in node_modules.
+    expect((await storedBefore(page, `http:${registry.address}/moved/secret-`)).length).toBe(2);
+    expect(await storedBefore(page, TOKEN)).toEqual(['_authToken=']);
+  } finally {
+    registry.close();
+  }
+}
+
 const COMPANY = 'https://npm.acme.test';
 /** What the image's npm asks: guests reach no real loopback, so the page's network answers here. */
 export async function playImageNpm(

@@ -13,6 +13,7 @@ import {
   TOKEN,
   playImageNpm,
   playPrivateRegistry,
+  playStoredKey,
 } from './fixtures/npm-registry-settings/scenario.ts';
 
 type Host = Partial<Parameters<typeof bootOwner>[1]>;
@@ -47,6 +48,11 @@ test('a scope’s own registry: with its key, without CORS, moved, from ~/.npmrc
   page,
 }) => {
   await playPrivateRegistry(page, opened(page, {}));
+});
+
+test('the browser’s storage has the key in .npmrc alone', async ({ page }) => {
+  const kept = { persistence: 'required', namespace: 'npm-registry-key' } as const;
+  await playStoredKey(page, opened(page, kept), () => closeOwner(page));
 });
 
 const withImage = async (page: Page) => {

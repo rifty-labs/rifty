@@ -185,6 +185,22 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     },
     lines: ['npm ci'],
   }),
+  ...Object.fromEntries(
+    [
+      ['another host', () => elsewhere('files')],
+      ['another port of its host', () => at.files],
+    ].map(([where, base]) => [
+      `the lock has the package at ${where}: it gets no key`,
+      () => ({
+        files: {
+          '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}`),
+          'package.json': JSON.stringify({ dependencies: { '@acme/secret': '1.0.0' } }),
+          'package-lock.json': lockAt(`${(base as () => string)()}/npm`, 'files', ['@acme/secret']),
+        },
+        lines: ['npm ci', 'rm -rf node_modules; npm install'],
+      }),
+    ]),
+  ),
   'an alias: its tarball is not of the scope': () => {
     const alias = { foo: 'npm:@acme/secret@1.0.0' };
     const lock = JSON.parse(lockAt(`${at.own}/old`, 'own', ['@acme/secret']));
@@ -418,14 +434,14 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
   for (const line of lines) {
     asked.length = common.length = 0;
     // A cache of its own: what another row downloaded would not be asked for.
-    const { code, output, own, installed } = await project.run(
+    const { code, output, own, installed, record } = await project.run(
       who === 'npm' ? `export npm_config_cache="$PWD-cache"; ${line}` : line,
     );
     const { 'package-lock.json': lock } = own;
     const others = Object.entries(own).flatMap(([path, text]) =>
       path.endsWith('npmrc') ? [] : text,
     );
-    const written = [output, ...others, ...Object.values(installed)];
+    const written = [output, ...others, ...Object.values(installed), JSON.stringify(record)];
     // npm's come from its logs, those of the lines before too.
     const now = common.slice(who === 'npm' ? earlier : 0);
     if (who === 'npm') earlier = common.length;
@@ -459,6 +475,21 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   if (row.says) {
     expect(coi.output).toMatch(row.says);
     expect(noCoi.output).toMatch(row.says);
+  }
+});
+
+it('a key no header can carry: refused as in npm, which prints it', async () => {
+  const files = {
+    '.npmrc': scope('own') + keyed('own', `_authToken=${TOKEN}я`),
+    'package.json': JSON.stringify({ dependencies: DEPENDENCIES }),
+  };
+  const npm = await beside.npm(files, 'npm install');
+  expect(npm.output).toContain(TOKEN);
+  for (const tier of ['coi', 'no-coi'] as const) {
+    const { code, output } = await beside.riftyOn(tier)(files, 'npm install');
+    expect(code).toBe(npm.code);
+    expect(hide(output)).toMatch(/the key for <own>\/ has a character no HTTP header can carry$/m);
+    expect(output).not.toContain(TOKEN);
   }
 });
 
