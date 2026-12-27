@@ -48,7 +48,7 @@ function EditorView({
       stylesheet.textContent = monaco.styles;
       const node = document.createElement('div');
       node.style.cssText =
-        'all:initial; display:block; height:100%; direction:ltr; text-align:left';
+        'all:initial; display:block; height:100%; direction:ltr; text-align:left; visibility:inherit; pointer-events:inherit';
       const ariaContainerElement = document.createElement('div');
       shadow.replaceChildren(stylesheet, node, ariaContainerElement);
       let escape = false;

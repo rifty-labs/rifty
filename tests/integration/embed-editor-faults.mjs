@@ -121,6 +121,16 @@ export async function proveEditorFaults(browser, url) {
   await expect(saved).toBeEnabled();
   const mounted = await page.locator('.code .monaco-editor').elementHandle();
   const section = page.locator('.code');
+  const hidden = await page.addStyleTag({
+    content: '.code { visibility: hidden; pointer-events: none }',
+  });
+  await expect(lines).toHaveCSS('visibility', 'hidden');
+  await expect(lines).toHaveCSS('pointer-events', 'none');
+  await hidden.evaluate((node) => node.remove());
+  await expect(lines).toBeVisible();
+  await expect(lines).toHaveCSS('pointer-events', 'auto');
+  await expect(lines).toContainText('Xα', { useInnerText: true });
+  await expect(lines).toHaveCSS('text-shadow', 'none');
   const surface = section.locator('.monaco-editor-background').first();
   const light = await surface.evaluate((element) => getComputedStyle(element).backgroundColor);
   await button('Toggle theme').click();
