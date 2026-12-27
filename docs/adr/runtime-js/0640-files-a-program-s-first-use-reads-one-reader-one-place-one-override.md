@@ -96,3 +96,9 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   program's own frame to the limit of ten where it kept it before. A file holds what is called without a wrapper.
   A file's script runs after the program may have replaced built-ins: running it calls none of theirs (no esbuild
   export helper, no array destructuring); parity `modules/first-use-after-replaced-builtins`.
+- 2026-12-27 — `node-comparisons.js` (27 KB, 6 KB gzipped): Node's deep comparison (ADR-0593), read by the first
+  `assert.deep*`, `util.isDeepStrictEqual` or `assert.throws` with an object. Its bindings stay in the bundle: they are
+  taken before a program's globals. Of 23 ordinary programs on Node 24.16.0 only Mocha's test compares so.
+  Rejected: `node:wasi` (−7.2 KB gzipped): Vite 8, the Playground's default, would read it in each of rolldown's threads.
+- 2026-12-27 — a file's URL beside the bundle is built as the bundle loads (`atLoad`): a program that stubs `URL`
+  (`{ createObjectURL }`, usual in tests) failed the first compression, copy or comparison.

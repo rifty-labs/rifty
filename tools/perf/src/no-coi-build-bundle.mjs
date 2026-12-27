@@ -124,6 +124,7 @@ const JS = 'text/javascript';
 /** The scripts among the files of a first use. */
 const SCRIPTS = [
   'node-assert.js',
+  'node-comparisons.js',
   'node-domain.js',
   'node-glob.js',
   'node-sockets.js',

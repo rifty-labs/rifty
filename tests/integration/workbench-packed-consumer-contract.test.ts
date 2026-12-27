@@ -53,6 +53,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './brotli.wasm',
   './amaro.wasm',
   './node-assert.js',
+  './node-comparisons.js',
   './node-domain.js',
   './node-sockets.js',
   './node-glob.js',

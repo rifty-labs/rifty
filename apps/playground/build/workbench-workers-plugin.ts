@@ -141,6 +141,7 @@ export function workbenchWorkersPlugin(
         'zlib.wasm',
         'brotli.wasm',
         'node-assert.js',
+        'node-comparisons.js',
         'node-domain.js',
         'node-sockets.js',
         'node-glob.js',
