@@ -73,7 +73,71 @@ throw new Error('x');
 throw new Error('x');
 `,
   ),
+  row(
+    'stack-getter-exits',
+    `const e = new Error('oops');
+Object.defineProperty(e, 'stack', { get() { process.exit(5); } });
+throw e;
+`,
+  ),
+  row(
+    'hook-of-fs-error',
+    `Error.prepareStackTrace = (e, sites) => 'custom ' + sites.length;
+require('fs').stat('/no/such', (e) => { console.log(e.stack); });
+`,
+  ),
+  // A program's end comes before what it queued.
+  row(
+    'entry-before-queued-tick',
+    "process.nextTick(() => process.exit(0));\nthrow new Error('failed');\n",
+  ),
+  row(
+    'entry-before-queued-microtask',
+    "queueMicrotask(() => { console.log('ran'); process.exit(0); });\nthrow new Error('failed');\n",
+  ),
+  row(
+    'timer-before-queued-microtask',
+    `setTimeout(() => {
+  queueMicrotask(() => console.log('ran'));
+  process.nextTick(() => console.log('tick'));
+  throw new Error('failed');
+}, 1);
+`,
+  ),
+  row(
+    'exit-before-queued-microtask',
+    "queueMicrotask(() => console.log('ran'));\nprocess.exit(3);\n",
+  ),
+  row(
+    'entry-caught-then-queued',
+    `process.on('uncaughtException', (e) => console.log('heard', e.message));
+process.nextTick(() => console.log('tick'));
+queueMicrotask(() => console.log('microtask'));
+throw new Error('failed');
+`,
+  ),
+  row(
+    'deep-requires',
+    `const fs = require('fs');
+for (let i = 0; i < 60; i++)
+  fs.writeFileSync(__dirname + '/' + i + '.cjs', i === 59 ? "throw new Error('deep');\\n" : "require('./" + (i + 1) + ".cjs');\\n");
+try {
+  require('./0.cjs');
+} catch (e) {
+  console.log(e.message);
+}
+require('./40.cjs');
+`,
+  ),
   // The place: of the `throw`, of a rejection's or a microtask's error where it was made.
+  row(
+    'rejection-thrown-on',
+    `process.on('unhandledRejection', (e) => {
+  throw e;
+});
+Promise.reject(new Error('old'));
+`,
+  ),
   row('operand-fails', 'throw new Error(\n  null.foo,\n);\n'),
   row(
     'operand-calls-none',
@@ -159,9 +223,126 @@ setTimeout(() => {
 throw new Error('told');
 `,
   ),
+  // Classes of the program's own.
+  row(
+    'class-captures-stack',
+    `class AppError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AppError';
+    Error.captureStackTrace(this);
+  }
+}
+function find() {
+  throw new AppError('own');
+}
+find();
+`,
+  ),
+  row(
+    'class-captures-from-itself',
+    `class AppError extends Error {
+  constructor(message) {
+    super(message);
+    Error.captureStackTrace(this, AppError);
+  }
+}
+const make = () => new AppError('made');
+if (process.argv.length > 9) throw new Error('other');
+throw make();
+`,
+  ),
+  row(
+    'class-compiled-to-es5',
+    `var AppError = (function (_super) {
+  AppError.prototype = Object.create(_super.prototype);
+  AppError.prototype.constructor = AppError;
+  function AppError(message) {
+    var _this = _super.call(this, message) || this;
+    Object.setPrototypeOf(_this, AppError.prototype);
+    return _this;
+  }
+  return AppError;
+})(Error);
+setTimeout(function () {
+  throw new AppError('es5');
+}, 1);
+`,
+  ),
+  row(
+    'class-of-inherits',
+    `function AppError(message) {
+  Error.captureStackTrace(this, AppError);
+  this.message = message;
+}
+require('util').inherits(AppError, Error);
+AppError.prototype.name = 'AppError';
+throw new AppError('inherits');
+`,
+  ),
+  row(
+    'object-with-stack',
+    `const e = { code: 7 };
+Error.captureStackTrace(e);
+throw e;
+`,
+  ),
+  evalRow(
+    'class-captures-stack',
+    `class E extends Error { constructor(m) { super(m); Error.captureStackTrace(this) } }
+throw new E('own')`,
+  ),
+  // Callbacks of a host's completion.
+  row(
+    'http-response',
+    `const http = require('http');
+const server = http.createServer((req, res) => res.end('ok')).listen(0, () => {
+  http.get({ port: server.address().port }, (res) => {
+    const e = new Error('response');
+    if (res.statusCode === 200) throw e;
+  });
+});
+`,
+  ),
+  row(
+    'http-request-handler',
+    `const http = require('http');
+const server = http.createServer((req, res) => {
+  const e = new Error('handler');
+  if (req.url === '/x') throw e;
+}).listen(0, () => {
+  http.get({ port: server.address().port, path: '/x' }).on('error', () => {});
+});
+`,
+  ),
+  row(
+    'random-bytes',
+    `const e = new Error('random');
+require('crypto').randomBytes(4, (error, bytes) => {
+  if (bytes.length === 4) throw e;
+});
+`,
+  ),
+  row(
+    'pbkdf2',
+    `require('crypto').pbkdf2('a', 'b', 1, 8, 'sha1', () => {
+  const e = new Error('derived');
+  if (e) throw e;
+});
+`,
+  ),
+  row(
+    'dns-lookup',
+    `require('dns').lookup('127.0.0.1', (error, address) => {
+  const e = new Error(address);
+  if (address) throw e;
+});
+`,
+  ),
   // `-e`.
   evalRow('object', 'throw { code: 7 }'),
   evalRow('object-in-timer', 'setTimeout(() => { throw { code: 7 } }, 1)'),
+  evalRow('own-fields', "throw Object.assign(new Error('x', { cause: 1 }), { code: 7 })"),
   evalRow('type-error', 'const o = undefined; o.x'),
   evalRow(
     'kept-error',

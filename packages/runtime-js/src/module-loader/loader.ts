@@ -460,17 +460,18 @@ function createModuleLoaderCore(
         ).url,
     },
     isNodeMain: (id: string): boolean => id === mainEsm,
-    claimMain(id: string): ((module: CjsModule) => void) | undefined {
+    claimMain(id: string): MainClaim | undefined {
       const claim = pendingMain;
       if (claim?.id !== id) return undefined;
       pendingMain = undefined;
       // Node Module._load(isMain): process.mainModule, then `id` '.'.
-      return (module) => {
+      const onMain = (module: CjsModule): void => {
         mainModule = markedMain = module;
         mainId = id;
         markMain(module, claim);
         claim.onMain(module);
       };
+      return { ...claim, onMain };
     },
     loadSync(found: ResolvedModule, parent?: CjsModule): unknown {
       if (found.kind === 'builtin') {
@@ -651,6 +652,7 @@ function createModuleLoaderCore(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
     onEsm?: () => void,
+    onThrow?: MainClaim['onThrow'],
   ): Promise<NamespaceBox> {
     importStarted();
     try {
@@ -660,7 +662,7 @@ function createModuleLoaderCore(
       if (named) onEsm?.();
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
+      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
       const loaded = deps.loadAsyncResolved(resolved);
@@ -680,7 +682,7 @@ function createModuleLoaderCore(
       throw error;
     }
   }
-  nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
+  nodeMainImports.set(loader, (specifier, from, onMain, onEsm, onThrow) => {
     const at = { fromFile: from, esm: true, main: true };
     // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
     const turn = openTurn();
@@ -691,7 +693,7 @@ function createModuleLoaderCore(
       if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
         loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
-      else loaded = importMain(() => main, onMain, onEsm);
+      else loaded = importMain(() => main, onMain, onEsm, onThrow);
       returned = true;
       return loaded;
     } finally {

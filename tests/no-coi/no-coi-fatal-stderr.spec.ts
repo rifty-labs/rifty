@@ -39,6 +39,8 @@ interface FatalShape {
 interface FatalRow extends ProcessLifecycleCase {
   /** Rifty's declared value of each field that differs from Node. */
   readonly residual: Partial<FatalShape>;
+  /** A file of the row run before it, a command of its own in the same realm. */
+  readonly before?: string;
 }
 
 const FRAME = /^\s+at /u;
@@ -150,6 +152,20 @@ const rows: readonly FatalRow[] = [
     nodeArgv: ['throw-number.cjs'],
     residual: {},
   },
+  {
+    name: 'after-a-program-with-realm-listeners',
+    files: {
+      'listens.cjs': `for (const type of ['error', 'unhandledrejection']) {
+  globalThis.addEventListener?.(type, (event) => event.preventDefault());
+  globalThis['on' + type] = () => true;
+}
+`,
+      'fail.cjs': "setTimeout(() => {\n  throw new Error('boom');\n}, 1);\n",
+    },
+    nodeArgv: ['fail.cjs'],
+    before: 'listens.cjs',
+    residual: {},
+  },
 ];
 
 for (const row of rows) {
@@ -160,7 +176,7 @@ for (const row of rows) {
     const projectRoot = nodeFileRoot('/', 'fatal-stderr', oracle.root);
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
-      async ({ root, projectRoot, files, line }) => {
+      async ({ root, projectRoot, files, line, before }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
@@ -174,7 +190,9 @@ for (const row of rows) {
           for (const [path, content] of Object.entries(files)) {
             await sandbox.fs.writeFile(`${projectRoot}/${path}`, content);
           }
-          const done = await sandbox.project({ root: projectRoot }).run(line).completion;
+          const project = sandbox.project({ root: projectRoot });
+          if (before !== undefined) await project.run(`node ${before}`).completion;
+          const done = await project.run(line).completion;
           return {
             status: done.status,
             exitCode: done.exitCode,
@@ -189,6 +207,7 @@ for (const row of rows) {
         root: process.cwd().replaceAll('\\', '/'),
         projectRoot,
         files: row.files,
+        before: row.before,
         line: row.line ?? `node ${row.nodeArgv.join(' ')}`,
       },
     );

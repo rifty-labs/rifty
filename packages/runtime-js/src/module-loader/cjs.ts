@@ -19,6 +19,7 @@ import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
 import { dynamicImportAttributes } from './import-attributes.ts';
+import type { MainClaim } from './main-routing.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
@@ -87,7 +88,7 @@ export interface CjsLoaderDeps {
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
-  claimMain?(id: string): ((module: CjsModule) => void) | undefined;
+  claimMain?(id: string): MainClaim | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
   /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
@@ -411,7 +412,7 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
-  asMain?.(moduleObject);
+  asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
 
@@ -440,7 +441,7 @@ export function executeCjs(
   } catch (error) {
     // Node: also a newer record, loaded after a guest deleted this one.
     delete cache[resolved.id];
-    failCjsRecord(registry, record, error, resolved.id);
+    failCjsRecord(registry, record, error, resolved.id, asMain?.onThrow);
   }
 
   record.loaded = true;
@@ -453,6 +454,7 @@ function failCjsRecord(
   record: ModuleRecord,
   error: unknown,
   key: string,
+  onThrow?: MainClaim['onThrow'],
 ): never {
   record.state = 'errored';
   // Same rule as the other loader-private fields: recorded, never enumerated.
@@ -464,6 +466,7 @@ function failCjsRecord(
   });
   detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
+  onThrow?.(error);
   return rethrow(error);
 }
 

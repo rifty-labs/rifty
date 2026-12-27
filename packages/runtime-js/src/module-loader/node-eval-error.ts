@@ -4,7 +4,7 @@ import {
   markFatalDecorated,
   markThrownByScript,
 } from '../builtins/fatal-report.ts';
-import { messageOf, throwOffset } from '../builtins/fatal-source.ts';
+import { throwOffset } from '../builtins/fatal-source.ts';
 import { isNativeError } from '../builtins/util-types.ts';
 import { tellsPlaces } from '../internal/throw-place.ts';
 import { placeOf } from './check-syntax.ts';
@@ -88,9 +88,12 @@ export function projectNodeEvalError(
   if (above.some((line) => elsewhere.test(line))) return error;
   const made = sourceOffset(source, +(frame[1] as string), +(frame[2] as string) - 1);
   if (made === null) return error;
+  const frames = [...stack.matchAll(/\[(?:eval|stdin)\]:(\d+):(\d+)/gu)].map(
+    ([, line, column]) => sourceOffset(source, +(line as string), +(column as string) - 1) ?? -1,
+  );
   let at: number | undefined;
   try {
-    at = origin === 'unhandled' ? made : throwOffset(source, made, messageOf(error));
+    at = origin === 'unhandled' ? made : throwOffset(source, made, error, frames);
   } catch {
     // Not acorn's JavaScript.
   }

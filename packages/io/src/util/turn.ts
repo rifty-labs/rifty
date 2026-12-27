@@ -29,6 +29,8 @@ interface Turns {
   /** One per bundle that carries `process.nextTick`. */
   readonly queues: TickQueue[];
   depth: number;
+  /** The turn that just closed threw: an uncaught error told now is its. */
+  threw: boolean;
   hopping: boolean;
   deferring: boolean;
   readonly deferred: Run[];
@@ -44,6 +46,7 @@ const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
+  threw: false,
   hopping: false,
   deferring: false,
   deferred: [],
@@ -145,10 +148,20 @@ export function openTurn(): boolean {
   return true;
 }
 
+const forgetThrow = (): void => {
+  turns.threw = false;
+};
+/** An error the realm tells as uncaught left a turn, not a promise job of the program's own. */
+export const turnThrew = (): boolean => turns.threw;
+
 /** `returned` false: the callback threw. Node reports that first, the ticks run after its handler. */
 export function closeTurn(opened: boolean, returned: boolean): void {
   if (!opened) return;
   turns.depth--;
+  if (!returned) {
+    turns.threw = true;
+    enqueueMicrotask(forgetThrow);
+  }
   if (!ticksWait()) return;
   if (returned) drain();
   else tickQueued();

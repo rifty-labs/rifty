@@ -45,6 +45,9 @@ Where it shows:
   `tests/no-coi/no-coi-process-exit-status.spec.ts`): after an `exit()` from a microtask of `-e`, a 0 ms timer, a timer
   and a microtask an `'exit'` listener queues (a `setImmediate` and an fs callback run no more: rows = Node since PR #468); after a synchronous `exit()` or
   one in a timer, a microtask queued before it.
+- The same behind an uncaught error: a microtask queued before it, or by the callback that threw, runs and prints
+  behind the report (no-COI and isolate rows `report-*-queued-microtask`; a tick and its `exit()` no longer,
+  2026-12-27). Isolate `runCode`/`exec`, seen 2026-11-29: a queued `then` runs before a tick that throws.
 - Kernel children (COI): a microtask queued before a synchronous `exit()` or one in a timer prints (external review
   probe, PR #416; not re-measured here).
 

@@ -11,6 +11,7 @@
 import {
   Buffer,
   NotImplementedError,
+  callProgram,
   deferTick,
   openHostBroadcastChannel,
   rootStreamTick,
@@ -311,7 +312,7 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
-          this.emit('request', req, res);
+          callProgram(() => this.emit('request', req, res));
         }
       } catch (err) {
         // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.

@@ -1,4 +1,4 @@
-import type { Readable } from '@riftydev/io';
+import { type Readable, setCallbackRunner } from '@riftydev/io';
 import {
   bindFrame,
   closeTurn,
@@ -37,6 +37,8 @@ export function runNodeCallback<A extends unknown[]>(
     closeTurn(turn, returned);
   }
 }
+
+setCallbackRunner(runNodeCallback);
 
 /**
  * A child's output into its stream, in the frame of now: what a listener throws is uncaught. In a turn

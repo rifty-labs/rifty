@@ -23,6 +23,9 @@ const SOURCES = [
   'AbortSignal',
 ] as const;
 
+const isTrap = (target: unknown, type: unknown): boolean =>
+  (target ?? globalThis) === globalThis && OWN.has(type);
+
 const { apply } = Reflect;
 // A program may replace the global one; the browser's reasons are of this one.
 const { DOMException } = globalThis;
@@ -62,6 +65,24 @@ function asTurn(listener: object): Handler {
   return run;
 }
 
+/** A program's own listeners of the realm's error events: the realm may run another one (no-COI). */
+let traps: unknown[][] | undefined;
+const TRAPS = ['onerror', 'onunhandledrejection'] as const;
+export function captureTrapListeners(): () => void {
+  const outer = traps;
+  const own: unknown[][] = [];
+  traps = own;
+  const realm = globalThis as unknown as Record<string, unknown>;
+  const before = TRAPS.map((key) => realm[key]);
+  return () => {
+    traps = outer;
+    for (const args of own) apply(globalThis.removeEventListener, globalThis, args);
+    TRAPS.forEach((key, index) => {
+      realm[key] = before[index];
+    });
+  };
+}
+
 /** The arguments of `addEventListener` or `removeEventListener`, with the listener's turn for it. */
 function withTurn(
   target: unknown,
@@ -69,7 +90,7 @@ function withTurn(
   turnOf: (listener: object) => Handler | undefined,
 ): unknown[] {
   const [type, listener, ...rest] = args;
-  if (target === globalThis && OWN.has(type)) return args;
+  if (isTrap(target, type)) return args;
   if (typeof listener !== 'function' && (typeof listener !== 'object' || listener === null))
     return args;
   const run = turnEvents.opensOwnTurn.has(listener) ? undefined : turnOf(listener);
@@ -119,9 +140,10 @@ function wrapHandlers(owner: object): void {
 export function installTurnEvents(): void {
   if (turnEvents.installed) return;
   turnEvents.installed = true;
-  wrapMethod(EventTarget.prototype, 'addEventListener', (native, target, args) =>
-    apply(native, target, withTurn(target, args, asTurn)),
-  );
+  wrapMethod(EventTarget.prototype, 'addEventListener', (native, target, args) => {
+    if (isTrap(target, args[0])) traps?.push(args);
+    return apply(native, target, withTurn(target, args, asTurn));
+  });
   // Not known: added before this module came, under its own identity.
   wrapMethod(EventTarget.prototype, 'removeEventListener', (native, target, args) =>
     apply(

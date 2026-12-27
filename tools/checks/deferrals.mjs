@@ -81,7 +81,7 @@ export const ALLOWED = [
     2,
     'marks the end of a settled reaction; runs no guest code',
   ],
-  ['packages/io/src/util/turn.ts', 4, 'the queues deferral.ts schedules on'],
+  ['packages/io/src/util/turn.ts', 5, 'the queues deferral.ts schedules on; a flag forgotten'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,

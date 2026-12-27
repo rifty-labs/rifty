@@ -4,7 +4,7 @@
  * rifty has to catch its throw: the event comes as that listener ends, inside `dispatchEvent`.
  */
 import { primordials, realmRecord } from '@riftydev/io';
-import { isNativeError, turnEvents } from '@riftydev/io/internal';
+import { isNativeError, turnEvents, turnThrew } from '@riftydev/io/internal';
 import { firstReadOf } from './error-stack-hook.ts';
 
 /** As V8 names it: the script's `sourceURL`; line and column from 1. */
@@ -31,8 +31,8 @@ interface Throws {
   heard: boolean;
   /** The listener of `callNoting` just threw: the event of now is its. */
   ours: boolean;
-  /** What let the error out into the realm (`letsOut`); null: a microtask. */
-  by: 'timer' | 'listener' | null;
+  /** What let the error out into the realm (`letsOut`), but for a turn (`turnThrew`) or a microtask. */
+  by: 'listener' | null;
   /** `callNoting`s running. */
   depth: number;
   last: { readonly error: unknown; readonly place: ThrowPlace; readonly message: string } | null;
@@ -108,6 +108,12 @@ export function hearThrows(heard: boolean): void {
 }
 
 /**
+ * Chromium refuses a call 44 event dispatches deep, and a `require` inside a `require` is one each.
+ * Past this many the place is not told: the program's own dispatches need the rest.
+ */
+const NESTED = 24;
+
+/**
  * `run.apply(self, args)`; what it throws is thrown on, its place kept (`placeOf`). Two frames, one
  * where no place is told: the program's own share `Error.stackTraceLimit` with them.
  */
@@ -116,7 +122,7 @@ export function callNoting<A extends unknown[], T>(
   self?: unknown,
   ...args: A
 ): T {
-  if (!throws.heard || listener === undefined) {
+  if (!throws.heard || listener === undefined || throws.depth >= NESTED) {
     let done = false;
     try {
       const value = ReflectApply(run, self, args) as T;
@@ -135,7 +141,7 @@ export function callNoting<A extends unknown[], T>(
 }
 
 /** Its callback threw, and nothing of rifty's catches it. */
-export function letsOut(by: 'timer' | 'listener'): void {
+export function letsOut(by: 'listener'): void {
   throws.by = by;
 }
 
@@ -151,7 +157,7 @@ export function noteThrow(event: ErrorEventLike): boolean {
         url: `${event.filename}`,
         line: Number(event.lineno),
         column: Number(event.colno),
-        made: !ours && by === null,
+        made: !ours && by === null && !turnThrew(),
       },
       message: `${event.message}`,
     };

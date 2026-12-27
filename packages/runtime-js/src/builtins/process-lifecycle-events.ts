@@ -234,12 +234,19 @@ export class NodeProcessExit {
     }
   }
 
+  #print(error: unknown): void {
+    const text = this.#report(error);
+    // A program's getter called `exit()`.
+    if (this.#terminal !== null) throw this.#terminal;
+    this.#host.writeStderr(text);
+  }
+
   /** Node prints inside TriggerUncaughtException. Undo intervening jobs' exitCode writes. */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
     const toParent = this.#host.fatalToParent?.() ?? null;
     const status = this.afterReport(() =>
-      toParent === null ? this.#host.writeStderr(this.#report(error)) : toParent(error),
+      toParent === null ? this.#print(error) : toParent(error),
     );
     return this.#terminate(status, { cause: error });
   }
@@ -278,7 +285,7 @@ export class NodeProcessExit {
   /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`; a worker thread's: its parent's `'error'`, status 1. */
   listenerThrew(error: unknown): never {
     const toParent = this.#host.fatalToParent?.() ?? null;
-    if (toParent === null) this.#host.writeStderr(this.#report(error));
+    if (toParent === null) this.#print(error);
     else toParent(error);
     this.#exiting = true;
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });
@@ -531,13 +538,16 @@ export function dispatchUnhandledRejection(
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
   if (active.exit.alreadyDead) return HANDLED;
+  const restoreThrow = keepThrow();
   try {
     if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
-    if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
+    if (callNoting(() => active.process.emit('unhandledRejection', reason, promise)))
+      return HANDLED;
   } catch (thrown) {
     if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
     return dispatchUncaughtException(thrown, 'uncaughtException', target);
   }
+  restoreThrow();
   const error = isErrorLike(reason) ? reason : new UnhandledPromiseRejection(reason);
   return dispatchUncaughtException(error, 'unhandledRejection', target);
 }

@@ -2,9 +2,10 @@
  * The place, the line and the `^` above a fatal report: Node's `GetErrorSource` (`src/node_errors.cc`)
  * over V8's message location (`internal/throw-place.ts`). None where the location is not Node's for sure.
  */
+import { primordials } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { type AnyNode, type Expression, type Program, parse } from 'acorn';
-import { modulePlace, moduleText } from '../internal/error-stack-hook.ts';
+import { firstReadOf, modulePlace, moduleText } from '../internal/error-stack-hook.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { placeOf } from '../internal/throw-place.ts';
 import { mappedErrorSource } from '../source-maps/index.ts';
@@ -62,12 +63,11 @@ function makerOf(node: Expression): Expression | undefined {
   }
 }
 
-const ERROR_NAME = /(?:Error|Exception)$/;
-
-/** The callee of `new SomeError(…)`, `Error(…)`, `new assert.AssertionError(…)`. */
+const MAKES_ERROR = /(?:Error|Exception)$|^captureStackTrace$/;
+/** `new SomeError(…)`, `Error(…)`, `new assert.AssertionError(…)`, `Error.captureStackTrace(this)`, `super(…)`. */
 function makesError({ callee }: { readonly callee: AnyNode }): boolean {
   const name = callee.type === 'MemberExpression' ? callee.property : callee;
-  return name.type === 'Identifier' && ERROR_NAME.test(name.name);
+  return name.type === 'Super' || (name.type === 'Identifier' && MAKES_ERROR.test(name.name));
 }
 
 const NOT_A = / is not a /;
@@ -76,30 +76,43 @@ const makesNative = (node: Expression): boolean =>
   node.callee.type === 'Identifier' &&
   NATIVE_ERROR.test(node.callee.name);
 
+const { DOMException, WebAssembly } = globalThis;
+/** The classes of what the engine throws itself. */
+const ENGINE = new Set<unknown>(
+  [
+    TypeError,
+    RangeError,
+    ReferenceError,
+    SyntaxError,
+    URIError,
+    DOMException,
+    WebAssembly?.CompileError,
+    WebAssembly?.LinkError,
+    WebAssembly?.RuntimeError,
+  ].map((ctor) => ctor?.prototype),
+);
+
 /**
- * Blink gives an error made in the script that threw it the place where it was made. The `throw` it
- * left by is known when no other could have thrown it: its own, with none in the script that throws a
- * value from before, or the only such one. Else `undefined`.
+ * Blink gives an error made in the script that threw it the place where it was made, or its stack taken.
+ * The `throw` it left by is known when no other could have thrown it: the one that makes it (`frames`:
+ * where the callers of its constructor stand), or the only one of a value from before; the engine's
+ * own left by none. Else `undefined`.
  */
-export function throwOffset(text: string, made: number, message: string): number | undefined {
-  /** The `throw` of what `made` makes; `throw`s of a value from before. */
-  let own: number | undefined;
-  const stale: number[] = [];
-  let created = false;
+export function throwOffset(
+  text: string,
+  made: number,
+  error: object,
+  frames: readonly number[] | undefined,
+): number | undefined {
+  const message = messageOf(error);
+  const throws: { readonly at: number; readonly maker: Expression | undefined }[] = [];
+  let engine = ENGINE.has(primordials.ObjectGetPrototypeOf(error));
   let known = true;
   const visit = (node: AnyNode): void => {
     switch (node.type) {
-      case 'ThrowStatement': {
-        const maker = makerOf(node.argument);
-        if (maker === undefined) stale.push(node.start);
-        if (node.start === made) own = made;
-        else if (maker?.start === made) {
-          own = node.start;
-          // `new x.Missing()` made no error of its own.
-          if (NOT_A.test(message) && !makesNative(maker)) known = false;
-        }
+      case 'ThrowStatement':
+        throws.push({ at: node.start, maker: makerOf(node.argument) });
         break;
-      }
       case 'MemberExpression':
       case 'Property': {
         // `generator.throw(error)`, `signal.throwIfAborted()`
@@ -110,7 +123,7 @@ export function throwOffset(text: string, made: number, message: string): number
       }
       case 'NewExpression':
       case 'CallExpression':
-        if (node.start === made && makesError(node)) created = !NOT_A.test(message);
+        if (node.start === made && makesError(node) && !NOT_A.test(message)) engine = false;
         // V8's own place of a failed spread is another.
         if (
           made >= node.start &&
@@ -126,10 +139,24 @@ export function throwOffset(text: string, made: number, message: string): number
         if (typeof next?.type === 'string') visit(next as AnyNode);
   };
   visit(programOf(text));
-  if (own === made) return made;
+  if (throws.some(({ at }) => at === made)) return made;
   if (!known) return undefined;
-  if (stale.length === 0) return own ?? (created ? undefined : made);
-  return created && own === undefined && stale.length === 1 ? stale[0] : undefined;
+  const makes = (place: number) => throws.find(({ maker }) => maker?.start === place);
+  const own = makes(made);
+  // `new x.Missing()` made no error of its own.
+  if (own?.maker !== undefined)
+    return NOT_A.test(message) && !makesNative(own.maker) ? undefined : own.at;
+  const stale = throws.filter(({ maker }) => maker === undefined);
+  if (engine) return stale.length === 0 ? made : undefined;
+  for (const place of frames ?? []) {
+    const outer = makes(place);
+    if (outer !== undefined) return outer.at;
+  }
+  const left =
+    frames === undefined
+      ? throws.filter(({ maker }) => maker === undefined || !makesNative(maker))
+      : stale;
+  return left.length === 1 ? left[0]?.at : undefined;
 }
 
 /** Of an error made in another script Blink tells the `throw`. */
@@ -151,6 +178,21 @@ export function fatalSource(error: unknown): string {
   }
 }
 
+/** Where the frames of `error` stand in the script `url`; none once a program read its stack. */
+function framesIn(
+  url: string,
+  error: object,
+  offsetOf: (line: number, column: number) => number,
+): number[] | undefined {
+  const sites = firstReadOf(error) as readonly NodeJS.CallSite[] | undefined;
+  return sites?.flatMap((site) => {
+    if (site.getScriptNameOrSourceURL() !== url) return [];
+    const line = site.getLineNumber() ?? 0;
+    const place = modulePlace(url, line, site.getColumnNumber() ?? 0);
+    return place === undefined ? [] : [offsetOf(line, place.column)];
+  });
+}
+
 function sourceAbove(error: unknown): string {
   const place = placeOf(error);
   const own = place === null ? undefined : modulePlace(place.url, place.line, place.column);
@@ -162,14 +204,16 @@ function sourceAbove(error: unknown): string {
   if (text === undefined || column < 1) return '';
   const starts = [0];
   for (const { 0: end, index } of text.matchAll(LINE)) starts.push(index + end.length);
-  const native = isNativeError(error);
-  if (place.made && !native) return '';
-  if (native) {
-    const message = messageOf(error);
+  const offsetOf = (at: number, col: number) => (starts[at - 1] ?? Number.NaN) + col - 1;
+  const from = offsetOf(line, column);
+  if (place.made || !/^throw\b/.test(text.slice(from, from + 6))) {
+    // A value that is no object has no other place than its `throw`.
+    if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return '';
     // V8 has no place of its own for it.
-    if (message === 'Maximum call stack size exceeded') return '';
-    const from = (starts[line - 1] ?? Number.NaN) + column - 1;
-    const at = place.made ? madeOffset(text, from) : throwOffset(text, from, message);
+    if (messageOf(error) === 'Maximum call stack size exceeded') return '';
+    let at: number | undefined;
+    if (!place.made) at = throwOffset(text, from, error, framesIn(place.url, error, offsetOf));
+    else if (isNativeError(error)) at = madeOffset(text, from);
     if (at === undefined) return '';
     line = starts.filter((start) => start <= at).length;
     column = at - (starts[line - 1] as number) + 1;

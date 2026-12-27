@@ -15,7 +15,6 @@ import {
 import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
-import { letsOut } from '../internal/throw-place.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
@@ -374,7 +373,6 @@ class Timeout {
           }
           returned = true;
         } finally {
-          if (!returned) letsOut('timer');
           if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
@@ -536,7 +534,6 @@ function runImmediate(item: ImmediateItem): void {
     }
     returned = true;
   } finally {
-    if (!returned) letsOut('timer');
     if (!domains) asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);

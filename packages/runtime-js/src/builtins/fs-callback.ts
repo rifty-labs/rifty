@@ -18,9 +18,17 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
   return cb as AnyCallback;
 }
 
+const ErrorCtor = Error;
+const { captureStackTrace } = ErrorCtor;
+
 /** Node makes a request's error in C++ (`UVException`), with no JavaScript below it. */
 function withoutFrames(error: NodeJS.ErrnoException): NodeJS.ErrnoException {
-  if (error.errno !== undefined) error.stack = `Error: ${error.message}`;
+  if (error.errno === undefined) return error;
+  const limit = primordials.ObjectGetOwnPropertyDescriptor(ErrorCtor, 'stackTraceLimit');
+  if (limit?.writable !== true) return error;
+  ErrorCtor.stackTraceLimit = 0;
+  captureStackTrace(error);
+  ErrorCtor.stackTraceLimit = limit.value as number;
   return error;
 }
 

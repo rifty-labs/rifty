@@ -179,7 +179,7 @@ once, the immediate first 5/5 another time); `beforeExit` was never emitted then
 the two handled-throw rows are Node races (declared, not
 pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
 after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
-(`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
+(`runtime-js/node-eval-work-queued-at-exit-runs`); an unhandled rejection beside an immediate and a
 timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 ### Who observes it today

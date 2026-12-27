@@ -72,13 +72,15 @@ type NodeMainImport = (
   from: string,
   onMain: (module: CjsModule) => void,
   onEsm?: () => void,
+  onThrow?: (error: unknown) => void,
 ) => Promise<NamespaceBox>;
 export const nodeMainImports = new WeakMap<ModuleLoader, NodeMainImport>();
 
 /**
  * Node `executeUserEntryPoint`: import `specifier` as the process's main. A
  * CommonJS entry becomes Node's main module (`require.main`, `id` '.', parent
- * null; `onMain` publishes `process.mainModule` before it runs).
+ * null; `onMain` publishes `process.mainModule` before it runs). `onThrow`: its throw, told at once,
+ * before the ticks and promise jobs it queued; the promise is rejected with it too.
  */
 export function importNodeMain(
   loader: ModuleLoader,
@@ -86,9 +88,10 @@ export function importNodeMain(
   from: string,
   onMain: (module: CjsModule) => void,
   onEsm?: () => void,
+  onThrow?: (error: unknown) => void,
 ): Promise<NamespaceBox> {
   const run = nodeMainImports.get(loader);
   if (run === undefined) throw new TypeError('importNodeMain needs a createModuleLoader loader');
   startCpuTime();
-  return run(specifier, from, onMain, onEsm);
+  return run(specifier, from, onMain, onEsm, onThrow);
 }

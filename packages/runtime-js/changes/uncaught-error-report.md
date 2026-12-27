@@ -3,3 +3,4 @@
 - `err.stack` names rifty's own frames `node:internal/rifty:<line>:<col>`: no bundle or `blob:` address reaches a program.
 - `node -e`: the report has the whole message, every frame and the place of any error, not of a `throw` alone.
 - An interval whose getter `_repeat` throws no longer stops every later `process.nextTick` of the realm.
+- `crypto.pbkdf2`, `scrypt` and the other jobs call back with no `wasm://` frames in the stack.

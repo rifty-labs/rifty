@@ -445,6 +445,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     return entryFailed(error, 'uncaughtException');
   }
   if (imports && !(await preloaded(loader))) return;
+  let handled = false;
+  const onThrow = (error: unknown) => {
+    entryFailed(error, 'uncaughtException');
+    handled = true;
+  };
   try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
@@ -464,10 +469,18 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // The ES module loader takes the program now, a CommonJS one too.
     if (imports) onEsm();
     const { specifier, from, launched } = main as NodeMain;
-    const { namespace } = await importNodeMain(loader, specifier, from, publishMainModule, onEsm);
+    const { namespace } = await importNodeMain(
+      loader,
+      specifier,
+      from,
+      publishMainModule,
+      onEsm,
+      // Behind `--import` Node runs it in a promise.
+      imports ? undefined : onThrow,
+    );
     if (launched) await exportedPromise(namespace);
   } catch (err) {
-    entryFailed(err, origin);
+    if (!handled) entryFailed(err, origin);
   }
 }
 

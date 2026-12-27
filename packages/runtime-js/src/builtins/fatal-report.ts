@@ -212,16 +212,18 @@ function beforeInspector(error: Enhanceable): string | undefined {
 const stackAlone = (stack: unknown): string | undefined =>
   stack === undefined ? undefined : guestStack(String(stack)).text;
 
-/** Node's `afterInspector`; its fallback, the stack alone, where inspecting throws. */
-function inspected(error: Enhanceable): string | undefined {
+/** Node's `afterInspector`; its fallback, the stack alone, where inspecting throws. `head`: what the `stack` begins with. */
+function inspected(error: Enhanceable, head: string): string | undefined {
   const { stack } = error;
   try {
-    const text = inspectWithStacks(shownStack, () =>
-      inspect(error, {
-        customInspect: false,
-        // As Node's: a `depth` of null gives 5.
-        depth: MathMax(inspect.defaultOptions.depth as number, 5),
-      }),
+    const text = inspectWithStacks(
+      (raw, of) => (of === error ? head : '') + shownStack(raw, of),
+      () =>
+        inspect(error, {
+          customInspect: false,
+          // As Node's: a `depth` of null gives 5.
+          depth: MathMax(inspect.defaultOptions.depth as number, 5),
+        }),
     );
     return text.replace(NO_FRAME_PRINTED, '');
   } catch {
@@ -257,6 +259,10 @@ function ownText(error: unknown): string {
 export function formatFatalReport(error: unknown): string {
   // Ahead of the read of `stack`: a program's `prepareStackTrace` runs then.
   const source = fatalSource(error);
+  // A blank line sets the place off: below it, or above for a value that is no error.
+  let head = '';
+  if (source !== '' && !decorated.has(error as object))
+    head = isNativeError(error) || leftScript.has(error as object) ? `${source}\n` : `\n${source}`;
   let text: string | undefined;
   if ((typeof error === 'object' && error !== null) || typeof error === 'function') {
     // Node's two enhancers: each reads `stack`, a throw leaves what is there.
@@ -264,12 +270,13 @@ export function formatFatalReport(error: unknown): string {
       text = beforeInspector(error as Enhanceable);
     } catch {}
     try {
-      text = inspected(error as Enhanceable);
+      text = inspected(
+        error as Enhanceable,
+        // Node's `vm` wrote it into the `stack`.
+        isNativeError(error) && leftScript.has(error) ? head : '',
+      );
     } catch {}
   }
-  // A blank line sets the place off: below it, or above for a value that is no error.
-  let head = '';
-  if (source !== '' && !decorated.has(error as object))
-    head = isNativeError(error) || leftScript.has(error as object) ? `${source}\n` : `\n${source}`;
+  if (text?.startsWith(head)) head = '';
   return `${head}${text ?? `${ownText(error)}\n${HINT}`}\n${FATAL_TRAILER}`;
 }
