@@ -387,6 +387,7 @@ export async function proveReturn(page: Page, url: string): Promise<void> {
       ['a redirect of the program', "location.href = '/out'", -1, false],
       ['two pages back', `location.href = '${ELSEWHERE}'`, -2, false],
       ['a SW restart meanwhile', `location.href = '${ELSEWHERE}'`, -1, true],
+      ['the SW stopped while the second page was read', `location.href = '${ELSEWHERE}'`, -2, true],
     ] as const)
       await test.step(name, async () => {
         const frame = await openFrame(page, `${url}x`, 'program');
@@ -394,15 +395,38 @@ export async function proveReturn(page: Page, url: string): Promise<void> {
         if (steps === -2) {
           await act(frame, "location.href = '/y'");
           await expect.poll(program).toEqual({ seen: '5173 GET /y', at: '/y' });
+          if (restarted) await stopServiceWorker(page);
         }
         await act(frameOf(page, 'program'), leave);
         await expect.poll(program).toEqual({ seen: 'elsewhere', at: '/' });
-        if (restarted) await stopServiceWorker(page);
+        if (restarted && steps === -1) await stopServiceWorker(page);
         await go(steps);
         await expect.poll(program).toEqual({ seen: '5173 GET /route', at: '/route' });
         expect(await frameOf(page, 'program').evaluate(() => history.state)).toEqual({ mine: 1 });
       });
-    // A page that left keeps no address from the host once the program is back, or its frame is gone.
+    await test.step('a frame in the page, where it had gone', async () => {
+      await openFrame(page, `${url}unsaid`, 'program');
+      const inner = () => shown(page, 'inner');
+      await expect.poll(inner).toEqual({ seen: '5173 GET /inner', at: '/inner' });
+      await act(frameOf(page, 'inner'), "location.href = '/deep'");
+      await expect.poll(inner).toEqual({ seen: '5173 GET /deep', at: '/deep' });
+      await act(frameOf(page, 'program'), `location.href = '${ELSEWHERE}'`);
+      await expect.poll(program).toEqual({ seen: 'elsewhere', at: '/' });
+      await go(-1);
+      await expect.poll(program).toEqual({ seen: '5173 GET /unsaid', at: '/unsaid' });
+      await expect.poll(inner).toEqual({ seen: '5173 GET /deep', at: '/deep' });
+    });
+    await test.step('another preview of the port loaded meanwhile', async () => {
+      await openFrame(page, `${url}x`, 'program');
+      await openFrame(page, `${url}z`, 'second');
+      await act(frameOf(page, 'program'), `location.href = '${ELSEWHERE}'`);
+      await expect.poll(program).toEqual({ seen: 'elsewhere', at: '/' });
+      await openFrame(page, `${url}z`, 'second');
+      await go(-1);
+      await expect.poll(program).toEqual({ seen: '5173 GET /x', at: '/x' });
+      await page.evaluate(() => document.querySelector('[name=second]')?.remove());
+    });
+    // A page that left keeps no address from the host.
     const host = new URL(page.url()).pathname;
     const isHost = async () =>
       (await openFrame(page, host, 'own')).evaluate(() => document.querySelector('main') !== null);
@@ -414,6 +438,11 @@ export async function proveReturn(page: Page, url: string): Promise<void> {
     await frameOf(page, 'program').evaluate((host) => history.replaceState(null, '', host), host);
     await page.evaluate(() => document.querySelector('[name=program]')?.remove());
     expect(await isHost(), 'the host removed the frame').toBe(true);
+    const gone = await openFrame(page, url, 'program');
+    await gone.evaluate((host) => history.replaceState(null, '', host), host);
+    await act(gone, `location.href = '${ELSEWHERE}'`);
+    await expect.poll(program).toEqual({ seen: 'elsewhere', at: '/' });
+    expect(await isHost(), 'the program is on another site').toBe(true);
   });
 }
 
@@ -595,8 +624,6 @@ async function proveRoutersAfterDownload(
     await page.evaluate(() => history.back());
     await shows('home');
   });
-  await openFrame(page, `${url}about`, 'program');
-  await shows('about');
 }
 
 /** React Router, Vue Router and TanStack Router on one page of a Vite dev server, and a nested HTML. */
@@ -627,7 +654,6 @@ export async function proveRouters(page: Page, url: string, write: Write): Promi
     await expect(program.locator(`#${router}`)).toContainText(`${router}: about`);
   }
   expect(await frameOf(page, 'program').evaluate(() => location.pathname)).toBe('/about');
-  await proveRoutersAfterDownload(page, url, shows);
   // The same document: hot updates, not reloads.
   await frameOf(page, 'program').evaluate(() => Reflect.set(window, 'kept', true));
   await write('/word.js', "export const word = 'second';\n");
@@ -636,6 +662,7 @@ export async function proveRouters(page: Page, url: string, write: Write): Promi
   await write('/word.js', "export const word = 'third';\n");
   await title('third');
   expect(await frameOf(page, 'program').evaluate(() => Reflect.get(window, 'kept'))).toBe(true);
+  await proveRoutersAfterDownload(page, url, shows);
 
   const nested = pageAddressFiles('spa/')['/nested/index.html'] as string;
   await openFrame(page, `${url}nested/index.html`, 'program');

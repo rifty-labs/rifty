@@ -29,8 +29,8 @@ import {
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
  *
- * A page that leaves its frame tells the addresses it can be come back to: "back" from another site
- * finds no page to ask. One whose frame is removed gets no `beforeunload`.
+ * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
+ * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
  */
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
@@ -46,6 +46,7 @@ if (state !== undefined) nav.updateCurrentEntry({ state });
 let went, seen = [], left = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
+const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => Date.now() - it.at < 1e4 && !it.event?.defaultPrevented;
@@ -105,7 +106,7 @@ watch(window);
 if (window !== window.parent) {
 let leaving;
 addEventListener('beforeunload', () => { leaving = 1; });
-addEventListener('pagehide', () => { if (leaving) sw.controller?.postMessage({ type: '${PREVIEW_PAGE_LEFT}', urls: nav.entries().map((e) => bare(e.url)) }); });
+addEventListener('pagehide', () => { if (leaving) tell('${PREVIEW_PAGE_LEFT}'); });
 }
 sw.addEventListener('message', (event) => {
 const { type, token, nameless, navigation } = event.data ?? {};
@@ -119,6 +120,6 @@ worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
 })) : []).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
 });
 sw.startMessages();
-sw.controller?.postMessage({ type: '${PREVIEW_PAGE_LISTENS}' });
+tell('${PREVIEW_PAGE_LISTENS}');
 })();`;
 }

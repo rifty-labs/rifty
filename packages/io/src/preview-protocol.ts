@@ -141,9 +141,9 @@ export const PREVIEW_ADDRESS_TIMING = 'rifty-preview-address-v1';
 export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
 /** An `about:` child of the asked page → SW: I belong to `token`'s page. */
 export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
-/** Page → SW: I answer {@link PREVIEW_OPENER_ASK}. */
+/** Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries`, `url` and `key` of its history. */
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
-/** A frame's page that goes → SW: `urls`, the addresses of its history. */
+/** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
 
 export interface PreviewOpenerQuestion {

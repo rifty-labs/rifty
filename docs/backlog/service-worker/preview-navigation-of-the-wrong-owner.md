@@ -23,5 +23,17 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a click on `<a download>`, or a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
+3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
+   - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
+     document: the host's, such a page tells no history;
+   - two programs left the same address: the one that left last;
+   - the host sent the frame from port 5173 to port 3000: 3000 gets 5173's address.
+   - two pages back at once to a page sent with `Referrer-Policy: no-referrer`: the host's, it was the
+     program's before ADR-0690; the reviewer's guess is that `navigation.entries()` gives no `url` for it;
+   - a page asked about a navigation that leaves without an answer: the 3 s timer writes its entry
+     again without the history (`#ask`; run against fake clients). Fix: spare an entry that has `left`.
+   Firefox: a new frame of the host at the address of a page that left (to another site or a JSON page,
+   or removed after a download) is the program's, half an hour.
+4. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
 
 Declared in `docs/public/compat/http.md`, "Address of a page in the preview".

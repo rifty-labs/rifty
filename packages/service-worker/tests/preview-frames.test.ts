@@ -74,6 +74,8 @@ interface Navigation {
   readonly mode?: RequestMode;
   readonly destination?: RequestDestination;
   readonly referrer?: string;
+  /** Chromium says it, Firefox does not (undefined). */
+  readonly isHistoryNavigation?: boolean;
 }
 
 function install(
@@ -121,6 +123,7 @@ function install(
       mode: init.mode ?? 'cors',
       destination: init.destination ?? '',
       referrer: init.referrer ?? '',
+      isHistoryNavigation: init.isHistoryNavigation,
     }))
       Object.defineProperty(request, key, { value });
     let response: Promise<Response> | undefined;
@@ -235,6 +238,27 @@ describe('a client the SW does not know (it restarted)', () => {
     const gone = after.fetchEvent('/preview/4000/', { mode: 'navigate', destination: 'iframe' });
     await vi.advanceTimersByTimeAsync(2_000);
     expect((await gone)?.status).toBe(503);
+  });
+
+  it('has its port waited for when it is gone and the host opens another', async () => {
+    const shell = host();
+    const clients = [shell, page('guest', 'http://x/preview/5173/')];
+    const profile = memoryCaches();
+    const before = install(clients, undefined, undefined, profile);
+    before.ready(shell, [5173]);
+    const load = { ...opened(), resultingClientId: 'guest' };
+    await before.fetchEvent('/preview/5173/', load);
+    await before.idle();
+    clients.pop();
+    const after = install(clients, undefined, undefined, profile);
+    after.ready(shell, [5173]);
+    vi.useFakeTimers();
+    const answer = after.fetchEvent('/preview/3000/', { ...opened(), referrer: 'http://x/' });
+    await vi.advanceTimersByTimeAsync(900);
+    after.ready(shell, [3000]);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.useRealTimers();
+    expect(await (await answer)?.text()).toBe('3000 /');
   });
 
   it('has its port waited for when another window of the host is listed first', async () => {
@@ -497,6 +521,11 @@ describe('a navigation without a client', () => {
 });
 
 describe('back from another site to a page that left', () => {
+  /** Its frame's history: the page at `/`, then `pushState`. */
+  const entries = [
+    { url: 'http://x/', key: 'first' },
+    { url: 'http://x/route', key: 'second' },
+  ];
   /** The page went elsewhere from `/route`, where `pushState` had put it. */
   const left = async (profile = memoryCaches(), others: FakeClient[] = []) => {
     const shell = host();
@@ -504,7 +533,7 @@ describe('back from another site to a page that left', () => {
     const clients = [shell, guest, ...others];
     const sw = install(clients, undefined, undefined, profile);
     sw.ready(shell, [5173]);
-    sw.send({ type: PREVIEW_PAGE_LEFT, urls: ['http://x/', 'http://x/route'] }, guest);
+    sw.send({ type: PREVIEW_PAGE_LEFT, entries }, guest);
     clients.splice(1, 1);
     await sw.idle();
     return { sw, shell, clients };
@@ -544,16 +573,79 @@ describe('back from another site to a page that left', () => {
     expect(await at(sw)).toBe('3000 /route');
   });
 
-  it('is the host’s once a page of the port is back, or the port is closed', async () => {
+  it('is the host’s once a page of its frame is back, a page of another frame changes nothing', async () => {
     const again = page('again', 'http://x/preview/5173/', no);
     const { sw } = await left(undefined, [again]);
-    sw.send({ type: PREVIEW_PAGE_LISTENS }, again);
-    expect(await at(sw)).toBe('network');
+    sw.send({ type: PREVIEW_PAGE_LISTENS, entries: [{ url: 'http://x/', key: 'other' }] }, again);
+    await sw.idle();
+    expect(await at(sw)).toBe('5173 /route');
+    sw.send({ type: PREVIEW_PAGE_LISTENS, entries: entries.slice(0, 1) }, again);
+    await sw.idle();
+    const next = { ...back, clientId: 'elsewhere too', resultingClientId: 'next' };
+    expect(await at(sw, next)).toBe('network');
+  });
 
-    const { sw: other, shell } = await left();
+  it('is forgotten when the page that is back is what started the SW', async () => {
+    const profile = memoryCaches();
+    const again = page('again', 'http://x/preview/5173/', no);
+    const { clients } = await left(profile, [again]);
+    const after = install(clients, undefined, undefined, profile);
+    after.send({ type: PREVIEW_PAGE_LISTENS, entries }, again);
+    await after.idle();
+    expect(await at(after)).toBe('network');
+  });
+
+  it('is of its port when the server closed it and opened it again', async () => {
+    const { sw, shell } = await left();
     const versions = { frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION };
-    other.send({ type: SW_PREVIEW_GOODBYE, ports: [5173], ...versions }, shell);
-    expect(await at(other)).toBe(undefined);
+    sw.send({ type: SW_PREVIEW_GOODBYE, ports: [5173], ...versions }, shell);
+    sw.ready(shell, [5173]);
+    expect(await at(sw)).toBe('5173 /route');
+  });
+
+  it('is of its port when its leaving is what started the SW', async () => {
+    const shell = host();
+    const profile = memoryCaches();
+    const second = page('second', 'http://x/route');
+    const clients = [shell, page('first', 'http://x/preview/5173/'), second];
+    const before = install(clients, undefined, undefined, profile);
+    before.ready(shell, [5173]);
+    const link = { ...opened(), clientId: 'first', resultingClientId: 'second' };
+    expect(await (await before.fetchEvent('/route', link))?.text()).toBe('5173 /route');
+    before.send({ type: PREVIEW_PAGE_LISTENS, entries }, second);
+    await before.idle();
+    // `clients` no longer lists a page that is leaving.
+    clients.splice(1);
+    const after = install(clients, undefined, undefined, profile);
+    after.send({ type: PREVIEW_PAGE_LEFT, entries }, second);
+    after.ready(shell, [5173]);
+    await after.idle();
+    expect(await at(after)).toBe('5173 /route');
+  });
+
+  it('is of its port after 300 other pages', async () => {
+    const { sw } = await left();
+    vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ['Date'] });
+    for (let i = 0; i < 300; i++)
+      await sw.fetchEvent('/preview/5173/', { ...opened(), resultingClientId: `gone-${i}` });
+    await sw.idle();
+    expect(await at(sw)).toBe('5173 /route');
+  });
+
+  it('is of the page that left last where two had the address', async () => {
+    const other = page('other', 'http://x/preview/3000/');
+    const { sw, shell } = await left(undefined, [other]);
+    sw.ready(shell, [3000, 5173]);
+    sw.send({ type: PREVIEW_PAGE_LEFT, entries: [{ url: 'http://x/route', key: 'o' }] }, other);
+    await sw.idle();
+    expect(await at(sw)).toBe('3000 /route');
+  });
+
+  it('is no other navigation, where the browser says which one goes back', async () => {
+    const { sw } = await left();
+    expect(await at(sw, { ...opened(), isHistoryNavigation: false })).toBe('network');
+    const again = { ...back, isHistoryNavigation: true, resultingClientId: 'next' };
+    expect(await at(sw, again)).toBe('5173 /route');
   });
 });
 

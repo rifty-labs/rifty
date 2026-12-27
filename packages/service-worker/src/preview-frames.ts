@@ -16,11 +16,16 @@ import {
   type PreviewOpenerQuestion,
   parsePreviewPath,
 } from '@riftydev/io';
-import { SW_PREVIEW_GOODBYE } from './protocol.ts';
 
 export interface PreviewFrame {
   readonly port: number;
   readonly copiedTopLevel: boolean;
+}
+
+/** A page's own part of its frame's history; no other frame has the key. */
+interface HistoryEntry {
+  readonly url: string;
+  readonly key: string;
 }
 
 interface KnownClient {
@@ -31,8 +36,8 @@ interface KnownClient {
    * Undefined for a page this SW did not serve: only asking tells.
    */
   readonly listens: boolean | undefined;
-  /** It left its frame: the addresses of its history, for "back" from another site. */
-  readonly left?: readonly string[];
+  /** It left its frame: its history, for "back" from another site. */
+  readonly left?: readonly HistoryEntry[];
 }
 
 /** A navigation the pages are asked about waits this long, then belongs to the host. */
@@ -46,6 +51,8 @@ const STORE = 'rifty-preview-frames';
 const RECORD = '/rifty-preview-frames.json';
 
 const PRUNE_ABOVE = 256;
+/** Of the pages that left, the last ones. */
+const KEEP_LEFT = 64;
 /** `clients` lists no document before it commits: a younger entry is not a dead one. */
 const COMMIT_GRACE_MS = 60_000;
 
@@ -57,11 +64,13 @@ export class PreviewFrames {
   readonly #scope: ServiceWorkerGlobalScope;
   readonly #previewPrefix: string;
   readonly #known = new Map<string, KnownClient>();
+  /** What the SW's previous run knew: `clients` lists no page whose leaving started this one. */
+  #before = new Map<string, KnownClient>();
   /** The page asked under a token: a child's claim names the token, never a port. */
   readonly #asked = new Map<string, PreviewFrame>();
   #pruning = false;
   #saved = Promise.resolve();
-  /** Pages of the SW's previous run live on, or can be come back to, so the host's bridges are about to announce themselves. */
+  /** The SW's previous run served pages, or some live on, so the host's bridges are about to announce themselves. */
   restarted = false;
   /** Until the pages of the SW's previous run are known again. */
   restoring: Promise<void> | undefined;
@@ -130,11 +139,9 @@ export class PreviewFrames {
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
-    for (const [id, page] of pages) {
-      if (!isBackable(page)) continue;
-      this.restarted = true;
-      this.#known.set(id, page);
-    }
+    this.#before = pages;
+    this.restarted ||= pages.size > 0;
+    for (const [id, page] of pages) if (isBackable(page)) this.#known.set(id, page);
     const clients = await this.#scope.clients.matchAll({ type: 'all', includeUncontrolled: true });
     for (const client of clients) {
       const page = pages.get(client.id);
@@ -166,7 +173,9 @@ export class PreviewFrames {
       const claimed = this.get(clientId);
       frame = claimed === undefined || claimed === 'host' ? opener : claimed;
       // No live page's: "back" to one that left. A tab's is the host's, its user can type an address.
-      if (client === undefined && request.destination !== 'document')
+      // Chromium says which navigation goes back; Firefox does not.
+      const returns = Reflect.get(request, 'isHistoryNavigation') !== false;
+      if (client === undefined && returns && request.destination !== 'document')
         frame ??= this.#leftAt(request.url);
     }
     if (this.get(clientId) === undefined) this.set(clientId, frame ?? 'host');
@@ -177,16 +186,12 @@ export class PreviewFrames {
     const data: Record<string, unknown> = event.data ?? {};
     const source = event.source as Client | null;
     if (!source?.id) return;
-    const { type, urls, ports } = data;
+    const { type } = data;
+    const entries = Array.isArray(data.entries) ? (data.entries as HistoryEntry[]) : [];
     if (type === PREVIEW_PAGE_LISTENS) {
-      this.#forgetLeft([this.#frameOf(source)?.port]);
-      this.#listens(source);
-      event.waitUntil(this.#saved);
-    } else if (type === PREVIEW_PAGE_LEFT && Array.isArray(urls)) {
-      event.waitUntil(this.#leaves(source, urls));
-    } else if (type === SW_PREVIEW_GOODBYE && Array.isArray(ports)) {
-      this.#forgetLeft(ports);
-      event.waitUntil(this.save());
+      event.waitUntil(this.#arrives(source, entries));
+    } else if (type === PREVIEW_PAGE_LEFT) {
+      event.waitUntil(this.#leaves(source, entries));
     } else if (type === PREVIEW_CHILD_CLAIM && typeof data.token === 'string') {
       // The child itself sends it; a client with an address has no parent to be claimed by.
       const frame = this.#asked.get(data.token);
@@ -202,21 +207,30 @@ export class PreviewFrames {
     void this.save();
   }
 
-  async #leaves(client: Client, left: readonly string[]): Promise<void> {
+  /** From here on the page itself is asked: what left its frame before it is forgotten. */
+  async #arrives(client: Client, entries: readonly HistoryEntry[]): Promise<void> {
     await this.restoring;
-    const kind = this.#frameOf(client);
-    if (kind) this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
+    const keys = new Set(entries.map(({ key }) => key));
+    for (const [id, { left }] of this.#known)
+      if (left?.some(({ key }) => keys.has(key))) this.#known.delete(id);
+    this.#listens(client);
     await this.save();
   }
 
-  #forgetLeft(ports: readonly unknown[]): void {
-    for (const [id, { kind, left }] of this.#known)
-      if (left && kind !== 'host' && ports.includes(kind.port)) this.#known.delete(id);
+  async #leaves(client: Client, left: readonly HistoryEntry[]): Promise<void> {
+    await this.restoring;
+    const kind = this.#frameOf(client) ?? this.#before.get(client.id)?.kind;
+    if (!kind) return;
+    // The last to leave is the last in the map.
+    this.#known.delete(client.id);
+    this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
+    await this.save();
   }
 
-  #leftAt(url: string): PreviewFrame | null {
+  #leftAt(address: string): PreviewFrame | null {
+    const bare = address.split('#')[0];
     for (const page of [...this.#known.values()].reverse())
-      if (page.kind !== 'host' && isBackable(page) && page.left?.includes(url.split('#')[0] ?? ''))
+      if (page.kind !== 'host' && isBackable(page) && page.left?.some(({ url }) => url === bare))
         return page.kind;
     return null;
   }
@@ -286,6 +300,8 @@ export class PreviewFrames {
     this.#pruning = true;
     try {
       const live = new Set((await this.#scope.clients.matchAll({ type: 'all' })).map((c) => c.id));
+      const left = [...this.#known].filter(([, page]) => isBackable(page));
+      for (const [id] of left.slice(-KEEP_LEFT)) live.add(id);
       const before = Date.now() - COMMIT_GRACE_MS;
       for (const [id, { at }] of this.#known)
         if (at < before && !live.has(id)) this.#known.delete(id);
