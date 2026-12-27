@@ -17,6 +17,7 @@ const server = http.createServer((req, res) => {
     // 13 pauses of 200 ms, 1 MB apart: 2.6 s in all against a limit of 2 s, never idle much over a tenth.
     if (req.url === '/slow') {
       stop += 1000000;
+      process.send({ step: true });
       setTimeout(() => req.resume(), 200);
     }
   });
@@ -51,8 +52,10 @@ const c: ParityCase = {
     const server = fork('server.cjs');
     const lines = [];
     let slowIsRead;
+    let hung;
     const slow = new Promise((resolve) => { slowIsRead = resolve; });
-    server.on('message', ({ port, path, line }) => {
+    server.on('message', ({ port, path, line, step }) => {
+      if (step) return void hung?.refresh();
       if (line) {
         lines.push(line);
         if (path === '/slow') slowIsRead();
@@ -63,8 +66,9 @@ const c: ParityCase = {
         let output = '';
         client.stdout.on('data', (chunk) => { output += chunk; });
         client.stderr.on('data', (chunk) => { output += chunk; });
-        const hung = setTimeout(() => { output += 'hung '; client.kill('SIGKILL'); }, 6000);
-        client.on('close', (code) => { clearTimeout(hung); resolve(path + ' ' + output + 'exit ' + code); });
+        // 6 s with no step: a slow machine is not a hang. No server hears of a client killed after its answer.
+        hung = setTimeout(() => { output += 'hung '; client.kill('SIGKILL'); slowIsRead(); }, 6000);
+        client.on('close', (code) => { clearTimeout(hung); hung = undefined; resolve(path + ' ' + output + 'exit ' + code); });
       });
       (async () => {
         console.log(await run('/paused'));
