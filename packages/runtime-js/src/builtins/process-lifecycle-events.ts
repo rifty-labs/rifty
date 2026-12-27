@@ -53,9 +53,10 @@ export interface NodeProcessExitHost {
   writeStderr(text: string): void;
   /**
    * Request the kernel exit for `signal` (eval-owned or control port; the port sends once).
-   * `explicit`: Node's `exit()`, which never returns — a host that can, does not.
+   * `explicit`: Node's `exit()`; `fatal`: an uncaught error. Nothing queued runs after either in
+   * Node — a host that can, does not return.
    */
-  requestExit(signal: RiftyProcessExitSignal, explicit: boolean): void;
+  requestExit(signal: RiftyProcessExitSignal, explicit: boolean, fatal: boolean): void;
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
   sealsExplicitExit(): boolean;
@@ -321,7 +322,7 @@ export class NodeProcessExit {
     )
       throw signal;
 
-    this.#host.requestExit(signal, explicit);
+    this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;
     if (died !== undefined) this.onFatal?.();
     throw signal;

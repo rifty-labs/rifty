@@ -241,10 +241,11 @@ export class NodeProcess extends EventEmitter {
         // Closed.
       }
     },
-    requestExit: (signal, explicit) => {
-      const park = explicit ? this.#awaitTermination : null;
+    requestExit: (signal, explicit, fatal) => {
+      const park = explicit || fatal ? this.#awaitTermination : null;
+      const last = explicit || park !== null;
       const request = (): void => {
-        this.#requestSelfExit(signal.exitCode, explicit);
+        this.#requestSelfExit(signal.exitCode, last);
       };
       // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
       // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
@@ -254,10 +255,10 @@ export class NodeProcess extends EventEmitter {
           request();
           return signal;
         },
-        explicit && this.#awaitTermination !== null,
+        park !== null,
       );
       if (!evalLifecycleOwned && this.#ipcPort !== null) request();
-      // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
+      // Node's process is gone here: the kernel ends this Worker on the frame, nothing queued runs.
       if (this.#selfExitRequested && park !== null) {
         // The thread's locks, which tell its peers, go seconds after a parked one.
         endSockets();
