@@ -614,7 +614,7 @@ const CASES = [
   ['differs-dev-stdout-reopens', '{ echo x; echo y > /dev/stdout; } > f; cat f'],
   ['differs-legacy-arithmetic', 'echo $[1+2]'],
   ['empty-substitution', 'false; a=$( ); echo $?'],
-  ['differs-exported-pwd', 'cd sub; env | grep -c PWD', { 'sub/in': '' }],
+  ['exported-pwd', 'cd sub; env | grep -c PWD', { 'sub/in': '' }],
   // `>` of a command that reads no file, and its neighbours.
   ['whole-printf', "printf 'new\\n' > f", { f: 'old text\n' }],
   ['whole-echo', 'echo new > f; echo $?', { f: 'old text\n' }],

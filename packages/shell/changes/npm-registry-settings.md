@@ -1,0 +1,1 @@
+- A program started by a typed line has `PWD`, and `OLDPWD` after a `cd`, as from bash.

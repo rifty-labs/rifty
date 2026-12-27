@@ -4896,7 +4896,7 @@
       }
     },
     {
-      "id": "differs-exported-pwd",
+      "id": "exported-pwd",
       "command": "cd sub; env | grep -c PWD",
       "setup": {
         "sub/in": ""

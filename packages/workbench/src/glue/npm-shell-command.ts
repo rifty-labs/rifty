@@ -1,4 +1,4 @@
-import { type NpmContext, type NpmSettings, npmTreeOptions } from './npm-config.ts';
+import { type NpmContext, npmTreeOptions } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
@@ -369,15 +369,14 @@ async function runInstall(
   }
 }
 
-/** Packages from the registries of npm's settings. The resolver only knows the connected one. */
 async function withProjectRegistry(
-  config: NpmSettings,
+  ctx: NpmContext,
   deps: NpmInstallOperationDeps,
 ): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
   if (deps.registry === undefined) return deps;
-  const { projectRegistry } = await import('./npm-registries.ts');
-  const { registry, own } = projectRegistry(config, deps.registry);
-  return own ? { ...deps, registry, resolverUrl: undefined } : { ...deps, registry };
+  const { installRegistry } = await import('./npm-registries.ts');
+  const { registry, common } = await installRegistry(deps.vfs, ctx, deps.registry);
+  return common ? { ...deps, registry } : { ...deps, registry, resolverUrl: undefined };
 }
 
 /** The only npm tree-mutation path. The package authority owns FIFO order,
@@ -402,7 +401,7 @@ export async function executeNpmInstallOperation(
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   const { config } = ctx;
-  const deps = await withProjectRegistry(config, hostDeps);
+  const deps = await withProjectRegistry(ctx, hostDeps);
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
 

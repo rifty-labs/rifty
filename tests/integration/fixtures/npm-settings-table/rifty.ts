@@ -22,7 +22,7 @@ import { createOwnerVfsAuthorityComposition } from '../../../../packages/workben
 import { ProjectTerminalFsSync } from '../../../../packages/workbench/src/workers/project-terminal-namespace.ts';
 import { createWorkbenchProjectRuntime } from '../../../../packages/workbench/src/workers/workbench-project-runtime.ts';
 import { MANIFEST, type Reading, answer, reading } from './registry.ts';
-import { type Row, SECRETS } from './rows.ts';
+import { type Row, SECRETS, TERMINAL } from './rows.ts';
 
 const PUBLIC = '/home/project';
 const ROOT = '/projects/app/tree';
@@ -162,7 +162,7 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
       ...{ packageName: 'app', packageVersion: '1.0.0', installDeps: {}, seedFiles: {} },
       packageJson: MANIFEST,
     },
-    ...{ templateId: 'app', slug: 'app', fromScratch: false },
+    ...{ templateId: 'app', slug: 'app', fromScratch: !!row.fromScratch },
   };
   const packageState = createOwnerPackageState({
     initial: config,
@@ -210,7 +210,10 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
     await failing(async () => {
       if (way === 'typed') {
         const session = { sid: 'typed' };
-        runtime.handlePtyFrame({ type: 'pty:open', ...session, env });
+        // A terminal has its own of these.
+        const given = Object.entries(env).filter(([name]) => !(name in TERMINAL));
+        const own = Object.fromEntries(given);
+        runtime.handlePtyFrame({ type: 'pty:open', ...session, env: own });
         const line = `cd ${cwd} && npm ${args.map(quoted).join(' ')}`;
         const size = { cols: 80, rows: 24, isTTY: true };
         await runtime.handlePtyFrame({ type: 'pty:exec', ...session, rid: 'npm', line, ...size });

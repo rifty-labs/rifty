@@ -10,15 +10,14 @@ const SOURCES: Readonly<Record<string, string>> = {
   user: '~/.npmrc',
 };
 
-/** Refused, and said so: npm exits 1 here too, without a word: it has no level to print the error at. */
-export function refusesLogLevel({ config, stderr }: NpmContext): boolean {
+/** npm exits 1 here without a word: it has no level to print the error at. */
+export function validateLogLevel(config: NpmContext['config']): void {
   const level = String(config.get('loglevel') ?? DEFAULT);
-  if (LEVELS.includes(level)) return false;
+  if (LEVELS.includes(level)) return;
   const from = config.find('loglevel') ?? '';
-  stderr.write(
-    `npm: invalid loglevel '${level}' in ${SOURCES[from] ?? from}; it is one of ${LEVELS.join(', ')}\n`,
+  throw new Error(
+    `invalid loglevel '${level}' in ${SOURCES[from] ?? from}; it is one of ${LEVELS.join(', ')}`,
   );
-  return true;
 }
 
 /** What prints; no settings: npm's default level. */

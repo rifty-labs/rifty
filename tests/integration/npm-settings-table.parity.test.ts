@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { npmReader } from './fixtures/npm-settings-table/npm.ts';
 import type { Reading } from './fixtures/npm-settings-table/registry.ts';
 import { type Way, createNetwork, riftyReading } from './fixtures/npm-settings-table/rifty.ts';
-import { ROWS, type Row } from './fixtures/npm-settings-table/rows.ts';
+import { ROWS, type Row, TERMINAL } from './fixtures/npm-settings-table/rows.ts';
 
 const recorded = JSON.parse(
   await readFile(new URL('fixtures/npm-settings-table/recorded.json', import.meta.url), 'utf8'),
@@ -17,6 +17,8 @@ const ids = Object.keys(ROWS);
 
 /** rifty's words for npm's codes. */
 const SAYS: Readonly<Record<string, RegExp>> = {
+  // It has no level to print the error at.
+  '': /invalid loglevel/,
   ERR_INVALID_URL: /of npm's settings is not a URL/,
   'npm error Only HTTP(S) protocols are supported': /of npm's settings is not an HTTP\(S\) address/,
   ERR_INVALID_AUTH: /ERR_INVALID_AUTH|Invalid auth configuration/,
@@ -41,13 +43,21 @@ const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
 afterAll(() => vi.unstubAllGlobals());
 
-const isOpening = ({ env, args, cwd }: Row) =>
-  Object.keys(env).length === 0 && args.join() === 'install' && cwd === undefined;
+const isInstall = ({ args, cwd }: Row) => args.join() === 'install' && cwd === undefined;
+/** Each has the environment of its own shell: a terminal's, or that of a run on pipes. */
+const isOf = (id: string, session: Row['env']) => {
+  const { env, files } = ROWS[id]!;
+  const own = Object.keys(env).every((name) => env[name] === session[name]);
+  return /\$\{(?:PWD|LANG)\??\}/.test(JSON.stringify(files))
+    ? own && Object.keys(env).length === Object.keys(session).length
+    : own;
+};
+const isTyped = (id: string) => isOf(id, TERMINAL) || !/by a variable/.test(id);
 const WAYS: Readonly<Record<Way, readonly string[]>> = {
-  typed: ids,
+  typed: ids.filter(isTyped),
   program: ids,
-  opening: ids.filter((id) => isOpening(ROWS[id]!)),
-  'toolchain.install': ids.filter((id) => isOpening(ROWS[id]!)),
+  opening: ids.filter((id) => isInstall(ROWS[id]!) && isOf(id, TERMINAL)),
+  'toolchain.install': ids.filter((id) => isInstall(ROWS[id]!) && isOf(id, { PWD: TERMINAL.PWD })),
 };
 
 it('npm’s readings are of these rows', () => {

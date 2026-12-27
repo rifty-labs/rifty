@@ -86,8 +86,8 @@ export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<
           flat[key] = data[key];
     },
     npmPath: NPM_ROOT,
-    // A shell says where it is.
-    env: Object.assign(Object.create({ PWD: cwd }), env),
+    // It adds to it.
+    env: { ...env },
     argv: ['node', 'npm', ...args],
     platform: 'linux',
     execPath: NODE_PROCESS_IDENTITY.execPath,

@@ -15,7 +15,7 @@ import {
 } from './npm-config.ts';
 import { NPM_VERSION } from './npm-entry.ts';
 import { lifecycleEnv, npmCommandEnv, scriptFailureReport } from './npm-lifecycle.ts';
-import { type NpmLog, isNpmFailure, npmLog, refusesLogLevel } from './npm-log.ts';
+import { type NpmLog, isNpmFailure, npmLog, validateLogLevel } from './npm-log.ts';
 import { readPackageJsonScripts } from './npm-package-json.ts';
 import { npmCommandName } from './npm-route.ts';
 import { appendScriptArguments } from './npm-script-arguments.ts';
@@ -84,6 +84,7 @@ export async function readNpm(
       return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
     },
   });
+  validateLogLevel(config);
   return { words: npmWords(config), ctx: { ...mapped, env: { ...config.env }, config } };
 }
 
@@ -97,11 +98,25 @@ export function checkSettings({ config }: NpmContext, log: NpmLog): void {
   }
 }
 
+/** The `npm install` nobody typed: as from a shell in `cwd` that has `login`. */
+export async function untypedInstall(
+  deps: Parameters<typeof readNpm>[0],
+  cwd: string,
+  login: Readonly<Record<string, string>>,
+  say: (text: string | Uint8Array) => void,
+  registry?: string,
+): Promise<NpmContext> {
+  const stdout = { write: say };
+  const shell = { cwd, env: { ...login, PWD: cwd }, stdout, stderr: stdout };
+  const { ctx } = await readNpm(deps, ['install'], shell, registry);
+  checkSettings(ctx, npmLog(ctx));
+  return ctx;
+}
+
 export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
   return async (typed, given) => {
     const { words, ctx } = await readNpm(deps, typed, given);
     const { config } = ctx;
-    if (refusesLogLevel(ctx)) return 1;
     // A program's npm has said it.
     const log = deps.relayed ? { ...npmLog(ctx), warn() {}, error() {} } : npmLog(ctx);
     const asNpm = (command: string) => ({ ...ctx, env: npmCommandEnv(ctx.env, command) });

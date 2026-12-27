@@ -8,6 +8,8 @@ export interface Row {
   /** Below the project; default: its root. */
   readonly cwd?: string;
   readonly lock?: string;
+  /** The project is made from a template; npm knows nothing of it. */
+  readonly fromScratch?: boolean;
 }
 type Part = Partial<Omit<Row, 'files'>> & { readonly files?: Readonly<Record<string, string>> };
 type Axis = Readonly<Record<string, Part>>;
@@ -249,6 +251,69 @@ const LOCKED = product('npm ci', { files: { [PROJECT]: KEYS }, args: ['ci'] }, [
   },
 ]);
 
+/** What a terminal has, and a run on pipes; a program may have none of it. */
+const PWD = { PWD: '<project>' };
+export const TERMINAL = { ...PWD, LANG: 'en_US.UTF-8' };
+const VARIABLES = ['userconfig', 'globalconfig'].flatMap((setting) =>
+  product(
+    `${setting} by a variable`,
+    {
+      files: {
+        '<project>/named.npmrc': NAMED_FILE,
+        '<project>/named-en_US.UTF-8.npmrc': NAMED_FILE,
+        '<project>/scope.npmrc': '@acme:registry=https://scope.test/\n',
+      },
+    },
+    [
+      {
+        '${PWD}': file(PROJECT, `${setting}=\${PWD}/named.npmrc`),
+        '${PWD}, a scope': file(PROJECT, `${setting}=\${PWD}/scope.npmrc`),
+        '${LANG}': file(PROJECT, `${setting}=./named-\${LANG}.npmrc`),
+        '${LANG?}': file(PROJECT, `${setting}=./named\${LANG?}.npmrc`),
+        '${NOPE}': file(PROJECT, `${setting}=./named\${NOPE}.npmrc`),
+      },
+      { 'of a terminal': { env: TERMINAL }, 'of a run': { env: PWD }, 'of nothing': {} },
+      { '-': {}, 'cli, short': { args: ['--regi=https://cli.test/'] } },
+    ],
+  ),
+);
+/** An install over a lock; Eddy may not be asked for what is in another registry. */
+const LOCKED_INSTALL = product('install over a lock', {}, [
+  Object.fromEntries(
+    ['https://registry.npmjs.org', 'https://other.test/npm', 'https://project.test'].map((base) => [
+      `from ${base}`,
+      { lock: lockAt(base) },
+    ]),
+  ),
+  { '-': {}, 'from scratch': { fromScratch: true } },
+  {
+    '-': {},
+    'the common registry': file(PROJECT, 'registry=https://registry.npmjs.org'),
+    'project registry': file(PROJECT, 'registry=https://project.test/'),
+    'replace always': file(PROJECT, 'replace-registry-host=always'),
+  },
+]);
+/** A value npm does not take. */
+const WRONG = product('a wrong value', {}, [
+  Object.fromEntries(
+    [
+      ...['loglevel=bogus', 'loglevel=', 'loglevel=true', 'strict-peer-deps=maybe'],
+      ...[
+        'ignore-scripts=7',
+        'force=maybe',
+        'legacy-peer-deps=',
+        'replace-registry-host=',
+        'scope=',
+      ],
+    ].flatMap((line) => [
+      [`project ${line}`, file(PROJECT, line)],
+      [`user ${line}`, file(USER, line)],
+      [`global ${line}`, file(GLOBAL, line)],
+    ]),
+  ),
+  { '-': {}, 'project registry': file(PROJECT, 'registry=https://project.test/') },
+]);
+
 /** Its words, wherever they stand. */
 const WORDS = product('words', { files: { [PROJECT]: KEYS }, args: [] }, [
   Object.fromEntries(
@@ -280,5 +345,8 @@ export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...FILES,
   ...GLOBAL_PREFIX,
   ...LOCKED,
+  ...VARIABLES,
+  ...LOCKED_INSTALL,
+  ...WRONG,
   ...WORDS,
 ]);

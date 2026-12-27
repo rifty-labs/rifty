@@ -5,7 +5,8 @@
  */
 import { fetchHost } from '@riftydev/io/internal/primitives';
 import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
-import { NPM_REGISTRY, type NpmSettings } from './npm-config.ts';
+import type { Vfs } from '@riftydev/vfs';
+import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
 
 interface Address {
   readonly url: URL;
@@ -25,11 +26,16 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
-/** `own`: npm's settings name a registry that is not the connected one: the resolver knows no other. */
 export function projectRegistry(
   config: NpmSettings,
   connected: RegistryClient,
-): { readonly registry: PackageRegistry; readonly own: boolean } {
+): {
+  readonly registry: PackageRegistry;
+  /** npm's settings name a registry that is not the connected one. */
+  readonly own: boolean;
+  /** Whether a package that a lock has at `resolved` comes from another one. */
+  isForeign(resolved: string): boolean;
+} {
   const settings = config.flat;
   const setting = (key: string) => (settings[key] as string | null | undefined) || undefined;
   const home = (config.get('registry', 'builtin') as string | undefined) ?? NPM_REGISTRY;
@@ -152,5 +158,31 @@ export function projectRegistry(
     const address = /^@.+:registry$/.test(key) ? setting(key) : undefined;
     own ||= address !== undefined && isOwn(address);
   }
-  return { registry, own };
+  const isForeign = (resolved: string) => proxied(new URL(replaced(resolved))) === undefined;
+  return { registry, own, isForeign };
+}
+
+/** The registry of an install of `cwd`; `common`: all of it is in the connected one, the only one the
+ * resolver knows. */
+export async function installRegistry(
+  vfs: Vfs,
+  { cwd, config }: Pick<NpmContext, 'cwd' | 'config'>,
+  connected: RegistryClient,
+): Promise<{ readonly registry: PackageRegistry; readonly common: boolean }> {
+  const { registry, own, isForeign } = projectRegistry(config, connected);
+  const lock = `${cwd}/package-lock.json`;
+  if (own || !(await vfs.exists(lock))) return { registry, common: !own };
+  try {
+    const { packages } = JSON.parse(await vfs.readFileText(lock)) as {
+      readonly packages?: Readonly<Record<string, { readonly resolved?: unknown }>>;
+    };
+    const at = Object.values(packages ?? {}).map(({ resolved }) => resolved);
+    return {
+      registry,
+      common: !at.some((it) => URL.canParse(String(it)) && isForeign(String(it))),
+    };
+  } catch {
+    // The install says what is wrong with it.
+    return { registry, common: false };
+  }
 }

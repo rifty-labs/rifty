@@ -468,7 +468,14 @@ export class Shell {
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
-      run: (call) => this.execute(call, scope),
+      run: (call) => {
+        // A bash's programs have these always; what a terminal keeps of its session has not.
+        const { state } = call;
+        const old = state.vars.get('OLDPWD');
+        const dirs = { PWD: state.vars.get('PWD') ?? state.cwd, ...(old && { OLDPWD: old }) };
+        const isBash = this.shName === undefined && !this.program;
+        return this.execute(isBash ? { ...call, env: { ...dirs, ...call.env } } : call, scope);
+      },
       runsOwn: (call) => {
         const { name } = call;
         const found = this.find(name, call);

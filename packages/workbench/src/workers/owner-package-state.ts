@@ -157,7 +157,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         ...{ vfs: options.vfs, fsSync: options.fsSync, root, hasNpmImage: !!RIFTY_NPM_IMAGE },
         publicRoot: options.publicRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT,
       },
-      { write },
+      write,
     );
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
@@ -206,9 +206,10 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             bundleBaseUrl: resolverBundleBaseUrl?.(),
             // Another registry's packages are none of the resolver's.
             fetchImpl: async (...request) => {
-              const { config: settings } = await openedNpm(config.cfg.root, () => {});
-              const { projectRegistry } = await import('../glue/npm-registries.ts');
-              if (projectRegistry(settings, registry).own) throw new Error('a registry of its own');
+              const npm = await openedNpm(config.cfg.root, () => {});
+              const { installRegistry } = await import('../glue/npm-registries.ts');
+              const { common } = await installRegistry(options.vfs, npm, registry);
+              if (!common) throw new Error('packages of another registry');
               return fetch(...request);
             },
           })

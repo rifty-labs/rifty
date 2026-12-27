@@ -3,8 +3,6 @@ import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_REPL_GAP,
   RIFTY_ACCOUNT,
-  RIFTY_LOGIN_ENV,
-  RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
   nodeInfoText,
 } from '@riftydev/runtime-js/internal';
@@ -38,6 +36,7 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import type { NpmProgramInstall } from './npm-install-route.ts';
 import { npmRefusal } from './npm-process.ts';
+import { TERMINAL_LOGIN } from './opened-project-npm.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import {
@@ -183,10 +182,9 @@ export function createWorkbenchProjectRuntime(
   const originalNpm = options.npm?.mode === 'fallback' ? undefined : options.npm;
   // Every Shell here is a terminal session's (`project.run` included).
   const login: Readonly<Record<string, string>> = !originalNpm
-    ? { ...RIFTY_LOGIN_ENV, ...RIFTY_TERMINAL_ENV }
+    ? TERMINAL_LOGIN
     : {
-        ...RIFTY_LOGIN_ENV,
-        ...RIFTY_TERMINAL_ENV,
+        ...TERMINAL_LOGIN,
         ...(options.packageConfig.cfg.runtime === 'node-server'
           ? { PORT: String(options.packageConfig.cfg.port) }
           : {}),
