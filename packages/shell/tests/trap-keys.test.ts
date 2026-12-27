@@ -5,6 +5,7 @@
 import type { SignalName } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { TerminalLineDiscipline } from '../src/index.ts';
 import { Shell } from '../src/shell.ts';
 import type { ForegroundSignals, RunOptions } from '../src/types.ts';
 
@@ -15,6 +16,7 @@ async function press(
   sh: boolean,
   wait = 20,
   last = false,
+  terminal?: TerminalLineDiscipline,
 ) {
   const programs = new Set<(signal: SignalName) => void>();
   const run = new AbortController();
@@ -51,6 +53,7 @@ async function press(
     last,
     awaitAbortSettlement: true,
     ...(by === 'terminal' ? { foreground } : { listenInt }),
+    ...(terminal && { stdin: terminal, terminalInput: terminal, isTTY: true }),
     onChunk: (chunk) => {
       out += chunk;
       if (out.split('READY').length - 1 === keys) return;
@@ -324,4 +327,82 @@ it.each(BODIES)('a key in the words around a list: %s', async (line, bash, dash,
 it('a key between two commands of a nested sh', async () => {
   const line = `sh -c 'trap "echo in; exit 6" INT; (echo READY; sleep .3)'; echo no`;
   expect(await press(line, 'terminal', true, 0)).toEqual(['READY\nin\n', 'SIGINT']);
+});
+
+/**
+ * A key while the shell itself, or what it `exec`s, reads the terminal: `: 1` is entered before it,
+ * `: 2` and `^D` 250 ms after it. The last value: did those have to come.
+ */
+async function reading(line: string, sh: boolean, last = false) {
+  const none = (): void => {};
+  const terminal = new TerminalLineDiscipline({ echo: none, signal: none, refuse: none });
+  const type = (text: string): void => void terminal.write(new TextEncoder().encode(text), none);
+  type(': 1\r');
+  let ended = '';
+  const end = setTimeout(() => {
+    ended = '^D';
+    type(': 2\r\x04');
+  }, 250);
+  const result = await press(line, 'terminal', sh, 20, last, terminal);
+  clearTimeout(end);
+  return [...result, ended];
+}
+const AFTER = 'echo "after:$?[$x]"';
+const HERE = 'cat <<< "v$(</dev/stdin)"';
+const READS = ['x=$(. /dev/stdin)', 'x=$(eval ". /dev/stdin")', 'x=$(exec cat)', '(exec cat > o)'];
+const BASH_READS = [
+  'x=$(</dev/stdin)',
+  'echo b > "f$(</dev/stdin)"',
+  '(x=$(</dev/stdin); echo no)',
+  HERE,
+];
+type Read = readonly [line: string, typed: unknown[], last: unknown[], sh: unknown[] | null];
+const dies = ['READY\n', 'SIGINT', ''];
+const got = (x = '', ended = ''): unknown[] => [`READY\ngot:130\nafter:130[${x}]\n`, 0, ended];
+const goes = (x: string, action = ''): unknown[] => [`READY\n${action}after:0[${x}]\n`, 0, '^D'];
+const unread = ['READY\nafter:130[]\n', 0, ''];
+const acts = "trap 'echo got; exit 5' INT; echo READY; ";
+const ignores = "trap '' INT; echo READY; ";
+const both = ': 1\n: 2';
+const READING: readonly Read[] = [
+  ...READS.map((line): Read => [`echo READY; ${line}; echo no`, dies, dies, dies]),
+  ...BASH_READS.map((line): Read => [`echo READY; ${line}; echo no`, dies, dies, null]),
+  ...READS.slice(0, 2).map(
+    (line): Read => [`${GOT}echo READY; ${line}; ${AFTER}`, got(), got(), got()],
+  ),
+  [`${GOT}echo READY; x=$(exec cat); ${AFTER}`, got(': 1'), got(': 1'), got(': 1')],
+  [`${GOT}echo READY; (. /dev/stdin); ${AFTER}`, unread, got(), got()],
+  [`${GOT}echo READY; (trap 'echo no' EXIT; exec cat > o); ${AFTER}`, unread, got(), got()],
+  [`${GOT}echo READY; ${HERE}; ${AFTER}`, unread, got(), null],
+  // An interactive bash leaves what still holds the pipe, `bash -c` waits for it.
+  ['echo READY; x=$(sleep .5 & wait); echo no', dies, ['READY\n', 'SIGINT', '^D'], null],
+  [`${GOT}echo READY; x=$(sleep .5 & wait); ${AFTER}`, got(), got('', '^D'), null],
+  // bash reads `$(<f)` itself: with an action it reads on.
+  [
+    `${GOT}echo READY; x=$(</dev/stdin); ${AFTER}`,
+    goes(both, 'got:0\n'),
+    goes(both, 'got:0\n'),
+    null,
+  ],
+  // bash acts while `.` reads, dash after it.
+  [
+    `${acts}. /dev/stdin; echo no`,
+    ['READY\ngot\n', 5, ''],
+    ['READY\ngot\n', 5, ''],
+    ['READY\ngot\n', 5, '^D'],
+  ],
+  [
+    `${GOT}echo READY; . /dev/stdin; ${AFTER}`,
+    goes('', 'got:0\n'),
+    goes('', 'got:0\n'),
+    goes('', 'got:0\n'),
+  ],
+  [`${ignores}x=$(</dev/stdin); ${AFTER}`, goes(both), goes(both), null],
+  [`${ignores}x=$(. /dev/stdin); ${AFTER}`, goes(''), goes(''), goes('')],
+  [`${ignores}x=$(exec cat); ${AFTER}`, goes(both), goes(both), goes(both)],
+];
+it.each(READING)('a key while the shell reads: %s', async (line, typed, last, sh) => {
+  expect(await reading(line, false)).toEqual(typed);
+  expect(await reading(line, false, true)).toEqual(last);
+  if (sh) expect(await reading(line, true)).toEqual(sh);
 });

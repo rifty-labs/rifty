@@ -47,6 +47,7 @@ Remaining for `trap` (2026-12-27; bash 5.3.9 and dash 0.5.12, each on a PTY):
   130; typed `set -e`, `trap - INT $(…)`, `exec no$(…)` and `break $(…)` with a key.
 - A typed `echo a | echo b > "$(trap 'x' EXIT; sleep 5)name"`: bash runs that EXIT, rifty does not.
 - A typed `$(trap 'x' INT; …)`: bash runs no action there, rifty does.
+- A typed `trap 'x' INT; y=$(sleep 9 &)`: after the key bash acts at once, rifty when `sleep` ends.
 - `break` in an INT action leaves the loop's status 0, dash 130.
 - A `( )` that TERM ends (`kill $!`): bash runs its EXIT, rifty does not.
 - A `Shell` without a host's process table: a child `sh` does not find `$$` (`kill: No such process`).

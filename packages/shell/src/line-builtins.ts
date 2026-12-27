@@ -28,7 +28,7 @@ import { jobs, kill, wait } from './job-builtins.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import { Exit, Jump, Return, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
-import { trap } from './traps.ts';
+import { readByShell, trap } from './traps.ts';
 
 export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
   if (!bash && name === 'echo') return dashEcho;
@@ -284,7 +284,7 @@ const evaluate: Builtin = async (call, { bash }) => {
 };
 
 /** `.`, bash's `source`. */
-const source: Builtin = async (call, { bash, fs, signal, wait }) => {
+const source: Builtin = async (call, { bash, fs, signal }) => {
   const { name, state, fds, search, report } = call;
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
@@ -317,7 +317,8 @@ const source: Builtin = async (call, { bash, fs, signal, wait }) => {
   try {
     const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    const next = async () => reader && wait(reader.read(signal));
+    const act = bash ? (text: string) => call.evaluate({ text }) : undefined;
+    const next = async () => reader && readByShell(reader, state, signal, act);
     for (let chunk = await next(); chunk; chunk = await next())
       text += decoder.decode(chunk, { stream: true });
     text += decoder.decode();
@@ -457,7 +458,8 @@ const exec: Builtin = async (call, { bash, notices, exec: start }) => {
     if (bash && name.includes('/')) throw new Exit(error.code, true, error.exit);
     throw error;
   }
-  throw new Exit(shellCommandExitCode(result), true, exactExit(result));
+  // Not the shell's own death of INT, even where a key ended the program: no EXIT.
+  throw new Exit(shellCommandExitCode(result), true, { ...exactExit(result) });
 };
 
 const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, program }) => {

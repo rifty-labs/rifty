@@ -23,7 +23,7 @@ import {
   literalText,
 } from './script-tree.ts';
 import { Exit, INT, Interrupted, Jump, type State, Unassignable, endOf } from './shell-state.ts';
-import { afterCommand, finish } from './traps.ts';
+import { afterCommand, finish, readByShell } from './traps.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
@@ -66,7 +66,7 @@ export interface RunnerHost {
   /** Throws once the run is cancelled. */
   checkpoint?(): void;
   /** Ends the shell's own reads. */
-  readonly signal?: AbortSignal;
+  readonly signal: AbortSignal;
   readonly last?: boolean;
 }
 
@@ -773,8 +773,7 @@ export class Runner {
       if (!file) return this.list(body, own, inner, false);
       const { reader } = (await this.redirects.open(file, own, inner)).fds.get(0) ?? {};
       for (;;) {
-        const chunk = await reader?.read(this.host.signal);
-        this.host.checkpoint?.();
+        const chunk = reader && (await readByShell(reader, state.self, this.host.signal));
         if (!chunk) break;
         output.output.writer!.write(chunk);
       }
@@ -783,7 +782,8 @@ export class Runner {
       if (error instanceof RedirectFailed) return { code: 1, signal: null } as const;
       throw error;
     });
-    await this.released(output.output);
+    // The interactive bash does not wait after a key.
+    if (!(state.self.interactive && state.self.pendingInt)) await this.released(output.output);
     state.self.died();
     const status = shellCommandExitCode(exit);
     if (track) track.status = status;

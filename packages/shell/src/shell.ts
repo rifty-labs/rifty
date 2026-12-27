@@ -717,7 +717,7 @@ export class Shell {
       },
       exec: (call) => {
         this.assertCommand?.(call.name, call.args);
-        return this.execute(call, scope, true);
+        return interruptibleCommand(call, bash, scope, (inner) => this.execute(call, inner, true));
       },
       find: (name, call) => {
         if (

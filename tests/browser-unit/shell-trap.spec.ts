@@ -126,6 +126,37 @@ test('a typed INT action can return to read', async ({ page }) => {
   }
 });
 
+// bash 5.3.9 on its own PTY: `ab` is entered, then the key; `cd` and `^D` only where it reads on.
+test('a key while the shell itself or its exec reads the terminal', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'trap-own-read', template: 'hidden-empty' });
+  const press = (line: string, more: Parameters<typeof execLineKeys>[2] = []) =>
+    execLineKeys(page, line, [
+      { after: 'READY', key: 'ab\r' },
+      { after: 'ab\r\n', key: '\x03' },
+      ...more,
+    ]);
+  try {
+    for (const read of ['. /dev/stdin', 'exec cat'])
+      expect.soft(await press(`echo READY; x=$(${read}); echo no`), read).toEqual({
+        out: 'READY\nab\r\n^C',
+        exit: { code: null, signal: 'SIGINT' },
+      });
+    const acts = (read: string) =>
+      `trap 'echo got:$?' INT; echo READY; x=$(${read}); echo "$?[$x]"`;
+    expect.soft(await press(acts('exec cat'))).toEqual({
+      out: 'READY\nab\r\n^Cgot:130\n130[ab]\n',
+      exit: { code: 0, signal: null },
+    });
+    expect.soft(await press(acts('</dev/stdin'), [{ after: '^C', key: 'cd\r\x04' }])).toEqual({
+      out: 'READY\nab\r\n^Ccd\r\ngot:0\n0[ab\ncd]\n',
+      exit: { code: 0, signal: null },
+    });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('a child process can catch SIGINT and re-raise after resetting', async ({ page }) => {
   await gotoHarness(page);
   await bootOwner(page, { workspaceId: 'trap-reraise', template: 'hidden-empty' });
