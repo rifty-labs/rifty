@@ -13,6 +13,8 @@ const page = (seen) => `<!doctype html><html><head><title>${seen}</title>
 <form id="see-other" method="post" action="/303"><input name="q" value="3"></form>
 </body></html>`;
 
+/** Resolved with what lets the request for `/held` go on, once it has come. */
+let held = Promise.withResolvers();
 createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   let body = '';
@@ -28,6 +30,17 @@ createServer(async (request, response) => {
   if (url.pathname === '/out')
     return response.writeHead(302, { location: 'http://elsewhere.test/' }).end();
   if (url.pathname === '/303') return response.writeHead(303, { location: '/done' }).end();
+  if (url.pathname.startsWith('/held')) {
+    const { promise, resolve } = Promise.withResolvers();
+    held.resolve(resolve);
+    await promise;
+    if (url.pathname === '/held.js') return send(types['.js'], '');
+    return send('text/html', page(seen), { 'referrer-policy': 'no-referrer' });
+  }
+  if (url.pathname === '/release') {
+    (await held.promise)();
+    held = Promise.withResolvers();
+  }
   const target = url.searchParams.get('to');
   if (url.pathname === '/redirect')
     return response.writeHead(Number(url.searchParams.get('status')), { location: target }).end();

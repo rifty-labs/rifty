@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
   mkdirSync,
@@ -190,7 +191,12 @@ type Registry = Awaited<ReturnType<typeof replay>>;
 
 // Node behind pseudo-terminals of the same size, like a user's shell. Node derives the global
 // prefix from its executable: contained in `dir`.
-function nativeTerminal(dir: string, registry: Registry, app: Record<string, string>): Run {
+function nativeTerminal(
+  dir: string,
+  registry: Registry,
+  app: Record<string, string>,
+  env: Record<string, string> = {},
+): Run {
   extractNpm(dir);
   const bin = join(dir, 'bin');
   mkdirSync(bin);
@@ -210,7 +216,7 @@ function nativeTerminal(dir: string, registry: Registry, app: Record<string, str
     // The bytes as written: the caller renders them on a screen.
     const result = await terminalLineRaw(line, {
       cwd,
-      env: { ...registry.env, PATH: bin },
+      env: { ...registry.env, ...env, PATH: bin },
       timeout: 60_000,
     });
     expect(result.status, result.stderr + result.stdout).toBe(0);
@@ -515,6 +521,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-latest-11-'));
   const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
+  const home = `/dev/shm/rifty-pnpm-latest-11-${randomUUID()}`;
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   const app = {
@@ -542,7 +549,11 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
   };
   try {
     await pnpmTarball(registry.entries, 'bu-pnpm-latest-11', '11.29.1');
-    const native = nativeTerminal(dir, registry, app);
+    mkdirSync(home);
+    // The store on another device, as rifty's: its project is the root of its own mount (pnpm keeps
+    // the store in HOME); native needs the explicit dir to stay on `/dev/shm` (backlog/runtime-js/fs-hard-links).
+    const store = join(home, '.local/share/pnpm/store');
+    const native = nativeTerminal(dir, registry, app, { HOME: home, pnpm_config_store_dir: store });
     const external = await blockExternalRequests(page);
     await gotoHarness(page);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
@@ -555,6 +566,7 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     });
     expect(expected.add.stdout).toContain('+ express 5.3.0');
     expect(expected.add.stdout).toContain('Done in <time> using pnpm v11.29.1');
+    expect(expected.add.stdout).toContain('Packages are copied from the content-addressable store');
     const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-latest-11', app);
     try {
       const actual = await test.step('Workbench', () => steps(workbench.run));
@@ -569,5 +581,6 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     registry.close();
     rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   }
 });

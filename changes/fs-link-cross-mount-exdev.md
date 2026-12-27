@@ -1,0 +1,3 @@
+- Parity: `RunInRiftyOptions.guestMounts` runs a case in the Workbench guest namespace (project, `/tmp`, `/home/rifty`, a read-only twin at `/ro`); `hard-link-cross-mount.test.ts` compares `link` and WASI `path_link` across two mounts with Node on Linux, live.
+- `pnpm-express.spec.ts` also runs native pnpm with its store on another device (`/dev/shm`) and counts `link` calls on it and in Workbench (`fixtures/pnpm-express/links.cjs`).
+- `pnpm-terminal.spec.ts` pnpm 11.29.1: the native oracle keeps its store on another device (`/dev/shm`), as Workbench's: both print "Packages are copied" (one disk: "hard linked").

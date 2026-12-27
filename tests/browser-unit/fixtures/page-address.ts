@@ -399,6 +399,86 @@ export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   await popup.close();
 }
 
+/**
+ * A page asked whose an `about:` document is must leave its blank frames alone: Chromium keeps the blank
+ * window for the page that comes, and one whose `navigator.serviceWorker` was read before has no
+ * `controller` ever. Such a page tells the Service Worker nothing, so a window it opens is the host's.
+ */
+export async function proveLoadingFrames(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}a/b`, 'program');
+  /** A frame that nobody knows yet asks the program's server: whose is it? */
+  const ask = () =>
+    frame.evaluate(
+      () =>
+        new Promise((resolve) => {
+          addEventListener('message', ({ data }) => resolve(data), { once: true });
+          const asker = document.createElement('iframe');
+          asker.srcdoc =
+            "<script>location.hash = 'x'; fetch('/api/asker').then((r) => r.text()).then((t) => parent.postMessage(t, '*'))</script>";
+          document.body.append(asker);
+        }),
+    );
+  const release = () => frame.evaluate(() => fetch('/release').then((response) => response.text()));
+  const controlled = () =>
+    frameOf(page, 'held').evaluate(() => navigator.serviceWorker.controller !== null);
+  /** What the frame is before its page is asked for, and how that is done. */
+  const ways: readonly [name: string, before: Record<string, string>, go: string][] = [
+    ['src', { src: '/held' }, ''],
+    ['location', {}, "held.contentWindow.location.href = '/held'"],
+    ['link', {}, 'link.click()'],
+    ['about:blank#init, then a link', { src: 'about:blank#init' }, 'link.click()'],
+    ['srcdoc, then a link', { srcdoc: '<p>text' }, 'link.click()'],
+  ];
+  for (const [way, before, go] of ways)
+    for (const blankAsked of go === '' ? [false] : [false, true]) {
+      const message = blankAsked ? `${way}, asked before too` : way;
+      await frame.evaluate(async (before) => {
+        document.querySelector('[name=held]')?.remove();
+        const held = Object.assign(document.createElement('iframe'), { name: 'held', ...before });
+        const loaded = new Promise((resolve) => held.addEventListener('load', resolve));
+        document.body.append(held);
+        if (before.srcdoc) await loaded;
+      }, before);
+      if (blankAsked) expect(await ask(), message).toBe('5173 GET /api/asker');
+      await frame.evaluate((go) => {
+        const held = document.querySelector('[name=held]');
+        const link = Object.assign(document.createElement('a'), { href: '/held', target: 'held' });
+        document.body.append(link);
+        new Function('held', 'link', go)(held, link);
+      }, go);
+      expect(await ask(), message).toBe('5173 GET /api/asker');
+      await release();
+      await expect
+        .poll(() => shown(page, 'held'), { message })
+        .toEqual({ seen: '5173 GET /held', at: '/held' });
+      const opened = page.context().waitForEvent('page');
+      await act(frameOf(page, 'held'), "document.querySelector('#blank').click()");
+      const popup = await opened;
+      await expect
+        .poll(() => seen(popup).catch(() => null), { message: `${message}, then a new window` })
+        .toEqual({ seen: '5173 GET /blank', at: '/blank' });
+      await popup.close();
+      expect(await controlled(), message).toBe(true);
+    }
+  // `srcdoc` has a `controller` from its first line: asked while its script is on the way, it keeps it.
+  await frame.evaluate(() => {
+    document.querySelector('[name=held]')?.remove();
+    const held = Object.assign(document.createElement('iframe'), { name: 'held' });
+    held.srcdoc = '<script src="/held.js"></script><p>text';
+    document.body.append(held);
+  });
+  await expect.poll(() => frameOf(page, 'held').url()).toBe('about:srcdoc');
+  expect(await ask(), 'srcdoc').toBe('5173 GET /api/asker');
+  await release();
+  await expect
+    .poll(() => frameOf(page, 'held').evaluate(() => document.readyState))
+    .toBe('complete');
+  expect(await controlled(), 'srcdoc').toBe(true);
+  expect(await frameOf(page, 'held').evaluate(() => fetch('/api/held').then((r) => r.text()))).toBe(
+    '5173 GET /api/held',
+  );
+}
+
 /** "Open link in new tab" of the browser's menu: the page gets neither `click` nor `auxclick`. */
 export async function proveLinkMenu(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}a/b`, 'program');

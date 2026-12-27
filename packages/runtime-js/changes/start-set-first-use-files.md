@@ -1,0 +1,1 @@
+- The start bundle is 6 KB gzipped smaller: the walk of `fs.cp` is `fs-cp.js` (4 KB gzipped), read by the first copy; the JS that drives zlib and Brotli is inside `zlib.wasm` and `brotli.wasm`. A call whose file is missing throws, naming it and its URL.

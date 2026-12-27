@@ -209,6 +209,11 @@ export function assertSnapshotArtifactCurrent(
     stale(expectation.label, 'dependency request differs from the current template');
   }
   proveCurrentShimBytes(snapshot, expectation.label, expectation.shims);
+  // npm-client links a command (ADR-0596).
+  const launcher = snapshot.nodeModules.files.find(({ path }) =>
+    /(?:^|\/node_modules\/)\.bin\/[^/]+$/.test(path),
+  );
+  if (launcher) stale(expectation.label, `${launcher.path} is a file, not a link`);
   if (expectation.validateInstallFiles) {
     const files = new Map(
       snapshot.nodeModules.files.map((file) => [

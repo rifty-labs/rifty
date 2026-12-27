@@ -24,6 +24,7 @@ import {
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
+  proveLoadingFrames,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
@@ -94,6 +95,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('loading frames', () => proveLoadingFrames(page, url));
     await test.step('link menu', () => proveLinkMenu(page, url));
     await test.step('return', () => proveReturn(page, url));
     await test.step('blank', () => proveBlankClaimsNothing(page, url, otherUrl));

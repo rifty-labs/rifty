@@ -197,7 +197,7 @@ async function project(
     async locked(): Promise<Lockfile['packages']> {
       return JSON.parse(await vfs.readFileText(`${ROOT}/package-lock.json`)).packages;
     },
-    launcher: () => vfs.readFileText(`${ROOT}/node_modules/.bin/sass`),
+    launcher: () => vfs.readlink(`${ROOT}/node_modules/.bin/sass`),
     async there(names: readonly string[]) {
       const found = await Promise.all(
         names.map((name) => vfs.exists(`${ROOT}/node_modules/${name}`)),

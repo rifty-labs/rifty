@@ -218,9 +218,7 @@ describe('npm package-bin normalization authority', () => {
       (await vfs.readdir('/project/node_modules/.bin')).map((entry) => entry.name).sort(),
     ).toEqual(commands);
     for (const [command, target] of Object.entries(oracle.install.fresh.links)) {
-      expect(await vfs.readFileText(`/project/node_modules/.bin/${command}`), command).toBe(
-        `#!/usr/bin/env node\nimport('${target}');\n`,
-      );
+      expect(await vfs.readlink(`/project/node_modules/.bin/${command}`), command).toBe(target);
     }
   });
 
@@ -236,9 +234,7 @@ describe('npm package-bin normalization authority', () => {
     expect((await vfs.readdir('/project/node_modules/.bin')).map(({ name }) => name)).toEqual([
       'shared',
     ]);
-    expect(await vfs.readFileText('/project/node_modules/.bin/shared')).toBe(
-      "#!/usr/bin/env node\nimport('../canonical-owner/b.js');\n",
-    );
+    expect(await vfs.readlink('/project/node_modules/.bin/shared')).toBe('../canonical-owner/b.js');
   });
 
   it('[fault: corrupt-input] rejects the oracle array gap before direct-link mutation', async () => {

@@ -100,6 +100,15 @@ export function outputsOf(fds: Fds): Outputs {
 }
 export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
 
+/** Retire a command's writers without closing the descriptors shared with other commands. */
+export const untilClosed =
+  (closed: () => boolean) =>
+  (writer: Writer): Writer => ({
+    write: (chunk) => {
+      if (!closed()) writer.write(chunk);
+    },
+  });
+
 /** A pipe: its bytes are read once the writing side ended. */
 export function pipe(): { readonly input: Fd; readonly output: Fd; bytes(): Uint8Array } {
   const chunks: Uint8Array[] = [];
@@ -397,3 +406,13 @@ export function redirected(root: Fds, moved: MovedFds): Fds {
 }
 /** They are as the process got them. */
 export const untouched = (fds: Fds): boolean => [0, 1, 2].every((fd) => fds.get(fd)?.own === fd);
+
+/** A job holds the pipes it was given; the returned call lets go of all but the `kept`. */
+export function hold(fds: Fds): (kept?: readonly Fd[]) => void {
+  const holds = new Map<Fd, () => void>();
+  for (const fd of new Set(fds.values()))
+    fd.held?.push(new Promise((resolve) => holds.set(fd, resolve)));
+  return (kept = []) => {
+    for (const [fd, release] of holds) if (!kept.includes(fd)) release();
+  };
+}

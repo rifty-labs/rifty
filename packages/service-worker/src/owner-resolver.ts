@@ -1,26 +1,6 @@
 /**
- * Strategy for resolving the realm that owns the in-process preview for a
- * `/preview/<port>/*` fetch. An injectable seam so the M11 migration to a
- * Worker-hosted Vite is a swap of the default, not a fork of the
- * route-preview pipeline.
- *
- * M10 owner: a window `Client` (playground main thread serving the in-process
- * port registry). M11 (A-026 Vite-in-Worker; A-023 SW→Worker registry): a
- * kernel-spawned Worker, landing a `WorkerOwnerResolver` plus a one-line
- * `installPreviewInterceptor` default swap. The route-preview path is
- * unchanged either way: ask resolver, gate on ready handshake, post, await.
- *
- * Refs: ADR-0011 (Sync IPC via SAB; kernel-spawned-Worker model A-023 reuses),
- * ADR-0017 (`@riftydev/net` cross-realm port-registry bridge), ADR-0025
- * (main-thread dev servers; superseded for Real Vite by A-026), A-023 / A-026.
- */
-
-/**
- * Resolve the realm that owns the process registered for a preview fetch.
- *
- * M10 returns a window `Client`. M11 returns a `worker`-type `Client` via a
- * `WorkerOwnerResolver`; the pipeline is identical because `Client.postMessage`
- * is shape-compatible across `type === 'window'` and `type === 'worker'`.
+ * Resolve the window that owns the process registered for a `/preview/<port>/*`
+ * fetch: an injectable part of {@link FirstWindowOwnerBinding}.
  *
  * Implementations MUST return `null` when no owner resolves; the route-preview
  * path translates that to an HTTP 503.
@@ -55,10 +35,6 @@ const fallbackWarned = new WeakSet<ServiceWorkerGlobalScope>();
  * part of the routing contract pinned by `SW_ROUTING_VERSION` (ADR-0040);
  * changing any requires bumping that constant so peer drift is caught at
  * handshake time instead of silently misrouting.
- *
- * M11 A-026 swaps the `installPreviewInterceptor` default to a
- * `WorkerOwnerResolver`; this stays as the documented fallback for
- * non-isolated environments (ADR-0025).
  */
 export class FirstWindowOwnerResolver implements PreviewOwnerResolver {
   async resolveOwner(

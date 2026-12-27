@@ -1,0 +1,2 @@
+- The no-COI installer follows directory links before `..` in `mkdir` and `writeFile`. Nested commands such as `nodemon --exec ts-node` run the installed Node program as main.
+- Breaking change. A dependency snapshot made by an earlier rifty is refused; produce it again. A project saved by one keeps its files: if it began with an install, its packages are installed again when it opens; if it began with a snapshot, it opens as it was, and `npm install` makes the command links.

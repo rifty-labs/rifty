@@ -8,7 +8,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { linkView, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
-import type { BuiltinHost } from './builtin.ts';
+import type { BuiltinHost, Call } from './builtin.ts';
 import { builtinCommands } from './builtins.ts';
 import { reportMiss } from './command-miss.ts';
 import {
@@ -27,30 +27,32 @@ import { killCmd, pgrepCmd } from './commands/procps.ts';
 import { shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
+import { Replaced } from './exec-commands.ts';
 import { DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
-  type Fd,
   type Fds,
   type MovedFds,
   NULL_FD,
+  hold,
   movedFds,
   outputsOf,
   redirected,
   rootFds,
+  untilClosed,
   untouched,
   writerOf,
 } from './fds.ts';
-import { runForegroundSh } from './foreground-sh.ts';
+import { runShellProcess } from './foreground-sh.ts';
 import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
-import { ShellCommandLifecycleError } from './lifecycle-error.ts';
+import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
 import { programDirName } from './program-dirs.ts';
-import { type Call, Runner, type RunnerHost } from './runner.ts';
+import { Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
   type LineOptions,
@@ -61,7 +63,8 @@ import {
 import type { Command, Source } from './script-tree.ts';
 import { type FileExecutor, runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
-import { Exit, Interrupted, Jump, Replaced, Return, State, inherited } from './shell-state.ts';
+import { Exit, Interrupted, State, endOf, inherited } from './shell-state.ts';
+import { intOf, interruptibleCommand } from './traps.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -79,6 +82,7 @@ import { refusedPrompts } from './xtrace.ts';
  * compatibility with existing hosts.
  */
 export type BinExecutor = FileExecutor;
+export { ownProcesses };
 
 export interface ShellOptions {
   cwd?: string;
@@ -119,7 +123,7 @@ export interface ShellOptions {
    */
   shName?: string;
   /** That line's `$1`… and options. */
-  sh?: Pick<ShLine, 'params' | 'options'>;
+  sh?: Pick<ShLine, 'params' | 'options'> & { readonly deaf?: boolean };
   /** This Shell is a process of its own: `exec` hands it to the program (`CommandContext.replaces`). */
   process?: boolean;
   /** The account's id: a typed line's `$UID` and `$EUID`. Unset: they have no value, and an expression refuses them. */
@@ -138,16 +142,8 @@ export interface RunResult {
   stderr: string;
 }
 
-function isShellCommandLifecycleFailure(error: unknown): boolean {
-  if (error instanceof ShellCommandLifecycleError) return true;
-  return (
-    error instanceof AggregateError &&
-    (error.errors as readonly unknown[]).some((entry) => isShellCommandLifecycleFailure(entry))
-  );
-}
-
 /** One run of a line, or of a job it started. */
-interface Scope {
+export interface Scope {
   readonly options: RunOptions;
   readonly display: Display;
   readonly signal: AbortSignal;
@@ -215,8 +211,8 @@ export class Shell {
       ? { ...given, exported: Object.keys(given.env) }
       : inherited(given, this.shName === undefined, () => this.activeFileSystem());
     const vars = Object.entries(this.vars(env));
-    const { params, options: flags = [] } = options.sh ?? {};
-    const on = Object.fromEntries([...flags].map((flag) => [flag, true]));
+    const { params, options: flags = [], deaf = false } = options.sh ?? {};
+    const on = { ...Object.fromEntries([...flags].map((flag) => [flag, true])), deaf };
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
     const own = options.program
       ? vars
@@ -307,6 +303,11 @@ export class Shell {
     return own;
   }
 
+  /** The (sub)shell that runs, for a sh its command starts in this realm. */
+  get around(): Pick<State, 'ignoresInt' | 'carry'> {
+    return this.state.leaf;
+  }
+
   registerCommand(name: string, cmd: ShellCommand): void {
     this.commands.set(name, cmd);
     this.customCommands.set(name, cmd);
@@ -388,10 +389,13 @@ export class Shell {
     };
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
+      state.pid = () => options.process ?? this.processes.rootPid?.() ?? 1;
+      state.waits = options.last === true && this.shName === undefined;
+      state.hear(intOf(options, this.shName === undefined));
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, { text: line }).list(
+        await new Runner(this.host(scope), fds, { text: line }).run(
           parsed.program,
           state,
           fds,
@@ -404,17 +408,14 @@ export class Shell {
       const code = shellCommandExitCode(state.ended);
       return ended(this.shName === undefined ? state.ended : { code, signal: null });
     } catch (error) {
-      if (error instanceof Exit) {
-        state.exit = error.exit;
-        if (error.ends) {
+      const end = endOf(error, state);
+      if (end) {
+        state.exit = end;
+        if (error instanceof Exit && error.ends) {
           this.state = this.start();
           this.moved = new Map();
         }
-        return ended(state.exit);
-      }
-      if (error instanceof Return) {
-        state.status = error.code & 255;
-        return ended(state.exit);
+        return ended(end);
       }
       if (error instanceof Interrupted) {
         state.status = SIGINT_EXIT;
@@ -426,6 +427,7 @@ export class Shell {
       if (error instanceof NotImplementedError && refusedPrompts.has(error)) state.xtrace = false;
       throw error;
     } finally {
+      state.hear(undefined);
       abort.cleanup();
       options.signal?.removeEventListener('abort', forwardAbort);
     }
@@ -461,7 +463,10 @@ export class Shell {
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
-      run: (call) => this.execute(call, scope),
+      run: (call) =>
+        interruptibleCommand(call, this.shName === undefined, scope, (inner) =>
+          this.execute(call, inner),
+        ),
       runsOwn: (call) => {
         const { name } = call;
         const found = this.find(name, call);
@@ -475,6 +480,7 @@ export class Shell {
         if ((await race(Promise.all(jobs))) === ABORTED) throw new Interrupted();
       },
       signal,
+      last: scope.options.last === true,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -506,6 +512,7 @@ export class Shell {
         controller.abort();
       },
     );
+    Object.assign(own, { listen: process.listenInt, top: own, self: own });
     // A job never reads the terminal: its stdin is /dev/null.
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);
@@ -517,12 +524,7 @@ export class Shell {
       job: { process, state: own, lone: lone?.kind === 'simple' ? own.depth : undefined },
     };
     // It holds the pipes it was given, to its end or until its lone command redirected them away.
-    const holds = new Map<Fd, () => void>();
-    for (const fd of new Set(jobFds.values()))
-      fd.held?.push(new Promise((resolve) => holds.set(fd, resolve)));
-    const letGo = (kept: readonly Fd[] = []): void => {
-      for (const [fd, release] of holds) if (!kept.includes(fd)) release();
-    };
+    const letGo = hold(jobFds);
     const host: RunnerHost = {
       ...this.host(scope),
       redirected: (redirects, made) => {
@@ -530,14 +532,12 @@ export class Shell {
       },
     };
     const done = new Runner(host, jobFds, source)
-      .list(body, own, jobFds, false)
+      .run(body, own, jobFds, false)
       .then(
         (): ProcessExit => own.ended,
         (error: unknown): ProcessExit => {
-          if (error instanceof Exit || error instanceof Return)
-            return { code: error.code & 255, signal: null };
-          if (error instanceof Jump) return own.ended;
-          if (error instanceof Interrupted) return error.exit;
+          const end = error instanceof Interrupted ? error.exit : endOf(error, own);
+          if (end) return end;
           writerOf(jobFds, 2).write(`${text}: ${(error as Error).message}\n`);
           return { code: 1, signal: null };
         },
@@ -559,15 +559,16 @@ export class Shell {
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
   private async runShLine(line: string, sh: ShLine, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, sh.zero ?? ctx.argv0 ?? 'sh', sh);
+    ctx.lendOutput?.();
     try {
-      // The line runs on this command's terminal: its cancel, TTY and size.
-      return await runForegroundSh(ctx, async (scope) => {
-        const result = await shell.run(line, {
-          onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
-          ...scope,
-        });
-        return result.exit;
-      });
+      return await runShellProcess(
+        ctx,
+        this.processes,
+        shell,
+        shell.state,
+        line,
+        this.states.get(ctx) ?? this.state.leaf,
+      );
     } finally {
       await shell.dispose();
     }
@@ -635,12 +636,18 @@ export class Shell {
     const { foreground } = options;
     // The shell itself, not a subshell, a stage or a job of it.
     const becomes = exec && !state.inner && !state.alone;
+    let closed = false;
+    let lent = false;
+    const output = untilClosed(() => closed && !lent);
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
       env: call.env,
-      stdout: writerOf(fds, 1),
-      stderr,
+      stdout: output(writerOf(fds, 1)),
+      stderr: output(stderr),
+      lendOutput: () => {
+        lent = true;
+      },
       isTTY,
       stderrIsTTY: fds.get(2)?.tty === true,
       ...(becomes ? { replaces: this.process && untouched(fds) ? 'process' : 'place' } : {}),
@@ -664,7 +671,7 @@ export class Shell {
     };
     this.states.set(ctx, state);
     const handler = this.resolve(call, exec);
-    if (typeof handler === 'number') return handler;
+    if (typeof handler === 'number') return exec ? Exit.raise(handler) : handler;
     if (lone) job?.process.runs([cmd, ...args].join(' '));
 
     try {
@@ -674,20 +681,20 @@ export class Shell {
         // Validate rich exits while command errors still use the shell's clean
         // diagnostic path rather than leaking a host stack.
         shellCommandExitCode(raced);
+        // An output hook can abort synchronously, before the race starts.
+        closed = signal.aborted && !options.awaitAbortSettlement;
         return raced;
       }
-      if (!options.awaitAbortSettlement) {
-        // Prompt-abort hosts detach from a non-cooperative handler; supervise
-        // physical children with awaitAbortSettlement instead.
-        void running.then(undefined, () => {});
-        throw new Interrupted();
-      }
+      // abortRace already observes a detached handler's eventual rejection.
+      if (!options.awaitAbortSettlement) throw new Interrupted();
       const settled = await running;
       shellCommandExitCode(settled);
       // A `sh` dies by the key itself; after `exec` it is the program.
       const died = typeof settled === 'number' || (!bash && !becomes && settled.signal === null);
       throw new Interrupted(died ? undefined : settled);
     } catch (err) {
+      // A return, a supervised one after the abort too, can leave a report pending (npm durability).
+      closed = !(err instanceof Interrupted && options.awaitAbortSettlement);
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();
@@ -718,7 +725,7 @@ export class Shell {
       },
       exec: (call) => {
         this.assertCommand?.(call.name, call.args);
-        return this.execute(call, scope, true);
+        return interruptibleCommand(call, bash, scope, (inner) => this.execute(call, inner, true));
       },
       find: (name, call) => {
         if (
