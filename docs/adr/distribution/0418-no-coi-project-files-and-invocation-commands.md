@@ -132,3 +132,22 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   A Worker that does not answer is stuck in synchronous code: nothing in the realm can read its
   memory storage, so its program's own writes go; an image at each command's start would cost every
   command a copy of the tree. The host records its own memory writes from the first one.
+- 2026-12-27 — §3, §6: raw FS (`sandbox.fs`, `runtime.writeFile`) and `project.fs` go on beside a
+  project command. The preview of `npm run dev` (ADR-0706) is of no use to a page that cannot edit
+  its files. §6 kept them out of the command's policy and receipt; they have their own now, a second
+  view of the same store: the command's `readonlyPaths` and `effects` never see them, `project.fs`
+  is held to its own project's `readonlyPaths`. The module cache is not dropped amid a command (Node:
+  an edit leaves `require.cache`), its end drops it. Eval, `startBin`, a second command and
+  install/open/restore stay busy; a Worker being given up after a Stop refuses files too.
+  An install amid which the page writes: the names asked for go into the edited `package.json`; what
+  else the page put there stays (npm writes its own copy over it: compat); a changed identity is not
+  claimed (existing drift rule). Persistence is the storage's, not a call's, as before: a page's
+  write the storage refuses fails the running command's receipt too.
+  A forced Stop in memory: the Worker answers each file call with the path it acted on, links
+  followed, and the host's image takes it there. The host resolved links by the image before, so
+  after a program changed a link or put a directory where a file was, the page's write came back over
+  another file, or the image did not restore and the sandbox was lost.
+  `flush()` no longer tells a running command by its `busy`: a host that gives a namespace away
+  (README recipe, ADR-0428) keeps its commands by `isBusy`, as its installs and `runBin`s.
+  `restart()` and `stopResident()` amid a command flush first, as beside a resident; they still
+  report `unflushedWrites: true`.
