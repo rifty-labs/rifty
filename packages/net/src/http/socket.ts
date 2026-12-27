@@ -450,11 +450,13 @@ export class Socket extends ClientSocket {
     if (this.used) super._final(cb);
     else if (this.connecting) this.#whenConnected(() => this._final(cb), cb);
     else if (this.#wire) this.#wire.final(cb);
+    // Without a handle there is no shutdown to wait for.
+    else if (!this.#peer) cb();
     else
       deferTask(() => {
         cb();
         // Nothing was asked: the server's FIN answers this one.
-        if (this.#peer) loopTask(() => !this.destroyed && peerEOF(this));
+        loopTask(() => !this.destroyed && peerEOF(this));
       });
   }
 
