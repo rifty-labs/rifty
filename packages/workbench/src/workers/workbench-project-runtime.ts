@@ -27,7 +27,7 @@ import {
   runCapturedShellCommand,
   runNestedShellCommand,
 } from '../glue/run-nested-shell-command.ts';
-import { npmTitle, onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
+import { onNpmSignal, shellProcesses } from '../glue/shell-processes.ts';
 import { nodeProjectRootShellCommand } from '../workbench/internal/node-command.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { toProjectPath } from '../workbench/project-file-boundary.ts';
@@ -336,7 +336,6 @@ export function createWorkbenchProjectRuntime(
       await options.packageState.reassertTemplateNodeModules(options.packageConfig);
       return childBinExecutor(binPath, args, ctx, spelled);
     };
-    /** `line`: the title npm gives its process. */
     const spawnNpm = (
       entryPath: string,
       line: string,
@@ -347,7 +346,7 @@ export function createWorkbenchProjectRuntime(
         { kind: 'program', entryPath, execArgv: [] },
         [...args],
         ctx,
-        npmTitle([line, ...args].join(' ')),
+        [line, ...args].join(' '),
       );
     const shell = new Shell({
       shName,

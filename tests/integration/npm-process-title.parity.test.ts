@@ -58,7 +58,16 @@ it.each([
   expect(npmTitle(`npm install ${typed}`)).toBe(`npm install ${shown}`);
 });
 
+it.each([
+  ['(cd a; npm i --//own.test/:_authToken=S3cret) &', '(cd a; npm i ***'],
+  ['sh -c npm i --registry http://joe:S3cret@own.test/ x', 'sh -c npm i --registry ***'],
+  ['npm_config__auth=S3cret npm i', '***'],
+  ['cd a && npm i @acme/x@1 --registry http://own.test/', undefined],
+])('a line with an npm in it: %s', (line, shown = line) => {
+  expect(npmTitle(line)).toBe(shown);
+});
+
 it('another program keeps its command line', () => {
-  for (const line of ['node server.js --port 1', 'npmx install', 'echo npm install'])
+  for (const line of ['node server.js --port 1', 'npmx install', 'curl http://joe:pass@own.test/'])
     expect(npmTitle(line)).toBe(line);
 });

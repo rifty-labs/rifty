@@ -38,14 +38,16 @@ const named = (text: string) =>
   Object.entries(GUEST).reduce((said, [name, path]) => said.replaceAll(path, `<${name}>`), text);
 const quoted = (word: string) => `'${guest(word)}'`;
 
-/** The network of a page. */
-export function createNetwork() {
+/** The network of a page; `refusal`: its answer to an address, when it is not the package. */
+export function createNetwork(refusal?: (address: string) => Response | undefined) {
   const asked: string[] = [];
   const respond = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     // Of one path the same address.
     const address = String(input).replace(PROXY, NPMJS).replace('%2F', '%2f');
     const key = new Headers(init?.headers).get('authorization') ?? '-';
     asked.push(`${address} ${key}`);
+    const refused = refusal?.(address);
+    if (refused !== undefined) return refused;
     const body = answer(address);
     return new Response(body as BodyInit | null, { status: body === null ? 404 : 200 });
   };
@@ -62,6 +64,22 @@ function fill(fs: FsSync, { files, cwd = '', lock }: Row) {
   for (const [path, text] of Object.entries(files)) write(fs, guest(path), guest(text));
   fs.mkdirSync(`${PUBLIC}/${cwd}`, { recursive: true });
 }
+/** All files, except those of `row`; npm's own lock in node_modules keeps a login of the given one. */
+function writtenOver(fs: FsSync, row: Row, roots: Readonly<Record<string, string>>): string {
+  const given = new Set(
+    [...Object.keys(row.files).map(guest), `${PUBLIC}/package-lock.json`].map((path) =>
+      Object.entries(roots).reduce((at, [from, to]) => at.replace(from, to), path),
+    ),
+  );
+  const walk = (path: string): string[] =>
+    fs.readdirSync(path === '' ? '/' : path).flatMap(({ name }) => {
+      const at = `${path}/${name}`;
+      if (fs.statSync(at).isDirectory) return walk(at);
+      const own = row.lock?.includes('@') && at.endsWith('/node_modules/.package-lock.json');
+      return given.has(at) || own ? [] : [`${at}\n${decoder.decode(fs.readFileBytesSync(at))}`];
+    });
+  return walk('').join('\n');
+}
 const lockIn = (fs: FsSync, root: string) => {
   const path = `${root}/package-lock.json`;
   return fs.existsSync(path) ? decoder.decode(fs.readFileBytesSync(path)) : null;
@@ -71,15 +89,18 @@ export type Way = 'typed' | 'program' | 'opening' | 'toolchain.install';
 
 /** `asked`: what the network of `createNetwork` got. */
 export async function riftyReading(way: Way, row: Row, asked: string[]): Promise<Reading> {
-  const { output, lock, error } = await run(way, row, asked);
-  const secret = SECRETS.find((one) => output.includes(one));
-  if (secret !== undefined) throw new Error(`${way} printed ${secret}: ${output}`);
+  const { output, lock, error, written } = await run(way, row, asked);
+  for (const one of SECRETS) {
+    if (output.includes(one)) throw new Error(`${way} printed ${one}: ${output}`);
+    if (written.includes(one)) throw new Error(`${way} wrote ${one}: ${written}`);
+  }
   return reading(asked, output, error === undefined ? lock : null, error);
 }
 
 interface Run {
   readonly output: string;
   readonly lock: string | null;
+  readonly written: string;
   readonly error?: string;
 }
 async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
@@ -114,7 +135,8 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
       console.warn = warn;
       resetSyncMirror();
     }
-    return { output: named(output), lock: lockIn(fsSync, PUBLIC), error };
+    const written = writtenOver(fsSync, row, {});
+    return { output: named(output), lock: lockIn(fsSync, PUBLIC), written, error };
   }
 
   const memory = createMemoryFs();
@@ -212,6 +234,11 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
   }
   await packageState.quiesce();
   const lock = lockIn(authority, ROOT);
+  const written = writtenOver(authority, row, {
+    [GUEST.project]: ROOT,
+    [GUEST.home]: '/projects/app/guest/home',
+    [GUEST.usr]: '/projects/app/guest/usr/local',
+  });
   resetSyncMirror();
-  return { output: named(output), lock, error };
+  return { output: named(output), lock, written, error };
 }

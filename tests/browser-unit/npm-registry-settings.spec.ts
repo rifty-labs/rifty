@@ -74,19 +74,23 @@ test('pgrep of a running npm of rifty has no key of its command line', async ({ 
     {},
   )({
     'package.json': '{"name":"app","version":"1.0.0"}',
-    'run.cjs': "require('child_process').execFile('npm', process.argv.slice(2), () => {});\n",
+    'run.cjs': "require('child_process').exec(process.argv.slice(2).join(' '), () => {});\n",
+    'ps.cjs': "console.log(require('child_process').execFileSync('ps', { encoding: 'utf8' }));\n",
   });
-  const words = `install plain --registry https://npm.acme.test/ --//npm.acme.test/:_authToken=${TOKEN}`;
+  const words = `--//npm.acme.test/:_authToken=${TOKEN} install plain --registry https://npm.acme.test/`;
   try {
-    for (const line of [`npm ${words} &`, `node run.cjs ${words} &`]) {
+    for (const line of [`npm ${words} &`, `node run.cjs npm ${words} &`]) {
       const running = page.waitForRequest('https://npm.acme.test/plain');
       await execLineKeys(page, line, []);
       await running;
     }
-    const listed = (await lines(['pgrep -af "^npm install"']))[0]!.out;
-    expect(listed).toMatch(
-      /^\d+ npm install plain https:\/\/npm\.acme\.test\/\n\d+ npm install plain https:\/\/npm\.acme\.test\/\n$/,
+    const [listed, ...byPs] = await lines(['pgrep -af npm', 'ps', 'node ps.cjs']);
+    const npm = 'npm install plain https://npm.acme.test/';
+    expect(listed!.out.replace(/^\d+ /gm, '')).toBe(
+      [npm, 'node run.cjs npm ***', '/bin/sh -c npm ***', npm, ''].join('\n'),
     );
+    for (const { out } of byPs)
+      expect(out.match(/npm.*/g)).toEqual(['npm install pla', 'npm install pla']);
   } finally {
     answer.resolve();
   }

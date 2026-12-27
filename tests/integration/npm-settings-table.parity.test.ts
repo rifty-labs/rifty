@@ -68,6 +68,37 @@ describe.each(Object.entries(WAYS))('%s', (way, rows) => {
   });
 });
 
+const ofTarball = (body: string, status: number) => (address: string) =>
+  address.endsWith('.tgz') ? new Response(body, { status }) : undefined;
+/** `riftyReading` throws when what is printed or written has a key. */
+it.each<[string, (address: string) => Response | undefined]>([
+  ['401', () => new Response('{}', { status: 401 })],
+  ['a page', () => new Response('<html>')],
+  [
+    'no CORS',
+    () => {
+      throw new TypeError('Failed to fetch');
+    },
+  ],
+  ['401 of a tarball', ofTarball('', 401)],
+  ['another tarball', ofTarball('junk', 200)],
+])('%s: no key in the refusal or the files', async (_name, refusal) => {
+  const { asked, fetch } = createNetwork(refusal);
+  const { setTimeout: later } = globalThis;
+  vi.stubGlobal('fetch', fetch);
+  // It asks again after 10 s.
+  vi.stubGlobal('setTimeout', (work: () => void) => later(work, 0));
+  const keyed = ids.filter((id) =>
+    /^a login|^a key: .* for the registry \||with a login \|/.test(id),
+  );
+  const passed: string[] = [];
+  for (const id of keyed)
+    if ((await riftyReading('typed', ROWS[id]!, asked)).error === undefined) passed.push(id);
+  vi.stubGlobal('setTimeout', later);
+  vi.stubGlobal('fetch', network.fetch);
+  expect(passed).toEqual([]);
+});
+
 it('npm still does what is recorded: one row of each group and reading', async () => {
   const npm = await npmReader();
   const some = new Map(ids.map((id) => [`${id.split(' | ')[0]} ${recorded.rows[id]}`, id]));
