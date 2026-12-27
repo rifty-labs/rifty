@@ -13,6 +13,8 @@ interface Lists {
   readonly inherited: readonly string[];
   /** Node's global inherits it from `Object.prototype`. */
   readonly plainConstructor: boolean;
+  /** `node:buffer` keeps its own `atob` and `btoa`, the global's, whatever the program puts there. */
+  readonly base64: readonly unknown[];
 }
 const names = `(() => {
   const globals = new Set();
@@ -22,7 +24,13 @@ const names = `(() => {
 })()`;
 const print = `{
   const { builtinModules: builtins } = require('node:module');
-  process.stdout.write(JSON.stringify({ builtins, globals: ${names}, inherited: ${names}.filter((name) => name in globalThis && !Object.hasOwn(globalThis, name)), plainConstructor: globalThis.constructor === Object }) + '\\n');
+  const kept = { atob, btoa };
+  globalThis.atob = (text) => 'own ' + require('buffer').atob(text);
+  globalThis.btoa = (text) => 'own ' + require('buffer').btoa(text);
+  const base64 = [atob('dGV4dA=='), btoa('text')];
+  Object.assign(globalThis, kept);
+  base64.push(require('buffer').atob === atob, require('buffer').btoa === btoa);
+  process.stdout.write(JSON.stringify({ builtins, globals: ${names}, inherited: ${names}.filter((name) => name in globalThis && !Object.hasOwn(globalThis, name)), plainConstructor: globalThis.constructor === Object, base64 }) + '\\n');
 }`;
 
 // Declared (compat process.md, "Global names"): what a program has and Node's does not. The whole set
@@ -47,15 +55,16 @@ const TOOLCHAIN_GLOBALS = ['Symbol(rifty.runtime-js.sandbox-toolchain.v1)'];
 const workspacePath = process.cwd().replaceAll('\\', '/');
 /** Live Node's, of a file: `-e` and stdin put `require`, `module`, … on the global. */
 let nodeGlobals: readonly string[];
+let nodeBase64: readonly unknown[];
 test.beforeAll(() => {
   const root = mkdtempSync(join(tmpdir(), 'rifty-global-names-'));
   writeFileSync(join(root, 'list.cjs'), print);
   const out = execFileSync(process.execPath, ['list.cjs'], { cwd: root }).toString();
   rmSync(root, { recursive: true });
-  nodeGlobals = (JSON.parse(out) as Lists).globals;
+  ({ globals: nodeGlobals, base64: nodeBase64 } = JSON.parse(out) as Lists);
 });
 const expectGlobals = (
-  { globals, inherited, plainConstructor }: Lists,
+  { globals, inherited, plainConstructor, base64 }: Lists,
   extra: readonly string[],
   missing: readonly string[],
 ): void =>
@@ -64,11 +73,13 @@ const expectGlobals = (
     missing: nodeGlobals.filter((name) => !globals.includes(name)),
     inherited,
     plainConstructor,
+    base64,
   }).toEqual({
     extra: [...EXTRA_GLOBALS, ...extra].sort(),
     missing,
     inherited: ['PERSISTENT', 'TEMPORARY'],
     plainConstructor: true,
+    base64: nodeBase64,
   });
 
 /** A realm of the embedder's: rifty takes no name off its global, and adds the declared ones only. */
@@ -166,8 +177,8 @@ test("importing rifty's public entries leaves the page its global names", async 
 
 test("the embedder's Worker keeps its global names under runtime.eval", async ({ page }) => {
   await gotoHarness(page);
-  const list = await page.evaluate(
-    async ({ root, print }) => {
+  const globals = await page.evaluate(
+    async ({ root, names }) => {
       const { spawnRuntime } = await import(`/@fs${root}/packages/runtime-js/src/index.ts`);
       const runtime = spawnRuntime({
         workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
@@ -177,16 +188,18 @@ test("the embedder's Worker keeps its global names under runtime.eval", async ({
         runtime.on((event: { type: string; chunk: string }) => {
           if (event.type === 'stdout') out += event.chunk;
         });
-        const result = await runtime.eval(print);
+        const result = await runtime.eval(
+          `process.stdout.write(JSON.stringify(${names}) + '\\n'); undefined`,
+        );
         if (!result.ok) throw new Error(JSON.stringify(result));
-        return JSON.parse(out) as Lists;
+        return JSON.parse(out) as string[];
       } finally {
         runtime.dispose();
       }
     },
-    { root: workspacePath, print },
+    { root: workspacePath, names },
   );
-  expectKept(await plainWorker(page), list.globals, [
+  expectKept(await plainWorker(page), globals, [
     ...IMPORT_GLOBALS,
     ...NODE_ONLY_GLOBALS,
     ...CONSOLE_GLOBALS,
