@@ -22,7 +22,7 @@ export const httpMatrix = {
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
-      'Bridge-backed RFC 6455 upgrade socket; real npm `ws` server and client modes tested on registered local ports, also between two processes: when one is killed the other gets 1006. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (backlog `net/no-coi-ws-between-processes`). A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
+      "RFC 6455 sockets over the bridge between processes. The handshake is Node's both ways (parity `http/websocket-handshake`; `ws` 8, `socket.io-client` with `extraHeaders`, `graphql-ws` in COI and no-COI): the server reads the client's `rawHeaders` with their order and repeats, the client reads the status, headers and cookies of the 101, and a refusal (`401` written to the socket, `ServerResponse#assignSocket`, `destroy()` right after) as `'response'` with its body. Past 16 KB (`maxHeaderSize`) the server answers 431 or `'clientError'`, the client fails with `HPE_HEADER_OVERFLOW`. A server without an `'upgrade'` listener serves the request as any other, 0.5 s later than Node. When one process is killed the other gets 1006. Not Node: no compression (`permessage-deflate`): the client's `Sec-WebSocket-Extensions` does not reach `req.headers`, a server with `perMessageDeflate: true` and a client that offers it talk uncompressed, both see `extensions` empty (`net/ws-permessage-deflate`); `rawHeaders` of a refusal are lower-cased and sorted, as of any answer; `clientError` has no `rawPacket` and `bytesParsed`; a 1xx before a refusal fails the request with `NotImplementedError`; a 101 without `Upgrade` is `'upgrade'`, not `'response'`. The no-COI tier reaches no server of another process: `NotImplementedError` `http.ClientRequest.upgrade` (`net/no-coi-ws-between-processes`). A client's upgrade can also reach a separate URL bridge (`net/http-upgrade-destination-and-host`).",
     ],
     [
       'WebSocket bridge flow control',
@@ -135,8 +135,8 @@ export const httpMatrix = {
     ],
     [
       'External WebSocket client egress',
-      '✅',
-      'Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive',
+      '⚠️',
+      "Non-local `ws` client upgrades use the browser's `WebSocket`, which sends no headers of the program (`Authorization`, `Cookie`, `Origin`, `User-Agent`) and tells no status of a refusal: the client gets an error",
     ],
     ['Streaming responses', '✅', 'SSE chunks, long-poll delay, one chunk per `write()`'],
     [

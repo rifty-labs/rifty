@@ -12,7 +12,7 @@
  * the default `WebSocketServer` can accept wildcard hosts across realms.
  *
  * The bridge speaks a tiny wire protocol:
- *   { type: 'open',  cid }
+ *   { type: 'open',  cid, url, protocols }
  *   { type: 'open-ack', cid }
  *   { type: 'reply', cid }  an HTTP server's refusal (`http/upgrade-socket.ts`)
  *   { type: 'msg',   cid, data }
