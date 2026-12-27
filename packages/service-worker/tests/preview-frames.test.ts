@@ -446,12 +446,11 @@ describe('a redirect to `http://localhost:3000/x` by the program at 5173', () =>
     const shell = host('host', 'http://localhost:3000/x');
     const sw = install([shell, page('guest', 'http://x/live/5173/')], undefined, '/live/');
     sw.ready(shell, [5173]);
-    vi.useFakeTimers();
+    const waits = vi.spyOn(globalThis, 'setTimeout');
     const answer = location(sw.fetchEvent('/api', byGuest));
-    // A SW that has just restarted waits for the port to be named.
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+    // A SW that has just restarted asks again until the port is named.
+    await vi.waitFor(() => expect(waits).toHaveBeenCalledWith(expect.any(Function), 50));
     sw.ready(shell, [3000]);
-    await vi.advanceTimersByTimeAsync(50);
     expect(await answer).toBe('http://x/live/3000/x');
   });
 
