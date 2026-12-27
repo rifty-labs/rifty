@@ -1,1 +1,1 @@
-- `@riftydev/io/internal` has the realm's `Request`, `Response`, `Headers` and `AbortController` for rifty's own HTTP: Node's, once `captureRealmWebClasses` has taken them; in a realm without Node's fetch, the global ones at each use.
+- `@riftydev/io/internal/web-classes` has the realm's `Request`, `Response`, `Headers` and `AbortController` for rifty's own HTTP: Node's, once `captureRealmWebClasses` has taken them; in a realm without Node's fetch, the global ones at each use.
