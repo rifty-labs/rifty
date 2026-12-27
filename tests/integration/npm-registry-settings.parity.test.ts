@@ -19,15 +19,23 @@ const DEPENDENCIES = { '@acme/secret': '1.0.0', plain: '1.0.0' };
 /** The fixture gives npm the common registry by this variable, which is over any file. */
 const FROM_FILES = 'npm_config_registry= ';
 
-type Name = 'own' | 'files' | 'split' | 'moved' | 'closed';
+type Name = 'own' | 'files' | 'split' | 'moved' | 'closed' | 'toHost' | 'toPort';
 /** Each by its address; `asked` gets `<name> <path> <key>`. */
 const at = {} as Record<Name, string>;
 const asked: string[] = [];
 const servers: Server[] = [];
 let beside: NpmBesideRifty;
 
+interface Rules {
+  readonly needsKey?: true;
+  readonly tarballs?: Name;
+  readonly movedTo?: Name;
+  /** All of it is at another origin. */
+  readonly goesTo?: () => string;
+}
+
 /** Beside `/npm/`; its tarballs are at `tarballs`, where that is another registry. */
-async function serve(name: Name, rules: { needsKey?: true; tarballs?: Name; movedTo?: Name }) {
+async function serve(name: Name, rules: Rules) {
   const files = new Map<string, Uint8Array | string>();
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url!.slice(1));
@@ -35,7 +43,8 @@ async function serve(name: Name, rules: { needsKey?: true; tarballs?: Name; move
     asked.push(`${name} ${path} ${key.replace(TOKEN, '<token>').replace(BASIC, '<basic>')}`);
     if (rules.needsKey && key !== `Bearer ${TOKEN}` && key !== `Basic ${BASIC}`)
       return response.writeHead(401).end('{"error":"no key"}');
-    const { movedTo } = rules;
+    const { movedTo, goesTo } = rules;
+    if (goesTo) return response.writeHead(302, { location: `${goesTo()}${request.url}` }).end();
     if (movedTo && path.endsWith('.tgz')) {
       // Another host by its name: npm keeps the key on another port of the same one.
       const location = `${elsewhere(movedTo)}/${path.replace(`/${name}-`, `/${movedTo}-`)}`;
@@ -70,6 +79,8 @@ beforeAll(async () => {
   await serve('split', { needsKey: true, tarballs: 'files' });
   await serve('moved', { needsKey: true, movedTo: 'files' });
   await serve('closed', { needsKey: true, movedTo: 'own' });
+  await serve('toHost', { needsKey: true, goesTo: () => elsewhere('files') });
+  await serve('toPort', { needsKey: true, goesTo: () => at.files });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -239,6 +250,14 @@ const ROWS: Readonly<Record<string, () => Row>> = {
   }),
   'the registry sends to another host': () => ({
     files: { '.npmrc': scope('moved') + keyed('moved', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
+  }),
+  'user:pass@ of a registry that sends to another host': () => ({
+    files: { '.npmrc': withLogin('toHost') },
+    lines: ['npm install'],
+  }),
+  'user:pass@ of a registry that sends to another port of its host': () => ({
+    files: { '.npmrc': withLogin('toPort') },
     lines: ['npm install'],
   }),
   'the registry sends to another host that wants a key': () => ({
@@ -482,6 +501,22 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
     expect(coi.output).toMatch(row.says);
     expect(noCoi.output).toMatch(row.says);
   }
+});
+
+it('an address in an error is without its login and its query', async () => {
+  const files = {
+    '.npmrc': scope('own'),
+    'package.json': JSON.stringify({ dependencies: { '@acme/secret': '1.0.0' } }),
+    'package-lock.json': lockAt(`${at.own.replace('//', `//joe:${PASSWORD}@`)}/npm`, 'own', [
+      '@acme/secret',
+    ]).replace('.tgz', `.tgz?signature=${TOKEN}`),
+  };
+  const { code, output } = await beside.riftyOn('coi')(files, 'npm ci');
+  expect(code).toBe(1);
+  expect(hide(output)).toContain(
+    'Failed to fetch tarball <own>/npm/@acme/secret/-/own-1.0.0.tgz: 401',
+  );
+  for (const part of [...SECRETS, 'signature', 'joe']) expect(output).not.toContain(part);
 });
 
 it('a key no header can carry: refused as in npm, which prints it', async () => {

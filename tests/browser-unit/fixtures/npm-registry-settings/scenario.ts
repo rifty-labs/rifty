@@ -12,6 +12,7 @@ import {
 import { computeIntegrity } from '../../../../packages/npm-client/src/tarball-cache.ts';
 
 export const TOKEN = 'npm_S3cretT0ken';
+const BASIC = `Basic ${btoa(`joe:${TOKEN}`)}`;
 const NAME = '@acme/secret';
 
 async function tarball(kind: string): Promise<Uint8Array> {
@@ -39,14 +40,16 @@ async function listen(answer: (request: IncomingMessage, response: ServerRespons
 }
 
 /**
- * `/open/` lets a page read it, `/closed/` does not, `/moved/` sends a tarball to another host. Each
- * wants the token but that host. `asked`: `<path> <key>` of all but preflights.
+ * `/open/` lets a page read it, `/closed/` does not, `/moved/` sends a tarball to another host,
+ * `/host/` and `/port/` all they have to another host and to another port. Each wants a key but the
+ * place it sends to. `asked`: `<path> <key>` of all but preflights.
  */
 async function privateRegistry() {
   const asked: string[] = [];
   // Each its own: rifty's cache, as npm's, goes by the integrity.
   const archives: Record<string, Uint8Array> = {};
-  for (const kind of ['open', 'closed', 'moved']) archives[kind] = await tarball(kind);
+  for (const kind of ['open', 'closed', 'moved', 'host', 'port'])
+    archives[kind] = await tarball(kind);
   const log = (host: string, { method, url, headers }: IncomingMessage) => {
     if (method !== 'OPTIONS')
       asked.push(`${host}${decodeURIComponent(url!)} ${headers.authorization ?? 'no key'}`);
@@ -55,25 +58,40 @@ async function privateRegistry() {
     response.setHeader('access-control-allow-origin', '*');
     response.setHeader('access-control-allow-headers', 'authorization');
   };
-  const other = await listen((request, response) => {
+  const packument = async (origin: string, kind: string) => {
+    const integrity = await computeIntegrity(archives[kind]!);
+    const dist = { tarball: `${origin}/${kind}/secret-1.0.0.tgz`, integrity };
+    const versions = { '1.0.0': { name: NAME, version: '1.0.0', dist } };
+    return JSON.stringify({ name: NAME, 'dist-tags': { latest: '1.0.0' }, versions });
+  };
+  const other = await listen(async (request, response) => {
     log('other', request);
     allow(response);
-    response.end(archives.moved);
+    if (request.method === 'OPTIONS') return response.writeHead(204).end();
+    const [, kind, path] = /^\/(moved|host|port)\/(.*)$/.exec(decodeURIComponent(request.url!))!;
+    if (path !== NAME) return response.end(archives[kind!]);
+    response.end(await packument(`http://127.0.0.1:${other.port}`, kind!));
   });
   const own = await listen(async (request, response) => {
     log('', request);
-    const [, kind, path] = /^\/(open|closed|moved)\/(.*)$/.exec(decodeURIComponent(request.url!))!;
+    const [, kind, path] = /^\/(open|closed|moved|host|port)\/(.*)$/.exec(
+      decodeURIComponent(request.url!),
+    )!;
     if (kind !== 'closed') allow(response);
     if (request.method === 'OPTIONS') return response.writeHead(204).end();
-    if (request.headers.authorization !== `Bearer ${TOKEN}`) return response.writeHead(401).end();
+    if (![`Bearer ${TOKEN}`, BASIC].includes(request.headers.authorization ?? ''))
+      return response.writeHead(401).end();
+    const elsewhere = { host: 'localhost', port: '127.0.0.1' }[kind!];
+    if (elsewhere) {
+      const location = `http://${elsewhere}:${other.port}${request.url}`;
+      return response.writeHead(302, { location }).end();
+    }
     if (path !== NAME && kind === 'moved')
-      return response.writeHead(302, { location: `http://localhost:${other.port}/t.tgz` }).end();
-    const bytes = archives[kind!]!;
-    if (path !== NAME) return response.end(bytes);
-    const integrity = await computeIntegrity(bytes);
-    const dist = { tarball: `http://127.0.0.1:${own.port}/${kind}/secret-1.0.0.tgz`, integrity };
-    const versions = { '1.0.0': { name: NAME, version: '1.0.0', dist } };
-    response.end(JSON.stringify({ name: NAME, 'dist-tags': { latest: '1.0.0' }, versions }));
+      return response
+        .writeHead(302, { location: `http://localhost:${other.port}/moved/t.tgz` })
+        .end();
+    if (path !== NAME) return response.end(archives[kind!]);
+    response.end(await packument(`http://127.0.0.1:${own.port}`, kind!));
   });
   const close = () => {
     own.close();
@@ -97,12 +115,16 @@ export async function playPrivateRegistry(
   });
   const npmrc = (kind: string, key = 'ACME') =>
     `@acme:registry=http:${address}/${kind}/\n${address}/:_authToken=\${${key}}\n`;
+  const login = (kind: string) =>
+    `@acme:registry=http:${address.replace('//', `//joe:${TOKEN}@`)}/${kind}/\n`;
   const manifest = JSON.stringify({ dependencies: { [NAME]: '1.0.0' } });
   const print = `console.log(require('${NAME}'))\n`;
   const projects = {
     open: npmrc('open'),
     closed: npmrc('closed'),
     moved: npmrc('moved'),
+    host: login('host'),
+    port: login('port'),
     home: '',
   };
   const files: Record<string, string> = {
@@ -147,7 +169,17 @@ export async function playPrivateRegistry(
 
     const moved = await install('moved');
     expect(moved.exit, moved.out).toBe(0);
-    expect(moved.asked).toEqual([packument('moved'), archive('moved'), 'other/t.tgz no key']);
+    expect(moved.asked).toEqual([packument('moved'), archive('moved'), 'other/moved/t.tgz no key']);
+
+    for (const kind of ['host', 'port']) {
+      const sent = await install(kind);
+      expect(sent.exit, sent.out).toBe(0);
+      expect(sent.asked).toEqual([
+        packument(kind, BASIC),
+        `other${packument(kind, 'no key')}`,
+        `other/${kind}/secret-1.0.0.tgz no key`,
+      ]);
+    }
 
     const [copied] = await lines(['mkdir -p ~ && cp user.npmrc ~/.npmrc']);
     expect(copied!.exit, copied!.out).toBe(0);

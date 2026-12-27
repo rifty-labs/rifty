@@ -114,7 +114,7 @@ export function projectRegistry(
     viaProxy?: string,
   ): Error => {
     const { code = '', url = '' } = error as { readonly code?: string; readonly url?: string };
-    const at = registry.href;
+    const at = `${registry.origin}${registry.pathname}`;
     const because = (reason: string) =>
       Object.assign(new Error(`${error.message}: ${reason}`, { cause: error }), code && { code });
     if (viaProxy !== undefined) {

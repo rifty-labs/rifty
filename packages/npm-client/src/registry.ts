@@ -285,8 +285,10 @@ export class RegistryClient implements PackageRegistry {
     ) {
       throw new TypeError('registry tarball maxBytes must be a positive safe integer');
     }
-    const result = await this.fetchBytesWithRetry(tarballUrl, `tarball ${tarballUrl}`, options);
-    if (!result.ok) throw refused(`tarball ${tarballUrl}`, result.response);
+    // A signed address has its key in the query.
+    const what = `tarball ${tarballUrl.replace(/[?#].*/s, '')}`;
+    const result = await this.fetchBytesWithRetry(tarballUrl, what, options);
+    if (!result.ok) throw refused(what, result.response);
     return result.bytes;
   }
 }
