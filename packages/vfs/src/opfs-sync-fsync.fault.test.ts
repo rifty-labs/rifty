@@ -337,6 +337,28 @@ describe('OpfsFsSync.syncFile, replica layout: a sync request joins the spaced b
     expect(commits[2]).toEqual(['/', '/d', '/d/f', '/d/g', '/other']);
   });
 
+  it('a directory whose entry was not saved, its time set beside it: EIO in both forms until the entry is saved; one above it is answered', async () => {
+    const { disk, gates, fs } = await spacedReplica();
+    fs.mkdirSync('/a/d', { recursive: true });
+    const saved = fs.flush();
+    gates[1]?.open();
+    await saved;
+    fs.writeFileSync('/a/d/new', new Uint8Array([1]));
+    fs.utimes('/a/d', 1000, 2000);
+    const refused = fs.flush();
+    gates[2]?.fail(new Error('QuotaExceededError'));
+    await refused;
+    expect(codeOf(() => fs.syncFile('/a', true))).toBe('answered undefined');
+    expect(codeOf(() => fs.syncFile('/a/d', true))).toBe("threw EIO EIO: i/o error, fsync '/a/d'");
+    await expect(fs.syncFile('/a/d')).rejects.toMatchObject({ code: 'EIO' });
+    fs.writeFileSync('/a/d/new', new Uint8Array([1]));
+    const landed = fs.flush();
+    gates[3]?.open();
+    await landed;
+    expect(disk.get('/a/d')).toMatchObject({ atime: 1000, mtime: 2000 });
+    expect(codeOf(() => fs.syncFile('/a/d'))).toBe('answered undefined');
+  });
+
   it('a caller that cannot wait, under an install hold: the rewrite that heals a failed file is EIO in the call and still goes at the spacing, the hold notwithstanding', async () => {
     const { commits, gates, fs } = await spacedReplica();
     fs.writeFileSync('/f', new Uint8Array([1]));
