@@ -17,8 +17,6 @@ const client = async ([base, how]: readonly [string, string]) => {
     request
       .then(async (response) => (response.status > 500 ? 'failed' : await response.text()))
       .catch(() => 'failed');
-  const within = (work: Promise<string>) =>
-    Promise.race([work, new Promise<string>((resolve) => setTimeout(resolve, 6000, 'waits'))]);
   /** What the page has of a body, and how it ends. */
   const read = async (path: string) => {
     const reader = ((await fetch(base + path)).body as ReadableStream<Uint8Array>).getReader();
@@ -33,22 +31,24 @@ const client = async ([base, how]: readonly [string, string]) => {
       return `${got} failed`;
     }
   };
-  if (how === 'half') return { half: await within(read('half')) };
+  if (how === 'half') return { half: await read('half') };
   if (how === 'flood') {
-    const [got, end] = (await within(read('flood'))).split(' ');
+    const [got, end] = (await read('flood')).split(' ');
     return { some: Number(got) > 0, end };
   }
   if (['idle', 'unref', 'timer', 'child'].includes(how)) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const alive = await settled(fetch(base));
+    /** Nobody asks between two looks: only the program's own wait may keep it. */
+    const livedOn = async () => {
+      while (Number(await settled(fetch(`${base}lived`))) < 10)
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      return settled(fetch(base));
+    };
+    const alive = await livedOn();
     const bye = await settled(fetch(`${base}bye?how=${how}`));
-    const since = performance.now();
+    if ((how === 'timer' || how === 'child') && (await livedOn()) !== 'up')
+      return { alive, bye, after: 'too early' };
     let after = 'up';
-    if (how === 'timer' || how === 'child') {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      if ((await settled(fetch(base))) !== 'up') return { alive, bye, after: 'too early' };
-    }
-    while (after === 'up' && performance.now() - since < 6000) {
+    while (after === 'up') {
       // Each request keeps the browser's connection to Node another while.
       await new Promise((resolve) => setTimeout(resolve, 1500));
       after = await settled(fetch(base)).then((text) => (text === 'up' ? 'up' : 'failed'));
@@ -65,17 +65,15 @@ const client = async ([base, how]: readonly [string, string]) => {
   const never = settled(fetch(`${base}never`));
   const end = settled(fetch(how === 'last' ? `${base}last` : `${base}end?how=${how}`));
   const seen = {
-    body: await within(body),
-    never: await within(never),
-    end: (await within(end)).length,
+    body: await body,
+    never: await never,
+    end: (await end).length,
   };
   return {
     ...seen,
-    after: await within(
-      fetch(base).then(
-        ({ status }) => (status > 500 ? 'failed' : 'up'),
-        () => 'failed',
-      ),
+    after: await fetch(base).then(
+      ({ status }) => (status > 500 ? 'failed' : 'up'),
+      () => 'failed',
     ),
   };
 };
@@ -261,15 +259,17 @@ test('no-COI: a start that fails after a server ended leaves nothing for restart
             () => 'up',
             (error: Error) => error.name,
           );
-        const ended = new Promise((resolve) => {
-          sandbox.runtime.on((event) => event.type === 'exit' && resolve(event));
+        const exits = [1, 2].map(() => Promise.withResolvers<void>());
+        let ends = 0;
+        sandbox.runtime.on((event) => {
+          if (event.type === 'exit' && event.reason === 'exited') exits[ends++]?.resolve();
         });
         const first = await start();
-        await ended;
+        await exits[0]?.promise;
         // It would find the Worker gone, and `restart()` still starts the server.
         const gone = await start();
         const restarted = (await sandbox.restart({ preview: { src: '' } })).resident !== null;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await exits[1]?.promise;
         await sandbox.project({ root: '/app' }).run('echo lost').completion;
         await sandbox.fs.writeFile('/app/dev.cjs', 'process.exit(1);');
         const broken = await start();
@@ -332,7 +332,6 @@ test('no-COI: a command after a restart() the caller broke off does not start th
           .restart({ preview: { src: '' }, beforeStart: () => Promise.reject(new Error('mine')) })
           .catch((error: Error) => error.message);
         const { exitCode } = await sandbox.toolchain.runBin(command);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
         return { broken, exitCode, starts: await sandbox.fs.readFile('/app/starts', 'utf8') };
       } finally {
         sandbox.dispose();

@@ -6,6 +6,8 @@ import http from 'node:http';
 
 const port = Number(process.argv[2]);
 appendFileSync('starts.txt', 'start ');
+let lived = 0;
+setInterval(() => lived++, 100).unref();
 process.on('exit', (code) => {
   writeFileSync('last.txt', `exit ${code}`);
   console.log(`exit ${code}`);
@@ -56,8 +58,10 @@ const server = http.createServer((req, res) => {
     };
     more();
     setTimeout(() => process.exit(3), 300);
-  } else if (pathname === '/bye')
+  } else if (pathname === '/bye') {
+    lived = 0;
     res.end('bye', () => setTimeout(ends[searchParams.get('how')], 50));
+  } else if (pathname === '/lived') res.end(String(lived));
   else if (pathname === '/end') setTimeout(ends[searchParams.get('how')], 50);
   else if (pathname === '/') res.end('up');
 });
