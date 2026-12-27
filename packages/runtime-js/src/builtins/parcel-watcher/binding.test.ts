@@ -1,6 +1,7 @@
 /** What `parcel-watcher.spec.ts` cannot make or wait for: an owner that does not answer, silence. */
 import { countWrites, setWriteCount } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { markOwnerUnanswered } from '../../ipc/owner-unanswered.ts';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '../fs-sync-mirror.ts';
 import { parcelWatcher as binding } from './index.ts';
 
@@ -15,11 +16,13 @@ try {
 realm.__RIFTY_ASSETS_URL = undefined;
 const parcelWatcher = binding();
 let store: MemoryFsSync;
-let silent = false;
+let silent: boolean | string = false;
+let huge = '';
 let reads = 0;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   silent = false;
+  huge = '';
   store = new MemoryFsSync();
   store.mkdirSync('/w/skip', { recursive: true });
   store.writeFileSync('/w/a.js', new Uint8Array([1]));
@@ -28,7 +31,16 @@ beforeEach(() => {
   for (const name of ['readdirSync', 'statSync', 'lstatSync'] as const) {
     const read = store[name].bind(store) as (path: string) => never;
     store[name] = (path: string) => {
-      if (silent) throw new Error('child filesystem transport failed (504)');
+      if (silent === true || silent === path) {
+        if (silent === path) silent = false;
+        const error = new Error('child filesystem transport failed (504)');
+        markOwnerUnanswered(error);
+        throw error;
+      }
+      if (name === 'readdirSync' && path === huge)
+        throw Object.assign(new Error('SAB ring payload (9 bytes) exceeds capacity (8 bytes)'), {
+          code: 'ERINGPAYLOAD',
+        });
       if (path.startsWith('/w/skip/')) throw new Error(`read ${path}`);
       reads += 1;
       return read(path);
@@ -48,8 +60,10 @@ async function pass(ms: number): Promise<void> {
   for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
 }
 const heard: string[] = [];
-const callback = (_: null, events: { type: string; path: string }[]) =>
+const callback = (error: Error | null, events: { type: string; path: string }[]) => {
+  if (error) heard.push(`${error}`);
   heard.push(...events.map(({ type, path }) => `${type} ${path}`));
+};
 const options = { ignorePaths: ['/w/skip'] };
 
 it('names its file where it is not served, and reads it at the next load', () => {
@@ -70,6 +84,49 @@ it('tells of no deletion where the owner did not answer, and of the write once i
   reads = 0;
   await pass(3000);
   expect(reads).toBe(0);
+  await parcelWatcher.unsubscribe('/w', callback, options);
+});
+
+it.each(['/w', '/w/a.js', '/w/dir', '/w/dir/b.js'])(
+  'one read of %s without an answer: no event, the next look tells the truth',
+  async (path) => {
+    store.mkdirSync('/w/dir', {});
+    store.writeFileSync('/w/dir/b.js', new Uint8Array([1]));
+    await parcelWatcher.subscribe('/w', callback, options);
+    silent = path;
+    store.writeFileSync('/w/c.js', new Uint8Array([1]));
+    store.rmSync('/w/a.js', {});
+    if (path === '/w/a.js') store.writeFileSync('/w/a.js', new Uint8Array([1, 2]));
+    await pass(250);
+    expect([silent, heard]).toEqual([false, []]);
+    await pass(250);
+    expect(heard.splice(0)).toEqual([
+      path === '/w/a.js' ? 'update /w/a.js' : 'delete /w/a.js',
+      'create /w/c.js',
+    ]);
+    await parcelWatcher.unsubscribe('/w', callback, options);
+  },
+);
+
+it('a directory too large to be listed is refused, and ends a subscription it grew under', async () => {
+  const why =
+    "Error: Unable to read '/w/many': its list of entries is too large for one answer: SAB ring payload (9 bytes) exceeds capacity (8 bytes)";
+  store.mkdirSync('/w/many', {});
+  huge = '/w/many';
+  await expect(parcelWatcher.subscribe('/w', callback, options)).rejects.toThrow(why.slice(7));
+  huge = '';
+  await parcelWatcher.subscribe('/w', callback, options);
+  huge = '/w/many';
+  store.writeFileSync('/w/a.js', new Uint8Array([1, 2]));
+  await pass(300);
+  store.writeFileSync('/w/a.js', new Uint8Array([1, 2, 3]));
+  await pass(600);
+  expect(heard.splice(0)).toEqual([why]);
+  huge = '';
+  await parcelWatcher.subscribe('/w', callback, options);
+  store.writeFileSync('/w/a.js', new Uint8Array([1]));
+  await pass(300);
+  expect(heard.splice(0)).toEqual(['update /w/a.js']);
   await parcelWatcher.unsubscribe('/w', callback, options);
 });
 

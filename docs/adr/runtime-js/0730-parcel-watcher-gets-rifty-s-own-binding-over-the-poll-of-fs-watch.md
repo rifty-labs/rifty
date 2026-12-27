@@ -27,7 +27,9 @@ C++ addon. Its npm wasm build is no stand-in: `@parcel/watcher-wasm` 2.6.0 and 2
    look at its whole tree after a write anywhere (ADR-0701 §5; numbers in compat). It compares its own tree, ignored
    directories not entered: `fs.watch` hears names, and here the kind of change is the contract. `ino` and `ctime` count
    too: a copy that keeps size and times is a write, a directory made again is another one (the store's count of writes
-   names no file). A look the owner did not answer tells nothing: half a tree would read as deletions.
+   names no file). A look the owner did not answer tells nothing: half a tree would read as deletions
+   (ADR-0701 §3). One that fails otherwise, a directory too large to be listed, refuses `subscribe`, and ends a
+   subscription as natively: its callback hears the error once.
 5. **The oracle is the Linux build**, its MIT source read for what the calls do not show: which events of one path merge, a
    dead watch after the root is gone, no link as the root, `strerror` texts, callbacks outside of any
    `AsyncLocalStorage` store. `tests/browser-unit/parcel-watcher.spec.ts` and its no-COI twin run one program there and

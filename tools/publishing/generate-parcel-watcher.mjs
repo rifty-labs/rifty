@@ -12,7 +12,8 @@ const HOST = {
   '../fs-io-turn.ts': ['ioTurn', 'valueOf'],
   '../fs-stats.ts': ['nsOf'],
   '../fs-sync-mirror.ts': ['syncMirror'],
-  '../fs-watch.ts': ['FSWatcher', 'missed'],
+  '../fs-watch.ts': ['FSWatcher'],
+  '../../ipc/owner-unanswered.ts': ['noCoiOwnerUnanswered'],
   '../fs.ts': ['readFileSync', 'writeFileSync'],
 };
 

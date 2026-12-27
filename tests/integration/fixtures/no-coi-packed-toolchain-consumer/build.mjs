@@ -50,6 +50,7 @@ for (const name of [
   'vm-engine.js',
   'module-hooks.js',
   'parcel-watcher.js',
+  'fs-cp.js',
   'node-source-map.js',
 ])
   copyFileSync(new URL(name, files), `dist/${name}`);

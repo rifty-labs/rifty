@@ -146,6 +146,7 @@ export function workbenchWorkersPlugin(
         'vm-engine.js',
         'module-hooks.js',
         'parcel-watcher.js',
+        'fs-cp.js',
         'node-source-map.js',
       ] as const) {
         this.emitFile({

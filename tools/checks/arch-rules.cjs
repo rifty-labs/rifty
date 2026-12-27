@@ -17,7 +17,8 @@ const TIERS = [
   ['workbench'],
   ['rifty'],
   ['agent'],
-  ['playground'],
+  ['react'],
+  ['playground', 'embed-example'],
 ];
 
 const seg = (pkgs) => `(?:^|/)(?:${pkgs.join('|')})/`;
@@ -216,6 +217,24 @@ const dependencyPolicyRules = [
     to: { path: seg(SERVICES) },
   },
   {
+    name: 'react-uses-workbench-root',
+    severity: 'error',
+    from: { path: '(?:^|/)react/src/' },
+    to: {
+      path: PRODUCTION,
+      pathNot: '(?:^|/)(?:react/src/|workbench/src/index\\.ts$)',
+    },
+  },
+  {
+    name: 'embed-uses-public-entries',
+    severity: 'error',
+    from: { path: '(?:^|/)embed-example/' },
+    to: {
+      path: PRODUCTION,
+      pathNot: '(?:^|/)(?:embed-example/src/|(?:react|workbench)/src/index\\.ts$)',
+    },
+  },
+  {
     name: 'solid-only-in-playground',
     severity: 'error',
     comment: 'D-002: solid-js only in apps/playground',
@@ -247,7 +266,7 @@ const dependencyPolicyRules = [
         '(?:^|/)workbench/src/',
         '(?:^|/)apps/playground/tools/(?:bake-dep-snapshots|write-preset-locks)\\.ts$',
         '(?:^|/)tools/shadow-registry/tools/(?:check-dep-snapshot-artifacts|generate-install-artifact-identity)\\.ts$',
-        '(?:^|/)tools/node-parity-runner/src/worker-env-kernel-worker\\.ts$',
+        '(?:^|/)tools/node-parity-runner/src/(?:worker-env-kernel-worker|run-in-rifty-store)\\.ts$',
       ],
     },
     to: {

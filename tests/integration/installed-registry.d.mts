@@ -53,6 +53,7 @@ export function registryEntries(
 export function startInstalledRegistry(
   packages: Map<string, RegistryEntry>,
   options?: {
+    readonly tarballOrigin?: string;
     readonly registerClose?: (close: () => Promise<void>) => { cleanup(): Promise<void> };
   },
 ): Promise<InstalledRegistry>;

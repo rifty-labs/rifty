@@ -40,9 +40,9 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js` and `node-source-map.js` siblings, read by a
-program's or a git commit's first compression (26 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `require('domain')` (4 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped) and first stack under `--enable-source-maps` (7.5 KB gzipped; a call without its file fails naming it, its URL and what
+sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js` and `fs-cp.js` siblings, read by a
+program's or a git commit's first compression (30 KB gzipped; git works without it), first `node:crypto` key, signature,
+cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `require('domain')` (4 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped), first `require('@parcel/watcher')` (3 KB gzipped), first stack under `--enable-source-maps` (7.5 KB gzipped) and first `fs.cp` (4 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
 every process start asks for them, and otherwise waits for the server each time.
@@ -54,6 +54,13 @@ same-origin` and `Cross-Origin-Embedder-Policy: credentialless` (or `require-cor
 with compatible resource headers). If SW scope extends above its directory,
 set `Service-Worker-Allowed` to the intended scope. Existing deployment URL/scope
 options still apply. The packed consumer fixture is a complete copy/serve example.
+
+**A site with a login opens Workbench on a separate site**: another registrable
+domain, not another port or a subdomain. Guest code runs on the page's origin, and
+its `WebSocket` takes the cookies of the page's user, `HttpOnly` and
+`SameSite=Strict` too, to that origin, to its other ports and to the rest of its
+domain. `fetch`, `node:http` and `node:net` send none. As a second defence the
+site's server checks the `Origin` of each `WebSocket` handshake.
 
 Custom bundler deployments remain supported only when every worker entry
 (`@riftydev/workbench/owner-worker`, `@riftydev/workbench/kernel-worker`,
@@ -72,10 +79,10 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these ten of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these twelve of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`,

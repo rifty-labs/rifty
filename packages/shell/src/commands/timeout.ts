@@ -5,7 +5,8 @@
  */
 import { eitherSignal } from '../abort-race.ts';
 import { quoteName } from '../executable-file.ts';
-import { interruptible } from '../interruptible.ts';
+import { untilClosed } from '../fds.ts';
+import { interruptible, lazyCommand } from '../interruptible.ts';
 import { ShellCommandLifecycleError } from '../lifecycle-error.ts';
 import { IGNORED } from '../processes.ts';
 import type { ShellCommand } from '../types.ts';
@@ -24,12 +25,10 @@ const parts = {
   parseDuration,
   quoteName,
   tryHelp,
+  untilClosed,
 };
 export type TimeoutParts = typeof parts;
 
 export function timeoutCmd(programs: EnvPrograms): ShellCommand {
-  return async (args, ctx) => {
-    const { timeout } = await import('./_timeout.ts');
-    return timeout(programs, parts)(args, ctx);
-  };
+  return lazyCommand(async () => (await import('./_timeout.ts')).timeout(programs, parts));
 }

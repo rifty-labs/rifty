@@ -6,11 +6,12 @@
  */
 import { runInFrame } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
+import { noCoiOwnerUnanswered } from '../../ipc/owner-unanswered.ts';
 import { Buffer } from '../buffer.ts';
 import { ioTurn, valueOf } from '../fs-io-turn.ts';
 import { nsOf } from '../fs-stats.ts';
 import { syncMirror } from '../fs-sync-mirror.ts';
-import { FSWatcher, missed } from '../fs-watch.ts';
+import { FSWatcher } from '../fs-watch.ts';
 import { readFileSync, writeFileSync } from '../fs.ts';
 
 interface Entry {
@@ -29,18 +30,21 @@ interface WatcherEvent {
   readonly path: string;
   readonly type: 'create' | 'update' | 'delete';
 }
-type Callback = (error: null, events: WatcherEvent[]) => void;
+type Callback = (error: Error | null, events: WatcherEvent[]) => void;
 type Ignored = (path: string) => boolean;
 
 const under = (dir: string): string => (dir === '/' ? dir : `${dir}/`);
 
-/** `null`: not there. No answer (without isolation: the owner is busy) is thrown. */
-function answer<T>(read: () => T): T | null {
+/** `null`: not there. No answer (without isolation: the owner is busy) is thrown as it is. */
+function answer<T>(path: string, read: (path: string) => T): T | null {
   try {
-    return read();
+    return read(path);
   } catch (error) {
     if (error instanceof VfsError) return null;
-    throw error;
+    if (noCoiOwnerUnanswered(error)) throw error;
+    const { code, message } = error as NodeJS.ErrnoException;
+    const why = code === 'ERINGPAYLOAD' ? 'its list of entries is too large for one answer: ' : '';
+    throw new Error(`Unable to read '${path}': ${why}${message}`);
   }
 }
 
@@ -48,13 +52,13 @@ function answer<T>(read: () => T): T | null {
 function readTree(dir: string, ignored: Ignored): Tree {
   const tree = new Map<string, Entry>();
   const add = (path: string): void => {
-    const stat = answer(() => syncMirror().lstatSync(path));
+    const stat = answer(path, (it) => syncMirror().lstatSync(it));
     if (!stat) return;
     const isDir = stat.isDirectory || path === dir;
     const { mtime = 0, size, mode, metadata } = stat;
     tree.set(path, { isDir, mtime, size, mode, ino: metadata?.ino, ctime: metadata?.ctime });
     if (!isDir) return;
-    for (const { name } of answer(() => syncMirror().readdirSync(path)) ?? []) {
+    for (const { name } of answer(path, (it) => syncMirror().readdirSync(it)) ?? []) {
       const child = under(path) + name;
       if (!ignored(child)) add(child);
     }
@@ -64,7 +68,7 @@ function readTree(dir: string, ignored: Ignored): Tree {
 }
 
 function openTree(dir: string, ignored: Ignored): Tree {
-  const root = answer(() => syncMirror().statSync(dir));
+  const root = answer(dir, (it) => syncMirror().statSync(it));
   if (!root) throw new Error('Bad file descriptor');
   if (!root.isDirectory) throw new Error('Not a directory');
   return readTree(dir, ignored);
@@ -115,21 +119,27 @@ function subscribe(dir: string, callback: Callback, options: Options, first: Tre
   let tree = first ?? (watchedTree(dir, callback, options) as Tree);
   // The binding calls back outside of every async context.
   const watcher = runInFrame(null, () => new FSWatcher(), undefined, []) as FSWatcher;
-  watcher.on('change', (events) => callback(null, events as WatcherEvent[]));
-  const take = (): [WatcherEvent[]][] => {
+  watcher.on('change', (error, events) => {
+    if (error) unsubscribe(dir, callback, options);
+    callback(error as Error | null, events as WatcherEvent[]);
+  });
+  const take = (): [Error | null, WatcherEvent[]][] => {
     const root = tree.get(dir);
     // The directory gone, its watch is: one made in its place is another. Ignored, all of it is.
     if (!root || ignored(dir)) return [];
+    let now: Tree;
     try {
-      let now = readTree(dir, ignored);
-      if (now.get(dir)?.ino !== root.ino) now = new Map();
-      const events = changes(tree, now, touched);
-      tree = now;
-      return events.length === 0 ? [] : [[events]];
+      now = readTree(dir, ignored);
     } catch (error) {
-      missed(error);
-      return [];
+      // The next look asks again.
+      if (noCoiOwnerUnanswered(error)) throw error;
+      // As a watch that fails natively: its error is told, and it ends.
+      return [[error as Error, []]];
     }
+    if (now.get(dir)?.ino !== root.ino) now = new Map();
+    const events = changes(tree, now, touched);
+    tree = now;
+    return events.length === 0 ? [] : [[null, events]];
   };
   watcher._start({ take }, 250);
   subscribed.set(callback, mine.set(key, watcher));

@@ -120,7 +120,7 @@ export function makeStdinReader(
   port?: MessagePort,
   isTTY = false,
   input?: KernelStdioInputReader,
-  command?: { read(): Promise<Uint8Array | null> },
+  command?: { read(length: number): Promise<Uint8Array | null>; isFile?(): boolean },
 ): {
   stdin: NodeStdin;
   push(data: string | Uint8Array): void;
@@ -218,6 +218,18 @@ export function makeStdinReader(
     if (count < bytes.length) pending.unshift(bytes.subarray(count));
     return new Uint8Array(bytes.subarray(0, count));
   }
+  const isFile = (): boolean => (command?.isFile?.() || input?.file()) === true;
+  function deliver(chunk: string | Uint8Array | null): void {
+    try {
+      handle.sink!(chunk);
+    } catch (error) {
+      // A file needs another explicit read after a throw. Pipes and terminals keep flowing.
+      if (!closed && isFile()) handle.readStop();
+      throw error;
+    } finally {
+      schedule();
+    }
+  }
   function flush(turn = false): boolean {
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
@@ -236,8 +248,7 @@ export function makeStdinReader(
       if (data === undefined) continue;
       const chunk = normalize(data);
       if (handle.sink) {
-        handle.sink(chunk);
-        schedule();
+        deliver(chunk);
         return true;
       }
       if (chunk !== null) stdin.emit('data', chunk);
@@ -266,7 +277,7 @@ export function makeStdinReader(
     pulling = true;
     syncKeepalive();
     try {
-      const bytes = await source.read();
+      const bytes = await source.read(reads[0]?.length ?? MAX_PULL);
       if (closed) return;
       if (bytes === null) end();
       else pending.push(bytes);
@@ -308,8 +319,7 @@ export function makeStdinReader(
       }
       // decodeReply gives this read a fresh store containing only the payload.
       if (turn && handle.sink && handle.reading && !reads.length) {
-        handle.sink(fromStore(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-        schedule();
+        deliver(fromStore(bytes.buffer, bytes.byteOffset, bytes.byteLength));
         return;
       }
       pending.push(bytes);
@@ -398,7 +408,7 @@ export function makeStdinReader(
         pump();
       }),
     // Closed: the child's input ends (declared, ADR-0619).
-    ready: () => (closed ? 'end' : ready()),
+    ready: () => (closed ? 'end' : isFile() ? 'file' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.

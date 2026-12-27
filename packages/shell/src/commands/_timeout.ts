@@ -21,7 +21,6 @@ import type {
   ProcessExit,
   ShellCommand,
   StdinReader,
-  Writer,
 } from '../types.ts';
 import type { OptionTable } from './_getopt.ts';
 import type { EnvPrograms } from './env.ts';
@@ -194,13 +193,9 @@ class Programs implements ForegroundSignals {
 function mortal(
   command: ShellCommand,
   cut: AbortSignal,
-  { eitherSignal, interruptible }: TimeoutParts,
+  { eitherSignal, interruptible, untilClosed }: TimeoutParts,
 ): ShellCommand {
-  const until = (writer: Writer): Writer => ({
-    write: (chunk) => {
-      if (!cut.aborted) writer.write(chunk);
-    },
-  });
+  const until = untilClosed(() => cut.aborted);
   return (args, ctx) =>
     new Promise((resolve, reject) => {
       const end = (): void => resolve(0);
@@ -240,8 +235,6 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       ctx.stderr.write(`${request}\n`);
       return 125;
     }
-    // Cancelled while this module was on its way.
-    if (ctx.signal?.aborted) return 130;
     const { command, seconds, killAfter, preserve, verbose } = request;
     const [name, ...operands] = command as [string, ...string[]];
     const under = new Programs(ctx.foreground, IGNORED);

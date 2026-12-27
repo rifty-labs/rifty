@@ -1,12 +1,15 @@
 import type { OpfsFsSync, Vfs } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
+import { absoluteWalkPath, syncMirror } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from './sync-mirror-vfs.ts';
 
 function equal(left: Uint8Array, right: Uint8Array): boolean {
   return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
 }
 
-/** Installer-only skip; the native surface and drain owner jointly prove durability. */
+/**
+ * Installer-only skip; the native surface and drain owner jointly prove durability. A path with
+ * `..` after a link never skips; a name that starts with `..` is only written again.
+ */
 export class InstallMirrorVfs extends SyncMirrorVfs {
   constructor(
     private readonly raw: Pick<OpfsFsSync, 'isPersistenceClean'> | undefined,
@@ -16,9 +19,13 @@ export class InstallMirrorVfs extends SyncMirrorVfs {
   }
 
   override async writeFile(path: string, data: Uint8Array | string): Promise<void> {
-    const normalized = normalizePath(path);
+    const normalized = absoluteWalkPath(path);
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-    if (bytes.byteLength > 0 && this.raw?.isPersistenceClean(normalized)) {
+    if (
+      bytes.byteLength > 0 &&
+      !normalized.includes('/..') &&
+      this.raw?.isPersistenceClean(normalized)
+    ) {
       try {
         const durable = await this.native.readFile(normalized);
         if (
@@ -35,8 +42,12 @@ export class InstallMirrorVfs extends SyncMirrorVfs {
   }
 
   override async mkdir(path: string, options?: { recursive?: boolean }): Promise<void> {
-    const normalized = normalizePath(path);
-    if (options?.recursive && this.raw?.isPersistenceClean(normalized)) {
+    const normalized = absoluteWalkPath(path);
+    if (
+      options?.recursive &&
+      !normalized.includes('/..') &&
+      this.raw?.isPersistenceClean(normalized)
+    ) {
       try {
         const durable = await this.native.stat(normalized);
         if (

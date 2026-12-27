@@ -100,11 +100,11 @@ test('a direct workspace module runs in the real owner child with argv and exit 
   await writeOwnerFile(
     page,
     '/scratch/scripts/example',
-    '#!/bin/sh\necho SCRIPT_RAN\nif false; then trap - EXIT; fi\n',
+    '#!/bin/sh\necho SCRIPT_RAN\nif false; then umask 022; fi\n',
   );
   const refused = await execLine(page, './scripts/example');
   expect(refused.exit, refused.out).toBe(1);
-  expect(refused.out).toContain('shell.builtin (/home/project/scripts/example: line 3: `trap`');
+  expect(refused.out).toContain('shell.builtin (/home/project/scripts/example: line 3: `umask`');
   expect(refused.out).not.toContain('SCRIPT_RAN');
 });
 
@@ -305,7 +305,7 @@ test('direct TypeScript Vite boot reasserts a deleted template seed before child
   );
   await writeOwnerFile(
     page,
-    '/scratch/node_modules/.bin/vite',
+    '/scratch/node_modules/vite/bin/vite.js',
     "#!/usr/bin/env node\nimport('/home/project/.rifty-vite-seed-probe.mjs');\n",
   );
 
