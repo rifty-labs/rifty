@@ -408,7 +408,7 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
       );
       const pending = own(message, 'installPending');
       if (pending && (message.installPending !== true || own(message, 'packageFailure')))
-        throw new TypeError('Invalid pending install');
+        throw invalid('pending install');
       return Object.freeze({
         type: message.type,
         ...(pending ? { installPending: true as const } : {}),

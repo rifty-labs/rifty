@@ -94,12 +94,10 @@ const PROJECT_VFS_COMMIT_TIMEOUT_MS = 60_000;
 /** ADR-0360: only durability progress re-arms this owner-wide silence budget. */
 const OWNER_OPERATION_SILENCE_TIMEOUT_MS = 60_000;
 
-interface OpenedProject {
-  readonly projectToken: OwnerProjectToken;
-  readonly projectRoot: string;
-  readonly packageFailure?: string;
-  readonly installPending?: true;
-}
+type OpenedProject = Omit<
+  Extract<WorkbenchOwnerToPageMessage, { type: 'workbench:project-opened' }>,
+  'type' | 'opId'
+>;
 
 interface OpenedPlaygroundProject extends OpenedProject {
   readonly acquisition: ProjectAcquisitionPlan;
@@ -120,7 +118,7 @@ type PendingOperation =
 type PageToPhysicalOwnerMessage = PageToWorkbenchOwnerMessage | PageToPlaygroundOwnerMessage;
 
 interface ProjectTransport {
-  installPending: boolean;
+  install: 'once' | 'always' | undefined;
   readonly token: OwnerProjectToken;
   readonly projectRoot: string;
   readonly content: ProjectContentTransport;
@@ -413,7 +411,7 @@ export function startBrowserWorkspaceOwner(
         }
         case 'workbench:project-packages-restored':
           if (activeProject?.token === message.projectToken) {
-            if (activeProject.installPending) activeProject.installPending = false;
+            if (activeProject.install === 'once') activeProject.install = undefined;
             else publishHealth({ kind: 'packages' });
           }
           return;
@@ -729,7 +727,13 @@ export function startBrowserWorkspaceOwner(
 
     return {
       token: opened.projectToken,
-      installPending: opened.installPending === true,
+      // Original npm and failed restores (ADR-0635) keep their per-run install.
+      install:
+        (!!npmImageUrl && input.npmImageMode !== 'fallback') || opened.packageFailure !== undefined
+          ? 'always'
+          : opened.installPending
+            ? 'once'
+            : undefined,
       projectRoot: opened.projectRoot,
       content,
       pty,
@@ -815,7 +819,6 @@ export function startBrowserWorkspaceOwner(
     definition: InspectedProjectDefinition<TReady>,
     content: ProjectContentController,
     companion?: Pick<OpenedPlaygroundProject, 'acquisition' | 'runtime' | 'initialTerminalState'>,
-    installFirst = false,
   ): ProjectSession<TReady> => {
     const ownerInitialTerminalState =
       companion?.initialTerminalState === undefined
@@ -874,7 +877,7 @@ export function startBrowserWorkspaceOwner(
         throw new AggregateError(failures, 'Workbench project owner and preview close failed');
       }
     };
-    const session = createProjectSession({
+    return createProjectSession({
       content,
       runtime: createBrowserProjectRuntime({
         definition,
@@ -885,16 +888,13 @@ export function startBrowserWorkspaceOwner(
           ? { acquisition: companion.acquisition, decision: companion.runtime }
           : {
               acquisition: () =>
-                transport.installPending || installFirst
-                  ? { kind: 'install' as const, snapshotFailures: [] }
-                  : undefined,
+                transport.install ? { kind: 'install' as const, snapshotFailures: [] } : undefined,
             }),
       }),
       terminal,
       createTerminal: openTerminal,
       closeOwner,
-    });
-    return session as ProjectSession<TReady>;
+    }) as ProjectSession<TReady>;
   };
 
   const admitOpenedProject = async <TReady>(
@@ -906,19 +906,9 @@ export function startBrowserWorkspaceOwner(
     activeProject = transport;
     try {
       const content = await transport.content.ready;
-      const { packageFailure } = opened;
-      // ADR-0635: `run()` repeats, visibly in its terminal, the install the open could not do.
-      const installFirst =
-        (!!npmImageUrl && input.npmImageMode !== 'fallback') || packageFailure !== undefined;
-      const session = createBrowserProject<TReady>(
-        transport,
-        definition,
-        content,
-        companion,
-        installFirst,
-      );
-      if (packageFailure !== undefined)
-        publishHealth({ kind: 'packages', summary: packageFailure });
+      const session = createBrowserProject(transport, definition, content, companion);
+      if (opened.packageFailure !== undefined)
+        publishHealth({ kind: 'packages', summary: opened.packageFailure });
       if (companion !== undefined) {
         playgroundSessions.set(session, { transport, content, lifecycle: null });
       }

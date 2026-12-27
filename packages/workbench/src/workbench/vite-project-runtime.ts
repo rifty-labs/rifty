@@ -1,7 +1,9 @@
 import { ClosedHandleError, ProjectBusyError } from './errors.ts';
 import { projectRelativePath, projectRuntimeShellWord } from './internal/node-command.ts';
-import { projectRuntimeShellLine } from './internal/project-runtime-acquisition.ts';
-import type { RuntimeAcquisition } from './internal/project-runtime-acquisition.ts';
+import {
+  type RuntimeAcquisition,
+  projectRuntimeShellLine,
+} from './internal/project-runtime-acquisition.ts';
 import type { PreviewAdvertisement, PreviewHandle, PreviewReadiness } from './preview-readiness.ts';
 import type { ProjectRuntime } from './project-session.ts';
 import {
