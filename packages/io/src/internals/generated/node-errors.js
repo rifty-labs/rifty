@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/internal/assert.js whole, lib/internal/errors.js selected, lib/internal/validators.js selected; sources sha256 7185c454703788d8de145d79ed4ab66938f2acf41dc14def8500f6ee5ca0f8a9; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["AggregateError", "ArrayIsArray", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePush", "ArrayPrototypeSlice", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "Error", "ErrorCaptureStackTrace", "JSONStringify", "MapPrototypeGet", "MathAbs", "NumberIsFinite", "NumberIsInteger", "NumberIsNaN", "NumberMAX_SAFE_INTEGER", "NumberMIN_SAFE_INTEGER", "ObjectAssign", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectGetOwnPropertyDescriptor", "ObjectIsExtensible", "ObjectKeys", "ObjectPrototypeHasOwnProperty", "RangeError", "ReflectApply", "RegExpPrototypeExec", "SafeArrayIterator", "SafeMap", "String", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeSlice", "StringPrototypeToLowerCase", "Symbol", "SymbolFor", "TypeError"];
 const BINDINGS = ["buffer", "internal/util/inspect", "internal/util/types", "internal/v8/startup_snapshot", "rifty/io-errors", "util"];
 const INTERNAL_BINDINGS = ["uv"];
 function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-errors: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "internal/assert": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -1169,6 +1166,5 @@ ${suffix}`;
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeErrors as default
 };
