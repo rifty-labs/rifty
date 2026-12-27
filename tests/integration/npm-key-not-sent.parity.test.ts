@@ -10,7 +10,7 @@ const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
 const needsKey: Record<string, number> = {
-  ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404 },
+  ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404, '@acme/s500': 500 },
   '@acme/archive/-/1.0.0.tgz': 404,
 };
 let beside: NpmBesideRifty;
@@ -18,7 +18,14 @@ beforeAll(async () => {
   beside = await npmBesideRifty(
     {
       ...{ plain: one, '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
-      ...{ '@acme/archive': one, '@acme/late': one, needs, wants, 'wants-too': wants },
+      ...{
+        '@acme/archive': one,
+        '@acme/late': one,
+        '@acme/s500': one,
+        needs,
+        wants,
+        'wants-too': wants,
+      },
     },
     {},
     needsKey,
@@ -103,6 +110,34 @@ it('says nothing of a package that is installed', async () => {
     const again = await session.run(`npm install ${ERRORS_ONLY}`);
     expect(again).toMatchObject({ code: 0, output: '' });
     expect(again.installed).toHaveProperty(installed);
+  }
+});
+
+it('says nothing of another failure of the registry', async () => {
+  const files = project({ '@acme/s500': '1.0.0' }, KEY);
+  for (const tier of rifty)
+    expect(await beside.riftyOn(tier)(files, `npm install ${ERRORS_ONLY}`)).toMatchObject({
+      code: 0,
+      output: '',
+    });
+});
+
+it.each([
+  ['its metadata', '@acme/s404', '1.0.0'],
+  ['its tarball', '@acme/archive', '1.0.0'],
+  ['under another name', 'other', 'npm:@acme/s404@1.0.0'],
+])('an optional one asked for by its name is refused: %s', async (_name, name, spec) => {
+  const files = project({ [name]: spec }, KEY);
+  const line = `npm install ${name} ${ERRORS_ONLY}`;
+  const npm = await beside.npm(files, line);
+  expect(npm.code).toBe(0);
+  expect(npm.installed).toHaveProperty([`node_modules/${name}/package.json`]);
+  for (const tier of rifty) {
+    const { code, output, own } = await beside.riftyOn(tier)(files, line);
+    expect(code).toBe(1);
+    expect(output).toMatch(/^npm: install failed: .* 404: the key of npm's settings for .*\n$/);
+    expect(own['package.json']).toBe(files['package.json']);
+    expect(own).not.toHaveProperty(['package-lock.json']);
   }
 });
 

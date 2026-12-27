@@ -3,6 +3,7 @@ import {
   type Lines,
   playImageNpm,
   playPrivateRegistry,
+  playProxyOfPage,
   playStoredKey,
 } from '../browser-unit/fixtures/npm-registry-settings/scenario.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -61,6 +62,10 @@ test('a scope’s own registry: with its key, without CORS, moved, from ~/.npmrc
   page,
 }) => {
   await playPrivateRegistry(page, opened(page, {}));
+});
+
+test('a proxy at a path of the page gets no key of the page’s host', async ({ page }) => {
+  await playProxyOfPage(page, opened(page, {}));
 });
 
 test('the browser’s storage has the key in .npmrc alone', async ({ page }) => {

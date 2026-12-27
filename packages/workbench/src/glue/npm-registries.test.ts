@@ -69,12 +69,15 @@ it.each([
 });
 
 it('a registry in a directory of the connected host goes through the proxy too', async () => {
-  const { registry, own } = await registryWith('@acme:registry=https://packages.test/npm/\n');
+  const { registry, own } = await registryWith(
+    `@acme:registry=https://packages.test/npm/\n//packages.test/:_authToken=${SECRET}\n`,
+  );
   // The resolver has the packages of the whole host.
   expect(own).toBe(true);
   await registry.getPackument('@acme/open');
   await registry.getPackument('open');
   expect(seen.map(({ url }) => url)).toEqual(['/registry/npm/@acme%2Fopen', '/registry/open']);
+  for (const { headers } of seen) expect(headers).not.toContain(SECRET);
 });
 
 it('a private package of the connected registry: says that the key was not sent', async () => {

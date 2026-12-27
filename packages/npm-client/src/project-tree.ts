@@ -27,7 +27,7 @@ import { admittedPackument, assertAdmitted, isOutOfReach } from './internal/shad
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { namesPackage, replacements, withNpmOverrides } from './overrides.ts';
-import type { Packument, VersionManifest } from './registry.ts';
+import { KeyNotSentError, type Packument, type VersionManifest } from './registry.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 const PACKUMENT_CONCURRENCY = 8;
@@ -184,6 +184,10 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
+      // npm with the key would have what the command names, and save it.
+      const asked = named.flatMap((name) => registryRequests({ [name]: requests[name]! })).flat();
+      for (const error of [...unread.values(), ...packages.dropped.values()])
+        if (error instanceof KeyNotSentError && asked.includes(error.packageName)) throw error;
       warnLeftOut(tree, policy, packages.dropped, unread, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).

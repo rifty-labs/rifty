@@ -42,12 +42,17 @@ export function projectRegistry(
   const common = setting('registry') ?? NPM_REGISTRY;
 
   const served = [NPM_REGISTRY, home].map((address) => new URL(address).host);
+  // The embedder may give a path of the page; a package names the proxy by its whole address.
+  const page = globalThis.location?.href;
+  const proxy = page
+    ? new URL(connected.baseUrl, page).href.replace(/\/+$/, '')
+    : connected.baseUrl;
   /** Where the proxy has it. */
   const proxied = ({ host, href, pathname, search }: URL): string | undefined => {
-    if (served.includes(host)) return `${connected.baseUrl}${pathname}${search}`;
-    return `${href}/`.startsWith(`${connected.baseUrl}/`) ? href : undefined;
+    if (served.includes(host)) return `${proxy}${pathname}${search}`;
+    return `${href}/`.startsWith(`${proxy}/`) ? href : undefined;
   };
-  const isConnected = (url: URL) => proxied(url)?.replace(/\/+$/, '') === connected.baseUrl;
+  const isConnected = (url: URL) => proxied(url)?.replace(/\/+$/, '') === proxy;
   /** npm-registry-fetch's `pickRegistry`. */
   const registryOf = (name: string): Address => {
     const scopes = [name.startsWith('@') ? name.split('/')[0] : undefined, setting('scope')];

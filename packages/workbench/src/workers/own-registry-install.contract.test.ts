@@ -25,7 +25,7 @@ beforeEach(async () => {
   asked = [];
   const bytes = new Uint8Array(await readFile(new URL('ms-2.0.0.tgz', fixtures)));
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-    const { host, pathname } = new URL(input);
+    const { host, pathname } = new URL(input, 'https://page.test');
     asked.push(`${host}${pathname} ${new Headers(init?.headers).get('authorization') ?? 'no key'}`);
     if (host === 'eddy.test') return new Response('', { status: 404 });
     if (pathname.includes('acme')) return new Response('', { status: 404 });
@@ -120,6 +120,23 @@ it.each([
   await vfs.writeFile(npmrc, NPMRC);
   await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
   expect(asked).toEqual(FROM_OWN);
+});
+
+it.each([
+  ['the proxy names its own address of a tarball', ''],
+  ['.npmrc names the proxy as the registry', 'registry=https://page.test/npm-registry/\n'],
+])('no-COI: a proxy at a path of the page gets no key: %s', async (_name, line) => {
+  vi.stubGlobal('location', new URL('https://page.test/assets/worker.js'));
+  const { vfs, fsSync } = createMemoryFs();
+  setSyncMirror(fsSync, { async: vfs });
+  await vfs.mkdir(ROOT, { recursive: true });
+  await vfs.writeFile(`${ROOT}/package.json`, manifest);
+  await vfs.writeFile(`${ROOT}/.npmrc`, `${line}//page.test/:_authToken=npm_S3cret\n`);
+  await installToolchainPackages({ cwd: ROOT, registryUrl: '/npm-registry' }, new SyncMirrorVfs());
+  expect(asked).toEqual([
+    'page.test/npm-registry/ms no key',
+    'page.test/npm-registry/ms/-/ms-2.0.0.tgz no key',
+  ]);
 });
 
 it.each([

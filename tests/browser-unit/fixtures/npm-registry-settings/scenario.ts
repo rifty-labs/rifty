@@ -214,6 +214,32 @@ export async function playPrivateRegistry(
   }
 }
 
+/** The proxy at a path of the page names its tarballs by whole addresses, and `.npmrc` has a key for
+ * the page's host. */
+export async function playProxyOfPage(
+  page: Page,
+  open: (files: Readonly<Record<string, string>>) => Promise<Lines>,
+): Promise<void> {
+  const bytes = await tarball('proxy');
+  const integrity = await computeIntegrity(bytes);
+  const asked: string[] = [];
+  await page.context().route('**/npm-registry/**', async (route) => {
+    const request = route.request();
+    const { pathname, origin } = new URL(request.url());
+    asked.push(`${decodeURIComponent(pathname)} ${(await request.allHeaders()).authorization}`);
+    if (pathname.endsWith('.tgz')) return route.fulfill({ body: Buffer.from(bytes) });
+    const dist = { tarball: `${origin}/npm-registry/secret.tgz`, integrity };
+    const versions = { '1.0.0': { name: NAME, version: '1.0.0', dist } };
+    return route.fulfill({ json: { name: NAME, 'dist-tags': { latest: '1.0.0' }, versions } });
+  });
+  const manifest = JSON.stringify({ dependencies: { [NAME]: '1.0.0' } });
+  const lines = await open({ 'package.json': manifest });
+  const { host } = new URL(page.url());
+  const [installed] = await lines([`npm install --//${host}/:_authToken=${TOKEN}`]);
+  expect(installed!.exit, installed!.out).toBe(0);
+  expect(asked).toEqual([`/npm-registry/${NAME} undefined`, '/npm-registry/secret.tgz undefined']);
+}
+
 /** Of each place the origin has stored `text` at, what is before it. */
 const storedBefore = (page: Page, text: string): Promise<string[]> =>
   page.evaluate(async (wanted) => {
