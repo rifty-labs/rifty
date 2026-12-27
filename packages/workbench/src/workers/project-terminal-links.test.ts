@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from '@riftydev/runtime-js/builtins/fs';
+import fs from '@riftydev/runtime-js/builtins/fs';
 import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -164,5 +165,45 @@ describe('ProjectTerminalFsSync links and modes (ADR-0596)', () => {
     expect(() =>
       namespace.mutationGuard?.([{ kind: 'symlink', path: '/home/project' }], () => undefined),
     ).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+  });
+  it('link between /tmp and the original npm image prefix /usr/local: EXDEV either way', () => {
+    const view = new ProjectTerminalFsSync(
+      installedStore(),
+      createGuestLayout('/home/project', owner, true),
+    );
+    setSyncMirror(view);
+    writeFileSync('/tmp/f', 'F');
+    mkdirSync('/usr/local/lib', { recursive: true });
+    writeFileSync('/usr/local/lib/f', 'F');
+    for (const [from, to] of [
+      ['/tmp/f', '/usr/local/lib/n'],
+      ['/usr/local/lib/f', '/tmp/n'],
+    ] as const)
+      expect(() => fs.linkSync(from, to)).toThrow(expect.objectContaining({ code: 'EXDEV' }));
+  });
+
+  it('link onto a twin keeps EPERM; out of one, EXDEV (Linux EROFS onto it: backlog/runtime-js/fs-link-onto-read-only-mount-erofs)', () => {
+    const store = installedStore();
+    store.mkdirSync('/twin/tw@1', { recursive: true });
+    store.writeFileSync('/twin/tw@1/t', enc.encode('T'));
+    guest(store).mountTwin('/home/project/node_modules/tw', '/twin/tw@1');
+    writeFileSync('/tmp/f', 'F');
+    const code = (from: string, to: string) => {
+      try {
+        fs.linkSync(from, to);
+        return 'ok';
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    };
+    expect(code('/home/project/node_modules/x/cli.js', '/home/project/node_modules/tw/n')).toBe(
+      'EPERM',
+    );
+    expect(code('/tmp/f', '/home/project/node_modules/tw/n')).toBe('EPERM');
+    expect(code('/home/project/node_modules/tw/t', '/tmp/n')).toBe('EXDEV');
+    // A twin's virtual ancestor is on the mount covering it (Linux: a directory holding a mount
+    // point, on its parent's filesystem): a directory, `EPERM` there, `EXDEV` off it.
+    expect(code('/home/project/node_modules', '/home/project/n')).toBe('EPERM');
+    expect(code('/home/project/node_modules', '/tmp/n')).toBe('EXDEV');
   });
 });

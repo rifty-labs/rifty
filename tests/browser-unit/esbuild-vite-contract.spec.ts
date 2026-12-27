@@ -157,7 +157,8 @@ interface ContractPaths {
   readonly infoResult: string;
 }
 
-const VITE_BIN = '/scratch/node_modules/.bin/vite';
+/** The program `.bin/vite` leads to: a page does not write through a link (`workbench.files.write(symlink)`). */
+const VITE_BIN = '/scratch/node_modules/vite/bin/vite.js';
 // Guest mount of the project (ADR-0531 default `publicProjectRoot`).
 const PUBLIC_PROJECT_ROOT = '/home/project';
 const PUBLIC_VITE_BIN = `${PUBLIC_PROJECT_ROOT}/node_modules/.bin/vite`;

@@ -4,6 +4,7 @@ import { exitListenerJobSingleCases } from '../browser-unit/fixtures/exit-listen
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
+  httpBodyCases,
   lifecycleRows,
   poolExitCases,
   processLifecycleCases,
@@ -168,6 +169,8 @@ const commandCases: readonly ProcessLifecycleCase[] = [
   // The jobs an `'exit'` listener queues run before the command ends, as in Node.
   ...exitListenerJobs.filter((testCase) => testCase.name !== JOB_THROWS),
   ...roundFourCases,
+  // A late throw nobody listens for crashes this host's worker (distribution/no-coi-command-unhandled-rejection-exit).
+  ...httpBodyCases.filter((testCase) => testCase.fatal === undefined),
   ...poolExitCases,
   program(
     'zlib-immediate-exit',

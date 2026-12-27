@@ -283,7 +283,7 @@
       "version": "v24.16.0",
       "license": "Zlib AND BSD-3-Clause AND MIT AND CC0-1.0",
       "licenseFiles": ["packages/runtime-js/src/zlib-engine/generated/LICENSE"],
-      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; deps/brotli/c (Google, MIT) compiled unchanged to brotli.wasm (binaryen wasm-opt -Oz), a file everywhere; both statically link wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handles in zlib-engine/{context,brotli-context,caller-memory,handle}.ts port src/node_zlib.cc (MIT) (ADR-0573, ADR-0640, ADR-0692)",
+      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; deps/brotli/c (Google, MIT) compiled unchanged to brotli.wasm (binaryen wasm-opt -Oz), a file everywhere; both statically link wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handles in zlib-engine/{handle,checks,context,brotli-context,caller-memory}.ts, all but the first also in the rifty:zlib and rifty:brotli sections of the two files with the engines' own JS, port src/node_zlib.cc (MIT) (ADR-0573, ADR-0640, ADR-0692)",
       "sourcesKey": "node.version"
     },
     "packages/ts-language-service/vendor": {
@@ -375,7 +375,9 @@
     "packages/runtime-js/src/module-loader/cjs-lexer/generated/cjs-lexer.d.ts",
     "packages/runtime-js/src/module-loader/generated/README.md",
     "packages/runtime-js/src/module-loader/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/fs-cp/generated/asset-url.ts",
     "packages/runtime-js/src/module-loader/generated/module-hooks.js",
+    "packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js",
     "packages/runtime-js/src/module-loader/generated/typescript-browser.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/option-info.d.ts",
     "packages/runtime-js/src/node-cli-info/generated/print-help.d.ts",

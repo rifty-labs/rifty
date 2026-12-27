@@ -5,7 +5,7 @@ title: "`cp` gives an overwritten destination a new identity on every store, as 
 created: 2026-12-01
 why: "After `cp` over an existing file `statSync().ino`/`birthtimeMs` stay the old file's, and an fd in another process or worker realm opened before the copy reads and overwrites the new file; Node has a new file and the fd keeps the old one"
 sources: [tools/node-parity-runner/cases/fs/cp-replaced-fd-program.ts, docs/adr/vfs/0576-fssync-positional-read-and-write-by-range.md]
-code: [packages/runtime-js/src/builtins/fs-cp.ts, packages/runtime-js/src/builtins/fs-fd.ts, packages/vfs/src/fs-sync.ts]
+code: [packages/runtime-js/src/builtins/fs-cp/copy-paths.ts, packages/runtime-js/src/builtins/fs-fd.ts, packages/vfs/src/fs-sync.ts]
 ---
 
 ## Context

@@ -85,3 +85,14 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   port of their native address code, read by the first `net.BlockList` or `net.SocketAddress`. These are values, not
   calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
   instead. Its value never changes, so a program cannot tell; one it put in its place is read as before.
+- 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
+  zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
+  file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.
+  `brotli.wasm` has its own, `rifty:brotli` (ADR-0692); the handle both share, its checks and the turns of
+  one-shot calls stay in the bundle.
+  Rejected: `zlib-engine.js` beside the wasm, two requests for one use.
+  Rejected: V8's value format behind `v8.Serializer` (−4.6 KB gzipped of the start set). The classes must be there
+  before the file, so each method is a wrapper: one frame more, and an error thrown in a program's getter loses the
+  program's own frame to the limit of ten where it kept it before. A file holds what is called without a wrapper.
+  A file's script runs after the program may have replaced built-ins: running it calls none of theirs (no esbuild
+  export helper, no array destructuring); parity `modules/first-use-after-replaced-builtins`.

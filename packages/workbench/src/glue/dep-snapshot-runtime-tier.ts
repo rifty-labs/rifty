@@ -49,9 +49,12 @@ export function projectDependencySnapshotTier(
     const replaced = (path: string): boolean => path === root || path.startsWith(prefix);
     files = files.filter((file) => !file.path.startsWith(prefix));
     directories = directories.filter((path) => !replaced(path));
-    // The facade replaces the whole package: its links and modes go with it (files are 0o644).
+    // The facade replaces the whole package: its links and modes go with it. A file of the same
+    // name keeps its mode: `.bin` leads to it.
     links = links.filter((link) => !replaced(link.path));
-    for (const path of Object.keys(modes)) if (replaced(path)) delete modes[path];
+    const kept = new Set(replacement.files.map((file) => `${prefix}${file.path}`));
+    for (const path of Object.keys(modes))
+      if (replaced(path) && !kept.has(path)) delete modes[path];
     for (const file of replacement.files) {
       const path = `${prefix}${file.path}`;
       files.push({

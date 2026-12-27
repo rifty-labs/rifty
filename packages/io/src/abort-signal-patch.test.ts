@@ -564,6 +564,10 @@ describe('installAbortSignalPatch (Cs)', () => {
         .replace(
           "'./primordials/node-primordials.ts'",
           JSON.stringify(pathToFileURL(join(here, 'primordials/node-primordials.ts')).href),
+        )
+        .replace(
+          "'./util/turn.ts'",
+          JSON.stringify(pathToFileURL(join(here, 'util/turn.ts')).href),
         );
 
     const MUTANTS: ReadonlyArray<{

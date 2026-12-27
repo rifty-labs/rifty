@@ -80,6 +80,10 @@
  * the npm image analysis lookup in the no-COI owner realm (ADR-0684): sha512Base64, the table read,
  * analysisTableLookup and its wiring, +936/+454 (1839093/617572; main at 52f14410 1838157/617118, local
  * packed runs on one merge, the PR's product files taken from main for the second).
+ * 2026-12-27, start set + runner: 1843000/619000 → 1801000/608000 (the manager's decision). Cause: the walk of
+ * `fs.cp` and the JS of zlib and Brotli left for files a program's first use reads (ADR-0640), −21756/−6103:
+ * 1780503/599257 (local packed run at c2f3bbc24a; main 30554023ee 1802259/605360, queue 52110613460). Rule:
+ * measured + 20000/8000, room for the PRs in work, rounded up to 1000.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -91,7 +95,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_843_000, gzip: 619_000 },
+  toolchain: { min: 1_801_000, gzip: 608_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

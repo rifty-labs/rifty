@@ -128,6 +128,9 @@ const SCRIPTS = [
   'node-glob.js',
   'node-sockets.js',
   'vm-engine.js',
+  'module-hooks.js',
+  'node-source-map.js',
+  'fs-cp.js',
 ];
 
 /**
