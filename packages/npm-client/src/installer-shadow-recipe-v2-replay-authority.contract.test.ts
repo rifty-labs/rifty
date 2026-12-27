@@ -50,7 +50,10 @@ const builtinEsbuildRecipe = builtinShadowSubstitutionCatalog.recipes.find(
 const builtinLightningRecipe = builtinShadowSubstitutionCatalog.recipes.find(
   (recipe) => recipe.id === 'rifty.shadow-substitution.lightningcss.v2',
 );
-if (!builtinEsbuildRecipe || !builtinLightningRecipe) {
+const builtinInPlace = builtinEsbuildRecipe?.materialization.files.find(
+  (file) => file.path === 'lib/in-place.cjs',
+);
+if (!builtinEsbuildRecipe || !builtinLightningRecipe || !builtinInPlace) {
   throw new Error('builtin replay recipes are missing');
 }
 const CATALOG = {
@@ -79,9 +82,15 @@ throw new NotImplementedError('esbuild.cli');
       bytes: 248,
     },
     {
+      path: 'lib/in-place.cjs',
+      content: builtinInPlace.content,
+      sha256: 'bf1353429b6343ca388eb35189593507dbc356ac78cc2a188962c7133b58e920',
+      bytes: 5269,
+    },
+    {
       path: 'lib/main.cjs',
       content: `const esbuild = globalThis[Symbol.for('rifty.runtime-js.sandbox-toolchain.v1')] === true
-  ? require('esbuild-wasm')
+  ? require('./in-place.cjs')
   : globalThis.__riftyShadowRegistry?.esbuild;
 if (esbuild == null) {
   throw new Error('rifty invariant: esbuild runtime slot is not initialized');
@@ -102,8 +111,8 @@ module.exports = esbuild;
   version,
 });
 `,
-      sha256: 'b3d413979beda1bdf57e7bf1fdf237c25e96b5ca0dfc14ec20b4428541e73ec5',
-      bytes: 501,
+      sha256: 'b919e752694cdbe0fecc102b732a15ce31657f252b2cc22db0b766fb555c9f91',
+      bytes: 503,
     },
     {
       path: 'package.json',

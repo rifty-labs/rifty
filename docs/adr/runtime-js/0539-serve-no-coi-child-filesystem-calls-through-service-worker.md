@@ -93,3 +93,18 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   Workers are not, even nested under an intercepted one. Firefox intercepted only
   the claimed Worker in the probe, yet ran the real narrow-scope children of
   `no-coi-child-processes.spec.ts` in a local run; no Firefox support claim.
+
+## Clarification 2026-12-27 — esbuild's synchronous calls (§6)
+
+- §6 stands: the entry is esbuild-wasm's own, its bytes untouched, no client of rifty's. `transformSync`,
+  `formatMessagesSync` and `analyzeMetafileSync` go upstream's own second way, `execFileSync` of `bin/esbuild --service`
+  (`ESBUILD_WORKER_THREADS=0`, set only while the module loads; a value the program set stays its choice).
+- That start is made in place (`tools/shadow-registry/src/internal/esbuild-in-place.ts`): upstream's `wasm_exec.js` and
+  `esbuild.wasm`, with its arguments and input. The run has its whole input at once; with `fs` calls that answer at once Go
+  reaches its exit inside one call, so nothing waits. The first way needs `SharedArrayBuffer`, absent without COI.
+- Only the start upstream is known to make, only while its call runs. Another start, a `wasm_exec.js` without `Go`, a run with
+  no exit: `NotImplementedError('esbuild.<name>')` naming the version. `buildSync` keeps `child_process.execFileSync`'s refusal.
+- Go's async `run` holds its instance (42 MB) until the caller's turn ends, and a chain of `require`s is one turn: the
+  references are cut after the exit.
+- Rejected: `execFileSync` in general. The program shares the Worker that serves its child's files (ADR-0418 §5), so it would
+  block its own answer (`backlog/distribution/no-coi-node-process-realm`).
