@@ -97,6 +97,22 @@ describe('snapshot artifact drift check', () => {
     ).toThrow(/metadata is malformed/);
   });
 
+  it.each([
+    ['.bin/x', true],
+    ['native/node_modules/.bin/x', true],
+    ['native/.bin/x', false],
+  ])('a file at %s: a command that is no link is stale (%s)', (path, isStale) => {
+    const { nodeModules, ...rest } = snapshot();
+    const command = { path, encoding: 'base64' as const, content: base64('#!/usr/bin/env node') };
+    const value = {
+      ...rest,
+      nodeModules: { ...nodeModules, files: [...nodeModules.files, command] },
+    };
+    const check = expect(() => assertSnapshotArtifactCurrent(expectation(value)));
+    if (isStale) check.toThrow(`${path} is a file, not a link`);
+    else check.not.toThrow();
+  });
+
   it('accepts canonical serialized bytes compressed by another valid gzip encoder setting', () => {
     const input = {
       ...expectation(),

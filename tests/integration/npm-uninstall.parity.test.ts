@@ -216,14 +216,14 @@ async function tree(
   return found;
 }
 
-/** Every file under `dir`, with its content. Not the install stamp: every install drops it before it starts (ADR-0261). */
+/** Every file under `dir`, with its content, and every link, with its text. Not the install stamp: every install drops it before it starts (ADR-0261). */
 async function contents(vfs: MemoryVfs, dir: string): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
-  for (const { name, isDirectory } of await vfs.readdir(dir)) {
+  for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(dir)) {
     const path = `${dir}/${name}`;
     if (name === '.rifty-install-stamp.json') continue;
     if (isDirectory) Object.assign(found, await contents(vfs, path));
-    else found[path] = await vfs.readFileText(path);
+    else found[path] = isSymbolicLink ? await vfs.readlink(path) : await vfs.readFileText(path);
   }
   return found;
 }

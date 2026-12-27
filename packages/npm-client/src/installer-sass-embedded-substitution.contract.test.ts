@@ -88,6 +88,7 @@ interface ReplayInjection {
 }
 
 type TreeEntry =
+  | Readonly<{ kind: 'link'; target: string }>
   | Readonly<{ readonly kind: 'directory' }>
   | Readonly<{ readonly bytes: number; readonly kind: 'file'; readonly sha256: string }>;
 
@@ -300,6 +301,10 @@ async function snapshotTree(vfs: MemoryVfs, root: string): Promise<Record<string
         snapshot[childRelative] = { kind: 'directory' };
         await visit(childPath, childRelative);
       } else {
+        if (child.isSymbolicLink) {
+          snapshot[childRelative] = { kind: 'link', target: await vfs.readlink(childPath) };
+          continue;
+        }
         const bytes = await vfs.readFile(childPath);
         snapshot[childRelative] = {
           kind: 'file',
@@ -433,11 +438,9 @@ function expectedCompleteTree(fixture: ScopeFixture): Record<string, TreeEntry> 
     expect.soft(file.sha256, `${file.path} owner digest fact`).toBe(sha256(bytes));
     addExpectedFile(snapshot, `${facadeRoot}/${file.path}`, bytes);
   }
-  addExpectedFile(
-    snapshot,
-    underNodeModules(fixture.binPath),
-    new TextEncoder().encode(`#!/usr/bin/env node\nimport('../${SASS_TRIGGER}/${SASS_BIN}');\n`),
-  );
+  const bin = underNodeModules(fixture.binPath);
+  snapshot[bin.slice(0, bin.lastIndexOf('/'))] = { kind: 'directory' };
+  snapshot[bin] = { kind: 'link', target: `../${SASS_TRIGGER}/${SASS_BIN}` };
   return snapshot;
 }
 
@@ -667,8 +670,8 @@ async function expectExactMaterialization(
     expect.soft(await vfs.exists(pathAt(fixture.aliasPath, target)), `${target} target`).toBe(true);
   }
   expect
-    .soft(await vfs.readFileText(`${ROOT}/${fixture.binPath}`), 'user-visible Sass launcher')
-    .toBe(`#!/usr/bin/env node\nimport('../${SASS_TRIGGER}/${SASS_BIN}');\n`);
+    .soft(await vfs.readlink(`${ROOT}/${fixture.binPath}`), 'user-visible Sass launcher')
+    .toBe(`../${SASS_TRIGGER}/${SASS_BIN}`);
 
   const plan = shadowSubstitutionPlanForInstallResult(result);
   expect.soft(plan.bindings).toEqual([]);
@@ -1675,7 +1678,7 @@ it('[fault: provenance-lie] the twin asked for by its own name brings its comman
   await run(fixture.dependencies);
   for (const _ of ['replaced', 'again']) {
     const { lockfile } = await run({ [SASS_SOURCE]: SASS_SOURCE_VERSION });
-    expect(await vfs.readFileText(`${ROOT}/${fixture.binPath}`)).toContain('../sass/sass.js');
+    expect(await vfs.readlink(`${ROOT}/${fixture.binPath}`)).toContain('../sass/sass.js');
     expect(lockfile.packages[fixture.sourcePath]?.bin).toEqual({ sass: 'sass.js' });
   }
 });
@@ -1733,13 +1736,13 @@ describe('sass-embedded facade/bin VFS fault publication', () => {
     const target = `${ROOT}/${fixture.binPath}`;
     const started = deferred<void>();
     const release = deferred<void>();
-    const writeFile = vfs.writeFile.bind(vfs);
-    const write = vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
+    const symlink = vfs.symlink.bind(vfs);
+    const write = vi.spyOn(vfs, 'symlink').mockImplementation(async (data, path) => {
       if (path === target) {
         started.resolve();
         await release.promise;
       }
-      await writeFile(path, data);
+      await symlink(data, path);
     });
     const controller = new AbortController();
     const reason = new Error('cancel Sass bin publication');
@@ -1784,6 +1787,14 @@ describe('sass-embedded facade/bin VFS fault publication', () => {
       const failure = Object.assign(new Error(`${code}: Sass ${surface} write denied`), { code });
       const writeFile = vfs.writeFile.bind(vfs);
       let rejectTarget = true;
+      const symlink = vfs.symlink.bind(vfs);
+      vi.spyOn(vfs, 'symlink').mockImplementation(async (dest, path) => {
+        if (rejectTarget && path === target) {
+          rejectTarget = false;
+          throw failure;
+        }
+        await symlink(dest, path);
+      });
       vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {
         if (rejectTarget && path === target) {
           rejectTarget = false;

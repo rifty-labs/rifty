@@ -226,6 +226,31 @@ describe('runInRifty', () => {
     ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
   });
 
+  it('rejects guestMounts where the namespace would not be the guest store', async () => {
+    expectNoWorkerStart();
+    const refused =
+      'RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore, no setup';
+    const kinds = ['child-worker', 'http', 'sqlite', 'tty-resize', 'tty-keys'] as const;
+    for (const testCase of [workerEnvCase, evalCase, ...kinds.map((kind) => ({ kind, code: '' }))])
+      await expect(runInRifty(testCase, { guestMounts: true })).rejects.toThrow(refused);
+    await expect(runInRifty({ code: '' }, { guestMounts: true, opfsStore: true })).rejects.toThrow(
+      refused,
+    );
+    const setup = { files: { f: 'F' } };
+    await expect(runInRifty({ code: '', setup }, { guestMounts: true })).rejects.toThrow(refused);
+  });
+
+  it('runs a cjs or esm case in the guest namespace under guestMounts', async () => {
+    const link = `fs.writeFileSync('f','F');try{fs.linkSync('f','/tmp/n')}catch(e){console.log(e.code)}`;
+    const cases = [
+      { cwd: '/home/project', code: `const fs=require('fs');${link}` },
+      { kind: 'cjs', cwd: '/home/project', code: `const fs=require('fs');${link}` },
+      { kind: 'esm', cwd: '/home/project', code: `import fs from 'node:fs';${link}` },
+    ] as const;
+    for (const testCase of cases)
+      await expect(runInRifty(testCase, { guestMounts: true })).resolves.toBe('EXDEV\n');
+  });
+
   it('rejects mismatched preview and stdio options before Worker startup', async () => {
     expectNoWorkerStart();
     await expect(runInRifty(evalCase, { nodeCliEvalPreviewProbe: {} })).rejects.toThrow(

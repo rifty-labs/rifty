@@ -52,8 +52,7 @@ Owner: runtime-js node-entry. Trigger: #729 on main. Compat: ⚠️ `process.md`
 "`./path/to/file [args]` direct Node entry".
 
 Dedup (2026-12-09): «shebang», «#!», «bin-launcher», `binIsNodeLink` in titles, `code:` and traps:
-`shebang-non-lf-line-terminator` (line terminator of a module's own `#!`, not a `.bin` dispatch),
-`npm-client/bin-entries-as-links` (npm-client writes shims, not links): neither covers it.
+`shebang-non-lf-line-terminator` covers a module's own `#!` terminator only.
 
 ## Challenge
 

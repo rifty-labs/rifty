@@ -187,7 +187,7 @@ export default lightningcss;
 const ACQUISITION_DEPENDENCIES = { 'napi-wasm': '^1.0.1' } as const;
 const BUNDLE_DEPENDENCIES = ['napi-wasm'] as const;
 const BUNDLED_NAPI_INDEX = 'module.exports = "bundled napi-wasm";\n';
-const ESBUILD_LAUNCHER = "#!/usr/bin/env node\nimport('../esbuild/bin/esbuild');\n";
+const ESBUILD_LAUNCHER = '../esbuild/bin/esbuild';
 
 type Scope = 'root' | 'nested';
 
@@ -259,7 +259,10 @@ interface ReplayFixture {
   readonly expectedCacheGets: readonly string[];
 }
 
-type TreeEntry = Readonly<{ kind: 'directory' }> | Readonly<{ kind: 'file'; bytes: Uint8Array }>;
+type TreeEntry =
+  | Readonly<{ kind: 'link'; target: string }>
+  | Readonly<{ kind: 'directory' }>
+  | Readonly<{ kind: 'file'; bytes: Uint8Array }>;
 
 function cacheReadKey(entry: Pick<CachedTarball, 'integrity' | 'name' | 'version'>): string {
   return `${entry.name}\0${entry.version}\0${entry.integrity}`;
@@ -572,6 +575,8 @@ async function snapshotTree(vfs: MemoryVfs, root: string): Promise<Record<string
       if (child.isDirectory) {
         snapshot[childRelative] = { kind: 'directory' };
         await visit(childPath, childRelative);
+      } else if (child.isSymbolicLink) {
+        snapshot[childRelative] = { kind: 'link', target: await vfs.readlink(childPath) };
       } else {
         snapshot[childRelative] = {
           kind: 'file',
@@ -1085,7 +1090,7 @@ describe('shadow recipe v2 replay authority', () => {
           .soft(sha256(wasm), `${scope}: esbuild wasm digest`)
           .toBe('9d99d51a13469befdcfca172855f62724b87bdfc0c87a6a0729ddbb455d0fa3b');
         expect
-          .soft(await replay.vfs.readFileText('/project/node_modules/.bin/esbuild'))
+          .soft(await replay.vfs.readlink('/project/node_modules/.bin/esbuild'))
           .toBe(ESBUILD_LAUNCHER);
         await expect
           .soft(replay.vfs.exists('/project/node_modules/napi-wasm'))

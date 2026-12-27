@@ -1,6 +1,10 @@
 /// <reference lib="webworker" />
+import { link } from '@riftydev/npm-client';
+import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { installProcessGlobals } from '@riftydev/runtime-js/builtins/process';
 import { NotImplementedError, asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
+import { SyncMirrorVfs } from '../../../packages/workbench/src/glue/sync-mirror-vfs.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -18,8 +22,29 @@ async function perFile(origin: FileSystemDirectoryHandle) {
   });
   const plain = await files.readlink('/plain').catch(code);
   const missing = await files.readlink('/link').catch(code);
+  installProcessGlobals();
+  const fs = new SyncMirrorVfs();
+  await link(fs, '/', [
+    {
+      name: 'cli',
+      version: '1.0.0',
+      dependencies: {},
+      bin: 'main.cjs',
+      files: {
+        'main.cjs': new TextEncoder().encode("require('fs').writeFileSync('/ran',__filename)"),
+      },
+    },
+  ]);
+  await runNodeEntry({
+    vfs: syncMirror(),
+    cwd: '/',
+    entryPath: '/node_modules/.bin/cli',
+    bin: true,
+  });
+  const ran = await fs.readFileText('/ran');
+  await direct.flush();
   direct.closeAll();
-  return { refusal, plain, missing };
+  return { refusal, plain, missing, ran };
 }
 
 /** A committed target changed on disk is refused, never answered from the index. */
