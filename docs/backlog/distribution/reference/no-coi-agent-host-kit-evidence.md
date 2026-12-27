@@ -16,8 +16,8 @@ per-capability, per-turn, `migrateLegacyStorage`, `OpfsLayoutIssue`,
 headless, conformance, verify, `#345`. No matching item, goal or declined row
 for the kit as a whole; issue #345 left no trace in the repo before this
 refine (no declined row dated after 2026-09-04). Partial overlaps kept as
-related, not merged: `distribution/embed-host-vite-example` (COI reference
-host, `embeddable-dev-loop`), `distribution/ai-sandbox-reference-demo` +
+related: [COI React host](../../../public/embedding.md),
+`distribution/ai-sandbox-reference-demo` +
 `epics/open-bolt-ai-sandbox-demo` (public demo persona, excludes the Pi
 harness), `distribution/public-api-ai-agent-contract-snapshot-restore`
 (whole-sandbox snapshot/restore/fork), `distribution/public-api-ai-agent-
