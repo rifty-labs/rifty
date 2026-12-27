@@ -37,6 +37,37 @@ const report = (name: string, code: string): NodeFileProgram =>
 const STORE = `new (require('async_hooks').AsyncLocalStorage)().run('store', () => {
 `;
 
+/** Two fail with `error`: B waited when its pool closed, A comes in that turn; the engine or rifty took A's. `later`: how B fails then. */
+const sharing = (error: string, later: string): string =>
+  `const pool = () => ({ waiting: [], error: undefined,
+  async query() { const { error } = this; if (error) throw ${error}; await new Promise((_, reject) => this.waiting.push(reject)); },
+  async end() { const error = this.error = new Error('closed'); await 0; await 0; await 0; for (const reject of this.waiting) reject(${error}); } });
+const db = pool();
+N('pool B', T('B', async () => { await db.query(); }));
+turns.push(() => { T('admin', () => db.end()); N('pool A', T('A', async () => { await db.query(); })); });
+const after = (name, take) => {
+  const error = new Error(name);
+  T('A', () => take(async () => { throw ${error}; }));
+  turns.push(() => N(name + ' B', T('B', ${later})));
+};
+after('disposed', async (fails) => { try { await using x = { [Symbol.asyncDispose]: fails }; } catch {} });
+after('assert.rejects', (fails) => require('assert').rejects(fails));
+const both = (name, fn) => {
+  const error = new Error(name), stop = () => { throw ${error}; };
+  N(name + ' A', T('A', () => fn(stop)));
+  N(name + ' B', T('B', async () => stop()));
+};
+both('resolved', async (stop) => { await new Promise((resolve) => resolve(Promise.reject((() => { try { stop(); } catch (e) { return e; } })()))); });
+`;
+
+/** Of the two, A is rejected by no function's body and no `await`. */
+const UNSEEN = `both('parameter', (stop) => (async (x = stop()) => {})());
+both('allSettled', (stop) => Promise.allSettled((function* () { stop(); })()));
+both('then', (stop) => (async () => ({ get then() { return stop(); } }))());
+both('generator', (stop) => { try { stop(); } catch (e) { return (async function* () { yield 1; })().throw(e); } });
+both('new Promise', (stop) => new Promise(stop));
+`;
+
 export const rejectionContextPrograms: readonly NodeFileProgram[] = [
   store(
     'then',
@@ -348,6 +379,8 @@ const closed = new Error('closed');
 let connection;
 three('connection', () => connection ??= (async () => { await 0; throw new Error('refused'); })(), passes);
 three('thrown', async () => { await 0; throw closed; }, passes);
+// One is caught, then the program's own reject of the same, right after another failed.
+T('A', () => { const e = new Error('counted'), fails = async () => { throw e; }, first = fails(); queueMicrotask(() => { first.catch(() => {}); new Promise((_, reject) => reject(e)).catch(() => {}); N('counted', fails()); }); });
 // Passed on by hand twice, while the same goes to one that fails and one that catches.
 const more = [], waits = () => new Promise((_, reject) => more.push(reject));
 N('twice A', T('A', async () => { await waits(); }));
@@ -466,16 +499,25 @@ T('worker', async () => { await 0; for (const { resolve, reject } of jobs) try {
 `,
     NAMED,
   ),
-  // Declared (compat modules.md): A is rejected by what is no async function's body and no `await`, which
-  // rifty does not see; with B failing by the same object in the same turn, A is told B's store.
+  // Declared (compat modules.md): one error object that several requests fail with; one may read the
+  // other's store. `of-new-errors`: the same with an error for each failure.
   store(
-    'of-one-error-unseen',
-    `const with_ = (name, fn) => { const e = new Error(name), stop = () => { throw e; }; N(name + ' A', T('A', () => fn(stop, e))); N(name + ' B', T('B', async () => stop())); };
-with_('parameter', (stop) => (async (x = stop()) => {})());
-with_('allSettled', (stop) => Promise.allSettled((function* () { stop(); })()));
-with_('then', (stop) => (async () => ({ get then() { return stop(); } }))());
-with_('generator', (stop, e) => (async function* () { yield 1; })().throw(e));
-with_('new Promise', (stop, e) => new Promise((_, reject) => reject(e)));
+    'of-one-error-shared',
+    sharing('error', '() => new Promise((_, reject) => reject(error))') + UNSEEN,
+    NAMED,
+  ),
+  store(
+    'of-new-errors',
+    sharing("new Error('new')", "async () => { throw new Error('new'); }"),
+    NAMED,
+  ),
+  // Declared: what a `finally` enters after a `return`, and the callbacks a program itself gives, in a
+  // `catch` of it, the promise of a function that returned that same promise.
+  store(
+    'of-a-return-after-it',
+    `N('entered', T('entered', async () => { try { return Promise.reject(new Error('x')); } finally { als.enterWith('by finally'); } }));
+const own = T('own', async () => { await 0; return own; });
+T('asks', () => own.catch(() => { own.then(() => {}, () => console.log('asks', als.getStore())); }));
 `,
     NAMED,
   ),

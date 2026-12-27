@@ -74,6 +74,11 @@ it('a handled error that is kept holds no store', async () => {
       errors.push(error);
       stores.push(new WeakRef(store));
       await als.run(store, () => program.passed(() => program.own(error)).catch(() => {}));
+      // Two rejections, one of them taken twice.
+      await als.run(store, () => {
+        const twice = program.own(error);
+        return Promise.all([program.own(error), twice, twice].map((each) => each.catch(() => {})));
+      });
     })();
   await heap();
   expect(stores.map((ref) => ref.deref())).toEqual([undefined, undefined, undefined]);

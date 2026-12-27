@@ -959,7 +959,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\ndropped A: undefined\ndropped B: undefined\nfailed A: undefined\nfailed B: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\nonly B: undefined\nonly C: undefined\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\ncounted: A\ndropped A: undefined\ndropped B: undefined\nfailed A: undefined\nfailed B: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\nonly B: undefined\nonly C: undefined\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -975,8 +975,14 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-one-error-unseen": {
-      "stdout": "allSettled A: B\nallSettled B: undefined\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\nthen A: B\nthen B: undefined\n",
+    "rejection-store-of-one-error-shared": {
+      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: A\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-new-errors": "node",
+    "rejection-store-of-a-return-after-it": {
+      "stdout": "asks own\nentered: entered\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -2058,7 +2064,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\ndropped A: undefined\ndropped B: undefined\nfailed A: undefined\nfailed B: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\nonly B: undefined\nonly C: undefined\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\ncounted: A\ndropped A: undefined\ndropped B: undefined\nfailed A: undefined\nfailed B: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\nonly B: undefined\nonly C: undefined\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2074,8 +2080,14 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-one-error-unseen": {
-      "stdout": "allSettled A: B\nallSettled B: undefined\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\nthen A: B\nthen B: undefined\n",
+    "rejection-store-of-one-error-shared": {
+      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: A\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-new-errors": "node",
+    "rejection-store-of-a-return-after-it": {
+      "stdout": "asks own\nentered: entered\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -3155,7 +3167,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -3175,8 +3187,18 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-one-error-unseen": {
-      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+    "rejection-store-of-one-error-shared": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-new-errors": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-return-after-it": {
+      "stdout": "asks own\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     }

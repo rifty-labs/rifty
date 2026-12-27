@@ -20,7 +20,7 @@ export const enqueueMicrotask = globalThis.queueMicrotask;
 export const rejected = new primordials.SafeWeakMap<object, object | null>();
 /** Of the promises nobody can name that were rejected with one reason. */
 interface Rejections {
-  /** Theirs all; `undefined`: of several, so none is told, ever. */
+  /** Theirs all; `undefined`: of several, or `unsure` with none left, so none is told, ever. */
   frame: object | null | undefined;
   /** Those not taken. */
   count: number;
@@ -64,16 +64,19 @@ export function handled(reason: unknown, promise: unknown): void {
   else of.unsure = true;
 }
 
-/** Nothing is kept for a reason whose every rejection was taken or told. */
+/** No store is kept for a reason whose every rejection was taken or told. */
 function less(of: Rejections, reason: object): void {
   if (of.over > 0) of.over--;
-  if (--of.count === 0 && !of.unsure) reasons.delete(reason);
+  if (--of.count > 0) return;
+  if (of.unsure) of.frame = undefined;
+  else reasons.delete(reason);
 }
 
 /** The frame of a promise rejected with `reason` that nobody took, for its event. */
 export function told(reason: unknown): object | null | undefined {
   const of = reasons.get(reason as object);
-  if (of === undefined || of.frame === undefined || of.count === 0) return undefined;
+  if (of === undefined || of.frame === undefined) return undefined;
+  const { frame } = of;
   less(of, reason as object);
-  return of.frame;
+  return frame;
 }
