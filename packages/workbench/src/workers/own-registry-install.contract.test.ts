@@ -44,13 +44,19 @@ const FROM_OWN = ['own.test/ms Bearer npm_S3cret', 'own.test/ms/-/ms-2.0.0.tgz B
 it.each([
   ['the project’s', `${ROOT}/.npmrc`, undefined],
   ['the user’s', '/work/guest/home/.npmrc', undefined],
-  ['the user’s, in the project', `${ROOT}/user.npmrc`, './user.npmrc'],
-  ['the user’s, in HOME', '/work/guest/home/user.npmrc', '~/user.npmrc'],
-  ['the user’s, in $HOME', '/work/guest/home/user.npmrc', '${HOME}/user.npmrc'],
+  ['the user’s, in the project', `${ROOT}/user.npmrc`, 'userconfig=./user.npmrc'],
+  ['the user’s, in HOME', '/work/guest/home/user.npmrc', 'userconfig=~/user.npmrc'],
+  ['the user’s, in $HOME', '/work/guest/home/user.npmrc', 'userconfig=${HOME}/user.npmrc'],
+  ['the global one, in the project', `${ROOT}/global.npmrc`, 'globalconfig=./global.npmrc'],
+  [
+    'the global one, of the environment',
+    `${ROOT}/global.npmrc`,
+    'globalconfig=${PWD}/global.npmrc',
+  ],
   ['none', undefined, undefined],
 ])(
   'COI: opening a project with a registry in .npmrc: %s',
-  async (_name, npmrc, userconfig?: string) => {
+  async (_name, npmrc, setting?: string) => {
     const pair = createMemoryFs();
     const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
       ownerEpoch: 'own-registry-install',
@@ -63,7 +69,7 @@ it.each([
     };
     write(`${ROOT}/package.json`, manifest);
     if (npmrc) write(npmrc, NPMRC);
-    if (userconfig) write(`${ROOT}/.npmrc`, `userconfig=${userconfig}\n`);
+    if (setting) write(`${ROOT}/.npmrc`, `${setting}\n`);
     const config = {
       cfg: {
         runtime: 'vite' as const,

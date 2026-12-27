@@ -1,1 +1,1 @@
-- The stored history keeps no key given in a command: the value of `--//host/:_authToken`, `_auth`, `_password` (also as `npm_config_*`) and the `user:pass@` of an address are `***`. The history of the open terminal has them as typed.
+- The stored history leaves out a command that may hold a key: npm's `_authToken`, `_auth`, `_password`, or a login in an address (`https://user:pass@host`, for `git` and others too). The history of the open terminal has it.

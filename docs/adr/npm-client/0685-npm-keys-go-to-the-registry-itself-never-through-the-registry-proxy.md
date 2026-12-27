@@ -25,16 +25,24 @@ proxy of the embedder has no such limit, and is someone else's server.
   the names of private packages are not its business.
 - npm's own code reads the settings: `@npmcli/config`, `auth.js` of npm-registry-fetch and
   `@npmcli/redact` of 11.21.3 (ISC; bundled by `tools/publishing/generate-npm-arborist.mjs`, licenses
-  beside the bundle). Two reviews of our own reader each found more places where it was not npm:
+  beside the bundle). Two reviews of a reader of our own each found more places where it was not npm:
   files, `${NAME}`, defaults, `scope`, what scripts are told. The host gives it the files
   (`glue/npm-config/npm-config-loader.ts`) and keeps the choice of the project's directory. 21 KB
   gzip, loaded by a command that is npm; the start does not grow.
+- One reading, `readNpm` (`glue/npm-scripts.ts`): of what npm was given, its words, environment and
+  directory. A typed npm, a program's (the owner reads what the program passed, not what its process
+  made of it) and an install nobody typed (opening a project, `toolchain.install`: `npm install` of a
+  new terminal at the root) all begin there. A second reader, for the resolver or for what a flag means,
+  was wrong each time: three reviews found a registry or a key that npm would not have used. What the
+  settings come to is compared with npm over every combination
+  (`tests/integration/npm-settings-table.parity.test.ts`).
+- A project's packages are asked from the resolver only once its settings are read.
 - The settings are read where they lie, on each command; a key is in no lock, log, error or environment
   that npm keeps it out of.
-- The stored terminal history and process list (`pgrep -a`) have `***` for a key given in a command (`--//host/:_authToken`,
-  `user:pass@`). bash writes the line to its history file as typed. Here that file is the site's
-  storage: any script of the origin reads it, and the user does not see it is there. The cost: after a
-  reload the key is typed again.
+- A line that may hold npm's key or a login in an address is not in the stored terminal history at all. bash writes it as typed; here
+  the file is the site's storage: any script of the origin reads it, and the user does not see it is
+  there. A masked line would lose the key all the same, and each new spelling of a key would be a leak.
+- A process list has npm by its operands, as npm titles its own process, not by its flags.
 
 Not taken: a key through the proxy by the embedder's consent. It would make every deployment of
 rifty a holder of its users' keys; an own registry can allow the page's origin instead.

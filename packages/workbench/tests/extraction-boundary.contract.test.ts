@@ -441,10 +441,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 241 → 242 (ADR-0667): workers/admission-gate.ts, out of workbench-project-vfs.ts (≤ 800).
     // 242 → 243 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
     // a prepared twin and twin preparation's absence share.
-    // 243 → 248 (ADR-0685): glue/npm-config/, npm's own reading of its settings (loader, bundle);
-    // glue/npm-registries.ts and npm-config-get.ts; workers/owner-userconfig.ts, those of an opened
-    // project; glue/connected-registry.ts went into the loader.
-    expect(packageProductionFiles).toHaveLength(248);
+    // 243 → 247 (ADR-0685): glue/npm-config/, npm's own reading of its settings (loader, bundle);
+    // glue/npm-registries.ts and npm-config-get.ts; workers/opened-project-npm.ts, those of an
+    // opened project; glue/connected-registry.ts went into the loader.
+    expect(packageProductionFiles).toHaveLength(247);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

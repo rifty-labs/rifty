@@ -11,16 +11,24 @@ test.beforeEach(({ browserName }) => {
 });
 
 const opened =
-  (page: Page, toolchain: Readonly<Record<string, string>>) =>
+  (
+    page: Page,
+    toolchain: Readonly<Record<string, string>>,
+    host: Readonly<Record<string, string>> = {},
+  ) =>
   async (files: Readonly<Record<string, string>>): Promise<Lines> => {
     await page.goto('/no-coi-harness.html');
     await page.evaluate(
-      async ({ root, files, toolchain }) => {
+      async ({ root, files, toolchain, host }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
-          storage: { namespace: 'npm-registry-settings', persistence: 'ephemeral' },
+          storage: {
+            namespace: 'npm-registry-settings',
+            persistence: host.persistence ?? 'ephemeral',
+          },
+          ...(host.vmEngine && { vmEngine: host.vmEngine }),
           toolchain: {
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
             registryUrl: '/npm-registry',
@@ -31,7 +39,7 @@ const opened =
         for (const [name, text] of Object.entries(files)) await project.fs.writeFile(name, text);
         Object.assign(window, { sandbox, project });
       },
-      { root: process.cwd(), files, toolchain },
+      { root: process.cwd(), files, toolchain, host },
     );
     return (lines) =>
       page.evaluate(async (lines) => {
@@ -65,7 +73,7 @@ test('npm of the image asks the registry of .npmrc: view, outdated, audit', asyn
   await playImageNpm(page, opened(page, toolchain));
 });
 
-test('toolchain.install knows the connected registry by its own name from the start', async ({
+test('toolchain.install, first of all, knows the connected registry by its own name', async ({
   page,
 }) => {
   const company = 'https://npm.acme.test';
@@ -78,19 +86,42 @@ test('toolchain.install knows the connected registry by its own name from the st
     asked.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 404 });
   });
-  await opened(page, { registryOrigin: company })({
+  const open = opened(
+    page,
+    { registryOrigin: company },
+    { persistence: 'required', vmEngine: 'quickjs' },
+  );
+  const lines = await open({
     '.npmrc': `registry=${company}/\n`,
     'package.json': '{"name":"app","version":"1.0.0","dependencies":{"plain":"1.0.0"}}',
   });
-  const failure = await page.evaluate(async () => {
-    const { sandbox } = window as unknown as {
-      sandbox: { toolchain: { install(options: object): Promise<unknown> } };
-    };
-    return await sandbox.toolchain.install({ cwd: '/app', registryUrl: '/npm-registry' }).then(
-      () => 'installed',
-      (error: Error) => error.message,
-    );
+  expect(await lines(['true'])).toEqual([{ exit: 0, out: '' }]);
+  await page.evaluate(() =>
+    (window as unknown as { sandbox: { dispose(): void } }).sandbox.dispose(),
+  );
+  // Programs wait for the vm engine, an install does not.
+  const installed = Promise.withResolvers<void>();
+  const held: string[] = [];
+  await page.context().route('**/*.wasm*', async (route) => {
+    held.push(route.request().url());
+    await installed.promise;
+    await route.continue();
   });
-  expect(failure).toContain('404');
-  expect(asked).toEqual(['/npm-registry/plain']);
+  try {
+    await open({});
+    const failure = await page.evaluate(async () => {
+      const { sandbox } = window as unknown as {
+        sandbox: { toolchain: { install(options: object): Promise<unknown> } };
+      };
+      return await sandbox.toolchain.install({ cwd: '/app', registryUrl: '/npm-registry' }).then(
+        () => 'installed',
+        (error: Error) => error.message,
+      );
+    });
+    expect(held).not.toEqual([]);
+    expect(failure).toContain('404');
+    expect(asked).toEqual(['/npm-registry/plain']);
+  } finally {
+    installed.resolve();
+  }
 });
