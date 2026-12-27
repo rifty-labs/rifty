@@ -5,3 +5,4 @@
 - `ps` and `pgrep` show a running npm as npm titles its process: without flags, so without a key.
 - `npm config get registry` and some more settings work without the npm image: Next 16 asks for it before it downloads its compiler.
 - npm's settings are read by npm's own code (`@npmcli/config` 11.21.3): `~/.npmrc` and the global `npmrc` count for `ignore-scripts`, `loglevel` and the peer settings too, a wrong value gets npm's warning, and scripts are told of every setting that is not the default.
+- `ProjectTerminal.snapshot().env` has `OLDPWD` after a `cd`, as bash exports it: in a project opened with that state (`initialTerminalState`) `cd -` goes back.
