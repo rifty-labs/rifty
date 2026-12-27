@@ -43,13 +43,13 @@ export async function installToolchainPackages(
     const say = (text: string | Uint8Array) => console.warn(String(text).trimEnd());
     // As `project.run` has it: on pipes there is no terminal (ADR-0624).
     const ctx = await untypedInstall({ vfs }, cwd, RIFTY_LOGIN_ENV, say, registryOrigin);
-    const { registry: own, refusedWithoutKey } = projectRegistry(ctx.config, registry);
+    const { registry: own } = projectRegistry(ctx.config, registry);
     const npmOptions = npmTreeOptions(ctx.config);
     result = await install({
       ...{ vfs, cwd, registry: own, runtimeTier: 'no-coi' },
+      onWarning: (line) => npmLog(ctx).warn(`npm warn ${line}`),
       ...(npmOptions && { npmOptions }),
     });
-    for (const line of refusedWithoutKey.values()) npmLog(ctx).warn(`npm warn ${line}`);
   } else {
     // The project command that parsed the request loaded this module: no request here.
     const { executeNpmInstallOperation } = await import('../glue/npm-shell-command.ts');

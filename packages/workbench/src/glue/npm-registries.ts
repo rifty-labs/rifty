@@ -4,7 +4,7 @@
  * proxy serves goes through it and carries no key; any other registry is asked from here.
  */
 import { fetchHost } from '@riftydev/io/internal/primitives';
-import { type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
+import { KeyNotSentError, type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
 
@@ -26,17 +26,11 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
-export interface ProjectRegistry {
-  readonly registry: PackageRegistry;
-  /** What the proxy, which gets no key, refused though the settings have one: a warning by package,
-   * for those the tree can be without. */
-  readonly refusedWithoutKey: ReadonlyMap<string, string>;
-}
-
 export function projectRegistry(
   config: NpmSettings,
   connected: RegistryClient,
-): ProjectRegistry & {
+): {
+  readonly registry: PackageRegistry;
   /** npm's settings name a registry that is not the connected one. */
   readonly own: boolean;
   /** Whether a package that a lock has at `resolved` comes from another one. */
@@ -112,7 +106,6 @@ export function projectRegistry(
           ...(authorization && { headers: { authorization } }),
         }),
     });
-  const refusedWithoutKey = new Map<string, string>();
   const explained = (
     error: Error,
     name: string,
@@ -120,23 +113,22 @@ export function projectRegistry(
     key?: string,
     viaProxy?: string,
   ): Error => {
-    const { code = '' } = error as { readonly code?: string };
+    const { code = '', url = '' } = error as { readonly code?: string; readonly url?: string };
     const at = registry.href;
     const because = (reason: string) =>
       Object.assign(new Error(`${error.message}: ${reason}`, { cause: error }), code && { code });
     if (viaProxy !== undefined) {
       if (!key || !/^E40[134]$/.test(code)) return error;
-      const refusal = because(
-        `the key of .npmrc for ${at} was not sent: the request goes through the registry proxy`,
-      );
-      // npm would have sent it: no failure of npm's (`isNpmFailure`).
-      refusal.name = 'KeyNotSentError';
-      refusedWithoutKey.set(name, `optional ${name} is left out: ${refusal.message}`);
-      return refusal;
+      const reason = `the key of npm's settings for ${at} was not sent: the request goes through the registry proxy`;
+      const refusal = new KeyNotSentError(name, `${error.message}: ${reason}`, { cause: error });
+      return Object.assign(refusal, { code });
     }
     // Not the browser's own words: they may quote the header.
     if (error.name === 'TypeError')
       return new Error(`${at} is down, or does not let this page read it (CORS)`);
+    const from = url && new URL(url).origin;
+    if (from && from !== registry.origin)
+      return because(`${at} sends to ${from}/, which gets no key`);
     if (code === 'E401' || code === 'E403')
       return because(key ? `${at} refused the key it was given` : `there is no key for ${at}`);
     // An answer that is not JSON.
@@ -179,7 +171,7 @@ export function projectRegistry(
     own ||= address !== undefined && isOwn(address);
   }
   const isForeign = (resolved: string) => proxied(replaced(resolved).url) === undefined;
-  return { registry, refusedWithoutKey, own, isForeign };
+  return { registry, own, isForeign };
 }
 
 /** The registry of an install of `cwd`; `common`: all of it is in the connected one, the only one the
@@ -188,24 +180,24 @@ export async function installRegistry(
   vfs: Vfs,
   { cwd, config }: Pick<NpmContext, 'cwd' | 'config'>,
   connected: RegistryClient,
-): Promise<ProjectRegistry & { readonly common: boolean }> {
-  const { own, isForeign, ...registry } = projectRegistry(config, connected);
-  if (own) return { ...registry, common: false };
+): Promise<{ readonly registry: PackageRegistry; readonly common: boolean }> {
+  const { registry, own, isForeign } = projectRegistry(config, connected);
+  if (own) return { registry, common: false };
   // npm takes a tree without a lock from what node_modules says it is.
   let lock = `${cwd}/package-lock.json`;
   if (!(await vfs.exists(lock))) lock = `${cwd}/node_modules/.package-lock.json`;
-  if (!(await vfs.exists(lock))) return { ...registry, common: true };
+  if (!(await vfs.exists(lock))) return { registry, common: true };
   try {
     const { packages } = JSON.parse(await vfs.readFileText(lock)) as {
       readonly packages?: Readonly<Record<string, { readonly resolved?: unknown }>>;
     };
     const at = Object.values(packages ?? {}).map(({ resolved }) => resolved);
     return {
-      ...registry,
+      registry,
       common: !at.some((it) => URL.canParse(String(it)) && isForeign(String(it))),
     };
   } catch {
     // The install says what is wrong with it.
-    return { ...registry, common: false };
+    return { registry, common: false };
   }
 }

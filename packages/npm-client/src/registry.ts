@@ -175,8 +175,22 @@ function retryDelayMs(attempt: number, response: Response | undefined): number {
 
 const packumentDecoder = new TextDecoder('utf-8');
 
-const refused = (what: string, { status }: Response) =>
-  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), { code: `E${status}` });
+/** `url`: where the answer came from, after redirects. */
+const refused = (what: string, { status, url }: Response) =>
+  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), { code: `E${status}`, url });
+
+/** Refused, and the project's settings have a key that was not sent: npm would have the package. An
+ * install that goes on without it warns. */
+export class KeyNotSentError extends Error {
+  override readonly name = 'KeyNotSentError';
+  constructor(
+    readonly packageName: string,
+    message: string,
+    options: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
 
 export class RegistryClient implements PackageRegistry {
   readonly baseUrl: string;

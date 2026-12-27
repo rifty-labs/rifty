@@ -144,13 +144,11 @@ it.each([
     try {
       await installToolchainPackages({ cwd: ROOT, registryUrl }, new SyncMirrorVfs());
       const lines = warn.mock.calls.map(([line]) => String(line));
-      const told = lines.filter((line) =>
-        line.startsWith('npm warn optional @acme/secret is left out'),
+      expect(lines).toEqual(
+        Array(times).fill(
+          "npm warn optional @acme/secret is left out: Failed to fetch packument @acme/secret: 404: the key of npm's settings for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy",
+        ),
       );
-      expect(told).toHaveLength(times);
-      for (const line of told)
-        expect(line).toContain('the key of .npmrc for https://registry.npmjs.org/ was not sent');
-      expect(lines.join('\n')).not.toContain('npm_S3cret');
     } finally {
       warn.mockRestore();
     }

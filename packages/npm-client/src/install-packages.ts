@@ -26,6 +26,7 @@ import {
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { assertNativeSupported, nativeSupported } from './native-gate.ts';
 import { normalizePackageBin } from './package-bin.ts';
+import { KeyNotSentError } from './registry.ts';
 import { assertShimSupported, isPatched } from './shadow-shims.ts';
 import { extractPackageTarGz } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
@@ -146,7 +147,12 @@ export function warnLeftOut(
   policy: TreePolicy,
   dropped: Dropped,
   unread: ReadonlyMap<string, unknown>,
+  onWarning?: (line: string) => void,
 ): void {
+  const withoutKey = new Map<string, string>();
+  for (const error of [...unread.values(), ...dropped.values()])
+    if (error instanceof KeyNotSentError) withoutKey.set(error.packageName, error.message);
+  for (const [name, reason] of withoutKey) onWarning?.(`optional ${name} is left out: ${reason}`);
   for (const from of [root, ...placedPackages(root)]) {
     if (isSubstituted(from, policy)) continue;
     for (const { name, spec, type, to } of from.edgesOut.values()) {
@@ -156,6 +162,7 @@ export function warnLeftOut(
         readonly os?: string[];
       };
       const error = to?.version ? dropped.get(to) : unread.get(name);
+      if (error instanceof KeyNotSentError && onWarning) continue;
       if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,

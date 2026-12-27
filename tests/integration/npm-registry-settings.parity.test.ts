@@ -19,7 +19,7 @@ const DEPENDENCIES = { '@acme/secret': '1.0.0', plain: '1.0.0' };
 /** The fixture gives npm the common registry by this variable, which is over any file. */
 const FROM_FILES = 'npm_config_registry= ';
 
-type Name = 'own' | 'files' | 'split' | 'moved';
+type Name = 'own' | 'files' | 'split' | 'moved' | 'closed';
 /** Each by its address; `asked` gets `<name> <path> <key>`. */
 const at = {} as Record<Name, string>;
 const asked: string[] = [];
@@ -69,6 +69,7 @@ beforeAll(async () => {
   await serve('files', {});
   await serve('split', { needsKey: true, tarballs: 'files' });
   await serve('moved', { needsKey: true, movedTo: 'files' });
+  await serve('closed', { needsKey: true, movedTo: 'own' });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -239,6 +240,11 @@ const ROWS: Readonly<Record<string, () => Row>> = {
   'the registry sends to another host': () => ({
     files: { '.npmrc': scope('moved') + keyed('moved', `_authToken=${TOKEN}`) },
     lines: ['npm install'],
+  }),
+  'the registry sends to another host that wants a key': () => ({
+    files: { '.npmrc': scope('closed') + keyed('closed', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
+    says: /401: <closed>\/ sends to http:\/\/localhost:\d+\/, which gets no key$/m,
   }),
   'the scope by a variable and by a flag': () => ({
     lines: [

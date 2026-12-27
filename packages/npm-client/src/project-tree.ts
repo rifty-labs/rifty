@@ -184,7 +184,7 @@ export function openProject({
           !(opts.replacesTree || prior.frozen) &&
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
-      warnLeftOut(tree, policy, packages.dropped, unread);
+      warnLeftOut(tree, policy, packages.dropped, unread, opts.onWarning);
       const { inventory } = tree.root;
       // Another version than the lock's: rifty's pick, not the project's (ADR-0665).
       const picked = placedPackages(tree.root).filter((node) => {

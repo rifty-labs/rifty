@@ -9,18 +9,19 @@ const SECRETS = [TOKEN, PASSWORD, BASIC];
 const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
+const needsKey: Record<string, number> = {
+  ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404 },
+  '@acme/archive/-/1.0.0.tgz': 404,
+};
 let beside: NpmBesideRifty;
 beforeAll(async () => {
   beside = await npmBesideRifty(
     {
       ...{ plain: one, '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
-      ...{ '@acme/archive': one, needs, wants, 'wants-too': wants },
+      ...{ '@acme/archive': one, '@acme/late': one, needs, wants, 'wants-too': wants },
     },
     {},
-    {
-      ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404 },
-      '@acme/archive/-/1.0.0.tgz': 404,
-    },
+    needsKey,
   );
 });
 afterAll(() => beside?.close());
@@ -38,7 +39,7 @@ const project = (optional: object, key?: string, required: object = {}): Files =
 });
 const ERRORS_ONLY = '2>&1 >/dev/null';
 const warning = (name: string, status: number) =>
-  `npm warn optional ${name} is left out: Failed to fetch packument ${name}: ${status}: the key of .npmrc for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\n`;
+  `npm warn optional ${name} is left out: Failed to fetch packument ${name}: ${status}: the key of npm's settings for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\n`;
 const rifty = ['coi', 'no-coi'] as const;
 
 it.each([
@@ -77,12 +78,38 @@ it.each([
     const { code, output } = await beside.riftyOn(tier)(files, `npm install ${ERRORS_ONLY}`);
     expect(output.split('\n')).toEqual([
       expect.stringMatching(
-        new RegExp(`^npm warn optional ${left} is left out: .* 404: the key of \\.npmrc for `),
+        new RegExp(
+          `^npm warn optional ${left} is left out: .* 404: the key of npm's settings for `,
+        ),
       ),
       '',
     ]);
     expect(code).toBe(0);
   }
+});
+
+it('says nothing of a package that is installed', async () => {
+  const files = project({ '@acme/late': '1.0.0' }, KEY);
+  const installed = ['node_modules/@acme/late/package.json'];
+  const npm = await beside.npmProject();
+  for (const tier of [undefined, ...rifty]) {
+    needsKey['@acme/late/-/1.0.0.tgz'] = 0;
+    const session = tier ? await beside.riftyProject(tier) : npm;
+    await session.write(files);
+    expect((await session.run('npm install')).installed).toHaveProperty(installed);
+    needsKey['@acme/late/-/1.0.0.tgz'] = 404;
+    // rifty's cache of packages is not kept with the project here.
+    if ('reopen' in session) await session.reopen();
+    const again = await session.run(`npm install ${ERRORS_ONLY}`);
+    expect(again).toMatchObject({ code: 0, output: '' });
+    expect(again.installed).toHaveProperty(installed);
+  }
+});
+
+it('a key of the command line', async () => {
+  const { '.npmrc': _none, ...files } = project({ '@acme/s404': '1.0.0' });
+  const line = `npm install --//registry.npmjs.org/:${KEY} ${ERRORS_ONLY}`;
+  expect((await beside.riftyOn('coi')(files, line)).output).toBe(warning('@acme/s404', 404));
 });
 
 it.each([
@@ -123,8 +150,7 @@ it.each(['', ' --silent'])('a required one is refused, npm installs it:%s', asyn
   for (const tier of rifty)
     expect(await beside.riftyOn(tier)(files, `npm install${flag} ${ERRORS_ONLY}`)).toMatchObject({
       code: 1,
-      output:
-        'npm: install failed: Failed to fetch packument @acme/s404: 404: the key of .npmrc for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\n',
+      output: `npm: install failed: Failed to fetch packument @acme/s404: 404: the key of npm's settings for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\n`,
     });
 });
 
@@ -134,7 +160,7 @@ it.each([KEY, `_auth=${BASIC}`, `username=joe\n_password=${PASSWORD}`])(
     for (const required of [{}, { '@acme/s401': '1.0.0' }]) {
       const files = project({ '@acme/s404': '1.0.0' }, key, required);
       const { output, own, installed } = await beside.riftyOn('coi')(files, 'npm install');
-      expect(output).toContain('the key of .npmrc for');
+      expect(output).toContain("the key of npm's settings for");
       const { '.npmrc': _given, ...written } = own;
       const all = [output, ...Object.values(written), ...Object.values(installed)].join('\n');
       for (const secret of [...SECRETS, 'joe']) expect(all).not.toContain(secret);

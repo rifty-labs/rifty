@@ -17,7 +17,6 @@ import {
   withoutOurChanges,
   writePackageJson,
 } from './npm-package-json.ts';
-import type { ProjectRegistry } from './npm-registries.ts';
 import { type NpmInstallCommand, npmCommand } from './npm-scripts.ts';
 import {
   UNINSTALL_SAVE_FLAG,
@@ -373,11 +372,11 @@ async function runInstall(
 async function withProjectRegistry(
   ctx: NpmContext,
   deps: NpmInstallOperationDeps,
-): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Partial<ProjectRegistry>> {
-  if (deps.registry === undefined) return { ...deps, registry: undefined };
+): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
+  if (deps.registry === undefined) return deps;
   const { installRegistry } = await import('./npm-registries.ts');
-  const { common, ...registry } = await installRegistry(deps.vfs, ctx, deps.registry);
-  return { ...deps, ...registry, ...(!common && { resolverUrl: undefined }) };
+  const { registry, common } = await installRegistry(deps.vfs, ctx, deps.registry);
+  return common ? { ...deps, registry } : { ...deps, registry, resolverUrl: undefined };
 }
 
 /** The only npm tree-mutation path. The package authority owns FIFO order,
@@ -400,7 +399,6 @@ export async function executeNpmInstallOperation(
 > {
   const { target, prefer, packageSpecs: pkgSpecs } = request;
   const log = npmLog(ctx);
-  const onWarning = (line: string) => log.warn(`npm warn ${line}\n`);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   const { config } = ctx;
   const deps = await withProjectRegistry(ctx, hostDeps);
@@ -576,13 +574,14 @@ export async function executeNpmInstallOperation(
       onSubstitution: (line) => {
         log.output(`${line}\n`);
       },
-      onWarning,
+      onWarning: (line) => {
+        log.warn(`npm warn ${line}\n`);
+      },
     };
     const result = await installBesideOthers(installFn, options, deps, execution);
     const elapsedMs = Math.round(performance.now() - start);
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;
-    for (const line of deps.refusedWithoutKey?.values() ?? []) onWarning(line);
     const packageJsonTextNow = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
     // A script, or the user meanwhile, changed it: the names asked for go in, as with npm. npm also
     // drops a dependency added meanwhile; here it stays.

@@ -1,5 +1,6 @@
 export { matchesRange, pickBestVersion, compare, parse } from './semver.ts';
 export {
+  KeyNotSentError,
   RegistryClient,
   getRegistryBaseUrl,
   type PackageRegistry,
