@@ -15,9 +15,10 @@ code: [packages/net/src/cross-realm/preview-html.ts, packages/net/src/cross-real
 res.end('<body><meta charset="utf-8"><h1>Привет</h1>');
 ```
 
-With `content-type: text/html` or none. Localhost: UTF-8. The preview: windows-1252 in a tab, the parent's charset in
-a frame, so right in a frame of a UTF-8 page. A charset in the header, a byte order mark, or a `<meta>` in `<head>`
-(at any depth) is right.
+With `content-type: text/html` or none; one without a type was right until the preview's script went into it too.
+Localhost: UTF-8. The preview: windows-1252 in a tab, the parent's charset in a frame, so right in a frame of a UTF-8
+page. A charset in the header, a byte order mark, or a `<meta>` in `<head>` is right, but for one behind a
+`<template>` there.
 
 ## Question
 
@@ -27,6 +28,8 @@ Measured and rejected:
 
 - The script behind the first `<meta … charset …>` a regular expression finds: it landed inside a `<textarea>`, a
   `srcdoc`, an attribute, a `<title>`, so the page showed the script's code and had no bridge. One that steps over quotes,
-  comments and raw text agreed with Node on 111 of 119 documents; not with a `<script>` before the `<meta>`.
-- A copy of the `<meta>` before the script: Chromium shows an answer without a type that starts with `<meta` as text.
-- A byte order mark before it: the same.
+  comments and raw text agreed with Node on 111 of 119 documents; not with a `<script>`, `<template>` or
+  `<noscript>` before the `<meta>`.
+- A bare copy of the `<meta>` before the script: Chromium shows an answer without a type that starts with `<meta` as text.
+  Behind a `<head>` of its own it stays HTML in the charset told; which `<meta>` to copy is open, not tried further.
+- A byte order mark before it: shown as text as well.
