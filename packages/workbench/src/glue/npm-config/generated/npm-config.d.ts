@@ -4,13 +4,7 @@ export interface NpmConfig {
   readonly env: Readonly<Record<string, string>>;
   /** By source, the strongest first; each inherits from the next. */
   readonly list: readonly Readonly<Record<string, unknown>>[];
-  readonly data: ReadonlyMap<
-    string,
-    {
-      readonly data: Readonly<Record<string, unknown>> /** The file, or what it is called. */;
-      readonly source: string;
-    }
-  >;
+  readonly data: ReadonlyMap<string, { readonly data: Readonly<Record<string, unknown>> }>;
   readonly definitions: Readonly<Record<string, object>>;
   /** nopt's: the command and its operands. */
   readonly parsedArgv: { readonly remain: readonly string[] };
@@ -36,11 +30,8 @@ export interface NpmConfigModules {
     readonly shorthands: object;
     readonly nerfDarts: readonly string[];
   };
-  /** npm-registry-fetch's `auth.js`: the key for `uri`; `regKey:authKey`: the setting it is of. */
-  getAuth(
-    uri: string,
-    options: object,
-  ): { token: string | null; auth: string | null; regKey: string | false; authKey: string | null };
+  /** npm-registry-fetch's `auth.js`: the key for `uri`. */
+  getAuth(uri: string, options: object): { token: string | null; auth: string | null };
   /** Without the secrets npm knows by their look. */
   redact(value: unknown): unknown;
   /** Each word of a line so. */

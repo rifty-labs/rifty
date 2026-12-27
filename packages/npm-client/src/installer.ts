@@ -182,7 +182,8 @@ export interface InstallOptions {
    * Default: `console.warn` — a substitution is never silent.
    */
   onSubstitution?: (line: string) => void;
-  /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines. */
+  /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines; and an
+   * optional package left out by a {@link KeyNotSentError}. */
   onWarning?: (line: string) => void;
   /**
    * Pinned closure hash: try the cacheable `GET <base>/bundle/<hash>` first

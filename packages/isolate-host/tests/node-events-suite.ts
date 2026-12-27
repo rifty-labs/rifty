@@ -79,7 +79,8 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
     ...OUTSIDE,
     'test-event-capture-rejections.js': {
       owner: 'runtime-js/isolate-unhandled-rejection-listener-args (the reason is a copy)',
-      stderr: 'AssertionError: {} === {}',
+      stderr:
+        'AssertionError [ERR_ASSERTION]: Values have same structure but are not reference-equal:',
     },
     'test-events-add-abort-listener.mjs': {
       owner: 'runtime-js/node-test-runner-built-in (`node:test` absent here as on browser hosts)',

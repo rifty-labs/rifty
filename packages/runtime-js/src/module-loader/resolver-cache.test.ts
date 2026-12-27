@@ -52,6 +52,29 @@ function countingFs(): {
 }
 
 describe('resolver package.json parse cache (#5, Q-2026-06-06-320)', () => {
+  it('keeps a whole package.json the asking files share until any invalidate', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/pkg/package.json': '{}',
+      '/pkg/a.cjs': '',
+      '/pkg/b.cjs': '',
+      '/pkg/c.cjs': '',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/pkg' });
+    const ask = (file: string) => loader.require(file, '/pkg/asking.cjs');
+    const refused = expect.objectContaining({ code: 'ERR_INVALID_PACKAGE_CONFIG' });
+    ask('./a.cjs');
+    fs.loadFixture({ '/pkg/package.json': '{' });
+    ask('./b.cjs');
+    for (const id of ['/pkg/a.cjs', undefined]) {
+      loader.invalidate(id);
+      expect(() => ask('./c.cjs')).toThrow(refused);
+      fs.loadFixture({ '/pkg/package.json': '{}' });
+      ask('./c.cjs');
+      fs.loadFixture({ '/pkg/package.json': '{' });
+    }
+  });
+
   it('parses a package.json once across N sibling imports from the same package', () => {
     const { fs, reads } = countingFs();
     fs.loadFixture({

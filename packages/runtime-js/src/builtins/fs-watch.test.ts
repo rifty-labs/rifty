@@ -1,4 +1,5 @@
 import { OpfsFsSync } from '@riftydev/vfs';
+import { countWrites, setWriteCount } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { Stats } from './fs-stats.ts';
@@ -496,5 +497,195 @@ describe('fs.watch watchers of one process share a poll', () => {
     } finally {
       Object.assign(globalThis, original);
     }
+  });
+});
+
+describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
+  let reads = 0;
+  let store: MemoryFsSync;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store = new MemoryFsSync();
+    store.mkdirSync('/w/deep', { recursive: true });
+    store.writeFileSync('/w/deep/a.txt', new Uint8Array([1]));
+    countWrites(store);
+    for (const name of ['readdirSync', 'statSync', 'lstatSync'] as const) {
+      const read = store[name].bind(store) as (path: string) => never;
+      store[name] = (path: string) => {
+        reads += 1;
+        return read(path);
+      };
+    }
+    setSyncMirror(store);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setWriteCount(() => null);
+    resetSyncMirror();
+  });
+
+  it('fs.watch and fs.watchFile rest, and report the next write', () => {
+    const seen: string[] = [];
+    const tree = watch('/w', { recursive: true, interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    const file = watch('/w/deep/a.txt', { interval: 100 }, (event, name) =>
+      seen.push(`own ${event} ${name}`),
+    );
+    watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
+    vi.advanceTimersByTime(200);
+    reads = 0;
+    vi.advanceTimersByTime(10_000);
+    expect(reads).toBe(0);
+    expect(seen).toEqual([]);
+
+    store.writeFileSync('/w/deep/a.txt', new Uint8Array([1, 2]));
+    vi.advanceTimersByTime(101);
+    expect(seen.sort()).toEqual(['change deep/a.txt', 'own change a.txt', 'size 2']);
+
+    vi.advanceTimersByTime(200);
+    reads = 0;
+    vi.advanceTimersByTime(10_000);
+    expect(reads).toBe(0);
+    tree.close();
+    file.close();
+    unwatchFile('/w/deep/a.txt');
+  });
+
+  it('a write between the count and the look, or during the look, is reported', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w', { recursive: true, interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    vi.advanceTimersByTime(200);
+
+    const once = (path: string, byte: number) => {
+      let due = true;
+      return () => {
+        if (due) store.writeFileSync(path, new Uint8Array([byte, byte]));
+        due = false;
+      };
+    };
+    // The poll has the number, its look has not begun.
+    let count = 0;
+    const between = once('/w/deep/a.txt', 2);
+    setWriteCount(() => {
+      const now = count;
+      if (now > 0) between();
+      return now;
+    });
+    const write = store.writeFileSync.bind(store);
+    store.writeFileSync = (path, data) => {
+      write(path, data);
+      count += 1;
+    };
+    store.writeFileSync('/w/deep/b.txt', new Uint8Array([1]));
+    vi.advanceTimersByTime(301);
+    expect(seen.splice(0).sort()).toEqual(['change deep/a.txt', 'rename deep/b.txt']);
+
+    // The look has read the file already.
+    const during = once('/w/deep/a.txt', 3);
+    const read = store.lstatSync.bind(store);
+    store.lstatSync = (path) => {
+      const stat = read(path);
+      if (path === '/w/deep/a.txt') during();
+      return stat;
+    };
+    store.writeFileSync('/w/deep/c.txt', new Uint8Array([1]));
+    vi.advanceTimersByTime(301);
+    expect(seen.sort()).toEqual(['change deep/a.txt', 'rename deep/c.txt']);
+    watcher.close();
+  });
+
+  it('a count the owner did not answer ends no program: the poll looks', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w/deep', { interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
+    vi.advanceTimersByTime(200);
+    setWriteCount(() => {
+      throw new Error('child filesystem transport failed (504)');
+    });
+    store.writeFileSync('/w/deep/a.txt', new Uint8Array([1, 2]));
+    vi.advanceTimersByTime(101);
+    expect(seen.sort()).toEqual(['change a.txt', 'size 2']);
+    watcher.close();
+    unwatchFile('/w/deep/a.txt');
+  });
+
+  it('a look with an unanswered read is not the last one: what it took for gone comes back', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w/deep', { interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    watchFile('/w/deep/a.txt', { interval: 100 }, (curr) => seen.push(`size ${curr.size}`));
+    vi.advanceTimersByTime(200);
+    let silent = true;
+    for (const name of ['lstatSync', 'statSync'] as const) {
+      const read = store[name].bind(store) as (path: string) => never;
+      store[name] = (path: string) => {
+        if (silent) throw new Error('child filesystem transport failed (504)');
+        return read(path);
+      };
+    }
+    store.chmodSync('/w', 0o700);
+    vi.advanceTimersByTime(101);
+    silent = false;
+    expect(seen.splice(0).sort()).toEqual(['rename a.txt', 'size 0']);
+    vi.advanceTimersByTime(200);
+    expect(seen.sort()).toEqual(['rename a.txt', 'size 1']);
+    watcher.close();
+    unwatchFile('/w/deep/a.txt');
+  });
+
+  it('a watcher that joins a poll at rest is looked at once: its first read may have had no answer', () => {
+    const first = watch('/w', { interval: 100 }, () => {});
+    vi.advanceTimersByTime(300);
+    const stat = store.statSync.bind(store);
+    let asked = 0;
+    store.statSync = (path) => {
+      asked += 1;
+      if (asked === 2) throw new Error('child filesystem transport failed (504)');
+      return stat(path);
+    };
+    const seen: string[] = [];
+    const late = watch('/w/deep/a.txt', { interval: 100 }, (event) => seen.push(event));
+    vi.advanceTimersByTime(300);
+    expect(seen.splice(0)).toEqual(['rename']);
+    store.rmSync('/w/deep/a.txt', {});
+    vi.advanceTimersByTime(300);
+    expect(seen).toEqual(['rename']);
+    first.close();
+    late.close();
+  });
+
+  it('a write between the watch and its first poll is reported', () => {
+    const early = watch('/w', { interval: 100 }, () => {});
+    vi.advanceTimersByTime(200);
+    const seen: string[] = [];
+    const late = watch('/w/deep', { interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    store.writeFileSync('/w/deep/b.txt', new Uint8Array([1]));
+    vi.advanceTimersByTime(101);
+    expect(seen).toEqual(['rename b.txt']);
+    early.close();
+    late.close();
+  });
+
+  it('a file of a removed and rewritten directory keeps its events', () => {
+    const seen: string[] = [];
+    const watcher = watch('/w', { recursive: true, interval: 100 }, (event, name) =>
+      seen.push(`${event} ${name}`),
+    );
+    vi.advanceTimersByTime(200);
+    store.rmSync('/w/deep', { recursive: true });
+    vi.advanceTimersByTime(101);
+    expect(seen.splice(0).sort()).toEqual(['rename deep', 'rename deep/a.txt']);
+    store.mkdirSync('/w/deep', {});
+    vi.advanceTimersByTime(101);
+    expect(seen).toEqual(['rename deep']);
+    watcher.close();
   });
 });

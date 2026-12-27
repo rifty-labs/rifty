@@ -1,0 +1,1 @@
+- `node:assert` is Node 24.16.0's own: Node's messages and diffs instead of the values as JSON, and its memory: a failed comparison prints the whole value before it cuts the text.

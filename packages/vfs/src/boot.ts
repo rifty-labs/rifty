@@ -39,6 +39,8 @@ export async function initializeBackend(
   opfs: OpfsStorage | undefined,
   options?: VfsStorageOptions,
   onAdmission?: (event: ReplicaAdmissionEvent) => void,
+  /** Directories a replica opens with where it restored nothing at their paths: no write. */
+  dirs?: readonly string[],
 ): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue; reason?: string }> {
   const storage = captureVfsStorageOptions(options);
   if (storage?.persistence === 'ephemeral') {
@@ -73,7 +75,7 @@ export async function initializeBackend(
       );
     }
     if (storage === undefined) await opfs.install(root);
-    else ({ layoutIssue } = await opfs.install(root, { layout: 'replica', onAdmission }));
+    else ({ layoutIssue } = await opfs.install(root, { layout: 'replica', onAdmission, dirs }));
   } else {
     if (storage !== undefined) {
       const missingWritable =

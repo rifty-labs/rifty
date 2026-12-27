@@ -82,6 +82,8 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
+  /** `cjsCache` got this module. */
+  published(resolved: ResolvedModule, module: CjsModule): void;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
@@ -203,7 +205,7 @@ export function compileCjsSource(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const { source, shifts } = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis);
   installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
@@ -214,6 +216,7 @@ export function compileCjsSource(
       deps.childGlobal,
       shifts,
       known !== undefined,
+      undo,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),
@@ -392,6 +395,7 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
+  deps.published(resolved, moduleObject);
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);

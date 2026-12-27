@@ -123,6 +123,26 @@ Candidates:
   tree (marker: backlog `runbin-retirement-clears-unflushed-marker`). `dispose()` and the project
   replacement keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`); the
   previous bullet's "for those paths alone" now means those two.
+- 2026-12-27 — ADR-0693: Decision 1's ten seconds are thirty, or `startBin`'s `startupTimeoutMs`. The flush
+  of what an ended bin wrote keeps its ten.
+- 2026-12-27 — `dispose()` (user decision 2026-12-26; shape: epic manager): same chokepoint, same
+  bounds, now `Promise<{unflushedWrites}>` by the same marker rules (was `void`). What a caller saw
+  within the call stays there: refusal, preview, events; the controller's `close()` (ahead of the
+  probe) rejects in-flight calls `WorkerTerminated` and refuses later sends `RUNTIME_NOT_RUNNING`
+  (a call still awaiting readiness), as a terminated one does; only the probe and flush reach the
+  Worker, through the fs `close()` returns. Only termination waits; until it, as in the
+  restart()/stopResident() wait, the guest's servers answer the origin's other realms and keep
+  their ports (declared, manager 2026-12-27; backlog `flush-wait-serves-sibling-realms`). The
+  disposal promise, published before any teardown, alone owns the end: terminate, marker, report.
+  The runBin-retirement failure path leaves the Worker to it; a project command's completion awaits
+  it, then answers `'terminated'`, its stuck-thread replacement cut by `dispose()` too (the disposal
+  never awaits the command: busy probe, no flush); a restart resumed after `dispose()` rejects at its
+  next resumption, before marking, terminating or connecting children; a `startBin` answered in the
+  call's tick rejects, mounting no preview.
+  Unawaited `dispose()` + reopening the namespace: no in-page wait (manager, 2026-12-27; no
+  per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
+  past its `startupTimeoutMs` a retryable reject, `occupied` or the handshake timeout (README). Only the project replacement keeps
+  terminate-first now; "for those paths alone" means that one.
 
 ## Consequences
 

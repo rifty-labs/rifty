@@ -395,6 +395,58 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
     );
   });
 
+  it.each([
+    ['its key is not sent', 'wants', 'npm_S3cret', true],
+    ['there is no key', 'wants', undefined, false],
+    ['a key, and nothing is left out', 'plain', 'npm_S3cret', false],
+  ])('Eddy goes on without a private optional package: %s', async (_, name, key, isTold) => {
+    const origin = 'http://registry.invalid';
+    const wants = { wants: { optionalDependencies: { '@acme/secret': '1.0.0' } }, plain: {} };
+    const fetchPkg = async (url: string) => {
+      const [, id, tarball] = /\/(wants|plain)(\.tgz)?$/.exec(url) ?? [];
+      if (!id) return new Response('', { status: 404 });
+      if (tarball) return new Response((await makePackageTarball(id, '1.0.0')) as BodyInit);
+      const fields = wants[id as keyof typeof wants];
+      const dist = { tarball: `${origin}/${id}.tgz` };
+      const versions = { '1.0.0': { name: id, version: '1.0.0', ...fields, dist } };
+      return Response.json({ name: id, 'dist-tags': { latest: '1.0.0' }, versions });
+    };
+    const server = createEddyServer({ registryBaseUrl: origin, fetch: fetchPkg });
+    await server.listen(0);
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const manifest = { name: 'demo', dependencies: { [name]: '1.0.0' } };
+    await vfs.writeFile('/proj/package.json', JSON.stringify(manifest));
+    if (key) await vfs.writeFile('/proj/.npmrc', `//registry.npmjs.org/:_authToken=${key}\n`);
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createIntegrationNpmShellCommand({
+        vfs,
+        registry: new RegistryClient({ baseUrl: origin, fetch: fetchPkg }),
+        resolverUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      }),
+    );
+    try {
+      const { exitCode, stdout, stderr } = await shell.run('npm install');
+      expect(exitCode).toBe(0);
+      // A bundle without it does not answer the request: the registry is asked.
+      expect(stdout.includes('via eddy (fast)')).toBe(name === 'plain');
+      expect(stderr.match(/^npm warn .*$/gm)).toEqual(
+        isTold
+          ? [
+              expect.stringMatching(
+                /^npm warn optional @acme\/secret is left out: .* 404: the key /,
+              ),
+            ]
+          : null,
+      );
+      expect(await vfs.exists(`/proj/node_modules/${name}/package.json`)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('ensure keeps a same-project covering lock and reinstalls from the real tarball cache', async () => {
     const vfs = new MemoryVfs();
     await seedProject(vfs);

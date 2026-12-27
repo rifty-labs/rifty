@@ -6,7 +6,7 @@ import { generateHostScript } from './generate-host-script.mjs';
 
 /** Names `hooked-loading-file.ts` hands over, by the module they are imported from. */
 const HOST = {
-  '@riftydev/io': ['Buffer', 'NotImplementedError'],
+  '@riftydev/io': ['Buffer'],
   '@riftydev/vfs/internal': ['isAbsolute', 'joinPath'],
   '../builtins/module.ts': ['isLoaderBuiltin'],
   '../builtins/process.ts': ['getProcessCwd'],
@@ -14,13 +14,14 @@ const HOST = {
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError'],
   '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath'],
-  './cjs-cache.ts': ['CJS_CACHE_MISS'],
+  './cjs-cache.ts': ['CJS_CACHE_MISS', 'visibleModule'],
   './cjs.ts': ['compileCjsSource', 'registeredExtension'],
   './errors.ts': ['ModuleLoadError'],
   './import-format-gap.ts': ['refuseImportFormat'],
   './import-url.ts': ['fileUrlToVfsPath'],
+  './json-module.ts': ['parseJsonModule'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname'],
+  './resolved-module-read.ts': ['isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
   './resolver-profile.ts': ['withConditions'],
 };
 

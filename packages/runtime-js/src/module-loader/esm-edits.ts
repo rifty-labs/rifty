@@ -40,6 +40,22 @@ export interface AppliedEdits {
   readonly body: string;
   /** Where the body's columns leave the source's: `[line, column, moved right by]…`, in order. */
   readonly columnShifts: readonly number[];
+  readonly undo: Undo;
+}
+
+/** `[at, length, source]…`, in order: what stands in the body at `at`, and what stood there. */
+export type Undo = readonly (number | string)[];
+
+/** The source of the body that `text` has from `start` to `end`. */
+export function original(text: string, undo: Undo, start = 0, end = text.length): string {
+  let source = '';
+  let from = start;
+  for (let i = 0; i < undo.length; i += 3) {
+    const at = start + (undo[i] as number);
+    source += (apply(slice, text, [from, at]) as string) + (undo[i + 2] as string);
+    from = at + (undo[i + 1] as number);
+  }
+  return source + (apply(slice, text, [from, end]) as string);
 }
 
 interface Ranked {
@@ -123,12 +139,13 @@ export function applyEdits(
   return {
     body: out.body,
     columnShifts: asArray(out.columnShifts),
+    undo: out.undo,
   };
 }
 
 const { apply } = Reflect;
 const { stringify } = JSON;
-const { replaceAll } = String.prototype;
+const { replaceAll, slice } = String.prototype;
 /** A line end JSON leaves in a string would end a line of the body. */
 export function stringLiteral(value: string): string {
   const text = apply(replaceAll, stringify(value), ['\u2028', '\\u2028']) as string;
@@ -150,6 +167,7 @@ class Output {
   /** `body` ends in a CR. Kept, not read off it: an index would flatten the growing string. */
   private afterCR = false;
   readonly columnShifts = list<number>();
+  readonly undo = list<number | string>();
   private cursor = 0;
   /** The current line, 1-based, the same in the body and in the source, and where each starts it. */
   private line = 1;
@@ -176,15 +194,26 @@ class Output {
 
   /** A CR and an LF the source had apart stay two line ends. */
   private separate(next: string | undefined): void {
-    if (next === '\n' && this.afterCR) this.body += ' ';
+    if (next === '\n' && this.afterCR) this.put(' ', '');
   }
 
   /** Text of the transform's own. */
   generated(text: string): void {
     if (lineEndFrom(text, 0) !== null)
       throw new Error(`internal: ESM edit ${JSON.stringify(text)} moves lines`);
-    this.body += text;
+    this.put(text, '');
     if (text !== '') this.afterCR = false;
+  }
+
+  /** `text` where the source has `source`. */
+  private put(text: string, source: string): void {
+    const { undo } = this;
+    if (text !== '' || source !== '') {
+      undo[undo.length] = this.body.length;
+      undo[undo.length] = text.length;
+      undo[undo.length] = source;
+    }
+    this.body += text;
   }
 
   /** `text`, whose last character is at the source's `start` when that is on this line. */
@@ -197,6 +226,7 @@ class Output {
 
   /** `text` in place of the range. */
   replace({ start, end: to, text, read, call }: EsmReplacement): void {
+    this.put('', this.text.slice(start, to));
     this.generated(text.slice(0, read));
     if (read !== undefined) {
       this.shiftTo(start, 0);
@@ -208,7 +238,7 @@ class Output {
     }
     this.advance(to, (end) => {
       this.separate(end[0]);
-      this.body += end[0];
+      this.put(end[0], '');
       this.afterCR = end[0] === '\r';
       return this.body.length;
     });

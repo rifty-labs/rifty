@@ -1,4 +1,4 @@
-import { NotImplementedError, fetchHost } from '@riftydev/io/internal/primitives';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Registry client. Pluggable fetcher so tests can mock.
  *
@@ -135,14 +135,6 @@ export interface PackageRegistry {
   ): Promise<Uint8Array>;
 }
 
-/** npm would send a login there. The gap is rifty's, not the registry's: it stops an install that can
- * do without the package too. */
-export class RegistryKeyRefusal extends NotImplementedError {
-  constructor(hint: string) {
-    super('npm.registry-key', hint);
-  }
-}
-
 function registryAbort(signal: AbortSignal, label: string): Error {
   return signal.reason instanceof Error ? signal.reason : new Error(`${label}: aborted`);
 }
@@ -183,8 +175,25 @@ function retryDelayMs(attempt: number, response: Response | undefined): number {
 
 const packumentDecoder = new TextDecoder('utf-8');
 
-const refused = (what: string, { status }: Response) =>
-  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), { code: `E${status}` });
+/** `origin`: whose answer it is, after redirects; the whole address may be signed. */
+const refused = (what: string, { status, url }: Response) =>
+  Object.assign(new Error(`Failed to fetch ${what}: ${status}`), {
+    code: `E${status}`,
+    ...(url && { origin: new URL(url).origin }),
+  });
+
+/** Refused, and the project's settings have a key that was not sent: npm would have the package. An
+ * install that goes on without it warns. */
+export class KeyNotSentError extends Error {
+  override readonly name = 'KeyNotSentError';
+  constructor(
+    readonly packageName: string,
+    message: string,
+    options: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
 
 export class RegistryClient implements PackageRegistry {
   readonly baseUrl: string;
@@ -279,8 +288,10 @@ export class RegistryClient implements PackageRegistry {
     ) {
       throw new TypeError('registry tarball maxBytes must be a positive safe integer');
     }
-    const result = await this.fetchBytesWithRetry(tarballUrl, `tarball ${tarballUrl}`, options);
-    if (!result.ok) throw refused(`tarball ${tarballUrl}`, result.response);
+    // A signed address has its key in the query.
+    const what = `tarball ${tarballUrl.replace(/[?#].*/s, '')}`;
+    const result = await this.fetchBytesWithRetry(tarballUrl, what, options);
+    if (!result.ok) throw refused(what, result.response);
     return result.bytes;
   }
 }

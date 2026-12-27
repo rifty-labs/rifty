@@ -13,7 +13,7 @@ export interface PlaygroundAgentOptions {
   readonly context: PlaygroundAppProjectContext;
   readonly terminalUi: PlaygroundTerminalUi;
   readonly preview: () => PreviewPanelTarget | undefined;
-  readonly showTerminal: () => void;
+  readonly showTerminal: (signal?: AbortSignal) => Promise<void>;
 }
 
 export function createPlaygroundAgentHost(options: PlaygroundAgentOptions): AgentHost {
@@ -44,7 +44,8 @@ export function createPlaygroundAgentHost(options: PlaygroundAgentOptions): Agen
     signal?.throwIfAborted();
     const { id, terminal } = ensureTerminal();
     options.terminalUi.select(id);
-    options.showTerminal();
+    await options.showTerminal(signal);
+    signal?.throwIfAborted();
     let stdout = '';
     let stderr = '';
     const detach = terminal.attach((chunk, stream) => {

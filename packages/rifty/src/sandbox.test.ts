@@ -985,8 +985,10 @@ describe('createSandbox', () => {
       { workerUrl: 'w' },
       deps({ spawn: () => fakeRuntime(onDispose) }),
     );
-    sandbox.dispose();
+    const disposing = sandbox.dispose();
+    // Generic mode: let go within the call; the page-realm VFS has nothing to wait for.
     expect(onDispose).toHaveBeenCalledOnce();
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
   });
 
   it('falls back to options.logger when deps.logger is absent', async () => {

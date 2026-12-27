@@ -283,13 +283,9 @@ test("the no-COI toolchain carries the builtins of a COI project in the same ord
       ...IMPORT_GLOBALS,
       ...NODE_ONLY_GLOBALS,
       ...TOOLCHAIN_GLOBALS,
+      // Without isolation the browser hides it (ADR-0694).
+      ...(coi ? [] : ['SharedArrayBuffer']),
     ]);
-    for (const list of children)
-      expectGlobals(
-        list,
-        TOOLCHAIN_GLOBALS,
-        // The page has none without cross-origin isolation.
-        coi ? ['Navigator'] : ['Navigator', 'SharedArrayBuffer'],
-      );
+    for (const list of children) expectGlobals(list, TOOLCHAIN_GLOBALS, ['Navigator']);
   }
 });
