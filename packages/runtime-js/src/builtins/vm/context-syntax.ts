@@ -101,7 +101,7 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
   const at = (start: number, token = TOKEN) =>
     [start, start + (token.exec(code.slice(start))?.[0].length ?? 0)] as const;
   const next = skip(pos);
-  const before = tokens.findLast(({ end }) => end <= pos);
+  const before = tokens.filter(({ end }) => end <= pos).at(-1);
   const near = [at(next), before && ([before.start, before.end] as const), at(skip(at(next)[1]))];
   const find = (wanted: (text: string) => boolean) =>
     near.find((place) => place && wanted(code.slice(place[0])));
@@ -135,7 +135,7 @@ function marked(message: string, code: string, { pos, tokens }: Stop): readonly 
   if (message.startsWith('Invalid regular expression'))
     return at(code.lastIndexOf('/', pos - 1), message.includes(': /') ? REGEXP : /^./);
   // A number with a name behind it, a name up to its bad escape.
-  const illegal = /(?:(?<![\w$])\d+(?=\\?$)|[\w$]*\\$)/.exec(code.slice(0, pos));
+  const illegal = /(?<![\w$])(?:\d+(?=\\?$)|[\w$]*\\$)/.exec(code.slice(0, pos));
   return illegal ? [illegal.index, illegal.index + illegal[0].length] : at(next);
 }
 
