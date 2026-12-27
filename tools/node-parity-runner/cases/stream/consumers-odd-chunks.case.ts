@@ -40,17 +40,12 @@ const shown = async (value) => {
       }
       console.log(name, how, line);
     }
-  // A BYOB reader's view, used again for the next read: its buffer moved on.
+  // A view whose buffer moved on before the next chunk, as a BYOB reader's does.
   const again = async function* () {
-    const source = new ReadableStream({
-      type: 'bytes',
-      start(controller) { controller.enqueue(new Uint8Array([65, 66])); controller.enqueue(new Uint8Array([67, 68])); controller.close(); },
-    });
-    const reader = source.getReader({ mode: 'byob' });
-    let view = new Uint8Array(2);
-    for (let i = 0; i < 2; i++) {
-      view = (await reader.read(view)).value;
+    for (const bytes of [[65, 66], [67, 68]]) {
+      const view = new Uint8Array(bytes);
       yield view;
+      view.buffer.transfer();
     }
   };
   for (const how of ['text', 'bytes', 'arrayBuffer', 'buffer', 'blob'])
