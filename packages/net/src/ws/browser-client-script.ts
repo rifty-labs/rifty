@@ -603,6 +603,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // server: its parent or opener puts this script in, before any of its own.
   var listen = EventTarget.prototype.addEventListener;
   var observer;
+  var refused = false;
   function enter(win) {
     // What cannot be read is another site's.
     try {
@@ -614,7 +615,11 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // Runs no script, and says so in the console.
       if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;
       var script = doc.createElementNS('http://www.w3.org/1999/xhtml', 'script');
+      // Once: a page's Trusted Types refuse it, and each time they tell the console.
+      if (refused) return;
+      refused = true;
       script.textContent = '(' + install + ')();';
+      refused = false;
       (doc.head || doc.documentElement || doc).append(script);
       script.remove();
     } catch (_) {}

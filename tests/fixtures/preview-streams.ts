@@ -38,14 +38,13 @@ export const previewDocumentsInNode = (browser: Browser) =>
 export async function prefetchedByRules(page: Page, url: string): Promise<unknown> {
   const tab = await page.context().newPage();
   await tab.goto(new URL('empty', url).href);
-  await tab.evaluate(() => {
+  await tab.evaluate(async () => {
     const rules = document.createElement('script');
     rules.type = 'speculationrules';
     rules.text = JSON.stringify({ prefetch: [{ urls: ['child'], eagerness: 'immediate' }] });
     document.head.append(rules);
+    await fetch('prefetched');
   });
-  // Of the rules nothing tells.
-  await tab.waitForTimeout(1_000);
   await tab.evaluate(() => {
     location.href = 'child';
   });

@@ -34,6 +34,7 @@ const answers = {
 };
 
 const rest = Promise.withResolvers();
+const prefetched = Promise.withResolvers();
 http
   .createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
@@ -52,7 +53,10 @@ http
     else if (pathname === '/answer') send(...answers[searchParams.get('name')]);
     else if (pathname === '/plain') send('application/json', JSON.stringify(child));
     else if (pathname === '/empty') send(HTML, '<!doctype html><title>empty</title>');
+    // Of a prefetch by rules nothing tells the page.
+    else if (pathname === '/prefetched') prefetched.promise.then(() => res.end());
     else if (pathname === '/child') {
+      if (req.headers['sec-purpose']) prefetched.resolve();
       const fresh = searchParams.has('fresh');
       const caching = { 'cache-control': fresh ? 'max-age=600' : 'no-cache' };
       if (!fresh && req.headers['if-none-match'] === '"e1"')
