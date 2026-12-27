@@ -13,6 +13,7 @@ import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
+import * as portClaims from './port-claim.ts';
 import { __resetPortClaims } from './port-claim.ts';
 import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
 
@@ -33,8 +34,11 @@ function siblingOwner(port: number): BroadcastChannel {
   return channel;
 }
 
+const claimWindowMs = portClaims.getDefaultClaimWindowMs();
+
 afterEach(() => {
   vi.useRealTimers();
+  portClaims.setDefaultClaimWindowMs(claimWindowMs);
   __resetPortClaims();
   for (const port of listPorts()) unregisterPort(port);
 });
@@ -87,12 +91,25 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
   });
 
   it('a request waiting for a bind its program ended in is one left open', async () => {
+    const port = 7424;
     const program = openProgramNet();
-    createServer().listen(7424);
-    const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
-    await new Promise((sent) => setTimeout(sent, 10));
-    expect(program.end()).toBe(true);
-    asking.destroy();
+    // Keep the bind pending past the test timeout. Only the request may mark it asked.
+    portClaims.setDefaultClaimWindowMs(60_000);
+    createServer().listen(port);
+    const claimWon = vi.spyOn(portClaims, 'claimWon');
+    const asking = http.get(`http://127.0.0.1:${port}`).on('error', () => {});
+    const closed = new Promise<void>((resolve) => asking.once('close', () => resolve()));
+    try {
+      // 'finish' runs on connect, before dispatch asks for the bind's outcome.
+      await vi.waitFor(() => expect(claimWon).toHaveBeenCalledWith(port), 5_000);
+      expect(portClaims.isPortClaimed(port)).toBe(true);
+      expect(program.end()).toBe(true);
+    } finally {
+      claimWon.mockRestore();
+      if (portClaims.isPortClaimed(port)) program.end();
+      asking.destroy();
+      await closed;
+    }
   });
 
   it('a request made in the turn of listen() reaches the server, as in Node', async () => {
