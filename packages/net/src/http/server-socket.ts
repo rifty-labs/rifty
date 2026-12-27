@@ -62,6 +62,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
   /** The response is closed; the program may read its upload on. */
   #released = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #expire = (): void => {};
   #unread: ReturnType<typeof setTimeout> | undefined;
   /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
   readonly #held: { run: Done }[] = [];
@@ -238,6 +239,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
+    // In the async context of this call, whoever moves the bytes.
+    this.#expire = bindFrame(() => void this.emit('timeout'));
     ServerSocket.activity(this);
     return this;
   }
@@ -246,7 +249,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
   static activity(socket: ServerSocket): boolean {
     clearTimeout(socket.#timer);
     if (socket.timeout && !socket.destroyed) {
-      socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
+      socket.#timer = setTimeout(socket.#expire, socket.timeout);
       socket.#timer.unref?.();
     }
     return !socket.destroyed;

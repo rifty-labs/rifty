@@ -144,6 +144,7 @@ export class PathSocket extends Duplex {
   #ref = true;
   #release: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #expire = (): void => {};
   #written = 0;
   /** What the peer has room for. */
   #room = 0;
@@ -418,6 +419,8 @@ export class PathSocket extends Duplex {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
+    // In the async context of this call, whoever moves the bytes.
+    this.#expire = bindFrame(() => void this.emit('timeout'));
     this.#activity();
     return this;
   }
@@ -425,7 +428,7 @@ export class PathSocket extends Duplex {
   #activity(): void {
     clearTimeout(this.#timer);
     if (this.timeout === 0 || this.destroyed) return;
-    this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+    this.#timer = setTimeout(this.#expire, this.timeout);
     this.#timer.unref?.();
   }
 

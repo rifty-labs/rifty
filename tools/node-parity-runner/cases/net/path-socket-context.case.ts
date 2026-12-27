@@ -31,6 +31,16 @@ export default {
         later(() => S.run('killer', () => { s.destroy(); later(() => c.destroy()); }));
       },
       'timed out': (s) => S.run('setter', () => s.setTimeout(20, () => s.destroy())),
+      'timed out after another wrote': (s, c) => {
+        S.run('setter', () => s.setTimeout(20, () => s.destroy()));
+        S.run('server setter', () => c.setTimeout(10, () => {}));
+        S.run('writer', () => { s.write('x'); c.write('x'); });
+      },
+      'timed out under a write that got on': (s, c) => {
+        c.on('data', () => c.bytesRead > 125000 && c.pause());
+        S.run('setter', () => s.setTimeout(100, () => { s.destroy(); c.destroy(); }));
+        S.run('writer', () => s.write(Buffer.alloc(1000000), () => s.seen('write')));
+      },
       'its server destroys it': (s, c) => S.run('killer', () => c.destroy()),
     };
     (async () => {
@@ -45,7 +55,7 @@ export default {
         let accepted;
         const got = new Promise((done) => { accepted = done; });
         const server = net.createServer((c) => accepted(c));
-        await new Promise((done) => server.listen('./context.sock', done));
+        await new Promise((done) => S.run('listener', () => server.listen('./context.sock', done)));
         const s = S.run('connect', () => net.connect('./context.sock'));
         const ends = [watch(s, '')];
         const c = await got;
