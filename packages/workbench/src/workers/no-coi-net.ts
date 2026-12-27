@@ -29,7 +29,7 @@ export const noCoiNet = {
 export type NoCoiNet = typeof noCoiNet;
 
 /** The page shows what any program here serves, a process of one too (ADR-0694). */
-function tellPorts(): void {
+function tellPorts(post: (ports: readonly number[]) => void): void {
   const children = noCoiChildPorts();
   watchOpenPorts({
     listPorts: () => [...new Set([...listPorts(), ...children.list()])].sort((a, b) => a - b),
@@ -41,7 +41,7 @@ function tellPorts(): void {
         theirs();
       };
     },
-    post: (ports) => self.postMessage({ type: 'toolchain-ports', ports }),
+    post,
   });
 }
 

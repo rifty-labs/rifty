@@ -67,7 +67,6 @@ export function install(list: NoCoiOwnerProgramList) {
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
   markSharedRealm();
   list.installShell();
-  list.net?.tellPorts();
   const runtime = createRuntimeProgram();
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);

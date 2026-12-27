@@ -109,7 +109,9 @@ function fetchProgram(): void {
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    return module.install();
+    const ready = module.install();
+    ready.net?.tellPorts((ports) => self.postMessage({ type: 'toolchain-ports', ports }));
+    return ready;
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
