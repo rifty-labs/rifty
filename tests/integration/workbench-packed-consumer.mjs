@@ -64,7 +64,7 @@ import {
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const surfaceOnly = process.argv.includes('--surface-only');
-// --with-budgets: both proofs (surface + budgets, then the journey) from one build and one pack
+// --with-budgets: surface, Workbench and React journeys from one build and one pack
 // of the union closure; each still installs its own fixture from its own closure's registry.
 const withBudgets = process.argv.includes('--with-budgets');
 if (withBudgets && surfaceOnly) throw new Error('--with-budgets runs the surface proof itself');
@@ -73,6 +73,7 @@ if (checkBudgets && !surfaceOnly && !withBudgets) {
   throw new Error('--check-budgets requires --surface-only');
 }
 const embedOnly = process.argv.includes('--embed-only');
+if (embedOnly && (surfaceOnly || withBudgets)) throw new Error('--embed-only must run alone');
 const proofs = embedOnly
   ? ['embed']
   : surfaceOnly
@@ -289,7 +290,7 @@ async function externalDependencyClosure(workspaceClosure, fixtureRoot) {
     ...(fixtureManifest.devDependencies ?? {}),
   }).filter(([name]) => !name.startsWith('@riftydev/'));
   const fixtureContexts = [
-    fixtureRoot,
+    ...(fixtureRoot === fixtureRoots.embed ? [fixtureRoot] : []),
     repoRoot,
     resolve(repoRoot, 'apps/playground'),
     ...workspaceClosure.map(([, workspacePackage]) => workspacePackage.dir),
@@ -1154,10 +1155,12 @@ async function installConsumer(plan, tempRoot, workspaceTarballs, externalTarbal
     tempRoot,
     proofs.length === 1 ? 'consumer' : `consumer-${plan.proof}`,
   );
-  await cp(fixtureRoots[plan.proof], consumerRoot, {
+  const fixture = fixtureRoots[plan.proof];
+  await cp(fixture, consumerRoot, {
     recursive: true,
     filter: (path) =>
-      !['node_modules', 'dist', 'public'].includes(basename(path)) || plan.proof !== 'embed',
+      plan.proof !== 'embed' ||
+      !/^(node_modules|dist|public|\.env.*)$/u.test(relative(fixture, path)),
   });
   // Only this proof's closure: the same first-party deps and registry it had installing alone.
   const tarballs = new Map(
@@ -1257,18 +1260,36 @@ async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
   const registry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
   try {
-    const port = await reserveLoopbackPort();
-    const url = `http://127.0.0.1:${port}/`;
-    const server = startProcess(
-      resolve(consumerRoot, 'node_modules/.bin/vite'),
-      ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-      { cwd: consumerRoot, env: { RIFTY_REGISTRY_TARGET: registry.origin } },
-    );
-    try {
-      await waitForHttp(url, server, 30000);
-      await proveEmbed(url);
-    } finally {
-      await server.stop();
+    // React replays effects only in development. Exercise both from the same install.
+    for (const dev of [false, true]) {
+      const port = await reserveLoopbackPort();
+      const url = `http://127.0.0.1:${port}/`;
+      const server = startProcess(
+        resolve(consumerRoot, 'node_modules/.bin/vite'),
+        [
+          ...(dev ? [] : ['preview']),
+          '--host',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--strictPort',
+        ],
+        { cwd: consumerRoot, env: { RIFTY_REGISTRY_TARGET: registry.origin } },
+      );
+      try {
+        await waitForHttp(url, server, 30_000);
+        await proveEmbed(url, dev, { waitForHmrBridge, assertHmrProof });
+        if (!dev)
+          assert.ok(
+            registry.responses.some(
+              ({ kind, packageName, status }) =>
+                kind === 'tarball' && packageName === 'vite' && status === 200,
+            ),
+            'built host installed Vite from registry',
+          );
+      } finally {
+        await server.stop();
+      }
     }
   } finally {
     await registry.close();

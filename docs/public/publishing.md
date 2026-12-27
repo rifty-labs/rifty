@@ -11,17 +11,17 @@ Each publishable package exposes two views of its entry points:
 
 Build is `tsup` (`pnpm build:libs`). First-party `@riftydev/*` and external deps stay external (not re-bundled), so installing several `@riftydev/*` packages at the same version shares one copy of kernel/vfs singletons.
 
-## Publishable set (19 packages; a tag ships 17)
+## Publishable set (20 packages; a tag ships 18)
 
-- `packages/*` (17, including **`@riftydev/agent`** and the umbrella front door **`@riftydev/sdk`** — ADR-0436/0071); a tag ships 15 of them, not the two isolate packages (below)
+- `packages/*` (18, including **`@riftydev/react`**, **`@riftydev/agent`** and the umbrella front door **`@riftydev/sdk`** — ADR-0436/0071); a tag ships 16 of them, not the two isolate packages (below)
 - `@riftydev/shadow-registry` (in `tools/`, a runtime dep of `@riftydev/npm-client`)
 - `@riftydev/eddy` (in `services/`, the opt-in fast-install resolver service — ADR-0182; hand-authored build, see below)
 
-`apps/playground`, all test fixtures, and the workspace root `rifty-workspace` stay `private`. All published packages are under the `@riftydev` scope (the unscoped `rifty` name was blocked by npm as too similar to existing packages, so the umbrella ships as `@riftydev/sdk`).
+`apps/playground`, `apps/embed-example`, all test fixtures, and the workspace root `rifty-workspace` stay `private`. All published packages are under the `@riftydev` scope (the unscoped `rifty` name was blocked by npm as too similar to existing packages, so the umbrella ships as `@riftydev/sdk`).
 
 ### Isolate packages: manual draft channel, not in the tag
 
-`@riftydev/isolate-host` and `@riftydev/isolate-guest` are built and gated like the rest (`build:libs`, `check:third-party-notices`, `sync:publish` + `check:publish-config-drift`), but the tag's filter excludes them (`--filter '!@riftydev/isolate-*'`) until the isolate goal is release-ready — user's decision, relayed by the manager thread 2026-12-03 (kill condition: `docs/backlog/epics/isolate-host-npm-delivery/map.md`). Without it a tag would version and publish both. `pnpm -r publish` (pnpm 11.5.2, `recursivePublish`) publishes one package at a time in dependency order and stops at the first failure; names already out stay out. `isolate-guest` is 14th of 19 and not on npm, OIDC cannot create a name: the first 13 publish, then it fails, and `ts-language-service`, `sdk`, `workbench`, `agent`, `isolate-host` stay at the old version — a partial release. Once `isolate-guest` exists, `isolate-host` (19th) would go out as a stable `latest` over its hand draft. On npm today: `isolate-host` only as the hand draft `0.1.0-draft.1` (`latest` + `next`), `isolate-guest` absent. Drafts go by hand with `--only` (below, «A single package's draft prerelease by hand»); `first-publish.sh` without `--only` and `setup-trusted-publishers.sh` without `--only` skip both.
+`@riftydev/isolate-host` and `@riftydev/isolate-guest` are built and gated like the rest (`build:libs`, `check:third-party-notices`, `sync:publish` + `check:publish-config-drift`), but the tag's filter excludes them (`--filter '!@riftydev/isolate-*'`) until the isolate goal is release-ready — user's decision, relayed by the manager thread 2026-12-03 (kill condition: `docs/backlog/epics/isolate-host-npm-delivery/map.md`). Without it a tag would version and publish both. `pnpm -r publish` (pnpm 11.5.2, `recursivePublish`) publishes one package at a time in dependency order and stops at the first failure; names already out stay out. OIDC cannot create the missing `isolate-guest` name, so a tag would stop partway through the release. Once it exists, `isolate-host` would go out as a stable `latest` over its hand draft. On npm today: `isolate-host` only as the hand draft `0.1.0-draft.1` (`latest` + `next`), `isolate-guest` absent. Drafts go by hand with `--only` (below, «A single package's draft prerelease by hand»); `first-publish.sh` without `--only` and `setup-trusted-publishers.sh` without `--only` skip both.
 
 The filter is copied in `release.yml` (version + publish steps), `first-publish.sh`, `setup-trusted-publishers.sh` and the manual form below; `tools/checks/release-set.test.ts` runs it through `pnpm ls` and fails on a drifted copy, on a selection other than the built public packages minus the two, and on a released package depending on either.
 
@@ -29,7 +29,7 @@ To end the exclusion (each step before the next):
 
 1. Bootstrap `isolate-guest` with a token: `NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/isolate-guest` (`--dry-run` first). `isolate-host` already exists.
 2. Trusted publisher on both: `bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/isolate-guest`, then `--only @riftydev/isolate-host`.
-3. Remove `--filter '!@riftydev/isolate-*'` from every copy (the test names them in `COPIES`) and empty `EXCLUDED` (`= []`) in `tools/checks/release-set.test.ts`; update the counts and the isolate mentions here, in `README.md` §Packages («Seventeen names … in lockstep»), in the header comments of `release.yml`, `first-publish.sh`, `setup-trusted-publishers.sh`, in `packages/isolate-host/README.md` §Sandbox template, and in `tools/publishing/third-party-notices.mjs` (`PUBLISH_ROOTS`) — 19 names per tag.
+3. Remove `--filter '!@riftydev/isolate-*'` from every copy (the test names them in `COPIES`) and empty `EXCLUDED` (`= []`) in `tools/checks/release-set.test.ts`; update the counts and the isolate mentions here, in `README.md` §Packages («Seventeen names … in lockstep»), in the header comments of `release.yml`, `first-publish.sh`, `setup-trusted-publishers.sh`, in `packages/isolate-host/README.md` §Sandbox template, and in `tools/publishing/third-party-notices.mjs` (`PUBLISH_ROOTS`) — 20 names per tag.
 4. The next tag publishes both at the tag version on `latest`.
 
 Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow every copy to `--filter '!@riftydev/isolate-guest'` and `EXCLUDED` to `['@riftydev/isolate-guest']` (18 names per tag).
@@ -79,18 +79,18 @@ Each PR writes its entries as a fragment, one file per affected package: `<pkg d
 
 ## Releasing (automated, on a tag) — tokenless OIDC
 
-`.github/workflows/release.yml` triggers on a `v*` tag, rejects anything except stable SemVer `vX.Y.Z`, then: installs → fails on any unfolded changelog fragment → sets the version of every package it publishes to the tag → `pnpm build:libs` → `pnpm check:third-party-notices` → copies `LICENSE` into each package → `pnpm publish` filtered to **`./packages/*` minus `@riftydev/isolate-*` + `@riftydev/shadow-registry` + `@riftydev/eddy` only** (17 names) with `--access public --no-git-checks --provenance`. pnpm rewrites `workspace:*` to the tag version (at pack time, *before* the auth handshake) and applies each `publishConfig`.
+`.github/workflows/release.yml` triggers on a `v*` tag, rejects anything except stable SemVer `vX.Y.Z`, then: installs → fails on any unfolded changelog fragment → sets the version of every package it publishes to the tag → `pnpm build:libs` → `pnpm check:third-party-notices` → copies `LICENSE` into each package → `pnpm publish` filtered to **`./packages/*` minus `@riftydev/isolate-*` + `@riftydev/shadow-registry` + `@riftydev/eddy` only** (18 names) with `--access public --no-git-checks --provenance`. pnpm rewrites `workspace:*` to the tag version (at pack time, *before* the auth handshake) and applies each `publishConfig`.
 
 **No NPM_TOKEN.** Auth is **npm OIDC trusted publishing**: with `id-token: write`, pnpm mints a short-lived token from GitHub's OIDC and publishes with build provenance — no long-lived secret in the repo. The bootstrap below makes that work.
 
 > ⚠️ Never run a bare `pnpm -r publish`: the workspace also contains non-`private` integration fixtures (`tools/integration-fixtures/*`) that must never reach npm. Always use the scoped filter above.
 
-After each name's one-time token bootstrap and trusted-publisher setup, tagged releases ship the 17 names tokenlessly.
+After each name's one-time token bootstrap and trusted-publisher setup, tagged releases ship the 18 names tokenlessly.
 
-### After the tag: 17 of 17, then the GitHub Release
+### After the tag: 18 of 18, then the GitHub Release
 
-1. `release.yml` is green, and each of the 17 names has a line `✅ Published package` in one of the run's attempts. A re-run skips the versions that are already out, so its own log can have fewer.
-2. All 17 names answer from the registry: `npm view <pkg>@X.Y.Z version`. This can take up to an hour: for v0.13.0 the log had `@riftydev/workbench` published at 00:19:39 UTC, the registry's own time for it is 01:14:55 (`@riftydev/runtime-js`: 00:19:19 and 00:23:27). A `404` in that time is not a failed publish: wait, do not publish again.
+1. `release.yml` is green, and each of the 18 names has a line `✅ Published package` in one of the run's attempts. A re-run skips the versions that are already out, so its own log can have fewer.
+2. All 18 names answer from the registry: `npm view <pkg>@X.Y.Z version`. This can take up to an hour: for v0.13.0 the log had `@riftydev/workbench` published at 00:19:39 UTC, the registry's own time for it is 01:14:55 (`@riftydev/runtime-js`: 00:19:19 and 00:23:27). A `404` in that time is not a failed publish: wait, do not publish again.
 3. A clean install of the new version works in an empty directory outside the repo.
 4. Only then publish the GitHub Release: it tells people to install a version that must already be there.
 
@@ -109,7 +109,7 @@ setup-node uses **no `registry-url`** (it would write an `${NODE_AUTH_TOKEN}` pl
 ```bash
 # cut a release once the one-time setup below is done:
 git tag vX.Y.Z
-git push origin vX.Y.Z        # → release.yml builds & publishes the 17 packages, tokenless
+git push origin vX.Y.Z        # → release.yml builds & publishes the 18 packages, tokenless
 ```
 
 ## One-time setup (out of repo) — two phases
@@ -130,7 +130,7 @@ No CI secret needed. Since the names don't exist yet, a granular token can't pre
 
 ```bash
 pnpm install
-NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --dry-run   # packs the tag's 17, publishes nothing
+NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --dry-run   # packs the tag's 18, publishes nothing
 NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh             # the real publish
 ```
 
@@ -141,13 +141,12 @@ NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftyd
 NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/new-package
 ```
 
-For the agent's first publication, run the same scoped flow before its first
-tagged release:
+Before the first tag containing the React binding, bootstrap the name and configure trust with the scoped flow.
 
 ```bash
-NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/agent --dry-run
-NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/agent
-bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/agent
+NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/react --dry-run
+NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/react
+bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/react
 ```
 
 A single package's draft prerelease by hand (done for `@riftydev/isolate-host@0.1.0-draft.1`, 2026-11-25): set the version in that package's `package.json` only for the run (the repo keeps `0.1.0`; `release.yml` sets versions from the tag), pass `--tag next` — `pnpm publish` puts even a prerelease on `latest` without it — then `git checkout` the `package.json`. A new name's first version is its `latest` too, whatever `--tag` (seen: `latest` and `next` → `0.1.0-draft.1`). npm also adds a stub version `0.0.0-stage` ("placeholder for staged publishing") to a new name; the registry answered 404 for ~5 min after the publish succeeded.
@@ -170,7 +169,7 @@ pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@rifty
   publish --access public --no-git-checks
 ```
 
-The tag's 17 names now exist on the registry. Of the excluded two, `isolate-host` exists as a hand draft and `isolate-guest` not yet (§Isolate packages). Revoke the token after Phase 2.
+The tag's 18 names now exist on the registry. Of the excluded two, `isolate-host` exists as a hand draft and `isolate-guest` not yet (§Isolate packages). Revoke the token after Phase 2.
 
 ### Phase 2 — add a GitHub Actions trusted publisher to EACH package
 
@@ -184,7 +183,7 @@ On npmjs.com, for **each** published package → **Settings → Trusted Publishe
 | Environment | *(leave empty)* |
 | Allowed actions | tick **npm publish** |
 
-To skip the per-package toil: `bash tools/publishing/setup-trusted-publishers.sh` — idempotent, covers the tag's 17 names (the `release.yml` filter) via `npm trust github` (npm ≥ 11.15.0); `--only <name>` scopes a rerun. **Tokens don't work for trust ops** (granular + Bypass 2FA → 403, per npm docs) — the script needs an interactive `npm login` session in a real terminal. npm asks for 2FA only when its input and output are the terminal, and the script reads the trust list through a pipe: without a fresh confirmation that call fails (`EOTP`) and the script takes the package for one with no entry. So confirm first, in the same terminal: `npm trust list @riftydev/io --registry=https://registry.npmjs.org`, tick **"skip 2FA for 5 minutes"**, then start the script. The package must already exist either way (Phase 1).
+To skip the per-package toil: `bash tools/publishing/setup-trusted-publishers.sh` — idempotent, covers the tag's 18 names (the `release.yml` filter) via `npm trust github` (npm ≥ 11.15.0); `--only <name>` scopes a rerun. **Tokens don't work for trust ops** (granular + Bypass 2FA → 403, per npm docs) — the script needs an interactive `npm login` session in a real terminal. npm asks for 2FA only when its input and output are the terminal, and the script reads the trust list through a pipe: without a fresh confirmation that call fails (`EOTP`) and the script takes the package for one with no entry. So confirm first, in the same terminal: `npm trust list @riftydev/io --registry=https://registry.npmjs.org`, tick **"skip 2FA for 5 minutes"**, then start the script. The package must already exist either way (Phase 1).
 
 **A new entry lives 48 hours unless it publishes** (npm since 2026-10-02, [changelog][trust-expiry], [docs][trust-docs]). The first successful publish makes it permanent; without one it expires, can no longer be used or edited, and only a new entry helps. So run the script right before a tag, not in advance. The 17 entries for `rifty-labs/rifty` were made on 2026-12-07 and had never published: the publish step of v0.13.0 failed on the first package on 2026-12-23, and passed for all 17 once the entries were made anew. The log of the failure reads `Skipped OIDC: ERR_PNPM_AUTH_TOKEN_EXCHANGE … 404`, and `E404 … PUT …/@riftydev%2fio`.
 
@@ -195,7 +194,7 @@ To skip the per-package toil: `bash tools/publishing/setup-trusted-publishers.sh
 
 ### After that
 
-Every `git push origin vX.Y.Z` publishes the 17 packages tokenlessly via OIDC with provenance. **The repo must stay PUBLIC** — provenance silently emits nothing for a private repo.
+Every `git push origin vX.Y.Z` publishes the 18 packages tokenlessly via OIDC with provenance. **The repo must stay PUBLIC** — provenance silently emits nothing for a private repo.
 
 A `404`/`ENEEDAUTH` at publish almost always means: an expired trusted-publisher entry (§Phase 2), a field typo in it (owner / repo-name-only / workflow-filename / environment case), a missing `id-token: write`, a stray `NODE_AUTH_TOKEN`, or pnpm pinned below 11.1.3.
 

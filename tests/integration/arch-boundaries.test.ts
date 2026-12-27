@@ -100,14 +100,9 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
       'embed-example/src/main.ts': "import '../../io/src/index'; import '../../react/src/view';",
       'io/src/index.ts': 'export const x = 1;',
     });
-    const violations = (await runArch([root])).summary.violations;
-    expect(violations.map((v) => v.rule.name)).toEqual(
-      expect.arrayContaining([
-        'react-uses-workbench-root',
-        'embed-uses-public-entries',
-        'embed-uses-public-entries',
-      ]),
-    );
+    const rules = await ruleNames([root]);
+    expect(rules).toContain('react-uses-workbench-root');
+    expect(rules.filter((name) => name === 'embed-uses-public-entries')).toHaveLength(2);
   });
 
   it('flags an import cycle', async () => {

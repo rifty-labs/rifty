@@ -315,11 +315,11 @@ jobs:
       # light parallelism for speed needs the owner to survive concurrent boots.
       - if: matrix.lane == 'heavy' || matrix.lane == 'light'
         run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
-      # Both packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
-      # bundle budgets, then the Workbench consumer journey. Each installs its own fixture from
+      # Packed proofs from one build + pack (`--with-budgets`): toolchain surface + client
+      # bundle budgets, then the Workbench and React journeys. Each installs its own fixture from
       # its own closure's registry (the bytes it measured alone) and keeps its own verdict: one
-      # throwing still runs the other; a hang in either trips the one step bound, ≥2× the step on
-      # EPYC 7763 (~820 s).
+      # throwing still runs the rest. Shared timeout (before React, ~820 s on
+      # EPYC 7763).
       - name: Packed consumer + client bundle budgets
         if: matrix.lane == 'packed'
         timeout-minutes: 28

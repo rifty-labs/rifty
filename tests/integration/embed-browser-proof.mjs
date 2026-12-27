@@ -1,15 +1,117 @@
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
-export async function proveEmbed(url) {
+import { expectMissingTerminal } from './embed-dev-loop.mjs';
+
+const frame = 'iframe[title="Live preview"]';
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+async function unsupported(browser, url, isolated) {
+  const page = await browser.newPage();
+  const openings = [];
+  page.context().on('request', (request) => {
+    if (/\/(sw|owner-worker)\.js$/u.test(request.url())) openings.push(request.url());
+  });
+  if (isolated) {
+    await page.context().route('**/support-worker.js?*', (route) => route.abort());
+  } else {
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      const { 'cross-origin-embedder-policy': _policy, ...headers } = response.headers();
+      await route.fulfill({ response, headers });
+    });
+  }
+  await page.goto(url);
+  assert.equal(await page.evaluate(() => crossOriginIsolated), isolated);
+  await expect(page.getByText('This browser or deployment cannot run the project.')).toBeVisible({
+    timeout: 30_000,
+  });
+  assert.deepEqual(openings, []);
+  await expect(page.locator('button,iframe')).toHaveCount(0);
+  await page.close();
+}
+
+async function failedInstall(browser, url) {
+  const page = await browser.newPage();
+  const context = page.context();
+  const release = Promise.withResolvers();
+  let requested = false;
+  await context.route('**/npm-registry/vite', async (route) => {
+    requested = true;
+    await release.promise;
+    await route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+  await page.goto(url);
+  await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  release.resolve();
+  await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await page.close();
+}
+
+async function strictMode(browser, url) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.text().includes('Workbench close failed')) errors.push(message.text());
+  });
+  // Keep registration pending across unmount + immediate remount. Real SW,
+  // real owner, only the delivery of the first script is delayed.
+  let registration;
+  await context.route(
+    '**/sw.js',
+    (route) => {
+      registration = route;
+    },
+    { times: 1 },
+  );
+  await page.goto(url);
+  await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await registration.continue();
+
+  const app = page.frameLocator(frame).locator('#app');
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  const guest = await app.elementHandle();
+  await button(page, 'Wide preview').click();
+  await expect(page.locator(frame)).toHaveCSS('border-top-width', '4px');
+  assert.equal(await guest.evaluate((element) => element.isConnected), true);
+
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(other.getByRole('alert')).toContainText('WorkbenchOriginOccupiedError', {
+    timeout: 30_000,
+  });
+  await expect(other.locator('iframe')).toHaveCount(0);
+  await expect(app).toHaveText('Hello from rifty');
+  await other.close();
+
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await button(page, 'Close project').click();
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+export async function proveEmbed(url, dev, hmr) {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
-    page.on('pageerror', (error) => console.error(error));
-    await page.goto(url);
-    const preview = page.frameLocator('iframe[title="Live preview"]');
-    await preview.getByText('Hello from rifty', { exact: true }).waitFor({ timeout: 90000 });
-    assert.equal(await page.locator('iframe').count(), 1);
+    if (dev) return await strictMode(browser, url);
+    await unsupported(browser, url, false);
+    await unsupported(browser, url, true);
+    await failedInstall(browser, url);
+    await expectMissingTerminal(await browser.newPage(), url, hmr);
   } finally {
     await browser.close();
   }

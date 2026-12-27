@@ -44,9 +44,10 @@ class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error
 }
 
 function App() {
+  const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
   return (
-    <main className="workspace">
+    <main className={wide ? 'workspace wide' : 'workspace'}>
       <h1>Vite project</h1>
       <CapabilitiesGate
         probeBaseUrl="/rifty/"
@@ -55,6 +56,9 @@ function App() {
       >
         <button type="button" onClick={() => setOpen(!open)}>
           {open ? 'Close project' : 'Open project'}
+        </button>
+        <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
+          Wide preview
         </button>
         {open && (
           <ProjectBoundary>
