@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import { byteClients } from '../fixtures/byte-clients.ts';
+import { warned } from '../fixtures/outside-headers.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
@@ -51,13 +52,15 @@ test('undici, discord.js and raw sockets speak HTTP/1.1 as in Node', async ({ pa
       ...byteClients.commands,
       // Without the table of ports nothing tells one holder from the next.
       'node rebound.mjs': 'no answer\n',
-      [`node outside.mjs ${outsideOrigin(`http://localhost:${port}`)}`]: OUTSIDE,
+      [`node outside.mjs ${outsideOrigin(`http://localhost:${port}`)} 2> err.txt`]: OUTSIDE,
     };
     for (const [line, output] of Object.entries(commands)) {
       const run = await execLine(page, line);
       expect.soft(run.out.replaceAll('\r\n', '\n'), line).toBe(output);
       expect.soft(run.exit, line).toBe(0);
     }
+    const errors = (await execLine(page, 'cat err.txt')).out;
+    expect(warned(errors), errors).toEqual(['user-agent']);
   } finally {
     await closeOwner(page);
     outside.closeAllConnections();

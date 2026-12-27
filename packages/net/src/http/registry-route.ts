@@ -56,6 +56,9 @@ export async function fetchHttp(
     base.pathname = base.pathname.replace(/\/$/, '') + target.pathname;
     base.search = target.search;
     destination = base.href;
+    // The program's is of the address it asked, not of the one its request goes to.
+    headers.delete('host');
+    init.headers = [...headers];
     init.credentials = 'omit';
     init.referrerPolicy = 'no-referrer';
     init.redirect = 'manual';

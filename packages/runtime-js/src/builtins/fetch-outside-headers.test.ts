@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { outsideHeaders } from './fetch/outside-headers.ts';
+import { riftyProcess } from './process.ts';
+
+const url = new URL('http://api.example/x');
+const sent = (entries: [string, string][], to = url) => outsideHeaders('http.request', to, entries);
+
+/** The browser rows, with real clients: tests/browser-unit/outside-headers.spec.ts. */
+describe('headers of http.request outside the page', () => {
+  const emitWarning = vi.spyOn(riftyProcess, 'emitWarning').mockImplementation(() => {});
+  afterEach(() => {
+    emitWarning.mockClear();
+    // Each case is another program: what it was told of goes by its `stderr`.
+    riftyProcess.stderr = Object.create(riftyProcess.stderr);
+  });
+
+  it.each([
+    ['trailer', 'x-sum'],
+    ['upgrade', 'h2c'],
+    ['transfer-encoding', 'gzip, chunked'],
+  ])('refuses %s: %s', (name, value) => {
+    expect(() => sent([[name, value]])).toThrow(
+      `Not implemented: http.request.headers (${name}: ${value})`,
+    );
+  });
+
+  it.each([
+    ['Transfer-Encoding', 'chunked'],
+    ['connection', 'keep-alive'],
+    ['accept-encoding', 'gzip'],
+    ['sec-fetch-mode', 'cors'],
+    ['x-http-method-override', 'PATCH'],
+    ['x-own', '1'],
+  ])('leaves %s: %s to the browser without a word', (name, value) => {
+    expect(sent([[name, value]])).toEqual([[name, value]]);
+    expect(emitWarning).not.toHaveBeenCalled();
+  });
+
+  it.each(['cookie', 'origin', 'referer', 'user-agent', 'expect', 'te', 'proxy-connection'])(
+    'tells of %s once and sends the rest',
+    (name) => {
+      const entries: [string, string][] = [
+        [name, '1'],
+        ['x-own', '1'],
+      ];
+      for (const _ of [1, 2]) expect(sent(entries)).toEqual([['x-own', '1']]);
+      expect(emitWarning).toHaveBeenCalledTimes(1);
+      expect(emitWarning.mock.calls[0]?.[0]).toContain(`http.request: the '${name}' header`);
+    },
+  );
+
+  it.each([
+    ['http://api.example/x', 'api.example', false],
+    ['http://api.example/x', 'API.example:80', false],
+    ['https://api.example/x', 'api.example:443', false],
+    ['http://api.example:81/x', 'api.example:81', false],
+    ['http://api.example:81/x', 'api.example', true],
+    ['http://api.example/x', 'localhost:5173', true],
+  ])('%s with Host: %s', (to, host, told) => {
+    expect(sent([['Host', host]], new URL(to))).toEqual([]);
+    expect(emitWarning.mock.calls.map(([message]) => message)).toEqual(
+      told
+        ? [
+            `http.request: the 'host' header is not sent outside the sandbox: asked for '${host}', the browser sends '${new URL(to).host}', the URL's`,
+          ]
+        : [],
+    );
+  });
+});

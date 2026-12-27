@@ -80,7 +80,8 @@ const tokens = (value: string): string[] =>
     .split(',')
     .map((token) => token.trim());
 /** The connection's own: the browser frames what it sends itself. */
-const HOP = ['connection', 'content-length', 'host', 'keep-alive', 'te', 'transfer-encoding'];
+const FRAMING = ['connection', 'content-length', 'keep-alive', 'transfer-encoding'];
+const HOP = [...FRAMING, 'host', 'te'];
 
 /** Origin-form requests, one after another. */
 class Decoder {
@@ -222,10 +223,8 @@ class Decoder {
     });
     const all = (name: string) =>
       headers.filter(([key]) => key.toLowerCase() === name).map(([, value]) => value);
-    // The browser sends its own `Host`: another one, of a virtual host or for an address, would be lost.
-    if (kind === 'loopback') {
-      if (!all('host').length) throw refusal('host');
-    } else {
+    if (!all('host').length) throw refusal('host');
+    if (this.#registry) {
       const host = all('host').join().toLowerCase();
       const port = authority.port || (authority.protocol === 'https:' ? '443' : '80');
       if (host !== authority.host && host !== `${authority.hostname}:${port}`)
@@ -233,7 +232,7 @@ class Decoder {
     }
     const connection = tokens(all('connection').join());
     if (all('upgrade').length || connection.includes('upgrade')) throw refusal('upgrade');
-    if (all('expect').length) throw refusal('expect');
+    if ((this.#registry || kind === 'loopback') && all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
     const [coding, ...codings] = all('transfer-encoding');
@@ -257,7 +256,7 @@ class Decoder {
       headers:
         kind === 'loopback'
           ? headers
-          : headers.filter(([name]) => !HOP.includes(name.toLowerCase())),
+          : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
       close: connection.includes('close'),
       body,
     };

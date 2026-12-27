@@ -51,10 +51,6 @@ await failed('dot path', net.connect(port).end(request.replace('/', '/a/../b')))
 await failed('half', net.connect(port).end(request.slice(0, -2)));
 
 const host = 'db.example';
-await failed(
-  'another host',
-  net.connect(80, host).end('GET / HTTP/1.1\r\nHost: other.example\r\n\r\n'),
-);
 const to = (options) => () => tls.connect({ host, port: 443, servername: host, ...options });
 thrown('ca', to({ ca: 'PEM' }));
 thrown('cert', to({ cert: 'PEM', key: 'PEM' }));

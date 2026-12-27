@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { warned } from '../fixtures/outside-headers.ts';
 import { outsideUploads, uploadServer } from '../fixtures/outside-uploads.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { expect, test } from './fixtures/test.ts';
@@ -41,11 +42,11 @@ test('no-COI: http.request sends a body to an HTTP/1.1 host outside', async ({ p
         line: `node main.mjs ${outsideOrigin(`http://localhost:${port}`)}`,
       },
     );
-    expect(observed).toEqual({
+    expect({ ...observed, stderr: warned(observed.stderr) }, observed.stderr).toEqual({
       status: 'exited',
       exitCode: 0,
       stdout: outsideUploads.output,
-      stderr: '',
+      stderr: ['user-agent'],
     });
     expect(seen).not.toContain('/never');
   } finally {
