@@ -37,11 +37,12 @@ const KEPT = `
 
 /**
  * Once, before the first program of a realm: its `Function` (ADR-0641) and its names. For a Worker
- * rifty starts to run programs (ADR-0703); never in a page or the plain runtime Worker.
+ * rifty starts to run programs (ADR-0703); never in a page or the plain runtime Worker. `keepAssigned`:
+ * the embedder's own names stay, a main program's only way to something of its host's.
  */
-export function installGuestRealm(): void {
+export function installGuestRealm(keepAssigned = false): void {
   installRealmFunction();
-  hideBrowserGlobals(new Set(KEPT));
+  hideBrowserGlobals(new Set(KEPT), keepAssigned);
   if (browserGlobals() === globalThis) return;
   Object.defineProperty(globalThis, Symbol.toStringTag, { value: 'global', configurable: true });
 }

@@ -264,7 +264,8 @@ with live Node; these rows are every difference.
 | `Navigator` | ❌ | Missing in browsers: `navigator` is the browser's object (row "Guest `navigator`"; `backlog/runtime-js/browser-host-guest-navigator`) |
 | `SharedArrayBuffer` | ❌ | Missing on a page without cross-origin isolation: the browser has none there |
 
-A name the embedder puts on the global of such a Worker is not there either (a symbol, and a property that is not configurable, stay): pass the value to its programs in `env`.
+A name the embedder puts on the global of such a Worker is not there either (a symbol, and a property that is not configurable, stay): pass the value to its programs in `env`. In the main program without isolation it stays (ADR-0703): a name
+of the browser's does not, though the embedder's file set it.
 The Worker file behind `toolchain.workerUrl` may be the embedder's: its own lines run while the browser's names are there,
 later code of it and `runtime.eval` have Node's (`packages/rifty/README.md`, `tests/no-coi/no-coi-embedder-worker.spec.ts`).
 

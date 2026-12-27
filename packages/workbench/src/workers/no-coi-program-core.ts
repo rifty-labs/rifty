@@ -72,7 +72,7 @@ export function install(list: NoCoiOwnerProgramList) {
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
   // After what reads the browser's names, before the console's `require` (ADR-0703).
-  installGuestRealm();
+  installGuestRealm(true);
   const runtime = createRuntimeProgram();
   return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }

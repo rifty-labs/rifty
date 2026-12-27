@@ -182,7 +182,7 @@ the hashed files as well makes each child process wait for one more round trip.
 
 ### The global names in the Worker
 
-Once this Worker can run a program its global has Node's names only, as in Node: no `self`,
+Once this Worker can run a program its global has none of the browser's names, as in Node: no `self`,
 `postMessage`, `XMLHttpRequest` or `scheduler`. Every `runtime.eval` here waits for that, so it never sees
 them. A Worker file of your own that imports rifty's entry takes what it needs in its own lines,
 which run before:
@@ -192,6 +192,8 @@ import '@riftydev/workbench/no-coi-toolchain-worker';
 const { location, XMLHttpRequest } = self;
 ```
 
+What your file puts on `globalThis` under a name of its own (`globalThis.hostCall = …`) the main program and
+`runtime.eval` see; a child process does not. A browser name stays hidden though your file set it.
 A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use

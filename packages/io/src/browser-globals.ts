@@ -23,11 +23,36 @@ export function isWorker(): boolean {
   return (browserGlobals() as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== undefined;
 }
 
+/** A dedicated Worker's own members an assignment replaces: the value there is no sign of whose the name is. */
+const REPLACED = new Set([
+  'name',
+  'postMessage',
+  'close',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+]);
+const sourceOf = Function.prototype.toString;
+const isNative = (value: unknown, name: string): boolean =>
+  typeof value === 'function' &&
+  value.name.replace(/^[gs]et /u, '') === name &&
+  /\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(value));
+
+/**
+ * Whether an own property of the global is somebody's assignment, not the browser's: that has its names
+ * on the prototypes, not enumerable (an interface; so after an assignment too) or native by that name.
+ */
+function isAssigned(realm: object, name: string, property: PropertyDescriptor): boolean {
+  if (REPLACED.has(name) || name in Object.getPrototypeOf(realm)) return false;
+  const { get, set, value, enumerable } = property;
+  return get || set ? !isNative(get ?? set, name) : !!enumerable && !isNative(value, name);
+}
+
 /**
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
- * moves to {@link browserGlobals}, so a name a later Chromium adds goes too, and one the embedder put there.
+ * moves to {@link browserGlobals}, so a name a later Chromium adds goes too. One the embedder put there
+ * goes as well, or stays with `keepAssigned`.
  */
-export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
+export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned = false): void {
   const realm = globalThis;
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
   // An operation or accessor of the global runs on it; a constructor stays itself.
@@ -40,6 +65,7 @@ export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
     for (const name of Object.getOwnPropertyNames(owner)) {
       if (nodeNames.has(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
+      if (keepAssigned && owner === realm && isAssigned(realm, name, descriptor)) continue;
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
       const { value, get, set } = descriptor;

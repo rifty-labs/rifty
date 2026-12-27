@@ -21,3 +21,29 @@ console.log(JSON.stringify({
   );
   expect(JSON.parse(out)).toEqual({ extra: ['ª'], gone: [] });
 });
+
+// In a page's own words: `tests/no-coi/no-coi-embedder-worker.spec.ts`.
+it("with keepAssigned the embedder's stay and the browser's go, set by the embedder or not", () => {
+  const program = `
+const nodes = Object.getOwnPropertyNames(globalThis);
+class DedicatedWorkerGlobalScope {}
+Object.defineProperty(DedicatedWorkerGlobalScope.prototype, 'location', { value: 1, configurable: true, writable: true });
+Object.setPrototypeOf(globalThis, DedicatedWorkerGlobalScope.prototype);
+const own = (name, value, enumerable) =>
+  Object.defineProperty(globalThis, name, { value, enumerable, writable: true, configurable: true });
+own('WorkerGlobalScope', class {}, false);
+own('Request2D', class {}, false);
+own('join', Array.prototype.join, true);
+own('location', 2, true);
+own('postMessage', () => {}, true);
+Object.assign(globalThis, { hostCall() {}, hostJoin: Array.prototype.join, hostValue: 1 });
+const { installGuestRealm } = await import(${JSON.stringify(new URL('./guest-realm.ts', import.meta.url).href)});
+installGuestRealm(true);
+console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((name) => !nodes.includes(name))));`;
+  const out = execFileSync(
+    process.execPath,
+    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-'],
+    { input: program, encoding: 'utf8' },
+  );
+  expect(JSON.parse(out)).toEqual(['hostCall', 'hostJoin', 'hostValue', 'ª']);
+});
