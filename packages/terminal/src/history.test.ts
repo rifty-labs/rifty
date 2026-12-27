@@ -56,6 +56,41 @@ function fakeVfs(): TerminalHistoryVfs {
 }
 
 describe('terminal history store', () => {
+  it.each([
+    'npm i --//own.test/:_authToken=S3cret x',
+    'npm i --//own.test/:_authToken S3cret x',
+    'npm i "--//own.test/:_authToken=S3c ret"',
+    'npm i --"//own.test/:_authToken"=S3cret',
+    `npm i --_password='S3cret S3cret' x`,
+    'npm config set //own.test/:_authToken=S3cret',
+    'npm set //own.test/:_auth S3cret',
+    'env npm_config_//own.test/:_auth="S3cret" npm i',
+    'NPM_CONFIG__AUTH=S3cret npm i',
+    'git clone https://joe:S3cret@own.test/a',
+    'git clone https://S3cret@own.test/a',
+    'npm i --registry http://joe@corp.test:S3cret@own.test/',
+    'npm i --registry http://joe:a/S3cret@own.test/',
+  ])('a line that may hold a key is not kept: %s', (command) => {
+    const fs = fakeFs();
+    const other = record('npm i', baseRecord.startedAt);
+    saveTerminalHistory(fs, [record(command, baseRecord.startedAt), other]);
+    expect(new TextDecoder().decode(fs.readFileBytesSync(TERMINAL_HISTORY_PATH))).not.toContain(
+      'S3c',
+    );
+    expect(loadTerminalHistory(fs).map((item) => item.command)).toEqual(['npm i']);
+  });
+
+  it.each([
+    'npm i a@1 --registry http://own.test/a@b',
+    'curl http://localhost:3000/@vite/client',
+    'npm i @acme/a@1',
+    'git clone git@own.test:a/b',
+  ])('any other is: %s', (command) => {
+    const fs = fakeFs();
+    saveTerminalHistory(fs, [record(command, baseRecord.startedAt)]);
+    expect(loadTerminalHistory(fs)[0]?.command).toBe(command);
+  });
+
   it('loads empty history when the file is absent or malformed', () => {
     const fs = fakeFs();
     expect(loadTerminalHistory(fs)).toEqual([]);

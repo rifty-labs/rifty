@@ -16,7 +16,7 @@ import {
   install,
   unpackEddyBundle,
 } from '@riftydev/npm-client';
-import { type CommandContext, Shell } from '@riftydev/shell';
+import { Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
@@ -27,7 +27,10 @@ import {
   writeLearnedPin,
 } from '../../packages/workbench/src/glue/eddy-learned-pins.ts';
 import { installArtifactIdentity } from '../../packages/workbench/src/glue/install-artifact-identity.ts';
-import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
+import {
+  createTestNpmPackageAcquisitionAuthority,
+  readInstall,
+} from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import {
   type NpmShellCommandDeps,
   createNpmShellCommand as createProductionNpmShellCommand,
@@ -346,8 +349,7 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
         resolverUrl: 'https://eddy.invalid/resolve',
       };
       const authority = createTestNpmPackageAcquisitionAuthority(deps);
-      const sink = { write: () => {} };
-      const context: CommandContext = { cwd: '/proj', env: {}, stdout: sink, stderr: sink };
+      const { context } = await readInstall(vfs, '/proj');
       let caught: unknown;
 
       try {

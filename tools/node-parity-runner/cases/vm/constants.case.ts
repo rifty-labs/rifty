@@ -1,9 +1,8 @@
 /**
  * `vm.constants` is Node's data: a frozen null-prototype object of two symbols
  * (jsdom 30 reads `DONT_CONTEXTIFY` in `Window.js`). Options passed with
- * `DONT_CONTEXTIFY` validate as for any context object. The vanilla context
- * itself is a rifty ceiling (`packages/runtime-js/src/builtins/vm/dont-contextify-ceiling.test.ts`),
- * not parity.
+ * `DONT_CONTEXTIFY` validate as for any context object. The context
+ * itself is `vm/dont-contextify`.
  */
 import type { ParityCase } from '../../src/types.ts';
 

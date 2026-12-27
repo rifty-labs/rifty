@@ -20,6 +20,7 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { replicaRetry } from './fs-sync.ts';
+import { PERSIST_OPERATION_REPORT_TIMEOUT_MS } from './opfs-drain-scheduler.ts';
 import { decodeSegment } from './opfs-replica-codec.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
@@ -50,6 +51,7 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
         },
         close: async () => {
           disk.activity++;
+          if (disk.hold) await disk.hold;
           if (disk.refuse(this.name, next)) {
             disk.last = 'refused';
             throw new DOMException('refused', 'QuotaExceededError');
@@ -86,6 +88,7 @@ interface Segment {
   bytes: Uint8Array;
 }
 interface Disk {
+  hold?: Promise<void>;
   activity: number;
   /** The supplied clock at the first native write since cleared, and at the last refusal. */
   firstWriteAt?: number | undefined;
@@ -493,6 +496,56 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('reports queued writes at batch timeout and each retry immediately, but fences until the disk catches up', async () => {
+  vi.restoreAllMocks();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  let refuse = false;
+  const disk: Disk = {
+    activity: 0,
+    heads: [],
+    inFlight: 0,
+    refuse: () => {
+      if (!refuse) return false;
+      refuse = false;
+      return true;
+    },
+  };
+  const fs = await mount(files, disk);
+  const retry = replicaRetry(fs);
+  if (!retry) throw new Error('expected a replica');
+  fs.mkdirSync('/deps');
+  await fs.flush();
+  let release!: () => void;
+  disk.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (let i = 0; i < 1024; i++) fs.writeFileSync(`/deps/${i}`, Uint8Array.of(i));
+  const active = fs.flush();
+  fs.writeFileSync('/before', Uint8Array.of(1));
+  const queued = fs.flush();
+  await vi.advanceTimersByTimeAsync(PERSIST_OPERATION_REPORT_TIMEOUT_MS);
+  expect((await active).total).toBe(1025);
+  expect((await queued).anyFailure?.((path) => path === '/before')).toBe(true);
+  retry((path) => path.startsWith('/deps/'));
+  fs.writeFileSync('/after', Uint8Array.of(2));
+  let settled = false;
+  const fence = fs.fence().then(() => {
+    settled = true;
+  });
+  const blocked = await fs.flush();
+  expect(blocked.total).toBe(1026);
+  expect(blocked.failures.every((f) => f.message.includes('blocked behind timed out'))).toBe(true);
+  expect(settled).toBe(false);
+  refuse = true;
+  release();
+  await fence;
+  expect((await fs.flush()).total).toBe(0);
+  const live = walk(fs);
+  fs.closeAll();
+  const diskFs = await mount(files, disk);
+  expect(walk(diskFs)).toEqual(live);
 });
 
 it('a scoped retry restores the live replacement including a child already healed, past the failure sample', async () => {

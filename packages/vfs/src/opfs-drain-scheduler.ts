@@ -365,8 +365,12 @@ export class OpfsDrainScheduler {
         for (const held of this.gatherBytes.keys())
           if (held.startsWith(under)) this.countGathered(held);
       }
-      this.reportCapacityStarved();
-      if (this.activeCount > 0) return;
+      if (this.activeCount > 0) {
+        // The batch watchdog already reported the queue. Replica ops have no dependents.
+        const wedge = this.timedOutHolders.values().next().value;
+        if (wedge) this.reportBlocked(op, wedge.operation);
+        return;
+      }
       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
       if (this.gatherWait() > 0) this.armGather();
       else if (!this.batchScheduled) {
