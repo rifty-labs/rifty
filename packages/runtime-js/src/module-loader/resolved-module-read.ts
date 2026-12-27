@@ -61,7 +61,7 @@ export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
-  /** Query and hash of an ES module `import`ed under hooks: its URL has them, its path does not. */
+  /** Query and hash of an `import`'s specifier: the module's URL has them, its path does not. */
   readonly suffix?: string;
   /**
    * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`, a query); equal
