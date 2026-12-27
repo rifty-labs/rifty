@@ -82,6 +82,8 @@ export interface LoaderHooks {
   readonly loading: HookedLoading;
   /** The file `require`'s short way loads for a request, noted as in Node's `relativeResolveCache`. */
   read(parent: CjsModule, request: string, path: string): ResolvedModule;
+  /** The load of {@link read}'s file threw. */
+  forget(parent: CjsModule, request: string): void;
   /** {@link HookedLoading.remembers}, while the file is read. */
   remembers(parent: ModuleInstance, request: string): boolean;
   invalidate(id?: string): void;
@@ -90,6 +92,7 @@ export interface LoaderHooks {
 export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
   let loading: HookedLoading | undefined;
   const loadedBy = new Map<string, string>();
+  const keyOf = (parent: CjsModule, request: string) => `${parent.path}\0${request}`;
   return {
     get active() {
       return loading?.active === true;
@@ -101,9 +104,10 @@ export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
     },
     read(parent, request, path) {
       const file = seams.resolver.readResolved(path);
-      if (!(file.id in seams.Module._cache)) loadedBy.set(`${parent.path}\0${request}`, file.id);
+      if (!(file.id in seams.Module._cache)) loadedBy.set(keyOf(parent, request), file.id);
       return file;
     },
+    forget: (parent, request) => void loadedBy.delete(keyOf(parent, request)),
     remembers: (parent, request) => loading?.remembers(parent, request) === true,
     invalidate(id) {
       loading?.invalidate(id);

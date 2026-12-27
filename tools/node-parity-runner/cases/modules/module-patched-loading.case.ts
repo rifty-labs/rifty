@@ -26,6 +26,9 @@ module.exports = [before, require('./dep2'), () => { M._load = _load; }];`,
       'other/x.js': '',
       'asked/dep.js': "module.exports = 'dep';",
       'asked/loads.js': "module.exports = require('./dep');",
+      'asked/fails.js':
+        "if (!require('./state').ready) throw new Error('not yet'); module.exports = 'loads';",
+      'asked/state.js': '',
     },
     links: { 'node_modules/linked': '../other/node_modules/extra' },
   },
@@ -99,6 +102,9 @@ require.resolve('./asked/dep');
 require('./asked/loads');
 require(at('asked/dep.js'));
 require('linked');
+row('a load that throws', run(() => require('./asked/fails'))[2]);
+require('./asked/state').ready = true;
+row('is not remembered', ...under(M, '_resolveFilename', (resolve) => function (request) { return request === './asked/fails' ? at('lib/dep2.js') : resolve.apply(this, arguments); }, () => [run(() => require('./asked/fails.js')), run(() => require('./asked/fails'))]));
 row('remembered', ...under(M, '_resolveFilename', () => () => at('lib/dep2.js'), () => [run(() => require('./asked/dep')), run(() => require('./asked/loads')), run(() => require('linked')), run(() => M.createRequire(at('asked/x.js'))(at('asked/dep.js')))]));
 
 // Two tools over one another, the first gone first.

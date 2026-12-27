@@ -1,4 +1,4 @@
-import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
+import { NotImplementedError, createHttpBuiltins } from '@riftydev/io';
 import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
@@ -38,6 +38,7 @@ import { createLoaderHooks } from './hooked-loading-file.ts';
 import type { HookedLoadingSeams } from './hooked-loading.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
+import { loadBuiltinOrThrow } from './load-builtin.ts';
 import type {
   ModuleLoader,
   ModuleLoaderCore,
@@ -101,17 +102,6 @@ setSameRealmLoader(
   (store, cwd, overrides, childGlobal) =>
     createModuleLoaderCore(store, { cwd }, overrides, childGlobal).loader,
 );
-
-/**
- * Load a `node:`-prefixed builtin or throw `MODULE_NOT_FOUND`. Shared by sync
- * and async paths; deliberately returns raw CJS-shaped exports — the async path
- * materialises the record-owned namespace at the call site.
- */
-function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<string, unknown> {
-  const builtin = overrides?.get(id) ?? loadBuiltin(id);
-  if (!builtin) throw new ModuleLoadError('MODULE_NOT_FOUND', id, `Built-in '${id}' not found`);
-  return builtin;
-}
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -568,7 +558,15 @@ function createModuleLoaderCore(
         const cached = tryLoadCachedCjs(target.path, registry, cjsCache(), parent);
         if (cached !== CJS_CACHE_MISS) return cached;
       }
-      return deps.loadSync(hooks.read(parent, specifier, target.path), parent);
+      let ran = false;
+      try {
+        const exports = deps.loadSync(hooks.read(parent, specifier, target.path), parent);
+        ran = true;
+        return exports;
+      } finally {
+        // No `catch`: where it was thrown would be here.
+        if (!ran) hooks.forget(parent, specifier);
+      }
     }) as CjsRequire;
     req.resolve = createRequireResolve(resolveSeams, from, parent);
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
