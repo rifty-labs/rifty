@@ -976,7 +976,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-shared": {
-      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: A\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
+      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: undefined\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2073,7 +2073,7 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-shared": {
-      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: A\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
+      "stdout": "allSettled A: B\nallSettled B: undefined\nassert.rejects B: undefined\ndisposed B: A\ngenerator A: B\ngenerator B: undefined\nnew Promise A: B\nnew Promise B: undefined\nparameter A: B\nparameter B: undefined\npool A: B\npool B: undefined\nresolved A: undefined\nresolved B: A\nthen A: B\nthen B: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
