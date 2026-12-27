@@ -145,6 +145,11 @@ export class ModuleHookChains {
   #resolve: Registered[] = [];
   #load: Registered[] = [];
 
+  /** Whether a `load` hook is registered now. */
+  get loads(): boolean {
+    return this.#load.length > 0;
+  }
+
   register(hooks: unknown): object {
     // As Node, its destructuring of nothing is the error.
     const { resolve, load } = hooks as { readonly resolve?: unknown; readonly load?: unknown };

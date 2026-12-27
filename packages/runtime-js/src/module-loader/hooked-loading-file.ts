@@ -3,7 +3,7 @@
  * (`hooked-loading.ts` and `module-hooks.ts`, by `tools/publishing/generate-module-hooks.mjs`), one
  * file the program's first registration reads (ADR-0640). This is the part every loader carries.
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
 import { getProcessCwd } from '../builtins/process.ts';
@@ -12,7 +12,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { CJS_CACHE_MISS } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { hookedLoadingOver } from './hooked-loading-from-file.ts';
@@ -32,7 +32,6 @@ const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
 const host = () => ({
   ...globals,
   Buffer,
-  NotImplementedError,
   isAbsolute,
   joinPath,
   isLoaderBuiltin,
@@ -44,6 +43,7 @@ const host = () => ({
   URLConstructor,
   fileURLFromResolvedPath,
   CJS_CACHE_MISS,
+  visibleModule,
   compileCjsSource,
   registeredExtension,
   ModuleLoadError,

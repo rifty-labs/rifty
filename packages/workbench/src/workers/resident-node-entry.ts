@@ -20,6 +20,7 @@ import {
   exitNodeProcessAfterJobs,
   forgetSharedRealm,
   isNodeProcessExiting,
+  noCoiChildPorts,
   runNodeEntry,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
@@ -32,6 +33,11 @@ import { declaredGapCause } from './declared-gap-cause.ts';
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
+/** To listen, unless the caller gives another. */
+const LISTEN_LIMIT_MS = 30_000;
+/** To save what an ended program wrote. */
+const SAVE_LIMIT_MS = 10_000;
+
 export interface ResidentNodeEntryInput {
   readonly vfs: FsSync;
   readonly cwd: string;
@@ -41,7 +47,7 @@ export interface ResidentNodeEntryInput {
   readonly requestedPort: number;
   /** Before the process's end is told. `limit` rejects. */
   readonly saveWrites: (limit: Promise<never>) => Promise<void>;
-  readonly timeoutMs?: number;
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface StartedResidentNodeEntry {
@@ -56,12 +62,8 @@ function portInUseError(port: number): Error {
   return error;
 }
 
-function portOwnershipError(port: number, live = false): Error {
-  const error = new Error(
-    live
-      ? `resident port ${port} is not live for the selected installed bin`
-      : `resident port ${port} was not registered by the selected installed bin`,
-  );
+function portOwnershipError(port: number): Error {
+  const error = new Error(`resident port ${port} was not registered by the selected installed bin`);
   error.name = 'SandboxResidentPortOwnershipError';
   return error;
 }
@@ -116,6 +118,7 @@ async function rejectAtProcessEnd(
 async function waitForLivePort(
   port: number,
   owner: PortRegistrationOwner,
+  children: ReturnType<typeof noCoiChildPorts>,
   completion: Promise<void>,
   timeoutMs: number,
   saveWrites: ResidentNodeEntryInput['saveWrites'],
@@ -124,15 +127,20 @@ async function waitForLivePort(
   let unsubscribe: () => void = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
+  // Its children live on until what it wrote is saved: a port of theirs is no server of this program.
+  let over = false;
   // Storage that never answers must not hide the end.
   const saved = () =>
     saveWrites(
       new Promise((_, late) => {
-        const error = new Error(`storage did not take what it wrote last within ${timeoutMs} ms`);
-        hostSetTimeout(() => late(error), timeoutMs);
+        const error = new Error(
+          `storage did not take what it wrote last within ${SAVE_LIMIT_MS} ms`,
+        );
+        hostSetTimeout(() => late(error), SAVE_LIMIT_MS);
       }),
     );
   const ownPorts = () => listPorts().filter((open) => isPortRegisteredBy(open, owner));
+  const programPorts = () => [...new Set([...ownPorts(), ...children.list()])];
   const ended = rejectAtProcessEnd(
     completion,
     // Until it listens on the port asked for, the caller's limit ends the wait.
@@ -141,29 +149,41 @@ async function waitForLivePort(
   );
   try {
     await new Promise<void>((resolve, reject) => {
-      unsubscribe = onRegistryChange((changed, action, registeredOwner) => {
+      // A turn later: a port closed as it opened (the search for a free one) is not the server's.
+      const look = () =>
+        hostSetTimeout(() => {
+          if (!over && programPorts().includes(port)) resolve();
+        }, 0);
+      const forget = children.watch(look);
+      const own = onRegistryChange((changed, action, registeredOwner) => {
         if (action !== 'register' || changed !== port) return;
-        if (registeredOwner === owner) resolve();
+        if (registeredOwner === owner) look();
         else reject(portOwnershipError(port));
       });
+      unsubscribe = () => {
+        own();
+        forget();
+      };
       timer = hostSetTimeout(() => {
-        const others = ownPorts();
+        const others = programPorts();
         const listens = others.length === 0 ? '' : ` (it listens on ${others.join(', ')})`;
         reject(
-          new Error(`resident bin did not listen on port ${port} within ${timeoutMs}ms${listens}`),
+          new Error(
+            `resident bin did not listen on port ${port} within ${timeoutMs}ms${listens}; startBin's startupTimeoutMs gives it longer`,
+          ),
         );
       }, timeoutMs);
       ended.catch(async (end: unknown) => {
         if (settled) return;
+        over = true;
         hostClearTimeout(timer);
         await saved();
         reject(residentEnd(end, port));
       });
-      if (isPortRegisteredBy(port, owner)) resolve();
-      else if (listPorts().includes(port)) reject(portOwnershipError(port));
+      look();
+      if (listPorts().includes(port) && !ownPorts().includes(port))
+        reject(portOwnershipError(port));
     });
-    await Promise.resolve();
-    if (!isPortRegisteredBy(port, owner)) throw portOwnershipError(port, true);
   } finally {
     settled = true;
     unsubscribe();
@@ -195,6 +215,7 @@ export async function startResidentNodeEntry(
   forgetSharedRealm();
   setProcessCwd(input.cwd);
   const stderrWrite = riftyProcess.stderr.write;
+  const children = noCoiChildPorts();
   const completion = runNodeEntry({
     vfs: input.vfs,
     entryPath: input.entryPath,
@@ -207,8 +228,9 @@ export async function startResidentNodeEntry(
   return waitForLivePort(
     input.requestedPort,
     owner,
+    children,
     completion,
-    input.timeoutMs ?? 10_000,
+    input.timeoutMs ?? LISTEN_LIMIT_MS,
     input.saveWrites,
     stderrWrite,
   );

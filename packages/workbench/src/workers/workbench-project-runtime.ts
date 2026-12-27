@@ -72,6 +72,7 @@ export interface WorkbenchProjectRuntimeOptions {
   readonly packageConfig: OwnerPackageConfig;
   readonly authority: OwnerVfsAuthority;
   readonly packageState: OwnerPackageState;
+  readonly installOnRun?: boolean;
   readonly npm?: {
     readonly fs: FsSync;
     readonly prepare: (signal: AbortSignal) => Promise<void>;
@@ -302,7 +303,7 @@ export function createWorkbenchProjectRuntime(
     env: Record<string, string>,
     /** Absent: nobody's terminal, as an install script of a package. */
     ptySid: string | undefined,
-    shName?: string,
+    shellOrigin: NonNullable<OwnerNpmCommandOptions['shellOrigin']>,
   ): Shell => {
     const captureOrigin = createPreviewOriginCapture(ptySid);
     const childBinExecutor = createOwnerChildBinExecutor(
@@ -347,7 +348,7 @@ export function createWorkbenchProjectRuntime(
         [line, ...args].join(' '),
       );
     const shell = new Shell({
-      shName,
+      shName: shellOrigin === 'npm-script' ? 'sh' : undefined,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!originalNpm,
       ...(options.npm && !originalNpm
@@ -384,13 +385,23 @@ export function createWorkbenchProjectRuntime(
           });
         }
         // A script line is npm's `sh -c` line.
-        const nested = makeShell(ctx.cwd, { ...ctx.env }, ptySid, 'sh');
+        // A temporary install server belongs to npm, never to the runtime after &&.
+        const installing =
+          options.installOnRun &&
+          (ctx.env.npm_command === 'install' || ctx.env.npm_command === 'ci');
+        const nested = makeShell(
+          ctx.cwd,
+          { ...ctx.env },
+          installing ? undefined : ptySid,
+          'npm-script',
+        );
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;
       },
       {
         ...npmHost,
+        shellOrigin,
         ...(options.observeNpmOperation === undefined
           ? {}
           : { observeOperation: options.observeNpmOperation }),
@@ -481,14 +492,19 @@ export function createWorkbenchProjectRuntime(
       rename: async (from, to) => options.authority.renameSync(from, to),
       remove: async (path) => options.authority.rmSync(path, { recursive: true, force: true }),
       run: (line, at) =>
-        runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, undefined, 'sh'), line, at),
+        runCapturedShellCommand(
+          makeShell(at.cwd, { ...at.env }, undefined, 'npm-script'),
+          line,
+          at,
+        ),
       onSignal: onNpmSignal,
     },
   } satisfies OwnerNpmCommandOptions;
 
   const ptyServer = createPtyServer({
     send,
-    makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
+    makeShell: (seed, sid) =>
+      makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid, 'terminal'),
     prepareShell: originalNpm?.prepare,
     // A command's end admits what it gathered (ADR-0643), not waiting: back at the prompt its writes
     // are in the commit in flight or queued right behind it, as before gathering.

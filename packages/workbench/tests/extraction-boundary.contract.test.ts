@@ -445,7 +445,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 242 → 246 (ADR-0685): glue/npm-config/, npm's own reading of its settings (loader, bundle);
     // glue/npm-registries.ts and npm-config-get.ts; workers/opened-project-npm.ts, those of an
     // opened project; glue/connected-registry.ts went into the loader.
-    expect(packageProductionFiles).toHaveLength(246);
+    // 246 → 247 (ADR-0695): workers/owner-package-restore.ts, saved and deferred install recovery.
+    expect(packageProductionFiles).toHaveLength(247);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

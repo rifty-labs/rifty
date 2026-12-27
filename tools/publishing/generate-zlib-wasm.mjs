@@ -83,7 +83,6 @@ const BROTLI_EXPORTS = [
   'BrotliDecoderDecompressStream',
   'BrotliDecoderGetErrorCode',
   'BrotliDecoderErrorString',
-  'malloc',
   'free',
 ];
 const BROTLI_FLAGS = [
@@ -99,10 +98,23 @@ const BROTLI_FLAGS = [
  * - The one libc `exit` left is an "impossible" branch of a match finder: no WASI import for it.
  * - A failed allocation of the ring buffer is lost in the encoder: the input counts as read, and the
  *   call ends well with an empty stream. The state remembers it.
+ * - wasi-libc's malloc does not grow the memory by 2 GiB or more at once, and the ring buffer of a 2^30
+ *   window is a little over that: grown by 1 GiB first, it fits. Before the request: once one failed, a
+ *   retry fails too. Twice, as the first may take a free piece and grow nothing.
  */
-const BROTLI_PORT = `#include "c/enc/state.h"
+const BROTLI_PORT = `#include <stdlib.h>
+#include "c/enc/state.h"
 _Noreturn void exit(int code) { (void)code; __builtin_trap(); }
 int rifty_encoder_out_of_memory(const BrotliEncoderState* s) { return s->memory_manager_.is_oom; }
+void* __real_malloc(size_t size);
+__attribute__((export_name("malloc"))) void* __wrap_malloc(size_t size) {
+  if (size >= 1u << 31) {
+    void* hole = __real_malloc(1u << 30);
+    free(__real_malloc(1u << 30));
+    free(hole);
+  }
+  return __real_malloc(size);
+}
 `;
 const BROTLI_WASM_OPT = ['-Oz', '--strip-debug', '--strip-producers', '--strip-target-features'];
 // --strip-debug, not --strip-all: wasm-opt reads the enabled features from target_features.
@@ -112,7 +124,12 @@ const linkArgs = (names) => [
   ...names.map((e) => `-Wl,--export=${e}`),
 ];
 const LINK = linkArgs(EXPORTS);
-const BROTLI_LINK = ['-Wl,-z,stack-size=262144', '-Wl,--stack-first', ...linkArgs(BROTLI_EXPORTS)];
+const BROTLI_LINK = [
+  '-Wl,-z,stack-size=262144',
+  '-Wl,--stack-first',
+  '-Wl,--wrap=malloc',
+  ...linkArgs(BROTLI_EXPORTS),
+];
 /** binaryen (its JS/wasm build: one binary on every host), an explicit step after the link. */
 const WASM_OPT = ['-O3', '--strip-debug', '--strip-producers', '--strip-target-features'];
 /** Node test inputs the engine's tests read (Acceptance 1 corpus, 2 suite + lib/zlib.js). */

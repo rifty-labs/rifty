@@ -46,6 +46,7 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     installRegistry: undefined,
     fetch: fetchAbsent,
     portsHoldLoop: undefined,
+    watchPorts: undefined,
     prepareTwins: async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
   });
 }

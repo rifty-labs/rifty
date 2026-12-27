@@ -26,6 +26,7 @@ import {
   executeCjs,
   hasGuestHook,
   initialiseDetachedCjsRecord,
+  registeredExtension,
   rewriteCjsSource,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
@@ -174,6 +175,7 @@ function createModuleLoaderCore(
     cache: cjsCache,
     resolver,
     loadBuiltin: loadBuiltinForLoader,
+    runsAsJs: (path) => registeredExtension(path, deps) === '.js',
     reexport: (specifier, from) =>
       from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),
   });
@@ -196,7 +198,7 @@ function createModuleLoaderCore(
       const held = registry.get(filename);
       try {
         return executeCjs(
-          { id: filename, kind, source: '', packageRoot: null },
+          { id: filename, kind, source: '', packageRoot: null, hooked: false },
           {
             ...deps,
             // The module an `import` holds keeps its record.
@@ -222,13 +224,7 @@ function createModuleLoaderCore(
       return { ...(imported({ ...read, suffix }) as ResolvedModule), url };
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
-    staticNames(resolved) {
-      try {
-        cjsInterop.staticImportNames(resolved);
-      } catch {
-        // The import that needs the names reports it.
-      }
-    },
+    staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
   });
   const nodeModule = createLoaderModule({
     vfs,
@@ -425,6 +421,7 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    published: cjsInterop.published,
     precomputedCjs(source: string): CjsAnalysis | undefined {
       const pending = pendingAnalysis;
       pendingAnalysis = undefined;

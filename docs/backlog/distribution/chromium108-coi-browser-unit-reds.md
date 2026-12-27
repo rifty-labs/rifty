@@ -91,7 +91,7 @@ Not product, or not 108-specific:
 
 Not measured: Chromium 109–112 (113.0.5672.53, Playwright 1.33.0's `chromium-1060` per its `--version`,
 ran only `message-port-ref-keepalive{,.fault}` 11/11 and `streams-scenario` 21 + 1 declared skip); the
-no-COI lane on 108 (SDK import fails first, `runtime-js/chromium108-sdk-sync-wasm-import`); Edge; Linux.
+no-COI lane on 108 (its page stops at `vite build`, `runtime-js/chromium108-sdk-sync-wasm-import`); Edge; Linux.
 
 Related: the node-streams epic's unit 8 floor APIs (`epics/node-streams-as-in-node/map.md`).
 
