@@ -657,6 +657,7 @@ async function bootToolchainSandbox(
         resident = mountResidentPreview(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
+        live(); // a host's src setter may have disposed
       }
       const unflushedWrites = unflushedMarker;
       unflushedMarker = false;
