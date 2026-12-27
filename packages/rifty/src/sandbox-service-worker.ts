@@ -1,10 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import {
-  bridgeCrossRealmPreview,
-  getPreviewTransportError,
-  registerPort,
-  unregisterPort,
-} from '@riftydev/net';
+import { bridgeCrossRealmPreview, getPreviewTransportError } from '@riftydev/net/page';
 import {
   type SerializedRequest,
   type SerializedResponse,
@@ -157,8 +152,8 @@ export function previewCapability<T extends { readonly feature: string }>(
 
 /** Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. */
 export function mountToolchainPreview(port: number, ownerToken: string): () => void {
-  const bridge = bridgeCrossRealmPreview(port);
-  registerPort(port, bridge);
+  // Its Worker has no table of ports; the page may have one, of a Workbench.
+  const bridge = bridgeCrossRealmPreview(port, { table: false });
   const tearSw = setupPreviewBridge(
     async (request: SerializedRequest): Promise<SerializedResponse> => {
       const response = await bridge.dispatchStruct({
@@ -180,7 +175,6 @@ export function mountToolchainPreview(port: number, ownerToken: string): () => v
   );
   return (): void => {
     tearSw();
-    unregisterPort(port);
     bridge.dispose();
   };
 }

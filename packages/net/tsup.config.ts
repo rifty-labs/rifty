@@ -9,6 +9,7 @@ export default defineConfig({
     registry: 'src/registry.ts',
     'register-builtins': 'src/register-builtins.ts',
     https: 'src/https.ts',
+    page: 'src/page.ts',
     'sqlite/engine': 'src/sqlite/engine.ts',
     'sqlite/database-sync': 'src/sqlite/database-sync.ts',
     'sqlite/register-builtins': 'src/sqlite/register-builtins.ts',

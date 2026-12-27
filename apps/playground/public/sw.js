@@ -624,7 +624,8 @@
     if (request.headers.get("accept") !== "text/event-stream" || request.cache !== "no-store")
       return answer;
     if (answer.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === token) return Response.error();
-    const reader = answer.body?.getReader();
+    const type = answer.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    const reader = type === "text/event-stream" ? answer.body?.getReader() : void 0;
     if (reader === void 0) return answer;
     const body = new ReadableStream({
       async pull(controller) {

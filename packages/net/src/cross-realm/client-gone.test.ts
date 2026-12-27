@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HttpServer } from '../http/server.ts';
 import { createServer } from '../http/server.ts';
 import type { WebSocketUpgradeSocket } from '../http/upgrade-socket.ts';
@@ -8,7 +8,7 @@ import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { portName, requestSiblingRealm } from './loopback.ts';
 import { bridgeCrossRealmPreview } from './preview-port.ts';
-import { REALM_LOCK_PREFIX } from './realm-life.ts';
+import { REALM, REALM_LOCK_PREFIX, holdPort } from './realm-life.ts';
 
 async function listen(server: Pick<HttpServer, 'listen' | 'address'>): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
@@ -23,11 +23,12 @@ const ask = (
   port: number,
   signal = new AbortController().signal,
   method = 'GET',
+  probeMs = 500,
 ): Promise<Response> =>
   requestSiblingRealm(
     port,
     { url: `http://localhost:${port}/`, method, headers: [], body: null, signal },
-    500,
+    probeMs,
     new Error('refused'),
   );
 
@@ -201,4 +202,43 @@ it('a WebSocket client that gives up before an answer ends its upgrade', async (
   new BridgedWebSocket(`ws://localhost:${port}/`, { connectTimeoutMs: 100 });
   await ended;
   await closed(server);
+});
+
+/** All requests a realm has on their way to one port share its channel. */
+it('a request that ends leaves the channel to those still waiting for a busy server', async () => {
+  const port = 6090;
+  const free = holdPort(port);
+  const heard = new BroadcastChannel(portName(port));
+  const asks: string[] = [];
+  let probed: ((id: string) => void) | undefined;
+  heard.onmessage = ({ data }) => {
+    if ('requestId' in data) asks.push(data.requestId);
+    else probed?.(data.probe);
+  };
+  const tell = (id: string | undefined, frame: object) => {
+    const channel = new BroadcastChannel(`rifty:loopback:${id}`);
+    channel.postMessage(frame);
+    channel.close();
+  };
+  const probe = () =>
+    new Promise<string>((resolve) => {
+      probed = resolve;
+    });
+  const client = new AbortController();
+  const first = ask(port, client.signal, 'GET', 20);
+  await vi.waitFor(() => expect(asks).toHaveLength(1));
+  const second = ask(port, undefined, 'GET', 20);
+  await vi.waitFor(() => expect(asks).toHaveLength(2));
+  // Taken, then given up: over twice.
+  tell(asks[0], { type: 'accept', realm: REALM });
+  let last = await probe();
+  while (last === asks[0]) last = await probe();
+  client.abort(new Error('left'));
+  await expect(first).rejects.toThrow('left');
+  expect(await probe()).toBe(asks[1]);
+  tell(asks[1], { type: 'accept', realm: REALM });
+  tell(asks[1], { type: 'head', status: 204, statusText: '', headers: [], body: false });
+  expect((await second).status).toBe(204);
+  heard.close();
+  free();
 });

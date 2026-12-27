@@ -309,9 +309,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
       expect(response.status).toBe(201);
       expect(response.headers.get('x-guest-response')).toBe('preserved');
       expect(response.headers.get('content-encoding')).toBeNull();
-      expect(Number(response.headers.get('content-length'))).toBe(
-        new TextEncoder().encode(body).byteLength,
-      );
+      expect(response.headers.get('content-length')).toBeNull();
       expect(body).toContain('<script type="module" src="/src/main.js"></script>');
       expect(injectPreviewWebSocketBridge(body, port, previewPrefix)).toBe(body);
       await vi.waitFor(() => expect(frames).toHaveLength(1));

@@ -15,8 +15,8 @@ no-COI only: a second COI Workbench on one origin does not open (`WorkbenchOrigi
 its processes find each other's ports in a table of their own (ADR-0671).
 
 The per-port `BroadcastChannel`, the bind-claim on it (ADR-0186) and the port's Web Lock (ADR-0180) are
-named by the port alone, and all three span the origin. Only preview frames carry a run scope
-(ADR-0409); a guest's own request has none.
+named by the port alone, and all three span the origin. No request says which project it is of, the
+preview's neither since ADR-0688.
 
 Two no-COI Chromium tabs, a server on 3000 in the first, a client in the second, 2026-12-23: the first
 tab's server answers, on main and on PR #1027. If its thread is busy, main refuses after 500 ms and PR
@@ -26,5 +26,5 @@ from the first.
 ## Next
 
 RED first: two tabs, the same port in both. One namespace of ports per running project, in the names of
-all three at once. To settle: what names it in the SDK (the preview's run scope is a candidate), and that
+all three at once. To settle: what names it in the SDK, and that
 two processes of one project still share it.

@@ -3,6 +3,7 @@
  * (`loopback.test.ts`): both ends in this realm, over the `BroadcastChannel` the playground uses.
  */
 
+import { randomBytes } from 'node:crypto';
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from '../net.ts';
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () => {
-  it('injects the marker-guarded bridge script into text/html responses (content-length honest)', async () => {
+  it('injects the marker-guarded bridge script into text/html responses ', async () => {
     const html = '<!doctype html><html><head></head><body>app</body></html>';
     const bytes = new TextEncoder().encode(html);
     cleanup.add(
@@ -41,9 +42,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(body).toContain('<script data-rifty-ws-bridge>');
     expect(body).toContain('__riftyWebSocketBridgeInstalled');
     expect(body).toContain('<body>app</body>');
-    expect(Number(response.headers.get('content-length'))).toBe(
-      new TextEncoder().encode(body).byteLength,
-    );
+    expect(response.headers.get('content-length')).toBeNull();
   });
 
   it('leaves non-HTML responses byte-identical', async () => {
@@ -63,7 +62,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(await response.text()).toBe(payload);
   });
 
-  it('decompresses gzip html, injects, and re-serves identity (content-length honest)', async () => {
+  it('decompresses gzip html, injects, and re-serves identity ', async () => {
     const html = '<!doctype html><html><head></head><body>zipped</body></html>';
     const gzipped = await compressBytes(new TextEncoder().encode(html), 'gzip');
     cleanup.add(
@@ -87,9 +86,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(body).toContain('<script data-rifty-ws-bridge>');
     expect(body).toContain('<body>zipped</body>');
     expect(response.headers.get('content-encoding')).toBeNull();
-    expect(Number(response.headers.get('content-length'))).toBe(
-      new TextEncoder().encode(body).byteLength,
-    );
+    expect(response.headers.get('content-length')).toBeNull();
   });
 
   it('refuses html with an undecodable content-encoding LOUD (no silent uninjected pass)', async () => {
@@ -419,6 +416,39 @@ describe('cross-realm preview port — a body in parts', () => {
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
   });
 
+  // The document is collected for the bridge script: not longer than somebody waits for it.
+  it.each([
+    ['text/html; charset=utf-8', null],
+    ['text/html', null],
+    ['text/html', 'gzip'],
+  ] as const)('an endless %s (%s) has a head, and ends with its page', async (type, coding) => {
+    const cancelled = vi.fn();
+    cleanup.add(
+      serveSiblingRealms(5203, async () => {
+        // A compressor gives out nothing for long if it repeats.
+        const line = new TextEncoder().encode(randomBytes(30_000).toString('hex'));
+        let parts = 0;
+        const body = new ReadableStream<Uint8Array>({
+          // Then silent, and open.
+          pull: (controller) => (parts++ < 10 ? controller.enqueue(line) : new Promise(() => {})),
+          cancel: cancelled,
+        });
+        const headers = { 'content-type': type, ...(coding && { 'content-encoding': coding }) };
+        return new Response(
+          coding ? body.pipeThrough(new CompressionStream(coding) as never) : body,
+          { headers },
+        );
+      }),
+    );
+    const response = await bridgeCrossRealmPreview(5203)(new Request('http://preview.local/'));
+    expect(response.status).toBe(200);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const read = reader.read();
+    await reader.cancel();
+    expect((await read).done).toBe(true);
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+  });
+
   it('a request its page aborted ends at the server', async () => {
     const page = new AbortController();
     let left!: AbortSignal;
@@ -464,7 +494,10 @@ describe('cross-realm preview port — errors are the transport’s own 502', ()
   it('a bridge that was disposed', async () => {
     const handler = bridgeCrossRealmPreview(5303);
     handler.dispose();
-    const response = await handler(new Request('http://preview.local/'));
+    // An upload that has no end: it is not read.
+    const body = new ReadableStream<Uint8Array>();
+    const upload = { method: 'POST', body, duplex: 'half' } as RequestInit;
+    const response = await handler(new Request('http://preview.local/', upload));
     expect([response.status, await response.text()]).toEqual([502, 'preview-port bridge disposed']);
     expect(getPreviewTransportError(response)).toBe('bridge');
   });

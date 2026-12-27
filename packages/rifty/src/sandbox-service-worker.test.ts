@@ -42,7 +42,7 @@ describe('[fault: false-fallback] mountToolchainPreview out-of-band transportErr
     const port = 5289;
     let mode: '403' | 'spoof-503' = '403';
     cleanups.push(mountToolchainPreview(port, 'owner-toolchain'));
-    // The server is another realm's: here it takes the bridge's place in the registry.
+    // The server is another realm's.
     registerPort(port, async () => {
       if (mode === 'spoof-503') {
         return new Response('guest maintenance', {

@@ -53,9 +53,7 @@ export type {
   WsMessage,
 } from './ws.ts';
 
-export { bridgeCrossRealmPreview } from './cross-realm/preview-port.ts';
 export { leaveRealm } from './cross-realm/realm-life.ts';
-export { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 // ADR-0186 — cross-realm bind-claim window knob (the `listen()` claim defers
 // `'listening'` by this long; injectable so single-realm harnesses/tests can run
 // it at 0 and deployments can tune the bound). `releasePort` is the `close()`
@@ -66,7 +64,3 @@ export {
   releasePort,
   setDefaultClaimWindowMs,
 } from './cross-realm/port-claim.ts';
-export type {
-  CrossRealmPortHandler,
-  PreviewDispatchStruct,
-} from './cross-realm/preview-port.ts';
