@@ -362,7 +362,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'getScriptNameOrSourceURL':
           return () => identity.name;
         case 'getFileName':
-          if (identity.context) return () => identity.name;
+          if (identity.context) return () => identity.filename;
           break;
         case 'getEvalOrigin':
           return () => (identity.context ? undefined : identity.filename);
