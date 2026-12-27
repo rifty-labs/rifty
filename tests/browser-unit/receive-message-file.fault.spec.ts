@@ -16,13 +16,13 @@ new Worker('./w.cjs', { workerData: { port: port2, cell }, transferList: [port2]
 console.log(Atomics.wait(cell, 0, 0, 10_000));
 for (let i = 0; i < 2; i++) {
   try { console.log('read ' + receiveMessageOnPort(port1)?.message.byteLength); }
-  catch (error) { console.log(error.feature ?? error.message.slice(0, 48)); }
+  catch (error) { console.log(error.feature ? error.feature + ' ' + /could not read \\S+/.exec(error.message) : error.message.slice(0, 48)); }
 }
 port1.on('message', (message) => console.log('event ' + message.byteLength));
 setTimeout(() => port1.close(), 300);
 `;
 const FAILED = 'rifty: node:v8 could not load v8-serdes.js (http';
-const OPAQUE = 'worker_threads.receiveMessageOnPort.message';
+const OPAQUE = 'worker_threads.receiveMessageOnPort.message could not read v8-serdes.js;';
 const CASES = [
   ['neither end reads it', () => true, [FAILED, FAILED, 'event 3']],
   ['the parent fails once', (read: number) => read === 2, [FAILED, 'read 3']],

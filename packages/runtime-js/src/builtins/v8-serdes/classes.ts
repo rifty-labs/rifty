@@ -22,6 +22,7 @@ export const codec = (): typeof Codec => {
   return opened;
 };
 
+const { captureStackTrace } = Error;
 type Methods = Record<string, (...args: unknown[]) => unknown>;
 /** V8's own methods, as its templates make them: enumerable, no parameters counted. */
 function nativeMethods(
@@ -34,7 +35,12 @@ function nativeMethods(
       [name](this: object, ...args: unknown[]): unknown {
         const target = codecOf(Object(this)) as Methods | undefined;
         if (target === undefined) throw new TypeError('Illegal invocation');
-        return (target[name] as Methods[string])(...args);
+        try {
+          return (target[name] as Methods[string])(...args);
+        } catch (error) {
+          if (codec().takeOurs(error)) captureStackTrace(error as object, value);
+          throw error;
+        }
       },
     };
     Object.defineProperty(prototype, name, {
@@ -52,8 +58,7 @@ export interface Serializer
     keyof InstanceType<typeof Codec.ValueSerializer>
   > {}
 export class Serializer {
-  static #writeValue: object;
-  readonly #codec: object = new (codec().ValueSerializer)(this, Serializer.#writeValue);
+  readonly #codec: object = new (codec().ValueSerializer)(this);
   static {
     nativeMethods(
       Serializer.prototype,
@@ -70,7 +75,6 @@ export class Serializer {
       ],
       (receiver) => (#codec in receiver ? receiver.#codec : undefined),
     );
-    Serializer.#writeValue = Serializer.prototype.writeValue;
   }
 }
 

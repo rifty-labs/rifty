@@ -517,7 +517,8 @@ const op = {
   // The callback form is Node's JS walk; the promise and `.native` forms its binding (`realpath(3)`).
   realpath: (r: ReturnType<typeof at.realpath>, native: boolean) => () =>
     r.encode(native ? nativeRealpath(r.path) : realpathJs(r.path)),
-  cp: (r: ReturnType<typeof at.cp>) => () => copyPaths(r.src, r.dest, r.options as CpOptions, true),
+  cp: (r: ReturnType<typeof at.cp>) => () =>
+    copyPaths()(r.src, r.dest, r.options as CpOptions, true),
   utimes: (r: ReturnType<typeof at.utimes>) => () =>
     withSyscall('utime', r.path, () => setTimes(followedPath(r.path), r.times)),
 };

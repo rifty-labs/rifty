@@ -10,6 +10,7 @@ import {
   VIEW_BACKED_BY_RAB,
   VIEW_TAGS,
   argumentType,
+  ours,
 } from './wire.ts';
 
 /** V8's `Nothing`: the data is invalid; `readValue` turns it into its one error. */
@@ -211,7 +212,7 @@ export class ValueDeserializer {
       case TAG.arrayBufferTransfer:
         return this.#add(this.#transfers.get(this.#varint()) ?? invalid());
       case TAG.sharedArrayBuffer:
-        throw new Error(DATA_ERROR); // Node's delegate names none
+        throw ours(new Error(DATA_ERROR)); // Node's delegate names none
       case TAG.error:
         return this.#error();
       case TAG.hostObject:
@@ -332,10 +333,10 @@ export class ValueDeserializer {
   #hostObject(): object {
     const id = this.#nextId++;
     const read = this.#owner._readHostObject;
-    if (typeof read !== 'function') throw new Error(DATA_ERROR);
+    if (typeof read !== 'function') throw ours(new Error(DATA_ERROR));
     const value: unknown = read.call(this.#owner);
     if ((typeof value !== 'object' || value === null) && typeof value !== 'function')
-      throw new TypeError('readHostObject must return an object');
+      throw ours(new TypeError('readHostObject must return an object'));
     return this.#add(value, id);
   }
 
@@ -344,7 +345,7 @@ export class ValueDeserializer {
     try {
       return read();
     } catch (error) {
-      throw error === INVALID ? new Error(`${name}() failed`) : error;
+      throw error === INVALID ? ours(new Error(`${name}() failed`)) : error;
     }
   }
 
@@ -358,7 +359,9 @@ export class ValueDeserializer {
       }
     }
     if (this.#version < OLDEST || this.#version > VERSION)
-      throw new Error('Unable to deserialize cloned data due to invalid or unsupported version.');
+      throw ours(
+        new Error('Unable to deserialize cloned data due to invalid or unsupported version.'),
+      );
     return true;
   }
 
@@ -370,7 +373,7 @@ export class ValueDeserializer {
       return this.#version > 0 || this.#at === this.#data.length ? value : invalid();
     } catch (error) {
       if (error !== INVALID) throw error;
-      if (this.#version !== 13 || this.#brokenVersion13) throw new Error(DATA_ERROR);
+      if (this.#version !== 13 || this.#brokenVersion13) throw ours(new Error(DATA_ERROR));
       this.#brokenVersion13 = true;
       this.#at = start;
       return this.readValue();
@@ -396,7 +399,7 @@ export class ValueDeserializer {
     let value = 0n;
     for (let shift = 0n; ; shift += 7n) {
       const byte = this.#data[this.#at];
-      if (byte === undefined) throw new Error('ReadUint64() failed');
+      if (byte === undefined) throw ours(new Error('ReadUint64() failed'));
       if (shift >= 64n) break;
       this.#at++;
       value |= BigInt(byte & 0x7f) << shift;

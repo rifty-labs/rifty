@@ -41,14 +41,15 @@ const host = () => ({
 });
 
 let walk: typeof CopyPaths | undefined;
-export const copyPaths: typeof CopyPaths = (src, dst, opts, async) => {
+/** The walk, called by who asks: a frame more would push the program's own out of a deep walk's stack. */
+export const copyPaths = (): typeof CopyPaths => {
   if (walk === undefined) {
     walk = copyPathsOver(host());
     setModuleFrames(NODE_FILE, NODE_FILE, '', 0, []);
   }
-  walk(src, dst, opts, async);
+  return walk;
 };
 
 export function cpSync(src: string, dst: string, opts?: CpOptions): void {
-  copyPaths(src, dst, opts, false);
+  copyPaths()(src, dst, opts, false);
 }

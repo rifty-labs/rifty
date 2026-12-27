@@ -111,7 +111,7 @@ export function cp(src: unknown, dest: unknown, options: unknown, cb?: unknown):
   const r = at.cp(src, dest, o);
   deliver(
     callback,
-    ioTurn(() => copyPaths(r.src, r.dest, r.options as CpOptions, true)),
+    ioTurn(() => copyPaths()(r.src, r.dest, r.options as CpOptions, true)),
     true,
   );
 }

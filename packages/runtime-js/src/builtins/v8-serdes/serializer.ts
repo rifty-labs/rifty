@@ -10,6 +10,7 @@ import {
   VIEW_BACKED_BY_RAB,
   VIEW_TAGS,
   argumentType,
+  ours,
 } from './wire.ts';
 
 const P = primordials as unknown as {
@@ -22,7 +23,6 @@ const P = primordials as unknown as {
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
-  ErrorCaptureStackTrace(error: unknown, above: object): void;
   ObjectPrototypePropertyIsEnumerable(value: object, key: number): boolean;
 };
 
@@ -78,12 +78,9 @@ export class ValueSerializer {
   #viewsAsHostObjects = false;
   readonly #ids = new Map<object, number>();
   readonly #transfers = new Map<ArrayBuffer, number>();
-  /** The public `writeValue`. */
-  readonly #entry: object;
 
-  constructor(owner: object, writeValue: object) {
+  constructor(owner: object) {
     this.#owner = owner as Delegate;
-    this.#entry = writeValue;
   }
 
   /** Room for `count` more bytes; answers where they start. */
@@ -157,10 +154,9 @@ export class ValueSerializer {
   }
 
   #refuse(message: string): never {
-    const error = this.#owner._getDataCloneError(message);
-    // As from V8, whose own frames no stack shows; a function of the program's made its error itself.
-    if (this.#owner._getDataCloneError === Error) P.ErrorCaptureStackTrace(error, this.#entry);
-    throw error;
+    const make = this.#owner._getDataCloneError;
+    const error = make.call(this.#owner, message);
+    throw make === Error ? ours(error as Error) : error; // a function of the program's has its own stack
   }
 
   #object(value: unknown): void {
@@ -329,7 +325,8 @@ export class ValueSerializer {
   #arrayBuffer(value: ArrayBuffer): void {
     if (types.isSharedArrayBuffer(value)) {
       const getId = this.#owner._getSharedArrayBufferId;
-      if (typeof getId !== 'function') throw new Error('#<SharedArrayBuffer> could not be cloned.');
+      if (typeof getId !== 'function')
+        throw ours(new Error('#<SharedArrayBuffer> could not be cloned.'));
       const id = getId.call(this.#owner, value) >>> 0;
       this.#byte(TAG.sharedArrayBuffer);
       this.#varint(id);
@@ -359,7 +356,7 @@ export class ValueSerializer {
       this.#byte(TAG.hostObject);
       const write = this.#owner._writeHostObject;
       if (typeof write !== 'function')
-        throw new Error(`${Object.prototype.toString.call(value)} could not be cloned.`);
+        throw ours(new Error(`${Object.prototype.toString.call(value)} could not be cloned.`));
       write.call(this.#owner, value);
       return;
     }

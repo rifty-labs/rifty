@@ -82,5 +82,17 @@ export const VIEW_BACKED_BY_RAB = 2;
 /** `JSRegExp::Flag` bits by position; bit 6 is V8's experimental `linear`. */
 export const REGEXP_FLAGS = 'gimyus dv';
 
+let made: unknown;
+/** An error V8 or Node's C++ makes: its stack begins at the public call (`classes.ts`). */
+export function ours<E extends Error>(error: E): E {
+  made = error;
+  return error;
+}
+export function takeOurs(error: unknown): boolean {
+  const own = error === made;
+  made = undefined;
+  return own;
+}
+
 export const argumentType = (message: string): TypeError =>
-  withCode(new TypeError(message), 'ERR_INVALID_ARG_TYPE');
+  ours(withCode(new TypeError(message), 'ERR_INVALID_ARG_TYPE'));
