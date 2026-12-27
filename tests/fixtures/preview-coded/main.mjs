@@ -89,6 +89,7 @@ const answers = {
 
 /** Two parts, the second one once the page has seen the first. */
 const parts = {};
+const left = new Set();
 const inParts = (name, type, res, one, two) => {
   res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip' });
   const gzip = createGzip();
@@ -97,7 +98,7 @@ const inParts = (name, type, res, one, two) => {
   gzip.flush(constants.Z_SYNC_FLUSH);
   parts[name] = () => gzip.end(two);
   res.on('close', () => {
-    if (!res.writableFinished) parts.left = true;
+    if (!res.writableFinished) left.add(name);
   });
 };
 
@@ -130,8 +131,13 @@ http
       parts[name]();
       res.end();
     } else if (pathname === '/left') {
-      const wait = () => (parts.left ? res.end('left') : setTimeout(wait, 20));
+      const wait = () => (left.has(name) ? res.end('left') : setTimeout(wait, 20));
       wait();
+    } else if (pathname === '/damaged') {
+      // The server does not end it. A short one Chromium reads for 5 s more before it closes.
+      res.writeHead(200, { ...JSON_TYPE, 'content-encoding': 'gzip' });
+      res.write('no gzip'.repeat(30_000));
+      res.on('close', () => left.add(name));
     } else if (pathname === '/cut') {
       // The server breaks half way.
       const plain = searchParams.has('plain');

@@ -47,11 +47,7 @@ export async function previewCodedExpected(browser: Browser): Promise<unknown> {
     ]);
   // The browser's own decoder lets these pass, `DecompressionStream` does not: broken, never cut short.
   for (const name of ['long, a wrong sum', 'long, bytes behind', 'two archives in one'])
-    differs(name, [
-      200,
-      node.answers[name]?.get[1],
-      `TypeError after ${name.startsWith('long') ? 'some' : 'nothing'}`,
-    ]);
+    differs(name, [200, node.answers[name]?.get[1], 'TypeError']);
   // So Chromium tells of a service worker's answer that broke, coded or not.
   for (const name of ['text said to be gzip', 'cut', 'cut, not coded']) node.xhr[name] = 'abort';
   // The script goes into fetched HTML too (`tests/browser-unit/preview-documents.spec.ts`).

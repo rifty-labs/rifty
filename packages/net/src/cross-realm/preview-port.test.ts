@@ -90,6 +90,15 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(response.headers.get('content-length')).toBeNull();
   });
 
+  /** As the service worker asks for a page of the preview: `handler(Request)` is the page's own `httpGet`. */
+  const asPage = (port: number) =>
+    bridgeCrossRealmPreview(port).dispatchStruct({
+      url: 'http://preview.local/',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+
   /** The page's answer to a server's bytes, without the script. */
   const shown = async (port: number, body: Uint8Array, headers: Record<string, string>) => {
     cleanup.add(
@@ -149,7 +158,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     cleanup.add(
       serveSiblingRealms(5115, async () => new Response(new Uint8Array([1, 2, 3]), { headers })),
     );
-    const response = await bridgeCrossRealmPreview(5115)(new Request('http://preview.local/'));
+    const response = await asPage(5115);
     expect(response.status).toBe(502);
     expect(await response.text()).toContain(`content-encoding "${coding.replace('gzip, ', '')}"`);
     expect(errors).toHaveBeenCalledOnce();
@@ -226,7 +235,7 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
       'content-length': String(coded.byteLength),
     };
     cleanup.add(serveSiblingRealms(5116, async () => new Response(coded, { headers })));
-    const response = await bridgeCrossRealmPreview(5116)(new Request('http://preview.local/'));
+    const response = await asPage(5116);
     expect(Object.fromEntries(response.headers)).toMatchObject(headers);
     expect(await response.json()).toEqual({ a: 1 });
   });
@@ -239,11 +248,36 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     });
     const headers = { 'content-type': 'text/plain', 'content-encoding': 'gzip' };
     cleanup.add(serveSiblingRealms(5125, async () => new Response(body, { headers })));
-    const response = await bridgeCrossRealmPreview(5125)(new Request('http://preview.local/'));
+    const response = await asPage(5125);
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe('one');
     await reader.cancel();
     await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it.each(['application/json', 'text/html'])(
+    'a coded %s that is damaged ends at the server, which goes on',
+    async (type) => {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(new TextEncoder().encode('no gzip, and no end')),
+        cancel,
+      });
+      const headers = { 'content-type': type, 'content-encoding': 'gzip' };
+      cleanup.add(serveSiblingRealms(5126, async () => new Response(body, { headers })));
+      await expect((await asPage(5126)).text()).rejects.toThrow();
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+    },
+  );
+
+  // A client decodes for itself what it asks for, as beside Node.
+  it.each(['gzip', 'br'])("leaves %s to the page's own httpGet", async (coding) => {
+    const coded = gzipSync('one');
+    const headers = { 'content-type': 'text/plain', 'content-encoding': coding };
+    cleanup.add(serveSiblingRealms(5127, async () => new Response(coded, { headers })));
+    const response = await bridgeCrossRealmPreview(5127)(new Request('http://preview.local/'));
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(coded);
   });
 
   it('does not double-inject an already-marked document', async () => {
