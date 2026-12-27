@@ -254,7 +254,7 @@ describe('webSocketBridgeClientScript', () => {
 
       expect(errorSeen).toBe(true);
       expect(closeEvent.code).toBe(1006);
-      expect(closeEvent.reason).toBe('connection refused');
+      expect(closeEvent.reason).toBe('');
     } finally {
       restore();
     }
@@ -509,7 +509,7 @@ describe('webSocketBridgeClientScript', () => {
       );
 
       expect(closeEvent.code).toBe(1006);
-      expect(closeEvent.reason).toBe('socket destroyed');
+      expect(closeEvent.reason).toBe('');
       expect(closeEvent.wasClean).toBe(false);
     } finally {
       server.close();
@@ -691,6 +691,25 @@ describe('webSocketBridgeClientScript previewPortFromPath remap (ADR-0189)', () 
         'ws://localhost:5174/ws',
         'ws://localhost:5174/api/socket',
       ]);
+    } finally {
+      peer.close();
+      restore();
+    }
+  });
+
+  it('resolves a relative URL against the address the page has now', async () => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9049/' });
+    const peer = ackingPeer(9049);
+
+    try {
+      new Function(webSocketBridgeClientScript({ previewPortFromPath: true }))();
+      // As history.pushState does.
+      win.location.pathname = '/preview/9049/chat/room';
+      win.location.href = `http://localhost:5174${win.location.pathname}`;
+      const ws = new (win.WebSocket as BrowserWebSocketConstructor)('ws');
+      await expect(openOrClose(ws)).resolves.toBe('open');
+      ws.close();
+      expect(peer.opens.map((f) => f.url)).toEqual(['ws://localhost:5174/chat/ws']);
     } finally {
       peer.close();
       restore();

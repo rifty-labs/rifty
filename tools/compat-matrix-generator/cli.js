@@ -81,7 +81,7 @@ const viteCommandMatrix = {
     [
       "Project without a Vite config (`projects.vite()`, default Vite 8.4.1; the playground's Vite 7, Vite 8 and TypeScript starters)",
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. An edit of an HTML page other than `/index.html` leaves the open page stale until it is reloaded by hand, where on Node it reloads itself (backlog `net/preview-nested-html-edit-no-reload`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
     ],
     [
       'Vite 8.4.1 esbuild isolation',
