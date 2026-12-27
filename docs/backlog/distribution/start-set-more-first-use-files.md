@@ -61,8 +61,8 @@ What each file brings:
 
 ### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
 
-Taken: a JS CommonJS lexer instead of the wasm one and the WebSocket bridge's text minified (−1.8 KB)
-(ADR-0687); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
+Taken: a JS CommonJS lexer instead of the wasm one (ADR-0687), the WebSocket bridge's text minified (−1.8 KB,
+PR #1730); next, one PR: `v8` serializer (−5.4), zlib's JS inside `zlib.wasm` (−2.9), `fs.cp` (−2.6), HTTP/2 constants
 by rule.
 
 Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
