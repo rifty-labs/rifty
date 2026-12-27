@@ -108,7 +108,7 @@ const NAVIGATION_SETTLE_MS = 10_000;
  * Real Chromium navigation responses of `/preview/` frames. A frame removed after commit and
  * before its document finished loading gets neither `loadingFinished` nor `loadingFailed`,
  * so `response.body()` never settles: the page awaits `window.__riftyNavigationCaptured(href)`
- * before it reads or removes a frame that committed `href`; it returns once the body ended and
+ * before it reads or removes a frame it sent to `href`, once that committed; it returns once the body ended and
  * the frame's document loaded, and a body or load that never ends reds here, naming the port.
  */
 async function captureNavigationResponses(page: Page): Promise<CapturedNavigationResponse[]> {
@@ -426,7 +426,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                   document.body.append(frame);
                 },
                 committed: () =>
-                  (frame?.contentWindow?.location.href ?? 'about:blank').includes(url),
+                  (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank',
                 armWake: () =>
                   new Promise<void>((resolve) => {
                     wake = resolve;
@@ -444,7 +444,8 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
               },
             );
             const href = frame?.contentWindow?.location.href ?? null;
-            if (href?.includes(url)) await frameSettled(href);
+            if (href !== null && href !== 'about:blank')
+              await frameSettled(new URL(url, location.href).href);
             return {
               phase,
               probes,
@@ -709,7 +710,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                     document.body.append(frame);
                   },
                   committed: () =>
-                    (frame?.contentWindow?.location.href ?? 'about:blank').includes(handle.url),
+                    (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank',
                   armWake: () =>
                     new Promise<void>((resolve) => {
                       wake = resolve;
@@ -727,7 +728,8 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                 },
               );
               const href = frame?.contentWindow?.location.href;
-              if (href?.includes(handle.url)) await frameSettled(href);
+              if (href !== undefined && href !== 'about:blank')
+                await frameSettled(new URL(handle.url, location.href).href);
               out.push({
                 port: c.port,
                 readyUrl: handle.url,
@@ -872,7 +874,8 @@ test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token unde
                 frame = document.createElement('iframe');
                 document.body.append(frame);
               },
-              committed: () => (frame?.contentWindow?.location.href ?? 'about:blank').includes(url),
+              committed: () =>
+                (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank',
               armWake: () =>
                 new Promise<void>((resolve) => {
                   wake = resolve;

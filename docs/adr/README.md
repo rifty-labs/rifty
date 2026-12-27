@@ -202,6 +202,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
+| 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 
 ### service-worker
 
@@ -217,6 +218,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
 | 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
+| 0690 | A preview page sees its own address |
 
 ### npm-client
 
@@ -266,6 +268,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
+| 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
 
 ### playground
 
@@ -522,6 +525,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
+| 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | Headless React views over one Workbench project |
 
 ## Superseded (removed)

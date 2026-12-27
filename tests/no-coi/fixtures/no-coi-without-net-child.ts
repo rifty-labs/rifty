@@ -26,6 +26,7 @@ installNoCoiChildWorker({
   installRegistry: installHttpRegistry,
   fetch: nodeFetch,
   portsHoldLoop: undefined,
+  watchPorts: undefined,
   prepareTwins: async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'

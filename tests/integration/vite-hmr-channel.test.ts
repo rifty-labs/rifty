@@ -195,7 +195,7 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
       });
       await server.listen();
 
-      const script = webSocketBridgeClientScript({ previewPortFromPath: true });
+      const script = webSocketBridgeClientScript({ previewPort: port });
       // eslint-disable-next-line no-new-func
       new Function(script)();
       const PreviewWebSocket = (

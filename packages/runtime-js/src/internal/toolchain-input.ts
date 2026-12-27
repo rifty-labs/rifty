@@ -9,6 +9,7 @@ import type {
   ToolchainRunBinRequest,
   ToolchainStartBinRequest,
 } from '../protocol.ts';
+import { validateStartupTimeoutMs } from './worker-startup-options.ts';
 
 export function exactInput(
   input: unknown,
@@ -196,16 +197,21 @@ export function validateRunBinRequest(input: ToolchainRunBinRequest): ToolchainR
 }
 
 export function validateStartBinRequest(input: ToolchainStartBinRequest): ToolchainStartBinRequest {
-  const validated = validateBinInput(
-    input,
-    ['args', 'binPath', 'cwd', 'port'],
-    'toolchain.startBin',
-  );
-  const port = validated.record.port;
+  const fields = ['args', 'binPath', 'cwd', 'port'];
+  if (input !== null && typeof input === 'object' && Object.hasOwn(input, 'startupTimeoutMs'))
+    fields.push('startupTimeoutMs');
+  const validated = validateBinInput(input, fields, 'toolchain.startBin');
+  const { port, startupTimeoutMs } = validated.record;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new TypeError('toolchain.startBin port must be an integer from 1 through 65535');
   }
-  return Object.freeze({ ...validated.request, port });
+  return Object.freeze({
+    ...validated.request,
+    port,
+    ...(startupTimeoutMs === undefined
+      ? {}
+      : { startupTimeoutMs: validateStartupTimeoutMs(startupTimeoutMs) }),
+  });
 }
 
 export function validateActivationState(input: unknown, label: string): ToolchainActivationState {

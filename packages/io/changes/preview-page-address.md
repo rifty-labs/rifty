@@ -1,0 +1,1 @@
+- Constants of the preview page protocol: `PREVIEW_ADDRESS_TIMING`, `PREVIEW_OPENER_ASK`, `PREVIEW_CHILD_CLAIM`, `PREVIEW_PAGE_LISTENS` and the type `PreviewOpenerQuestion` (ADR-0690).

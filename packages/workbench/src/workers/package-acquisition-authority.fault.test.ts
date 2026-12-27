@@ -5,7 +5,6 @@ import {
   planAppliedShadowSubstitutions,
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
-import type { CommandContext } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +14,7 @@ import {
   createInstallStampAuthority,
 } from '../glue/install-stamp-authority.ts';
 import { installStampPath } from '../glue/install-stamp.ts';
+import type { NpmContext } from '../glue/npm-config.ts';
 import {
   type AcquisitionObservation,
   type PackageAcquisitionAdapter,
@@ -177,13 +177,14 @@ describe('package-acquisition authority faults', () => {
 
     const controller = new AbortController();
     const sink = { write: (_chunk: string | Uint8Array): void => {} };
-    const context: CommandContext = {
+    // The authority only hands it on.
+    const context = {
       cwd: ROOT,
       env: {},
       stdout: sink,
       stderr: sink,
       signal: controller.signal,
-    };
+    } as unknown as NpmContext;
     const queued = authority.dispatch({
       type: 'terminal-install',
       project: PROJECT,
