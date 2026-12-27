@@ -10,10 +10,13 @@ const file = (name: string, code: string): NodeFileProgram => ({
   files: { 'main.js': code },
   argv: ['main.js'],
 });
+/** `turns`: a next one starts when all before it is told, not by a clock. */
 const HEAD = `const { AsyncLocalStorage } = require('async_hooks');
 const als = new AsyncLocalStorage();
 const T = (name, fn, ...args) => als.run(name, fn, ...args);
 const fail = (name) => { throw new Error(name); };
+const turns = [];
+process.on('beforeExit', () => { if (turns.length) setImmediate(turns.shift()); });
 `;
 /** Many in one program, each named by its reason: the order of two is not the row's. */
 const SEEN = `const seen = [];
@@ -212,10 +215,12 @@ T('again', async () => {
   'thenable': (inner, e) => async () => ({ then(_, reject) { reject(e); } }),
   'thenable, too late': (inner, e) => async () => ({ then(resolve, reject) { resolve(); reject(e); } }),
 };
+const next = [];
+turns.push(() => { for (const fn of next) T('next', fn); });
 for (const name in forms) {
   const e = new Error(name), inner = () => T('inner', async () => { throw e; });
   T('outer', forms[name](inner, e));
-  setTimeout(T, 5, 'next', async () => { throw e; });
+  next.push(async () => { throw e; });
 }
 `,
   ),
@@ -227,14 +232,16 @@ for (const name in forms) {
 class P extends Promise {}
 T('A', async () => { try { await P.reject(cached); } catch {} });
 T('A', () => { require('stream').Readable.from((async function* () { throw cached; })()).on('error', () => {}).resume(); });
-['B', 'C'].forEach((name, i) => setTimeout(() => N('cached ' + name, T(name, () => bad())), 5 * (i + 1)));
 let connection;
 const db = { then(a, b) { return (connection ??= T('connects', async () => { await null; throw new Error('no db'); })).then(a, b); } };
 for (const name of ['A', 'B']) T(name, async () => { try { await db; } catch {} });
-setTimeout(() => N('lazy C', T('C', async () => { await db; })), 5);
 let ready;
 const init = () => ready ??= (async () => { await null; throw new Error('no db'); })();
-['A', 'B', 'C'].forEach((name, i) => setTimeout(() => N('released ' + name, T(name, async () => { try { await init(); } finally { await null; } })), 5 * i));
+turns.push(() => N('lazy C', T('C', async () => { await db; })));
+for (const name of ['A', 'B', 'C']) turns.push(() => {
+  N('released ' + name, T(name, async () => { try { await init(); } finally { await null; } }));
+  if (name !== 'A') N('cached ' + name, T(name, () => bad()));
+});
 let shared;
 const connect = () => shared ??= (async () => { await null; throw new Error('no db'); })();
 for (const name of ['A', 'B']) N('shared ' + name, T(name, async () => { await connect(); }));

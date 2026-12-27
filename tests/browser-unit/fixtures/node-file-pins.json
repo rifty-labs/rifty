@@ -954,12 +954,12 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-many-ways": {
-      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nfails: undefined\nlazy C: C\nlogged twice: logged twice\nlogged, waits: logged, waits\nlogged: logged\npasses on: undefined\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -2037,12 +2037,12 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-many-ways": {
-      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nlazy C: C\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
+      "stdout": "all: all\nawaited: awaited\nbuilder, awaited: builder, awaited\nbuilder: builder\ncached B: undefined\ncached C: undefined\nclass: class\ndown A: undefined\ndown B: undefined\nfails: undefined\nlazy C: C\nlogged twice: logged twice\nlogged, waits: logged, waits\nlogged: logged\npasses on: undefined\nquery: query\nreleased A: A\nreleased B: B\nreleased C: C\nreturned: returned\nshared A: undefined\nshared B: undefined\nshared C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\n",
+      "stdout": "A: undefined\nC: undefined\ncaught A: undefined\ncaught C: undefined\nconnection A: undefined\nconnection C: undefined\nleft A: undefined\nleft B: undefined\nleft C: undefined\none of three: A\npool A: undefined\npool C: undefined\nstopped A: undefined\nthrown A: undefined\nthrown C: undefined\ntwice A: undefined\ntwice C: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -3118,12 +3118,12 @@
       "exitCode": 0
     },
     "rejection-store-of-one-error-many-ways": {
-      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-one-error-by-hand": {
-      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
