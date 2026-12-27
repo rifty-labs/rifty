@@ -1,8 +1,8 @@
 # Compatibility matrix — vitest
 
 Hand-maintained public claim surface for `vitest run` inside the rifty browser shell. The claim is
-exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592), run through the
-installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
+exactly **vitest 4.1.11 on Vite 8.4.1** (the playground's Vite 8 default, ADR-0592); vitest 3 has a
+row of its own. It is run through the installed `.bin/vitest`, COI only; rows cite an end-to-end fixture whose expected lines, counts and
 exit codes come from the same project on Node v24.16.0 / npm 11.17.0 (re-recorded on 8.4.1
 2026-12-09). Until 2026-12-09 the claim was vitest 4.1.11 on Vite 8.0.16 (see "Other versions").
 
@@ -40,10 +40,12 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Browser mode (`@vitest/browser-playwright`) | ❌ | `Not implemented: node:https.Agent` when Playwright loads and constructs its `https.Agent` subclass (an `http.Agent` subclass throws `node:http.Agent`, ADR-0464); no browser is launched from inside the browser |
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | Exit 1, no test runs: `TypeError: SourceTextModule is not a constructor` in the pool's worker, after the line that names its startup flag (`rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented`, ADR-0632) |
 | Watch mode (`vitest` without `run`) | ⚠️ | Bare `vitest` typed in a terminal tab reads the terminal (a TTY, process.md "Terminal stdin is a TTY") and watches, as Node 24.16.0 under a PTY with a clean env: `DEV`, the passing run, `Waiting for file changes`; `h` prints the help, Enter reruns all, `q` exits 0 (`vitest-run.spec.ts`). Runs the Workbench or an agent start, and piped stdin, get a non-TTY stdin: bare `vitest` runs once, as Node with piped stdin (`vitest < empty-stdin`, exit 0). Not claimed: file-change reruns, the other keys (`p`, `t`, `f`, `u`, `w`, `b`), `--watch` (untested, no named ceiling on its path) |
-| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
+| vitest 3.2.7, `--pool=forks` (default) | ⚠️ | `"vitest": "3.2.7"` alone, Vite 7 as npm resolves it: a TypeScript project's report, counts and exit codes as on Node (`tests/browser-unit/vitest-3.spec.ts`; 2026-12-27, before: no test ran, `MessagePort` was not a `node:worker_threads` member). `--pool=threads` exits 1, no test runs: `NotImplementedError('MessagePort.close-event')` (process.md) |
+| Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 and 3.2.7 are untested, install included |
 
 ## Test Sources
 
+- `tests/browser-unit/vitest-3.spec.ts` — vitest 3.2.7
 - `tests/e2e/vitest-run.spec.ts` — the scenario in Chromium: install, failing and fixed runs on both
   pools, `npm test`, verbose, bare `vitest`, and every ❌ row's named throw
 - `tests/e2e/npm-override-bare-version.spec.ts` — the npm-spelled and `vite@<version>` Vite override

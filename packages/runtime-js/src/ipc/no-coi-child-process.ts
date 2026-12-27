@@ -19,6 +19,9 @@ import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { noCoiChildHost } from './no-coi-child-host.ts';
 import { openNoCoiChildRoute } from './no-coi-child-transport.ts';
 
+// Before a program's ports are counted (ADR-0447): these are rifty's.
+const HostChannel = globalThis.MessageChannel;
+
 export function spawnNoCoiChild(
   command: string,
   args: readonly string[],
@@ -48,8 +51,8 @@ export function spawnNoCoiChild(
   const vmEngine = selectedVmEngineName();
   const route = openNoCoiChildRoute(parent.federated);
   const transport = route.transport;
-  const control = new MessageChannel();
-  const input = new MessageChannel();
+  const control = new HostChannel();
+  const input = new HostChannel();
   const inbound = new EventEmitter();
   const closePorts = (): void => {
     retireEventEmitterListeners(inbound);
@@ -82,7 +85,7 @@ export function spawnNoCoiChild(
           });
           const host = noCoiChildHost();
           const token = crypto.randomUUID();
-          const events = new MessageChannel();
+          const events = new HostChannel();
           await new Promise<void>((resolve) => {
             let settled = false;
             /** Its Worker is ended at the owner before its parent hears of its end (ADR-0673). */
