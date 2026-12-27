@@ -692,6 +692,37 @@ describe('dispose() storage wait (OPFS)', () => {
     expect(terminatedAtCompletion).toBe(true);
   });
 
+  it("dispose() from the exit listener of a stuck command's replacement: the command ends at the termination", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('node spin.js');
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no command request');
+    worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    let disposing: Promise<DisposeReport> | undefined;
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit' && event.reason === 'reset') disposing ??= dispose(sandbox);
+    });
+    let terminatedAtCompletion: boolean | undefined;
+    const completion = run.stop().then((outcome) => {
+      terminatedAtCompletion = worker(0).terminated;
+      return outcome;
+    });
+    // Stop is never answered: the stuck thread's recovery replaces the Worker, terminate-first.
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS);
+    if (disposing === undefined) throw new Error('no replacement began');
+    expect(worker(0).terminated).toBe(false);
+    expect(terminatedAtCompletion).toBeUndefined();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await vi.advanceTimersByTimeAsync(0);
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    await expect(completion).resolves.toMatchObject({ worker: 'terminated' });
+    expect(terminatedAtCompletion).toBe(true);
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
   it('a runBin retirement whose restore is pending: the failed replacement does not cut the wait', async () => {
     const sandbox = await open();
     const run = sandbox.toolchain.runBin({
