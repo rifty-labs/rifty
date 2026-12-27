@@ -1,12 +1,18 @@
 import {
   PREVIEW_CHILD_CLAIM,
   PREVIEW_OPENER_ASK,
+  PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   type PreviewOpenerQuestion,
 } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPreviewInterceptor } from '../src/preview-bridge.ts';
-import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
+import {
+  SW_FRAME_VERSION,
+  SW_PREVIEW_GOODBYE,
+  SW_PREVIEW_READY,
+  SW_ROUTING_VERSION,
+} from '../src/protocol.ts';
 /**
  * How the SW finds the port of a page that shows no prefix (ADR-0690), over `createPreviewInterceptor`
  * with a scope of fake clients. The pages' side and the browser's client ids are proved in a browser:
@@ -257,28 +263,30 @@ describe('a client the SW does not know (it restarted)', () => {
     expect(taken).not.toHaveBeenCalled();
   });
 
-  it('is kept when two pages load at once and the storage opens slowly for the first', async () => {
+  it('is kept when two pages load at once and the first is written slowly', async () => {
     const shell = host();
     const clients = [shell, page('guest', 'http://x/preview/5173/', yes)];
     const profile = memoryCaches();
-    let slow: (() => void) | undefined;
-    let opens = 0;
-    const store = {
+    let written: (() => void) | undefined;
+    const slow = {
       open: async (name: string) => {
-        // The first `open` is the restore's.
-        if (++opens === 2)
-          await new Promise<void>((resolve) => {
-            slow = resolve;
-          });
-        return profile.open(name);
+        const store = await profile.open(name);
+        const put = async (key: string, response: Response): Promise<void> => {
+          if (!written)
+            await new Promise<void>((resolve) => {
+              written = resolve;
+            });
+          await store.put(key, response);
+        };
+        return { put, match: (key: string) => store.match(key) };
       },
     } as unknown as CacheStorage;
-    const before = install(clients, undefined, undefined, store);
+    const before = install(clients, undefined, undefined, slow);
     before.ready(shell, [5173]);
     await before.fetchEvent('/one', { ...opened(), resultingClientId: 'one' });
     await before.fetchEvent('/two', { ...opened(), resultingClientId: 'two' });
-    await vi.waitFor(() => expect(opens).toBe(3));
-    slow?.();
+    await vi.waitFor(() => expect(written).toBeDefined());
+    written?.();
     await before.idle();
 
     clients.push(page('one', 'http://x/one'), page('two', 'http://x/two'));
@@ -286,6 +294,28 @@ describe('a client the SW does not know (it restarted)', () => {
     after.ready(shell, [5173]);
     for (const clientId of ['one', 'two'])
       expect(await (await after.fetchEvent('/api/x', { clientId }))?.text()).toBe('5173 /api/x');
+  });
+
+  it('is not waited for when it was silent before (JSON, a CSP without inline scripts)', async () => {
+    const shell = host();
+    const asked = vi.fn();
+    const clients = [shell, page('guest', 'http://x/preview/5173/data.json', asked)];
+    const profile = memoryCaches();
+    const load = { ...opened(), resultingClientId: 'guest' };
+    const before = install(clients, undefined, undefined, profile);
+    before.ready(shell, [5173]);
+    await before.fetchEvent('/preview/5173/data.json', load);
+    await before.idle();
+    const after = install(clients, undefined, undefined, profile);
+    expect(await (await after.fetchEvent('/inner', opened()))?.text()).toBe('network');
+    expect(asked).not.toHaveBeenCalled();
+
+    // One that said it listens is asked in the next run too.
+    after.send({ type: PREVIEW_PAGE_LISTENS }, clients[1]);
+    await after.idle();
+    const last = install(clients, undefined, undefined, profile);
+    void last.fetchEvent('/inner', { ...opened(), resultingClientId: 'later' });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
   });
 
   it('is the host’s, and says so, when the browser refuses the storage', async () => {
@@ -463,6 +493,67 @@ describe('a navigation without a client', () => {
     sw.send({ type: PREVIEW_PAGE_LISTENS }, guest);
     void sw.fetchEvent('/inner', { ...opened(), resultingClientId: 'later' });
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('back from another site to a page that left', () => {
+  /** The page went elsewhere from `/route`, where `pushState` had put it. */
+  const left = async (profile = memoryCaches(), others: FakeClient[] = []) => {
+    const shell = host();
+    const guest = page('guest', 'http://x/preview/5173/');
+    const clients = [shell, guest, ...others];
+    const sw = install(clients, undefined, undefined, profile);
+    sw.ready(shell, [5173]);
+    sw.send({ type: PREVIEW_PAGE_LEFT, urls: ['http://x/', 'http://x/route'] }, guest);
+    clients.splice(1, 1);
+    await sw.idle();
+    return { sw, shell, clients };
+  };
+  // Chromium names the other site's document, which `clients` does not give.
+  const back = { ...opened(), clientId: 'elsewhere' };
+  const at = async (sw: ReturnType<typeof install>, init: Navigation = back) =>
+    (await sw.fetchEvent('/route', init))?.text();
+
+  it('is of its port, after a SW restart too', async () => {
+    const profile = memoryCaches();
+    const { sw, shell, clients } = await left(profile);
+    expect(await at(sw)).toBe('5173 /route');
+    const after = install(clients, undefined, undefined, profile);
+    // The host names its ports one by one.
+    after.ready(shell, [3000]);
+    vi.useFakeTimers();
+    const answer = at(after);
+    await vi.advanceTimersByTimeAsync(900);
+    after.ready(shell, [5173]);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.useRealTimers();
+    expect(await answer).toBe('5173 /route');
+  });
+
+  it('is the host’s at another address, in a tab, or half an hour later', async () => {
+    const { sw } = await left();
+    expect(await (await sw.fetchEvent('/embed', opened()))?.text()).toBe('network');
+    expect(await at(sw, { ...opened('document'), resultingClientId: 'tab' })).toBe('network');
+    vi.useFakeTimers({ now: Date.now() + 31 * 60_000, toFake: ['Date'] });
+    expect(await at(sw, { ...opened(), resultingClientId: 'late' })).toBe('network');
+  });
+
+  it('is of the live page that says yes, whatever the record names', async () => {
+    const { sw, shell } = await left(undefined, [page('two', 'http://x/preview/3000/', yes)]);
+    sw.ready(shell, [3000, 5173]);
+    expect(await at(sw)).toBe('3000 /route');
+  });
+
+  it('is the host’s once a page of the port is back, or the port is closed', async () => {
+    const again = page('again', 'http://x/preview/5173/', no);
+    const { sw } = await left(undefined, [again]);
+    sw.send({ type: PREVIEW_PAGE_LISTENS }, again);
+    expect(await at(sw)).toBe('network');
+
+    const { sw: other, shell } = await left();
+    const versions = { frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION };
+    other.send({ type: SW_PREVIEW_GOODBYE, ports: [5173], ...versions }, shell);
+    expect(await at(other)).toBe(undefined);
   });
 });
 

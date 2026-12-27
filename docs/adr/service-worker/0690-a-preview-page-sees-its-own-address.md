@@ -52,18 +52,21 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   another port can all be at `/`.
   The first yes wins; the port is of the page asked, never of the message.
 - **Limit 3 s** (`PREVIEW_OPENER_TIMEOUT_MS`), then the request is the host's, with `console.warn`. A
-  page that missed it is not waited for again until it answers; one that never said it listens (JSON,
+  page that missed it is not waited for again until it answers, after a SW restart too; one that never said it listens (JSON,
   blocked script) is not asked. A host page's own navigations and requests ask nobody.
-- **Leaving for another site** the page puts the prefix back: "back" is a navigation without a client,
-  and no page of the program is left to answer. In a task of its own (at once it would end the
-  navigation), and off again after ten seconds: no event tells that the link was a download.
+- **"Back" from another site** is a navigation without a client, and no page of the program is left to
+  answer. So a frame's page that goes gives the SW the addresses of its history (`navigation.entries()`
+  at `pagehide`; `beforeunload` before it tells going from a removed frame), kept in the page's own
+  entry of the map. Used for a frame only, when no live page says yes; dropped when a page of the port
+  starts, the port closes, or after 30 minutes. Measured on Chromium 148 and Firefox 150: after a link,
+  a redirect of the program, a refused page and `go(-2)`.
 - **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
   parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
   creation URL and by the record too, so a SW restart no longer opens that door. The record is no
   boundary: a program shares the origin, and a script of its can clear it as it can unregister the SW.
 - `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
 - **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
-  not named yet is waited for, two rounds at most and only if pages of the last run are alive; it got
+  not named yet is waited for, two rounds at most and only if pages of the last run are alive or can be come back to; it got
   a 503 at once before.
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
@@ -74,7 +77,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   tab of its own finds no owner; HMR, WebSocket and the owner need relays across origins.
 - **307 to the prefixed address** for every document, so that the creation URL alone tells the port and
   nothing is stored. Built first; it costs the history state above.
-- **Putting the prefix back at `pagehide`.** The navigation has read the address by then.
+- **Putting the prefix back**: at `pagehide` the navigation has read the address by then; at the click,
+  routers read it (404), a download leaves it there, and a redirect to another site is not seen.
 - **The referrer as evidence**, alone or with a blank frame somewhere in the page: it takes the host's
   popups and frames when both are at `/`.
 

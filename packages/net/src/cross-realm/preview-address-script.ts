@@ -9,6 +9,7 @@ import {
   PREVIEW_ADDRESS_TIMING,
   PREVIEW_CHILD_CLAIM,
   PREVIEW_OPENER_ASK,
+  PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   buildPreviewPath,
 } from '@riftydev/io/internal/primitives';
@@ -28,32 +29,20 @@ import {
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
  *
- * On its way to another site the page puts the prefix back: "back" loads its address when no page of
- * the program is left to be asked. Not at once, that would end the navigation. Ten seconds later it is
- * still here only if the link opened no page (a download): no event tells.
+ * A page that leaves its frame tells the addresses it can be come back to: "back" from another site
+ * finds no page to ask. One whose frame is removed gets no `beforeunload`.
  */
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
   return `(() => {
 const nav = window.navigation, sw = navigator.serviceWorker;
 if (!nav || !sw) return;
-const own = ${JSON.stringify(own)};
-const prefixed = () => (location.pathname + '/').startsWith(own + '/');
-const move = (path) => {
+const own = ${JSON.stringify(own)}, path = location.pathname;
+if ((path + '/').startsWith(own + '/') && performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) {
 const state = nav.currentEntry?.getState();
-history.replaceState(history.state, '', location.origin + path + location.search + location.hash);
+history.replaceState(history.state, '', location.origin + (path.slice(own.length) || '/') + location.search + location.hash);
 if (state !== undefined) nav.updateCurrentEntry({ state });
-};
-const bareAddress = () => { if (prefixed()) move(location.pathname.slice(own.length) || '/'); };
-if (performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) bareAddress();
-nav.addEventListener('navigate', (e) => {
-const to = new URL(e.destination.url);
-if (/^http/.test(to.protocol) && to.origin !== location.origin) setTimeout(() => {
-if (e.defaultPrevented || prefixed()) return;
-move(own + location.pathname);
-setTimeout(bareAddress, 1e4);
-});
-});
+}
 let went, seen = [], left = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
@@ -113,6 +102,11 @@ return resolve(node.src || node.data, node) === url && (!node.contentWindow || i
 return [window, ...children(window)].some((win) => holds(win.document));
 };
 watch(window);
+if (window !== window.parent) {
+let leaving;
+addEventListener('beforeunload', () => { leaving = 1; });
+addEventListener('pagehide', () => { if (leaving) sw.controller?.postMessage({ type: '${PREVIEW_PAGE_LEFT}', urls: nav.entries().map((e) => bare(e.url)) }); });
+}
 sw.addEventListener('message', (event) => {
 const { type, token, nameless, navigation } = event.data ?? {};
 if (type !== '${PREVIEW_OPENER_ASK}') return;
