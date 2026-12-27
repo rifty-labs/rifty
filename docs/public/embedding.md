@@ -52,6 +52,7 @@ draft recovery, close controls and a second terminal to this layout.
 Import the [host CSS](../../apps/embed-example/src/host.css) into your app or supply your own.
 Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
+Your layout inside the provider stays mounted while the project opens or changes.
 
 ```tsx
 import { CapabilitiesGate, RiftyEditor, RiftyFileTree, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
@@ -113,6 +114,12 @@ one Workbench can be open across tabs on an origin. Unmounting closes the
 project and releases the claim. A following mount waits for cleanup. React
 cannot await unmount, so close failures go to the console.
 
+For a failed startup, the optional provider callback `onStartupFailureOutput`
+receives the last 2,048 characters of available terminal output, even if
+the view is closed. Treat it as private, untrusted guest text. The example
+displays it alongside the error and clears it on close. Keep it out of logs
+and exception reports. Errors still reach the host boundary.
+
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.
@@ -135,14 +142,17 @@ it. Other views and the run stay live. Remounts replay recent output, with an
 omission marker when the provider trims its history above one million characters.
 
 The iframe appears after Workbench verifies the service-worker route.
-Style it via `className`, `style` or inherited `--rifty-preview-border` and
-`--rifty-preview-background`. The package adds no global CSS.
+Style it via `className` or `style`. Inherited `--rifty-preview-border` and
+`--rifty-preview-background` override class rules. Inline `style` takes
+precedence. The package adds no global CSS.
 
 ## Project files
 
 `RiftyFileTree` shows the Workbench source snapshot. It omits excluded
 directories such as `node_modules` and lists symlinks without following them.
-Use `className`, `style` and inherited `--rifty-files-color` to style the tree.
+Style the tree with `className` or `style`. Inherited `--rifty-files-color`
+overrides a class color. Inline `style` takes precedence. Switching projects
+clears the previous tree and any pending confirmation.
 
 Select a file to open it in Monaco. **New file** takes a project-relative
 name such as `note.txt` or `src/note.txt` in an existing directory. Press
@@ -169,7 +179,7 @@ which reloads the current project file. Invalid UTF-8 and line endings Monaco
 would normalize on open report an error.
 
 Hiding the editor retains its draft in the provider. Pass
-`onEditorBusyChange={setBusy}` to the provider and disable close and switch
+`onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
 controls while busy. Save or discard to unlock them. For forced teardown
 or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
 any active save settles. Keep recovery UI outside the provider, as in the

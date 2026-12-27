@@ -1,5 +1,6 @@
 /// <reference path="./monaco.d.ts" />
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import type { EditorSession } from './editor-session.ts';
 import { useProject } from './provider.tsx';
 
 export interface RiftyEditorProps {
@@ -7,8 +8,12 @@ export interface RiftyEditorProps {
   style?: CSSProperties;
 }
 
-export function RiftyEditor({ className, style }: RiftyEditorProps) {
-  const { editor } = useProject();
+export function RiftyEditor(props: RiftyEditorProps) {
+  const project = useProject();
+  return project ? <EditorView {...props} editor={project.editor} /> : null;
+}
+
+function EditorView({ editor, className, style }: RiftyEditorProps & { editor: EditorSession }) {
   const { selection, busy, saving, path } = editor;
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<{ selection: typeof selection; error?: string }>();
@@ -68,7 +73,7 @@ export function RiftyEditor({ className, style }: RiftyEditorProps) {
     <section
       aria-label="Editor"
       className={className}
-      style={{ border: 'var(--rifty-editor-border, 0)', ...style }}
+      style={{ border: 'var(--rifty-editor-border, revert-layer)', ...style }}
     >
       <span>{path ?? 'Select a file'}</span>
       {path && (

@@ -30,6 +30,13 @@ export async function proveEditorFaults(browser, url) {
   await page.goto(new URL('editor.html', url).href);
   await ready();
   assert.deepEqual(assets, []);
+  await page.addStyleTag({
+    content: '.code { border: 3px solid currentColor } .project-files { color: #324567 }',
+  });
+  await expect(page.getByRole('region', { name: 'Project files' })).toHaveCSS(
+    'color',
+    'rgb(50, 69, 103)',
+  );
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
   await button('New file').click();
@@ -53,6 +60,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await toggle.click();
   await expect(lines).toContainText('α');
+  await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
   await lines.click();

@@ -66,7 +66,7 @@ function Host() {
           initialPath="/file.txt"
           onUnsavedDocument={setDraft}
         >
-          <RiftyFileTree />
+          <RiftyFileTree className="project-files" />
           {shown && <RiftyEditor className="code" />}
           <RiftyPreview title="Probe" />
         </RiftyProvider>

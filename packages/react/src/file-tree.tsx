@@ -1,5 +1,6 @@
-import { FileConflictError, type ProjectFileEntry } from '@riftydev/workbench';
+import { FileConflictError, type ProjectFileEntry, type ProjectFiles } from '@riftydev/workbench';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import type { EditorSession } from './editor-session.ts';
 import { useProject } from './provider.tsx';
 
 export interface RiftyFileTreeProps {
@@ -25,11 +26,19 @@ function describe(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
-  const {
-    session: { files },
-    editor,
-  } = useProject();
+export function RiftyFileTree(props: RiftyFileTreeProps) {
+  const project = useProject();
+  return project ? (
+    <FileTreeView {...props} files={project.session.files} editor={project.editor} />
+  ) : null;
+}
+
+function FileTreeView({
+  files,
+  editor,
+  className,
+  style,
+}: RiftyFileTreeProps & { files: ProjectFiles; editor: EditorSession }) {
   const [snapshot, setSnapshot] = useState(() => files.snapshot());
   const [action, setAction] = useState<Action>();
   const [pending, setPending] = useState(false);
@@ -208,7 +217,7 @@ export function RiftyFileTree({ className, style }: RiftyFileTreeProps) {
       aria-label="Project files"
       aria-busy={pending}
       className={className}
-      style={{ color: 'var(--rifty-files-color, inherit)', ...style }}
+      style={{ color: 'var(--rifty-files-color, revert-layer)', ...style }}
     >
       <button type="button" disabled={disabled} onClick={() => begin({ kind: 'create' })}>
         New file

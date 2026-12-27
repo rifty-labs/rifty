@@ -52,8 +52,14 @@ async function failedInstall(browser, url) {
   await expect(page.locator('.xterm-rows')).toContainText('npm: installing all from package.json', {
     timeout: 30_000,
   });
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
   release.resolve();
-  await expect(page.locator('main > [role=alert]')).toContainText(/exited/i, { timeout: 60_000 });
+  const alert = page.locator('main > [role=alert]');
+  await expect(alert).toContainText(/exited/i, { timeout: 60_000 });
+  await expect(alert.locator('pre')).toContainText(/vite.*404/iu);
+  await expect(alert.locator('p')).not.toContainText('npm:');
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
@@ -117,6 +123,12 @@ async function strictMode(browser, url) {
   );
   await page.goto(url);
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
+  await expect(button(page, 'Wide preview')).toBeVisible();
+  await expect(button(page, 'Close terminal')).toBeVisible();
+  const files = page.getByRole('region', { name: 'Project files' });
+  await expect(files).toHaveCount(0);
+  await expect(page.locator('.monaco-editor')).toHaveCount(0);
+  await expect(page.locator('.xterm')).toHaveCount(0);
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -124,6 +136,7 @@ async function strictMode(browser, url) {
 
   const app = page.frameLocator(frame).locator('#app');
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator(frame)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
   await checkTerminalViews(page, app);
   const guest = await app.elementHandle();
@@ -139,6 +152,26 @@ async function strictMode(browser, url) {
   await expect(other.locator('iframe')).toHaveCount(0);
   await expect(app).toHaveText('Hello from rifty');
   await other.close();
+
+  const layout = await button(page, 'Wide preview').elementHandle();
+  const terminal = await page.locator('.xterm').elementHandle();
+  const editor = await page.locator('.monaco-editor').elementHandle();
+  await button(files, 'Delete').click();
+  await expect(button(files, 'Confirm delete')).toBeVisible();
+  const oldFiles = await files.elementHandle();
+  await button(page, 'Restart project').click();
+  await expect.poll(() => oldFiles.evaluate((node) => node.isConnected)).toBe(false);
+  await expect.poll(() => terminal.evaluate((node) => node.isConnected)).toBe(false);
+  await expect.poll(() => editor.evaluate((node) => node.isConnected)).toBe(false);
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
+  await expect(page.locator('.xterm-rows')).toContainText(/ready in/iu);
+  await expect(page.locator('.xterm-rows')).not.toContainText('npm:');
+  await expect(button(files, 'message.ts')).toHaveAttribute('aria-current', 'true');
+  await expect(button(files, 'Confirm delete')).toHaveCount(0);
+  assert.ok(await layout.evaluate((node) => node.isConnected));
 
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
@@ -159,7 +192,22 @@ export async function proveEmbed(url, dev, proof) {
     await failedInstall(browser, url);
     await proveEditorFaults(browser, url);
     await interruptFromSibling(browser, url);
-    await expectEmbedDevLoop(await browser.newPage(), url, proof);
+    const page = await browser.newPage();
+    const tarballs = [];
+    page.context().on('response', (response) => {
+      if (response.status() === 200 && response.url().endsWith('.tgz'))
+        tarballs.push(response.url());
+    });
+    await expectEmbedDevLoop(page, url, proof);
+    const proxy = new URL('/npm-registry/', url).href;
+    assert.ok(
+      tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),
+      tarballs.join('\n'),
+    );
+    assert.ok(
+      tarballs.every((href) => href.startsWith(proxy)),
+      tarballs.join('\n'),
+    );
   } finally {
     await browser.close();
   }

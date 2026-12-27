@@ -28,13 +28,22 @@ if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(mod
   },
 });
 
-class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error }> {
+class ProjectBoundary extends Component<
+  { children: ReactNode; output: string },
+  { error?: Error }
+> {
   override state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
   override render() {
-    return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children;
+    if (!this.state.error) return this.props.children;
+    return (
+      <div role="alert">
+        <p>{this.state.error.message}</p>
+        {this.props.output && <pre aria-label="Last terminal output">{this.props.output}</pre>}
+      </div>
+    );
   }
 }
 
@@ -58,6 +67,8 @@ function ConsoleViews() {
 function App() {
   const [draft, setDraft] = useState<UnsavedDocument>();
   const [busy, setBusy] = useState(false);
+  const [projectOptions, setProjectOptions] = useState(options);
+  const [failureOutput, setFailureOutput] = useState('');
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
   return (
@@ -74,21 +85,36 @@ function App() {
         persistence={options.storage.persistence}
         fallback={<p>This browser or deployment cannot run the project.</p>}
       >
-        <button type="button" disabled={busy} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setFailureOutput('');
+            setOpen(!open);
+          }}
+        >
           {open ? 'Close project' : 'Open project'}
         </button>
-        <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
-          Wide preview
-        </button>
         {open && (
-          <ProjectBoundary>
+          <ProjectBoundary output={failureOutput}>
             <RiftyProvider
-              options={options}
+              options={projectOptions}
               project={project}
               initialPath="/src/message.ts"
               onEditorBusyChange={setBusy}
               onUnsavedDocument={setDraft}
+              onStartupFailureOutput={setFailureOutput}
             >
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setProjectOptions({ ...options })}
+              >
+                Restart project
+              </button>
+              <button type="button" aria-pressed={wide} onClick={() => setWide(!wide)}>
+                Wide preview
+              </button>
               <ConsoleViews />
               <div className="project-source">
                 <RiftyFileTree className="files" />
