@@ -7,7 +7,7 @@
 import { runInFrame } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
 import { Buffer } from '../buffer.ts';
-import { ioTurn } from '../fs-io-turn.ts';
+import { ioTurn, valueOf } from '../fs-io-turn.ts';
 import { nsOf } from '../fs-stats.ts';
 import { syncMirror } from '../fs-sync-mirror.ts';
 import { FSWatcher, missed } from '../fs-watch.ts';
@@ -98,20 +98,23 @@ function touched(old: Entry, entry: Entry): boolean {
 /** What `subscribe` was asked for, by its function: a function no one has any more keeps none. */
 const subscribed = new WeakMap<Callback, Map<string, FSWatcher>>();
 
-function watchedTree(dir: string, _callback: Callback, { ignored }: Options): Tree {
+/** `null`: subscribed already, and the directory may be gone. */
+function watchedTree(dir: string, callback: Callback, { ignored, key }: Options): Tree | null {
+  if (subscribed.get(callback)?.has(key)) return null;
   const tree = openTree(dir, ignored);
   if (syncMirror().lstatSync(dir).isSymbolicLink)
     throw new Error(`inotify_add_watch on '${dir}' failed: Not a directory`);
   return tree;
 }
 
-function subscribe(dir: string, callback: Callback, { ignored, key }: Options, first: Tree): null {
+function subscribe(dir: string, callback: Callback, options: Options, first: Tree | null): null {
+  const { ignored, key } = options;
   const mine = subscribed.get(callback) ?? new Map<string, FSWatcher>();
   if (mine.has(key)) return null;
-  let tree = first;
+  // Asked again as an `unsubscribe` was under way.
+  let tree = first ?? (watchedTree(dir, callback, options) as Tree);
   // The binding calls back outside of every async context.
   const watcher = runInFrame(null, () => new FSWatcher(), undefined, []) as FSWatcher;
-  watcher._last = true;
   watcher.on('change', (events) => callback(null, events as WatcherEvent[]));
   const take = (): [WatcherEvent[]][] => {
     const root = tree.get(dir);
@@ -249,8 +252,10 @@ function method<Second, Answer>(
     if (typeof given !== second) throw new TypeError(`Expected a ${second}`);
     if (args.length > 2 && !isObject(args[2])) throw new TypeError('Expected an object');
     const asked = optionsOf(dir, options as object);
-    const answer = ioTurn(() => work(dir, given as Second, asked));
-    return answer.then((it) => settle(dir, given as Second, asked, it));
+    return ioTurn(() => work(dir, given as Second, asked), {
+      before: () => null,
+      after: (answer) => () => settle(dir, given as Second, asked, valueOf(answer)),
+    });
   };
 }
 

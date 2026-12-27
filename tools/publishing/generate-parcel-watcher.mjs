@@ -9,7 +9,7 @@ const HOST = {
   '@riftydev/io/internal': ['runInFrame'],
   '@riftydev/vfs/internal': ['VfsError'],
   '../buffer.ts': ['Buffer'],
-  '../fs-io-turn.ts': ['ioTurn'],
+  '../fs-io-turn.ts': ['ioTurn', 'valueOf'],
   '../fs-stats.ts': ['nsOf'],
   '../fs-sync-mirror.ts': ['syncMirror'],
   '../fs-watch.ts': ['FSWatcher', 'missed'],

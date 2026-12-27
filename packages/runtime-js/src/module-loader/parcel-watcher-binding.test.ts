@@ -31,6 +31,19 @@ describe("the native binding of '@parcel/watcher' (ADR-0730)", () => {
     expect(load('2.6.0', asks, { [installed]: 'module.exports = { mine: 1 };' })).toEqual(['mine']);
   });
 
+  it.each(['main', 'exports'])(
+    'is not given for an installed package whose %s is not there',
+    (key) => {
+      const manifest = {
+        [`/app/node_modules/${BINDING}/package.json`]: `{ "${key}": "./gone.js" }`,
+      };
+      for (const use of ['require', 'require.resolve'])
+        expect(() => load('2.6.0', `${use}('${BINDING}')`, manifest)).toThrow(
+          expect.objectContaining({ code: 'MODULE_NOT_FOUND' }),
+        );
+    },
+  );
+
   it('is there for a program that carries the package in its own bundle', () => {
     expect(
       load('2.6.0', "module.exports = require('bundle');", {

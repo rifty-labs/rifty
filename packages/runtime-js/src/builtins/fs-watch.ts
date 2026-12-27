@@ -214,7 +214,7 @@ class WatchPoll {
       // What a throw leaves is due before anything the listener queued.
       if (reports.length > 1) this.deliver(watcher, reports);
       for (let report = reports.shift(); report; report = reports.shift()) {
-        if (watcher._last || this.watchers.has(watcher))
+        if (this.watchers.has(watcher))
           runInFrame(watcher._frame, watcher.emit, watcher, ['change', ...report]);
       }
     };
@@ -247,8 +247,6 @@ export class FSWatcher extends EventEmitter {
   _refed = true;
   /** @internal */
   _watched: Watched | undefined;
-  /** @internal What was seen before it closed is told after too. */
-  _last = false;
   /** @internal The poll is shared; a handle calls back in the store it was made in. */
   readonly _frame = asyncContext.c;
 

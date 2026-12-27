@@ -2,7 +2,7 @@
 import { runInFrame } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
 import { Buffer } from '../buffer.ts';
-import { ioTurn } from '../fs-io-turn.ts';
+import { ioTurn, valueOf } from '../fs-io-turn.ts';
 import { nsOf } from '../fs-stats.ts';
 import { syncMirror } from '../fs-sync-mirror.ts';
 import { FSWatcher, missed } from '../fs-watch.ts';
@@ -18,6 +18,7 @@ const host = {
   VfsError,
   Buffer,
   ioTurn,
+  valueOf,
   nsOf,
   syncMirror,
   FSWatcher,

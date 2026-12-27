@@ -103,3 +103,18 @@ it('is silent of a directory that is itself ignored, and of one made again after
   expect(heard).toEqual([]);
   await parcelWatcher.unsubscribe('/w', callback, options);
 });
+
+it('calls no function once its `unsubscribe` is over', async () => {
+  await parcelWatcher.subscribe('/w', callback, options);
+  await pass(300);
+  const ended = parcelWatcher
+    .unsubscribe('/w', callback, options)
+    .then(() => heard.push('unsubscribed'));
+  await new Promise(setImmediate);
+  // The turn is held past the next look.
+  store.writeFileSync('/w/b.js', new Uint8Array([1]));
+  vi.advanceTimersByTime(300);
+  await ended;
+  await pass(300);
+  expect(heard.splice(0)).toEqual(['unsubscribed']);
+});

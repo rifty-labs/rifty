@@ -98,14 +98,11 @@ const told = (heard) => (process.platform === 'linux' ? merged(heard) : heard.so
 async function watch(root, options) {
   const heard = [];
   const waits = new Set();
-  const { unsubscribe } = await watcher.subscribe(
-    root,
-    (error, events) => {
-      heard.push(...(error ? [String(error)] : listed(root, events)));
-      for (const check of waits) check();
-    },
-    options,
-  );
+  const mine = (error, events) => {
+    heard.push(...(error ? [String(error)] : listed(root, events)));
+    for (const check of waits) check();
+  };
+  const { unsubscribe } = await watcher.subscribe(root, mine, options);
   const seen = (name) =>
     new Promise((resolve) => {
       const check = () => {
@@ -116,7 +113,7 @@ async function watch(root, options) {
       waits.add(check);
       check();
     });
-  return { heard, seen, unsubscribe };
+  return { heard, mine, seen, unsubscribe };
 }
 
 async function stepRow(name, step) {
@@ -206,6 +203,14 @@ const others = {
     await unsubscribe();
     return [...calls, ended, await first.unsubscribe()];
   },
+  'one function again, its root gone': async (root) => {
+    const { mine, seen, unsubscribe } = await watch(root);
+    fs.rmSync(root, { recursive: true });
+    await seen('.');
+    const again = await failure(() => watcher.subscribe(root, mine));
+    await unsubscribe();
+    return again;
+  },
   'the call': async (root) => {
     const store = new AsyncLocalStorage();
     let told;
@@ -237,13 +242,16 @@ const others = {
   },
   snapshots: async (root) => {
     const file = `${root}-snapshot`;
-    fs.utimesSync(`${root}/d/e/deep.js`, -1, -1);
+    // A number below 0 is the time of the call.
+    const early = new Date(-1000);
+    fs.utimesSync(`${root}/d/e/deep.js`, early, early);
     const order = [];
     const writing = watcher.writeSnapshot(root, file, { ignore: ['skip'] });
     writing.then(() => order.push('snapshot'));
     Promise.resolve().then(() => order.push('microtask'));
     const written = await writing;
     const [count, ...entries] = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
+    const before1970 = /deep\.js(\d+)/.exec(entries.join())[1];
     const same = await watcher.getEventsSince(root, file, { ignore: ['skip'] });
     fs.utimesSync(`${root}/a.js`, 2, 2);
     fs.utimesSync(`${root}/d`, 1, 1);
@@ -253,7 +261,7 @@ const others = {
     fs.rmSync(file);
     const plain = (entry) =>
       entry.replaceAll(root, '').replace(/^\d+/, '').replace(/\d+ /, '<ns> ');
-    return [written, count, entries.map(plain).sort(), same, since, order];
+    return [written, count, entries.map(plain).sort(), before1970, same, since, order];
   },
   refusals: async (root) => {
     const none = () => {};
