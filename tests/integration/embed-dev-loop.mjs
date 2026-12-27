@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { expect } from '@playwright/test';
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const preview = 'iframe[title="Live preview"]';
+const editor = '.monaco-editor .view-lines';
+const initial = 'Hello from rifty';
+
+async function livePreview(page, open, message) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (reply) =>
+        reply.request().isNavigationRequest() &&
+        /^\/preview\/\d+\/$/u.test(new URL(reply.url()).pathname),
+      { timeout: 120_000 },
+    ),
+    open(),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(response.fromServiceWorker(), true, 'SW-served guest document');
+  assert.equal(new URL(response.url()).origin, new URL(page.url()).origin);
+  const app = page.frameLocator(preview).locator('#app');
+  await expect(app).toHaveText(message, { timeout: 60_000 });
+  assert.equal(await app.evaluate(() => location.href), response.url());
+  assert.ok(page.workers().length > 0, 'project workers started');
+  return { app, url: response.url() };
+}
+
+async function closeProject(page, url) {
+  await button(page, 'Close project').click();
+  await expect(button(page, 'Open project')).toBeVisible();
+  await expect(page.locator(preview)).toHaveCount(0);
+  await expect
+    .poll(() => page.workers().map((worker) => worker.url()), { timeout: 30_000 })
+    .toEqual([]);
+  const retired = await page.evaluate(async (path) => {
+    const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    return {
+      status: response.status,
+      marker: response.headers.get('x-rifty-preview-error'),
+      text: await response.text(),
+    };
+  }, url);
+  assert.equal(retired.status, 503);
+  assert.ok(retired.marker, 'SW transport failure');
+  // The window still exists after goodbye. Direct client-id routing can wait for its retired bridge.
+  assert.match(
+    retired.text,
+    /^(?:No client to serve preview port \d+|preview-bridge not ready within \d+ms)$/u,
+  );
+}
+
+async function checkInstallScrollback(page, terminal) {
+  const rows = terminal.locator('.xterm .xterm-rows');
+  const started = /npm:\s*installing\s+all\s+from\s+package\.json/u;
+  const completed = /npm:\s*installed\s+[1-9]\d*\s+package\(s\)/u;
+  await expect(rows).toBeVisible();
+  await expect(rows).toContainText(completed);
+  await expect(rows).not.toContainText(started);
+  await rows.hover();
+  await page.mouse.wheel(0, -10_000);
+  await expect(rows).toContainText(started);
+  await expect(rows).not.toContainText(completed);
+  await page.mouse.wheel(0, 10_000);
+  await expect(rows).toContainText(completed);
+}
+
+async function save(page, source) {
+  const save = button(page, 'Save');
+  await expect(save).toBeDisabled();
+  await page.locator(editor).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(source);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+}
+
+async function editAndObserveHmr(page, app, message, { waitForHmrBridge, assertHmrProof }) {
+  await button(page, 'message.ts').click();
+  await expect(page.locator(editor)).toContainText(initial);
+  await waitForHmrBridge(app, 30_000);
+  const expectedSentinel = await app.evaluate(() => {
+    const proof = { sentinel: crypto.randomUUID(), beforeUnload: null, messages: [] };
+    globalThis.embedHmrProof = proof;
+    addEventListener('beforeunload', () => {
+      proof.beforeUnload = true;
+    });
+    addEventListener('rifty:ws:message', (event) => proof.messages.push(event.detail));
+    return proof.sentinel;
+  });
+  await save(page, `export const message = ${JSON.stringify(message)};\n`);
+  await expect(app).toHaveText(message, { timeout: 60_000 });
+  const proof = await app.evaluate(() => globalThis.embedHmrProof);
+  assertHmrProof({ expectedSentinel, ...proof });
+}
+
+async function nameFile(page, action, name) {
+  await button(page, action).click();
+  const input = page.getByRole('textbox', { name: 'File name', exact: true });
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(button(page, name)).toBeVisible();
+}
+
+class MissingTerminal extends Error {}
+
+// FIT expected failure. Remove this wrapper when the terminal lands.
+export async function expectMissingTerminal(page, url, hmr) {
+  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingTerminal);
+}
+
+/** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
+export async function expectEmbedDevLoop(page, url, hmr) {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (entry) => {
+    if (entry.type() === 'error' && entry.text().includes('Workbench close failed'))
+      errors.push(entry.text());
+  });
+  const first = await livePreview(page, () => page.goto(url), initial);
+  const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+  if ((await terminal.count()) === 0 && (await page.locator('.xterm').count()) === 0) {
+    await closeProject(page, first.url);
+    assert.deepEqual(errors, []);
+    throw new MissingTerminal('Live Vite guest, but no Terminal region or xterm');
+  }
+  await checkInstallScrollback(page, terminal);
+  const message = `saved-${Date.now()}`;
+  await editAndObserveHmr(page, first.app, message, hmr);
+
+  await nameFile(page, 'New file', 'note.txt');
+  await button(page, 'note.txt').click();
+  await expect(page.locator(editor)).toHaveText('');
+  const note = `note-${message}`;
+  await save(page, note);
+  await nameFile(page, 'Rename', 'renamed.txt');
+  await expect(button(page, 'note.txt')).toHaveCount(0);
+  await button(page, 'Close terminal').click();
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  await closeProject(page, first.url);
+
+  const reopened = await livePreview(page, () => button(page, 'Open project').click(), message);
+  await button(page, 'message.ts').click();
+  await expect(page.locator(editor)).toContainText(message);
+  await expect(button(page, 'note.txt')).toHaveCount(0);
+  await button(page, 'renamed.txt').click();
+  await expect(page.locator(editor)).toHaveText(note);
+  await button(page, 'Delete').click();
+  await button(page, 'Confirm delete').click();
+  await expect(button(page, 'renamed.txt')).toHaveCount(0);
+  await closeProject(page, reopened.url);
+  assert.deepEqual(errors, []);
+}
