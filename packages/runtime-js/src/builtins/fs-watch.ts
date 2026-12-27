@@ -12,7 +12,7 @@
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { basename, joinPath } from '@riftydev/vfs/internal';
+import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
@@ -114,6 +114,22 @@ interface Watched {
   changed?(entry: ReadEntry): boolean;
 }
 
+/**
+ * For one poll: `null` = nothing in the store changed since the last look that ended in the returned
+ * call, so there is nothing to read (ADR-0701). The count is taken before the look: what is written
+ * during it shows at the next.
+ */
+function writesSince(): () => (() => void) | null {
+  let seen: number | null = null;
+  return () => {
+    const count = writeCount();
+    if (count !== null && count === seen) return null;
+    return () => {
+      seen = count;
+    };
+  };
+}
+
 type ProcessTimers = Pick<SameRealmCallbacks['timers'], 'setInterval' | 'clearInterval'>;
 
 /**
@@ -143,6 +159,7 @@ class WatchPoll {
   private readonly watchers = new Set<FSWatcher>();
   private readonly queue = pollCallbackQueue();
   private halfway = false;
+  private readonly unwritten = writesSince();
 
   private constructor(
     private readonly polls: Map<number, WatchPoll>,
@@ -153,6 +170,8 @@ class WatchPoll {
 
   private run(): void {
     this.halfway = !this.halfway;
+    const looked = this.unwritten();
+    if (looked === null) return;
     const read = new Map<string, FileSnapshot>();
     const entry: ReadEntry = (path) => {
       const snapshot = read.get(path) ?? snapshotFile(path, false);
@@ -160,6 +179,7 @@ class WatchPoll {
       return snapshot;
     };
     if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
+    looked();
     // A directory hears of a write before the file itself does (inotify).
     for (const files of [false, true]) {
       for (const watcher of this.watchers) {
@@ -588,8 +608,12 @@ export function watchFile(
     return;
   }
   const initial = snapshotFile(target);
+  const unwritten = writesSince();
   const entry: PollEntry = {
     timer: setInterval(() => {
+      const looked = unwritten();
+      if (looked === null) return;
+      looked();
       const next = snapshotFile(target);
       if (entry.notifyMissingOnce && !next.exists) {
         // Missing at watchFile() time and still missing: Node invokes the

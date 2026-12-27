@@ -16,6 +16,7 @@ import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
   LinkResolvingFsSync,
+  countWrites,
   mirrorBuffer,
   mirrorSupported,
   setSyncMirror,
@@ -316,6 +317,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   // ADR-0628: the npm image's metadata mirror; made once, before any guest, every Worker inherits it.
   const npmImageMirror = config.npmImageUrl && mirrorSupported() ? mirrorBuffer() : null;
   inheritVfsMirrors(npmImageMirror === null ? [] : [npmImageMirror]);
+  countWrites(syncStore());
   // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
     syncStore(),

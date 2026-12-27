@@ -164,6 +164,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
 | 0686 | An ES module is one instance per URL; its path stays its file |
+| 0701 | A poll of fs.watch asks how often the store was written |
 
 ### runtime-wasi
 
