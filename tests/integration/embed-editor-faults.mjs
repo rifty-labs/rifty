@@ -29,6 +29,7 @@ export async function proveEditorFaults(browser, url) {
   await page.goto(new URL('editor.html', url).href);
   await ready();
   assert.deepEqual(assets, []);
+  await page.addStyleTag({ content: '.code { border: 3px solid currentColor }' });
   const token = page.locator('.mtk1').first();
   const color = await token.evaluate((el) => getComputedStyle(el).color);
   const chunk = Promise.withResolvers();
@@ -40,6 +41,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await toggle.click();
   await expect(lines).toContainText('α');
+  await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
   await lines.click();

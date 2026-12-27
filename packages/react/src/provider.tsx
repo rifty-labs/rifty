@@ -12,6 +12,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -23,6 +24,8 @@ export interface RiftyProviderProps {
   onUnsavedDocument?: (draft: UnsavedDocument) => void;
   options: WorkbenchOptions;
   project: ProjectDefinition<PreviewHandle>;
+  /** Optional local display of untrusted terminal output when startup fails. */
+  onStartupFailureOutput?: (output: string) => void;
   children: ReactNode;
 }
 
@@ -34,11 +37,11 @@ interface Project {
   output: () => string;
 }
 
-const Context = createContext<Project | null>(null);
+const Context = createContext<Project | null | undefined>(undefined);
 
-export function useProject(): Project {
+export function useProject(): Project | null {
   const value = useContext(Context);
-  if (!value) throw new Error('Mount rifty components inside <RiftyProvider>.');
+  if (value === undefined) throw new Error('Mount rifty components inside <RiftyProvider>.');
   return value;
 }
 
@@ -55,15 +58,18 @@ export function RiftyProvider({
   initialPath,
   onEditorBusyChange,
   onUnsavedDocument,
+  onStartupFailureOutput,
   children,
 }: RiftyProviderProps) {
   if (typeof document === 'undefined')
     throw new Error('Mount RiftyProvider in a browser, with SSR disabled.');
   const [result, setResult] = useState<Result>();
-  const active =
-    result && result.options === options && result.project === project && 'value' in result
-      ? result.value.editor
-      : undefined;
+  const reportOutput = useRef(onStartupFailureOutput);
+  useLayoutEffect(() => {
+    reportOutput.current = onStartupFailureOutput;
+  }, [onStartupFailureOutput]);
+  const current = result?.options === options && result.project === project ? result : null;
+  const active = current && 'value' in current ? current.value.editor : undefined;
   const busy = active?.busy ?? false;
   useLayoutEffect(() => active?.onUnsavedDocument(onUnsavedDocument), [active, onUnsavedDocument]);
   useLayoutEffect(() => {
@@ -104,7 +110,17 @@ export function RiftyProvider({
       });
       const value = { session, run, editor, output: () => history };
       setResult({ options, project, value: { ...value, preview: null } });
-      const preview = await run.ready;
+      const preview = await run.ready.catch((error: unknown) => {
+        // Keep guest data separate from exceptions sent to error reporting.
+        if (!disposed && history) {
+          try {
+            reportOutput.current?.(history.slice(-2048));
+          } catch {
+            console.error('onStartupFailureOutput failed');
+          }
+        }
+        throw error;
+      });
       if (disposed) return;
       setResult({ options, project, value: { ...value, preview } });
       const exit = await run.exited;
@@ -133,7 +149,6 @@ export function RiftyProvider({
       ]).then(() => undefined);
     };
   }, [options, project]);
-  if (!result || result.options !== options || result.project !== project) return null;
-  if ('error' in result) throw result.error;
-  return <Context.Provider value={result.value}>{children}</Context.Provider>;
+  if (current && 'error' in current) throw current.error;
+  return <Context.Provider value={current?.value ?? null}>{children}</Context.Provider>;
 }

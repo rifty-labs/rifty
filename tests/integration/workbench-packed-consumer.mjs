@@ -374,8 +374,9 @@ async function runCleanups(label, cleanups) {
   if (errors.length > 1) throw new AggregateError(errors, label);
 }
 
-function startBrowserRegistry(packages) {
+function startBrowserRegistry(packages, tarballOrigin) {
   return startInstalledRegistry(packages, {
+    tarballOrigin,
     registerClose: (close) =>
       resources.register(() =>
         withDeadline(close(), 5_000, 'Packed consumer registry did not close during cleanup'),
@@ -1264,7 +1265,12 @@ async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['exec', '--', 'vite', 'build', '--config', 'editor.config.ts'], {
     cwd: consumerRoot,
   });
-  const registry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
+  const packages = await browserRegistryPackages(repoRoot);
+  // Exercise Workbench's registry rewrite with the real upstream origin.
+  const registry = await startBrowserRegistry(
+    packages,
+    new URL(packages.get('vite').manifest.dist.tarball).origin,
+  );
   try {
     // React replays effects only in development. Exercise both from the same install.
     for (const dev of [false, true]) {

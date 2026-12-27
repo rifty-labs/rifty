@@ -138,11 +138,15 @@ async function save(page, source) {
   await page.keyboard.insertText(source);
   await expect(save).toBeEnabled();
   const close = button(page, 'Close project');
+  const restart = button(page, 'Restart project');
+  await expect(restart).toBeDisabled();
+  await restart.evaluate((element) => element.click());
   await expect(close).toBeDisabled();
   await close.evaluate((element) => element.click());
   await expect(page.locator(editor)).toContainText(source.trim());
   await save.click();
   await expect(close).toBeEnabled();
+  await expect(restart).toBeEnabled();
   await expect(save).toBeDisabled();
 }
 
