@@ -1,0 +1,1 @@
+- `project.run().ready` no longer rejects now and then with `Preview readiness routed proof failed with HTTP 502` while the dev server starts. Vite 8 opens and closes its port before it serves on it; a request that met the closed port counted as a failed start.
