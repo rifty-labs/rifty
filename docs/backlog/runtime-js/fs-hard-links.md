@@ -35,9 +35,12 @@ succeeds without that file, a `TAR_ENTRY_ERROR` warning its only sign (`strict`:
 another disk, project not a mount root: pnpm moves its store beside the project
 (`<mount>/.pnpm-store`) and hard-links (563); store kept on the other disk (explicit store dir):
 each worker's first two links `EXDEV`, then copies (2 per worker, 0 hard links). Workbench's
-store (`/home/rifty`) and project are two mounts, so now the last: link calls per install 11 cold,
-9 frozen, 5 repeat/stale (pnpm's store-path probes: HOME and each directory down to the project),
-was 574, 574, 5, 5 (every file `EPERM`, copied after). Tree, store and output unchanged.
+store (`/home/rifty`) and project are two mounts, so now the last: link calls per install = 5 on
+the main thread (pnpm's store-path probes: HOME, `/`, `/home` `EXDEV`; `/home/project`,
+`/home/project/app` `EPERM`) + 2 per importing worker (cold, frozen; none repeat/stale); the
+worker count is the machine's (pnpm: CPUs − 1). On the 8-CPU review server 11 cold, 9 frozen,
+5 repeat/stale; was 574, 574, 5, 5 there (every file `EPERM`, copied after). Tree, store and
+output unchanged.
 What stays: on one mount (a project's own files, the no-COI SDK, the isolate) no hard links.
 
 ## Challenge
