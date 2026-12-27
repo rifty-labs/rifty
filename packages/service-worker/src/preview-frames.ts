@@ -95,18 +95,17 @@ export class PreviewFrames {
   }
 
   async #restore(): Promise<void> {
+    let pages = new Map<string, PreviewFrame>();
     try {
       const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
-      if (!record) return;
-      const pages = (await record.json()) as [string, PreviewFrame][];
-      const live = new Set((await this.#scope.clients.matchAll({ type: 'all' })).map((c) => c.id));
-      for (const [id, frame] of pages) {
-        if (!live.has(id)) continue;
-        this.restarted = true;
-        if (!this.#known.has(id)) this.set(id, frame);
-      }
+      if (record) pages = new Map(await record.json());
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
+    }
+    for (const { id, url } of await this.#scope.clients.matchAll({ type: 'all' })) {
+      const frame = pages.get(id);
+      if (frame && !this.#known.has(id)) this.set(id, frame);
+      if (frame || this.#portAt(url) !== undefined) this.restarted = true;
     }
   }
 

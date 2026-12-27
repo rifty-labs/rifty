@@ -211,15 +211,8 @@ describe('a client the SW does not know (it restarted)', () => {
 
   it('has its port waited for while the host names its ports again, one by one', async () => {
     const shell = host();
-    const guest = page('guest', 'http://x/preview/5173/');
-    const profile = memoryCaches();
-    const before = install([shell, guest], undefined, undefined, profile);
-    before.ready(shell, [3000, 5173]);
-    await before.fetchEvent('/x', { ...opened(), clientId: 'guest', resultingClientId: 'guest' });
-    await before.idle();
-
     vi.useFakeTimers();
-    const after = install([shell, guest], undefined, undefined, profile);
+    const after = install([shell, page('guest', 'http://x/preview/5173/')]);
     after.ready(shell, [3000]);
     const answer = after.fetchEvent('/api/x', { clientId: 'guest', referrer: 'http://x/' });
     await vi.advanceTimersByTimeAsync(900);
