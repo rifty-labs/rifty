@@ -1,6 +1,7 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
+import { nodeCoverageGap } from '../internal/node-command-line.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -193,6 +194,7 @@ export function activeChildProcessContext(): ActiveChildProcessContext {
 export function snapshotChildEnvironment(
   supplied: Readonly<Record<string, unknown>> | null | undefined,
   inherited: Record<string, string>,
+  node = false,
 ): Record<string, string> {
   const pairs: [string, string][] = [];
   const env: Readonly<Record<string, unknown>> = supplied || inherited;
@@ -202,7 +204,11 @@ export function snapshotChildEnvironment(
     if (value !== undefined) pairs.push([key, `${value as string}`]);
   }
   // Own data properties: a `__proto__` key is an entry, never the prototype setter.
-  return Object.fromEntries(pairs);
+  const snapshot = Object.fromEntries(pairs);
+  // Fail before spawn: a coverage runner could report success even after a child's failure.
+  const gap = node && nodeCoverageGap(snapshot);
+  if (gap) throw gap;
+  return snapshot;
 }
 
 /** A fd of this process as a child's: Node shares the fd itself, this program's stream is no part. */
@@ -327,7 +333,8 @@ function input(
   inherited: ParentStdio,
 ): { expose: boolean; source?: ReadableSource } {
   if (entry == null || entry === 'pipe') return { expose: true };
-  if (entry === 'inherit') return { expose: false, source: inheritedReadable(inherited.stdin, 0) };
+  if (entry === 'inherit' || entry === 0)
+    return { expose: false, source: inheritedReadable(inherited.stdin, 0) };
   if (entry === 'ignore') return { expose: false };
   if (entry === 'ipc' || entry === 'overlapped' || typeof entry === 'number') {
     return unsupportedStdio(entry, 0);
@@ -340,11 +347,21 @@ function input(
 
 function output(
   entry: SpawnStdioEntry,
-  inherited: WritableTarget | undefined,
+  inherited: ParentStdio,
   fd: 1 | 2,
 ): { expose: boolean; target?: WritableTarget } {
   if (entry == null || entry === 'pipe') return { expose: true };
-  if (entry === 'inherit') return { expose: false, target: inheritedWritable(inherited, fd) };
+  if (entry === 'inherit' || entry === 1 || entry === 2) {
+    const from = entry === 'inherit' ? fd : entry;
+    return {
+      expose: false,
+      target: inheritedWritable(from === 1 ? inherited.stdout : inherited.stderr, from),
+    };
+  }
+  if (typeof entry === 'number' && entry > 2) {
+    const file = fdTable.get(entry);
+    if (file?.writable) return { expose: false, target: sharedFile(file) };
+  }
   if (entry === 'ignore') return { expose: false };
   if (entry === 'ipc' || entry === 'overlapped' || typeof entry === 'number') {
     return unsupportedStdio(entry, fd);
@@ -380,49 +397,20 @@ function missingForkIpc(): never {
 
 /** Validate the complete stdio/IPC request before PID allocation. */
 export function resolveWorkerStdio(
-  stdio: SpawnStdio | undefined,
+  requested: SpawnStdio | undefined,
   inherited: ParentStdio,
   forkMode: boolean,
   silent: boolean,
 ): WorkerStdioPlan {
-  if (stdio === undefined) {
-    if (forkMode && !silent) {
-      return {
-        ipc: true,
-        expose: [false, false, false],
-        slots: 4,
-        stdin: inheritedReadable(inherited.stdin, 0),
-        stdout: inheritedWritable(inherited.stdout, 1),
-        stderr: inheritedWritable(inherited.stderr, 2),
-      };
-    }
-    return { ipc: forkMode, expose: [true, true, true], slots: forkMode ? 4 : 3 };
-  }
-  if (stdio === 'pipe') {
-    return { ipc: forkMode, expose: [true, true, true], slots: forkMode ? 4 : 3 };
-  }
-  if (stdio === 'inherit') {
-    return {
-      ipc: forkMode,
-      expose: [false, false, false],
-      slots: forkMode ? 4 : 3,
-      stdin: inheritedReadable(inherited.stdin, 0),
-      stdout: inheritedWritable(inherited.stdout, 1),
-      stderr: inheritedWritable(inherited.stderr, 2),
-    };
-  }
-  if (stdio === 'ignore') {
-    return {
-      ipc: forkMode,
-      expose: [false, false, false],
-      slots: forkMode ? 4 : 3,
-    };
+  let stdio = requested === undefined ? (forkMode && !silent ? 'inherit' : 'pipe') : requested;
+  if (stdio === 'pipe' || stdio === 'ignore' || stdio === 'inherit') {
+    stdio = forkMode ? [stdio, stdio, stdio, 'ipc'] : [stdio, stdio, stdio];
   }
   if (!Array.isArray(stdio)) return unsupportedStdio(stdio);
 
   const inPlan = input(stdio[0], inherited);
-  const outPlan = output(stdio[1], inherited.stdout, 1);
-  const errPlan = output(stdio[2], inherited.stderr, 2);
+  const outPlan = output(stdio[1], inherited, 1);
+  const errPlan = output(stdio[2], inherited, 2);
   let ipc = false;
   for (let fd = 3; fd < stdio.length; fd += 1) {
     const entry = stdio[fd];

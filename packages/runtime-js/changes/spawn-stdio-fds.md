@@ -1,0 +1,2 @@
+- Child processes accept numeric `stdio` for inherited input, either output and writable files. This lets `foreground-child` run programs with `[0, 1, 2]`.
+- A nonempty `NODE_V8_COVERAGE` now stops Node before the program starts. Run without c8 because rifty cannot collect V8 coverage.

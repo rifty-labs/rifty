@@ -44,7 +44,7 @@ export function spawnNoCoiChild(
     evaluation === undefined || plan.entryPath !== undefined
       ? [NODE_PROCESS_IDENTITY.execPath, plan.entryPath as string, ...args.slice(1)]
       : [NODE_PROCESS_IDENTITY.execPath, ...args];
-  const env = snapshotChildEnvironment(options.env, parent.env);
+  const env = snapshotChildEnvironment(options.env, parent.env, true);
   const vmEngine = selectedVmEngineName();
   const route = openNoCoiChildRoute(parent.federated);
   const transport = route.transport;
