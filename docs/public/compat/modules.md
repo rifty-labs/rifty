@@ -105,8 +105,6 @@ call is a `TypeError`. A named import links. Checked: `packages/workbench/src/no
 
 | Module | Names |
 |---|---|
-| `assert` | `CallTracker Assert` |
-| `assert/strict` | `CallTracker Assert` |
 | `async_hooks` | `triggerAsyncId executionAsyncResource asyncWrapProviders` |
 | `child_process` | `_forkChild` |
 | `console` | `profile profileEnd timeStamp context createTask` |

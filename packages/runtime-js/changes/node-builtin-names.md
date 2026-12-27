@@ -4,6 +4,6 @@
 - `performance.eventLoopUtilization()` gives the time the program's code ran and the time its loop waited; Hapi reads it. In the isolate host it still throws by name.
 - `node:cluster` in a process without workers is Node's `EventEmitter` with its settings, so log4js loads. `cluster.fork()` still throws by name.
 - `worker_threads.setEnvironmentData`/`getEnvironmentData`: a thread gets its creator's data.
-- Also `crypto.pseudoRandomBytes`, `rng`, `prng`, `stream/consumers` `bytes` and `assert/strict` `strict`.
+- Also `crypto.pseudoRandomBytes`, `rng`, `prng` and `stream/consumers` `bytes`.
 - `@riftydev/runtime-js/node-members.js`: a file the first call of one of these functions reads (ADR-0640).
 - `stream/consumers`: shared memory and a `Blob` give their bytes, `text()` and `json()` refuse a chunk that is neither text nor bytes, as Node.
