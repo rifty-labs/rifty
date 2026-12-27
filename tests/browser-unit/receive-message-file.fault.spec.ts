@@ -16,7 +16,7 @@ new Worker('./w.cjs', { workerData: { port: port2, cell }, transferList: [port2]
 Atomics.wait(cell, 0, 0, 10_000);
 try { console.log(receiveMessageOnPort(port1)); } catch (error) { console.log(error.message.slice(0, 48)); }
 console.log(receiveMessageOnPort(port1)?.message.join(' | '));
-console.log(receiveMessageOnPort(port1)?.message.byteLength, receiveMessageOnPort(port1));
+console.log([receiveMessageOnPort(port1)?.message.byteLength, receiveMessageOnPort(port1)].map(String).join());
 port1.close();
 `;
 const FAILED = 'rifty: node:v8 could not load v8-serdes.js (http';
@@ -43,7 +43,7 @@ test('a failed read of v8-serdes.js loses no message of a port and detaches noth
     expect(out.replaceAll('\r\n', '\n').trim().split('\n')).toEqual([
       FAILED,
       `${FAILED} | 3`,
-      '3 undefined',
+      '3,undefined',
     ]);
     expect(reads).toBe(4);
   } finally {
