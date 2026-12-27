@@ -86,7 +86,9 @@ test('mocha 12 runs by its command line and reports node:assert as in Node; hist
         return {
           grep: await run('npx mocha test/sum.cjs --reporter tap --fgrep adds'),
           all: await run('npx mocha test/sum.cjs -R tap'),
-          asserts: await run('npx mocha equal.test.js --no-color'),
+          asserts: await run(
+            'npx mocha equal.test.js > mocha.txt 2> err.txt; echo "exit $?" >> mocha.txt; cat mocha.txt',
+          ),
           terminal: await run('node fails.cjs'),
           file: await run('node fails.cjs 2> report.txt; cat report.txt'),
           monitor: await run('node monitor.mjs -p 80 in.txt'),
@@ -112,14 +114,14 @@ test('mocha 12 runs by its command line and reports node:assert as in Node; hist
   expect(result.all.out).toContain('not ok 3 sum fails');
   expect(result.all.out).toContain('# pass 2');
   const text = (out: string) => out.replaceAll('\r', '');
-  // Node's own timers' frame, which rifty's timers have none of, and the times.
+  // Without the times and the frame of the timers below the test: `node:internal/timers` in Node,
+  // rifty's own file here.
   const lines = (out: string) =>
     text(out)
       .split('\n')
-      .filter((line) => !line.includes('processImmediate'))
+      .filter((line) => !/processImmediate|Immediate.*timers|port1\.onmessage/.test(line))
       .map((line) => line.replace(/ \(\d+ms\)/, ''));
-  expect(lines(result.asserts.out)).toEqual(lines(report('mocha.txt')));
-  expect(result.asserts.exit).toBe(10);
+  expect(lines(result.asserts.out)).toEqual(lines(`${report('mocha.txt')}exit 10\n`));
   expect(result.terminal.exit).toBe(1);
   expect(text(result.terminal.out)).toContain(DIFF);
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the colours themselves
