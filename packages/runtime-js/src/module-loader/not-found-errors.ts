@@ -8,11 +8,15 @@ export interface Requirer {
   readonly id?: string | undefined;
   readonly filename?: string | null | undefined;
   readonly parent?: Requirer | null | undefined;
+  readonly _compile?: unknown;
 }
-/** Node's `requireStack`: the module that asks, the one that loaded it, and so on. */
+/**
+ * Node's `requireStack`: the module that asks, the one that loaded it, and so on. A caller's plain
+ * object (`Module._resolveFilename(request, { id, paths })`) is no module: its `parent` is not read.
+ */
 export function requireStackOf(requirer: Requirer | null | undefined): string[] {
   const stack: string[] = [];
-  for (let cursor = requirer; cursor; cursor = cursor.parent)
+  for (let cursor = requirer; cursor; cursor = cursor._compile ? cursor.parent : undefined)
     stack.push((cursor.filename || cursor.id) as string);
   return stack;
 }
@@ -30,13 +34,13 @@ export function requireNotFound(
   entry: boolean,
   requirer?: Requirer,
 ): ModuleLoadError {
-  const stack = requirer ? requireStackOf(requirer) : [fromFile];
+  const stack = requirer ? requireStackOf(requirer) : entry ? [] : [fromFile];
   return new ModuleLoadError(
     'MODULE_NOT_FOUND',
     specifier,
-    cannotFind(specifier, entry ? [] : stack),
+    cannotFind(specifier, stack),
     fromFile,
-    entry ? [] : stack,
+    stack,
   );
 }
 

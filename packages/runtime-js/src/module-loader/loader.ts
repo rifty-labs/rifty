@@ -635,7 +635,11 @@ function createModuleLoaderCore(
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
-      const loaded = deps.loadAsyncResolved(resolved);
+      // `Module._load` runs it: no names are read ahead, so what it requires has it as its parent.
+      const required = resolved.kind === 'cjs' && requiredMain(pendingMain, resolved.id);
+      const loaded = required
+        ? Promise.resolve(boxNamespace({ default: importedRun(resolved)() }))
+        : deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
