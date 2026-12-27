@@ -131,6 +131,33 @@ it.each(['pre-commit', 'prepare-commit-msg', 'commit-msg'])(
   },
 );
 
+for (const awaitAbortSettlement of [true, false])
+  it.each(['pre-commit', 'prepare-commit-msg', 'commit-msg'])(
+    `a commit cancelled at the hint about %s publishes nothing, settlement awaited: ${awaitAbortSettlement} [fault: torn-state]`,
+    async (phase) => {
+      const { outer, shell, fs } = await setup();
+      fs.writeFileSync(`/r/.git/hooks/${phase}`, encode('#!/bin/sh\nexit 1\n'), 0o644);
+      const cancel = new AbortController();
+      const result = await outer.run('git commit -qm next', {
+        signal: cancel.signal,
+        awaitAbortSettlement,
+        onChunk(text) {
+          if (text.includes('hint:')) cancel.abort();
+        },
+      });
+      expect([result.exitCode, cancel.signal.aborted]).toEqual([130, true]);
+      // It waits for the repository's turn: a late commit would be made by then.
+      expect((await shell.run('git branch fence')).exitCode).toBe(0);
+      expect((await shell.run('git log --format=%s; git status --short')).stdout).toBe(
+        'base\nM  a\n',
+      );
+      expect((await shell.run('git commit -qm next')).exitCode).toBe(0);
+      expect((await shell.run('git log --format=%s; git status --short')).stdout).toBe(
+        'next\nbase\n',
+      );
+    },
+  );
+
 it('a hook that moves .git away stops the commit [fault: concurrent-same-key]', async () => {
   const { outer, fs, hook } = await setup();
   hook('mv .git old');

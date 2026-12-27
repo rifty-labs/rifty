@@ -347,6 +347,7 @@ async function* commit(
     ctx.stderr.write('error: a NUL byte in commit log message not allowed.\n');
     throw new GitUsageError('failed to write commit object', 128);
   }
+  ctx.signal?.throwIfAborted();
   const oid = await g.makeCommit(next, { message, author, committer });
   return async () => {
     try {
