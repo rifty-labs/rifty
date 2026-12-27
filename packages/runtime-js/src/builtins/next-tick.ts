@@ -28,8 +28,8 @@ export function setTickRootProcess(process: object): void {
 
 const reflectApply = Reflect.apply;
 
-/** The tick that runs: whose throw it is. */
-let running: Tick;
+/** The tick that runs: whose throw it is. None between drains: it would hold what the tick did. */
+let running: Tick | null = null;
 
 function runTicks(): void {
   // `.length` read each time: a tick queued by a tick runs in this drain.
@@ -50,12 +50,13 @@ function runTicks(): void {
 
 function drainNextTicks(): void {
   const { c: frame } = asyncContext;
+  const outer = running;
   try {
     while (drainHead < nextTickQueue.length) {
       try {
         callNoting(runTicks);
       } catch (err) {
-        const { owner, frame: thrownIn } = running;
+        const { owner, frame: thrownIn } = running as Tick;
         asyncContext.domains?.put(thrownIn); // where the error is told, as without a domain
         // Guest code can replace globalThis.process, but not the installed lifecycle.
         const target = owner ?? readActiveNodeProcess() ?? rootProcess;
@@ -74,6 +75,7 @@ function drainNextTicks(): void {
     nextTickQueue.length = 0;
     drainHead = 0;
   } finally {
+    running = outer;
     if (!asyncContext.domains || frame === null) asyncContext.c = frame;
   }
 }

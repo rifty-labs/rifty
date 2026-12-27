@@ -67,17 +67,19 @@ export const rethrow: (error: unknown) => never = new Function(
 
 type Run = (...args: never[]) => unknown;
 /** Of `callNoting`, for its listener: the browser tells of a listener's throw by the realm's `error` event. */
-let call: readonly [run: Run, self: unknown, args: readonly unknown[]];
+let call: readonly [run: Run, self: unknown, args: readonly unknown[]] | null = null;
 let result: unknown;
 let returned = false;
 const listener = HostEventTarget && new HostEventTarget();
 const dispatchEvent = listener?.dispatchEvent as EventTarget['dispatchEvent'];
 const onCall = () => {
+  const [run, self, args] = call as NonNullable<typeof call>;
+  call = null; // Held here, they would outlive the call.
   returned = false;
   throws.depth++;
   let done = false;
   try {
-    result = ReflectApply(call[0], call[1], call[2]);
+    result = ReflectApply(run, self, args);
     done = true;
   } finally {
     throws.depth--;
