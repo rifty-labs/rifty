@@ -13,6 +13,7 @@ const page = (seen) => `<!doctype html><html><head><title>${seen}</title>
 <form id="see-other" method="post" action="/303"><input name="q" value="3"></form>
 </body></html>`;
 
+let release;
 createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   let body = '';
@@ -26,6 +27,13 @@ createServer(async (request, response) => {
   if (url.pathname === '/out')
     return response.writeHead(302, { location: 'http://elsewhere.test/' }).end();
   if (url.pathname === '/303') return response.writeHead(303, { location: '/done' }).end();
+  if (url.pathname === '/held') {
+    await new Promise((resolve) => {
+      release = resolve;
+    });
+    return send('text/html', page(seen), { 'referrer-policy': 'no-referrer' });
+  }
+  if (url.pathname === '/release') release();
   if (url.pathname.startsWith('/api/')) return send('text/plain', seen);
   if (url.pathname === '/data.json') return send(types['.json'], '{"json":true}');
   if (url.pathname === '/worker.js')

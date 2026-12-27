@@ -26,6 +26,9 @@ import {
  * leaving: only its `beforeunload` tells. `watch` covers `about:` children too, they have no script
  * of their own; a frame's `load` never reaches the window, so that one is on the document;
  * it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`).
+ * A blank frame is not asked to claim itself: Chromium gives `about:blank` no `controller`, and a frame
+ * that loads keeps its blank window for the page that comes, which then has none either if
+ * `navigator.serviceWorker` was read before.
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
  *
@@ -112,7 +115,7 @@ sw.addEventListener('message', (event) => {
 const { type, token, nameless, navigation } = event.data ?? {};
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
-Promise.all(nameless ? children(window).map((child) => new Promise((claimed) => {
+Promise.all(nameless ? children(window).filter((child) => !isBlank(child)).map((child) => new Promise((claimed) => {
 const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceWorker.controller;
 if (!worker) return claimed();
 port1.onmessage = claimed;

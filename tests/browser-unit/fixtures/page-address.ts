@@ -252,6 +252,52 @@ export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   await popup.close();
 }
 
+/**
+ * A page asked whose an `about:` document is must leave its frames that still load alone: Chromium keeps
+ * the blank window for the page that comes, and one whose `navigator.serviceWorker` was read before has no
+ * `controller` ever. Such a page tells the Service Worker nothing, so its next page is the host's.
+ */
+export async function proveLoadingFrames(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}a/b`, 'program');
+  /** A frame that nobody knows yet asks the program's server: whose is it? */
+  const ask = () =>
+    frame.evaluate(
+      () =>
+        new Promise((resolve) => {
+          addEventListener('message', ({ data }) => resolve(data), { once: true });
+          const asker = document.createElement('iframe');
+          asker.srcdoc =
+            "<script>fetch('/api/asker').then((r) => r.text()).then((t) => parent.postMessage(t, '*'))</script>";
+          document.body.append(asker);
+        }),
+    );
+  for (const way of ['src', 'location', 'link']) {
+    await frame.evaluate((way) => {
+      document.querySelector('[name=held]')?.remove();
+      const held = Object.assign(document.createElement('iframe'), { name: 'held' });
+      if (way === 'src') held.src = '/held';
+      document.body.append(held);
+      if (way === 'location') (held.contentWindow as Window).location.href = '/held';
+      const link = Object.assign(document.createElement('a'), { href: '/held', target: 'held' });
+      document.body.append(link);
+      if (way === 'link') link.click();
+    }, way);
+    expect(await ask(), way).toBe('5173 GET /api/asker');
+    await frame.evaluate(() => fetch('/release'));
+    await expect
+      .poll(() => shown(page, 'held'), { message: way })
+      .toEqual({ seen: '5173 GET /held', at: '/held' });
+    expect(
+      await frameOf(page, 'held').evaluate(() => navigator.serviceWorker.controller !== null),
+      way,
+    ).toBe(true);
+    await act(frameOf(page, 'held'), "document.querySelector('#relative').click()");
+    await expect
+      .poll(() => shown(page, 'held'), { message: `${way}, then a link without a referrer` })
+      .toEqual({ seen: '5173 GET /next/page', at: '/next/page' });
+  }
+}
+
 /** "Open link in new tab" of the browser's menu: the page gets neither `click` nor `auxclick`. */
 export async function proveLinkMenu(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}a/b`, 'program');
