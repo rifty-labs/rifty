@@ -50,6 +50,14 @@ export default {
         s.on('newListener', (name) => name === 'timeout' && S.run('inner', () => s.setTimeout(20)));
         S.run('setter', () => s.setTimeout(60, () => s.destroy()));
       },
+      // Jest's legacy ones have no refresh().
+      'its timer a fake of the program': (s) => {
+        const { setTimeout } = globalThis;
+        globalThis.setTimeout = () => ({ unref() { return this; } });
+        s.setTimeout(5000);
+        globalThis.setTimeout = setTimeout;
+        S.run('writer', () => s.write('x', () => { s.seen('write'); s.setTimeout(0); s.destroy(); }));
+      },
       'timed out under a write that got on': (s, c) => {
         c.on('data', () => c.bytesRead > 125000 && c.pause());
         S.run('setter', () => s.setTimeout(100, () => { s.destroy(); c.destroy(); }));

@@ -429,7 +429,7 @@ export class PathSocket extends Duplex {
 
   /** As Node: the timer keeps the async context of `setTimeout()`, whoever moves the bytes. */
   #activity(): void {
-    this.#timer?.refresh();
+    this.#timer?.refresh?.(); // a fake of the program may have none
   }
 
   /** As in Node, TCP's options do nothing to a pipe. */

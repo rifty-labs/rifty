@@ -1,1 +1,0 @@
-- `node:domain`: what rifty runs for a socket, a request or a signal of no domain is in none, though a program inside a domain destroyed or sent it: a `'close'` or signal listener's throw goes to `uncaughtException`, as in Node. It went to that domain.

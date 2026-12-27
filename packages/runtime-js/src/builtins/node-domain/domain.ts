@@ -72,7 +72,7 @@ export function nodeDomain(): object {
         'node:domain belongs to the first process of this realm that loaded it',
       );
     if (hooks === undefined || carrier !== undefined) return;
-    carrier = carryDomains(process, () => module._stack, isRiftyProcessExit, hook);
+    carrier = carryDomains(() => process.domain, isRiftyProcessExit, hook);
   };
   const modules: Readonly<Record<string, unknown>> = {
     events: nodeEventsShared('events'),

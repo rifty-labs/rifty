@@ -252,7 +252,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
    * async context of its `setTimeout()` (as Node). `false`: nobody gets them.
    */
   static activity(socket: ServerSocket): boolean {
-    socket.#timer?.refresh();
+    socket.#timer?.refresh?.(); // a fake of the program may have none
     return !socket.destroyed;
   }
 
