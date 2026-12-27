@@ -17,4 +17,17 @@ describe('address classes: the isolate equals node -e', () => {
       exitCode: node.code,
     });
   });
+
+  it('no clone of one: a DataCloneError, where Node shares its rules', async () => {
+    const guest = await runCode(`
+      const { BlockList, SocketAddress } = require('node:net');
+      for (const value of [new BlockList(), { list: [new BlockList()] }, new SocketAddress()])
+        try { console.log(structuredClone(value)); } catch (e) { console.log(e.name, e.message); }
+    `);
+    expect(guest).toEqual({
+      stdout: 'DataCloneError Cannot clone object of unsupported type.\n'.repeat(3),
+      stderr: '',
+      exitCode: 0,
+    });
+  });
 });

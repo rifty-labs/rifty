@@ -111,6 +111,7 @@ const HOST = {
     'NotImplementedError',
     'deferPool',
     'loadBuiltin',
+    'markTransferMode',
     'nodeEventsShared',
     'nodeInternals',
     'primordials',

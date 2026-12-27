@@ -57,8 +57,13 @@ const c: ParityCase = {
     // A wrong \`blockList\` is Node's error where Node looks at it.
     for (const blockList of [{}, 'x', null, 0]) {
       said('createServer ' + inspect(blockList), () => net.createServer({ blockList }).constructor.name);
-      if (blockList) said('connect ' + inspect(blockList), () => net.connect({ port: 1, blockList }));
+      if (!blockList) continue;
+      said('connect ' + inspect(blockList), () => net.connect({ port: 1, blockList }));
+      said('connect a path ' + inspect(blockList), () => net.connect({ path: 'nobody', blockList }));
+      said('Socket ' + inspect(blockList), () => new net.Socket({ blockList }));
     }
+    const nobody = net.connect({ path: 'nobody', blockList: list }).on('error', () => {});
+    console.log(nobody.blockList === list, 'blockList' in net.connect({ path: 'nobody' }).on('error', () => {}));
   `,
 };
 

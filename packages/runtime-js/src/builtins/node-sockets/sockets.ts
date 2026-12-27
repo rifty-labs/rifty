@@ -8,6 +8,7 @@ import {
   Buffer,
   NotImplementedError,
   loadBuiltin,
+  markTransferMode,
   nodeEventsShared,
   nodeInternals,
   primordials,
@@ -23,6 +24,14 @@ import { ErrnoException, REFUSED, refusal } from './system-error.ts';
 import { SendWrap, UDP, nextTick } from './udp.ts';
 
 type ErrorClass = new (...args: unknown[]) => Error;
+const {
+  Error: HostError,
+  RangeError: HostRangeError,
+  Symbol: HostSymbol,
+  TypeError: HostTypeError,
+} = primordials as unknown as Record<'Error' | 'RangeError' | 'TypeError', ErrorConstructor> & {
+  Symbol: SymbolConstructor;
+};
 const errors = nodeInternals('internal/errors') as unknown as {
   codes: Record<string, ErrorClass>;
 };
@@ -37,47 +46,47 @@ function ExceptionWithHostPort(errno: number, syscall: string, address: string, 
   if (port) error.port = port;
   return error;
 }
-const owner_symbol = Symbol('owner_symbol');
+const owner_symbol = HostSymbol('owner_symbol');
 const text = (message: string) => () => message;
 /** Of Node's `lib/internal/errors.js`, which io's set does not carry. */
 const codes = {
   ERR_BUFFER_OUT_OF_BOUNDS: nodeError(
-    RangeError as ErrorConstructor,
+    HostRangeError,
     'ERR_BUFFER_OUT_OF_BOUNDS',
     (_, name: string) => `"${name}" is outside of buffer bounds`,
   ),
   ERR_IP_BLOCKED: nodeError(
-    Error,
+    HostError,
     'ERR_IP_BLOCKED',
     (_, ip: string) => `IP(${ip}) is blocked by net.BlockList`,
   ),
   ERR_SOCKET_ALREADY_BOUND: nodeError(
-    Error,
+    HostError,
     'ERR_SOCKET_ALREADY_BOUND',
     text('Socket is already bound'),
   ),
   ERR_SOCKET_BAD_BUFFER_SIZE: nodeError(
-    TypeError,
+    HostTypeError,
     'ERR_SOCKET_BAD_BUFFER_SIZE',
     text('Buffer size must be a positive integer'),
   ),
   ERR_SOCKET_BAD_TYPE: nodeError(
-    TypeError,
+    HostTypeError,
     'ERR_SOCKET_BAD_TYPE',
     text('Bad socket type specified. Valid types are: udp4, udp6'),
   ),
   ERR_SOCKET_DGRAM_IS_CONNECTED: nodeError(
-    Error,
+    HostError,
     'ERR_SOCKET_DGRAM_IS_CONNECTED',
     text('Already connected'),
   ),
   ERR_SOCKET_DGRAM_NOT_CONNECTED: nodeError(
-    Error,
+    HostError,
     'ERR_SOCKET_DGRAM_NOT_CONNECTED',
     text('Not connected'),
   ),
   ERR_SOCKET_DGRAM_NOT_RUNNING: nodeError(
-    Error,
+    HostError,
     'ERR_SOCKET_DGRAM_NOT_RUNNING',
     text('Not running'),
   ),
@@ -97,9 +106,9 @@ const MODULES: Readonly<Record<string, unknown>> = {
       run: (...args: unknown[]) => unknown,
       ...args: unknown[]
     ) => run(...args),
-    symbols: { async_id_symbol: Symbol('async_id_symbol'), owner_symbol },
+    symbols: { async_id_symbol: HostSymbol('async_id_symbol'), owner_symbol },
   },
-  'internal/buffer': { FastBuffer: Uint8Array },
+  'internal/buffer': { FastBuffer: primordials.Uint8Array },
   'internal/errors': {
     ErrnoException,
     ExceptionWithHostPort,
@@ -127,11 +136,15 @@ const MODULES: Readonly<Record<string, unknown>> = {
     isInt32: (value: number) => value === (value | 0),
     validatePort,
   },
-  // Unmarked, the host clones an instance to `{}`; Node's shares its rules with the other thread.
   'internal/worker/js_transferable': {
-    markTransferMode: markAsUncloneable,
-    kClone: Symbol('messaging_clone_symbol'),
-    kDeserialize: Symbol('messaging_deserialize_symbol'),
+    // Unmarked, a clone of an instance is `{}`; Node's shares its rules with the other thread. The browser
+    // hosts read the first mark, the isolate's `structuredClone` the second.
+    markTransferMode(value: object): void {
+      markAsUncloneable(value);
+      markTransferMode(value);
+    },
+    kClone: HostSymbol('messaging_clone_symbol'),
+    kDeserialize: HostSymbol('messaging_deserialize_symbol'),
   },
 };
 const BINDINGS: Readonly<Record<string, unknown>> = {

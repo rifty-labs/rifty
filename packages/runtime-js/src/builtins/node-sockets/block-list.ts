@@ -13,6 +13,7 @@ const {
   Number: toNumber,
   NumberPrototypeToString: numberText,
   RegExpPrototypeExec: exec,
+  StringPrototypeSlice: slice,
   StringPrototypeSplit: split,
 } = primordials as unknown as {
   ArrayPrototypePush<T>(list: T[], ...values: T[]): number;
@@ -22,6 +23,7 @@ const {
   Number(value: bigint): number;
   NumberPrototypeToString(value: number, radix: number): string;
   RegExpPrototypeExec(pattern: RegExp, text: string): RegExpExecArray | null;
+  StringPrototypeSlice(text: string, from: number, to: number): string;
   StringPrototypeSplit(text: string, by: string): string[];
 };
 
@@ -131,8 +133,9 @@ export class AddressHandle {
 
   constructor(address: string, port: number, family: Family, flowlabel: number) {
     const ipv6 = family === AF_INET6;
-    // A C string for libuv; the zone of an IPv6 address is not kept.
-    const text = split(split(address, '\0')[0] as string, ipv6 ? '%' : '\0')[0] as string;
+    // A C string for libuv; the zone of an IPv6 address is not kept, and before one 39 characters are read.
+    const parts = split(split(address, '\0')[0] as string, ipv6 ? '%' : '\0') as [string];
+    const text = parts.length > 1 ? slice(parts[0], 0, 39) : parts[0];
     const bits = ipv6 ? readIPv6(text) : readIPv4(text);
     if (bits === undefined) throw invalidAddress();
     this.bits = ipv6 ? bits : MAPPED | bits;

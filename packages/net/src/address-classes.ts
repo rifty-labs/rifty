@@ -6,6 +6,11 @@ export function addressClasses(): NetAddresses {
   return netAddresses();
 }
 
+/** `options.blockList` as Node checks it. The package alone has no list a value could be. */
+export function checkBlockList(value: unknown): void {
+  netAddresses?.().checkBlockList(value);
+}
+
 /** Node's getters of the two on a `net` module object. */
 export function defineAddressClasses<T extends object>(net: T): T {
   for (const name of ['BlockList', 'SocketAddress'] as const) {
