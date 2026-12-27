@@ -130,6 +130,7 @@ const SPEC = {
       './amaro.wasm',
       './node-crypto.wasm',
       './zlib.wasm',
+      './brotli.wasm',
       './node-assert.js',
       './node-domain.js',
       './node-glob.js',
@@ -162,6 +163,10 @@ const SPEC = {
       './zlib.wasm': {
         dev: './src/zlib-engine/generated/zlib.wasm',
         published: './dist/zlib.wasm',
+      },
+      './brotli.wasm': {
+        dev: './src/zlib-engine/generated/brotli.wasm',
+        published: './dist/brotli.wasm',
       },
       './node-assert.js': {
         dev: './src/builtins/node-assert/generated/node-assert.js',

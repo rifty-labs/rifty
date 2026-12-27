@@ -51,6 +51,14 @@
       "licenseFiles": ["packages/npm-client/src/internal/arborist/generated/LICENSE"],
       "changes": "@npmcli/arborist 9.9.4 bundled and minified by esbuild with reify, audit, git, glob, SPDX and script-running modules left out, fs, pacote and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0665)"
     },
+    "packages/workbench/src/glue/npm-config/generated": {
+      "files": ["npm-config.js", "LICENSE"],
+      "name": "@npmcli/config, npm-registry-fetch and what they load, from npm",
+      "version": "11.21.3",
+      "license": "ISC AND MIT",
+      "licenseFiles": ["packages/workbench/src/glue/npm-config/generated/LICENSE"],
+      "changes": "@npmcli/config, npm-registry-fetch's lib/auth.js and @npmcli/redact bundled and minified by esbuild with workspaces and semver left out, the settings' prose removed, fs, os, url, buffer and process given by the host, over Node v24.16.0's lib/path.js, tools/publishing/generate-npm-arborist.mjs (ADR-0685)"
+    },
     "packages/runtime-js/src/builtins/fetch/generated": {
       "files": ["algorithm.js", "classes.js", "undici.LICENSE"],
       "package": "undici",
@@ -253,12 +261,12 @@
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/zlib-engine/generated": {
-      "files": ["zlib.wasm", "zlib-wasm.js", "LICENSE"],
-      "name": "node/deps/zlib",
+      "files": ["zlib.wasm", "zlib-wasm.js", "brotli.wasm", "LICENSE"],
+      "name": "node/deps/zlib, node/deps/brotli",
       "version": "v24.16.0",
       "license": "Zlib AND BSD-3-Clause AND MIT AND CC0-1.0",
       "licenseFiles": ["packages/runtime-js/src/zlib-engine/generated/LICENSE"],
-      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; statically links wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handle in zlib-engine/context.ts and handle.ts ports src/node_zlib.cc (MIT) (ADR-0573, ADR-0640)",
+      "changes": "deps/zlib (Chromium zlib 1.3.1 fork) compiled unchanged to wasm32 (CPU_NO_SIMD, wasi-sdk-34, binaryen wasm-opt -O3), a file in browser bundles and inlined as base64 in the isolate guest's, tools/publishing/generate-zlib-wasm.mjs; deps/brotli/c (Google, MIT) compiled unchanged to brotli.wasm (binaryen wasm-opt -Oz), a file everywhere; both statically link wasi-libc (dlmalloc CC0, musl MIT: memcpy/memset), its notices in LICENSE; the handles in zlib-engine/{context,brotli-context,caller-memory,handle}.ts port src/node_zlib.cc (MIT) (ADR-0573, ADR-0640, ADR-0692)",
       "sourcesKey": "node.version"
     },
     "packages/ts-language-service/vendor": {
@@ -298,6 +306,7 @@
   },
   "firstParty": [
     "packages/npm-client/src/internal/arborist/generated/arborist.d.ts",
+    "packages/workbench/src/glue/npm-config/generated/npm-config.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/path.d.ts",
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",
