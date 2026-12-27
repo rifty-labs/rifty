@@ -570,6 +570,16 @@ export const CORPUS: readonly Row[] = [
     evalError: true,
   },
   {
+    label: 'eval-class-captures-stack',
+    code: "class E extends Error { constructor(m) { super(m); Error.captureStackTrace(this) } }\nthrow new E('own')",
+    evalError: true,
+  },
+  {
+    label: 'eval-kept-error',
+    code: "const e = new Error('x');\nthrow e",
+    evalError: true,
+  },
+  {
     // No stdin here (Node: `stdio[0]` 'ignore'): a node:wasi guest's fd 0 read is EOF, and its
     // fd 1/2 writes reach stdout/stderr as bytes.
     label: 'wasi-guest-stdio-no-stdin',

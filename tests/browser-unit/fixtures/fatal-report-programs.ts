@@ -429,6 +429,26 @@ worker.on('exit', (code) => console.log('exit', code));
     { files: { 'thread.js': "setTimeout(() => {\n  throw new RangeError('thread');\n}, 1);\n" } },
   ),
   row(
+    'thread-message-listener',
+    `const { Worker } = require('worker_threads');
+const worker = new Worker('./thread.js');
+worker.on('message', (told) => {
+  throw new Error(told);
+});
+`,
+    { files: { 'thread.js': "require('worker_threads').parentPort.postMessage('hello');\n" } },
+  ),
+  row(
+    'thread-exit-listener',
+    `const { Worker } = require('worker_threads');
+const worker = new Worker('./thread.js');
+worker.on('exit', (code) => {
+  throw new Error('ended ' + code);
+});
+`,
+    { files: { 'thread.js': '' } },
+  ),
+  row(
     'thread-without-listener',
     `const { Worker } = require('worker_threads');
 new Worker('./thread.js').on('exit', (code) => console.log('exit', code));

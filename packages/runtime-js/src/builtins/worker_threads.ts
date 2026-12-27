@@ -33,6 +33,7 @@ import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { letsOut } from '../internal/throw-place.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
@@ -431,9 +432,14 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.process ?? null,
       this.ownerBootstrap?.federated ?? false,
     );
+    let returned = false;
     try {
-      return runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
+      const heard = runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
+      returned = true;
+      return heard;
     } finally {
+      // Node's port hands the others on: thrown on from its own source.
+      if (!returned && event !== 'exit') letsOut('listener');
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
         previousBootstrap?.federated ?? false,

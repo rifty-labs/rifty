@@ -235,10 +235,11 @@ export class NodeProcessExit {
   }
 
   #print(error: unknown): void {
+    const ended = this.#reallyExits;
     const text = this.#report(error);
     // A program's getter called `exit()`.
     if (this.#terminal !== null) throw this.#terminal;
-    this.#host.writeStderr(text);
+    if (this.#reallyExits === ended) this.#host.writeStderr(text);
   }
 
   /** Node prints inside TriggerUncaughtException. Undo intervening jobs' exitCode writes. */

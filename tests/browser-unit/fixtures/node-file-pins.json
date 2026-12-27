@@ -546,7 +546,7 @@
     "tla-frame-for-await-body-await-close": "node",
     "next-tick-server-events": "node",
     "next-tick-throwing-listeners": {
-      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stdout": "connection t U p\nrequest U t p\nbeforeExit t p U\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -587,9 +587,21 @@
     "report-stack-getter-exits": "node",
     "report-hook-of-fs-error": "node",
     "report-entry-before-queued-tick": "node",
-    "report-entry-before-queued-microtask": "node",
-    "report-timer-before-queued-microtask": "node",
-    "report-exit-before-queued-microtask": "node",
+    "report-entry-before-queued-microtask": {
+      "stdout": "ran\n",
+      "stderr": "<root>/main.js:2\nthrow new Error('failed');\n^\n\nError: failed\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-timer-before-queued-microtask": {
+      "stdout": "ran\n",
+      "stderr": "<root>/main.js:4\n  throw new Error('failed');\n  ^\n\nError: failed\n    at Timeout._onTimeout (<root>/main.js:4:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-exit-before-queued-microtask": {
+      "stdout": "ran\n",
+      "stderr": "",
+      "exitCode": 3
+    },
     "report-entry-caught-then-queued": "node",
     "report-deep-requires": "node",
     "report-rejection-thrown-on": "node",
@@ -617,7 +629,38 @@
     "report-eval-rejection": "node",
     "report-eval-missing-module-in-timer": "node",
     "report-proxy-traps-never-return": "node",
-    "report-eval-proxy": "node"
+    "report-eval-proxy": "node",
+    "report-thrown-on-in-its-file": {
+      "stdout": "cleanup\n",
+      "stderr": "Error: bad\n    at read (<root>/main.js:2:9)\n    at Object.<anonymous> (<root>/main.js:5:3)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-engine-error-thrown-on": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of undefined (reading 'b')\n    at Object.<anonymous> (<root>/main.js:3:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-thrown-into-a-generator": {
+      "stdout": "",
+      "stderr": "Error: x\n    at <root>/main.js:8:9\n    at Generator.next (<anonymous>)\n    at module.exports (<root>/co.js:3:13)\n    at Object.<anonymous> (<root>/main.js:7:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-captures-stack": "node",
+    "report-class-captures-from-itself": "node",
+    "report-class-compiled-to-es5": "node",
+    "report-class-of-inherits": "node",
+    "report-object-with-stack": "node",
+    "report-eval-class-captures-stack": "node",
+    "report-http-response": "node",
+    "report-http-request-handler": "node",
+    "report-random-bytes": "node",
+    "report-pbkdf2": {
+      "stdout": "",
+      "stderr": "<root>/main.js:3\n  if (e) throw e;\n         ^\n\nError: derived\n    at cls.<anonymous> (<root>/main.js:2:13)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-dns-lookup": "node",
+    "report-eval-own-fields": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1295,7 +1338,7 @@
     "tla-frame-for-await-body-await-close": "node",
     "next-tick-server-events": "node",
     "next-tick-throwing-listeners": {
-      "stdout": "connection t U p\nrequest t U p\nbeforeExit t p U\n",
+      "stdout": "connection t U p\nrequest U t p\nbeforeExit t p U\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1342,8 +1385,16 @@
     "report-stack-getter-exits": "node",
     "report-hook-of-fs-error": "node",
     "report-entry-before-queued-tick": "node",
-    "report-entry-before-queued-microtask": "node",
-    "report-timer-before-queued-microtask": "node",
+    "report-entry-before-queued-microtask": {
+      "stdout": "ran\n",
+      "stderr": "<root>/main.js:2\nthrow new Error('failed');\n^\n\nError: failed\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-timer-before-queued-microtask": {
+      "stdout": "ran\n",
+      "stderr": "<root>/main.js:4\n  throw new Error('failed');\n  ^\n\nError: failed\n    at Timeout._onTimeout (<root>/main.js:4:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "report-exit-before-queued-microtask": "node",
     "report-entry-caught-then-queued": "node",
     "report-deep-requires": "node",
@@ -1372,7 +1423,44 @@
     "report-eval-proxy": "node",
     "report-eval-missing-module-in-timer": "node",
     "report-thread-with-listener": "node",
-    "report-thread-without-listener": "node"
+    "report-thread-without-listener": "node",
+    "report-thrown-on-in-its-file": {
+      "stdout": "cleanup\n",
+      "stderr": "Error: bad\n    at read (<root>/main.js:2:9)\n    at Object.<anonymous> (<root>/main.js:5:3)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-engine-error-thrown-on": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of undefined (reading 'b')\n    at Object.<anonymous> (<root>/main.js:3:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-thrown-into-a-generator": {
+      "stdout": "",
+      "stderr": "Error: x\n    at <root>/main.js:8:9\n    at Generator.next (<anonymous>)\n    at module.exports (<root>/co.js:3:13)\n    at Object.<anonymous> (<root>/main.js:7:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-captures-stack": "node",
+    "report-class-captures-from-itself": "node",
+    "report-class-compiled-to-es5": "node",
+    "report-class-of-inherits": "node",
+    "report-object-with-stack": "node",
+    "report-http-response": "node",
+    "report-http-request-handler": "node",
+    "report-random-bytes": "node",
+    "report-pbkdf2": {
+      "stdout": "",
+      "stderr": "<root>/main.js:3\n  if (e) throw e;\n         ^\n\nError: derived\n    at cls.<anonymous> (<root>/main.js:2:13)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-dns-lookup": "node",
+    "report-thread-message-listener": "node",
+    "report-thread-exit-listener": {
+      "stdout": "",
+      "stderr": "Error: ended 0\n    at Worker.<anonymous> (<root>/main.js:4:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-eval-class-captures-stack": "node",
+    "report-eval-own-fields": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -1874,13 +1962,33 @@
     },
     "report-stack-getter-exits": "node",
     "report-hook-of-fs-error": "node",
-    "report-entry-before-queued-tick": "node",
-    "report-entry-before-queued-microtask": "node",
-    "report-timer-before-queued-microtask": "node",
+    "report-entry-before-queued-tick": {
+      "stdout": "",
+      "stderr": "Error: failed\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:241\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-entry-before-queued-microtask": {
+      "stdout": "",
+      "stderr": "Error: failed\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:264\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-timer-before-queued-microtask": {
+      "stdout": "ran\ntick\n",
+      "stderr": "Error: failed\n    at Timeout._onTimeout (<root>/main.js:4:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "report-exit-before-queued-microtask": "node",
     "report-entry-caught-then-queued": "node",
-    "report-deep-requires": "node",
-    "report-rejection-thrown-on": "node",
+    "report-deep-requires": {
+      "stdout": "deep\n",
+      "stderr": "Error: deep\n    at Object.<anonymous> (<root>/59.cjs:1:7)\n    at Object.<anonymous> (<root>/58.cjs:1:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejection-thrown-on": {
+      "stdout": "",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:4:16)\n    at [eval]:1:266\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "report-operand-fails": {
       "stdout": "",
       "stderr": "TypeError: Cannot read properties of null (reading 'foo')\n    at Object.<anonymous> (<root>/main.js:2:8)\n    at [eval]:1:206\n\nNode.js v24.16.0\n",
@@ -1960,6 +2068,67 @@
     "report-proxy-traps-never-return": {
       "stdout": "exit\n",
       "stderr": "Error: x\n    at Object.<anonymous> (<root>/main.js:3:21)\n    at [eval]:1:471\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-thrown-on-in-its-file": {
+      "stdout": "cleanup\n",
+      "stderr": "Error: bad\n    at read (<root>/main.js:2:9)\n    at Object.<anonymous> (<root>/main.js:5:3)\n    at [eval]:1:295\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-engine-error-thrown-on": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of undefined (reading 'b')\n    at Object.<anonymous> (<root>/main.js:3:7)\n    at [eval]:1:233\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-thrown-into-a-generator": {
+      "stdout": "",
+      "stderr": "Error: x\n    at <root>/main.js:8:9\n    at Generator.next (<anonymous>)\n    at module.exports (<root>/co.js:3:13)\n    at Object.<anonymous> (<root>/main.js:7:1)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-captures-stack": {
+      "stdout": "",
+      "stderr": "AppError: own\n    at new AppError (<root>/main.js:5:11)\n    at find (<root>/main.js:9:9)\n    at Object.<anonymous> (<root>/main.js:11:1)\n    at [eval]:1:384\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-captures-from-itself": {
+      "stdout": "",
+      "stderr": "AppError: made\n    at make (<root>/main.js:7:20)\n    at Object.<anonymous> (<root>/main.js:9:7)\n    at [eval]:1:417\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-compiled-to-es5": {
+      "stdout": "",
+      "stderr": "AppError: es5\n    at new AppError (<root>/main.js:5:24)\n    at Timeout._onTimeout (<root>/main.js:12:9)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-class-of-inherits": {
+      "stdout": "",
+      "stderr": "AppError: inherits\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at [eval]:1:391\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-object-with-stack": "node",
+    "report-http-response": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:2:21)\n    at [eval]:1:431 {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-http-request-handler": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:2:21)\n    at [eval]:1:428 {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-random-bytes": {
+      "stdout": "",
+      "stderr": "Error: random\n    at Object.<anonymous> (<root>/main.js:1:11)\n    at [eval]:1:309\n    at [eval]:1:333\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-pbkdf2": {
+      "stdout": "",
+      "stderr": "TypeError: require(...).pbkdf2 is not a function\n    at Object.<anonymous> (<root>/main.js:1:19)\n    at [eval]:1:299\n    at [eval]:1:323\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-dns-lookup": {
+      "stdout": "",
+      "stderr": "Error: 127.0.0.1\n    at <root>/main.js:2:13\n\nNode.js v24.16.0\n",
       "exitCode": 1
     }
   }

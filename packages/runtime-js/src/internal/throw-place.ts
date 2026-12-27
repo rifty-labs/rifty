@@ -114,14 +114,12 @@ export function hearThrows(heard: boolean): void {
 const NESTED = 24;
 const events: Event[] = [];
 
-const notes = (): boolean => throws.heard && listener !== undefined && throws.depth < NESTED;
-
 /**
- * No `callNoting` for what runs now: it would tell no place, and its frame a `require` takes from the
- * program's stack. The last place is forgotten: it may be of the error thrown next.
+ * No `callNoting` this deep: it would tell no place, and its frame a `require` takes from the program's
+ * stack. The last place is forgotten: it may be of the error thrown next.
  */
 export function callPlainly(): boolean {
-  if (notes()) return false;
+  if (throws.depth < NESTED) return false;
   throws.last = null;
   return true;
 }
@@ -135,7 +133,7 @@ export function callNoting<A extends unknown[], T>(
   self?: unknown,
   ...args: A
 ): T {
-  if (!notes()) {
+  if (!throws.heard || listener === undefined || throws.depth >= NESTED) {
     let done = false;
     try {
       const value = ReflectApply(run, self, args) as T;
