@@ -295,3 +295,43 @@ for (const to of ['memory', 'opfs'] as const)
       entries: ['moved', 'tmp', 'workspace'],
     });
   });
+
+test('a restart from memory to a disk with a file in the place of /workspace keeps both', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const after = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const boot = () =>
+      createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { namespace: 'own-dirs-both', persistence: 'preferred' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+    const origin = await navigator.storage.getDirectory();
+    await origin.getFileHandle('own-dirs-both', { create: true });
+    const sandbox = await boot();
+    try {
+      const from = sandbox.vfs.backend;
+      await sandbox.fs.writeFile('/app/x', 'new');
+      await origin.removeEntry('own-dirs-both');
+      const saved = await boot();
+      await saved.fs.rm('/workspace', { recursive: true });
+      await saved.fs.writeFile('/workspace', 'saved');
+      saved.dispose();
+      const restarted = await sandbox.restart({ preview: { src: '' } }).then(
+        () => sandbox.vfs.backend,
+        (error: Error) => error.message,
+      );
+      const read = (path: string) =>
+        sandbox.fs.readFile(path, 'utf8').catch((error: Error) => error.message);
+      return { from, restarted, saved: await read('/workspace'), written: await read('/app/x') };
+    } finally {
+      sandbox.dispose();
+    }
+  }, root);
+  expect(after).toEqual({ from: 'memory', restarted: 'opfs', saved: 'saved', written: 'new' });
+});

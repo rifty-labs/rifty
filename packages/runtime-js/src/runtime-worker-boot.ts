@@ -57,7 +57,7 @@ export {
   invalidateRuntimeWorkerModules,
   setRuntimeWorkerFsComposition,
 } from './internal/worker-fs-composition.ts';
-export { SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
+export { PROGRAM_DIRS, SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
 export { checkedRuntimeFsFlush, handleWorkerFsRequest, serializeRuntimeError };
 
 type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {

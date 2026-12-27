@@ -17,6 +17,7 @@ import type {
 } from '@riftydev/runtime-js/internal';
 // Not `./internal`: its barrel would put what runs a program in the start graph (ADR-0620).
 import {
+  PROGRAM_DIRS,
   SANDBOX_TOOLCHAIN_PROTOCOL,
   bootRuntimeWorker,
   checkedRuntimeFsFlush,
@@ -428,7 +429,9 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
     for (const file of claims)
       installContext.claims.remove(file.path.slice(0, -suffix.length) || '/');
     await flushMirror();
-    for (const path of state.directories ?? []) fs.mkdirSync(path, { recursive: true });
+    // The boot's own are there, or what is saved in their place stays.
+    for (const path of state.directories ?? [])
+      if (!PROGRAM_DIRS.includes(path)) fs.mkdirSync(path, { recursive: true });
     for (const file of state.files) {
       if (file.path.endsWith(suffix)) continue;
       fs.mkdirSync(dirname(file.path), { recursive: true });
