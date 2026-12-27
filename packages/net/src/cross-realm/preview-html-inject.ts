@@ -28,7 +28,8 @@ export function bridgeScriptTag(previewPrefix: string): string {
   return `<script ${PREVIEW_WS_BRIDGE_MARKER}>${script}</script>`;
 }
 
-const BETWEEN = String.raw`(?:\s|<!--[^]*?-->|<\?[^>]*>)*`;
+// A comment has one end to try: with `[^]*?` a row of them takes 2^n steps.
+const BETWEEN = String.raw`(?:\s|<!--(?:(?!-->)[^])*-->|<\?[^>]*>)*`;
 const tag = (name: string): string => String.raw`<${name}(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>`;
 /** What may stand before a document's content, in its one order. */
 const START = new RegExp(
