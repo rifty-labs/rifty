@@ -20,6 +20,7 @@ import { NODE_FIXTURES } from './harness';
 
 const TSX_CJS = createRequire(import.meta.url).resolve('tsx/cjs');
 const SWAP = fileURLToPath(new URL('./swap-binding.cjs', import.meta.url));
+const BY_TURNS = fileURLToPath(new URL('./timer-by-turns.cjs', import.meta.url));
 // Outside the repo: runtime-js's `"type": "module"` would make Node's CJS tests ESM, and their
 // test/.tmp.N dirs stay out of the tree.
 const root = mkdtempSync(join(tmpdir(), 'zlib-engine-suite-'));
@@ -51,6 +52,7 @@ function run(
 ): Promise<{ file: string; ok: boolean; why: string; writes: number; crcs: number }> {
   const src = readFileSync(join(dir, file), 'utf8');
   const flags = (src.match(/^\/\/ Flags: (.*)$/m)?.[1] ?? '').split(/\s+/).filter(Boolean);
+  if (file === 'test-zlib-brotli-16GB.js') flags.push('-r', BY_TURNS);
   const id = ++serial;
   const trace = join(root, `writes.${id}`);
   const env = {
@@ -64,7 +66,7 @@ function run(
       process.execPath,
       [...flags, '--require', TSX_CJS, '-r', SWAP, join(dir, file)],
       { cwd: root, env, timeout: 180_000, maxBuffer: 64 << 20 },
-      (err, _out, stderr) => {
+      (err, out, stderr) => {
         let writes = 0;
         let crcs = 0;
         try {
@@ -74,10 +76,12 @@ function run(
             crcs += c ?? 0;
           }
         } catch {}
+        // The message whole, up to its stack: what an assertion compares stands under its first line.
+        const message = stderr.match(/^\w*Error\b.*?(?=\n +at |$(?!\n))/ms)?.[0];
         const why = err
-          ? (stderr.split('\n').find((l) => /Error|assert|not ok/.test(l)) ?? `exit ${err.code}`)
+          ? `exit ${err.code}: ${message ?? (stderr || out)}`.replace(/\s+/g, ' ')
           : '';
-        res({ file, ok: !err, why: why.trim().slice(0, 200), writes, crcs });
+        res({ file, ok: !err, why: why.trim().slice(0, 400), writes, crcs });
       },
     );
   });

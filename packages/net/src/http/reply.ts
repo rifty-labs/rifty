@@ -4,6 +4,7 @@
  */
 import { NotImplementedError, bytesToString, unpooledConcat, unpooledCopy } from '@riftydev/io';
 import { runTurn } from '@riftydev/io/internal';
+import { Headers, Response } from '@riftydev/io/internal/web-classes';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });

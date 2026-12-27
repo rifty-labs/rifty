@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { loadBuiltin } from '../builtins/index.ts';
@@ -95,7 +94,7 @@ describe('CJS static export link validation', () => {
     });
   });
 
-  it('fails an opaque named CJS edge loudly before body effects', () => {
+  it('finds no name of an ES module behind a CJS reexport, as Node, before body effects', () => {
     withEffects((effects) => {
       const vfs = new MemoryFsSync();
       vfs.loadFixture({
@@ -115,19 +114,12 @@ describe('CJS static export link validation', () => {
       });
       const loader = createModuleLoader(vfs, { cwd: '/work' });
 
-      let error: unknown;
-      try {
-        loader.require('./entry.mjs', '/work/entry.cjs');
-      } catch (caught) {
-        error = caught;
-      }
-      expect(error).toBeInstanceOf(NotImplementedError);
-      expect((error as NotImplementedError).feature).toBe('module-loader.cjs-static-named-exports');
+      expect(() => loader.require('./entry.mjs', '/work/entry.cjs')).toThrow(SyntaxError);
       expect(effects).toEqual([]);
     });
   });
 
-  it('supports default and namespace reexports from an opaque CJS surface', () => {
+  it('supports default and namespace reexports of an ES module behind a CJS file', () => {
     withEffects((effects) => {
       const vfs = new MemoryFsSync();
       vfs.loadFixture({
@@ -383,6 +375,89 @@ describe('CJS static export link validation', () => {
     loader.invalidate('/work/child.cjs');
 
     expect(loader.require('./entry.mjs', '/work/entry.cjs')).toMatchObject({ result: 11 });
+  });
+
+  it('keeps the names of a module that ran when a file it re-exports is invalidated', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/child.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "module.exports = require('./child.cjs');",
+      '/work/first.mjs': "import './value.cjs';",
+      '/work/second.cjs': "module.exports = require('./value.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./first.mjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/child.cjs': 'exports.fresh = 11;' });
+    loader.invalidate('/work/child.cjs');
+
+    // `value.cjs` is not run again: it still holds the first `child.cjs`.
+    const second = await loader.import('./second.cjs', '/work/entry.mjs');
+    expect(second).toMatchObject({ old: 1 });
+    expect(second).not.toHaveProperty('fresh');
+  });
+
+  it('names a file by the text it ran when a conditional re-export had read an older one', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "if (globalThis.never) module.exports = require('./leaf.cjs');",
+      '/work/again.cjs':
+        "delete require.cache[require.resolve('./leaf.cjs')]; exports.ran = require('./leaf.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./value.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 2;' });
+    await loader.import('./again.cjs', '/work/entry.mjs');
+
+    expect(await loader.import('./leaf.cjs', '/work/entry.mjs')).toMatchObject({ fresh: 2 });
+  });
+
+  it('keeps the names of a module that a getter on `require.cache` gave', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/hide.cjs': `
+        require('./leaf.cjs');
+        const id = require.resolve('./leaf.cjs');
+        const held = require.cache[id];
+        Object.defineProperty(require.cache, id, { get: () => held, configurable: true });
+        exports.show = () => Object.defineProperty(require.cache, id, { value: held });`,
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    const { show } = loader.require('./hide.cjs', '/work/entry.cjs') as { show(): void };
+    await loader.import('./leaf.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 2;' });
+    show();
+
+    expect(await loader.import('./leaf.cjs?2', '/work/entry.mjs')).toMatchObject({ old: 1 });
+  });
+
+  it('reads a rewritten file anew once `require` has loaded it again', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "module.exports = require('./leaf.cjs');",
+      '/work/again.cjs':
+        "delete require.cache[require.resolve('./leaf.cjs')]; module.exports = require('./leaf.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./leaf.cjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/leaf.cjs': 'exports.fresh = 11;' });
+    loader.require('./again.cjs', '/work/entry.cjs');
+
+    expect(await loader.import('./value.cjs', '/work/entry.mjs')).toMatchObject({ fresh: 11 });
+  });
+
+  it('goes by the suffix of the file a link names', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.run = 1;',
+      '/work/value.cjs': "module.exports = require('./alias.json');",
+    });
+    vfs.symlinkSync('leaf.cjs', '/work/alias.json');
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+
+    expect(await loader.import('./value.cjs', '/work/entry.mjs')).toMatchObject({ run: 1 });
   });
 
   it('retries a lexer parse failure after source repair', () => {

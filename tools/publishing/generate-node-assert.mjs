@@ -1,0 +1,141 @@
+// Node v24.16.0's `node:assert` (vendored, pinned) → runtime-js `builtins/node-assert/generated/` as one
+// on-demand file (ADR-0640; the conveyor of ADR-0574/0580). Whole and unedited: `assert`,
+// `internal/assert/{assertion_error,calltracker,myers_diff,utils}`, `internal/errors/error_source`,
+// `internal/util/colors`. Selected: `internal/util`. Every other id is a binding, in
+// `packages/runtime-js/src/builtins/node-assert/node-assert.ts`, printed after them: a start carries
+// neither. `node-assert.js` puts in `module.exports` what rifty calls, over `host` (`loadScript`).
+import { fileURLToPath } from 'node:url';
+import { build as esbuild, transform } from 'esbuild';
+import { PINS as EVENTS_PINS, VENDOR as EVENTS_VENDOR } from './generate-node-events.mjs';
+import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
+import {
+  NODE,
+  cliMode,
+  emit,
+  esbuildVersion,
+  nodeLicensePart,
+  vendorReader,
+} from './node-sources.mjs';
+import { LINK } from './third-party-notices.mjs';
+
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+export const VENDOR = at('./node-assert/vendor/');
+const SRC = at('../../packages/runtime-js/src/builtins/node-assert/');
+export const OUT = `${SRC}generated/`;
+export const PINS = {
+  'lib/assert.js': '6f388bad36064dc1dbc5558d3c8018d9daf5d1d2f28acc1b159a93a6e468643e',
+  'lib/internal/assert/assertion_error.js':
+    '41ebb0538f7707b144042ea4ac1085db1268751f8a727760f09fb06d720e6ba4',
+  'lib/internal/assert/calltracker.js':
+    'b73a7f5296ed47e22ca20f28d03c2aaa3f0a2f53c295e35c20f8a337391bf9ba',
+  'lib/internal/assert/myers_diff.js':
+    '811f14c9c9f0a85b39cc2925dc351f9ce6d0ce0f4e0426802c72e5bf0d905ea6',
+  'lib/internal/assert/utils.js':
+    'ea5b811f58b5d6ee922bd8aaa9f2bec0826b0ba04d1f929eddbfe0ba1224f596',
+  'lib/internal/errors/error_source.js':
+    'ba84ebd73ab2ff0460036cf86591773c5fb05f86abce8396be0399694a77236f',
+  'lib/internal/util/colors.js': 'f6b6702f24abe359726f05115767142148bcd5f87b84896dab47488db08af516',
+};
+const OWN = (id) => `lib/${id}.js` in PINS;
+/** Upstream inputs outside the generated set (the bindings' contract). Anything else is drift. */
+const EXPECTED = {
+  bindings: {
+    'internal/deps/acorn/acorn/dist/acorn': ['Parser'],
+    'internal/errors': ['codes', 'isErrorStackTraceLimitWritable'],
+    'internal/process/warning': ['emitWarningSync'],
+    'internal/source_map/source_map_cache': [
+      'findSourceMap',
+      'getSourceLine',
+      'getSourceMapsSupport',
+    ],
+    'internal/tty': [],
+    'internal/util/comparisons': ['isDeepEqual', 'isDeepStrictEqual', 'isPartialStrictEqual'],
+    'internal/util/inspect': ['inspect'],
+    'internal/util/types': ['isPromise', 'isRegExp'],
+    'internal/validators': [
+      'validateFunction',
+      'validateObject',
+      'validateOneOf',
+      'validateString',
+      'validateUint32',
+    ],
+  },
+  internalBindings: ['errors', 'types'],
+  hostGlobals: ['Infinity', 'arguments', 'undefined'],
+};
+
+async function build() {
+  const own = vendorReader(VENDOR, PINS, 'ADR-0580');
+  const common = vendorReader(EVENTS_VENDOR, EVENTS_PINS, 'ADR-0580');
+  const set = await buildModuleSet({
+    label: 'node-assert',
+    roots: ['assert'],
+    read: (id) => (OWN(id) ? own : common).vendored(`lib/${id}.js`),
+    isWhole: OWN,
+    prelude: { 'internal/util': '' },
+    expected: EXPECTED,
+  });
+  const license = await common.vendored('LICENSE');
+  // `lib/assert.js` opens with the notice of its first author, which the print drops.
+  const origin = /^(?:\/\/.*\n)+/.exec(await own.vendored('lib/assert.js'))?.[0];
+  if (!origin?.includes('Copyright')) throw new Error('node-assert anchor drift: the notice');
+  const loader = await printNamedLoader('node-assert', 'createNodeAssert', set);
+  const body = loader.split(/^export \{[^}]*createNodeAssert as default[^}]*\};\n/m);
+  if (body.length !== 2) throw new Error('node-assert anchor drift: the exports');
+  const { outputFiles } = await esbuild({
+    entryPoints: [`${SRC}node-assert.ts`],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'glue',
+    target: 'es2022',
+    // The runtime comes from the host: an import of a value here is an error.
+    packages: 'external',
+    logLevel: 'error',
+  });
+  const { code } = await transform(
+    // `Object`, what esbuild prints of: the runtime's, taken before a program's globals.
+    `'use strict';const { Object } = host;${body.join('')}${outputFiles[0].text}module.exports = glue.openAssert(createNodeAssert, host);`,
+    { minifyWhitespace: true, legalComments: 'none', target: 'es2022' },
+  );
+  if (/\b__require\b/.test(code)) throw new Error('node-assert.ts imports a value');
+  return {
+    ...set,
+    code,
+    sha: own.digest(),
+    sources: { ...own.sources, ...common.sources },
+    license: `${nodeLicensePart(license).trimEnd()}\n\nlib/assert.js:\n\n${origin.replace(/^\/\/ ?/gm, '')}`,
+  };
+}
+
+const HEAD = '// Generated by tools/publishing/generate-node-assert.mjs; do not edit.';
+
+export async function generate(mode, { out = OUT } = {}) {
+  const built = await build();
+  const files = {
+    'node-assert.js': `${HEAD}\n// Node ${NODE} lib/assert.js, lib/internal/{assert/*,errors/error_source,util/colors}.js whole, lib/internal/util.js statements read, rifty's packages/runtime-js/src/builtins/node-assert/node-assert.ts; sources sha256 ${built.sha}; esbuild ${esbuildVersion} keepNames. MIT, node.LICENSE.\n${LINK}\n${built.code}//# sourceURL=node:assert\n`,
+    'asset-url.ts': `${HEAD}
+/** The file beside this module, or beside the bundle's file that holds it; Vite and webpack emit it. */
+export const nodeAssertUrl = (): string => new URL('./node-assert.js', import.meta.url).href;
+`,
+    'node.LICENSE': built.license,
+    'sources.json': `${JSON.stringify(
+      {
+        node: NODE,
+        esbuild: esbuildVersion,
+        sha256: built.sha,
+        sources: built.sources,
+        modules: Object.fromEntries(built.modules.map((m) => [m.id, m.kind])),
+        ...built.found,
+        primordials: built.primordials,
+      },
+      null,
+      2,
+    )}\n`,
+  };
+  await emit(mode, out, files, 'node-assert', 'pnpm node-assert:generate');
+  return `node-assert ${mode}: Node ${NODE}, ${Buffer.byteLength(files['node-assert.js'])} bytes, ${built.sha}`;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  console.log(await generate(cliMode(process.argv, 'generate-node-assert.mjs', 'ADR-0580')));

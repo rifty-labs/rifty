@@ -16,6 +16,7 @@ import {
   proveNoReferrer,
   provePageStart,
   provePopups,
+  proveRedirects,
   proveReturn,
   proveRouters,
 } from '../browser-unit/fixtures/page-address.ts';
@@ -91,6 +92,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url));
+    await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));

@@ -70,6 +70,43 @@ function seedLine(manifest: object, secondExpected = 4): string {
   ].join(' && ');
 }
 
+// `node:assert` in a TypeScript test; what real Node's vitest 4.1.11 prints of it.
+const ASSERTS = [
+  "import assert from 'node:assert';",
+  "import strict from 'node:assert/strict';",
+  "import { test } from 'vitest';",
+  'interface Config { port: number }',
+  'const config: Config = { port: 1 };',
+  "test('deepStrictEqual', () => {",
+  '  assert.deepStrictEqual(config, { port: 2 });',
+  '});',
+  "test('ok quotes the call', () => {",
+  '  assert(config.port   > 2);',
+  '});',
+  "test('throws', () => {",
+  "  strict.throws(() => { throw new Error('x'); }, { message: 'y' });",
+  '});',
+  "test('rejects', async () => {",
+  "  await strict.rejects(Promise.reject(new Error('x')), /^Error: x$/);",
+  '});',
+];
+const ASSERT_REPORT = [
+  [
+    'AssertionError: Expected values to be strictly deep-equal:',
+    '+ actual - expected',
+    '',
+    '  {',
+    '+   port: 1',
+    '-   port: 2',
+    '  }',
+  ],
+  ['AssertionError: The expression evaluated to a falsy value:', '', '  (config.port > 2)'],
+  ['  Comparison {', "+   message: 'x'", "-   message: 'y'", '  }'],
+  ['❯ src/assert.test.ts:7:10'],
+  ['❯ src/assert.test.ts:10:3'],
+  ['❯ src/assert.test.ts:13:10'],
+].map((lines) => lines.join('\n'));
+
 // Every `vite` dir anywhere under node_modules + the lock's vite entries.
 const TREE_PROBE = `node -e '${[
   'const fs=require("fs"),path=require("path");const found=[];',
@@ -216,6 +253,14 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       expectPassingRun(result.output, verbose);
       if (line === 'npm test') expect(result.output).toContain('> vitest run');
     }
+
+    expect(await exitOf(page, writeFile('src/assert.test.ts', ASSERTS), 30_000)).toBe(0);
+    const asserts = await run(page, 'vitest run src/assert.test.ts', 180_000);
+    expect(asserts.exitCode, asserts.output).toBe(1);
+    const shown = asserts.output.replaceAll('\r', '');
+    for (const part of ASSERT_REPORT) expect(shown).toContain(part);
+    expect(shown).toMatch(/Tests\s+3 failed \| 1 passed \(4\)/u);
+    expect(await exitOf(page, 'rm src/assert.test.ts', 30_000)).toBe(0);
 
     // Watch-mode ⚠️ boundary: with a non-TTY stdin bare `vitest` runs once (Node
     // `vitest < /dev/null`, evidence §Oracle — outside the claim). The terminal is a

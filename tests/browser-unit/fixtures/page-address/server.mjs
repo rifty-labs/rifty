@@ -1,5 +1,5 @@
 // A program whose pages name what the server got, for every way a page is reached.
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 
 const PORT = Number(process.argv[2]);
 const types = { '.js': 'text/javascript', '.json': 'application/json' };
@@ -19,6 +19,8 @@ createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   let body = '';
   for await (const chunk of request) body += chunk;
+  // A `fetch` one port redirects to another is cross-origin on localhost.
+  response.setHeader('access-control-allow-origin', '*');
   const seen = `${PORT} ${request.method} ${url.pathname}${url.search}${body && ` ${body}`}`;
   const send = (type, text, headers = {}) => {
     response.writeHead(200, { 'content-type': type, ...headers });
@@ -38,6 +40,15 @@ createServer(async (request, response) => {
   if (url.pathname === '/release') {
     (await held.promise)();
     held = Promise.withResolvers();
+  }
+  const target = url.searchParams.get('to');
+  if (url.pathname === '/redirect')
+    return response.writeHead(Number(url.searchParams.get('status')), { location: target }).end();
+  // What a client inside the project reads of that answer.
+  if (url.pathname === '/inside') {
+    const redirect = `http://localhost:${PORT}/redirect?status=302&to=${encodeURIComponent(target)}`;
+    const byFetch = (await fetch(redirect, { redirect: 'manual' })).headers.get('location');
+    return get(redirect, ({ headers }) => send('text/plain', `${headers.location} ${byFetch}`));
   }
   if (url.pathname.startsWith('/api/')) return send('text/plain', seen);
   if (url.pathname === '/data.json') return send(types['.json'], '{"json":true}');

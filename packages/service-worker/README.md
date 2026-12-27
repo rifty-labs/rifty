@@ -111,7 +111,8 @@ fall back to a controlled window with a one-shot `console.warn`. When the first
 fallback candidate is not ready, the binding prefers an already-ready window so a
 copied top-level preview tab does not steal its own preview request from the
 playground shell. See `owner-resolver.ts` and ADR-0031 for the fallback
-rationale.
+rationale. `ownsTogether` (optional) says whether two ports are of one project: a redirect
+from one to the other then stays in the preview.
 
 Copied top-level preview URLs (`/preview/<port>/` opened outside the playground
 shell) may have no controlling window owner token, or the browser may enumerate

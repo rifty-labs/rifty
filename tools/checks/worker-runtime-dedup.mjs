@@ -310,7 +310,6 @@ const SDK_EXTERNALS = new Set([
   'quickjs-emscripten-core',
   '@jitl/quickjs-wasmfile-release-sync/emscripten-module',
   '@jitl/quickjs-wasmfile-release-sync/ffi',
-  'cjs-module-lexer',
   'isomorphic-git',
   'isomorphic-git/managers',
   'isomorphic-git/models',

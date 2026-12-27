@@ -196,6 +196,20 @@ export class WorkerOwnerBinding implements PreviewOwnerBinding {
     return client as Client;
   }
 
+  async ownsTogether(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean> {
+    const keys = this.#states.get(scope)?.ownerPorts.get(ownerId);
+    return [...(keys ?? [])].some(
+      (key) =>
+        routeKeyPort(key) === port &&
+        keys?.has(routeKey(key.slice(0, key.lastIndexOf('\0')), other)),
+    );
+  }
+
   /**
    * Which live Workers claim `port` across ALL owner tokens — the
    * copied-top-level fast path (ADR-0125). `'unique'` carries the only live

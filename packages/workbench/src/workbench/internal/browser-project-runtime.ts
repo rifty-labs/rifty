@@ -5,18 +5,18 @@ import {
 } from '../node-project-runtime.ts';
 import type { PreviewReadiness } from '../preview-readiness.ts';
 import type { InspectedProjectDefinition } from '../project-definition.ts';
-import type { ProjectAcquisitionPlan } from '../project-materialization.ts';
 import type { ProjectRuntime } from '../project-session.ts';
 import type { ProjectTerminal } from '../project-terminal.ts';
 import { createViteProjectRuntime } from '../vite-project-runtime.ts';
 import type { PlaygroundProjectRuntimeDecision } from './playground-owner-protocol.ts';
+import type { RuntimeAcquisition } from './project-runtime-acquisition.ts';
 
 export interface BrowserProjectRuntimeDependencies {
   readonly definition: InspectedProjectDefinition;
   readonly terminal: ProjectTerminal;
   readonly ownerToken: string;
   readonly createPreviewReadiness: () => PreviewReadiness;
-  readonly acquisition?: ProjectAcquisitionPlan;
+  readonly acquisition?: RuntimeAcquisition;
   readonly decision?: PlaygroundProjectRuntimeDecision;
 }
 
