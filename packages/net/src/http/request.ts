@@ -249,12 +249,13 @@ async function pipeBodyStream(
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
-      if (!runTurn(() => push(unpooledCopy(value))) && left > 0 && !terminal && !target.destroyed) {
-        await new Promise<void>((resolve) => {
-          parked[demand] = resolve;
-        });
-        parked[demand] = undefined;
-      }
+      // Armed first: the ticks of the push itself may already read the message out (`resume()`).
+      const demanded = new Promise<void>((resolve) => {
+        parked[demand] = resolve;
+      });
+      if (!runTurn(() => push(unpooledCopy(value))) && left > 0 && !terminal && !target.destroyed)
+        await demanded;
+      parked[demand] = undefined;
     }
     if (terminal === 'cancelled') return;
     if (target.destroyed && !detached()) {

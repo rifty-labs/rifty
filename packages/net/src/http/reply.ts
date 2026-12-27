@@ -2,7 +2,13 @@
  * The bytes a server writes to its connection → the fetch `Response` its client gets (ADR-0154):
  * the head resolves it, the body streams under backpressure, framing is taken off.
  */
-import { NotImplementedError, bytesToString, unpooledConcat, unpooledCopy } from '@riftydev/io';
+import {
+  NotImplementedError,
+  bytesToString,
+  deferTask,
+  unpooledConcat,
+  unpooledCopy,
+} from '@riftydev/io';
 import { runTurn } from '@riftydev/io/internal';
 
 export function connectionReset(): Error {
@@ -69,8 +75,18 @@ export class Reply {
         // A pull also runs on start and when only some room opened.
         pull: (controller) => {
           if (controller.desiredSize !== limit) return;
-          if (this.#broken) controller.error(this.#broken);
-          else runTurn(() => this.settle());
+          if (this.#broken) {
+            controller.error(this.#broken);
+            return;
+          }
+          try {
+            runTurn(() => this.settle());
+          } catch (error) {
+            // The stream would keep it: a write callback's or a 'drain' listener's is uncaught.
+            deferTask(() => {
+              throw error;
+            });
+          }
         },
         cancel: () => {
           this.#framing = 'done';

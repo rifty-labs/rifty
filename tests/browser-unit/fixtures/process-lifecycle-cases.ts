@@ -114,6 +114,58 @@ export const roundFourCases: readonly ProcessLifecycleCase[] = [
   ),
 ];
 
+/** A body the reader takes later: its writer's throw is the process's, a reader that keeps nothing ends it. */
+const PIPED =
+  "require('node:stream').Readable.from(Array.from({ length: 80 }, () => Buffer.alloc(1e5))).pipe(res);";
+const httpProgram = (
+  name: string,
+  serve: string,
+  extra = '',
+  fatal?: string,
+  read = 'setTimeout(() => res.resume(), 50);',
+) =>
+  program(
+    name,
+    `${EXIT_ROW}
+const http = require('node:http');
+${extra}
+const server = http.createServer((req, res) => {
+  ${serve}
+});
+server.listen(0, () => http.get({ port: server.address().port, agent: false }, (res) => {
+  ${read}
+  res.on('end', () => { console.log('L|end'); server.close(); });
+}));`,
+    fatal === undefined ? {} : { fatal },
+  );
+export const httpBodyCases: readonly ProcessLifecycleCase[] = [
+  httpProgram(
+    'http-write-callback-handler',
+    "res.write(Buffer.alloc(8e6), () => { res.end(); throw new Error('of-write'); });",
+    "process.on('uncaughtException', (e, o) => console.log('L|caught', e.message, o));",
+  ),
+  httpProgram(
+    'http-write-callback-fatal',
+    "res.write(Buffer.alloc(8e6), () => { res.end(); throw new Error('FATAL-WRITE'); });",
+    '',
+    'FATAL-WRITE',
+  ),
+  httpProgram(
+    'http-drain-fatal',
+    "res.write(Buffer.alloc(8e6)); res.once('drain', () => { res.end(); throw new Error('FATAL-DRAIN'); });",
+    '',
+    'FATAL-DRAIN',
+  ),
+  httpProgram('http-pipe-discarded', PIPED),
+  httpProgram(
+    'http-pipe-readable',
+    PIPED,
+    '',
+    undefined,
+    "let n = 0; res.on('readable', () => { for (let d; (d = res.read()) !== null; ) n += d.length; }).on('end', () => console.log('L|read', n));",
+  ),
+];
+
 export const poolExitCases = exitRoutes.map((route) =>
   program(`pool-exit-${route}`, exitProgram(route)),
 );
@@ -122,6 +174,7 @@ export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,
   ...fatalStatusCases,
   ...roundFourCases,
+  ...httpBodyCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',
