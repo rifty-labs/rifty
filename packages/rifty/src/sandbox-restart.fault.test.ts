@@ -1,6 +1,6 @@
 /**
- * `restart()` and `stopResident()` wait, bounded, for the old Worker's writes to reach disk before
- * disposing it.
+ * `restart()`, `stopResident()` and `dispose()` wait, bounded, for the old Worker's writes to reach
+ * disk before disposing it.
  * `Worker` is the browser boundary and `setTimeout` the page clock (supplied: OS boundary);
  * everything between them and the caller is the product. Real-clock row: tests/no-coi.
  */
@@ -294,16 +294,6 @@ describe.each(replacements)('%s storage wait (OPFS)', (_name, replace) => {
     });
     sandbox.dispose();
   });
-
-  it('dispose during the wait ends the restart without a replacement Worker', async () => {
-    const sandbox = await open();
-    const restarting = replace(sandbox);
-    await idle();
-    sandbox.dispose();
-    await expect(restarting).rejects.toThrow('Sandbox was disposed during restart');
-    expect(worker(0).terminated).toBe(true);
-    expect(BoundaryWorker.instances).toHaveLength(1);
-  });
 });
 
 describe('replacement without a storage wait', () => {
@@ -507,5 +497,317 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
       resident: null,
     });
     sandbox.dispose();
+  });
+});
+
+type DisposeReport = { readonly unflushedWrites: boolean };
+/** `dispose()` as the user decided it (2026-12-26): a report once the Worker is let go. */
+const dispose = (sandbox: ToolchainSandbox) => sandbox.dispose() as unknown as Promise<DisposeReport>;
+const WORKER_DISPOSED = {
+  name: 'WorkerTerminated',
+  message: 'Worker was disposed',
+  effects: { applied: 'unknown', persistence: 'unknown' },
+};
+
+describe('dispose() storage wait (OPFS)', () => {
+  it('lets the Worker go after its flush lands; what a caller saw on main stays synchronous', async () => {
+    const sandbox = await open();
+    const seen: string[] = [];
+    sandbox.runtime.on((event) => seen.push(event.type));
+    const evaluating = sandbox.runtime.eval('1');
+    const reading = sandbox.fs.readFile('/a.txt', 'utf8');
+    const disposing = dispose(sandbox);
+    expect(sandbox.runtime.isReady()).toBe(false);
+    expect(() => sandbox.project({ root: '/app' })).toThrow('Sandbox is disposed');
+    await expect(sandbox.runtime.eval('2')).rejects.toThrow('Sandbox is disposed');
+    // In-flight calls settle as on main, before any answer, though the Worker still runs.
+    await expect(evaluating).rejects.toMatchObject(WORKER_DISPOSED);
+    await expect(reading).rejects.toMatchObject(WORKER_DISPOSED);
+    expect(worker(0).terminated).toBe(false);
+    expect(worker(0).fsOps().at(-1)).toBe('stat');
+    worker(0).emit({ type: 'stdout', chunk: 'late\n' });
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    expect(worker(0).fsOps().slice(-2)).toEqual(['stat', 'flush']);
+    expect(worker(0).terminated).toBe(false);
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(worker(0).terminated).toBe(true);
+    expect(seen).toEqual([]);
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
+  it('a sandbox.fs write in flight rejects with unknown effects at once and is reported', async () => {
+    const sandbox = await open();
+    const writing = sandbox.fs.writeFile('/a.txt', 'A');
+    const disposing = dispose(sandbox);
+    await expect(writing).rejects.toMatchObject(WORKER_DISPOSED);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('a second dispose() returns the same wait; nothing is asked twice', async () => {
+    const sandbox = await open();
+    const first = dispose(sandbox);
+    expect(dispose(sandbox)).toBe(first);
+    expect(sandbox.runtime.dispose()).toBe(first);
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat']);
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(first).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it('a Worker that never answers is let go at exactly the liveness bound, unflushed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
+    expect(worker(0).terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(worker(0).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('storage gets exactly the total bound from the call, then unflushed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await vi.advanceTimersByTimeAsync(RESTART_FLUSH_TIMEOUT_MS - RESTART_LIVENESS_TIMEOUT_MS);
+    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    expect(worker(0).terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(worker(0).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('a flush that reports failed persistence: let go at once, unflushed', async () => {
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', {
+      ok: false,
+      error: {
+        name: 'SandboxPersistenceError',
+        message: 'OPFS persistence failed (1 unhealed): /a: timed out',
+        effects: { applied: 'yes', persistence: 'failed' },
+      },
+    });
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).terminated).toBe(true);
+  });
+
+  it('busy (an owned op refuses fs): let go at once, unflushed, no flush asked', async () => {
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await idle();
+    worker(0).answer('stat', BUSY);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).fsOps()).toEqual(['stat']);
+    expect(worker(0).terminated).toBe(true);
+  });
+
+  it('a Worker crashing during the wait is let go at once, unflushed', async () => {
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await idle();
+    expect(worker(0).terminated).toBe(false);
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).terminated).toBe(true);
+  });
+
+  it('a project command at dispose(): its outcome as on main; its recovery does not cut the wait', async () => {
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('node spin.js');
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no command request');
+    worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    const disposing = dispose(sandbox);
+    await expect(run.completion).resolves.toMatchObject({
+      status: 'failed',
+      exitCode: null,
+      effects: { applied: 'unknown', persistence: 'unknown' },
+      worker: 'terminated',
+      error: { name: 'WorkerTerminated', message: 'Worker was disposed' },
+    });
+    // Only the disposal lets the Worker go: here when the probe is refused busy.
+    expect(worker(0).terminated).toBe(false);
+    worker(0).answer('stat', BUSY);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).terminated).toBe(true);
+  });
+
+  it('a runBin retirement whose restore is pending: the failed replacement does not cut the wait', async () => {
+    const sandbox = await open();
+    const run = sandbox.toolchain.runBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+    });
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no run-bin request');
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: {
+        id: request.request.id,
+        ok: true,
+        value: {
+          exitCode: 0,
+          retire: true,
+          activationState: { cwd: '/app', bindings: [], vfsBackend: 'opfs', files: [] },
+        },
+      },
+    } as never);
+    await idle();
+    worker(1).ready();
+    await idle();
+    expect(worker(1).sent.some((m) => m.type === 'toolchain')).toBe(true);
+    const disposing = dispose(sandbox);
+    await expect(run).rejects.toMatchObject(WORKER_DISPOSED);
+    expect(worker(1).terminated).toBe(false);
+    worker(1).answer('stat', { ok: true, value: DIR });
+    await idle();
+    expect(worker(1).terminated).toBe(false);
+    worker(1).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(worker(1).terminated).toBe(true);
+    expect(BoundaryWorker.instances).toHaveLength(2);
+  });
+});
+
+describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
+  it('dispose() during its wait: no replacement; dispose flushes the Worker itself', async () => {
+    const sandbox = await open();
+    const replacing = replace(sandbox);
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat']);
+    const disposing = dispose(sandbox);
+    await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+    expect(worker(0).terminated).toBe(false);
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat', 'stat']);
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    // The cut replacement's wait is not a loss: the disposal's own flush landed.
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(worker(0).terminated).toBe(true);
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
+  it('dispose() during its wait, then the flush fails: unflushed', async () => {
+    const sandbox = await open();
+    const replacing = replace(sandbox);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat', 'flush']);
+    const disposing = dispose(sandbox);
+    await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', { ok: false, error: { name: 'Error', message: 'EIO' } });
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).terminated).toBe(true);
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
+  it('called during the dispose() wait it rejects disposed and asks nothing', async () => {
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    await expect(replace(sandbox)).rejects.toThrow('Sandbox is disposed');
+    await idle();
+    expect(worker(0).fsOps()).toEqual(['stat']);
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
+  it('dispose() from the exit listener of the replacement: no replacement, flushed again', async () => {
+    const sandbox = await open();
+    let disposing: Promise<DisposeReport> | undefined;
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit') disposing ??= dispose(sandbox);
+    });
+    const replacing = replace(sandbox);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+    expect(worker(0).terminated).toBe(false);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(worker(0).terminated).toBe(true);
+    expect(BoundaryWorker.instances).toHaveLength(1);
+  });
+
+  it('dispose() while the replacement boots: never-handshaken, let go at once', async () => {
+    const sandbox = await open();
+    const replacing = replace(sandbox);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await idle();
+    expect(worker(0).terminated).toBe(true);
+    const disposing = dispose(sandbox);
+    expect(worker(1).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    await expect(replacing).rejects.toThrow();
+    expect(worker(1).fsOps()).toEqual([]);
+  });
+});
+
+describe('dispose() without a storage wait', () => {
+  it('memory storage: let go within the call, nothing asked', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await open();
+    const disposing = dispose(sandbox);
+    expect(worker(0).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    expect(worker(0).fsOps()).toEqual([]);
+  });
+
+  it('a crashed Worker: let go within the call, unflushed', async () => {
+    const sandbox = await open();
+    sandbox.runtime.on(() => {});
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    const disposing = dispose(sandbox);
+    expect(worker(0).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).fsOps()).toEqual([]);
+  });
+
+  it('dispose() from the crash listener: let go within the call, unflushed', async () => {
+    const sandbox = await open();
+    let disposing: Promise<DisposeReport> | undefined;
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit' && event.reason === 'error') disposing ??= dispose(sandbox);
+    });
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    expect(worker(0).terminated).toBe(true);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    expect(worker(0).fsOps()).toEqual([]);
   });
 });
