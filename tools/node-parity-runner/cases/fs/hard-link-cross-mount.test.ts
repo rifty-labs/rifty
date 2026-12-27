@@ -21,10 +21,13 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * `b`: another mount; `q`: a third, without hard links; `r`/`e`: a read-only mount and an entry of it;
- * `h`: a directory on the root's filesystem (Linux; rifty: above every mount).
+ * `t`: a new name in `/` is on a writable root filesystem (Linux; rifty: above every mount); `h`: a
+ * directory on it. Linux's root may be read-only (`EROFS` first) or `/home` its own filesystem: those
+ * rows are then left out on both hosts.
  */
 interface Places {
   readonly b: string;
+  readonly t: boolean;
   readonly h: string | null;
   readonly q: string | null;
   readonly r: string | null;
@@ -40,17 +43,24 @@ const writable = (path: string): boolean => {
   }
 };
 
-/** A read-only mount (`/proc/self/mountinfo`) with an entry to aim at, or `null`. */
-function readOnlyMount(): { r: string; e: string } | null {
+/** Read-only mount points (`/proc/self/mountinfo`). */
+function readOnlyPoints(): string[] {
   let info: string;
   try {
     info = readFileSync('/proc/self/mountinfo', 'utf8');
   } catch {
-    return null;
+    return [];
   }
-  for (const line of info.split('\n')) {
+  return info.split('\n').flatMap((line) => {
     const [, , , , point, options] = line.split(' ');
-    if (!point || !options?.split(',').includes('ro') || point.includes('\\')) continue;
+    return point && options?.split(',').includes('ro') && !point.includes('\\') ? [point] : [];
+  });
+}
+
+/** A read-only mount other than the root, with an entry to aim at, or `null`. */
+function readOnlyMount(points: readonly string[]): { r: string; e: string } | null {
+  for (const point of points) {
+    if (point === '/') continue;
     try {
       const name = readdirSync(point).sort()[0];
       if (name !== undefined) return { r: point, e: `${point}/${name}` };
@@ -64,11 +74,11 @@ const show = `const names=[[E,'<E>'],[R,'<R>'],[Q,'<Q>'],[B,'<B>']].filter(([p])
 const tag=(s)=>names.reduce((t,[p,n])=>t.split(p).join(n),s);
 const show=(e)=>e?tag(JSON.stringify([e.name,Object.entries(e),e.message])):'ok';`;
 
-function linkCase({ b, h, q, r, e }: Places): ParityCase {
-  const places = JSON.stringify([b, h, q, r, e]);
+function linkCase({ b, t, h, q, r, e }: Places): ParityCase {
+  const places = JSON.stringify([b, t, h, q, r, e]);
   return {
     cwd: '/home/project',
-    code: `const fs=require('fs');const [B,H,Q,R,E]=${places};const A='a';
+    code: `const fs=require('fs');const [B,T,H,Q,R,E]=${places};const A='a';
 ${show}
 for(const d of [A,B]){fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/f','F');fs.writeFileSync(d+'/e','E');fs.mkdirSync(d+'/d');
  fs.symlinkSync('nowhere',d+'/dangling');fs.symlinkSync('loop',d+'/loop');}
@@ -82,18 +92,19 @@ for(const [X,Y] of [[A,B],[B,A]])rows.push([X+'/f',Y+'/n'],[X+'/d',Y+'/n'],[X+'/
 // One mount: a directory's EPERM (Linux on every filesystem), a file's on mqueue below.
 rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
 // Above every mount, both names (Linux: the root's filesystem): EPERM — uid 0 for a directory,
-// others by protected_hardlinks (0: EACCES). Not / itself, which uid 0 in a container reads EACCES.
+// others by protected_hardlinks (0: EACCES, row left out). Not / itself: uid 0 in a container, EACCES.
 if(H)rows.push([H,'/rifty-link-new']);
 // Above every mount against another, either way (Linux: the root's filesystem; a new name in its
 // unwritable directory): EXDEV.
-rows.push([B+'/f','/rifty-link-new'],['/',B+'/n']);
+if(T)rows.push([B+'/f','/rifty-link-new']);
+rows.push(['/',B+'/n']);
 // A symlinked directory onto the other mount: the walks, not the names asked, choose the mount.
 fs.symlinkSync(B,A+'/B');
 rows.push([A+'/B/f',A+'/n'],[A+'/B/',A+'/n'],[A+'/f',A+'/B/n'],[B+'/d',A+'/B/n'],[A+'/B',B+'/n']);
 if(Q)rows.push([A+'/f',Q+'-b'],[A+'/f',Q+'-a'],[A+'/f',Q+'-b/'],[Q+'-a',A+'/n'],[Q+'-a',B+'/n'],[Q+'-a',Q+'-b']);
 // A free name on it: Linux EROFS, rifty EPERM (backlog/runtime-js/fs-link-onto-read-only-mount-erofs).
 if(R)rows.push([A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,A+'/n']);
-console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R,'root fs',!!H);
+console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R,'writable root',T,'/home on it',!!H);
 const sync=(r)=>{try{fs.linkSync(...r);return 'ok'}catch(e){return show(e)}};
 (async()=>{
  for(const r of rows){
@@ -129,23 +140,37 @@ console.log(fs.readdirSync('a').sort().join(),fs.readdirSync(B).sort().join());`
   };
 }
 
+/** `/home` on the root's filesystem, linked from as rifty answers (`EPERM`: uid 0, or protected_hardlinks). */
+function homeOnRoot(): boolean {
+  try {
+    const guarded = readFileSync('/proc/sys/fs/protected_hardlinks', 'utf8').trim() === '1';
+    return statSync('/home').dev === statSync('/').dev && (process.getuid?.() === 0 || guarded);
+  } catch {
+    return false;
+  }
+}
+
 // Linux's oracle needs two devices: one is a loud red, never a skip.
 const twoMounts = () => writable('/dev/shm') && statSync(tmpdir()).dev !== statSync('/dev/shm').dev;
 
 describe.runIf(process.platform === 'linux')('link across mounts answers as Linux', () => {
   const id = randomUUID();
   const mqueue = writable('/dev/mqueue');
-  const readOnly = readOnlyMount();
+  const points = readOnlyPoints();
+  const readOnly = readOnlyMount(points);
+  const t = !points.includes('/');
   const node: Places = {
     b: `/dev/shm/rifty-${id}`,
-    h: statSync('/home').dev === statSync('/').dev ? '/home' : null,
+    t,
+    h: t && homeOnRoot() ? '/home' : null,
     q: mqueue ? `/dev/mqueue/rifty-${id}` : null,
     r: readOnly?.r ?? null,
     e: readOnly?.e ?? null,
   };
   const rifty: Places = {
     b: '/tmp/b',
-    h: '/home',
+    t,
+    h: node.h,
     q: mqueue ? '/home/rifty/q' : null,
     r: readOnly ? '/ro' : null,
     e: readOnly ? '/ro/f' : null,
@@ -168,7 +193,9 @@ describe.runIf(process.platform === 'linux')('link across mounts answers as Linu
 
   it('fs.link, fs.linkSync, fs.promises.link', async () => {
     const [expected, ...actual] = await both(linkCase);
-    console.log(`rows ran: mqueue ${mqueue}, read-only ${readOnly?.r ?? 'none'}`);
+    console.log(
+      `rows ran: mqueue ${mqueue}, read-only ${readOnly?.r ?? 'none'}, writable root ${t}, /home on it ${!!node.h}`,
+    );
     expect(expected).toContain('EXDEV');
     expect(actual).toEqual([expected, expected]);
   }, 90_000);

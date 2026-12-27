@@ -268,7 +268,7 @@ for(const [n,t] of Object.entries(${JSON.stringify(counter)}))fs.writeFileSync(n
       expect(nativeLinks).toBe(phase === 'stale' ? 0 : 563);
       expect([linked, copied]).toEqual([0, 0]);
       // Each worker that imports: its first two links answer EXDEV, it copies the rest (as Node
-      // there); how many workers import is the machine's (pnpm: CPUs - 1).
+      // there); how many workers import varies by install and machine (pnpm's pool: up to CPUs - 1).
       const importing = phase === 'cold' || phase === 'frozen' ? ['sync EXDEV ×2'] : [];
       expect([Object.keys(links.workers), Object.keys(nativeCalls.workers)], phase).toEqual([
         importing,
