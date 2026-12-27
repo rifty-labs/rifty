@@ -76,7 +76,8 @@ export interface GitRef {
 /**
  * Resolve git credentials for a smart-HTTP `url` (basic auth). Returns
  * `undefined` to decline (anonymous / let the server 401). Mirrors
- * isomorphic-git's `onAuth`, narrowed to the fields rifty drives.
+ * isomorphic-git's `onAuth`, narrowed to the fields rifty drives. With a login in the address of the
+ * CORS proxy one from here is refused (`git.cors.logins`): both need `Authorization`.
  */
 export type GitAuthProvider = (url: string) => { username: string; password?: string } | undefined;
 

@@ -17,7 +17,7 @@ import {
   nextCommit,
 } from './commit-tree.ts';
 import { configEntries } from './config-text.ts';
-import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import { type DiffSide, diffEntry } from './diff-entry.ts';
 import {
@@ -272,8 +272,11 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     throw new AuthenticationFailedError(url);
   };
   // Asked with the login of the address when the server refused it.
-  const onAuth = (url: string, { username, password }: GitAuth) =>
-    opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+  const onAuth = (url: string, { username, password }: GitAuth) => {
+    const given = opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+    if (given) assertOneLogin('://@', net.corsProxy); // It would replace the proxy's.
+    return given;
+  };
   const http = refusesBrokenLists(loginWhenAsked(bound.http));
   const net = { http, corsProxy, onAuth, onAuthFailure };
 
@@ -552,8 +555,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // One transport per operation. An explicit empty override disables even a saved proxy.
   const network = async (url?: string, remote = false) => {
     if (url !== undefined) assertSupportedTransport(url);
-    if (bound.useConfig)
-      net.corsProxy = (await getSetting(carrier.fs, dir, 'http.corsProxy')) ?? corsProxy;
+    net.corsProxy = await proxyFor(carrier.fs, dir, bound);
     if (url !== undefined) (remote ? assertOneLogin : assertCorsReachable)(url, net.corsProxy);
     return { ...net, serverRefs, addresses };
   };
@@ -789,13 +791,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       await clearStashes(repo);
     },
     async clone(args) {
-      assertSupportedTransport(args.url);
-      assertCorsReachable(args.url, corsProxy);
+      await network(args.url);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
       const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
       if (gitdir) await assertNothingIn(gatedFs, abs, dir, gitdir);
       try {
-        return await cloneInto({ ...repo, fileFs: carrier.fs }, args, net, preflightTreeUnion);
+        const into = { ...repo, fileFs: carrier.fs, saveProxy: !bound.useConfig };
+        return await cloneInto(into, args, net, preflightTreeUnion);
       } catch (e) {
         if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e, await addresses(args.url));

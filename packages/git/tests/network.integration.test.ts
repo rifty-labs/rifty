@@ -33,6 +33,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GitFs } from '../src/fs-adapter.ts';
 import { type Git, makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
+import type { GitAuthProvider } from '../src/types.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
 /** Every file under `dir` with its bytes. */
@@ -371,6 +372,91 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
       /^(?!.*(?:private|secret)).+$/s,
     );
     expect(await vfs.readFileText('/f/.git/config')).not.toMatch(/private|secret/);
+  });
+
+  describe('the login of a proxy', () => {
+    const url = 'https://h.example/r';
+    /** Answers `status`, or fails with the address in its text as `fetch` may. */
+    const proxied = async (corsProxy: string, status?: number, onAuth?: GitAuthProvider) => {
+      const vfs = memoryVfs();
+      await vfs.mkdir('/f/.git', { recursive: true });
+      const asked: string[] = [];
+      const http = {
+        async request({ url }: { url: string }) {
+          asked.push(url);
+          if (status === undefined) throw new TypeError(`Failed to fetch ${url}`);
+          return { url, method: 'GET', statusCode: status, headers: {}, body: [] };
+        },
+      } as unknown as GitHttp;
+      const g = makeGit({ fs: gitFsOf(vfs), dir: '/f', http, corsProxy, onAuth });
+      return { vfs, asked, g };
+    };
+    const noLogin = /^(?!.*(?:private|sec|ret@)).+$/s;
+
+    it.each([
+      ['https:/private:secret@proxy.test', 'https://proxy.test'],
+      ['https:private:secret@proxy.test/a/', 'https://proxy.test/a/'],
+      ['https://private:sec%zz\\ret@proxy.test', 'https://proxy.test'],
+      ['https://private@proxy.test/?url=', 'https://proxy.test/?url='],
+      ['/git-proxy', '/git-proxy'],
+    ])('%s is saved and shown without it', async (corsProxy, saved) => {
+      const { vfs, asked, g } = await proxied(corsProxy);
+      await expect(g.clone({ url })).rejects.toThrow(noLogin);
+      expect(await g.getConfig('http.corsProxy')).toBe(saved);
+      expect(await vfs.readFileText('/f/.git/config')).toMatch(noLogin);
+      await expect(g.fetch()).rejects.toThrow(noLogin);
+      await expect(g.lsRemote({ url })).rejects.toThrow(noLogin);
+      expect(asked).toHaveLength(3);
+      // `node:http` decodes the login.
+      expect(() => asked.map(decodeURIComponent)).not.toThrow();
+    });
+
+    it.each([
+      'https://private:sec/ret@proxy.test',
+      'private:sec@proxy.test',
+      'https://sec?ret@p.test',
+    ])('%s is refused before a write or a request', async (corsProxy) => {
+      const { vfs, asked, g } = await proxied(corsProxy);
+      for (const run of [g.clone({ url }), g.fetch({ url }), g.lsRemote({ url })]) {
+        const error = await run.catch((error: Error) => error);
+        expect(String(error)).toMatch(/%2F|%3F/);
+        expect(String(error)).toMatch(noLogin);
+      }
+      expect(asked).toEqual([]);
+      expect(await vfs.readdir('/f/.git')).toEqual([]);
+    });
+
+    it('is not replaced by the login `onAuth` gives', async () => {
+      const onAuth = () => ({ username: 'sender', password: 'password' });
+      const { asked, g } = await proxied('https://private:secret@proxy.test', 401, onAuth);
+      await expect(g.lsRemote({ url })).rejects.toThrow('git.cors.logins');
+      expect(asked).toHaveLength(1);
+    });
+  });
+
+  it('a clone reads the saved proxy before the realm’s, which it does not save', async () => {
+    const fs = gitFsOf(memoryVfs());
+    const url = 'http://127.0.0.1:1/repo.git';
+    const asked: { url: string; login: string | undefined }[] = [];
+    const locked = await startGitServer(reposDir, asked);
+    vi.stubGlobal('__RIFTY_GIT_CORS_PROXY__', `http://me:s3@127.0.0.1:${locked.port}/proxy`);
+    try {
+      const g = makeGit({ fs, dir: '/realm', http: HTTP });
+      await g.clone({ url });
+      expect(await g.getConfig('http.corsProxy')).toBeUndefined();
+      await g.fetch();
+      expect(new Set(asked.map(({ login }) => login))).toEqual(new Set(['me:s3']));
+
+      asked.length = 0;
+      const saved = makeGit({ fs, dir: '/saved', http: HTTP });
+      await saved.init();
+      await saved.setConfig('http.corsProxy', `http://127.0.0.1:${port}/proxy`);
+      await saved.clone({ url });
+      expect(asked).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      locked.server.close();
+    }
   });
 
   it('a clone into an empty .git fills it, and a failed one leaves it with its settings', async () => {

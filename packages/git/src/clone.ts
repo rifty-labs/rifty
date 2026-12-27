@@ -29,7 +29,18 @@ export async function assertNothingIn(
 
 /** `fs` shows isomorphic-git its config ({@link withShownConfig}), `fileFs` has the file itself. */
 export async function cloneInto(
-  { fs, fileFs, dir }: { readonly fs: GitFs; readonly fileFs: GitFs; readonly dir: string },
+  {
+    fs,
+    fileFs,
+    dir,
+    saveProxy,
+  }: {
+    readonly fs: GitFs;
+    readonly fileFs: GitFs;
+    readonly dir: string;
+    /** Not the realm's: that one may change, and the setting goes before it. */
+    readonly saveProxy: boolean;
+  },
   args: CloneArgs,
   net: Omit<Parameters<typeof followOneBranch>[2], 'url'>,
   /** The host's word on the files of a commit, before the first is written. */
@@ -45,7 +56,7 @@ export async function cloneInto(
   );
   if (!origin) await addRemote(fileFs, dir, 'origin', args.url);
   else await setSetting(fileFs, dir, 'remote.origin.fetch', fetchOf('origin'));
-  if (net.corsProxy)
+  if (saveProxy && net.corsProxy)
     await setSetting(fileFs, dir, 'http.corsProxy', withoutLogins(net.corsProxy, [net.corsProxy]));
   const { defaultBranch, fetchHead } = await git.fetch({
     ...{ fs, dir, ...net, remote: 'origin', url },

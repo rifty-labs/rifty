@@ -518,12 +518,12 @@ const matrices = [
       [
         '`corsProxy`',
         '✅',
-        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
+        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the command, not the realm’s, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
       ],
       [
         'Logins in both proxy and repository URLs',
         '❌',
-        "`NotImplementedError('git.cors.logins')` before the first request. Both use `Authorization`. Remove the login from one URL.",
+        "`NotImplementedError('git.cors.logins')` before the first request. Both use `Authorization`. Remove the login from one URL. A login from `onAuth` is refused the same way once the server asks for it.",
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [

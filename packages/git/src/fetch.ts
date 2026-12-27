@@ -79,7 +79,7 @@ export async function fetchFrom(
   const [last] = (await readFetchHead(repo).catch(orAbsent)) ?? [];
   const from = args.url ?? (await getSetting(repo.fs, repo.dir, `remote.${main.remote}.url`));
   const url = from === undefined ? undefined : escapedLogin(from);
-  if (url && args.url === undefined) assertOneLogin(url, corsProxy);
+  if (url) assertOneLogin(url, corsProxy);
   const net = {
     http: tellsWhatIsHere(http, repo.fs, repo.dir, last?.oid),
     ...{ corsProxy, onAuth, onAuthFailure, url, depth: args.depth },

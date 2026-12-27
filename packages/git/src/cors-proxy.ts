@@ -1,4 +1,7 @@
 import { browserGlobals } from '@riftydev/io';
+import { escapedLogin } from './errors.ts';
+import type { GitFs } from './fs-adapter.ts';
+import { getSetting } from './repo-config.ts';
 
 /**
  * Git CORS-proxy URL — D-004 (ADR-0028) tiered env-config, mirroring
@@ -42,4 +45,30 @@ export function getGitCorsProxyUrl(): string {
   }
 
   return '';
+}
+
+/**
+ * The address of a proxy. With a login it is as `URL` writes it: there `withoutLogins` and
+ * `assertOneLogin` find the login. An address that cannot be read is refused without showing it.
+ */
+function proxyAddress(typed: string): string {
+  if (!typed.includes('@')) return typed;
+  const url = URL.parse(escapedLogin(typed));
+  if (!url || !/^https?:$/.test(url.protocol)) {
+    throw new Error(
+      'the address of the git proxy must begin with http:// or https://, and a `/` in its login must be written `%2F`',
+    );
+  }
+  if (!url.username && !url.password) return typed;
+  return typed.endsWith('/') ? url.href : url.href.replace(/\/$/, '');
+}
+
+/** The proxy of one operation: the caller's, or the repository's before the realm's. */
+export async function proxyFor(
+  fs: GitFs,
+  dir: string,
+  { useConfig, corsProxy }: { readonly useConfig: boolean; readonly corsProxy: string },
+): Promise<string> {
+  const saved = useConfig ? await getSetting(fs, dir, 'http.corsProxy') : undefined;
+  return proxyAddress(saved ?? corsProxy);
 }

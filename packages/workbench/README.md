@@ -392,6 +392,7 @@ await terminal.run('export RIFTY_GIT_CORS_PROXY=https://proxy.example').exitCode
 
 A command prefix overrides the session. An empty value disables the proxy.
 Clone saves the address without its login in `http.corsProxy` for later fetches.
+If the proxy requires a login, supply it again on each command.
 
 ## Dependency snapshot production
 

@@ -46,7 +46,7 @@ import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
 import { commitMayWrite, doCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
-import { GitfileError, refuseGitfile } from './_git-gitfile.ts';
+import { GitfileError, refuseGitfile, withoutRepository } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
@@ -2011,7 +2011,7 @@ async function runGit(
   if (sub === 'ls-remote') {
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) {
-      const dir = (await findRepoRoot(vfs, ctx.cwd)) ?? ctx.cwd;
+      const dir = (await findRepoRoot(vfs, ctx.cwd).catch(withoutRepository)) ?? ctx.cwd;
       return doLsRemote(makeShellGit(dir, ctx).client, args, ctx);
     }
   }
