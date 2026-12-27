@@ -174,15 +174,26 @@ async function nameFile(page, action, name) {
   await expect(button(page, name)).toBeVisible();
 }
 
-/** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
-export async function expectEmbedDevLoop(page, url, hmr) {
+/** Fresh Chromium page on the packed app. */
+export async function expectEmbedDevLoop(page, url, { registryResponses, ...hmr }) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (entry) => {
     if (entry.type() === 'error' && entry.text().includes('Workbench close failed'))
       errors.push(entry.text());
   });
+  // Other fixture pages also install Vite against the same registry.
+  const beforeInstall = registryResponses.length;
   const first = await livePreview(page, () => page.goto(url), initial);
+  assert.ok(
+    registryResponses
+      .slice(beforeInstall)
+      .some(
+        ({ kind, packageName, status }) =>
+          kind === 'tarball' && packageName === 'vite' && status === 200,
+      ),
+    'built host installed Vite from registry',
+  );
   await checkTerminalViews(page, first.app);
   await expect(page.locator(editor)).toContainText(initial);
   await browseFiles(page);
@@ -213,7 +224,9 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   await expect(first.app).toHaveText(message);
   await closeProject(page, first.url);
 
+  const beforeReopen = registryResponses.length;
   const reopened = await reopenProject(page, message);
+  assert.equal(registryResponses.length, beforeReopen, 'trusted reopen reached the registry');
   await expect(page.locator(editor)).toContainText(message);
   await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(message);

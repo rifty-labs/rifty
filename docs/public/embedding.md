@@ -7,8 +7,8 @@ Place files, editor, terminal and preview independently under one provider.
 
 ## Serve the runtime
 
-In an existing React 18+ app install matching releases of
-`@riftydev/workbench` and `@riftydev/react`. The SDK is optional for this view.
+In an existing React 18+ app, install matching package releases with
+`npm install @riftydev/workbench @riftydev/react`. The SDK is optional.
 Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
 runs on the host origin. Keep sensitive app data off that origin.
 
@@ -40,6 +40,9 @@ runs on the host origin. Keep sensitive app data off that origin.
 
 ## Mount in the host
 
+The [host entry](../../apps/embed-example/src/main.tsx) adds an error boundary,
+draft recovery, close controls and a second terminal to this layout.
+Copy the [host CSS](../../apps/embed-example/src/host.css) or supply your own.
 Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
@@ -81,7 +84,7 @@ export function Workspace() {
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
       <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
-        <RiftyTerminal className="console" style={{ height: 180 }} />
+        <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />
         <div className="project-source">
           <RiftyFileTree className="files" />
           <RiftyEditor className="source" />
@@ -136,13 +139,14 @@ Select a file to open it in Monaco. **New file** takes a project-relative
 name such as `note.txt` or `src/note.txt` in an existing directory. Press
 Enter to create it. **Rename** takes a new name in the same directory.
 **Delete** requires confirmation. Existing targets and changed source
-versions cause conflicts. Review the current file before retrying.
+versions cause conflicts. Select a changed file again to refresh it.
+With Monaco mounted, rename and delete require a successfully opened file.
 While editing or saving you can still expand folders. Save or discard
 before switching files or changing the tree.
 
 ## Edit a project file
 
-Set `initialPath` to an absolute project path when opening the provider.
+Set `initialPath` to an absolute project path or omit it to start without a selection.
 Place one `RiftyEditor` anywhere beneath it. Style its section with
 `className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
 Monaco loads on demand in a shadow root with its own styles and theme.

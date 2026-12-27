@@ -1284,15 +1284,11 @@ async function proveEmbeddedApp(consumerRoot) {
       );
       try {
         await waitForHttp(url, server, 30_000);
-        await proveEmbed(url, dev, { waitForHmrBridge, assertHmrProof });
-        if (!dev)
-          assert.ok(
-            registry.responses.some(
-              ({ kind, packageName, status }) =>
-                kind === 'tarball' && packageName === 'vite' && status === 200,
-            ),
-            'built host installed Vite from registry',
-          );
+        await proveEmbed(url, dev, {
+          waitForHmrBridge,
+          assertHmrProof,
+          registryResponses: registry.responses,
+        });
       } finally {
         await server.stop();
       }

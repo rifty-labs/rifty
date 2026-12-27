@@ -150,7 +150,7 @@ async function strictMode(browser, url) {
   await context.close();
 }
 
-export async function proveEmbed(url, dev, hmr) {
+export async function proveEmbed(url, dev, proof) {
   const browser = await chromium.launch();
   try {
     if (dev) return await strictMode(browser, url);
@@ -159,7 +159,7 @@ export async function proveEmbed(url, dev, hmr) {
     await failedInstall(browser, url);
     await proveEditorFaults(browser, url);
     await interruptFromSibling(browser, url);
-    await expectEmbedDevLoop(await browser.newPage(), url, hmr);
+    await expectEmbedDevLoop(await browser.newPage(), url, proof);
   } finally {
     await browser.close();
   }
