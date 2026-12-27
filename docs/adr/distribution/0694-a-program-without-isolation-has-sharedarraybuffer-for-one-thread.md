@@ -9,7 +9,7 @@ Date: 2026-12-27
 ## Context
 
 Node always has the global. Packages read it as they load: jsdom's `webidl-conversions` 8 takes the getter of its
-`byteLength`, so jsdom 31 stopped with a `ReferenceError`. A browser without isolation hides the name, not the class:
+`byteLength`, so jsdom 31 stopped with a `ReferenceError`. Chromium without isolation hides the name, not the class:
 `new WebAssembly.Memory({ shared: true })` still gives a buffer of it, `Atomics` works on it, `Atomics.wait` blocks a
 worker. The browser refuses to clone such a buffer to another thread.
 
