@@ -1,7 +1,8 @@
 /**
  * dd-trace 6.32.0: starts with a program (it reads `process.config`), and finds a request's client among
- * the addresses proxies wrote (`net.BlockList`). `import.mjs`: `net` alone loads no `node-sockets.js`.
- * What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
+ * the addresses proxies wrote (`net.BlockList`). hot-shots 19.0.0, a StatsD client, sends its metrics
+ * where no agent listens (`node:dgram`), and `ends.cjs` ends with a socket still open. `import.mjs`: `net`
+ * alone loads no `node-sockets.js`. What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
  */
 export const DD_TRACE_LOCK = 'e2e-dd-trace';
 
@@ -11,6 +12,20 @@ import * as all from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
 syncBuiltinESMExports();
 console.log(isIP('::1'), 'BlockList' in all, all.default === net);
+`,
+  'ends.cjs': `const socket = require('node:dgram').createSocket('udp4');
+socket.send('up', 8125, (error, size) => { console.log(error, size, socket.address().port > 0); process.exit(0); });
+`,
+  'metrics.cjs': `const { StatsD } = require('hot-shots');
+const errorHandler = (error) => console.log('error', error.message);
+const client = new StatsD({ prefix: 'site.', globalTags: { env: 'dev' }, errorHandler });
+client.increment('views', 1, ['page:home'], (error, size) => {
+  console.log(error, size);
+  client.gauge('users', 5);
+  const six = new StatsD({ host: '::1', protocol: 'udp', udpSocketOptions: { type: 'udp6' }, maxBufferSize: 1000, errorHandler });
+  six.timing('load', 12);
+  six.close((error) => client.close((again) => console.log('closed', error, again)));
+});
 `,
   'client.cjs': `const tracer = require('dd-trace').init({ startupLogs: false });
 const { extractIp } = require('dd-trace/packages/dd-trace/src/plugins/util/ip_extractor');
@@ -25,5 +40,7 @@ process.exit(0);
 /** What the terminal runs, with its output: the exit code is 0. */
 export const DD_TRACE_RUNS: readonly (readonly [line: string, output: string])[] = [
   ['node import.mjs', '6 true true\n'],
+  ['node ends.cjs', 'null 2 true\n'],
+  ['node metrics.cjs', 'null undefined\nclosed undefined undefined\n'],
   ['node client.cjs', '8.8.8.8 2001:4860:4860::8888\n1.1.1.1 169.254.10.1\ntraced\n'],
 ];
