@@ -29,8 +29,8 @@ import {
 import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
-import { netAddressClasses } from '../node-sockets/index.ts';
-import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
+import { nodeSockets } from '../node-sockets/index.ts';
+import { dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -111,7 +111,7 @@ export const baseBuiltins: BuiltinGroup = {
     dns: () => dns,
     'dns/promises': () => dns.promises,
     tls: createTls,
-    dgram: () => dgram,
+    dgram: () => nodeSockets().dgram(),
     http2: () => http2,
     readline: undefined,
     'readline/promises': undefined,
@@ -140,7 +140,7 @@ export const baseBuiltins: BuiltinGroup = {
     // Of the cwd, an absolute path: no guest-replaceable `path.resolve` step.
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
-    registerNetAddresses(netAddressClasses);
+    registerNetAddresses(nodeSockets);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

@@ -15,31 +15,47 @@ import {
   noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
+import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
+import { nodeSockets } from './node-sockets/index.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
 };
 
-// Browser-only "dns": only `localhost` resolves. Vite's `server.listen()` calls
-// `dns.promises.lookup('localhost', …)` to choose 127.0.0.1 vs ::1 — the one
-// case we must handle; everything else throws.
-function lookupLocal(hostname: string): { address: string; family: number } {
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return { address: '127.0.0.1', family: 4 };
-  }
-  if (hostname === '::1') {
-    return { address: '::1', family: 6 };
-  }
-  throw new NotImplementedError(`dns.lookup('${hostname}')`);
+/** `net.isIP`: the file's, for what may be an address. */
+const isIP = (host: string): number =>
+  host === '127.0.0.1'
+    ? 4
+    : host === '::1'
+      ? 6
+      : /^[\d.]+$|:/.test(host)
+        ? nodeSockets().isIP(host)
+        : 0;
+
+type Found = { address: string; family: number };
+/**
+ * This machine's name and an address, which is its own answer; any other name nobody here can be asked
+ * (Vite's `server.listen()` looks `localhost` up). `options`: Node's, or its bare `family`.
+ */
+function lookupLocal(hostname: string, options: unknown): Found | Found[] {
+  const { family, all } = (
+    typeof options === 'object' && options ? options : { family: options }
+  ) as { family?: unknown; all?: unknown };
+  const six = family === 6 || family === 'IPv6';
+  const found =
+    hostname === 'localhost'
+      ? { address: six ? '::1' : '127.0.0.1', family: six ? 6 : 4 }
+      : { address: hostname, family: isIP(hostname) };
+  if (!found.family) throw new NotImplementedError(`dns.lookup('${hostname}')`);
+  return all ? [found] : found;
 }
 
 /** Node asks nobody: an address, or no name (here a gap, called back as ever). */
-const asksNobody = (hostname: string): boolean =>
-  !hostname || hostname === '127.0.0.1' || hostname === '::1';
+const asksNobody = (hostname: string): boolean => !hostname || isIP(hostname) !== 0;
 
-type DnsLookupCallback = (err: Error | null, address?: string, family?: number) => void;
+type DnsLookupCallback = (err: Error | null, address?: string | Found[], family?: number) => void;
 
 export const dns = {
   lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
@@ -49,12 +65,13 @@ export const dns = {
     const answer = (): void => {
       let found: ReturnType<typeof lookupLocal>;
       try {
-        found = lookupLocal(hostname);
+        found = lookupLocal(hostname, options);
       } catch (err) {
         callback(err as Error);
         return;
       }
-      callback(null, found.address, found.family);
+      if (Array.isArray(found)) callback(null, found);
+      else callback(null, found.address, found.family);
     };
     // Node: an address or no name answers on a tick, a name asks the pool.
     if (asksNobody(hostname)) deferTick(answer);
@@ -63,23 +80,28 @@ export const dns = {
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
   resolve6: notImpl('dns.resolve6'),
+  lookupService: (...args: unknown[]) => nodeSockets().lookupService(...args),
+  reverse: (...args: unknown[]) => nodeSockets().reverse(...args),
   promises: {
-    async lookup(
-      hostname: string,
-      _options?: unknown,
-    ): Promise<{ address: string; family: number }> {
+    async lookup(hostname: string, options?: unknown): Promise<Found | Found[]> {
       // Node: an address resolves in the call, a name asks the pool.
       let asked = asksNobody(hostname);
       admitPool(() => {
         asked = true;
       });
-      return asked ? lookupLocal(hostname) : new Promise(() => {});
+      return asked ? lookupLocal(hostname, options) : new Promise(() => {});
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),
     resolve6: notImpl('dns.promises.resolve6'),
+    lookupService: (...args: unknown[]) => nodeSockets().promises.lookupService(...args),
+    reverse: (...args: unknown[]) => nodeSockets().promises.reverse(...args),
   },
 };
+
+/** `util.promisify`'s names. */
+Object.defineProperty(dns.lookup, kCustomPromisifyArgs, { value: ['address', 'family'] });
+Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostname', 'service'] });
 
 export const createTls = (): Record<string, unknown> => ({
   createServer: notImpl('tls.createServer'),
@@ -90,35 +112,10 @@ export const createTls = (): Record<string, unknown> => ({
   ...createTlsClasses(),
 });
 
-// `node:dgram` raw UDP sockets: no UDP socket API exists in the browser
-// (WebSocket/fetch/WebTransport are all stream/connection-oriented, none expose
-// `recvfrom`/`sendto`), a genuine browser/WASI capability ceiling — socket ops
-// throw, like `tls`.
-//
-// The surface must still RESOLVE: `multicast-dns/index.js` does top-level
-// `var dgram = require('dgram')` and only calls `createSocket()` later in its
-// factory, which `bonjour-service` invokes only on mDNS publish. opencode pulls
-// multicast-dns transitively (server.ts -> mdns.ts -> bonjour-service ->
-// multicast-dns), so import must succeed for the static graph; the throw fires
-// only if UDP is actually used (mDNS publish), never on import.
-// Named `Socket` so `dgram.Socket.name === 'Socket'` matches Node —
-// multicast-dns probes the module shape, pinned by the parity surface case.
-class Socket {
-  constructor() {
-    throw new NotImplementedError('dgram.createSocket');
-  }
-}
-
-export const dgram = {
-  createSocket: notImpl('dgram.createSocket'),
-  Socket,
-  _createSocketHandle: notImpl('dgram._createSocketHandle'),
-};
-
 // `node:http2`: HTTP/2 multiplexes frames over one raw TCP/TLS connection, but
 // the browser/WASI realm has no raw socket API (rifty's `node:http` runs over the
 // page<->SW port registry; `node:tls`/raw `node:net` connect already loud-throw),
-// so a real HTTP/2 server/session is a capability ceiling, like `tls`/`dgram`.
+// so a real HTTP/2 server/session is a capability ceiling, like `tls`.
 //
 // The surface must still RESOLVE: `fastify/lib/server.js` does top-level
 // `const http2 = require('node:http2')` UNCONDITIONALLY and only calls

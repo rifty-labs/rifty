@@ -42,6 +42,8 @@ export const use = () => [new BlockList().rules, all.BlockList === BlockList];
   const loader = createModuleLoader(vfs, { cwd: '/work' });
   const read: Record<string, string> = {};
   for (const name of listBuiltins()) {
+    // The module itself is the file `net`'s classes are in: read here, it would hide their read below.
+    if (name === 'dgram') continue;
     const before = reads.length;
     await loader.import(`node:${name}`, '/work/entry.mjs');
     if (reads.length > before) read[name] = reads.slice(before).join();

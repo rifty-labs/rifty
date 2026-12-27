@@ -1,0 +1,122 @@
+// `node:dgram` of a host with no UDP (`builtins/node-sockets/udp.ts`): what Node would do and rifty refuses by
+// name. What equals Node: parity `dgram/`.
+import { describe, expect, it } from 'vitest';
+import { nodeSockets } from '../../src/builtins/node-sockets/index.ts';
+import '../../src/index.ts';
+import { dns } from '../../src/builtins/null-net-stubs.ts';
+
+type Answer = (error: Error | null, ...rest: unknown[]) => void;
+interface Socket {
+  on(event: string, listener: (...args: never[]) => void): Socket;
+  send(...args: unknown[]): void;
+  bind(...args: unknown[]): Socket;
+  connect(...args: unknown[]): void;
+  close(done?: () => void): void;
+  address(): { address: string; port: number };
+  [method: string]: (...args: never[]) => unknown;
+}
+const dgram = nodeSockets().dgram() as {
+  createSocket(type: string | object): Socket;
+  _createSocketHandle(): void;
+};
+const refused = (feature: string) =>
+  expect.objectContaining({ name: 'NotImplementedError', feature });
+const answer = (run: (done: Answer) => void) =>
+  new Promise<unknown[]>((resolve) => run((...args) => resolve(args)));
+const failure = (socket: Socket) =>
+  new Promise((resolve) => socket.on('error', resolve as () => void));
+
+describe('dgram refuses by name what needs another party', () => {
+  it.each([
+    ['udp4', '10.1.2.3'],
+    ['udp4', '255.255.255.255'],
+    ['udp4', '224.0.0.251'],
+    ['udp6', '2001:db8::1'],
+    ['udp6', '::ffff:10.1.2.3'],
+  ])('%s to %s: in the callback, else an error event', async (type, host) => {
+    const socket = dgram.createSocket(type);
+    expect(await answer((done) => socket.send('x', 8125, host, done))).toEqual([
+      refused('dgram.Socket.send'),
+    ]);
+    expect(await answer((done) => socket.connect(8125, host, done))).toEqual([
+      refused('dgram.Socket.connect'),
+    ]);
+    const failed = failure(socket);
+    socket.send('x', 8125, host);
+    expect(await failed).toEqual(refused('dgram.Socket.send'));
+    socket.close();
+  });
+
+  it('a name to look up', async () => {
+    const socket = dgram.createSocket('udp4');
+    expect(await answer((done) => socket.send('x', 8125, 'metrics.example', done))).toEqual([
+      refused("dns.lookup('metrics.example')"),
+    ]);
+    socket.close();
+  });
+
+  it.each([
+    [5353],
+    [0],
+    [undefined],
+    [{ port: 5353, exclusive: true }],
+    [{ port: 5353, address: '127.0.0.1' }],
+    [{ fd: 3 }],
+  ])('bind(%j): no one can send to it', async (port) => {
+    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    const failed = failure(socket);
+    const listening = () => expect.unreachable();
+    expect(socket.bind(port, listening)).toBe(socket);
+    expect(await failed).toEqual(refused('dgram.Socket.bind'));
+    socket.close();
+  });
+
+  it('a port one of these sockets has', async () => {
+    const receiver = dgram.createSocket('udp4');
+    await answer((done) => receiver.send('x', 8125, done));
+    const { port } = receiver.address();
+    const sender = dgram.createSocket('udp4');
+    expect(await answer((done) => sender.send('x', port, done))).toEqual([
+      refused('dgram.Socket.send'),
+    ]);
+    await answer((done) => receiver.close(() => done(null)));
+    expect(await answer((done) => sender.send('x', port, done))).toEqual([null, 1]);
+    sender.close();
+  });
+
+  it('multicast, buffers, a bare handle', () => {
+    const socket = dgram.createSocket('udp4') as unknown as Record<
+      string,
+      (...a: unknown[]) => void
+    >;
+    for (const [method, ...args] of [
+      ['addMembership', '224.0.0.251'],
+      ['dropMembership', '224.0.0.251'],
+      ['addSourceSpecificMembership', '1.1.1.1', '232.1.1.1'],
+      ['dropSourceSpecificMembership', '1.1.1.1', '232.1.1.1'],
+      ['setMulticastInterface', '127.0.0.1'],
+      ['getRecvBufferSize'],
+      ['getSendBufferSize'],
+      ['setRecvBufferSize', 1000],
+      ['setSendBufferSize', 1000],
+    ] as [string, ...unknown[]][])
+      expect(() => socket[method]?.(...args)).toThrow(refused(`dgram.Socket.${method}`));
+    expect(() => dgram._createSocketHandle()).toThrow(refused('dgram._createSocketHandle'));
+  });
+});
+
+describe('dns with no one to ask', () => {
+  it('a name of another machine, a name of an address', async () => {
+    const service = refused("dns.lookupService('10.1.2.3')");
+    expect(await answer((done) => dns.lookupService('10.1.2.3', 80, done))).toEqual([service]);
+    await expect(dns.promises.lookupService('10.1.2.3', 80)).rejects.toEqual(service);
+    expect(await answer((done) => dns.lookupService('::1', 80, done))).toEqual([
+      null,
+      'localhost',
+      '80',
+    ]);
+    const name = refused("dns.reverse('127.0.0.1')");
+    expect(await answer((done) => dns.reverse('127.0.0.1', done))).toEqual([name]);
+    await expect(dns.promises.reverse('127.0.0.1')).rejects.toEqual(name);
+  });
+});

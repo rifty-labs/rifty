@@ -24,8 +24,8 @@ beforeEach(async () => {
   vi.resetModules(); // a program's realm: nothing read yet
   directory = mkdtempSync(join(root, 'at-'));
   (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
-  const { netAddressClasses } = await import('../../src/builtins/node-sockets/index.ts');
-  classes = netAddressClasses as unknown as typeof classes;
+  const { nodeSockets } = await import('../../src/builtins/node-sockets/index.ts');
+  classes = nodeSockets as unknown as typeof classes;
 });
 afterEach(() => {
   delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];

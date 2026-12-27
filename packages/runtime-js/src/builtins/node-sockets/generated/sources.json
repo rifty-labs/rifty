@@ -1,10 +1,12 @@
 {
   "node": "v24.16.0",
   "esbuild": "0.28.0",
-  "sha256": "ecc1ea7cd06e28681092484a566acfdf90ca108e1eb77dfa23b1b7997974a7e4",
+  "sha256": "43d8a3cbccdca89541590e25a2e3d95f7d1bf4f78cfedec1562b1c61ea1398d8",
   "sources": {
     "lib/internal/socketaddress.js": "95cb2dcb091311231f62fc08bddc62e00b1db85d915452055821c7597a16248a",
     "lib/internal/blocklist.js": "bb4d6987dc2f1e22022a1b717ae1da1a8bd769632afa0a856cf260af29a41d50",
+    "lib/internal/dgram.js": "73e0473fab2c7cbd9316a0336bfa0ed240225f729c12ab001175c64551db0d10",
+    "lib/dgram.js": "549ed75e584e648f185581b04774ec93afd43d72653bdd0cb5bd2c69f96cdff1",
     "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
   }
 }
