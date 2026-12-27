@@ -327,6 +327,14 @@ const PORT_CLOSE_LOOP = eachInAProcess(`  'after a web listener left, the port m
     b.ref();
     setImmediate(() => { console.log('i1'); setImmediate(() => { console.log('i2'); setImmediate(log('i3')); }); });
   },
+  'a refused post is not waited for': () => {
+    b.on('message', console.log);
+    b.on('close', log('b'));
+    for (const args of [[() => {}], [2, [{}]]]) try { a.postMessage(...args); } catch (error) { console.log(error.name); }
+    a.postMessage(1);
+    a.close();
+    a.postMessage(3);
+  },
   'the last closed is the first told': () => { a.close(log('a')); b.close(log('b')); },
   'messages first': () => {
     b.on('message', console.log);
