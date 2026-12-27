@@ -1,0 +1,163 @@
+// `link(2)` whose two names are on different mounts (ADR-0596 §6 correction 2026-12-27). Node's
+// answer is read live on Linux: the case's temp dir and `/dev/shm` (two mounts), `/dev/mqueue` (a
+// third, without hard links), a read-only mount when the machine has one. Rifty's: the Workbench
+// guest namespace (`RunInRiftyOptions.guestMounts`): project, `/tmp`, `/home/rifty`, a read-only twin.
+import { randomUUID } from 'node:crypto';
+import {
+  constants,
+  accessSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { describe, expect, it } from 'vitest';
+import { normalise } from '../../src/diff.ts';
+import { runInNode } from '../../src/run-in-node.ts';
+import { runInRifty } from '../../src/run-in-rifty.ts';
+import type { ParityCase } from '../../src/types.ts';
+
+/** `b`: another mount; `q`: a third, without hard links; `r`/`e`: a read-only mount and an entry of it. */
+interface Places {
+  readonly b: string;
+  readonly q: string | null;
+  readonly r: string | null;
+  readonly e: string | null;
+}
+
+const writable = (path: string): boolean => {
+  try {
+    accessSync(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A read-only mount (`/proc/self/mountinfo`) with an entry to aim at, or `null`. */
+function readOnlyMount(): { r: string; e: string } | null {
+  let info: string;
+  try {
+    info = readFileSync('/proc/self/mountinfo', 'utf8');
+  } catch {
+    return null;
+  }
+  for (const line of info.split('\n')) {
+    const [, , , , point, options] = line.split(' ');
+    if (!point || !options?.split(',').includes('ro') || point.includes('\\')) continue;
+    try {
+      const name = readdirSync(point).sort()[0];
+      if (name !== undefined) return { r: point, e: `${point}/${name}` };
+    } catch {}
+  }
+  return null;
+}
+
+// A place's own path printed by its name: the paths differ between the hosts, the answers may not.
+const show = `const names=[[E,'<E>'],[R,'<R>'],[Q,'<Q>'],[B,'<B>']].filter(([p])=>p);
+const tag=(s)=>names.reduce((t,[p,n])=>t.split(p).join(n),s);
+const show=(e)=>e?tag(JSON.stringify([e.name,Object.entries(e),e.message])):'ok';`;
+
+function linkCase({ b, q, r, e }: Places): ParityCase {
+  const places = JSON.stringify([b, q, r, e]);
+  return {
+    cwd: '/home/project',
+    code: `const fs=require('fs');const [B,Q,R,E]=${places};const A='a';
+${show}
+for(const d of [A,B]){fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/f','F');fs.writeFileSync(d+'/e','E');fs.mkdirSync(d+'/d');
+ fs.symlinkSync('nowhere',d+'/dangling');fs.symlinkSync('loop',d+'/loop');}
+if(Q)fs.writeFileSync(Q+'-a','');
+const rows=[];
+for(const [X,Y] of [[A,B],[B,A]])rows.push([X+'/f',Y+'/n'],[X+'/d',Y+'/n'],[X+'/none',Y+'/n'],[X+'/f/x',Y+'/n'],[X+'/f/',Y+'/n'],
+ [X+'/f',Y+'/e'],[X+'/f',Y+'/d'],[X+'/f',Y+'/n/'],[X+'/f',Y+'/e/'],[X+'/f',Y+'/none/n'],[X+'/f',Y+'/e/n'],
+ [X+'/dangling',Y+'/n'],[X+'/loop',Y+'/n'],[X+'/loop/x',Y+'/n'],[X+'/dangling/x',Y+'/n'],
+ [X+'/f',Y+'/dangling'],[X+'/f',Y+'/loop'],[X+'/f',Y+'/loop/n'],[X+'/f',Y+'/dangling/n'],[X+'/none',Y+'/e'],[X+'/none',Y+'/none/n'],
+ [X+'/f',Y],[X+'/d/',Y+'/n']);
+// One mount: a directory's EPERM (Linux on every filesystem), a file's on mqueue below.
+rows.push([A+'/d',A+'/n'],[B+'/d',B+'/n']);
+// A name in an unwritable directory of a third filesystem (Linux: the root; rifty: above every mount).
+rows.push([B+'/f','/rifty-link-new']);
+if(Q)rows.push([A+'/f',Q+'-b'],[A+'/f',Q+'-a'],[A+'/f',Q+'-b/'],[Q+'-a',A+'/n'],[Q+'-a',B+'/n'],[Q+'-a',Q+'-b']);
+if(R)rows.push([A+'/f',R+'/rifty-link-new'],[A+'/f',E],[A+'/f',R+'/rifty-link-new/'],[A+'/f',R+'/rifty-none/n'],[E,R+'/rifty-link-new'],[E,A+'/n']);
+console.log('rows',rows.length,'mqueue',!!Q,'read-only',!!R);
+const sync=(r)=>{try{fs.linkSync(...r);return 'ok'}catch(e){return show(e)}};
+(async()=>{
+ for(const r of rows){
+  const s=sync(r);
+  const c=await new Promise((done)=>fs.link(...r,(e)=>done(show(e))));
+  const p=await fs.promises.link(...r).then(()=>'ok',show);
+  console.log(tag(JSON.stringify(r)),s,c===s&&p===s?'':'callback '+c+' promise '+p);
+ }
+ console.log(fs.readdirSync(A).sort().join(),fs.readdirSync(B).sort().join(),Q?fs.existsSync(Q+'-b'):'');
+})();`,
+  };
+}
+
+/** `path_link` (uvwasi): preopens `/a` (the case's `a`), `/b` on another mount, `/r` read-only. */
+function wasiCase({ b, r }: Places): ParityCase {
+  return {
+    cwd: '/home/project',
+    code: `process.removeAllListeners('warning');
+const fs=require('fs');const {WASI}=require('node:wasi');const [B,R]=${JSON.stringify([b, r])};
+fs.mkdirSync('a');fs.mkdirSync(B,{recursive:true});const A=fs.realpathSync('a');
+for(const d of [A,B]){fs.writeFileSync(d+'/f','F');fs.writeFileSync(d+'/e','E');fs.symlinkSync('loop',d+'/loop');}
+const instance=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(
+ [0,97,115,109,1,0,0,0,5,3,1,0,1,7,10,1,6,109,101,109,111,114,121,2,0])));
+const wasi=new WASI({version:'preview1',preopens:{'/a':A,'/b':B,...(R?{'/r':R}:{})}});
+wasi.initialize(instance);
+const bytes=new Uint8Array(instance.exports.memory.buffer);
+const put=(at,t)=>{bytes.set(new TextEncoder().encode(t),at);return [at,t.length]};
+const link=(fa,a,fb,b)=>wasi.wasiImport.path_link(fa,0,...put(12000,a),fb,...put(13000,b));
+const rows=[[3,'f',4,'n'],[3,'missing',4,'n'],[3,'f',4,'e'],[3,'f',4,'x/n'],[3,'loop',4,'n'],[3,'loop/x',4,'n'],[4,'f',3,'n']];
+if(R)rows.push([3,'f',5,'rifty-link-new']);
+for(const r of rows)console.log(JSON.stringify(r),link(...r));
+console.log(fs.readdirSync('a').sort().join(),fs.readdirSync(B).sort().join());`,
+  };
+}
+
+const linux = process.platform === 'linux' && writable('/dev/shm');
+const twoMounts = linux && statSync(tmpdir()).dev !== statSync('/dev/shm').dev;
+
+describe.runIf(twoMounts)('link across mounts answers as Linux', () => {
+  const id = randomUUID();
+  const mqueue = writable('/dev/mqueue');
+  const readOnly = readOnlyMount();
+  const node: Places = {
+    b: `/dev/shm/rifty-${id}`,
+    q: mqueue ? `/dev/mqueue/rifty-${id}` : null,
+    r: readOnly?.r ?? null,
+    e: readOnly?.e ?? null,
+  };
+  const rifty: Places = {
+    b: '/tmp/b',
+    q: mqueue ? '/home/rifty/q' : null,
+    r: readOnly ? '/ro' : null,
+    e: readOnly ? '/ro/f' : null,
+  };
+
+  async function both(make: (places: Places) => ParityCase): Promise<[string, string]> {
+    mkdirSync(node.b);
+    try {
+      const expected = normalise(await runInNode(make(node)));
+      return [expected, normalise(await runInRifty(make(rifty), { guestMounts: true }))];
+    } finally {
+      rmSync(node.b, { recursive: true, force: true });
+      if (node.q) for (const name of ['-a', '-b']) rmSync(`${node.q}${name}`, { force: true });
+    }
+  }
+
+  it('fs.link, fs.linkSync, fs.promises.link', async () => {
+    const [expected, actual] = await both(linkCase);
+    console.log(`rows ran: mqueue ${mqueue}, read-only ${readOnly?.r ?? 'none'}`);
+    expect(expected).toContain('EXDEV');
+    expect(actual).toBe(expected);
+  }, 90_000);
+
+  it('WASI path_link across two preopens', async () => {
+    const [expected, actual] = await both(wasiCase);
+    expect(expected).toContain(' 75');
+    expect(actual).toBe(expected);
+  }, 90_000);
+});

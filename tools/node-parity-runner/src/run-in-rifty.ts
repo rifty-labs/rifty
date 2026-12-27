@@ -1370,7 +1370,7 @@ export async function runInRiftyInCurrentRealm(
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
-  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore);
+  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore, options.guestMounts);
   fsMirror.loadFixture(fsFiles);
   writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
