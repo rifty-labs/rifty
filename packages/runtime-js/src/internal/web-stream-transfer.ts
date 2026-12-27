@@ -20,6 +20,8 @@ const kTransfer = Symbol('messaging_transfer_symbol');
 const kTransferList = Symbol('messaging_transfer_list_symbol');
 const kDeserialize = Symbol('messaging_deserialize_symbol');
 const Channel = globalThis.MessageChannel;
+// A program may replace the global one (vitest's jsdom does).
+const { DOMException } = globalThis;
 const { add, has, delete: remove } = Set.prototype;
 const clone = globalThis.structuredClone;
 const {

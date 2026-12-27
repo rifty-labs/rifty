@@ -1,0 +1,25 @@
+/**
+ * jest 30 and ts-jest in the Workbench report what native Node's report on the same files: passed and
+ * failed tests, the place and the difference of each, a type error, a syntax error, the coverage.
+ *
+ * jest 30 resolves through `unrs-resolver`, which installs its WASI build at jest's first start. A lock
+ * lane has no live registry, so the lock has it; native jest takes the binding of its own platform.
+ */
+import { expect, test } from '@playwright/test';
+import { projectFiles, runsInNode, runsInWorkbench } from './native-project.ts';
+
+const LINES = ['npx jest', 'npx jest --runInBand --coverage', 'npm test -- -t typed'];
+
+test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
+  test.setTimeout(300_000);
+  const files = {
+    ...(await projectFiles('jest-30')),
+    // Not fixtures: the linter reads those.
+    'syntax.test.cjs': "test('is not run', () => {\n  const = 1;\n});\n",
+    'syntax-call.test.cjs': "test('is not run', () => {\n  expect(1).toBe(1\n});\n",
+    'syntax-const.test.cjs': 'const answer\nexpect(answer).toBe(1);\n',
+  };
+  const expected = await runsInNode(files, LINES, baseURL);
+  expect(expected[0]?.err.at(-1)).toContain('Tests:       5 failed, 7 passed, 12 total');
+  expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
+});

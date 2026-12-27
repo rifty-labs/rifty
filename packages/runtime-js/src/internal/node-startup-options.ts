@@ -16,6 +16,8 @@ export interface NodeStartupOptions {
   readonly conditions: readonly string[];
   /** `--experimental-import-meta-resolve`: `import.meta.resolve` honours its parent. */
   readonly importMetaResolve: boolean;
+  /** `--experimental-vm-modules`: `import()` in `node:vm` code calls its `importModuleDynamically`. */
+  readonly vmModules: boolean;
   /** `--enable-source-maps`: `process.sourceMapsEnabled` at the start. */
   readonly sourceMaps: boolean;
   /** `--check`: the program is compiled, not run. */
@@ -43,6 +45,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     imports: list('--import'),
     conditions: list('--conditions'),
     importMetaResolve: values.get('--experimental-import-meta-resolve') === true,
+    vmModules: values.get('--experimental-vm-modules') === true,
     sourceMaps: values.get('--enable-source-maps') === true,
     check: values.get('--check') === true,
     help: values.get('--help') === true ? values : undefined,

@@ -28,7 +28,7 @@ Programs on it:
   on QuickJS it stops at `global.Symbol.for` in its own setup (measured 2026-12-23).
 - `jest-environment-jsdom` 29.7.0 needs more: its jsdom 20.0.3 with `runScripts` stops earlier, in
   `ReferenceError: 'Intl' is not defined` (measured on rifty's loader), as the engine has no `Intl`.
-- jsdom 30 stops at `vm.constants.DONT_CONTEXTIFY`, a named `NotImplementedError`.
+- jsdom 30 stops at `vm.constants.DONT_CONTEXTIFY`, a named `NotImplementedError` of this engine (it runs on `host`).
 
 ### 2. Accessors
 

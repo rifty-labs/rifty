@@ -102,6 +102,9 @@ export interface MessagePortSync {
   closing(port: object): void;
 }
 
+// A program may replace the global one (vitest's jsdom does).
+const { MessageEvent } = globalThis;
+
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
 /** Node's other emitter methods: by name, no program needs them yet. */
 const ABSENT = [

@@ -375,6 +375,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
     fsSync: packageFs,
+    publicRoot,
     installStampClaims,
     flush: () =>
       authority.flush({

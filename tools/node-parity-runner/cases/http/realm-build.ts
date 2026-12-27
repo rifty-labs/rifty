@@ -14,20 +14,11 @@ const NODE_LIB = `
   export const lib = { http, net, stream, port: () => 0, afterDeath: async () => {}, held: () => false };
 `;
 
-/** A process serves its ports to the others as `dev-server-child-bootstrap.ts` does. */
 const riftyLib = (repo: string): string => `
   import http from '${repo}/packages/net/src/http/index.ts';
   import { createServer } from '${repo}/packages/net/src/net.ts';
   import * as registry from '${repo}/packages/net/src/registry.ts';
-  import { serveCrossRealmPreview } from '${repo}/packages/net/src/cross-realm/preview-port.ts';
   import { Writable, pipeline } from '${repo}/packages/io/src/index.ts';
-  const serving = new Map();
-  registry.onRegistryChange((port, action) => {
-    serving.get(port)?.();
-    serving.delete(port);
-    if (action === 'register')
-      serving.set(port, serveCrossRealmPreview(port, (r) => registry.dispatchToPort(port, r)));
-  });
   export const lib = {
     http,
     net: { createServer },
