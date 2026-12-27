@@ -50,7 +50,7 @@ async function inNode(page: Page, port: number, how: string) {
   }
 }
 
-for (const [at, how] of ['fork', 'deep', 'search', 'own'].entries())
+for (const [at, how] of ['fork', 'deep', 'search', 'own', 'vite'].entries())
   test(`no-COI: startBin serves the port a process of the program opens, as Node: ${how}`, async ({
     page,
   }) => {
@@ -151,7 +151,7 @@ test('no-COI: startBin does not take the port of another program', async ({ page
 test('no-COI: a program that closes its server as it listens ends as in Node, not as a foreign port', async ({
   page,
 }) => {
-  const node = spawn(process.execPath, [fileURLToPath(program), '5234', 'nothing']);
+  const node = spawn(process.execPath, [fileURLToPath(program), '5249', 'nothing']);
   const [exitCode] = await once(node, 'close');
   await page.goto('/no-coi-harness.html');
   const error = await page.evaluate(
