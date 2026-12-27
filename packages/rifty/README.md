@@ -174,6 +174,18 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
 `restart`.
 
+A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
+
+```ts
+sandbox.runtime.on((event) => {
+  if (event.type === 'exit' && event.reason === 'exited') showStopped(event.exitCode);
+});
+```
+
+`exitCode` is Node's: 0 after `server.close()` with nothing left, 1 after an uncaught error (its report is on
+`stderr`). `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
+Worker; until one of them every call rejects with `WorkerTerminated`.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
 without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
@@ -441,7 +453,7 @@ not answered (`no-answer` above).
 A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
 `runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
 released on the next request or `release()`; until then `take()` answers `owned`: after
-an `exit` with `reason: 'error'`, call `release()`, then `take()`.
+an `exit` with `reason: 'error'` or `'exited'`, call `release()`, then `take()`.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
 `runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
 has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
@@ -633,7 +645,7 @@ Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`,
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed (`exit` with `reason: 'error'`, also when
+still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or `'exited'`, also when
 `restart()` is called from that listener): restart does not wait for those and replaces
 it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
 for: restart replaces the Worker at once, as before. `stopResident()` does not wait

@@ -1,0 +1,171 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
+
+const PORT = 5198;
+const file = new URL('./fixtures/self-exit-server.mjs', import.meta.url);
+
+/** What a page has open as the server ends: a body, a request with no answer, the one that ends it. */
+const client = async ([base, how]: readonly [string, string]) => {
+  const settled = (request: Promise<Response>) =>
+    request
+      .then(async (response) => (response.status > 500 ? 'failed' : await response.text()))
+      .catch(() => 'failed');
+  const within = (work: Promise<string>) =>
+    Promise.race([work, new Promise<string>((resolve) => setTimeout(resolve, 6000, 'waits'))]);
+  /** What the page has of a body, and how it ends. */
+  const read = async (path: string) => {
+    const reader = ((await fetch(base + path)).body as ReadableStream<Uint8Array>).getReader();
+    let got = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return `${got} ended`;
+        got += value.length;
+      }
+    } catch {
+      return `${got} failed`;
+    }
+  };
+  if (how === 'half') return { half: await within(read('half')) };
+  if (how === 'flood') {
+    const [got, end] = (await within(read('flood'))).split(' ');
+    return { some: Number(got) > 0, end };
+  }
+  if (how === 'idle' || how === 'unref') {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const alive = await settled(fetch(base));
+    const bye = await settled(fetch(`${base}bye?how=${how}`));
+    const since = performance.now();
+    let after = 'up';
+    while (after === 'up' && performance.now() - since < 6000) {
+      // Each request keeps the browser's connection to Node another while.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      after = await settled(fetch(base)).then((text) => (text === 'up' ? 'up' : 'failed'));
+    }
+    return { alive, bye, after };
+  }
+  const open = await fetch(`${base}open`);
+  const reader = (open.body as ReadableStream<Uint8Array>).getReader();
+  await reader.read();
+  const body = reader.read().then(
+    ({ done }) => (done ? 'ended' : 'more'),
+    () => 'failed',
+  );
+  const never = settled(fetch(`${base}never`));
+  const end = settled(fetch(how === 'last' ? `${base}last` : `${base}end?how=${how}`));
+  const seen = {
+    body: await within(body),
+    never: await within(never),
+    end: (await within(end)).length,
+  };
+  return {
+    ...seen,
+    after: await within(
+      fetch(base).then(
+        ({ status }) => (status > 500 ? 'failed' : 'up'),
+        () => 'failed',
+      ),
+    ),
+  };
+};
+
+const written = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : 'none');
+
+async function inNode(page: Page, port: number, how: string) {
+  const cwd = mkdtempSync(join(tmpdir(), 'self-exit-'));
+  const server = spawn(process.execPath, [fileURLToPath(file), String(port)], { cwd });
+  const out = { stdout: '', stderr: '' };
+  for (const stream of ['stdout', 'stderr'] as const)
+    server[stream].on('data', (chunk) => {
+      out[stream] += chunk;
+    });
+  const exited = once(server, 'close');
+  try {
+    await once(server.stdout, 'data');
+    await page.goto(`http://localhost:${port}/`);
+    const seen = await page.evaluate(client, [`http://localhost:${port}/`, how] as const);
+    const [exitCode] = await exited;
+    return { seen, exitCode, ...out, left: written(join(cwd, 'last.txt')) };
+  } finally {
+    server.kill('SIGKILL');
+  }
+}
+
+const WAYS = [
+  'exit',
+  'last',
+  'half',
+  'flood',
+  'close',
+  'idle',
+  'unref',
+  'rejection',
+  'listener',
+  'busy',
+];
+for (const [at, how] of WAYS.entries())
+  test(`no-COI: a server started with startBin ends itself as in Node: ${how}`, async ({
+    page,
+  }) => {
+    const node = await inNode(page, 5210 + at, how);
+    await page.goto('/no-coi-harness.html');
+    const rifty = await page.evaluate(
+      async ({ root, source, port, how, client }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = (await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        })) as ToolchainSandbox;
+        try {
+          const bin = '/app/node_modules/.bin/dev';
+          await sandbox.fs.writeFile('/app/node_modules/dev/package.json', '{"name":"dev"}');
+          await sandbox.fs.writeFile('/app/node_modules/dev/cli.mjs', source);
+          await sandbox.fs.writeFile(bin, "#!/usr/bin/env node\nimport('../dev/cli.mjs');\n");
+          const out = { stdout: '', stderr: '' };
+          const exits: unknown[] = [];
+          sandbox.runtime.on((event) => {
+            if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
+            if (event.type === 'exit') exits.push(event);
+          });
+          const start = () =>
+            sandbox.toolchain.startBin({ cwd: '/app', binPath: bin, args: [String(port)], port });
+          const { previewUrl } = await start();
+          const look = new Function(`return ${client}`)() as (
+            input: readonly [string, string],
+          ) => Promise<unknown>;
+          const seen = await look([previewUrl, how]);
+          const { stdout, stderr } = out;
+          await sandbox.restart({ preview: { src: '' } });
+          const left = await sandbox.fs.readFile('/app/last.txt', 'utf8').catch(() => 'none');
+          const again = await fetch(previewUrl).then((response) => response.text());
+          return { seen, exits: exits.slice(0, 1), stdout, stderr, left, again };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      {
+        root: process.cwd().replaceAll('\\', '/'),
+        source: readFileSync(file, 'utf8'),
+        port: PORT,
+        how,
+        client: String(client),
+      },
+    );
+    expect(rifty.seen).toEqual(node.seen);
+    expect(rifty.exits).toEqual([{ type: 'exit', reason: 'exited', exitCode: node.exitCode }]);
+    expect(rifty.stdout).toBe(node.stdout);
+    // The addresses in it differ, and the lines around it (compat process.md).
+    const told = ({ stderr }: { stderr: string }) => /^Error: [\w ]+/m.exec(stderr)?.[0];
+    expect(told(rifty)).toBe(told(node));
+    expect(rifty.left).toBe(node.left);
+    expect(rifty.again).toBe('up');
+  });

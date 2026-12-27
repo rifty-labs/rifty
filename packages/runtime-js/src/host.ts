@@ -76,7 +76,15 @@ export type RuntimeEvent =
   | { readonly type: 'stdout'; readonly chunk: string }
   | { readonly type: 'stderr'; readonly chunk: string }
   | { readonly type: 'result'; readonly result: EvalResult }
-  | { readonly type: 'exit'; readonly reason: 'reset' | 'error' }
+  /**
+   * The Worker is gone. `exited`: with the program of `startBin`, which ended by itself with `exitCode`;
+   * `error`: it crashed; `reset`: the host replaced it.
+   */
+  | {
+      readonly type: 'exit';
+      readonly reason: 'reset' | 'error' | 'exited';
+      readonly exitCode?: number;
+    }
   /** Divergence / NotImplemented telemetry snapshot from the worker (T15) — the
    * playground divergence panel (T16) subscribes via {@link RuntimeController.on}. */
   | { readonly type: 'diagnostic'; readonly payload: TelemetrySnapshot };
@@ -424,7 +432,11 @@ function createRuntimeController(
               ? workerTerminatedError('Toolchain Worker closed')
               : deserializeError(msg.error),
           );
-          emit({ type: 'exit', reason: 'error' });
+          emit(
+            msg.exitCode === undefined
+              ? { type: 'exit', reason: 'error' }
+              : { type: 'exit', reason: 'exited', exitCode: msg.exitCode },
+          );
           break;
         }
         case 'stdout':

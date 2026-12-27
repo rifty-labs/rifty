@@ -39,14 +39,15 @@ export interface ResidentNodeEntryInput {
   readonly args: readonly string[];
   readonly twinSubstitution?: NonNullable<RunNodeEntryOptions['twinSubstitution']>;
   readonly requestedPort: number;
-  /** Before the start rejects because the process ended (nothing of it runs any more). */
+  /** Before the process's end is told: nothing of it runs any more. */
   readonly saveWrites: () => Promise<void>;
   readonly timeoutMs?: number;
 }
 
 export interface StartedResidentNodeEntry {
   readonly port: number;
-  readonly completion: Promise<void>;
+  /** The process's exit code once it ended by itself, what it wrote saved. */
+  readonly exited: Promise<number>;
 }
 
 function portInUseError(port: number): Error {
@@ -85,9 +86,8 @@ function residentEnd(end: unknown, port: number): unknown {
 async function rejectAtProcessEnd(
   completion: Promise<void>,
   portOpen: () => boolean,
-  released: () => boolean,
   stderrWrite: typeof riftyProcess.stderr.write,
-): Promise<void> {
+): Promise<never> {
   // Node prints and exits inside TriggerUncaughtException: to fd 2, not to a guest's `stderr.write`.
   // An exit already taken stands.
   const fatal = (error: unknown): unknown => {
@@ -102,17 +102,12 @@ async function rejectAtProcessEnd(
   };
   browserGlobals().addEventListener('error', onUncaught);
   try {
-    await drainProgramEntry(
-      completion,
-      // The caller's limit ends the wait.
-      {
-        hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
-        released,
-      },
-    );
-    if (!released()) await exitNodeProcessAfterJobs(riftyProcess);
+    await drainProgramEntry(completion, {
+      hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
+    });
+    return await exitNodeProcessAfterJobs(riftyProcess);
   } catch (error) {
-    throw isNodeProcessExiting(riftyProcess) && !released() ? fatal(error) : error;
+    throw isNodeProcessExiting(riftyProcess) ? fatal(error) : error;
   } finally {
     browserGlobals().removeEventListener('error', onUncaught);
   }
@@ -125,11 +120,20 @@ async function waitForLivePort(
   timeoutMs: number,
   saveWrites: () => Promise<void>,
   stderrWrite: typeof riftyProcess.stderr.write,
-): Promise<void> {
+): Promise<StartedResidentNodeEntry> {
   let unsubscribe: () => void = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
+  // Storage that never answers must not hide the end.
+  const saved = () =>
+    Promise.race([saveWrites(), new Promise<void>((late) => hostSetTimeout(late, timeoutMs))]);
   const ownPorts = () => listPorts().filter((open) => isPortRegisteredBy(open, owner));
+  const ended = rejectAtProcessEnd(
+    completion,
+    // Until it listens on the port asked for, the caller's limit ends the wait.
+    () => !settled && ownPorts().length > 0,
+    stderrWrite,
+  );
   try {
     await new Promise<void>((resolve, reject) => {
       unsubscribe = onRegistryChange((changed, action, registeredOwner) => {
@@ -144,17 +148,10 @@ async function waitForLivePort(
           new Error(`resident bin did not listen on port ${port} within ${timeoutMs}ms${listens}`),
         );
       }, timeoutMs);
-      rejectAtProcessEnd(
-        completion,
-        () => ownPorts().length > 0,
-        () => settled,
-        stderrWrite,
-      ).catch(async (end: unknown) => {
+      ended.catch(async (end: unknown) => {
         if (settled) return;
         hostClearTimeout(timer);
-        // Storage that never answers must not hide the end.
-        const limit = new Promise((late) => hostSetTimeout(late, timeoutMs));
-        await Promise.race([saveWrites(), limit]);
+        await saved();
         reject(residentEnd(end, port));
       });
       if (isPortRegisteredBy(port, owner)) resolve();
@@ -167,6 +164,13 @@ async function waitForLivePort(
     unsubscribe();
     if (timer !== undefined) hostClearTimeout(timer);
   }
+  const exited = ended.catch(async (end: unknown) => {
+    await saved();
+    const { code, exitCode } = (end ?? {}) as { code?: unknown; exitCode?: unknown };
+    if (code !== 'RIFTY_PROCESS_EXIT' || typeof exitCode !== 'number') throw end;
+    return exitCode;
+  });
+  return { port, exited };
 }
 
 /** Own entry execution, causal port registration and live readiness settlement. */
@@ -195,7 +199,7 @@ export async function startResidentNodeEntry(
     createLoader: (vfs, options) =>
       createModuleLoaderWithBuiltinOverrides(vfs, options, builtinOverrides),
   });
-  await waitForLivePort(
+  return waitForLivePort(
     input.requestedPort,
     owner,
     completion,
@@ -203,5 +207,4 @@ export async function startResidentNodeEntry(
     input.saveWrites,
     stderrWrite,
   );
-  return { port: input.requestedPort, completion };
 }

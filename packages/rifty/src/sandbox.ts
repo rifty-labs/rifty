@@ -466,7 +466,7 @@ async function bootToolchainSandbox(
   const attachCurrent = (): void => {
     detachCurrent();
     detachCurrent = current.on((event) => {
-      if (event.type === 'exit' && event.reason === 'error') {
+      if (event.type === 'exit' && event.reason !== 'reset') {
         markCrashed(current);
         if (pendingWrites > 0) unflushedMarker = true;
         tearPreview?.();
