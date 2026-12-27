@@ -21,7 +21,9 @@ import {
   installEventLoopKeepalive,
   installHostAsyncKeepalive,
   installWebAssemblyStreamingCeilings,
+  isFatalExitSignal,
   markSharedRealm,
+  onNodeProcessFatal,
   openCommandStdio,
   runNodeEntry,
   takeUnhandledRejection,
@@ -37,6 +39,7 @@ import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
 import { runScriptChild } from './npm-script-child.ts';
 
+const HostPromise = Promise;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
@@ -99,6 +102,8 @@ async function runBin(
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   const own = net?.openProgramNet();
   let exitCode = 0;
+  let evaluating = false;
+  let entryFailed = false;
   try {
     // A failed bin can leave slots locked. Keep those values until a bin can flush.
     const writable = (name: 'stdout' | 'stderr' | 'env' | 'execArgv') =>
@@ -111,12 +116,28 @@ async function runBin(
     setProcessCwd(input.cwd);
     invocation = openNoCoiInvocationScope();
     // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
-    await runNodeEntry({
-      vfs: syncMirror(),
-      entryPath: input.binPath,
-      cwd: input.cwd,
-      bin: true,
-      twinSubstitution,
+    evaluating = true;
+    await new HostPromise<void>((resolve, reject) => {
+      // A task later: an entry the error came from has settled.
+      onNodeProcessFatal(riftyProcess, () => hostSetTimeout(resolve, 0));
+      const evaluate = async (): Promise<void> => {
+        try {
+          await runNodeEntry({
+            vfs: syncMirror(),
+            entryPath: input.binPath,
+            cwd: input.cwd,
+            bin: true,
+            twinSubstitution,
+          });
+          resolve();
+        } catch (error) {
+          entryFailed = true;
+          reject(error);
+        } finally {
+          evaluating = false;
+        }
+      };
+      void evaluate();
     });
     await awaitDrain({ hasRef: own?.holdLoop });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued, then
@@ -125,11 +146,15 @@ async function runBin(
   } catch (error) {
     if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();
-    const failure = pendingRejection === null ? error : pendingRejection.reason;
+    const ended = pendingRejection === null ? error : pendingRejection.reason;
+    // The entry's own error is the caller's, its report on stderr too.
+    const refused = entryFailed && isFatalExitSignal(riftyProcess, ended);
+    const failure = refused ? ended.cause : ended;
     // A runtime fatal exit keeps its error as `cause` (ADR-0445): a declared gap
     // stays the named throw; a guest-owned exit carries none.
     const gap = declaredGapCause(failure);
     if (gap !== null) throw gap;
+    if (refused) throw failure;
     const signalled = processExitCode(failure);
     if (signalled === null) throw failure;
     exitCode = signalled;
@@ -145,7 +170,8 @@ async function runBin(
     } finally {
       const restored = restoreIdentity();
       const open = own?.end() === true;
-      settled({ ...restored, retire: restored.retire || open });
+      // An evaluation still suspended may resume in a later run.
+      settled({ ...restored, retire: restored.retire || open || evaluating });
       // The realm runs on: what the page evaluates next is no part of a process that ended.
       resetNodeProcessExit(riftyProcess);
     }

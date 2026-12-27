@@ -99,6 +99,8 @@ export class NodeProcessExit {
   #exitThrew: { readonly error: unknown } | null = null;
   #reallyExits = 0;
   readonly uncaught: UncaughtHooks = { capture: null, domains: null };
+  /** Told once an error has ended the process; one invocation's (`reset`). */
+  onFatal: (() => void) | null = null;
 
   constructor(host: NodeProcessExitHost) {
     this.#host = host;
@@ -290,6 +292,7 @@ export class NodeProcessExit {
     this.#terminal = null;
     this.#fatalExitCode = null;
     this.#exitThrew = null;
+    this.onFatal = null;
     this.uncaught.capture = null;
     this.uncaught.domains?.reset();
   }
@@ -325,6 +328,7 @@ export class NodeProcessExit {
 
     this.#host.requestExit(signal, explicit);
     this.#terminal ??= signal;
+    if (died !== undefined) this.onFatal?.();
     throw signal;
   }
 }
@@ -432,6 +436,22 @@ export function takeNodeProcessExitSignal(value: unknown, target?: unknown): boo
 /** A new entry begins: a previous program's fatal is not this one's. */
 export function forgetNodeProcessFatal(): void {
   lifecycleTarget(undefined)?.exit.forgetFatal();
+}
+
+/** `ended` is called once an error has ended `process`: no more of its entry is waited for. */
+export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+  naturalExitState(process).onFatal = ended;
+}
+
+/** `signal` ends `process` by an error no listener took: that error is its `cause`. */
+export function isFatalExitSignal(process: unknown, signal: unknown): signal is { cause: unknown } {
+  const exit = naturalExitState(process);
+  return (
+    exit.terminal === signal &&
+    exit.fatalStatus !== null &&
+    // Not an `exit()` of an `'exit'` listener.
+    primordials.ObjectGetOwnPropertyDescriptor(signal as object, 'cause') !== undefined
+  );
 }
 
 /** The active process's fatal status once `report` wrote its report (Node's order). */

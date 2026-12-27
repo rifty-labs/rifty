@@ -15,6 +15,7 @@ import { realmRecord } from '@riftydev/io';
 import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
+  dispatchUncaughtException,
   emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
@@ -23,6 +24,7 @@ import {
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 import { DrainedLoop } from './drained-loop.ts';
+import { callNoting } from './throw-place.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
@@ -636,7 +638,14 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  */
 export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
-    beginNodeProcessNaturalExit(process);
+    try {
+      callNoting(beginNodeProcessNaturalExit, undefined, process);
+    } catch (error) {
+      // Node: an uncaught error. One a listener took leaves the exit to go on.
+      const outcome = dispatchUncaughtException(error, 'uncaughtException', process);
+      if (outcome.kind === 'exited') return reject(outcome.signal);
+      if (outcome.kind !== 'handled') return reject(terminateFatal(error, process) ?? error);
+    }
     const state = keepaliveState();
     const { hostSetTimeout } = state;
     const endAfterJobs = (): void => {

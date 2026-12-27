@@ -31,6 +31,8 @@ export {
   beginNodeProcessNaturalExit,
   fatalReportText,
   fatalStatusAfterReport,
+  isFatalExitSignal,
+  onNodeProcessFatal,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';

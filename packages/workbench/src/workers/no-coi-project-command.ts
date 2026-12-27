@@ -21,6 +21,7 @@ import {
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
+  onNodeProcessFatal,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -81,6 +82,7 @@ interface CommandHooks {
 const { kill } = riftyProcess;
 
 const HostPromise = Promise;
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 function processExitCode(error: unknown): number | null {
   if (typeof error !== 'object' || error === null) return null;
@@ -203,6 +205,13 @@ export async function runNoCoiProjectCommand(
         // No `Promise.race` or `.finally`: the program may have replaced them.
         await new HostPromise<void>((resolve, reject) => {
           killed = resolve;
+          onNodeProcessFatal(riftyProcess, () => {
+            // A task later: an entry the error came from has settled.
+            hostSetTimeout(() => {
+              cutShort ||= evaluating;
+              resolve();
+            }, 0);
+          });
           const evaluate = async (): Promise<void> => {
             try {
               await runNodeEntry(entry);

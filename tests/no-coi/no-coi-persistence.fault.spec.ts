@@ -247,6 +247,8 @@ for (const lock of [
       content: 'written',
       next: [{ exitCode: 7 }, { exitCode: 8 }],
       output: [
+        // Node's report, as any process writes it.
+        ['stderr', expect.stringMatching(/^\/fault\/save\.cjs:4\n[^]*\nError: bad config\n/u)],
         ['stdout', 'out 7\n'],
         ['stderr', 'err 7\n'],
         ['stdout', 'out 8\n'],
