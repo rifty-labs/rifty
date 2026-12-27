@@ -33,6 +33,10 @@ createServer(async (request, response) => {
     );
   if (url.pathname === '/csp')
     return send('text/html', page(seen), { 'content-security-policy': "script-src 'self'" });
+  if (url.pathname === '/unsaid')
+    return send('text/html', `${page(seen)}<iframe name="inner" src="/inner"></iframe>`, {
+      'referrer-policy': 'no-referrer',
+    });
   if (url.pathname === '/frames')
     return send(
       'text/html',

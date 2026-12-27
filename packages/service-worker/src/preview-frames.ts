@@ -99,10 +99,12 @@ export class PreviewFrames {
   async save(): Promise<void> {
     await this.restoring;
     try {
+      const store = await this.#scope.caches.open(STORE);
+      // Read as it is written: of two saves at once the last one written knows both pages.
       const pages = [...this.#known].flatMap(([id, { kind }]) =>
         kind === 'host' ? [] : [[id, kind]],
       );
-      await (await this.#scope.caches.open(STORE)).put(RECORD, Response.json(pages));
+      await store.put(RECORD, Response.json(pages));
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages are not kept over a restart', error);
     }
@@ -138,7 +140,6 @@ export class PreviewFrames {
         navigation: navigates
           ? {
               url: request.url,
-              referrer: request.referrer,
               newWindow: request.destination === 'document',
             }
           : null,

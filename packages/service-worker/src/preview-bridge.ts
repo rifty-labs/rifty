@@ -252,7 +252,7 @@ export function createPreviewInterceptor(
     const navigates = request.mode === 'navigate';
     const route = (
       match: { port: number; path: string },
-      ownerClientId: string | null,
+      ownerClientId: () => string | null,
     ): Promise<Response> => {
       const answer = (): Promise<Response> =>
         routePreview(
@@ -261,7 +261,7 @@ export function createPreviewInterceptor(
           match,
           subscription.readiness,
           timeoutMs,
-          ownerClientId,
+          ownerClientId(),
           binding,
           transportErrorToken,
         ).then((response) => forEventSource(request, response, transportErrorToken));
@@ -275,19 +275,20 @@ export function createPreviewInterceptor(
     const direct = matchPreviewUrl(url.pathname, previewPrefix);
     if (direct) {
       const frameClientId = resultingClientId || clientId;
-      let ownerClientId: string | null = frameClientId || null;
-      if (isPreviewFrameRequest(request) || knownFrame) {
-        let frame = knownFrame;
-        if (navigates && frameClientId) {
-          frame = { port: direct.port, copiedTopLevel: isTopLevelPreviewNavigation(request) };
-          frames.set(frameClientId, frame, false);
-        }
+      if (navigates)
+        frames.set(
+          frameClientId,
+          { port: direct.port, copiedTopLevel: isTopLevelPreviewNavigation(request) },
+          false,
+        );
+      const answer = route(direct, () => {
         // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
         // browsers do not expose `request.destination` for later module requests, so a known
         // preview client id also keeps preview-prefixed subresources on this path.
-        ownerClientId = frame && !frame.copiedTopLevel ? '' : null;
-      }
-      const answer = route(direct, ownerClientId);
+        const frame = frames.get(navigates ? frameClientId : clientId);
+        if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
+        return isPreviewFrameRequest(request) ? null : frameClientId || null;
+      });
       // Out of the scope a page without its prefix would leave the SW with its first navigation.
       const takesOff =
         navigates &&
@@ -306,7 +307,9 @@ export function createPreviewInterceptor(
         frames.set(resultingClientId, frame, false);
         event.waitUntil(frames.save());
       }
-      return route({ port: frame.port, path: url.pathname }, frame.copiedTopLevel ? null : '');
+      return route({ port: frame.port, path: url.pathname }, () =>
+        frame.copiedTopLevel ? null : '',
+      );
     };
     if (known === 'host') {
       frames.set(resultingClientId, 'host');
@@ -319,10 +322,10 @@ export function createPreviewInterceptor(
       event.respondWith(serve(frame));
       return;
     }
-    if (
-      frames.none ||
-      (!clientId && !(navigates && request.referrer.startsWith(`${scopeOrigin}/`)))
-    ) {
+    // One without a referrer may be a `noreferrer` link of the program.
+    const fromElsewhere =
+      request.referrer !== '' && !request.referrer.startsWith(`${scopeOrigin}/`);
+    if (frames.none || (!clientId && (!navigates || fromElsewhere))) {
       frames.set(clientId, 'host');
       frames.set(resultingClientId, 'host');
       return;

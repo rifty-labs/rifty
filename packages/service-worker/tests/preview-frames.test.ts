@@ -231,6 +231,61 @@ describe('a client the SW does not know (it restarted)', () => {
     expect((await gone)?.status).toBe(503);
   });
 
+  it('has its port waited for when another window of the host is listed first', async () => {
+    const shell = host();
+    const taken = vi.fn();
+    const second = { ...host(), id: 'second', postMessage: taken };
+    const sw = install([second, shell, page('guest', 'http://x/preview/5173/')]);
+    const answer = sw.fetchEvent('/api/x', { clientId: 'guest', referrer: 'http://x/' });
+    await sw.idle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    sw.ready(shell, [5173]);
+    expect(await (await answer)?.text()).toBe('5173 /api/x');
+    expect(taken).not.toHaveBeenCalled();
+  });
+
+  it('is no owner of a port its first request names', async () => {
+    const shell = host();
+    const taken = vi.fn();
+    const guest = { ...page('guest', 'http://x/preview/5173/'), postMessage: taken };
+    const sw = install([shell, guest]);
+    const answer = sw.fetchEvent('/preview/3000/api/x', { clientId: 'guest' });
+    sw.ready(shell, [3000]);
+    expect(await (await answer)?.text()).toBe('3000 /api/x');
+    expect(taken).not.toHaveBeenCalled();
+  });
+
+  it('is kept when two pages load at once and the storage opens slowly for the first', async () => {
+    const shell = host();
+    const clients = [shell, page('guest', 'http://x/preview/5173/', yes)];
+    const profile = memoryCaches();
+    let slow: (() => void) | undefined;
+    let opens = 0;
+    const store = {
+      open: async (name: string) => {
+        // The first `open` is the restore's.
+        if (++opens === 2)
+          await new Promise<void>((resolve) => {
+            slow = resolve;
+          });
+        return profile.open(name);
+      },
+    } as unknown as CacheStorage;
+    const before = install(clients, undefined, undefined, store);
+    before.ready(shell, [5173]);
+    await before.fetchEvent('/one', { ...opened(), resultingClientId: 'one' });
+    await before.fetchEvent('/two', { ...opened(), resultingClientId: 'two' });
+    await vi.waitFor(() => expect(opens).toBe(3));
+    slow?.();
+    await before.idle();
+
+    clients.push(page('one', 'http://x/one'), page('two', 'http://x/two'));
+    const after = install(clients, undefined, undefined, profile);
+    after.ready(shell, [5173]);
+    for (const clientId of ['one', 'two'])
+      expect(await (await after.fetchEvent('/api/x', { clientId }))?.text()).toBe('5173 /api/x');
+  });
+
   it('is the host’s, and says so, when the browser refuses the storage', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refused = { open: () => Promise.reject(new Error('quota')) } as unknown as CacheStorage;
@@ -305,7 +360,7 @@ describe('a navigation without a client', () => {
     sw.ready(shell, [5173]);
     expect(await (await sw.fetchEvent('/inner?q=1', opened()))?.text()).toBe('5173 /inner');
     expect(asked.mock.calls[0]?.[0]).toMatchObject({
-      navigation: { url: 'http://x/inner?q=1', referrer: 'http://x/', newWindow: false },
+      navigation: { url: 'http://x/inner?q=1', newWindow: false },
       nameless: false,
     });
   });
@@ -346,10 +401,16 @@ describe('a navigation without a client', () => {
     }
   });
 
-  it('without a referrer of this origin (typed, from another site) passes the SW by', () => {
-    const sw = install([page('guest', 'http://x/preview/5173/', yes)]);
-    for (const referrer of ['', 'https://elsewhere.example/'])
-      expect(sw.fetchEvent('/', { ...opened('document'), referrer })).toBeUndefined();
+  it('is asked about without a referrer (`noreferrer`), and passes the SW by from another site', async () => {
+    const shell = host();
+    const sw = install([shell, page('guest', 'http://x/preview/5173/', yes)]);
+    sw.ready(shell, [5173]);
+    for (const destination of ['document', 'iframe'] as const) {
+      const init = { ...opened(destination), resultingClientId: destination, referrer: '' };
+      expect(await (await sw.fetchEvent('/inner', init))?.text()).toBe('5173 /inner');
+    }
+    const referrer = 'https://elsewhere.example/';
+    expect(sw.fetchEvent('/', { ...opened('document'), referrer })).toBeUndefined();
   });
 
   it('waits 3 s for a hung page, says so, and does not wait for it again until it answers', async () => {

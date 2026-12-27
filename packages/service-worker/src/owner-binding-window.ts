@@ -99,8 +99,11 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   ): Promise<Client | null> {
     let owner = await this.#resolver.resolveOwner(scope, request, clientId);
     // The first window may be the program's page: it is listed first when it has the focus.
-    if (!clientId && owner && (await this.#isUntrusted(owner)))
-      owner = (await this.#hostWindow(scope)) ?? owner;
+    if (!clientId && owner && (await this.#isUntrusted(owner))) {
+      const host = await this.#hostWindow(scope);
+      if (!host) return owner; // never ready: no window of the host is left to wait for
+      owner = host;
+    }
     const registry = this.#registries.get(scope);
     if (clientId || !owner) {
       if (
@@ -136,7 +139,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
           (!('type' in candidate) || candidate.type === 'window') &&
           readiness.isReady(candidate.id) &&
           !registry?.clientAdvertisedPorts(candidate.id),
-      ) as Client | undefined) ?? owner
+      ) as Client | undefined) ?? (this.#isSettling?.() ? null : owner)
     );
   }
 
