@@ -1,6 +1,10 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
-import { parseBinLauncherTarget, resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
+import {
+  createPkgCache,
+  parseBinLauncherTarget,
+  resolveAsFileOrDir,
+} from '@riftydev/runtime-js/internal';
 import {
   browserTwinLauncher,
   isBrowserTwinPackage,
@@ -150,7 +154,7 @@ export function createTwinPreparation(
             parseBinLauncherTarget(new TextDecoder().decode(view.readFileBytesSync(main)));
           if (target) main = joinPath(bin, target);
         } else {
-          const resolved = resolveAsFileOrDir(view, new Map(), path);
+          const resolved = resolveAsFileOrDir(view, createPkgCache(), path);
           if (resolved) main = view.realpathSync(resolved);
         }
       } catch {

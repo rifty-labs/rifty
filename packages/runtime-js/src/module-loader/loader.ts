@@ -538,7 +538,10 @@ function createModuleLoaderCore(
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
       if (hooks.active) return hooks.loading.require(specifier, parent, from);
-      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      // Node refuses another request before it looks for a package.
+      const asks = typeof specifier === 'string' && specifier !== '';
+      const byModule = asks && parent?.filename === from;
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
         const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);

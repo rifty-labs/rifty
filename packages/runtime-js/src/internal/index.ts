@@ -1,4 +1,4 @@
-export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
+export { createPkgCache, resolveAsFileOrDir } from '../module-loader/resolver.ts';
 export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
