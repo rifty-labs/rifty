@@ -11,6 +11,7 @@ import {
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SandboxDisposeReport, type ToolchainSandbox, createSandbox } from './index.ts';
+import { onRegistryChange } from './net.ts';
 import { RESTART_FLUSH_TIMEOUT_MS, RESTART_LIVENESS_TIMEOUT_MS } from './sandbox-restart.ts';
 
 type Backend = 'opfs' | 'memory';
@@ -626,26 +627,70 @@ describe('dispose() storage wait (OPFS)', () => {
     expect(worker(0).terminated).toBe(true);
   });
 
-  it('a project command at dispose(): its outcome as on main; its recovery does not cut the wait', async () => {
+  it('a project command at dispose(): its outcome as on main, at the termination; it does not hold the wait', async () => {
     const sandbox = await open();
     const run = sandbox.project({ root: '/app' }).run('node spin.js');
     await idle();
     const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
     if (request?.type !== 'toolchain') throw new Error('no command request');
     worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    let terminatedAtCompletion: boolean | undefined;
+    const completion = run.completion.then((outcome) => {
+      terminatedAtCompletion = worker(0).terminated;
+      return outcome;
+    });
     const disposing = dispose(sandbox);
-    await expect(run.completion).resolves.toMatchObject({
+    await idle();
+    // 'terminated' is Stop's promise (sandbox-project.ts): the outcome waits for the disposal.
+    expect(terminatedAtCompletion).toBeUndefined();
+    // Only the disposal lets the Worker go: here when the probe is refused busy.
+    worker(0).answer('stat', BUSY);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    await expect(completion).resolves.toMatchObject({
       status: 'failed',
       exitCode: null,
       effects: { applied: 'unknown', persistence: 'unknown' },
       worker: 'terminated',
       error: { name: 'WorkerTerminated', message: 'Worker was disposed' },
     });
-    // Only the disposal lets the Worker go: here when the probe is refused busy.
-    expect(worker(0).terminated).toBe(false);
-    worker(0).answer('stat', BUSY);
-    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
-    expect(worker(0).terminated).toBe(true);
+    expect(terminatedAtCompletion).toBe(true);
+  });
+
+  it('dispose() from an onRegistryChange callback of its own preview teardown: the same wait, flushed', async () => {
+    const sandbox = await open();
+    const starting = sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/tool',
+      args: [],
+      port: 5196,
+    });
+    await idle();
+    const launch = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (launch?.type !== 'toolchain') throw new Error('no start-bin request');
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: { id: launch.request.id, ok: true, value: { port: 5196 } },
+    } as never);
+    await starting;
+    let inner: Promise<DisposeReport> | undefined;
+    const stop = onRegistryChange((port, action) => {
+      if (port === 5196 && action === 'unregister') inner ??= dispose(sandbox);
+    });
+    try {
+      const outer = dispose(sandbox);
+      // The preview is torn within the call, and its callback gets the published wait.
+      expect(inner).toBe(outer);
+      await idle();
+      expect(worker(0).fsOps()).toEqual(['stat']);
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      expect(worker(0).terminated).toBe(false);
+      worker(0).answer('flush', FLUSHED);
+      await expect(outer).resolves.toEqual({ unflushedWrites: false });
+      expect(worker(0).terminated).toBe(true);
+    } finally {
+      stop();
+    }
   });
 
   it('a runBin retirement whose restore is pending: the failed replacement does not cut the wait', async () => {
@@ -895,6 +940,10 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
         await writing.catch(() => {});
       },
     });
+    const restartOutcome = restarting.then(
+      () => 'resolved',
+      (error: Error) => error.message,
+    );
     await idle();
     worker(0).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -902,7 +951,8 @@ describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)',
     await idle();
     worker(1).ready();
     await idle();
-    await restarting.catch(() => {});
+    // The disposal owns the report: the resumed restart does not answer one.
+    await expect(restartOutcome).resolves.toBe('Sandbox was disposed during restart');
     if (disposing === undefined) throw new Error('beforeStart did not run');
     worker(1).answer('stat', { ok: true, value: DIR });
     await idle();
@@ -930,9 +980,10 @@ class BoundaryContainer {
 it('dispose() while the replacement connects its children: the bridge is let go (OPFS)', async () => {
   const container = new BoundaryContainer();
   vi.stubGlobal('navigator', { serviceWorker: container });
+  const warns: string[] = [];
   const opening = createSandbox(
     { requireCrossOriginIsolation: false, toolchain: { workerUrl: '/toolchain-worker.js' } },
-    { registerSw: async () => ({}), logger: { warn() {}, error() {} } },
+    { registerSw: async () => ({}), logger: { warn: (m: string) => warns.push(m), error() {} } },
   );
   worker(0).ready();
   const sandbox = await opening;
@@ -949,14 +1000,37 @@ it('dispose() while the replacement connects its children: the bridge is let go 
   worker(0).answer('flush', FLUSHED);
   await idle();
   worker(1).ready();
-  // As on main: the restart ends without the program; nothing it skips throws.
-  await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
+  // The disposal owns the Worker: the resumed restart installs no program and answers no report.
+  await expect(restarting).rejects.toThrow('Sandbox was disposed during restart');
+  expect(worker(1).sent.map((m) => m.type)).not.toContain('toolchain-program');
   if (disposing === undefined) throw new Error('dispose() did not run');
+  // No bridge was opened for a disposed sandbox, so none failed to connect.
   expect(container.messageListeners.size).toBe(0);
+  expect(warns).toEqual([]);
   worker(1).answer('stat', { ok: true, value: DIR });
   await idle();
   worker(1).answer('flush', FLUSHED);
   await disposing;
   expect(container.messageListeners.size).toBe(0);
   expect(worker(1).sent.map((m) => m.type)).not.toContain('no-coi-child-fs-connect');
+});
+
+it('dispose() lets the child bridge go within the call (OPFS)', async () => {
+  const container = new BoundaryContainer();
+  vi.stubGlobal('navigator', { serviceWorker: container });
+  const opening = createSandbox(
+    { requireCrossOriginIsolation: false, toolchain: { workerUrl: '/toolchain-worker.js' } },
+    { registerSw: async () => ({}), logger: { warn() {}, error() {} } },
+  );
+  worker(0).ready();
+  const sandbox = await opening;
+  expect(container.messageListeners.size).toBe(1);
+  const disposing = dispose(sandbox);
+  expect(container.messageListeners.size).toBe(0);
+  expect(worker(0).terminated).toBe(false);
+  await idle();
+  worker(0).answer('stat', { ok: true, value: DIR });
+  await idle();
+  worker(0).answer('flush', FLUSHED);
+  await expect(disposing).resolves.toEqual({ unflushedWrites: false });
 });

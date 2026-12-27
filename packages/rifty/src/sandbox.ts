@@ -566,7 +566,7 @@ async function bootToolchainSandbox(
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
           await replaceWorker({ stop: true }).catch((error) => {
-            if (!disposed) current.dispose(); // once disposed, only the disposal lets it go
+            letGo(current);
             throw error;
           });
         });
@@ -592,14 +592,11 @@ async function bootToolchainSandbox(
   });
 
   let disposal: Promise<SandboxDisposeReport> | null = null;
+  // Once disposed, the disposal alone ends its Worker (it may still be flushing it).
+  const letGo = (target: ToolchainRuntimeController) => disposed || target.dispose();
   function disposeSandbox(): Promise<SandboxDisposeReport> {
     if (disposal !== null) return disposal;
     disposed = true;
-    closeChildBridge();
-    tearPreview?.();
-    tearPreview = null;
-    detachCurrent();
-    events.clear();
     const target = current;
     if (pendingWrites > 0) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
@@ -609,6 +606,12 @@ async function bootToolchainSandbox(
       return { unflushedWrites: unflushedMarker || !landed };
     };
     disposal = typeof flushed === 'boolean' ? Promise.resolve(end(flushed)) : flushed.then(end);
+    // After publishing: a callback the teardown runs (onRegistryChange) gets this same wait.
+    closeChildBridge();
+    tearPreview?.();
+    tearPreview = null;
+    detachCurrent();
+    events.clear();
     return disposal;
   }
 
@@ -620,6 +623,10 @@ async function bootToolchainSandbox(
     assertLive();
     if (restarting) throw restartBusyError();
     restarting = true;
+    // At each resumption: once disposed, the disposal owns the Worker, the marker and the report.
+    const live = (): void => {
+      if (disposed) throw new Error('Sandbox was disposed during restart');
+    };
     try {
       let relaunch: SandboxRestartOptions | null = null;
       if ('restart' in operation) {
@@ -640,8 +647,7 @@ async function bootToolchainSandbox(
       // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
       const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
       const landed = flushed === true || (await flushed);
-      // Before marking: the disposal flushes and reports on its own.
-      if (disposed) throw new Error('Sandbox was disposed during restart');
+      live();
       if (!landed) unflushedMarker = true;
       // After the wait: a startBin answered during it is stopped too.
       if ('stop' in operation) residentRequest = null;
@@ -654,7 +660,7 @@ async function bootToolchainSandbox(
       detachCurrent();
       events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
-      if (disposed) throw new Error('Sandbox was disposed during restart');
+      live(); // an exit listener may have disposed
       current.dispose();
       closeChildBridge();
 
@@ -663,6 +669,7 @@ async function bootToolchainSandbox(
       const detachStartup = logToolchainStartup(current, logger);
       try {
         await current.toolchainReady;
+        live();
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
         current.installProgram();
@@ -670,10 +677,12 @@ async function bootToolchainSandbox(
         detachStartup();
       }
       if (activation !== null) await current.restoreToolchainState(activation);
+      live();
       // The restored controller owns recovery now, including writes from a failing callback.
       activation = null;
       const restored = current;
       await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
+      live();
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {
@@ -681,13 +690,14 @@ async function bootToolchainSandbox(
         const refusal = previewRefusal(sw, childBridge?.routesPreview);
         if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
+        live();
         residentRequest = current.snapshotResidentRequest();
         resident = mountResidentPreview(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
       }
       const unflushedWrites = unflushedMarker;
-      if (!disposed) unflushedMarker = false; // a disposal reports it too
+      unflushedMarker = false;
       return { unflushedWrites, resident };
     } finally {
       restarting = false;
@@ -718,7 +728,8 @@ async function bootToolchainSandbox(
         },
         async replace(target) {
           if (disposed || restarting) {
-            if (!disposed) target.dispose(); // once disposed, only the disposal lets it go
+            letGo(target);
+            await disposal; // at a disposed sandbox the command ends with its Worker (Stop's promise)
             return 'terminated';
           }
           if (target !== current) return 'replaced';
