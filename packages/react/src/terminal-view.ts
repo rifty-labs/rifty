@@ -1,3 +1,4 @@
+/// <reference path="./xterm-styles.d.ts" />
 import type { PreviewHandle, ProjectRun } from '@riftydev/workbench';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
