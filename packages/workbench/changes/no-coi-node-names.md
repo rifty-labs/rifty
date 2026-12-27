@@ -1,1 +1,2 @@
 - Without cross-origin isolation the main program's global object has Node's names only, as its child processes' has: no `self`, `scheduler`, `XMLHttpRequest`, `postMessage` (ADR-0703). jest 30 runs its default environment there. The embedder's own Worker file takes what it needs in its own lines, and what it puts on the global under a name of its own the main program sees.
+- Without cross-origin isolation a program that uses `AsyncLocalStorage` or `domain` leaves `queueMicrotask` writable, as in Node; the Worker is no longer replaced after it.

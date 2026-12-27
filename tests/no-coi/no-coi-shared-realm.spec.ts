@@ -934,7 +934,8 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
-// A program's first async context locks `queueMicrotask`, so its realm retires (ADR-0636): a domain is one.
+// A program's first async context, a domain is one, wraps `queueMicrotask` and leaves it as Node's is, so all of
+// these run in one realm (ADR-0703 §4).
 test('a domain a program left entered is not the next command’s', async ({ page }) => {
   const again = evalStep(
     '-e',
@@ -958,7 +959,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       process.on('uncaughtException', (e) => console.log('own ' + e.message));
       setTimeout(() => { throw new Error('later') });`,
     ),
-    // The second to load it, in a realm that keeps none of the first one's hooks.
+    // The second to load it: none of the first one's hooks is left.
     evalStep(
       '-e',
       `console.log(require('events').usingDomains);
@@ -968,9 +969,15 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       d.on('error', (e) => console.log('caught ' + e.message));
       d.run(() => setTimeout(() => { throw new Error('timer') }));`,
     ),
-    // A program's own `queueMicrotask` is not locked, so this realm stays: two programs of one realm,
-    // as in `node a && node b`, where the first one's end took `process.domain`'s accessor away.
-    evalStep('-e', 'globalThis.queueMicrotask = queueMicrotask'),
+    evalStep(
+      '-e',
+      `const { value, ...flags } = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
+      console.log(flags, value.name);
+      globalThis.queueMicrotask = 1;
+      console.log(queueMicrotask);
+      globalThis.queueMicrotask = value;`,
+    ),
+    // As `node a && node b`: the first one's end took `process.domain`'s accessor away.
     again,
     again,
   ];
@@ -980,7 +987,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
   expect(
     runs.map((run) => run.worker),
     label,
-  ).toEqual(['replaced', 'retained', 'retained', 'replaced', ...Array(3).fill('retained')]);
+  ).toEqual(Array(steps.length).fill('retained'));
   expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
   steps.forEach((step, index) => {
     expectSameStatus(runs[index]!, native[index]!, step, label);
