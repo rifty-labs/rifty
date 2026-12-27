@@ -3,7 +3,7 @@ import type { IndexEntry } from './opfs-preload.ts';
 import {
   PERSIST_REPORT_SAMPLE,
   type PersistFailure,
-  type ReplicaFailureReport,
+  type PersistFailureReport,
   type TrackedPersistFailure,
 } from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
@@ -12,15 +12,13 @@ import { dirnameNormalized } from './path.ts';
 export class PersistLedger {
   readonly failures = new Map<string, TrackedPersistFailure>();
 
-  report(
-    retryReplicaFailures?: ReplicaFailureReport['retryReplicaFailures'],
-  ): ReplicaFailureReport {
+  report(): PersistFailureReport {
     const failures: PersistFailure[] = [];
     for (const tracked of this.failures.values()) {
       if (failures.length >= PERSIST_REPORT_SAMPLE) break;
       failures.push(tracked.failure);
     }
-    const report: ReplicaFailureReport = {
+    return {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
@@ -28,9 +26,6 @@ export class PersistLedger {
         return false;
       },
     };
-    if (retryReplicaFailures)
-      Object.defineProperty(report, 'retryReplicaFailures', { value: retryReplicaFailures });
-    return report;
   }
 
   /** Re-admit paths, never old bytes. A delete heals a subtree: include even children
