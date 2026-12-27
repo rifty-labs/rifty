@@ -1,6 +1,6 @@
 import { RiftyEditor, RiftyPreview, RiftyProvider, type UnsavedDocument } from '@riftydev/react';
 import { projects } from '@riftydev/workbench';
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { options } from './src/options.ts';
 
@@ -29,15 +29,18 @@ function Host() {
   const [open, setOpen] = useState(true);
   const [draft, setDraft] = useState<UnsavedDocument>();
   const [active, setActive] = useState(first);
-  const [override, setOverride] = useState(false);
+  const [style, setStyle] = useState<CSSProperties>();
   const [shown, setShown] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setShown(!shown)}>
         Toggle editor
       </button>
-      <button type="button" onClick={() => setOverride(!override)}>
+      <button type="button" onClick={() => setStyle(style ? undefined : { borderTopWidth: 7 })}>
         Toggle border override
+      </button>
+      <button type="button" onClick={() => setStyle(style ? undefined : { border: 'none' })}>
+        Toggle border removal
       </button>
       <button type="button" onClick={() => setActive(active === first ? second : first)}>
         Switch project
@@ -58,9 +61,7 @@ function Host() {
           initialPath="/file.txt"
           onUnsavedDocument={setDraft}
         >
-          {shown && (
-            <RiftyEditor className="code" style={override ? { borderTopWidth: 7 } : undefined} />
-          )}
+          {shown && <RiftyEditor className="code" style={style} />}
           <RiftyPreview title="Probe" />
         </RiftyProvider>
       )}
