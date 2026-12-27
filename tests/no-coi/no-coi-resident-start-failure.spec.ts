@@ -436,6 +436,31 @@ console.log('ready for input');`,
   });
 }
 
+test('a process of the bin that listens after the bin ended is not its server', async ({
+  page,
+}) => {
+  const outcome = await startBin(page, {
+    ...asBin(
+      'cli.cjs',
+      `if (process.argv[2] === 'child') {
+  process.send('up');
+  setTimeout(() => require('node:http').createServer((_, res) => res.end('orphan')).listen(${PORT}), 300);
+} else require('node:child_process').fork(__filename, ['child']).on('message', () => {
+  require('node:fs').writeFileSync('debug.log', 'why');
+  process.exit(8);
+});`,
+    ),
+    // Until its write is saved, or 10 s, its end is not told.
+    evalBefore: `${nativeReplicaProbeSource}
+      observeNativeReplicaWrites((records) =>
+        records.some((record) => record.path.endsWith('/debug.log')) ? new Promise(() => {}) : undefined); void 0`,
+  });
+  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+    name: 'SandboxResidentExitError',
+    exitCode: 8,
+  });
+});
+
 test('storage that never answers does not hide the exit', async ({ page }) => {
   const outcome = await startBin(page, {
     ...asBin(

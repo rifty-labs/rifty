@@ -843,6 +843,7 @@ poll.unref();`);
   }
 });
 
+// Node: nothing is left, exit 0. The port was the bin's own, not a foreign one (ADR-0693).
 test('resident readiness rejects HTTP and net bind-close before settlement', async ({ page }) => {
   const schedulers = [
     'server.close()',
@@ -892,8 +893,8 @@ server.listen(${targetPort}, '127.0.0.1', () => ${scheduler});`;
         }, targetPort);
         expect(outcome).toMatchObject({
           failure: {
-            name: 'SandboxResidentPortOwnershipError',
-            message: expect.stringContaining('live'),
+            name: 'SandboxResidentExitError',
+            message: expect.stringContaining('exited with code 0'),
           },
           events: [{ type: 'exit', reason: 'error' }],
         });

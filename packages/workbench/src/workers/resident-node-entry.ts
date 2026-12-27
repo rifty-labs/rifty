@@ -122,6 +122,8 @@ async function waitForLivePort(
   let unsubscribe: () => void = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
+  // Its children live on until what it wrote is saved: a port of theirs is no server of this program.
+  let over = false;
   // Storage that never answers must not hide the end.
   const saved = () =>
     saveWrites(
@@ -143,7 +145,7 @@ async function waitForLivePort(
       // A turn later: a port closed as it opened (the search for a free one) is not the server's.
       const look = () =>
         hostSetTimeout(() => {
-          if (programPorts().includes(port)) resolve();
+          if (!over && programPorts().includes(port)) resolve();
         }, 0);
       const forget = children.watch(look);
       const own = onRegistryChange((changed, action, registeredOwner) => {
@@ -164,6 +166,7 @@ async function waitForLivePort(
       }, timeoutMs);
       ended.catch(async (end: unknown) => {
         if (settled) return;
+        over = true;
         hostClearTimeout(timer);
         await saved();
         reject(residentEnd(end, port));
