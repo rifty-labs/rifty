@@ -128,11 +128,21 @@ function peerOf(options: Options, tls: boolean): Peer {
   return { kind, tls, url, port };
 }
 
-/** What the browser keeps of its TLS; the certificate is checked with the first request. */
-const TLS_MEMBERS = {
-  get authorized(): never {
-    throw new NotImplementedError('tls.TLSSocket.authorized');
+/** Behind `'secureConnect'` Node knows; the browser checks the certificate with the first request. */
+const UNCHECKED: PropertyDescriptor = {
+  enumerable: true,
+  configurable: true,
+  get(): never {
+    throw new NotImplementedError(
+      'tls.TLSSocket.authorized',
+      'the browser checks the certificate with the first request; read it once the answer came',
+    );
   },
+};
+
+/** What the browser keeps of its TLS. */
+const TLS_MEMBERS = {
+  authorized: false,
   getPeerCertificate(): never {
     throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
   },
@@ -221,7 +231,18 @@ export class Socket extends ClientSocket {
     return this.used ? undefined : this.#written + this.writableLength;
   }
 
+  override answered(): void {
+    if (this.#peer?.tls)
+      Object.defineProperty(this, 'authorized', {
+        value: true,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+  }
+
   override push(chunk: Uint8Array | null): boolean {
+    if (chunk && !this.#received) this.answered();
     this.#received += chunk?.length ?? 0;
     return super.push(chunk);
   }
@@ -303,7 +324,10 @@ export class Socket extends ClientSocket {
     if (this.#reads) this._read();
     if (!this.secureConnecting) return;
     this.secureConnecting = false;
-    if (!this.destroyed) this.emit('secureConnect');
+    if (!this.destroyed) {
+      Object.defineProperty(this, 'authorized', UNCHECKED);
+      this.emit('secureConnect');
+    }
     if (this.#secured) responseTick(this.#secured);
     this.#secured = undefined;
   }

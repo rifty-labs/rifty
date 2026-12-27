@@ -221,6 +221,9 @@ export class ClientSocket extends HttpSocketStream {
     runInFrame(this.#frame, handleCompletion, undefined, [closed]);
   }
 
+  /** The peer's first answer came: the browser took its certificate. */
+  answered(): void {}
+
   /** Its process is over: it closes, and tells nobody. */
   get retired(): boolean {
     return false;
@@ -301,8 +304,9 @@ export class ClientSocket extends HttpSocketStream {
 /** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
 export class TlsExchange extends ClientSocket {
   readonly secureConnecting = false;
-  get authorized(): never {
-    throw new NotImplementedError('tls.TLSSocket.authorized');
+  authorized = false;
+  override answered(): void {
+    this.authorized = true;
   }
   getPeerCertificate(): never {
     throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');

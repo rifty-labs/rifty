@@ -45,7 +45,8 @@ package, copied its pool's rules, and was wrong where they differ between majors
 
 - `undici` 6, 7, 8, their `MockAgent`, discord.js run unchanged; `ioredis`, `pg` fail at once with the reason.
 - Response names come in lower case and `1xx` heads are not seen: both already so in `node:http` here.
-- `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
+- `getPeerCertificate()`, `getCipher()` throw; addresses are absent. `authorized` (2026-12-27): `true` once the
+  first answer came, the browser took the certificate with it; from `'secureConnect'` to there it throws.
 - Raw TCP between two programs of the project stays open: `net/raw-tcp-between-processes`.
 
 ## Corrections

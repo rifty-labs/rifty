@@ -1,0 +1,1 @@
+- `authorized` of an `https` response's socket is `true`, as in Node, `false` before the answer: `request` with `strictSSL` works, and `yarn install` of yarn 1 on an isolated page. On a `tls.connect` socket it still throws from `'secureConnect'` to the first answer: the browser has not checked the certificate yet.

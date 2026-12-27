@@ -150,6 +150,7 @@ export function parserOnIncomingClient(
   shouldKeepAlive: boolean,
 ): void {
   const req = requestOf(socket);
+  socket.answered();
   // The server must answer keep-alive for the connection to stay.
   if (req.shouldKeepAlive && !shouldKeepAlive) req.shouldKeepAlive = false;
   req.res = res;

@@ -133,6 +133,55 @@ it('exposes transport readiness without claiming a peer or TLS handshake', async
   s.destroy();
 });
 
+// Node: false until the handshake, then true for good, a plain property. Here the browser checks the
+// certificate with the first request, behind 'secureConnect': in between nobody knows.
+const TOLD = { writable: true, enumerable: true, configurable: true };
+const authorized = (socket: object) => Object.getOwnPropertyDescriptor(socket, 'authorized');
+it('tls.connect: authorized is false, refused from secureConnect to the first answer, then true', async () => {
+  const s = open();
+  expect(authorized(s)).toEqual({ value: false, ...TOLD });
+  await new Promise((resolve) => s.once('secureConnect', resolve));
+  expect(() => Reflect.get(s, 'authorized')).toThrow('tls.TLSSocket.authorized');
+  const seen: unknown[] = [];
+  s.once('data', () => seen.push(authorized(s)));
+  const closed = new Promise((resolve) => s.once('close', resolve));
+  s.write(`${start}Connection: close${end}`);
+  await closed;
+  expect([...seen, authorized(s)]).toEqual(Array(2).fill({ value: true, ...TOLD }));
+});
+
+it('tls.connect: a request the browser refused, a socket that never connected: not authorized', async () => {
+  const failed = open();
+  const error = new Promise((resolve) => failed.once('error', resolve));
+  failed.write(`${start.replace(' / ', ' /redirect ')}\r\n`);
+  await error;
+  expect(() => Reflect.get(failed, 'authorized')).toThrow('tls.TLSSocket.authorized');
+  const never = open();
+  never.destroy();
+  expect(authorized(never)).toEqual({ value: false, ...TOLD });
+});
+
+it.each(['/', '/redirect'])('https.get %s: authorized with the response only', async (path) => {
+  const seen: unknown[] = [];
+  let socket: object | undefined;
+  await new Promise<void>((resolve) => {
+    https
+      .get(`https://${host}${path}`, (res) => {
+        seen.push(authorized(res.socket as object));
+        res.resume();
+        res.on('end', () => resolve());
+      })
+      .on('error', () => resolve())
+      .on('socket', (s) => {
+        socket = s as object;
+        seen.push(authorized(socket));
+      });
+  });
+  const no = { value: false, ...TOLD };
+  const yes = { value: true, ...TOLD };
+  expect([...seen, authorized(socket!)]).toEqual(path === '/' ? [no, yes, yes] : [no, no]);
+});
+
 it.each([true, false])('cancel before readiness (already aborted %s)', async (preAborted) => {
   const before = hits.length;
   const controller = new AbortController();

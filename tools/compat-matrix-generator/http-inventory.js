@@ -259,7 +259,7 @@ export const httpMatrix = {
     [
       'TLS observations and overrides on fetch',
       '❌',
-      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized`, `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`: `yarn install` of yarn 1 stops there (`backlog/net/tls-socket-authorized`).',
+      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized` is Node’s: `false`, and `true` once the answer came (`request` with `strictSSL`: `tls-clients.spec.ts`, `no-coi-tls-clients.spec.ts`; `yarn install` of yarn 1 on an isolated page: without isolation it stops at `process.memoryUsage`). On a socket of `tls.connect` `secureConnect` comes before the browser has checked the certificate: from there to the first answer `authorized` throws `tls.TLSSocket.authorized` (Node: `true`). `authorizationError` is absent (Node: `null`). `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`.',
     ],
     [
       'HTTP, HTTPS and SOCKS proxy agents',

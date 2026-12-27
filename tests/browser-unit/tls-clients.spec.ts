@@ -1,0 +1,33 @@
+import { expect, test } from '@playwright/test';
+import { serveRegistry, tlsClients } from '../fixtures/tls-clients.ts';
+import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+
+// COI Workbench terminal; the no-COI twin: tests/no-coi/no-coi-tls-clients.spec.ts.
+test('request with strictSSL and yarn 1 take an https answer as in Node', async ({ page }) => {
+  test.setTimeout(240_000);
+  await serveRegistry(page);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'tls-clients',
+    registryUrl: '/npm-registry',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    for (const [path, body] of Object.entries(tlsClients.files))
+      await writeOwnerFile(page, `/scratch/${path}`, body);
+    const { request, yarn, installed } = tlsClients;
+    const run = async (line: string) => {
+      const { exit, out } = await execLine(page, line);
+      expect.soft(exit, `${line}\n${out}`).toBe(0);
+      return out.replaceAll('\r\n', '\n');
+    };
+    await run('npm install');
+    expect.soft(await run(request.line)).toBe(request.output);
+    await run(yarn);
+    for (const [line, output] of Object.entries(installed))
+      expect.soft(await run(line), line).toBe(output);
+  } finally {
+    await closeOwner(page);
+  }
+});
