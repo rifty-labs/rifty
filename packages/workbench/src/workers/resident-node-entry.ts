@@ -39,7 +39,7 @@ export interface ResidentNodeEntryInput {
   readonly args: readonly string[];
   readonly twinSubstitution?: NonNullable<RunNodeEntryOptions['twinSubstitution']>;
   readonly requestedPort: number;
-  /** Before the process's end is told: nothing of it runs any more. `limit` rejects. */
+  /** Before the process's end is told. `limit` rejects. */
   readonly saveWrites: (limit: Promise<never>) => Promise<void>;
   readonly timeoutMs?: number;
 }

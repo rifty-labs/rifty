@@ -22,4 +22,5 @@ Rejected: keeping the Worker for the next program, as after `runBin`. A resident
 ## Consequences
 
 - On OPFS `restart()` and `stopResident()` report `unflushedWrites: true` after such an end, as after a crash: the Worker that could vouch is gone. The writes themselves were saved, or their failure is on stderr.
+- While the last writes are saved (a moment; 10 s where storage stalls) the ended program's server may still answer.
 - Proof: `tests/no-coi/no-coi-resident-self-exit.spec.ts`, twelve ends beside live Node, a rifty gap, storage that stalls. The drain looks at the loop every few ms while the server lives, as for any program.

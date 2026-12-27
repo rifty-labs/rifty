@@ -576,6 +576,8 @@ async function bootToolchainSandbox(
       assertOperable();
       const refusal = previewRefusal(sw, childBridge?.routesPreview);
       if (refusal !== null) throw refusal;
+      // Another start in its place, also one that fails.
+      if (residentEnded && current.isReady()) residentRequest = null;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;

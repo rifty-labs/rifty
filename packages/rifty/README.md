@@ -186,7 +186,7 @@ sandbox.runtime.on((event) => {
 `stderr`); a bin that kills itself by a signal has the shell's 128+n. A `runtime.eval()` beside the server is part of its
 process: its `process.exit()` or a rejection nobody handles ends both. `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
 Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
-to the next one: a bin that ended is started by `restart()` alone. Files the bin wrote are kept on OPFS if storage takes
+to the next one: a bin that ended is started by `restart()` alone, and no more once another `startBin` ran. Files the bin wrote are kept on OPFS if storage takes
 them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
@@ -652,7 +652,7 @@ still owns the Worker, or the Worker crashed or ended with its bin (`exit` with 
 `restart()` is called from that listener): restart does not wait for those and replaces
 it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing to wait
 for: restart replaces the Worker at once, as before. `stopResident()` does not wait
-either. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
+either; for a Worker that is gone it reports `true` too. A `sandbox.fs` write or `runtime.writeFile` sent before `restart()` lands within
 the bounds, unless refused as busy when it arrived (then it never applied); past them
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,

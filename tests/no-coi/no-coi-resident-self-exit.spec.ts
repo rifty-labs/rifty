@@ -232,3 +232,64 @@ observeNativeReplicaWrites((records) => records.some(({ path }) => path === '/ap
   expect(stderr).toMatch(/^\[rifty\] storage did not take .+ within 10000 ms$/m);
   expect(report).toEqual({ unflushedWrites: true, resident: null });
 });
+
+test('no-COI: a start that fails after a server ended leaves nothing for restart() to start', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const seen = await page.evaluate(
+    async ({ root, port }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = (await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      })) as ToolchainSandbox;
+      try {
+        const binPath = '/app/node_modules/.bin/dev';
+        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../dev.cjs');\n");
+        const program = (then: string) =>
+          `require('node:http').createServer((req, res) => res.end('up')).listen(${port}); ${then}`;
+        await sandbox.fs.writeFile(
+          '/app/dev.cjs',
+          program('setTimeout(() => process.exit(3), 300);'),
+        );
+        const start = () =>
+          sandbox.toolchain.startBin({ cwd: '/app', binPath, args: [], port }).then(
+            () => 'up',
+            (error: Error) => error.name,
+          );
+        const ended = new Promise((resolve) => {
+          sandbox.runtime.on((event) => event.type === 'exit' && resolve(event));
+        });
+        const first = await start();
+        await ended;
+        // It would find the Worker gone, and `restart()` still starts the server.
+        const gone = await start();
+        const restarted = (await sandbox.restart({ preview: { src: '' } })).resident !== null;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await sandbox.project({ root: '/app' }).run('echo lost').completion;
+        await sandbox.fs.writeFile('/app/dev.cjs', 'process.exit(1);');
+        const broken = await start();
+        const { resident } = await sandbox.restart({
+          preview: { src: '' },
+          beforeStart: (fs) => fs.writeFile('/app/dev.cjs', program('')),
+        });
+        return { first, gone, restarted, broken, resident, repaired: await start() };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), port: PORT },
+  );
+  expect(seen).toEqual({
+    first: 'up',
+    gone: 'WorkerTerminated',
+    restarted: true,
+    broken: 'SandboxResidentExitError',
+    resident: null,
+    repaired: 'up',
+  });
+});
