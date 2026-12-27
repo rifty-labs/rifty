@@ -40,6 +40,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   const eventPrefix = opts.instrumentation?.eventPrefix ?? '';
   const openFlag = opts.instrumentation?.openFlag ?? '';
   const lastMessageFlag = opts.instrumentation?.lastMessageFlag ?? '';
+  // The build renames the script's local names: a `${…}` puts in a value, never code that names one.
   return `(function () {
   if (typeof window === 'undefined') return;
   if (typeof BroadcastChannel === 'undefined') return;

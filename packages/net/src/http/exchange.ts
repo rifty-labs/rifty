@@ -56,7 +56,7 @@ export async function portAnswers(port: number): Promise<number> {
   if (await claimWon(port)) return localServer(port) ? 1 : 0;
   const until = Date.now() + CROSS_REALM_PROBE_MS;
   for (;;) {
-    const holder = await portHolder(port);
+    const holder = await portHolder(port, hasPortTable());
     if (holder || hasPortTable() || Date.now() > until) return holder;
     await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
   }

@@ -9,6 +9,7 @@ import {
   NotImplementedError,
   addAbortSignal,
   deferTask,
+  hasPortTable,
   isLoopbackHost,
   loadBuiltin,
   nodeNetworkLoop,
@@ -534,7 +535,8 @@ export class Socket extends ClientSocket {
         return this.#server.handler(this.#asked);
       }
       // Another process has the port by now: this connection went with the one before.
-      if ((await portHolder(port)) !== this.#holder) throw connResetException('socket hang up');
+      if ((await portHolder(port, hasPortTable())) !== this.#holder)
+        throw connResetException('socket hang up');
       return exchangeWithPort(port, loopbackAddress(url.hostname), asked);
     }
     const body = request.body && (await wholeBody(request.body, signal));
@@ -551,7 +553,7 @@ function onKeptEnd(server: PortRegistration, end: (all: boolean) => void): () =>
 /** A server of another process: nothing tells of its end, so a connection that waits asks. */
 function onHolderGone(port: number, holder: number, closed: (gone: boolean) => void): () => void {
   const timer = setInterval(async () => {
-    if ((await portHolder(port)) !== holder) closed(true);
+    if ((await portHolder(port, hasPortTable())) !== holder) closed(true);
   }, CROSS_REALM_PROBE_MS);
   timer.unref?.();
   return () => clearInterval(timer);

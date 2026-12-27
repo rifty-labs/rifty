@@ -93,6 +93,11 @@ Linux Node v24.16.0 and guest recursive `mkdirSync` create `new` in all three ca
 report `EEXIST` only for `file`. GNU behavior unmeasured. These callers bypass the sandbox
 parent walk. Cover them when moving shell directory creation onto the view's operations.
 
+Async (2026-12-27), fresh `/p` with file `/p/item`, no `/p/missing`, per call. On
+`/p/missing/../item` Node 24.16.0 `fs.promises.rm(path, { force: true })` succeeds and leaves
+`item`; `mkdir(path, { recursive: true })` creates `missing`, then fails `EEXIST`.
+`SyncMirrorVfs` rejects both with `ENOENT`, leaves `item` and creates nothing.
+
 ### Workbench shell intent paths across mounts
 
 Also on main bc3d91f4a. In the project terminal namespace, link `/tmp/p` to

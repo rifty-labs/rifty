@@ -20,6 +20,13 @@ export const kPreviewBridge = Symbol('previewBridge');
 /** On the handler of an `http.Server`: it answers requests, and says nothing before one. */
 export const kHttpServer = Symbol('httpServer');
 
+/** The page's own calls of a port (`httpGet`, `dispatchToPort`) take its preview's bridge. */
+export function registerPreview(port: number, handler: PortHandler): () => void {
+  const entry = { handler };
+  registrations.set(port, entry);
+  return () => void (registrations.get(port) === entry && registrations.delete(port));
+}
+
 export function localServer(port: number): PortRegistration | undefined {
   const entry = registrations.get(port);
   return entry && !(kPreviewBridge in entry.handler) ? entry : undefined;
