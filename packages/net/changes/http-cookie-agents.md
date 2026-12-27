@@ -1,0 +1,1 @@
+- `http.request` calls an `_implicitHeader` its agent put in place of its own, as in Node: the cookies of `http-cookie-agent` (`axios-cookiejar-support`) reach the server. They were lost without a word.
