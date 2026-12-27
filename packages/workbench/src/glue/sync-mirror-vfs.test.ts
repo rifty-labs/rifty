@@ -272,7 +272,9 @@ it('refuses an empty or NUL target and takes no name', async () => {
 
 it.each(['mkdir', 'writeFile'])('InstallMirrorVfs.%s walks links before ..', async (method) => {
   resetSyncMirror();
-  const fs = new InstallMirrorVfs(undefined, new SyncMirrorVfs());
+  const asked: string[] = [];
+  const raw = { isPersistenceClean: (path: string) => asked.push(path) > 0 };
+  const fs = new InstallMirrorVfs(raw, new SyncMirrorVfs());
   await fs.mkdir('/p/real/sub', { recursive: true });
   await fs.symlink('real/sub', '/p/alias');
   await fs.writeFile('/p/name', 'beside');
@@ -284,4 +286,7 @@ it.each(['mkdir', 'writeFile'])('InstallMirrorVfs.%s walks links before ..', asy
     expect(await fs.readFileText('/p/real/name')).toBe('new');
   }
   expect(await fs.readFileText('/p/name')).toBe('beside');
+  // The store takes .. out of the name first, so it would answer for /p/name.
+  expect(asked).toContain('/p/name');
+  expect(asked.filter((path) => path.includes('..'))).toEqual([]);
 });
