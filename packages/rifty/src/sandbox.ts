@@ -562,7 +562,7 @@ async function bootToolchainSandbox(
       try {
         return await target.toolchain.runBin(input, async () => {
           if (disposed || restarting || target !== current) return;
-          await replaceWorker({ stop: true }).catch((error) => {
+          await renew().catch((error) => {
             current.dispose();
             throw error;
           });
@@ -601,6 +601,8 @@ async function bootToolchainSandbox(
   }
 
   const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
+  /** For the next program: a server that has ended stays so, and `restart()` still knows it. */
+  const renew = () => replaceWorker({ restart: { preview: { src: '' } } });
 
   async function replaceWorker(
     operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
@@ -709,7 +711,7 @@ async function bootToolchainSandbox(
           }
           if (target !== current) return 'replaced';
           unflushedMarker = true;
-          await replaceWorker({ restart: { preview: { src: '' } } });
+          await renew();
           return 'replaced';
         },
       });

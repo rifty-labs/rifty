@@ -148,6 +148,14 @@ async function inRifty(page: Page, how: string, stall = '') {
           const { status, worker, stdout } = await app.run(line).completion;
           commands.push({ status, worker, stdout });
         }
+        // This one leaves its global behind, and with it a Worker nobody else may use.
+        const plain = '/app/node_modules/.bin/plain';
+        await sandbox.fs.writeFile(
+          '/app/plain.cjs',
+          "Object.defineProperty(globalThis, 'entered', { value: 1 });",
+        );
+        await sandbox.fs.writeFile(plain, "#!/usr/bin/env node\nimport('../../plain.cjs');\n");
+        await sandbox.toolchain.runBin({ cwd: '/app', binPath: plain, args: [] });
         const left = await read('last.txt');
         const starts = await read('starts.txt');
         await sandbox.restart({ preview: { src: '' } });
