@@ -139,7 +139,7 @@ export interface NpmShellCommandDeps {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
   readonly holdSaving?: () => () => void;
   readonly isAlone?: () => boolean;
-  /** The whole project command and the background stamp settle independently (ADR-0693). */
+  /** The whole project command and the background stamp settle independently (ADR-0695). */
   readonly onProjectInstalled?: (root: string) => void;
   readonly onInstallSettled?: (root: string, result: InstallStampPromotionResult) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
