@@ -232,14 +232,15 @@ export function createPreviewInterceptor(
   const transportErrorToken = hooks.transportErrorToken ?? createTransportErrorToken();
   const timeoutMs = hooks.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   const frames = new PreviewFrames(scope, previewPrefix);
-  const settledAt = Date.now() + 2 * PREVIEW_READY_HEARTBEAT_MS;
+  // It starts, not for the first time: the host's bridges are there and name their ports again.
+  const settledAt = scope.registration?.active ? Date.now() + 2 * PREVIEW_READY_HEARTBEAT_MS : 0;
   const binding =
     hooks.binding ??
     new PortAwareOwnerBinding({
       window: {
         ...(hooks.resolver !== undefined ? { resolver: hooks.resolver } : {}),
         isUntrustedSource: (id, url) => frames.isPreviewDocument(id, url),
-        isSettling: () => frames.restarted && Date.now() < settledAt,
+        isSettling: () => Date.now() < settledAt,
       },
     });
   const subscription = binding.subscribeReadiness(scope);

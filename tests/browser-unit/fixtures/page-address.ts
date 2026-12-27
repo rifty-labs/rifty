@@ -80,6 +80,47 @@ export async function stopServiceWorker(page: Page): Promise<void> {
   await session.detach();
 }
 
+/**
+ * Before any page of a program was open: the SW starts again and a frame asks for a port that the
+ * host, naming its ports one by one, has not named yet (#1831).
+ */
+export async function proveRestartedWorkerWaits(
+  page: Page,
+  url: string,
+  otherUrl: string,
+): Promise<void> {
+  await stopServiceWorker(page);
+  await page.evaluate(
+    ([port, otherPort]) =>
+      new Promise<void>((resolve) => {
+        const send = ServiceWorker.prototype.postMessage;
+        let held = (): void => {};
+        ServiceWorker.prototype.postMessage = function (this: ServiceWorker, ...frame: unknown[]) {
+          const { type, ports } = frame[0] as { type?: string; ports?: number[] };
+          const names = type === 'rifty:preview:ready' ? ports?.[0] : undefined;
+          const go = () => Reflect.apply(send, this, frame);
+          if (names === otherPort) {
+            held = go;
+            return;
+          }
+          go();
+          if (names !== port) return;
+          resolve();
+          // The frame has asked by then, and the answer that nobody serves the port takes 1 ms.
+          setTimeout(() => {
+            ServiceWorker.prototype.postMessage = send;
+            held();
+          }, 500);
+        } as typeof send;
+      }),
+    [url, otherUrl].map((at) => Number(/(\d+)\/$/.exec(at)?.[1])),
+  );
+  expect(await seen(await openFrame(page, otherUrl, 'other'))).toEqual({
+    seen: '3000 GET /',
+    at: '/',
+  });
+}
+
 export async function proveNavigations(page: Page, url: string): Promise<void> {
   const steps: readonly [act: string, seen: string, at: string][] = [
     ['location.reload()', '5173 GET /a/b?q=1', '/a/b?q=1#h'],

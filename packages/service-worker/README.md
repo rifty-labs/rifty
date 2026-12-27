@@ -34,6 +34,9 @@ otherwise routing falls back to the historical first controlled window bridge.
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
 - SW-side wiring: `createPreviewInterceptor(self, …)` in `sw.ts` /
   `preview-bridge.ts`.
+- After a restart or an update (`registration.active` is set as the script starts) the SW waits 2 s
+  for the page to name its ports again, one frame a bridge: a port not named yet is waited for, and
+  one nobody serves gets its 503 as the 2 s end. On the first install that 503 comes at once.
 - Main-side wiring: `setupPreviewBridge(handler)` posts the
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;
   teardown posts `rifty:preview:goodbye`. From the first bridge on the page answers
