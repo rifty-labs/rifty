@@ -11,8 +11,10 @@ import {
 import {
   type Lines,
   TOKEN,
-  playCompanyRegistry,
   playImageNpm,
+  playPrivateRegistry,
+  playProxyOfPage,
+  playStoredKey,
 } from './fixtures/npm-registry-settings/scenario.ts';
 
 type Host = Partial<Parameters<typeof bootOwner>[1]>;
@@ -43,8 +45,19 @@ const opened =
 
 test.afterEach(({ page }) => closeOwner(page));
 
-test('a scope’s own registry: with a key, without CORS, moved, from ~/.npmrc', async ({ page }) => {
-  await playCompanyRegistry(page, opened(page, {}));
+test('a scope’s own registry: with its key, without CORS, moved, from ~/.npmrc', async ({
+  page,
+}) => {
+  await playPrivateRegistry(page, opened(page, {}));
+});
+
+test('a proxy at a path of the page gets no key of the page’s host', async ({ page }) => {
+  await playProxyOfPage(page, opened(page, {}));
+});
+
+test('the browser’s storage has the key in .npmrc alone', async ({ page }) => {
+  const kept = { persistence: 'required', namespace: 'npm-registry-key' } as const;
+  await playStoredKey(page, opened(page, kept), () => closeOwner(page));
 });
 
 const withImage = async (page: Page) => {
@@ -75,8 +88,7 @@ test('pgrep of a running npm of rifty has no key of its command line', async ({ 
     'run.cjs': "require('child_process').exec(process.argv.slice(2).join(' '), () => {});\n",
     'ps.cjs': "console.log(require('child_process').execFileSync('ps', { encoding: 'utf8' }));\n",
   });
-  // The key of another host: this one is asked.
-  const words = `--//other.acme.test/:_authToken=${TOKEN} install plain --registry https://npm.acme.test/`;
+  const words = `--//npm.acme.test/:_authToken=${TOKEN} install plain --registry https://npm.acme.test/`;
   try {
     for (const line of [`npm ${words} &`, `node run.cjs npm ${words} &`]) {
       const running = page.waitForRequest('https://npm.acme.test/plain');

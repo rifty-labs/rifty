@@ -555,6 +555,12 @@ The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
 It buffers audit uploads, omits browser credentials and referrer, and refuses
 credential headers and redirects.
 
+`npm install` sends the keys of `.npmrc` (`//host/:_authToken` and the like) from the page to
+the project's own registry, never to `registryUrl`; that registry has to allow the page and the
+`authorization` header by CORS. In Chromium before 119 the key goes where that registry
+redirects: the browser takes it along. There, use such keys only with a registry whose redirects
+you trust (compat: Registries and keys).
+
 Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.
