@@ -19,4 +19,6 @@ await frame.contentWindow.fetch('/api/x'); // Node: the program's answer; the pr
 
 Chromium gives an `about:blank` window no `controller`: a new frame, `src="about:blank"`, a frame that
 was a page before, `javascript:`, `document.write` into a frame, a navigation answered 204. So the service
-worker never sees the request and only the page can carry it over. `srcdoc` has a `controller` and works.
+worker never sees the request and only the page can carry it over. A `srcdoc` frame inherits from its
+parent: it works in a page, not in a blank frame. Firefox 150 gives a blank window its page's
+`controller`, and there the request reaches the program.

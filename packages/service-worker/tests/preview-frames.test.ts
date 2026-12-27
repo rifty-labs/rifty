@@ -417,7 +417,7 @@ describe('a navigation without a client', () => {
     expect(await (await sw.fetchEvent('/inner?q=1', opened()))?.text()).toBe('5173 /inner');
     expect(asked.mock.calls[0]?.[0]).toMatchObject({
       navigation: { url: 'http://x/inner?q=1', newWindow: false },
-      nameless: false,
+      nameless: null,
     });
   });
 
@@ -657,12 +657,25 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const shell = host();
     const child = page('child', 'about:srcdoc');
     const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
-      expect(ask).toMatchObject({ navigation: null, nameless: true });
+      expect(ask).toMatchObject({ navigation: null, nameless: 'about:srcdoc' });
       claim(sw, child, ask.token);
       port.postMessage(false);
     });
     const sw = install([shell, guest, child]);
     sw.ready(shell, [5173, 3000]);
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
+    expect(await answer?.text()).toBe('5173 /api/x');
+  });
+
+  it('is named by its address, a blank one too: Firefox gives it a `controller`', async () => {
+    const shell = host();
+    const child = page('child', 'about:blank');
+    const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
+      if (ask.nameless === 'about:blank') claim(sw, child, ask.token);
+      port.postMessage(false);
+    });
+    const sw = install([shell, guest, child]);
+    sw.ready(shell, [5173]);
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('5173 /api/x');
   });

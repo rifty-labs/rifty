@@ -1,1 +1,1 @@
-- A frame that is still loading while the page makes a `srcdoc` frame no longer loses `navigator.serviceWorker.controller`; a link in it without a `Referer` opens the program's page, not the host's.
+- A frame that was blank or still loading while another frame of text (`srcdoc`) sent its first request no longer loses `navigator.serviceWorker.controller`; a link in it that opens a new window without a `Referer` opens the program's page, not the host's.
