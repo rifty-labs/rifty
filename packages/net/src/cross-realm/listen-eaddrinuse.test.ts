@@ -6,13 +6,14 @@
  * (`tests/e2e/cross-realm-listen-eaddrinuse.spec.ts`).
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { openProgramNet } from '../builtins.ts';
 import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
 import { channelNameFor } from '../ws/channel.ts';
+import * as portClaims from './port-claim.ts';
 import { __resetPortClaims } from './port-claim.ts';
 import { PREVIEW_PORT_FRAME_VERSION, previewPortChannelUrl } from './preview-port.ts';
 
@@ -87,17 +88,21 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
   });
 
   it('a request waiting for a bind its program ended in is one left open', async () => {
-    // The clock stands: the bind's window cannot run out, however slow the machine.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const program = openProgramNet();
+    const windowMs = portClaims.getDefaultClaimWindowMs();
+    onTestFinished(() => {
+      portClaims.setDefaultClaimWindowMs(windowMs);
+      program.end();
+    });
+    portClaims.setDefaultClaimWindowMs(60_000); // past the test's own limit: a slow machine cannot settle the bind
     createServer().listen(7424);
     const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
-    try {
-      await vi.advanceTimersByTimeAsync(0); // the request connects, then asks for the bind's outcome
-      expect(program.end()).toBe(true);
-    } finally {
-      asking.destroy();
-    }
+    onTestFinished(() => void asking.destroy());
+    await new Promise<void>((sent) => asking.once('finish', () => sent()));
+    // The timer that takes the request to the bind was set before 'finish'; this one fires after it.
+    await new Promise((asked) => setTimeout(asked, 0));
+    expect(portClaims.isPortClaimed(7424)).toBe(true);
+    expect(program.end()).toBe(true);
   });
 
   it('a request made in the turn of listen() reaches the server, as in Node', async () => {
