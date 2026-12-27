@@ -3,7 +3,7 @@
  * (`hooked-loading.ts` and `module-hooks.ts`, by `tools/publishing/generate-module-hooks.mjs`), one
  * file the program's first registration reads (ADR-0640). This is the part every loader carries.
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
 import { getProcessCwd } from '../builtins/process.ts';
@@ -19,8 +19,9 @@ import { hookedLoadingOver } from './hooked-loading-from-file.ts';
 import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './hooked-loading.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
+import { parseJsonModule } from './json-module.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname, packageTypeOf } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 
 /** The file's `sourceURL`. */
@@ -31,7 +32,6 @@ const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
 const host = () => ({
   ...globals,
   Buffer,
-  NotImplementedError,
   isAbsolute,
   joinPath,
   isLoaderBuiltin,
@@ -49,10 +49,12 @@ const host = () => ({
   ModuleLoadError,
   refuseImportFormat,
   fileUrlToVfsPath,
+  parseJsonModule,
   filenameToUrl,
   mainImporter,
   isTypeScriptFile,
   nodeExtname,
+  packageTypeOf,
   withConditions,
 });
 

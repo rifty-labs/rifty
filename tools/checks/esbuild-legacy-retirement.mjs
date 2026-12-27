@@ -115,13 +115,14 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
     siblingImports: true,
   },
 });
-const generatedPin = (dir) =>
+const generatedSources = (dir) =>
   JSON.parse(
     readFileSync(
       new URL(`../../packages/runtime-js/src/${dir}/generated/sources.json`, import.meta.url),
       'utf8',
     ),
-  ).wasm;
+  );
+const generatedPin = (dir) => generatedSources(dir).wasm;
 const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
   'npm-11.21.3.bin': {
@@ -132,6 +133,7 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   'amaro.wasm': generatedPin('typescript'),
   'node-crypto.wasm': generatedPin('node-crypto'),
   'zlib.wasm': generatedPin('zlib-engine'),
+  'brotli.wasm': generatedSources('zlib-engine').brotli.wasm,
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',

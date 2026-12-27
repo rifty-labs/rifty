@@ -6,7 +6,7 @@
  * and records (ADR-0652). In `module-hooks.js`, the file the first registration reads
  * (`hooked-loading-file.ts`).
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin } from '../builtins/module.ts';
@@ -27,6 +27,7 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
+import { parseJsonModule } from './json-module.ts';
 import {
   type HookLoadContext,
   type HookLoadResult,
@@ -42,6 +43,7 @@ import {
   type ResolvedModule,
   isTypeScriptFile,
   nodeExtname,
+  packageTypeOf,
 } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
@@ -262,8 +264,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
 
-  const typeOf = (path: string): string | undefined =>
-    isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
+  const typeOf = (path: string, route?: 'import' | 'require'): string | undefined => {
+    const scope = isAbsolute(path) ? resolver.scopeOf(path) : null;
+    return route ? packageTypeOf(scope, path, route) : scope?.pkg.type;
+  };
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */
   const realPath = (path: string): string =>
     resolver.hasTwins ? resolver.readResolved(path).id : vfs.realpathSync(path);
@@ -434,7 +438,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     return {
       __proto__: null,
       url: fileURLFromResolvedPath(path).href + (target.suffix ?? ''),
-      format: importFormatByName(path, typeOf(path)),
+      format: importFormatByName(path, typeOf(path, 'import')),
     };
   };
 
@@ -514,7 +518,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       });
       if (at.protocol === 'node:') return result(context.format ?? 'builtin', null);
       const path = urlToPath(from);
-      const read = resolver.readResolved(path, 'import');
+      const read = resolver.readResolved(path, context.format == null ? 'import' : 'require');
       let { format } = context;
       if (format == null) {
         refuseImportFormat({ ...read, kind: read.kind === 'wasm' ? 'esm' : read.kind });
@@ -580,8 +584,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     loadSource(module, filename, json) {
       const state = states.get(module) ?? {};
       states.set(module, state);
+      // Node's `.js` handler reads the package.json of a file a hook named the format of too.
+      const type = json ? undefined : typeOf(filename, 'require');
       if (state.format === undefined) {
-        state.format = json ? 'json' : requireFormatByName(filename, typeOf(filename));
+        state.format = json ? 'json' : requireFormatByName(filename, type);
       }
       const { source, format } = readState(state, filename);
       const text = source as string;
@@ -592,7 +598,7 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const run: CjsExtensionHook = (module, filename) => {
         readAhead.delete(filename);
         const deps = seams.deps();
-        if (kind === 'json') module.exports = JSON.parse(source);
+        if (kind === 'json') module.exports = parseJsonModule(source, filename) as never;
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {
           const script = source.replace(/^\uFEFF?#!.*/, '');
@@ -610,9 +616,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       try {
         const parent = { path: '', filename: from.id } as CjsModule;
         target = resolveCjs(specifier, parent, locateFrom(from.id), true);
-      } catch (error) {
-        // Node skips a re-export it cannot resolve; a failed load is the import's error.
-        if (error instanceof NotImplementedError) throw error;
+      } catch {
+        // Node skips a re-export it cannot resolve; a failed load is the import's error. A native
+        // package without a WASM twin is skipped too: Node loads the file, and its `require`, where
+        // reached, names the gap.
         return null;
       }
       const { url, format } = target;

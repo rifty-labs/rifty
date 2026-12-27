@@ -359,33 +359,45 @@ describe('generic load-time twin substitution hook', () => {
     }
   });
 
-  it.each([
-    ['', ''],
-    [
-      ' under a load hook',
-      "require('node:module').registerHooks({ load: (url, context, next) => next(url, context) });",
-    ],
-  ])(
-    'refuses it as an import reads the names of a file that re-exports it%s',
-    async (_name, hook) => {
-      const { vfs, twinRootFor } = createTrees('npm', '1.1.9');
-      vfs.loadFixture({
-        '/project/optional.cjs':
-          "try { module.exports = require('pkg-native'); } catch { exports.fallback = 1; }",
-        '/project/hook.cjs': hook,
-        '/project/static.mjs': "import value from './optional.cjs'; export { value };",
+  it('refuses it as an import reads the names of a file that re-exports it', async () => {
+    const { vfs, twinRootFor } = createTrees('npm', '1.1.9');
+    vfs.loadFixture({
+      '/project/optional.cjs':
+        "try { module.exports = require('pkg-native'); } catch { exports.fallback = 1; }",
+      '/project/static.mjs': "import value from './optional.cjs'; export { value };",
+    });
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
+    });
+    for (const file of ['static.mjs', 'static.mjs', 'optional.cjs', 'optional.cjs'])
+      await expect(loader.import(`./${file}`, '/project/entry.mjs')).rejects.toMatchObject({
+        feature: 'twin-catalogue.pkg-native@1.1.9.range',
       });
+  });
+
+  for (const hooked of [false, true])
+    it(`a file that re-exports the package${hooked ? ', under hooks: as Node where not reached' : ''}`, async () => {
+      const { vfs, twinRootFor } = createTrees('npm', '2.0.0');
+      const files = {
+        'hook.cjs': "require('node:module').registerHooks({ load: (u, c, next) => next(u, c) });",
+        'unreached.cjs': "exports.own = 1;\nif (false) module.exports = require('pkg-native');",
+        'reached.cjs': "module.exports = require('pkg-native');",
+        'absent.cjs': "exports.own = 1;\nif (false) module.exports = require('./none.cjs');",
+      };
+      for (const [name, text] of Object.entries(files)) writeText(vfs, `/project/${name}`, text);
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
         twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
       });
-      loader.require('./hook.cjs', '/project/entry.cjs');
-      for (const file of ['static.mjs', 'static.mjs', 'optional.cjs', 'optional.cjs'])
-        await expect(loader.import(`./${file}`, '/project/entry.mjs')).rejects.toMatchObject({
-          feature: 'twin-catalogue.pkg-native@1.1.9.range',
-        });
-    },
-  );
+      if (hooked) loader.require('./hook.cjs');
+      const own = expect.objectContaining({ own: 1 });
+      const unreached = expect(loader.import('./unreached.cjs'));
+      if (hooked) await unreached.resolves.toEqual(own);
+      else await unreached.rejects.toBeInstanceOf(NotImplementedError);
+      await expect(loader.import('./reached.cjs')).rejects.toBeInstanceOf(NotImplementedError);
+      await expect(loader.import('./absent.cjs')).resolves.toEqual(own);
+    });
 
   it('refuses absent twin loudly with missing-twin', () => {
     const { vfs } = createTrees('npm', '1.5.0');

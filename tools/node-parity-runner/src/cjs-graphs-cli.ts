@@ -8,7 +8,7 @@
  * entries; with `--hooks` it registers `load` and `resolve` hooks and takes them off on the way.
  *
  * Rifty is not Node on all of them (`docs/backlog/runtime-js/esm-loader-node-divergences.md`), so the
- * question is what a change loses: `RIFTY_LOADER` = path of another tree's `module-loader/loader.ts`
+ * question is what a change loses: `RIFTY_LOADER` = path of another tree's `module-loader/index.ts`
  * (main's), and the exit code is 1 when that one answers a graph as Node and this one does not.
  */
 import { spawnSync } from 'node:child_process';

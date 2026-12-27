@@ -220,7 +220,7 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only exact copied QuickJS, SQLite, amaro, node-crypto and zlib binaries', () => {
+  it('admits only exact copied QuickJS, SQLite, amaro, node-crypto, zlib and Brotli binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
@@ -230,6 +230,7 @@ describe('esbuild carrier retirement', () => {
       ['amaro.wasm', '../../packages/runtime-js/src/typescript/generated/amaro.wasm'],
       ['node-crypto.wasm', '../../packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'],
       ['zlib.wasm', '../../packages/runtime-js/src/zlib-engine/generated/zlib.wasm'],
+      ['brotli.wasm', '../../packages/runtime-js/src/zlib-engine/generated/brotli.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);

@@ -6,6 +6,7 @@
 
 import { Buffer, unpooledConcat, unpooledFromString } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
+import nodeBuffer from './buffer.ts';
 
 export {
   Readable,
@@ -112,7 +113,7 @@ export const streamConsumers = {
     return JSON.parse(await streamConsumers.text(source));
   },
   async blob(source: ConsumableStream): Promise<Blob> {
-    // `globalThis.`: an unbound `Blob` makes esbuild rename the isolate guest's `class Blob` (ADR-0578).
-    return new globalThis.Blob([await consume(source)]);
+    // Not the global one: a program may replace it (vitest's jsdom does).
+    return new (nodeBuffer.Blob as typeof Blob)([await consume(source)]);
   },
 };

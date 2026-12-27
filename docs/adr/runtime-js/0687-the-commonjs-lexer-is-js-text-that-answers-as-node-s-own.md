@@ -35,7 +35,8 @@ Node's `deps/merve`, MIT), a C++ port of the same lexer with rules of its own. T
      the module until the program deletes it from `require.cache`;
    - they are kept before the re-exports are read, so in a cycle the file read last has those found so far;
    - a re-export that does not resolve, or whose suffix has a `require.extensions` handler of its own, is
-     skipped; a load that fails (a hook's, a gap of rifty's) fails the import;
+     skipped; a load that fails (a hook's, a gap of rifty's) fails the import. A native package without a WASM
+     twin fails it too, but under hooks is skipped: Node loads the file, and `require`, where reached, names the gap;
    - ES module text gives no name (`module-loader.cjs-static-named-exports` is gone; a missing name is Node's
      `SyntaxError`); a name takes an own property of the exports alone.
 

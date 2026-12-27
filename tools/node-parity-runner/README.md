@@ -6,7 +6,7 @@ This is the **gold standard** described in `docs/process/rules/testing.md` — e
 
 ## Random graphs
 
-`pnpm -s test:cjs-graphs [--seed <n>] [--count <n>] [--hooks]` (`src/cjs-graphs-cli.ts`): random graphs of CommonJS files imported by name, edited, evicted and hooked on the way, on Node and on rifty's loader. Run it when you change how the loader finds, keeps or drops names, with `RIFTY_LOADER=<main's tree>/packages/runtime-js/src/module-loader/loader.ts`: it prints the graphs main answers as Node and your tree does not, and exits 1 if there are any. Not in CI: rifty differs from Node on about a tenth of them.
+`pnpm -s test:cjs-graphs [--seed <n>] [--count <n>] [--hooks]` (`src/cjs-graphs-cli.ts`): random graphs of CommonJS files imported by name, edited, evicted and hooked on the way, on Node and on rifty's loader. Run it when you change how the loader finds, keeps or drops names, with `RIFTY_LOADER=<main's tree>/packages/runtime-js/src/module-loader/index.ts`: it prints the graphs main answers as Node and your tree does not, and exits 1 if there are any. Not in CI: rifty differs from Node on about a tenth of them.
 
 ## Case kinds
 

@@ -12,14 +12,6 @@ const none = (codec: string): string =>
   `${codec} not implemented yet; node:zlib has no working alternative`;
 
 const CEILINGS = {
-  brotliCompress: 'brotli',
-  brotliCompressSync: 'brotli',
-  brotliDecompress: 'brotli',
-  brotliDecompressSync: 'brotli',
-  createBrotliCompress: 'brotli',
-  createBrotliDecompress: 'brotli',
-  BrotliCompress: 'brotli',
-  BrotliDecompress: 'brotli',
   zstdCompress: 'zstd',
   zstdCompressSync: 'zstd',
   zstdDecompress: 'zstd',

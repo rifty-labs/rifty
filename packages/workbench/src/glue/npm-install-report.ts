@@ -1,10 +1,9 @@
 /** What a finished or failed `npm install` tells the terminal. */
-import type { CommandContext } from '@riftydev/shell';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
 import { installStampPath, isStampedTreeDamage } from './install-stamp.ts';
 import { reportAsNpm } from './npm-install-scripts.ts';
-import { isNpmFailure, npmLog } from './npm-log.ts';
+import { type NpmOutput, isNpmFailure, npmLog } from './npm-log.ts';
 
 /** One terminal-readable line for a dirty drain: first failure + count. */
 function persistFailureLine(report: PersistFailureReport): string {
@@ -53,7 +52,7 @@ export function installNotKeptReason(
  * Map known installer error codes to single-line stderr output. Unknown errors
  * fall through with the raw message so the operator still sees what happened.
  */
-export function reportInstallError(err: unknown, ctx: CommandContext): number {
+export function reportInstallError(err: unknown, ctx: NpmOutput): number {
   const exit = reportAsNpm(err, ctx);
   if (exit !== undefined) return exit;
   // An abort with no reason of its own is a signal: a killed npm says nothing.

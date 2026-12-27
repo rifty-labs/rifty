@@ -40,6 +40,7 @@
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
       "packages/npm-client/src/internal/arborist/generated/arborist.js",
+      "packages/workbench/src/glue/npm-config/generated/npm-config.js",
       "packages/runtime-js/src/builtins/path-node/generated/**",
       "packages/runtime-js/src/node-cli-info/generated/**",
       "packages/isolate-guest/src/guest/node-encoding/generated/**",

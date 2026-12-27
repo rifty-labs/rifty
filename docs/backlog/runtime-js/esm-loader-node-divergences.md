@@ -70,6 +70,9 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   runs it, then back: `import { old }` works; Node `SyntaxError` (review of PR #1718).
 - a guest's getter on `require.cache[id]` while an `import` reads a file that re-exports `id`, under a hook; then the getter is
   gone, the file edited, evicted and loaded: the names of the old text; Node the new ones (review of PR #1718).
+- `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
+  require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
+  (2026-12-27, live Node v24.16.0; `main` too).
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -119,8 +122,6 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
-- JSON that does not parse, by `require` and by `import`, with a query or without: `Unexpected token …`; Node
-  `<path>: Unexpected token …` (2026-12-27; `main` too).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
 - `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
 - `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
@@ -135,6 +136,18 @@ Loud (throws where Node loads, or Node's error under another text):
   A request is not checked either: `pkg/./x.js` and `pkg/x.js/` through `"./*": "./*"` load, and
   `#x/` through `"#*"` (Node `ERR_INVALID_MODULE_SPECIFIER`, for `pkg/x.js/` a miss, by `import` `ERR_UNSUPPORTED_DIR_IMPORT`); `pkg/a%20b.js` is not decoded; `$&` or `$$`
   in the text `*` stands for is rewritten by `String.replace` (`substituteStar`): a miss. `resolver.ts` `resolveExported`, `resolver-profile.ts`.
+- a `package.json` that is not JSON and Node reads its own way (2026-12-27), read plainly here. A fault inside a nested
+  block other than a trailing comma or a hole (`{oops}`, a comment, `"a" "b"`, `"a":}`) costs Node the later members, a
+  `"type"` among them, or the whole file; `{"scripts":"a":"b"},"type":"module"}` and `{}{}` it takes; a key written with an
+  escape (`"\u0074ype"`) is not that key; of a key given twice each reading counts (`{"name":null,"name":"app"}` is
+  refused, the first `main` stands); `"\ud800"` in `name` is refused; `"exports":"{x"` is a `SyntaxError`.
+- under hooks, `import { transform }` through a CommonJS file that re-exports a native package without a WASM twin:
+  `SyntaxError` of a missing export, not the gap's name. Idea: keep the gap, name it only where an absent name is asked for.
+- `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
+  `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
+- an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
+- a `package.json` broken while the program runs, after a `.cjs`, `.mjs` or `.json` of its package was loaded: the first
+  reading stands; Node has not read it yet and refuses (PR review, 2026-12-27).
 - a `package.json` created during the run in a directory a load already looked in: read at once, so the
   package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node

@@ -5,10 +5,9 @@
  */
 import type { SignalName } from '@riftydev/io';
 import type { SyncRpcCallerContext } from '@riftydev/kernel';
-import { isNpmFailure, isSilent } from '../glue/npm-log.ts';
 
 export interface NpmInstallRequest {
-  /** npm's arguments, the command first. */
+  /** What the program's npm was given, as its `cwd` and `env`. */
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
@@ -79,8 +78,7 @@ export function createNpmInstalls(
             run.exit = exit;
           },
           (error) => {
-            if (!isSilent(call.env) || !isNpmFailure(error))
-              write(2, `npm: ${error instanceof Error ? error.message : String(error)}\n`);
+            write(2, `npm: ${error instanceof Error ? error.message : String(error)}\n`);
             run.exit = 1;
           },
         );
