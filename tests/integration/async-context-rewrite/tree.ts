@@ -30,13 +30,41 @@ const marker = (node: Tree | undefined): string | undefined => {
     ? String(field(member, 'property').name)
     : undefined;
 };
+/** `ªc.d(e);` */
+const caught = (node: Tree): boolean => {
+  const call = node.type === 'ExpressionStatement' ? field(node, 'expression') : undefined;
+  if (call?.type !== 'CallExpression') return false;
+  const { object, property } = field(call, 'callee') as unknown as {
+    object?: Tree;
+    property?: Tree;
+  };
+  return /^ª+c$/.test(String(object?.name)) && property?.name === 'd';
+};
 const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
   node.type === 'VariableDeclaration' &&
   name.test(String(field((node.declarations as Tree[])[0], 'id').name));
-/** What a `try` of the rewrite holds: no `catch`, and `finally{ªc.<name>}` alone. */
+/** `throw ªc.o(ªe)`, `ª.o` without a state: the rewrite's own `catch`. */
+const tells = (node: Tree): boolean => {
+  const [only, more] = field(node, 'handler')?.body
+    ? (field(field(node, 'handler'), 'body').body as unknown as Tree[])
+    : [];
+  const call = !more && only?.type === 'ThrowStatement' ? field(only, 'argument') : undefined;
+  if (call?.type !== 'CallExpression') return false;
+  const { object, property } = field(call, 'callee') as unknown as { object: Tree; property: Tree };
+  const [reason, second] = call.arguments as Tree[];
+  return (
+    /^ª+c?$/.test(String(object?.name)) &&
+    property?.name === 'o' &&
+    !second &&
+    /^ª+e$/.test(String(reason?.name))
+  );
+};
+/** What a `try` of the rewrite holds: around a body the `catch` that tells, and `finally{ªc.<name>}` alone. */
 function guarded(node: Tree | undefined, name: string): Tree[] | undefined {
-  if (node?.type !== 'TryStatement' || node.handler || !node.finalizer) return undefined;
+  if (node?.type !== 'TryStatement' || (name === 'x' ? !tells(node) : node.handler))
+    return undefined;
+  if (!node.finalizer) return undefined;
   const last = field(node, 'finalizer').body as unknown as Tree[];
   return last.length === 1 && marker(last[0]) === name
     ? (field(node, 'block').body as unknown as Tree[])
@@ -45,12 +73,21 @@ function guarded(node: Tree | undefined, name: string): Tree[] | undefined {
 
 function statements(list: readonly Tree[]): Tree[] {
   const kept = list.filter(
-    (node) => node.type !== 'EmptyStatement' && marker(node) !== 'r' && !declares(node, /^ª+g\d+$/),
+    (node) =>
+      node.type !== 'EmptyStatement' &&
+      marker(node) !== 'r' &&
+      !caught(node) &&
+      !declares(node, /^ª+g\d+$/),
   );
   const state = kept.findIndex((node) => declares(node, /^ª+c$/));
   // The state, then the guard to the end of the body, or it is no insertion.
   const held = state === kept.length - 2 ? guarded(kept[state + 1], 'x') : undefined;
-  return held ? [...kept.slice(0, state), ...statements(held)] : kept;
+  if (held) return [...kept.slice(0, state), ...statements(held)];
+  // Without a state: a function that never suspends.
+  const last = kept[kept.length - 1];
+  return last?.type === 'TryStatement' && !last.finalizer && tells(last)
+    ? [...kept.slice(0, -1), ...statements(field(last, 'block').body as unknown as Tree[])]
+    : kept;
 }
 
 /** `sequence`: the source has one here, so its `(0, await x)` is its own. */
@@ -72,6 +109,11 @@ function plain(node: Tree, sequence = false): Tree {
     if (held?.length === 1) return plain(held[0] as Tree);
     const turn = body.length === 2 && marker(body[0]) === 'r' ? guarded(body[1], 'p') : undefined;
     if (turn?.length === 1) return plain(turn[0] as Tree);
+  }
+  // `catch {…}` gets a name for what it tells.
+  if (node.type === 'CatchClause' && /^ª+e$/.test(String(field(node, 'param')?.name))) {
+    const [told] = field(node, 'body').body as unknown as Tree[];
+    if (told && caught(told)) return { ...node, param: null };
   }
   // `=> X` and `=> { return X }` are one: the rewrite makes the first the second.
   if (node.type === 'ArrowFunctionExpression' && node.expression === true)

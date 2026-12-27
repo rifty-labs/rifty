@@ -1166,7 +1166,7 @@ class ReadableStream {
 
       readableStreamReaderGenericRelease(reader);
       return new(\u00AA.w)( { done: true, value }).\u00AA; // eslint-disable-line node-core/avoid-prototype-pollution
-    }finally{\u00AAc.x}}
+    }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
     // TODO(@jasnell): Explore whether an async generator
     // can be used here instead of a custom iterator object.
@@ -1623,7 +1623,7 @@ class ReadableStreamBYOBReader {
    *   done : boolean,
    * }>}
    */
-  async read(view, options = kEmptyObject) {
+  async read(view, options = kEmptyObject) {try{/*\u00AA*/
     if (!isReadableStreamBYOBReader(this))
       throw new ERR_INVALID_THIS('ReadableStreamBYOBReader');
     if (!isArrayBufferView(view)) {
@@ -1681,7 +1681,7 @@ class ReadableStreamBYOBReader {
     const readIntoRequest = new ReadIntoRequest();
     readableStreamBYOBReaderRead(this, view, min, readIntoRequest);
     return new(\u00AA.w)( readIntoRequest.promise).\u00AA;
-  }
+  }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
   releaseLock() {
     if (!isReadableStreamBYOBReader(this))
@@ -2033,7 +2033,7 @@ function readableStreamFromIterable(iterable) {
     } else {
       readableStreamDefaultControllerEnqueue(stream[kState].controller, new(\u00AA.a)(await new(\u00AA.w)( iterResult.value,\u00AAc).\u00AA,\u00AAc)?.\u00AA);
     }
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   async function cancelAlgorithm(reason) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     const returnMethod = iterator.return;
@@ -2045,7 +2045,7 @@ function readableStreamFromIterable(iterable) {
       throw new ERR_INVALID_STATE.TypeError(
         'The promise returned by the iterator.return() method must fulfill with an object');
     }
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   stream = createReadableStream(
     startAlgorithm,
@@ -2114,7 +2114,7 @@ function readableStreamPipeTo(
     new(\u00AA.a)(await new(\u00AA.w)( write,\u00AAc).\u00AA,\u00AAc)?.\u00AA;
     if (write !== state.currentWrite)
       new(\u00AA.a)(await new(\u00AA.w)( waitForCurrentWrite(),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   function shutdownWithAnAction(action, rejected, originalError) {
     if (shuttingDown) return;
@@ -2260,12 +2260,12 @@ function readableStreamPipeTo(
     readableStreamDefaultReaderRead(reader, new PipeToReadableStreamReadRequest(writer, state, promise));
 
     return new(\u00AA.w)( promise.promise).\u00AA;
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   async function run() {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
     // Run until step resolves as true
     while (!new(\u00AA.a)(await new(\u00AA.w)( step(),\u00AAc).\u00AA,\u00AAc)?.\u00AA);
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   if (signal !== undefined) {
     if (signal.aborted) {
@@ -2366,7 +2366,7 @@ function readableStreamDefaultTee(stream, cloneForBranch2) {
   let branch2;
   const cancelPromise = PromiseWithResolvers();
 
-  async function pullAlgorithm() {
+  async function pullAlgorithm() {try{/*\u00AA*/
     if (reading) return;
     reading = true;
     const readRequest = {
@@ -2409,7 +2409,7 @@ function readableStreamDefaultTee(stream, cloneForBranch2) {
       },
     };
     readableStreamDefaultReaderRead(reader, readRequest);
-  }
+  }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
   function cancel1Algorithm(reason) {
     canceled1 = true;
@@ -4317,15 +4317,15 @@ class CrossRealmTransformReadableSource {
     this[kState].controller = controller;
   }
 
-  async pull() {
+  async pull() {try{/*\u00AA*/
     if (this[kState].unref) {
       this[kState].unref = false;
       this[kState].port.ref();
     }
     this[kState].port.postMessage({ type: 'pull' });
-  }
+  }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
-  async cancel(reason) {
+  async cancel(reason) {try{/*\u00AA*/
     try {
       this[kState].port.postMessage({ type: 'error', value: reason });
     } catch (error) {
@@ -4338,7 +4338,7 @@ class CrossRealmTransformReadableSource {
     } finally {
       this[kState].port.close();
     }
-  }
+  }catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 }
 
 class CrossRealmTransformWritableSink {
@@ -4416,7 +4416,7 @@ class CrossRealmTransformWritableSink {
       this[kState].port.close();
       throw error;
     }
-  }finally{\u00AAc.x}}
+  }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
   close() {
     this[kState].port.postMessage({ type: 'close' });
@@ -4836,9 +4836,9 @@ const isTransformStream =
 const isTransformStreamDefaultController =
   isBrandCheck('TransformStreamDefaultController');
 
-async function defaultTransformAlgorithm(chunk, controller) {
+async function defaultTransformAlgorithm(chunk, controller) {try{/*\u00AA*/
   transformStreamDefaultControllerEnqueue(controller, chunk);
-}
+}catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
 function initializeTransformStream(
   stream,
@@ -5007,11 +5007,11 @@ async function transformStreamDefaultControllerPerformTransform(controller, chun
       return;
     }
     return new(\u00AA.a)(await new(\u00AA.w)( transformAlgorithm(chunk, controller),\u00AAc).\u00AA,\u00AAc)?.\u00AA;
-  } catch (error) {\u00AAc.r;
+  } catch (error) {\u00AAc.d(error);
     transformStreamError(controller[kState].stream, error);
     throw error;
   }
-}finally{\u00AAc.x}}
+}catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}
 
 function transformStreamDefaultControllerTerminate(controller) {
   const {
@@ -5055,7 +5055,7 @@ function transformStreamDefaultSinkWriteAlgorithm(stream, chunk) {
   return transformStreamDefaultControllerPerformTransform(controller, chunk);
 }
 
-async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
+async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {try{/*\u00AA*/
   const {
     controller,
     readable,
@@ -5087,7 +5087,7 @@ async function transformStreamDefaultSinkAbortAlgorithm(stream, reason) {
   );
 
   return new(\u00AA.w)( controller[kState].finishPromise).\u00AA;
-}
+}catch(\u00AAe){throw \u00AA.o(\u00AAe)}}
 
 function transformStreamDefaultSinkCloseAlgorithm(stream) {
   const {
@@ -5352,7 +5352,7 @@ function enqueueValueWithSize(controller, value, size) {
 
 function createPromiseCallback(name, fn, thisArg) {
   validateFunction(fn, name);
-  return async (...args) => new(\u00AA.w)( ReflectApply(fn, thisArg, args)).\u00AA;
+  return async (...args) =>{try{/*\u00AA*/return( new(\u00AA.w)( ReflectApply(fn, thisArg, args)).\u00AA)/*\u00AA*/}catch(\u00AAe){throw \u00AA.o(\u00AAe)}};
 }
 
 function isPromisePending(promise) {

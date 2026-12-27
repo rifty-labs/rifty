@@ -9,13 +9,17 @@
 //   yield X        new(ª?.a)(yield new(ª.w)(X,ªc,1).ª,ªc)?.ª  async generators
 //   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
 //   return X       return new(ª.w)(X).ª                       async functions
-//   catch {…}      catch {ªc.r;…}                             when the try can suspend
+//   catch (e) {…}  catch (e) {ªc.d(e);…}                      when the try can suspend; `(ªe)` where it has no name
+//   catch ({ a }) {…}
+//                  catch ({ a }) {ªc.r;…}
 //   for await (a of X) S
 //                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
 //                    {/*ª*/ªc.r;try{S}finally{ªc.p}}}/*ª*/finally{ªc.r}}
 //   {await using a = X; …}
 //                  {/*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
-//   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}     `ª.g` in an async generator
+//   the body       const ªc=new ª.s;try{/*ª*/…}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}
+//                  `ª.g` in an async generator
+//                  try{/*ª*/…}catch(ªe){throw ª.o(ªe)}       of an async function that never suspends
 //   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the
@@ -265,7 +269,10 @@ export interface AsyncContextRewrite {
 const STATE = 'const ªc=new ª.s;try{';
 const OPEN = `${STATE}/*ª*/`;
 const GENERATOR_OPEN = OPEN.replace('ª.s', 'ª.g');
-const CLOSE = '}finally{ªc.x}';
+const CLOSE = '}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}';
+/** Around an async function's that does not: only what it throws is told. */
+const THROWS = 'try{/*ª*/';
+const THROWN = '}catch(ªe){throw ª.o(ªe)}';
 /** Not the property `ª` of a helper's instance. */
 const NAME = /(?<!\.)\u00AA/g;
 
@@ -325,13 +332,12 @@ export function collectAsyncContextWraps(
       wraps.push({ start, end: node.end, open: '', close: '' });
       if (!neverThenable(body)) wrap(start, node.end, OPERAND, ').ª');
       walk(body, scope);
-      if (scope.suspends)
-        wraps[at] = {
-          start,
-          end: node.end,
-          open: `{${STATE}return(`,
-          close: `)/*ª*/${CLOSE}}`,
-        };
+      wraps[at] = {
+        start,
+        end: node.end,
+        open: `{${scope.suspends ? STATE : THROWS}return(`,
+        close: `)/*ª*/${scope.suspends ? CLOSE : THROWN}}`,
+      };
       return;
     }
     const statements = block ? (body.body as Node[]) : [];
@@ -340,13 +346,15 @@ export function collectAsyncContextWraps(
     const at = wraps.length;
     wraps.push({ start: body.start, end: body.end, open: '', close: '' });
     walk(block ? statements : body, scope);
-    if (scope.suspends)
+    if (scope.suspends || (scope.async && statements.length > 0)) {
+      const open = !scope.suspends ? THROWS : scope.generator ? GENERATOR_OPEN : OPEN;
       wraps[at] = {
         start,
         end: body.end - 1,
-        open: `${start === body.start + 1 ? '' : ';'}${scope.generator ? GENERATOR_OPEN : OPEN}`,
-        close: CLOSE,
+        open: start === body.start + 1 ? open : `;${open}`,
+        close: scope.suspends ? CLOSE : THROWN,
       };
+    }
   }
 
   function suspend(scope: Scope): void {
@@ -432,7 +440,12 @@ export function collectAsyncContextWraps(
         if (handler) {
           walk(handler.param, scope);
           const body = handler.body as Node;
-          if (inBlock) enter(body);
+          const param = handler.param as Node | null;
+          if (inBlock) {
+            if (param === null) wrap(body.start, body.end, '(ªe)', '');
+            const name = param === null ? 'ªe' : param.type === 'Identifier' && param.name;
+            enter(body, name ? `ªc.d(${name});` : undefined);
+          }
           walk(body, scope);
         }
         if (finalizer) {
@@ -499,10 +512,10 @@ export function collectAsyncContextWraps(
   }
 
   /** The state set right at a block's start: after an empty one the function goes on too. */
-  function enter(block: Node): void {
+  function enter(block: Node, recover = `${RECOVER};`): void {
     const empty = (block.body as Node[]).length === 0;
-    if (empty) wrap(block.end - 1, block.end, `${RECOVER};`, '');
-    else wrap(block.start + 1, block.end - 1, `${RECOVER};`, '');
+    if (empty) wrap(block.end - 1, block.end, recover, '');
+    else wrap(block.start + 1, block.end - 1, recover, '');
   }
 
   /** A callee is no member of the helper's instance: that would be its `this`. */

@@ -6,7 +6,8 @@ const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
 const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
-const LEAVE = '\\}finally\\{ªc\\.x\\}';
+const LEAVE = '\\}catch\\(ªe\\)\\{throw ªc?\\.o\\(ªe\\)\\}(?:finally\\{ªc\\.x\\})?';
+const THROWS = 'try\\{\\/\\*ª\\*\\/';
 const STATE = 'const ªc=new ª\\.[sg];try\\{';
 const INSERTED = new RegExp(
   [
@@ -21,11 +22,13 @@ const INSERTED = new RegExp(
     '\\}finally\\{ªc\\.p\\}\\}',
     `(?:\\}\\/\\*ª\\*\\/)?finally\\{${RECOVER}\\}\\}`,
     `${RECOVER};`,
+    '\\(ªe\\)(?=\\{ªc\\.d)',
+    'ªc\\.d\\([^)]*\\);',
     `;using ${GUARD};`,
-    `\\{${STATE}return\\(`,
+    `\\{(?:${STATE}|${THROWS})return\\(`,
     `\\)\\/\\*ª\\*\\/${LEAVE}\\}`,
     LEAVE,
-    `;?${STATE}\\/\\*ª\\*\\/`,
+    `;?(?:${STATE}\\/\\*ª\\*\\/|${THROWS})`,
     '\\{\\/\\*ª\\*\\/(?:try(?:\\{\\/\\*ª\\*\\/)?)?',
     'ª\\.t\\((PromisePrototypeThen)\\)',
   ]

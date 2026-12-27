@@ -51,6 +51,8 @@ export interface AsyncContextCell {
   readonly w: typeof Operand;
   readonly a: typeof Resumed;
   readonly i: typeof iterate;
+  /** What an async function that never suspends threw. */
+  readonly o: typeof rejects;
   /** `PromisePrototypeThen` of Node's own modules (`tools/publishing/async-context.mjs`). */
   readonly t: typeof carriedThen;
   /** `eval` text rewritten (the module loader's). */
@@ -95,6 +97,8 @@ const room = (): void => {
  */
 class State {
   f: object | null | 0 | undefined = undefined;
+  /** What it awaits, until that is fulfilled or its reason was seen. */
+  v: unknown = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
@@ -107,6 +111,17 @@ class State {
   /** The `using` beside an `await using`: disposed right before it, where the function suspends. */
   get k(): object {
     return { [SymbolDispose]: () => this.p };
+  }
+  /** `catch` of a `try` that may suspend: the function goes on, with what it caught. */
+  d(reason: unknown): void {
+    recover(this);
+    handled(reason, this.v);
+    this.v = undefined;
+  }
+  /** The function throws: its promise is rejected in this frame. */
+  o(reason: unknown): unknown {
+    this.d(reason);
+    return rejects(reason);
   }
   /** The function is over, however it ended. */
   get x(): unknown {
@@ -187,8 +202,11 @@ function leave(state: State): void {
 class Operand {
   ª: unknown;
   constructor(value: unknown, state?: State, yields?: 1) {
-    this.ª = cell.active ? inFrame(value) : value;
-    if (state !== undefined) suspend(state);
+    this.ª = cell.active ? inFrame(value, undefined, state === undefined) : value;
+    if (state !== undefined) {
+      state.v = value;
+      suspend(state);
+    }
     if (yields) yielded(state as GeneratorState, this.ª);
   }
 }
@@ -198,6 +216,7 @@ class Resumed {
   ª: unknown;
   constructor(value: unknown, state: State) {
     this.ª = value;
+    state.v = undefined;
     recover(state);
   }
 }
@@ -247,9 +266,9 @@ function iterate(
               first = false;
               let threw = true;
               try {
-                const result = apply(fn as Callback, iterator, args);
+                state.v = apply(fn as Callback, iterator, args);
                 threw = false;
-                return result;
+                return state.v;
               } finally {
                 // As `await` after the call would keep it: with what the iterator entered.
                 park(state);
@@ -311,6 +330,7 @@ if (holder.ª === undefined) {
     s: State,
     g: GeneratorState,
     a: Resumed,
+    o: rejects,
     t: carriedThen,
     e: class {
       ª: unknown;
@@ -329,12 +349,15 @@ const cell = asyncContext;
 
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
-/** `at`: the frame, which its giver may still take back. */
-export function inFrame(value: unknown, at?: { f: object | null }): unknown {
+/**
+ * `at`: the frame, which its giver may still take back. `adopted`: a promise is resolved with it, so
+ * the engine calls a native one's `then` in a job too.
+ */
+export function inFrame(value: unknown, at?: { f: object | null }, adopted = false): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
   let then: unknown;
   try {
-    if (isPromise(value) && value.constructor === NativePromise) return value;
+    if (!adopted && isPromise(value) && value.constructor === NativePromise) return value;
     then = (value as { then?: unknown }).then;
   } catch (error) {
     // Read once: the engine's own read reports it.
@@ -347,10 +370,13 @@ export function inFrame(value: unknown, at?: { f: object | null }): unknown {
   if (typeof then !== 'function') return value;
   const frame = at ?? { f: cell.c };
   return {
-    then(resolve: unknown, reject: unknown): unknown {
+    then(resolve: unknown, reject: Callback): unknown {
       cell.c = frame.f;
       try {
-        return apply(then as () => unknown, value, [resolve, reject]);
+        return apply(then as () => unknown, value, [
+          resolve,
+          (reason: unknown) => reject(rejects(reason)),
+        ]);
       } finally {
         cell.c = null;
       }
@@ -439,31 +465,112 @@ export function bindFrame<F extends (...args: never[]) => unknown>(fn: F, called
   } as unknown as F;
 }
 
+// The frame a promise was rejected in, which no event of the engine tells: of what `then` and
+// `Promise`'s own functions gave. An async function's promise is out of reach, so its frame is kept
+// by the reason, in the order of the rejections, which is that of their events.
+const rejected = new primordials.SafeWeakMap<object, object | null>();
+interface Rejections {
+  /** Of the promises rejected with this reason and not handled. */
+  readonly frames: (object | null)[];
+  /** The first ones, rejected in a job that is over: who waits for one is resumed no sooner. */
+  over: number;
+  /** One of several frames was handled, not known which: no more are told. */
+  closed: boolean;
+}
+const reasons = new primordials.SafeWeakMap<object, Rejections>();
+/** Promises whose rejection somebody took. */
+const met = new primordials.SafeWeakMap<object, true>();
+const isObject = (value: unknown): value is object =>
+  value !== null && (typeof value === 'object' || typeof value === 'function');
+
+/** `promise`, if it is rejected, is so in the frame of now: one rifty's own code made for its caller. */
+export function rejectedHere<T>(promise: T): T {
+  if (cell.active && isPromise(promise)) rejected.set(promise, cell.c);
+  return promise;
+}
+
+/** A promise nobody can name is rejected with `reason` next, in this frame. */
+function rejects(reason: unknown): unknown {
+  if (!cell.active || !isObject(reason)) return reason;
+  let of = reasons.get(reason);
+  if (of === undefined) {
+    of = { frames: [], over: 0, closed: false };
+    reasons.set(reason, of);
+  }
+  if (of.closed) return reason;
+  const { frames } = of;
+  frames[frames.length] = cell.c;
+  enqueueMicrotask(() => {
+    if (of.over < frames.length) of.over++;
+  });
+  return reason;
+}
+
+/** The first of the frames `of` holds. */
+function first(of: Rejections): object | null | undefined {
+  if (of.over > 0) of.over--;
+  return (primordials.ArrayPrototypeShift as Callback)(of.frames) as object | null | undefined;
+}
+
+/** Somebody took the rejection of `promise`, which its event will not tell. */
+function handled(reason: unknown, promise: unknown): void {
+  if (!cell.active || !isObject(reason) || !isObject(promise) || met.has(promise)) return;
+  met.set(promise, true);
+  const of = reasons.get(reason);
+  // Its frame is its own, or nobody told of it: the program's own `reject`.
+  if (of === undefined || of.over === 0 || rejected.has(promise)) return;
+  const { frames } = of;
+  for (let i = 1; i < of.over; i++) of.closed ||= frames[i] !== frames[0];
+  if (of.closed) frames.length = of.over = 0;
+  else first(of);
+}
+
+/** Undefined: not known (one whose `reject` the program holds). Nor with a domain made: the frame would give it the error. */
+export function rejectionFrame(promise: unknown, reason: unknown): object | null | undefined {
+  if (cell.domains) return undefined;
+  const frame = rejected.get(promise as object);
+  if (frame !== undefined) return frame;
+  const of = reasons.get(reason as object);
+  return of && first(of);
+}
+
 /** A reaction runs in a job of its own; what it returns is resolved there (`inFrame`). */
-function reaction(fn: Callback): Callback {
+function reaction(fn: unknown, derived: { p?: unknown }, of?: object): Callback {
   const frame = cell.c;
   return (value) => {
     cell.c = frame;
+    let fails = true;
     try {
-      return inFrame(fn(value));
+      if (of !== undefined) handled(value, of);
+      // The engine's own answer to a rejection nobody takes here.
+      if (typeof fn !== 'function') throw value;
+      const result = inFrame(fn(value));
+      fails = isPromise(result); // If that one is.
+      return result;
     } finally {
+      if (fails && isPromise(derived.p)) rejected.set(derived.p, cell.c);
       cell.c = null;
     }
   };
 }
 
+/** The engine's `then` with reactions that keep the frame. */
+function chain(then: Callback, promise: unknown, onFulfilled: unknown, onRejected: unknown) {
+  const derived: { p?: unknown } = {};
+  derived.p = then(
+    promise,
+    typeof onFulfilled === 'function' ? reaction(onFulfilled, derived) : onFulfilled,
+    reaction(onRejected, derived, promise as object),
+  );
+  return derived.p;
+}
+
 /** Node's modules hold the engine's `then`: its reactions keep the frame here. */
 function carriedThen(then: Callback): Callback {
   return (promise, onFulfilled, onRejected) =>
-    then(
-      promise,
-      cell.active && typeof onFulfilled === 'function'
-        ? reaction(onFulfilled as Callback)
-        : onFulfilled,
-      cell.active && typeof onRejected === 'function'
-        ? reaction(onRejected as Callback)
-        : onRejected,
-    );
+    cell.active
+      ? chain(then, promise, onFulfilled, onRejected)
+      : then(promise, onFulfilled, onRejected);
 }
 
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
@@ -476,15 +583,13 @@ export function activateAsyncContext(): void {
   warm();
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
   const { then } = NativePromise.prototype;
+  const engineThen: Callback = (promise, ...args) => apply(then as Callback, promise, args);
   define(
     NativePromise.prototype,
     'then',
     {
       then(this: Promise<unknown>, onFulfilled: unknown, onRejected: unknown) {
-        return apply(then as Callback, this, [
-          typeof onFulfilled === 'function' ? reaction(onFulfilled as Callback) : onFulfilled,
-          typeof onRejected === 'function' ? reaction(onRejected as Callback) : onRejected,
-        ]);
+        return chain(engineThen, this, onFulfilled, onRejected);
       },
     }.then,
   );
@@ -499,6 +604,26 @@ export function activateAsyncContext(): void {
       },
     }.resolve,
   );
+  // Rejected in the caller's frame, now or by a reaction it registers.
+  const here = (name: 'reject' | 'all' | 'race' | 'any' | 'try'): void => {
+    const native = (NativePromise as unknown as Record<string, Callback | undefined>)[name];
+    if (native === undefined) return;
+    define(
+      NativePromise,
+      name,
+      {
+        [name](this: unknown, _: unknown) {
+          // biome-ignore lint/style/noArguments: rest parameters and a spread read the program's iterator.
+          return rejectedHere(apply(native, this, arguments as unknown as unknown[]));
+        },
+      }[name],
+    );
+  };
+  here('reject');
+  here('all');
+  here('race');
+  here('any');
+  here('try');
   const enqueueOwn = holder.queueMicrotask as (fn: unknown) => void;
   define(
     holder,

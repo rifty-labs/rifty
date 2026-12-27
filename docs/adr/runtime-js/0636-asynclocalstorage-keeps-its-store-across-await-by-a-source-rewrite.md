@@ -71,7 +71,8 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | a server's `'close'` | the last exchange to end, or the caller of `close()` when no connection is open; nobody while one is: an answer being written or just given, an upgraded socket, one of a raw `net.Server` | none |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
 | a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
-| an uncaught error: `uncaughtException`, its monitor, a capture callback, the report, a fatal's `'exit'` | the innermost callback rifty called that the error left (`runInFrame`): its report runs in that frame (`runReport`), nothing else does. A callback run for a caller that may catch (Node's `runInAsyncScope`: a queued request given its socket) is that caller's throw. Forgotten when the error is caught, the next callback starts or the job ends (2026-12-27) | a program that made a domain: no store. An unhandled rejection: no store. A callback that called `enterWith` itself: what it entered, where Node takes that back first (`queueMicrotask`, an `http` response) |
+| an uncaught error: `uncaughtException`, its monitor, a capture callback, the report, a fatal's `'exit'` | the innermost callback rifty called that the error left (`runInFrame`): its report runs in that frame (`runReport`), nothing else does. A callback run for a caller that may catch (Node's `runInAsyncScope`: a queued request given its socket) is that caller's throw. Forgotten when the error is caught, the next callback starts or the job ends (2026-12-27) | a program that made a domain: no store. A callback that called `enterWith` itself: what it entered, where Node takes that back first (`queueMicrotask`, an `http` response) |
+| an unhandled rejection: `unhandledRejection`, and what follows it (2026-12-27) | the promise, for those of `then`, `reject`, `all`, `race`, `any`, `try`, `fs.promises`; an async function's own nothing can name before its caller, so its body is in a `catch` that notes the frame by the reason and throws on. Events come in the order of the rejections. A rejection somebody took takes its note off: the note is over in a job queued before the rejection, so who waited for that promise resumes after it, and who resumes before waited for another | a `reject` the program holds (`new Promise`, `withResolvers`), a primitive an async function threw, a throw in its parameters, the isolate host (V8 there hands out a copy of the reason, no promise), a program that made a domain: no store. One error that async functions of two stores threw, one of them caught: no store. One error given in one turn to a held `reject` nobody waits for and thrown by an async function in another store: one may read the other's |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
@@ -106,6 +107,13 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
   undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Gzip, over `main` with #1040:
   generic client 481 384 → 491 804 B, start set and runner 548 708 → 558 681 B.
+- (-) Noting an async function's rejection (2026-12-27; Node 24, best of 75 runs of 20 000): without a
+  store no difference for a call that returns, +0.1 µs for one that throws; with one `await` +9 ns,
+  `return promise` +40 ns, a throw +0.35 µs. Text +0.5 % (Next 16.5.3 `dist/server` + 33 KB, Vite 8.4.6
+  `dist` + 13 KB), its compilation no difference.
+- (-) DevTools set to pause on uncaught exceptions stops at the end of the async function that threw, not
+  at its `throw`: the note's `catch` throws on. A breakpoint, pause on caught exceptions, stacks and
+  source maps are as before it.
 - (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
   `return await f()`). It must reject only where the program awaits it, so the operand overflows before
   its helper can (`room`: V8 checks the stack for a function's whole frame at its entry), and the

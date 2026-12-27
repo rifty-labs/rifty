@@ -17,7 +17,11 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
-  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
+  `unhandledRejection` handlers of a promise the program's own `reject` rejected
+  (`runtime-js/new-promise-rejection-context`), of `fs.promises.open` and a `FileHandle`'s methods, of a
+  primitive an async function threw or a throw in its parameters (node-file rows
+  `rejection-store-of-a-thrown-primitive`, `-of-parameters`), and all in the isolate host
+  (`distribution/isolate-host-rejection-reason-copy`) and in a program that made a domain, `'drain'` of an HTTP
   message whose buffer was full (Node: the first writer's);
 - `uncaughtException` handlers of a program that made a domain (`carryDomains` runs callbacks its own
   way: node-file row `uncaught-store-with-a-domain`), and after a throw in a `'beforeExit'` listener, in

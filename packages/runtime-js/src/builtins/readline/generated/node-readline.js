@@ -782,7 +782,7 @@ ${kMultilinePrompt.description}` + lines[i]);
             try {
               value = new \u00AA.a(await new \u00AA.w(this.completer(string), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
             } catch (err) {
-              \u00AAc.r;
+              \u00AAc.d(err);
               this[kWriteToOutput](`Tab completion error: ${inspect(err)}`);
               return;
             } finally {
@@ -790,6 +790,8 @@ ${kMultilinePrompt.description}` + lines[i]);
               this.resume();
             }
             this[kTabCompleter](lastKeypressWasTab, value);
+          } catch (\u00AAe) {
+            throw \u00AAc.o(\u00AAe);
           } finally {
             \u00AAc.x;
           }
@@ -2329,7 +2331,7 @@ ${kMultilinePrompt.description}`
               try {
                 data = new \u00AA.a(await new \u00AA.w(fs.promises.readFile(this[kHistoryPath], "utf8"), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
               } catch (err) {
-                \u00AAc.r;
+                \u00AAc.d(err);
                 return new \u00AA.w(this[kHandleHistoryInitError](err, onReadyCallback)).\u00AA;
               }
               if (data) {
@@ -2351,9 +2353,11 @@ ${kMultilinePrompt.description}`
               });
               new \u00AA.a(await new \u00AA.w(this[kFlushHistory](), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
             } catch (err) {
-              \u00AAc.r;
+              \u00AAc.d(err);
               return new \u00AA.w(this[kHandleHistoryInitError](err, onReadyCallback)).\u00AA;
             }
+          } catch (\u00AAe) {
+            throw \u00AAc.o(\u00AAe);
           } finally {
             \u00AAc.x;
           }
@@ -2399,10 +2403,12 @@ ${kMultilinePrompt.description}`
                 }
               }
             } catch (err) {
-              \u00AAc.r;
+              \u00AAc.d(err);
               this[kWriting] = false;
               debug("Error writing history file:", err);
             }
+          } catch (\u00AAe) {
+            throw \u00AAc.o(\u00AAe);
           } finally {
             \u00AAc.x;
           }
@@ -2419,10 +2425,12 @@ ${kMultilinePrompt.description}`
               try {
                 new \u00AA.a(await new \u00AA.w(this[kHistoryHandle].close(), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
               } catch (err) {
-                \u00AAc.r;
+                \u00AAc.d(err);
                 debug("Error closing history file:", err);
               }
             }
+          } catch (\u00AAe) {
+            throw \u00AAc.o(\u00AAe);
           } finally {
             \u00AAc.x;
           }

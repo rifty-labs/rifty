@@ -884,11 +884,7 @@
     "uncaught-store-many": "node",
     "uncaught-store-capture-callback": "node",
     "uncaught-store-exit-of-a-fatal": "node",
-    "uncaught-store-rejection": {
-      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "uncaught-store-rejection": "node",
     "uncaught-store-of-a-freed-socket": "node",
     "uncaught-store-of-a-worker-terminated": {
       "stdout": "Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime) undefined\n",
@@ -896,7 +892,57 @@
       "exitCode": 0
     },
     "uncaught-store-of-http-data": "node",
-    "uncaught-store-of-http-data-destroyed": "node"
+    "uncaught-store-of-http-data-destroyed": "node",
+    "rejection-store-then": "node",
+    "rejection-store-async": "node",
+    "rejection-store-of-an-inner-call": "node",
+    "rejection-store-of-one-error-for-many": "node",
+    "rejection-store-callbacks": "node",
+    "rejection-store-sockets": "node",
+    "rejection-store-uncaught": "node",
+    "rejection-store-fatal": "node",
+    "rejection-store-of-one-frozen": "node",
+    "rejection-store-of-one-error-twice": "node",
+    "rejection-store-of-one-error-in-two": {
+      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\nwaited: one\nwaited: two\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-handled-later": {
+      "stdout": "caught reject\ncaught async\ncaught then\nasync: async\nreject: reject\nthen: then\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-held-reject": {
+      "stdout": "executor: undefined\nlater: undefined\nthrows: undefined\nwithResolvers: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-thrown-primitive": {
+      "stdout": "primitive: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-parameters": {
+      "stdout": "Cannot destructure property 'a' of 'undefined' as it is undefined.: undefined\ndefault: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "report-rejected-primitive": "node",
+    "report-rejected-primitive-at-once": "node",
+    "report-rejected-object": "node",
+    "report-rejected-at-once": "node",
+    "report-rejected-expression": "node",
+    "report-rejected-parameter": "node",
+    "report-rejected-pattern": "node",
+    "report-rejected-nested": "node",
+    "report-rejected-generator": "node",
+    "report-rejected-rethrown": "node",
+    "report-rejected-method": "node",
+    "report-rejected-in-a-store": "node",
+    "report-rejected-in-a-store-primitive": "node",
+    "report-rejected-in-a-store-then": "node",
+    "rejection-leaves-the-text": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1900,11 +1946,7 @@
     "uncaught-store-many": "node",
     "uncaught-store-capture-callback": "node",
     "uncaught-store-exit-of-a-fatal": "node",
-    "uncaught-store-rejection": {
-      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "uncaught-store-rejection": "node",
     "uncaught-store-of-a-freed-socket": "node",
     "uncaught-store-of-a-worker-terminated": {
       "stdout": "caught A\nx A\n",
@@ -1912,7 +1954,57 @@
       "exitCode": 0
     },
     "uncaught-store-of-http-data": "node",
-    "uncaught-store-of-http-data-destroyed": "node"
+    "uncaught-store-of-http-data-destroyed": "node",
+    "rejection-store-then": "node",
+    "rejection-store-async": "node",
+    "rejection-store-of-an-inner-call": "node",
+    "rejection-store-of-one-error-for-many": "node",
+    "rejection-store-callbacks": "node",
+    "rejection-store-sockets": "node",
+    "rejection-store-uncaught": "node",
+    "rejection-store-fatal": "node",
+    "rejection-store-of-one-frozen": "node",
+    "rejection-store-of-one-error-twice": "node",
+    "rejection-store-of-one-error-in-two": {
+      "stdout": "again: undefined\ncaught by the second: one\ncaught by the second: two\nkept: undefined\nwaited: one\nwaited: two\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-handled-later": {
+      "stdout": "caught reject\ncaught async\ncaught then\nasync: async\nreject: reject\nthen: then\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-held-reject": {
+      "stdout": "executor: undefined\nlater: undefined\nthrows: undefined\nwithResolvers: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-thrown-primitive": {
+      "stdout": "primitive: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-parameters": {
+      "stdout": "Cannot destructure property 'a' of 'undefined' as it is undefined.: undefined\ndefault: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "report-rejected-primitive": "node",
+    "report-rejected-primitive-at-once": "node",
+    "report-rejected-object": "node",
+    "report-rejected-at-once": "node",
+    "report-rejected-expression": "node",
+    "report-rejected-parameter": "node",
+    "report-rejected-pattern": "node",
+    "report-rejected-nested": "node",
+    "report-rejected-generator": "node",
+    "report-rejected-rethrown": "node",
+    "report-rejected-method": "node",
+    "report-rejected-in-a-store": "node",
+    "report-rejected-in-a-store-primitive": "node",
+    "report-rejected-in-a-store-then": "node",
+    "rejection-leaves-the-text": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2838,6 +2930,140 @@
       "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557): undefined\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "rejection-store-then": {
+      "stdout": "all: undefined\nany: undefined\ncatch: undefined\nfinally: undefined\nfs caught: undefined\nonce: undefined\npassed on: undefined\nprimitive: undefined\nrace: undefined\nreject: undefined\nrethrown: undefined\nreturned from then: undefined\nsub: undefined\nthen entered: undefined\nthen: undefined\ntry: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-async": {
+      "stdout": "async: undefined\nat once rethrown: undefined\nawaited entered: undefined\nawaited last: undefined\nawaited: undefined\nblock: undefined\ncalled: undefined\nchained: undefined\nfinally: undefined\ngenerator: undefined\nheld: undefined\nmethod: undefined\nrejected elsewhere: undefined\nrethrown: undefined\nreturned held: undefined\nreturned: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-an-inner-call": {
+      "stdout": "all: undefined\nat once: undefined\nawaited: undefined\ncatch: undefined\nexpression: undefined\nfinally: undefined\ngenerator: undefined\nkept: undefined\none error, caught unnamed first: undefined\nrethrown: undefined\nreturned last: undefined\nreturned: undefined\ntwice: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-for-many": {
+      "stdout": "lost: undefined\nlost: undefined\nlost: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-callbacks": {
+      "stdout": "fs: undefined\nimmediate: undefined\nstream: undefined\ntimer: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-sockets": {
+      "stdout": "\n",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557)\n    at <root>/main.js:10:23\n    at T (<root>/main.js:3:29)\n    at Object.<anonymous> (<root>/main.js:9:1) {\n  feature: 'isolate-host.http.createServer'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "rejection-store-uncaught": {
+      "stdout": "monitor undefined\nunhandledRejection undefined\ntick undefined\ntimer undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-fatal": {
+      "stdout": "exit 1 undefined\n",
+      "stderr": "Error: x\n    at fail (<root>/main.js:4:32)\n    at <root>/main.js:6:38\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "rejection-store-of-one-frozen": {
+      "stdout": "frozen: undefined\nisolate-host: an unhandled rejection reason that cannot be copied out of the isolate: undefined\nnull: undefined\nsealed: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-twice": {
+      "stdout": "again: undefined\ntwice: undefined\ntwice: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-one-error-in-two": {
+      "stdout": "again: undefined\ncaught by the second: undefined\ncaught by the second: undefined\nkept: undefined\nwaited: undefined\nwaited: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-handled-later": {
+      "stdout": "caught reject\ncaught async\ncaught then\nasync: undefined\nreject: undefined\nthen: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-held-reject": {
+      "stdout": "executor: undefined\nlater: undefined\nthrows: undefined\nwithResolvers: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-a-thrown-primitive": {
+      "stdout": "primitive: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-parameters": {
+      "stdout": "Cannot destructure property 'a' of 'undefined' as it is undefined.: undefined\ndefault: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "report-rejected-primitive": "node",
+    "report-rejected-primitive-at-once": "node",
+    "report-rejected-object": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-at-once": {
+      "stdout": "",
+      "stderr": "Error: x\n    at f (<root>/main.js:2:16)\n    at Object.<anonymous> (<root>/main.js:4:1)\n    at [eval]:1:236\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-expression": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of undefined (reading 'c')\n    at f (<root>/main.js:1:28)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at [eval]:1:210\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-parameter": {
+      "stdout": "",
+      "stderr": "Error: x\n    at no (<root>/main.js:1:26)\n    at f (<root>/main.js:2:22)\n    at Object.<anonymous> (<root>/main.js:3:1)\n    at [eval]:1:253\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-pattern": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot destructure property 'a' of 'undefined' as it is undefined.\n    at f (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:1)\n    at [eval]:1:205\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-nested": {
+      "stdout": "",
+      "stderr": "TypeError: x\n    at a (<root>/main.js:1:40)\n    at async b (<root>/main.js:2:22)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-generator": {
+      "stdout": "",
+      "stderr": "Error: x\n    at gen (<root>/main.js:1:52)\n    at async <root>/main.js:3:20\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-rethrown": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot read properties of null (reading 'x')!\n    at f (<root>/main.js:1:42)\n    at async <root>/main.js:3:9\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-method": {
+      "stdout": "",
+      "stderr": "Error: x\n    at #p (<root>/main.js:1:39)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-in-a-store": {
+      "stdout": "",
+      "stderr": "Error: x\n    at f (<root>/main.js:2:43)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-rejected-in-a-store-primitive": "node",
+    "report-rejected-in-a-store-then": {
+      "stdout": "",
+      "stderr": "Error: x\n    at <root>/main.js:2:40\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "rejection-leaves-the-text": "node"
   }
 }

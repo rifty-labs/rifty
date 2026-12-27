@@ -1,0 +1,324 @@
+/**
+ * The `AsyncLocalStorage` store an unhandled rejection's listeners read: Node's is the one the promise
+ * was rejected in (ADR-0636). rifty notes it in every async function's own text, so the rows after
+ * them hold what that text must not change. `node-file-programs.ts` runs them on every host.
+ */
+import type { NodeFileProgram } from './node-file-programs.ts';
+
+const file = (name: string, code: string): NodeFileProgram => ({
+  name,
+  files: { 'main.js': code },
+  argv: ['main.js'],
+});
+const HEAD = `const { AsyncLocalStorage } = require('async_hooks');
+const als = new AsyncLocalStorage();
+const T = (name, fn) => als.run(name, fn);
+const fail = (name) => { throw new Error(name); };
+`;
+/** Many in one program, each named by its reason: the order of two is not the row's. */
+const SEEN = `const seen = [];
+process.on('unhandledRejection', (e) => seen.push((e?.message ?? e) + ': ' + als.getStore()));
+process.on('exit', () => console.log(seen.sort().join('\\n')));
+`;
+const store = (name: string, code: string, listens = SEEN): NodeFileProgram =>
+  file(`rejection-store-${name}`, HEAD + listens + code);
+/** The report of a program the rejection ends. */
+const report = (name: string, code: string): NodeFileProgram =>
+  file(`report-rejected-${name}`, code);
+const STORE = `new (require('async_hooks').AsyncLocalStorage)().run('store', () => {
+`;
+
+export const rejectionContextPrograms: readonly NodeFileProgram[] = [
+  store(
+    'then',
+    `T('reject', () => { Promise.reject(new Error('reject')); });
+T('primitive', () => { Promise.reject('primitive'); });
+T('then', () => Promise.resolve().then(() => T('y', () => fail('then'))));
+T('then entered', () => Promise.resolve().then(() => { als.enterWith('entered'); fail('then entered'); }));
+const late = Promise.reject(new Error('passed on'));
+T('passed on', () => late.then(() => {}));
+T('finally', () => { Promise.reject(new Error('finally')).finally(() => {}); });
+T('rethrown', () => { Promise.reject(1).then(null, () => fail('rethrown')); });
+T('catch', () => { Promise.reject(1).catch(() => fail('catch')); });
+const made = T('made', () => Promise.reject(new Error('returned from then')));
+T('returned from then', () => Promise.resolve().then(() => made));
+T('all', () => { Promise.all([1, Promise.reject(new Error('all'))]); });
+T('race', () => { Promise.race([Promise.reject(new Error('race'))]); });
+T('any', () => { Promise.any([Promise.reject(1)]).catch(() => fail('any')); });
+T('try', () => { Promise.try(() => fail('try')); });
+class P extends Promise {}
+T('sub', () => { P.reject(new Error('sub')); });
+T('fs', () => { require('fs').promises.readFile('fs').catch(() => fail('fs caught')); });
+T('once', () => { const e = new (require('events'))(); require('events').once(e, 'x'); T('emit', () => e.emit('error', new Error('once'))); });
+`,
+  ),
+  store(
+    'async',
+    `T('async', async () => fail('async'));
+T('awaited', async () => { await null; fail('awaited'); });
+T('awaited entered', async () => { await null; als.enterWith('in'); fail('awaited entered'); });
+T('awaited last', async () => { await Promise.reject(new Error('awaited last')); });
+T('returned', async () => (async () => { await null; fail('returned'); })());
+T('returned held', async () => new Promise((_, reject) => setTimeout(reject, 1, new Error('returned held'))));
+T('block', async () => { fail('block'); });
+T('method', () => { ({ async m() { fail('method'); } }).m(); });
+T('rethrown', async () => { try { await null; fail('rethrown'); } catch (e) { throw e; } });
+T('at once rethrown', async () => { try { fail('at once rethrown'); } catch (e) { await null; throw e; } });
+T('called', async () => { await (async () => { await null; fail('called'); })(); });
+T('generator', async () => { for await (const _ of (async function* () { fail('generator'); })()); });
+T('finally', async () => { try { await null; fail('finally'); } finally { await null; } });
+T('chained', async () => { await null; fail('chained'); }).then(() => {});
+let elsewhere;
+const waited = new Promise((_, reject) => { elsewhere = reject; });
+T('rejected elsewhere', async () => { await waited; });
+T('elsewhere', () => setTimeout(() => elsewhere(new Error('rejected elsewhere')), 1));
+// Next's aborted prerender: one of two that wait is handled, in another store.
+T('held', async () => {
+  const held = new Promise((_, reject) => setTimeout(reject, 1, new Error('held')));
+  held.catch(() => {});
+  (async () => { await held; })();
+  await held;
+}).then(null, () => {});
+`,
+  ),
+  // The error leaves a call made in another store: a traced one, a request inside a test.
+  store(
+    'of-an-inner-call',
+    `const inner = (name) => T('inner', async () => { await null; fail(name); });
+T('awaited', async () => { await inner('awaited'); });
+T('returned', async () => inner('returned'));
+T('returned last', async () => { await null; return inner('returned last'); });
+T('expression', () => { (async () => await inner('expression'))(); });
+T('finally', async () => { try { await inner('finally'); } finally { als.getStore(); } });
+T('rethrown', async () => { try { await inner('rethrown'); } catch (e) { throw e; } });
+T('catch', async () => { await inner('catch').catch((e) => { throw e; }); });
+T('all', async () => { await Promise.all([inner('all'), inner('all 2').catch(() => {})]); });
+T('kept', async () => { const kept = inner('kept'); await null; await kept; });
+T('twice', async () => { await T('middle', async () => { await inner('twice'); }); });
+T('at once', async () => { await T('inner', async () => fail('at once')); });
+T('generator', async () => { for await (const _ of T('inner', async function* () { yield 1; await inner('generator'); })); });
+const one = new Error('one error, caught unnamed first');
+T('unnamed', async () => {
+  try { await T('inner', async () => { await null; throw one; }); } catch {}
+  await null;
+  throw one;
+});
+`,
+  ),
+  // One error given to all that wait, as a pool does when its connection is lost.
+  store(
+    'of-one-error-for-many',
+    `const queue = [];
+const query = () => new Promise((_, reject) => queue.push(reject));
+const lost = new Error('lost');
+for (const name of ['one', 'two', 'three']) T(name, async () => { await T('query', async () => { await query(); }); });
+T('caught', async () => { try { await query(); } catch {} });
+setTimeout(() => { for (const reject of queue) reject(lost); }, 5);
+`,
+  ),
+  store(
+    'callbacks',
+    `T('timer', () => setTimeout(async () => { await null; fail('timer'); }, 1));
+T('immediate', () => setImmediate(async () => fail('immediate')));
+T('fs', () => require('fs').stat('.', async () => { await null; fail('fs'); }));
+T('stream', () => require('fs').createReadStream(__filename).on('data', async () => fail('stream')));
+`,
+  ),
+  store(
+    'sockets',
+    `const http = require('http'), net = require('net');
+T('listen', () => {
+  const server = http.createServer((req, res) => res.end('ok')).listen(0, async () => {
+    const res = await fetch('http://localhost:' + server.address().port);
+    await res.text();
+    server.close();
+    if (res.status !== 404) fail('listen');
+  });
+});
+const asked = http.createServer((req, res) => T('request', async () => { res.end('ok'); asked.close(); await null; fail('request'); }));
+asked.listen(0, () => http.get({ port: asked.address().port, agent: false }, (res) => res.resume()));
+const greets = net.createServer((socket) => socket.end('hi')).listen('./greets', () => T('socket', () => {
+  net.connect('./greets').on('data', async () => { greets.close(); await null; fail('socket'); });
+}));
+`,
+  ),
+  // No listener: the ones an uncaught error has, and a fatal's.
+  store(
+    'uncaught',
+    `T('timer', () => setTimeout(async () => { await null; fail('x'); }, 1));
+`,
+    `const at = (name) => console.log(name, als.getStore());
+process.on('uncaughtExceptionMonitor', () => at('monitor'));
+process.on('uncaughtException', (e, origin) => { at(origin); process.nextTick(at, 'tick'); setTimeout(at, 1, 'timer'); });
+`,
+  ),
+  store(
+    'fatal',
+    `T('fatal', async () => { await null; fail('x'); });
+`,
+    `process.on('exit', (code) => console.log('exit', code, als.getStore()));
+`,
+  ),
+  store(
+    'of-one-frozen',
+    `const frozen = Object.freeze(new Error('frozen'));
+T('frozen', async () => { await null; throw frozen; });
+const sealed = Object.preventExtensions(new Error('sealed'));
+T('sealed', () => Promise.resolve().then(() => { throw sealed; }));
+const proxy = new Proxy(new Error('proxy'), { get: (e, k) => k === 'message' ? 'proxy' : undefined, set() { throw new Error('set'); }, defineProperty() { throw new Error('define'); } });
+T('proxy', async () => { await null; throw proxy; });
+T('null', () => { Promise.reject(null); });
+T('undefined', () => { Promise.reject(); });
+`,
+  ),
+  // One error twice in one store, its first rejection handled or not.
+  store(
+    'of-one-error-twice',
+    `const e = new Error('twice');
+T('one', async () => { throw e; });
+T('one', () => { Promise.reject(e); });
+const again = new Error('again');
+T('again', async () => {
+  try { await (async () => { throw again; })(); } catch {}
+  await null;
+  throw again;
+});
+`,
+  ),
+  // One error in two stores: rifty may lose the store, and never tells one of the others.
+  store(
+    'of-one-error-in-two',
+    `const shared = (name) => new Promise((_, reject) => setTimeout(reject, 1, new Error(name)));
+const waited = shared('waited');
+for (const who of ['one', 'two']) T(who, async () => { await waited; });
+const passed = shared('caught by the second');
+T('one', async () => { await passed; });
+T('two', async () => { try { await passed; } catch (e) { throw e; } });
+let kept;
+T('one', async () => { try { await shared('kept'); } catch (e) { kept = e; } });
+T('two', () => setTimeout(() => new Promise((_, reject) => reject(kept)), 20));
+let again;
+T('one', async () => { throw (again = new Error('again')); }).catch(() => {});
+T('two', () => setTimeout(() => new Promise((_, reject) => reject(again)), 20));
+`,
+  ),
+  store(
+    'handled-later',
+    `const names = new Map();
+process.on('unhandledRejection', (e, promise) => names.set(promise, e.message));
+process.on('rejectionHandled', (promise) => console.log('handled', names.get(promise)));
+const later = {
+  reject: T('reject', () => Promise.reject(new Error('reject'))),
+  async: T('async', async () => { await null; fail('async'); }),
+  then: T('then', () => Promise.resolve().then(() => fail('then'))),
+};
+setTimeout(() => { for (const name in later) later[name].catch((e) => console.log('caught', e.message)); }, 20);
+`,
+  ),
+  // What only the engine knows: whose \`reject\` the program holds, and a reason that is no object.
+  store(
+    'of-a-held-reject',
+    `T('executor', () => { new Promise((_, reject) => reject(new Error('executor'))); });
+T('throws', () => { new Promise(() => fail('throws')); });
+let held;
+T('made', () => { new Promise((_, reject) => { held = reject; }); });
+T('later', () => setTimeout(() => held(new Error('later')), 1));
+const w = Promise.withResolvers();
+T('withResolvers', () => w.reject(new Error('withResolvers')));
+`,
+  ),
+  store(
+    'of-a-thrown-primitive',
+    `T('primitive', async () => { await null; throw 'primitive'; });\n`,
+  ),
+  store(
+    'of-parameters',
+    `T('default', () => { (async (a = fail('default')) => a)(); });
+T('pattern', () => { (async ({ a }) => a)(); });
+`,
+  ),
+  // The program's own text, `arguments`, `new.target` and `this`.
+  file(
+    'rejection-leaves-the-text',
+    `const show = (e) => console.log(e.message, (e.stack ?? '').split('\\n').filter((l) => /main\\.js/.test(l)).map((l) => /main\\.js:\\d+:\\d+/.exec(l)[0]).join(' '));
+async function never(a) { if (a) throw new Error('never'); return a; }
+async function late(a) { await null; { throw new Error('late'); } }
+const arrow = async (a) => a.b.c;
+const parens = async (a) => (a, { b: a });
+const nested = async () => async () => { throw new Error('nested'); };
+const o = { async m() { try { await never(1); } catch (e) { show(e); throw e; } }, async ['c' + 1]() { return super.toString === Object.prototype.toString; }, async *g() { yield this === o; } };
+async function empty() {}
+async function strict() { 'use strict'; return this === undefined; }
+async function sloppy() { return this === globalThis; }
+async function* gen() { yield 1; throw new Error('gen'); }
+async function args(a, b = 2) { return [arguments.length, new.target, (() => arguments[0])()]; }
+async function mapped(a) { arguments[0] = 'mapped'; return a; }
+async function own(e) { var ª = 1; let late = e; return [late, typeof ª]; }
+class K { static async s() { return new.target; } async #p() { throw new Error('private'); } p() { return this.#p(); } }
+class L extends K { static async s() { return [await super.s(), this === L]; } }
+for (const f of [never, late, arrow, parens, nested, o.m, o.c1, o.g, empty, strict, sloppy, gen, args, own, K, L.s]) console.log(f.toString(), f.length, f.name, Object.getOwnPropertyNames(f).join());
+for (const text of ['async function f(a = await 1) {}', 'async (a = await 1) => a', "async function f(a = 1) { 'use strict'; }", 'async () => { let a; var a; }', 'async function f(a) { let a; }', '(async () => { const f = (a = await 1) => a; })()'])
+  try { eval(text); console.log('ran'); } catch (e) { console.log(e.name, e.message); }
+process.on('unhandledRejection', show);
+(async () => {
+  for (const f of [() => never(1), late, () => arrow({}), () => o.m(), async () => (await nested())(), () => new K().p()]) await f().catch(show);
+  try { for await (const x of gen()); } catch (e) { show(e); }
+  console.log(await strict(), await sloppy(), await args(1), await mapped(1), await own(3), await L.s(), await o.c1(), (await o.g().next()).value, await parens(1));
+  late();
+  arrow({});
+})();
+`,
+  ),
+  // A fatal rejection's report: its place, the line and the stack of a function with nothing around its body.
+  report('primitive', "async function f() {\n  await null;\n  throw 'x';\n}\nf();\n"),
+  report('primitive-at-once', "const f = async () => { throw 'x'; };\nf();\n"),
+  report('object', 'const f = async () => { await null; throw { a: 1 }; };\nf();\n'),
+  report('at-once', "async function f(a) {\n  if (a) throw new Error('x');\n}\nf(1);\n"),
+  report('expression', 'const f = async (a) => a.b.c;\nf({});\n'),
+  report(
+    'parameter',
+    "const no = () => { throw new Error('x'); };\nasync function f(a = no()) {}\nf();\n",
+  ),
+  report('pattern', 'async function f({ a }) {}\nf();\n'),
+  report(
+    'nested',
+    `async function a() { await null; throw new TypeError('x', { cause: 1 }); }
+async function b() { await a(); }
+const c = async () => b();
+const d = async () => { try { return await c(); } finally { await null; } };
+d();
+`,
+  ),
+  report(
+    'generator',
+    `async function* gen() { yield 1; await null; throw new Error('x'); }
+(async () => {
+  for await (const x of gen());
+})();
+`,
+  ),
+  report(
+    'rethrown',
+    `const f = async () => { await null; null.x; };
+(async () => {
+  try { await f(); } catch (e) {
+    e.message += '!';
+    throw e;
+  }
+})();
+`,
+  ),
+  report(
+    'method',
+    "class K { async #p() { await 0; throw new Error('x'); } p() { return this.#p(); } }\nnew K().p();\n",
+  ),
+  report(
+    'in-a-store',
+    `${STORE}  (async function f() { await null; throw new Error('x'); })();\n});\n`,
+  ),
+  report('in-a-store-primitive', `${STORE}  (async () => { await null; throw 'x'; })();\n});\n`),
+  report(
+    'in-a-store-then',
+    `${STORE}  Promise.resolve().then(() => { throw new Error('x'); });\n});\n`,
+  ),
+];

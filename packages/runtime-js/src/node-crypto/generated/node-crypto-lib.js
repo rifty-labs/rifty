@@ -670,6 +670,8 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
           const masked = new Uint8Array2(slice);
           masked[sliceLength - 1] = masked[sliceLength - 1] & masks[mod];
           return new \u00AA.w(TypedArrayPrototypeGetBuffer(masked)).\u00AA;
+        } catch (\u00AAe) {
+          throw \u00AAc.o(\u00AAe);
         } finally {
           \u00AAc.x;
         }
@@ -878,6 +880,8 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
               )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
           }
           throw lazyDOMException("Unrecognized algorithm name", "NotSupportedError");
+        } catch (\u00AAe) {
+          throw \u00AAc.o(\u00AAe);
         } finally {
           \u00AAc.x;
         }
