@@ -76,6 +76,9 @@ function live(path: string, bytes: Uint8Array) {
   return { cjs, syntax, analysis };
 }
 
+/** What the four libraries `require` as ES modules. */
+const ES_MODULES = ['async-function/require.mjs', 'generator-function/require.mjs'];
+
 describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
   it(
     'each packed record is what the loader computes of the file without it',
@@ -134,9 +137,13 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       const loaded = (JSON.parse(r.stdout) as string[]).filter(
         (p) => p.startsWith('/node_modules/') && !p.endsWith('.json'),
       );
-      expect(loaded.length).toBe(800);
+      // As in Node, `require.cache` has the ES modules `require` loaded: no CommonJS analysis is theirs.
+      const modules = loaded.filter((p) => p.endsWith('.mjs'));
+      expect(modules.map((p) => p.split('/').slice(-2).join('/')).sort()).toEqual(ES_MODULES);
+      expect(loaded.length - modules.length).toBe(800);
       const all = files(index);
       const missing = loaded.filter((p) => {
+        if (modules.includes(p)) return false;
         const bytes = all.get(p);
         return bytes === undefined || index.analysis(bytes)?.cjs === undefined;
       });
@@ -268,7 +275,7 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       stdout.slice(stdout.lastIndexOf('\n', stdout.length - 2) + 1),
     ) as string[];
     const recorded = ids.filter(
-      (p) => p.startsWith('/node_modules/') && !p.endsWith('.json') && !touched.includes(p),
+      (p) => p.startsWith('/node_modules/') && !/\.(json|mjs)$/.test(p) && !touched.includes(p),
     );
     return { hits: recorded.length, misses: ids.length - recorded.length };
   };
@@ -282,11 +289,10 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       expect(run).toMatchObject({ exitCode: 0, stderr: '' });
       const cached = split(run?.stdout ?? '');
-      expect(cached).toEqual({ hits: 800, misses: 15 });
-      // generator-function's and async-function's `require.mjs`: two ES modules (`require(esm)`,
-      // outside `require.cache`; no CommonJS analysis, so no record) whose import reads the
-      // package's `index.js` once more (a hit each).
-      expect(records).toEqual({ hits: cached.hits + 2, misses: cached.misses + 2 });
+      // `ES_MODULES` are two of the misses; the import in each reads its package's `index.js` once
+      // more (a hit each).
+      expect(cached).toEqual({ hits: 800, misses: 17 });
+      expect(records).toEqual({ hits: cached.hits + 2, misses: cached.misses });
     },
     LONG,
   );

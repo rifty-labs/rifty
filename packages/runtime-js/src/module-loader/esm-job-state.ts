@@ -45,14 +45,11 @@ export function createEsmJob(
     rejectPrepared = reject;
   });
   void preparedPromise.catch(() => undefined);
-  const phase =
-    record.state === 'loaded' ? 'loaded' : record.state === 'errored' ? 'errored' : 'preparing';
   const job: EsmJob = {
     record,
     resolved,
     mode,
-    phase,
-    hasRequireResult: false,
+    phase: 'preparing',
     promise,
     resolvePromise,
     rejectPromise,
@@ -64,15 +61,6 @@ export function createEsmJob(
     suspended: false,
     generatorStepActive: false,
   };
-  if (phase !== 'preparing') job.cycleRoot = job;
-  if (phase === 'loaded') {
-    settlePreparationSuccess(job);
-    settleJobSuccess(job);
-  } else if (phase === 'errored') {
-    job.error = record.error;
-    settlePreparationFailure(job, record.error);
-    settleJobFailure(job, record.error);
-  }
   esmJobs.set(record, job);
   return job;
 }
@@ -239,11 +227,11 @@ export function settleIfCycleRoot(job: EsmJob): void {
 }
 
 export function requireResult(job: EsmJob): unknown {
-  if (job.hasRequireResult) return job.requireResult;
   const namespace = job.record.exports;
   if (Object.prototype.hasOwnProperty.call(namespace, 'module.exports')) {
-    job.requireResult = namespace['module.exports'];
-  } else if (
+    return namespace['module.exports'];
+  }
+  if (
     Object.prototype.hasOwnProperty.call(namespace, 'default') &&
     !Object.prototype.hasOwnProperty.call(namespace, '__esModule')
   ) {
@@ -259,12 +247,9 @@ export function requireResult(job: EsmJob): unknown {
       }
     }
     Object.defineProperty(facade, Symbol.toStringTag, { value: 'Module' });
-    job.requireResult = facade;
-  } else {
-    job.requireResult = namespace;
+    return facade;
   }
-  job.hasRequireResult = true;
-  return job.requireResult;
+  return namespace;
 }
 
 /** Mutate the live namespace in place from the record's export slots. */

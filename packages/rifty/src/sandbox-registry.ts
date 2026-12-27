@@ -1,4 +1,5 @@
-import { isLoopbackHost, registryOrigin } from '@riftydev/net';
+import { isLoopbackHost } from '@riftydev/io';
+import { registryOrigin } from '@riftydev/net/page';
 
 export interface SandboxToolchainOptions {
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */

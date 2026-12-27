@@ -5,6 +5,7 @@ import {
   browserGlobals,
   isLoopbackUrl,
   primordials,
+  uploadingFetch,
 } from '@riftydev/io';
 import { cpuResumes } from '@riftydev/io/internal';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
@@ -396,6 +397,7 @@ export function createNodeNetworkFetch(
   classes: FetchClasses,
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
+  const send = uploadingFetch(nativeFetch);
   const transport: NodeNetworkFetch = (url, init, lifetime) =>
     holdNetwork(
       async (release, holdRead, childEnd) => {
@@ -412,7 +414,7 @@ export function createNodeNetworkFetch(
             end ?? childEnd,
             holdRead,
           );
-        if (!end) return receive(await nativeFetch(url, init), release);
+        if (!end) return receive(await send(url, init), release);
         const controller = new AbortController();
         const abort = () => controller.abort(init.signal?.reason);
         const close = () => {
@@ -428,7 +430,7 @@ export function createNodeNetworkFetch(
           end.addEventListener('abort', close, { once: true });
           init.signal?.addEventListener('abort', abort, { once: true });
           if (init.signal?.aborted) abort();
-          nativeFetch(url, { ...init, signal: controller.signal }).then(
+          send(url, { ...init, signal: controller.signal }).then(
             (value) => {
               if (!end.aborted) resolve(value);
             },
