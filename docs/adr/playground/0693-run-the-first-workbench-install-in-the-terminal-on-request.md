@@ -18,9 +18,9 @@ work after npm finishes its enabled scripts (ADR-0649). Adding or removing
 a package, installing inside a lifecycle script or linking packages for a guest
 npm process leaves the decision pending. An install script's server cannot
 prove runtime readiness.
-Storage settles independently (ADR-0261). A refusal keeps or restores pending
-work. A retry repairs a lock the storage failure ledger names, including
-after an interrupted write.
+Storage settles independently (ADR-0261). The latest tree at that root counts,
+even when a script installed it. A refusal keeps or restores pending work.
+A retry repairs a lock the storage failure ledger names, including after an interrupted write.
 A pending install alone raises no health issue.
 
 ## Consequences
