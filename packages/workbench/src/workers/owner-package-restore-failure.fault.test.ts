@@ -310,35 +310,114 @@ it('a refusal before root scripts finish keeps the install pending', async () =>
   expect(project.onInstallPending.mock.calls).toEqual([[false]]);
 });
 
-it('interrupt after generating a lock that did not persist repairs it at the first retry', async () => {
-  const project = await savedProject({ defer: true, runsScripts: true });
+it.each(['npm install kleur@4.1.5', 'npm uninstall ms'])(
+  '%s leaves the whole-project install pending',
+  async (line) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    expect((await project.shell.run(line)).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending).not.toHaveBeenCalled();
+    expect((await project.shell.run('npm i')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  },
+);
+
+it.each(['npm i --ignore-scripts', 'npm install'])(
+  '%s honors script settings for a whole-project install',
+  async (line) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    project.write(
+      '/package.json',
+      JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'false' } }),
+    );
+    if (line === 'npm install') project.write('/.npmrc', 'ignore-scripts=true\n');
+    expect((await project.shell.run(line)).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+  },
+);
+
+it('a relayed tree operation does not finish the guest npm lifecycle', async () => {
+  const project = await savedProject({ defer: true });
+  const shell = new Shell({ cwd: ROOT });
+  shell.registerCommand(
+    'npm',
+    project.state.createNpmCommand(
+      async () => {
+        throw new Error('scripts belong to the guest');
+      },
+      { relayed: true },
+    ),
+  );
+  expect((await shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending).not.toHaveBeenCalled();
+  expect((await project.shell.run('npm ci')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.onInstallPending.mock.calls).toEqual([[false]]);
+});
+
+it('repairing a refused lock disarms that repair even when a different file fails', async () => {
+  const project = await savedProject({ defer: true });
   const lock = `${ROOT}/package-lock.json`;
   project.faults.fullAt = lock;
-  const cursor = project.appliedMutations.openCursor();
-  const controller = new AbortController();
-  const cancel = async () => {
-    while (!project.authority.existsSync(lock)) {
-      await cursor.wait();
-      for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
-    }
-    controller.abort();
-    cursor.close();
-  };
-  const [first] = await Promise.all([
-    project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
-    cancel(),
-  ]);
-  expect(first.exitCode).not.toBe(0);
-  await project.state.quiesce();
-  const version = project.authority.versionOf(lock);
-  if (!version) throw new Error('missing lock');
-  // Space is back, but the ledger keeps this failure until the path is written again.
-  project.faults.refusedVersion = version;
   expect((await project.shell.run('npm install')).exitCode).toBe(0);
   await project.state.quiesce();
-  expect(project.authority.versionOf(lock)).not.toBe(version);
-  expect(await project.open()).toMatchObject({ outcome: 'existing' });
+  const refused = project.authority.versionOf(lock);
+  project.faults.fullAt = `${ROOT}/node_modules/ms/index.js`;
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  const repaired = project.authority.versionOf(lock);
+  expect(repaired).not.toBe(refused);
+  project.faults.fullAt = '';
+  expect((await project.shell.run('npm install')).exitCode).toBe(0);
+  await project.state.quiesce();
+  expect(project.authority.versionOf(lock)).toBe(repaired);
 });
+
+it.each([false, true])(
+  'interrupt after generating a lock that did not persist repairs it at the first retry (prior failed hook: %s)',
+  async (failedHook) => {
+    const project = await savedProject({ defer: true, runsScripts: true });
+    const lock = `${ROOT}/package-lock.json`;
+    if (failedHook) {
+      project.write(
+        '/package.json',
+        JSON.stringify({ dependencies: { ms: '2.0.0' }, scripts: { postinstall: 'false' } }),
+      );
+      expect((await project.shell.run('npm install')).exitCode).toBe(1);
+      await project.state.quiesce();
+      project.write('/package.json', manifest({ ms: '2.0.0', kleur: '4.1.5' }));
+    }
+    project.faults.fullAt = lock;
+    const original = project.authority.versionOf(lock);
+    const cursor = project.appliedMutations.openCursor();
+    const controller = new AbortController();
+    const cancel = async () => {
+      while (project.authority.versionOf(lock) === original) {
+        await cursor.wait();
+        for (const row of cursor.peek()) cursor.acknowledge(row.treeRevision);
+      }
+      controller.abort();
+      cursor.close();
+    };
+    const [first] = await Promise.all([
+      project.shell.run('npm install', { signal: controller.signal, awaitAbortSettlement: true }),
+      cancel(),
+    ]);
+    expect(first.exitCode).not.toBe(0);
+    await project.state.quiesce();
+    const version = project.authority.versionOf(lock);
+    if (!version) throw new Error('missing lock');
+    // Space is back, but the ledger keeps this failure until the path is written again.
+    project.faults.refusedVersion = version;
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.authority.versionOf(lock)).not.toBe(version);
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+  },
+);
 
 it('a refused package write leaves a healthy lock untouched on retry', async () => {
   const project = await savedProject({ defer: true });

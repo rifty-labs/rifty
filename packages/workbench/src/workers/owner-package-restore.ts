@@ -1,5 +1,3 @@
-import { shellCommandExitCode } from '@riftydev/io';
-import type { ShellCommandResult } from '@riftydev/shell';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import type { InstallStampPromotionResult } from '../glue/install-stamp-authority.ts';
 import { lockfilePath, reportHasFailure } from '../glue/install-stamp.ts';
@@ -36,21 +34,17 @@ export function createPackageRestore(options: OwnerPackageStateOptions) {
       const path = lockfilePath(root);
       const lock = optionalFile(options.fsSync, path);
       if (lock !== null) options.fsSync.writeFileSync(path, lock);
+      if (reason === 'lock-refused') missing.set(root, 'deferred');
     },
     invocation() {
-      let placed: string | undefined;
       let kept: boolean | undefined;
       let succeeded = false;
       return {
-        placed(root: string) {
-          placed = root;
-        },
-        finished(exit: ShellCommandResult) {
-          if (placed === undefined || shellCommandExitCode(exit) !== 0) return;
-          const reason = missing.get(placed);
+        installed(root: string) {
+          const reason = missing.get(root);
           if (!reason || reason === 'failed' || kept === false) return;
           succeeded = true;
-          if (kept) missing.delete(placed);
+          if (kept) missing.delete(root);
           options.onInstallPending?.(false);
         },
         settled(root: string, result: InstallStampPromotionResult) {

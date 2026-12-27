@@ -11,6 +11,7 @@ async function open(
     | 'fallback'
     | 'manual'
     | 'reload'
+    | 'nested'
     | 'failure'
     | 'interrupt'
     | 'quota'
@@ -52,12 +53,12 @@ async function open(
              if (req.url === '/done') server.close();
            });
            server.listen(4312, () => console.log('hook listening'));`
-          : mode === 'failure' || mode === 'interrupt'
+          : mode === 'failure' || mode === 'interrupt' || mode === 'nested'
             ? `const fs = require('fs');
              if (!fs.existsSync('attempt')) {
                fs.writeFileSync('attempt', '1');
                console.log('first hook');
-               ${mode === 'failure' ? 'process.exitCode = 1;' : 'setInterval(() => {}, 1000);'}
+               ${mode === 'interrupt' ? 'setInterval(() => {}, 1000);' : 'process.exitCode = 1;'}
              } else console.log('hook recovered');`
             : undefined;
       const definition = projects.vite({
@@ -68,7 +69,14 @@ async function open(
           ...lock,
           ...(hook
             ? {
-                '/package.json': JSON.stringify({ scripts: { postinstall: 'node hook.cjs' } }),
+                '/package.json': JSON.stringify({
+                  scripts: {
+                    postinstall:
+                      mode === 'nested'
+                        ? 'npm i --ignore-scripts && node hook.cjs'
+                        : 'node hook.cjs',
+                  },
+                }),
                 '/hook.cjs': hook,
               }
             : {}),
@@ -272,7 +280,7 @@ for (const fault of ['404', 'SIGINT', 'close'] as const) {
   });
 }
 
-for (const mode of ['failure', 'interrupt'] as const) {
+for (const mode of ['failure', 'interrupt', 'nested'] as const) {
   test(`postinstall ${mode} leaves Run pending until a successful retry`, async ({ page }) => {
     const host = await open(page, mode);
     try {
