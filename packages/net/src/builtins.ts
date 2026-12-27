@@ -12,9 +12,11 @@ import {
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
+import { clientRequestClass } from './http/client-request-class.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
+import { httpParser } from './http/own-socket.ts';
 import { Socket, connectOptions } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
@@ -42,6 +44,7 @@ export const netBuiltins: BuiltinGroup = {
     // TLS server/socket surface (`createServer`/TLS opts) still throws —
     // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
+    _http_common: () => httpParser().common,
   },
   install() {
     void realmHeld();
@@ -106,7 +109,7 @@ function guestHttpBuiltins(readEnv: () => Record<string, string | undefined>) {
     // https.js accepts a variadic request, HTTP and both get functions take three arguments.
     const methods = secure
       ? { request: (...args: Args) => request(...args), get }
-      : { request, get };
+      : { request, get, ClientRequest: clientRequestClass(defaultHttp, readEnv) };
     return Object.assign(ns, methods);
   }
   let plain: Namespace | undefined;

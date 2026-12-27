@@ -5,22 +5,23 @@
  */
 import {
   Buffer,
+  type CarriedCall,
+  type CarriedRequest,
   EventEmitter,
   NotImplementedError,
+  type OwnSocketExchange,
   deferTask,
   deferTick,
-  finished,
   isLoopbackHost,
-  normalizeEncoding,
-  unknownEncodingError,
-  unpooledCopy,
-  unpooledFromString,
+  rootStreamTick,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
+  SocketWrites,
   connResetException,
+  failWithoutExchange,
   kAgentTimeout,
   kError,
   listenSignal,
@@ -33,10 +34,12 @@ import {
 import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
+  checkParserOptions,
   invalidArgType,
   invalidHttpToken,
   isHttpToken,
   rawHeaderPairs,
+  snapshot,
   streamAlreadyFinishedError,
   streamDestroyedError,
   streamWriteAfterEndError,
@@ -48,11 +51,20 @@ import {
   assertNoDelay,
   closedByPeer,
   loopTask,
-  socketClosedBeforeConnectionError,
   socketRefusal,
   systemCause,
   timerDuration,
 } from './client-socket.ts';
+import {
+  type ClientRequestInit,
+  type ClientTransport,
+  type TransportResult,
+  chunkBytes,
+  keepsAlive,
+  requestUrl,
+} from './client-transport.ts';
+import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
+import { carriesBytes, httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { IncomingMessageFromFetch } from './request.ts';
 import { Socket } from './socket.ts';
@@ -63,82 +75,8 @@ const HIGH_WATER_MARK = 64 * 1024;
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
-/** Node's `write_` chunk check + string encoding. */
-function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
-  if (chunk === null) {
-    throw Object.assign(new TypeError('May not write null values to stream'), {
-      code: 'ERR_STREAM_NULL_VALUES',
-    });
-  }
-  if (typeof chunk === 'string') {
-    const enc = encoding === undefined || encoding === null ? 'utf8' : normalizeEncoding(encoding);
-    if (enc === undefined) throw unknownEncodingError(encoding);
-    // Node writes the string itself (`decodeStrings: false`): never the pool.
-    return unpooledFromString(chunk, enc);
-  }
-  // The program may use its buffer again once the write is told done.
-  if (chunk instanceof Uint8Array) return unpooledCopy(chunk);
-  throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
-}
-
 /** Node's `useChunkedEncodingByDefault === false` methods: no body unless written. */
 const BODYLESS_BY_DEFAULT = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
-
-export interface OutgoingRequest {
-  readonly socket: ClientSocket;
-  readonly url: string;
-  readonly method: string;
-  readonly headers: readonly [string, string][];
-  readonly body: ReadableStream<Uint8Array> | null;
-  readonly signal: AbortSignal;
-}
-
-export type TransportResult =
-  | { readonly response: Response; readonly headers?: Headers }
-  | {
-      readonly upgrade: {
-        readonly cleanup: () => void;
-        readonly socket: { destroy(err?: Error): void };
-      };
-    };
-
-export type ClientTransport = (
-  req: ClientRequest,
-  out: OutgoingRequest,
-) => Promise<TransportResult>;
-
-export interface ClientRequestInit {
-  readonly url: string;
-  readonly method: unknown;
-  readonly readEnv: (() => Record<string, string | undefined>) | undefined;
-  readonly host: string;
-  /** `options.path || '/'`, as Node keeps it (`req.path`). */
-  readonly path: string;
-  /** The path the URL carries: `path` in origin-form, else `/` and `path` is refused when sent. */
-  readonly urlPath: string;
-  readonly protocol: string;
-  readonly headers: unknown;
-  /** The `Host` value Node derives; `undefined` with `setHost: false`. */
-  readonly hostHeader: string | undefined;
-  readonly timeout: unknown;
-  /** `user:password` for `Authorization: Basic` (Node `options.auth`). */
-  readonly auth: unknown;
-  readonly signal: unknown;
-  /** The resolved agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
-  readonly agent: { readonly agent: Agent | undefined; readonly options: Record<string, unknown> };
-}
-
-/** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
-function connectionUrl(url: string, tls: boolean): string {
-  const scheme = tls ? 'https:' : 'http:';
-  if (!URL.canParse(url)) return url;
-  const parsed = new URL(url);
-  if (parsed.protocol === scheme) return url;
-  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
-  parsed.protocol = scheme;
-  parsed.port = port;
-  return parsed.href;
-}
 
 export class ClientRequest extends EventEmitter {
   readonly method: string;
@@ -174,7 +112,8 @@ export class ClientRequest extends EventEmitter {
   readonly #url: string;
   readonly #builtPath: string;
   #wirePath = '';
-  #removedConnection: boolean;
+  readonly #removed = new Set<string>();
+  readonly #options: Readonly<Record<string, unknown>>;
   readonly #transport: ClientTransport;
   /** The transport exchange minted for this request (an agent's `createSocket`). */
   #minted: ClientSocket | null = null;
@@ -182,18 +121,27 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  /** The head for Node's own rendering, on a socket of the program's. */
+  #head!: ReturnType<CarriedRequest['head']>;
+  /** What it was called with before it had a socket. */
+  #calls: CarriedCall[] | null = [];
+  /** The first of `#calls` the platform's exchange cannot do. */
+  #refusal: Error | undefined;
+  /** Its exchange over a socket of the program's own. */
+  #own: OwnSocketExchange | null = null;
+  /** `#own` goes over the platform's socket to a host outside: fetch owns that connection. */
+  #outside = false;
   #sent = false;
   #dispatchStarted = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
-  readonly #frame = asyncContext.c;
-  /** Write callbacks the socket holds while it connects (`#connect`); `null` once connected. */
-  #connectWrites: ((err?: Error) => void)[] | null = [];
+  #frame = asyncContext.c;
+  readonly #writes = new SocketWrites();
   /** Node `outputSize`: what `outputData` held until `_flush`; the close's drop leaves it. */
   #outputHeld = false;
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
-  #given = 0;
+  #written = 0;
   #needDrain = false;
   #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
@@ -214,7 +162,13 @@ export class ClientRequest extends EventEmitter {
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
     this.#builtPath = init.urlPath;
-    this.#removedConnection = init.agent.options.setDefaultHeaders === false;
+    this.#options = init.agent.options;
+    checkParserOptions(this.#options);
+    // Its trailers' rule too, read by Node's own statements.
+    (this as Record<symbol, unknown>)[kUniqueHeaders] = parseUniqueHeadersOption(
+      this.#options.uniqueHeaders,
+    );
+    if (this.#options.setDefaultHeaders === false) this.#removed.add('connection');
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
@@ -222,16 +176,15 @@ export class ClientRequest extends EventEmitter {
     const agent = init.agent.agent;
     this.agent = agent;
     // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
-    this.shouldKeepAlive = Boolean(agent?.keepAlive) || Number.isFinite(agent?.maxSockets);
+    this.shouldKeepAlive = !agent || Boolean(agent.keepAlive) || Number.isFinite(agent.maxSockets);
     this[kAgentTimeout] = (agent?.options?.timeout as number) || 0;
     if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
       rewriteForProxiedHttp(this, init.agent.options);
-      this.#wirePath = String(this.path);
-      this.#wire = this.#withConnection(rawHeaderPairs(init.headers));
-      this.#headers.sent = true;
+      this.#calls?.push(['_implicitHeader']);
+      this.#render(rawHeaderPairs(init.headers), init.headers);
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
       if (headers) for (const key of Object.keys(headers)) this.#headers.set(key, headers[key]);
@@ -262,7 +215,12 @@ export class ClientRequest extends EventEmitter {
     const expect = this.#wire
       ? this.#wire.some(([name]) => name.toLowerCase() === 'expect')
       : this.#headers.get('expect');
-    if (expect) this.flushHeaders();
+    if (expect) {
+      this.#renderHeaders();
+      if (!this.#own) this.#sendHead();
+    }
+    // `:434`, after a head of the constructor.
+    if (!agent) this.shouldKeepAlive = false;
   }
 
   /** Bind exactly one transport exchange, from base creation or a direct socket. */
@@ -272,7 +230,7 @@ export class ClientRequest extends EventEmitter {
     tls: boolean,
     supplied?: ClientSocket,
   ) {
-    let refusal = given;
+    let refusal = given ?? this.#refusal;
     if (this.#minted !== null) {
       throw new NotImplementedError(
         'http.Agent.createConnection',
@@ -296,20 +254,23 @@ export class ClientRequest extends EventEmitter {
     return { socket, refusal };
   }
 
+  /** A connection to the server the request names, unused: its exchange goes there without bytes. */
+  #reaches(socket: unknown): boolean {
+    const local = this.protocol === 'http:' && isLoopbackHost(this.host);
+    return local && !this.#minted && socket instanceof Socket && socket.free;
+  }
+
+  /** The program gave a socket the platform did not open for this request. */
+  #isOwn(socket: unknown): socket is EventEmitter & { destroy(): void } {
+    // One wrapped around the platform's exchange has no bytes to carry.
+    return !this.#own && !this.#minted && carriesBytes(socket) && !this.#reaches(socket);
+  }
+
   #socketError(socket: unknown): Error | undefined {
-    if (socket instanceof Socket && socket.outside) {
-      socket.destroy();
-      return new NotImplementedError(
-        this.protocol === 'https:' ? 'tls.connect' : 'net.connect',
-        'expected an active HTTP request of the same protocol',
-      );
-    }
-    if (socket instanceof Socket) {
-      const local = this.protocol === 'http:' && isLoopbackHost(this.host);
-      if (local && !this.#minted && socket.free) return;
-      if (socket.raw) socket.destroy();
-    } else if (socket && socket === this.#minted) return;
-    else if (socket instanceof ClientSocket && !this.#minted)
+    if (this.#isOwn(socket) || this.#reaches(socket)) return;
+    if (this.#own) return socketRefusal('onSocket', 'the request has its socket');
+    if (socket && socket === this.#minted) return;
+    if (socket instanceof ClientSocket && !this.#minted)
       return socket.assignmentError(transportExchange.get(this)!);
     return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
@@ -318,36 +279,64 @@ export class ClientRequest extends EventEmitter {
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
       if (socket instanceof Socket && socket === this.#minted) return;
+      if (this.#isOwn(socket)) return void this.#carry(socket);
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
-      if (socket instanceof ClientSocket && !this.#minted)
-        this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
+      if (socket instanceof ClientSocket && !this.#minted) {
+        const given = this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
+        return void onSocket(this, socket, given.refusal);
+      }
       return void onSocket(this, socket as ClientSocket);
     }
     if (socket instanceof ClientSocket) return void onSocket(this, socket, err as Error);
-    deferTick(() => {
-      this.destroyed = true;
-      const close = (reason?: Error): void => {
-        this.emit('error', reason ?? err);
-        this._closed = true;
-        this.emit('close');
-      };
-      if (socket) {
-        const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
-        finished(stream.destroy(err), close);
-      } else close();
-    });
+    failWithoutExchange(this, socket, err);
+  }
+
+  #carry(socket: EventEmitter & { destroy(): void }): void {
+    this.#outside = socket instanceof Socket && socket.outside;
+    try {
+      if (this.#outside && this.#refusal) throw this.#refusal;
+      this.#own = httpParser().carry(
+        {
+          request: this,
+          options: this.#options,
+          removed: this.#removed,
+          head: () => {
+            this.#renderHeaders();
+            return this.#head;
+          },
+        },
+        socket,
+        this.#calls ?? [],
+      );
+    } catch (error) {
+      socket.destroy();
+      this.onSocket(undefined, error);
+    }
+    // The parser has its context.
+    this.#calls = this.#body = this.#bodyController = this.#frame = null;
   }
 
   /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
   _implicitHeader(): void {
+    this.#calls?.push(['_implicitHeader']);
     if (this.#wire !== null)
       throw new NotImplementedError(
         'http.ClientRequest._implicitHeader',
         'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
       );
+    this.#render(this.#headers.wire(), this.#headers.given());
+    this.#own?._implicitHeader();
+  }
+
+  #render(wire: [string, string][], given: unknown): void {
     this.#wirePath = String(this.path);
-    this.#wire = this.#withConnection(this.#headers.wire());
+    this.#wire = this.#withConnection(wire);
+    this.#head = [
+      `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
+      snapshot(given),
+      this.shouldKeepAlive,
+    ];
     this.#headers.sent = true;
   }
 
@@ -376,7 +365,8 @@ export class ClientRequest extends EventEmitter {
 
   /** Node: ended, and everything written is with the socket. */
   get writableFinished(): boolean {
-    return this.finished && !this.#outputHeld && !this.#connectWrites?.length;
+    if (this.#own) return this.#own.writableFinished;
+    return this.finished && !this.#outputHeld && !this.#writes.held;
   }
 
   setHeader(name: string, value: OutgoingHeaderValue): this {
@@ -416,11 +406,20 @@ export class ClientRequest extends EventEmitter {
 
   removeHeader(name: string): void {
     this.#headers.remove(name);
-    if (name.toLowerCase() === 'connection') this.#removedConnection = true;
+    this.#removed.add(name.toLowerCase());
   }
 
   /** Sends the headers now; a body the method or the head tells of streams after them, as `write()` does. */
   flushHeaders(): void {
+    if (this.#own) {
+      this.#own.flushHeaders();
+      return;
+    }
+    this.#calls?.push(['flushHeaders']);
+    this.#sendHead();
+  }
+
+  #sendHead(): void {
     this.#renderHeaders();
     if (!BODYLESS_BY_DEFAULT.has(this.method) || this.#tellsBody()) this.#ensureBody();
     this.#sent = true;
@@ -428,6 +427,7 @@ export class ClientRequest extends EventEmitter {
   }
 
   write(chunk: Chunk, encodingOrCb?: string | null | WriteCallback, cb?: WriteCallback): boolean {
+    if (this.#own) return this.#own.write(chunk, encodingOrCb, cb);
     const done = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
     const bytes = chunkBytes(chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb);
     if (this.finished || this.destroyed) {
@@ -437,6 +437,7 @@ export class ClientRequest extends EventEmitter {
       );
       return false;
     }
+    this.#calls?.push(['write', chunk, encodingOrCb, cb]);
     this.#renderHeaders();
     const ok = this.#enqueue(bytes);
     // A destroy before the socket's write completion drops the callback; a close
@@ -459,6 +460,10 @@ export class ClientRequest extends EventEmitter {
     encodingOrCb?: string | null | WriteCallback,
     endCb?: WriteCallback,
   ): this {
+    if (this.#own) {
+      this.#own.end(chunkOrCb, encodingOrCb, endCb);
+      return this;
+    }
     const finishCb =
       typeof chunkOrCb === 'function'
         ? chunkOrCb
@@ -482,6 +487,8 @@ export class ClientRequest extends EventEmitter {
       }
       return this;
     }
+    // Without the listener: it is on the request.
+    this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
     this.#renderHeaders();
     if (bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
     if (finishCb) this.once('finish', finishCb as () => void);
@@ -511,7 +518,7 @@ export class ClientRequest extends EventEmitter {
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
-      if (callback) this.#toSocket(callback);
+      if (callback) this.#writes.add(callback);
       return;
     }
     this.outputData.push({ callback });
@@ -520,49 +527,27 @@ export class ClientRequest extends EventEmitter {
 
   /** `_http_outgoing.js:1142`: the socket is assigned; what was buffered goes to it. */
   _flush(): void {
+    this.#calls = null;
+    if (this.#own) {
+      this.#own.flushTo();
+      return;
+    }
     const socket = this.socket;
     if (!socket?.writable) return;
     const output = this.outputData;
     this.outputData = [];
     this.#outputHeld = false;
-    for (const { callback } of output) if (callback) this.#toSocket(callback);
-    this.#connect(socket);
+    for (const { callback } of output) if (callback) this.#writes.add(callback);
+    this.#writes.connect(socket);
     this.#startDispatch();
-  }
-
-  /** The socket's write completion: once it has connected. */
-  #toSocket(callback: (err?: Error) => void): void {
-    if (this.#connectWrites) this.#connectWrites.push(callback);
-    else deferTask(callback);
-  }
-
-  /**
-   * `net.js` `_writeGeneric` while connecting: the writes go out at `'connect'`
-   * (an I/O completion, after every tick queued now), or fail at a `'close'`
-   * before it, after the request's own `'close'` handling.
-   */
-  #connect(socket: ClientSocket): void {
-    const take = (): ((err?: Error) => void)[] => {
-      const writes = this.#connectWrites ?? [];
-      this.#connectWrites = null;
-      return writes;
-    };
-    const onClose = (): void => {
-      for (const callback of take()) callback(socketClosedBeforeConnectionError());
-    };
-    socket.once('close', onClose);
-    loopTask(() => {
-      if (socket.destroyed) return;
-      socket.off('close', onClose);
-      for (const callback of take()) callback();
-    });
   }
 
   /** `_http_client.js:501` */
   abort(): void {
     if (this.aborted) return;
     this.aborted = true;
-    deferTick(() => this.emit('abort'));
+    // The queue of the socket's teardown.
+    rootStreamTick(() => this.emit('abort'));
     this.destroy();
   }
 
@@ -590,17 +575,49 @@ export class ClientRequest extends EventEmitter {
     listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    if (this.socket) this.socket.setTimeout(ms);
-    else this.once('socket', (socket) => (socket as ClientSocket).setTimeout(ms));
+    const arm = (socket: ClientSocket): void => {
+      if (socket.connecting) socket.once('connect', () => socket.setTimeout(ms));
+      else socket.setTimeout(ms);
+    };
+    if (this.socket) arm(this.socket);
+    else this.once('socket', arm as () => void);
     return this;
   }
 
   setNoDelay(noDelay?: unknown): void {
-    assertNoDelay('setNoDelay', noDelay);
+    this.#tune('setNoDelay', [noDelay], () => assertNoDelay('setNoDelay', noDelay));
   }
 
-  setSocketKeepAlive(enable?: unknown, _initialDelay?: unknown): void {
-    assertKeepAlive('setSocketKeepAlive', enable);
+  setSocketKeepAlive(enable?: unknown, initialDelay?: unknown): void {
+    const check = () => assertKeepAlive('setSocketKeepAlive', enable);
+    this.#tune('setKeepAlive', [enable, initialDelay], check);
+  }
+
+  #tune(method: string, args: unknown[], check: () => void): void {
+    if (!this.#own || this.#outside) this.#asks(check);
+    this.#own?.defer(method, args);
+    this.#calls?.push(['defer', method, args]);
+  }
+
+  addTrailers(headers: Parameters<OutgoingMessage['addTrailers']>[0]): void {
+    OutgoingMessage.prototype.addTrailers.call(this as never, headers);
+    if (this.#own) return;
+    this.#asks(() => {
+      throw new NotImplementedError(
+        'http.ClientRequest.addTrailers',
+        'fetch sends no request trailers',
+      );
+    });
+  }
+
+  /** Throws for what the platform's exchange cannot do; as its error while the request has no socket yet. */
+  #asks(check: () => void): void {
+    try {
+      check();
+    } catch (error) {
+      if (this.#minted || this.#own) throw error;
+      this.#refusal ??= error as Error;
+    }
   }
 
   #renderHeaders(): void {
@@ -609,8 +626,11 @@ export class ClientRequest extends EventEmitter {
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
   #withConnection(wire: [string, string][]): [string, string][] {
-    if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
-      wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
+    if (
+      !this.#removed.has('connection') &&
+      !wire.some(([name]) => name.toLowerCase() === 'connection')
+    )
+      wire.push(['Connection', this.agent && this.shouldKeepAlive ? 'keep-alive' : 'close']);
     return wire;
   }
 
@@ -660,7 +680,7 @@ export class ClientRequest extends EventEmitter {
     const ctrl = this.#bodyController;
     if (ctrl === null || this.#bodyClosed) return false;
     if (buf.byteLength > 0) {
-      this.#given += buf.byteLength;
+      this.#written += buf.byteLength;
       this.socket?.activity();
       ctrl.enqueue(buf);
     }
@@ -674,7 +694,7 @@ export class ClientRequest extends EventEmitter {
 
   /** The body has all its `Content-Length` says; without one only `end()` ends it. */
   #whole(): boolean {
-    return this.#given >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
+    return this.#written >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
   }
 
   #closeBody(): void {
@@ -707,20 +727,12 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
-    let url = connectionUrl(this.#url, this.#tls);
-    if (this.#wirePath !== this.#builtPath) {
-      // A rewritten `req.path` is the request target Node writes; fetch takes only origin-form.
-      if (!this.#wirePath.startsWith('/')) {
-        socket.destroy(
-          new NotImplementedError(
-            'http.request.path',
-            "the request target is not a path (a proxy agent's absolute form); fetch sends only origin-form",
-          ),
-        );
-        return;
-      }
-      // The connected origin; an unparseable URL fails in the transport, as unrewritten.
-      if (URL.canParse(url)) url = new URL(url).origin + this.#wirePath;
+    let url: string;
+    try {
+      url = requestUrl(this.#url, this.#tls, this.#wirePath, this.#builtPath);
+    } catch (error) {
+      socket.destroy(error as Error);
+      return;
     }
     let result: TransportResult;
     try {
@@ -765,19 +777,6 @@ export class ClientRequest extends EventEmitter {
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();
-    parserOnIncomingClient(socket, res, this.#keepsAlive(result.response));
-  }
-
-  /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */
-  #keepsAlive(response: Response): boolean {
-    const close = (value: string | null | undefined): boolean =>
-      value !== null && value !== undefined && /(?:^|,)\s*close\s*(?:,|$)/i.test(value);
-    if (close(response.headers.get('connection'))) return false;
-    // Nothing says where the body it stands for would end.
-    const framed = ['content-length', 'transfer-encoding'].some((n) => response.headers.has(n));
-    if (this.method === 'HEAD' && ![204, 304].includes(response.status) && !framed) return false;
-    return !(this.#wire ?? []).some(
-      ([name, value]) => name.toLowerCase() === 'connection' && close(value),
-    );
+    parserOnIncomingClient(socket, res, keepsAlive(this.method, this.#wire ?? [], result.response));
   }
 }

@@ -206,6 +206,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 | 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
+| 0705 | A request over a socket of the program's own is written and read by Node's client |
 
 ### service-worker
 

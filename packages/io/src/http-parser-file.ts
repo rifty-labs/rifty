@@ -1,0 +1,46 @@
+/**
+ * `http-parser.wasm` of `@riftydev/runtime-js` as `@riftydev/net` asks it (ADR-0705): net cannot import runtime-js.
+ */
+/** What Node's client takes from `node:http` of `@riftydev/net`. */
+export interface HttpParserHost {
+  /** Of the modules `node:http`'s messages stand on. */
+  readonly require: (id: string) => unknown;
+  readonly client: object;
+  readonly maxHeaderSize: number;
+}
+/** A `ClientRequest` as its exchange over a socket of the program's own takes it. */
+export interface CarriedRequest {
+  readonly request: object;
+  readonly options: Readonly<Record<string, unknown>>;
+  /** Lowercase names of headers taken off it. */
+  readonly removed: ReadonlySet<string>;
+  /** The first line, the headers as given and `shouldKeepAlive` then: rendered now unless they are. */
+  head(): readonly [first: string, headers: unknown, kept: boolean];
+}
+/** A call made before the socket came. */
+export type CarriedCall = readonly [
+  method: 'write' | 'end' | 'flushHeaders' | '_implicitHeader' | 'defer',
+  ...args: unknown[],
+];
+/** The writing half of that exchange, Node's `OutgoingMessage`. */
+export interface OwnSocketExchange {
+  readonly writableFinished: boolean;
+  write(...args: unknown[]): boolean;
+  end(...args: unknown[]): unknown;
+  flushHeaders(): void;
+  _implicitHeader(): void;
+  /** The request has its socket. */
+  flushTo(): void;
+  /** Calls the socket's `method` once it has connected. */
+  defer(method: string, args: readonly unknown[]): void;
+}
+/** Node's HTTP parser and the socket half of its client. */
+export interface HttpParserFile {
+  /** `require('_http_common')` */
+  readonly common: Record<string, unknown>;
+  /** `calls`: in order. */
+  carry(carried: CarriedRequest, socket: object, calls: readonly CarriedCall[]): OwnSocketExchange;
+  /** An agent's pool of such sockets, `freeSockets[name]`: one its request left, one for the next. */
+  keep(agent: object, socket: object, name: string, options: object, onError: () => void): void;
+  take(agent: object, name: string): object | undefined;
+}

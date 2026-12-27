@@ -10,7 +10,7 @@
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
 import { hasPortTable, isLoopbackHost, nodeNetwork, portOwner } from '@riftydev/io';
-import { isNodeUrl } from '@riftydev/io/internal';
+import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -18,8 +18,9 @@ import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
-import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
+import { ClientRequest } from './client-request.ts';
 import { socketRefusal } from './client-socket.ts';
+import type { ClientTransport, TransportResult } from './client-transport.ts';
 import {
   connRefusedError,
   isWebSocketUpgradeHeaders,
@@ -190,10 +191,6 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
-function unbracket(host: string): string {
-  return host.replace(/^\[(.*)\]$/, '$1');
-}
-
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
  * 3-arg form). A body streams, so `req.write()` chunk boundaries reach a local
@@ -215,11 +212,12 @@ export function requestWithAgent(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const fromUrl = typeof urlOrOpts === 'string' || isNodeUrl(urlOrOpts);
+  const url = typeof urlOrOpts === 'string' ? new URL(urlOrOpts) : urlOrOpts;
+  const fromUrl = isNodeUrl(url);
   const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
-    ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
-    : { ...urlOrOpts };
+    ? { ...urlHttpOptions(url), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
+    : { ...(url as RequestOptions) };
   if (httpsAgent) opts._defaultAgent = httpsAgent();
   const create = httpsAgent ? secure['node:https:request'] : createRequest;
   return create(opts, globalAgent, readEnv, cb);
@@ -330,28 +328,6 @@ function resolveAgent(opts: RequestOptions, globalAgent: () => unknown) {
 function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
   const { signal: _signal, ...rest } = opts;
   return { __proto__: null, ...rest, host, port };
-}
-
-/** Node urlToHttpOptions: own properties, then URL fields, then request overrides. */
-export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
-  const parsed = typeof url === 'string' ? new URL(url) : url;
-  const { hostname, pathname, port, username, password, search } = parsed;
-  const options = {
-    ...parsed,
-    protocol: parsed.protocol,
-    // Options with `href` and `protocol` pass for a URL, as in Node: the rest may be missing.
-    hostname: hostname && unbracket(hostname),
-    hash: parsed.hash,
-    search,
-    pathname,
-    path: `${pathname || ''}${search || ''}`,
-    href: parsed.href,
-    ...(port === '' ? {} : { port: Number(port) }),
-    ...(username || password
-      ? { auth: `${decodeURIComponent(username)}:${decodeURIComponent(password)}` }
-      : {}),
-  };
-  return options as RequestOptions;
 }
 
 export function get(

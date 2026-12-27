@@ -27,6 +27,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'sql-wasm.wasm'
       | 'amaro.wasm'
       | 'node-crypto.wasm'
+      | 'http-parser.wasm'
       | 'zlib.wasm'
       | 'brotli.wasm'
       | 'node-assert.js'

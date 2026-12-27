@@ -1,0 +1,160 @@
+{
+  "node": {
+    "version": "v24.16.0",
+    "url": "https://nodejs.org/dist/v24.16.0/node-v24.16.0.tar.xz",
+    "sha256": "2ff84a6de70b6165290111b0fc656ded1ad207a799816fe720cc7c31232df30f"
+  },
+  "toolchain": {
+    "release": "wasi-sdk-34",
+    "hosts": {
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-macos.tar.gz",
+        "sha256": "9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz",
+        "sha256": "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-linux.tar.gz",
+        "sha256": "f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971"
+      }
+    }
+  },
+  "binaryen": {
+    "release": "version_133",
+    "node": "v24.16.0",
+    "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-node.tar.gz",
+    "sha256": "3507aedecef25c46f2889530a7da304677e97122869274125f782b586cb508ab"
+  },
+  "build": {
+    "toolchain": "wasi-sdk 34.0 (llvm 23.1.0 895aa2c896ad, wasi-libc 2e6fb9d8ee0c) + wasm-opt version 133 (version_133)",
+    "inputs": {
+      "llhttp.h": "bd75fa96fd616565a236f61d733894be5beab6338aa23bcc77d9a9b28197447b",
+      "api.c": "0f8590206fe2f264db2825401b5fb856b979ee1363dc88b06f36dc9577afb941",
+      "http.c": "a1f2b23168f8e9b5bfa464c89027d3ca259fc649ae3d7e72bfff997d1aeb5d72",
+      "llhttp.c": "785862c39fcb8e2c1585778d55b4ec86a7044cf4cb158ff8054c2caedfc75648",
+      "callbacks.c": "fe5b0204d166342f45c222cd63a2ed86a7ae390acdda3f03864a15ae7122b5c2",
+      "node_http_parser.cc": "2122e4bafdcd1c3ceac10089b54e74d064e92718f1bc6f45991078c933eab6b0"
+    },
+    "flags": [
+      "--target=wasm32-wasip1",
+      "-mexec-model=reactor",
+      "-Oz",
+      "-DNDEBUG",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-I."
+    ],
+    "link": [
+      "-Wl,--no-entry",
+      "-Wl,--strip-debug",
+      "-Wl,--gc-sections",
+      "-Wl,--export=malloc",
+      "-Wl,--export=free",
+      "-Wl,--export=llhttp_execute",
+      "-Wl,--export=llhttp_finish",
+      "-Wl,--export=llhttp_pause",
+      "-Wl,--export=llhttp_resume",
+      "-Wl,--export=llhttp_resume_after_upgrade",
+      "-Wl,--export=llhttp_should_keep_alive",
+      "-Wl,--export=llhttp_get_error_pos",
+      "-Wl,--export=llhttp_get_error_reason",
+      "-Wl,--export=llhttp_get_http_major",
+      "-Wl,--export=llhttp_get_http_minor",
+      "-Wl,--export=llhttp_get_method",
+      "-Wl,--export=llhttp_get_status_code",
+      "-Wl,--export=llhttp_get_upgrade"
+    ],
+    "wasmOpt": [
+      "-Oz",
+      "--strip-debug",
+      "--strip-producers",
+      "--strip-target-features"
+    ],
+    "code": "79ea8ee8118c88a35b79df3049b3e4d12c23b127cc32cee5a48ebb05cd348aa6"
+  },
+  "wasm": {
+    "bytes": 78245,
+    "sha256": "55960bc1ed20c35b8b49ca7ef8ce204af7f5881c2880ffad63e98636449ebd81"
+  },
+  "licence": "11dbd9c05e5424ff5f03980f1d39941fa09cc942bf1bc9ffdb27fba1e5d390f3",
+  "lib": {
+    "esbuild": "0.28.0",
+    "sources": {
+      "lib/internal/freelist.js": "86011a0ec68a26f52a139cde807c3de703c240d5f721558b92d647562ee92af2",
+      "lib/_http_client.js": "1ee78a7b5d751d98e6bb26a83a0e0d2f4058d8d96934f89354e142b15b6b14aa",
+      "lib/_http_common.js": "8d30323f5a0b01cb521de0ddde56ed374c063171f8346d0992ba653f36741879",
+      "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429"
+    },
+    "modules": {
+      "_http_client": "selected",
+      "_http_common": "whole",
+      "internal/freelist": "whole"
+    },
+    "bindings": {
+      "_http_incoming": [
+        "_addHeaderLines",
+        "httpVersion",
+        "httpVersionMajor",
+        "httpVersionMinor",
+        "joinDuplicateHeaders",
+        "method",
+        "statusCode",
+        "statusMessage",
+        "upgrade",
+        "url"
+      ],
+      "diagnostics_channel": [
+        "channel"
+      ],
+      "internal/assert": [],
+      "internal/async_hooks": [
+        "defaultTriggerAsyncIdScope"
+      ],
+      "internal/errors": [
+        "ConnResetException"
+      ],
+      "internal/http": [
+        "checkShouldUseProxy",
+        "getNextTraceEventId",
+        "isTraceHTTPEnabled",
+        "kNeedDrain",
+        "kOutHeaders",
+        "kProxyConfig",
+        "traceBegin",
+        "traceEnd"
+      ],
+      "internal/options": [
+        "getOptionValue"
+      ],
+      "internal/perf/observe": [
+        "hasObserver",
+        "startPerf",
+        "stopPerf"
+      ],
+      "internal/util/debuglog": [
+        "debuglog"
+      ],
+      "rifty/client-connection": [
+        "emitRequestTimeout",
+        "kError",
+        "listenSocketTimeout"
+      ],
+      "stream": [
+        "addAbortSignal",
+        "finished"
+      ],
+      "timers": [
+        "setImmediate"
+      ]
+    },
+    "internalBindings": [
+      "http_parser"
+    ],
+    "hostGlobals": [
+      "arguments",
+      "undefined"
+    ]
+  }
+}

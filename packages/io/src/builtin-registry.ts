@@ -10,6 +10,7 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import type { HttpParserFile, HttpParserHost } from './http-parser-file.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
 export type BuiltinFactory<T = unknown> = () => T;
@@ -148,6 +149,12 @@ export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
 export let readLinesInterface: (() => new (options: object) => object) | undefined;
 export function registerReadLines(get: NonNullable<typeof readLinesInterface>): void {
   readLinesInterface = get;
+}
+
+/** Node's HTTP parser, read at its first call (`http-parser-file.ts`): base registers it, `node:http` asks. */
+export let loadHttpParser: ((host: HttpParserHost) => HttpParserFile) | undefined;
+export function registerHttpParser(load: NonNullable<typeof loadHttpParser>): void {
+  loadHttpParser = load;
 }
 
 /** A realm's web streams: Node's (ADR-0613) or their absence's stand-ins (ADR-0621). */

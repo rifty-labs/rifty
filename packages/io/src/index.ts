@@ -112,6 +112,8 @@ export {
   connectHttpTls,
   registerReadLines,
   readLinesInterface,
+  registerHttpParser,
+  loadHttpParser,
   registerWebStreams,
   webStreams,
   type WebStreamsPart,
@@ -124,6 +126,13 @@ export {
   type BuiltinFactory,
   type BuiltinGroup,
 } from './builtin-registry.ts';
+export type {
+  CarriedCall,
+  CarriedRequest,
+  HttpParserFile,
+  HttpParserHost,
+  OwnSocketExchange,
+} from './http-parser-file.ts';
 export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {

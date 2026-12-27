@@ -127,7 +127,8 @@ After `res.destroy(); res.write('x', cb)`, an unread request emits
 
 A client request publishes nothing on `diagnostics_channel`: Node's `http.client.request.created`,
 `.start`, `.error` and `http.client.response.finish` (2026-12-25), so Sentry opens no span for an
-outgoing `http.request`. The server's three are Node's (parity `http/server-diagnostics-channels`).
+outgoing `http.request`. Over a socket of the program's own (ADR-0705) `.error` and
+`http.client.response.finish` come, the other two do not. The server's three are Node's (parity `http/server-diagnostics-channels`).
 
 ## Next
 

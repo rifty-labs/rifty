@@ -1,8 +1,8 @@
 import { createSandbox } from '@riftydev/sdk';
 
 /**
- * Reads the copied `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-glob.js`, `node-assert.js`,
- * `node-domain.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, deflated and Brotli
+ * Reads the copied `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-glob.js`, `node-assert.js`,
+ * `node-domain.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, an HTTP method, deflated and Brotli
  * bytes, stripped types, a glob match, an assertion's message, a domain, a registration, a mapped line and a copied
  * tree, their values from Node 24.16.0.
  */
@@ -11,6 +11,7 @@ const { createPrivateKey, sign } = require('node:crypto')
 const der = Buffer.from('302e020100300506032b657004220420' + '01'.repeat(32), 'hex')
 const key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })
 console.log('packed-ed25519-' + sign(null, Buffer.from('packed'), key).toString('hex').slice(0, 16))
+console.log('packed-http-' + require('_http_common').methods.at(-1))
 console.log('packed-deflate-' + require('node:zlib').deflateSync('packed '.repeat(9)).toString('hex'))
 console.log('packed-brotli-' + require('node:zlib').brotliCompressSync('packed '.repeat(9)).toString('hex'))
 process.emitWarning = () => {}
@@ -29,7 +30,7 @@ fs.cpSync('packed-tree', 'packed-copy', { recursive: true })
 console.log('packed-copy-' + fs.readFileSync('packed-copy/in/a.txt', 'utf8'))
 `;
 export const PACKED_FILES =
-  'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-brotli-1b3e00f8053c64a93e574352c43d9140b9bc06\npacked-types-const a    = 1;\npacked-glob-true\npacked-assert-1 == 2\npacked-domain-1\npacked-hooks-function\npacked-line-3\npacked-copy-a';
+  'packed-ed25519-7a89898589ef27d4\npacked-http-QUERY\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-brotli-1b3e00f8053c64a93e574352c43d9140b9bc06\npacked-types-const a    = 1;\npacked-glob-true\npacked-assert-1 == 2\npacked-domain-1\npacked-hooks-function\npacked-line-3\npacked-copy-a';
 
 export async function proveCopiedToolchain(workerUrl: string): Promise<void> {
   const sandbox = await createSandbox({

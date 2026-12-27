@@ -81,6 +81,9 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   printed values as JSON. Read by the first `require('assert')`; `inspect`, the comparison and the error classes are the
   realm's. `assert(x)` quotes the line that ran, which V8 gives Node and no browser API gives: the realm's record of a
   script (ADR-0683, Corrections) has its text too.
+- 2026-12-27 — `http-parser.wasm` (77 KB, 25 KB gzipped): llhttp with Node's `_http_common.js` and the socket half of its
+  `_http_client.js` in the module's `rifty:lib` section, as `node-crypto.wasm` has them (ADR-0705). Read by the first
+  `http.request` over a socket of the program's own or `require('_http_common')`.
 - 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
   file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.

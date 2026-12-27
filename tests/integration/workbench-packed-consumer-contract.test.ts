@@ -49,6 +49,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './ipc/exec-sync-handler',
   './loader',
   './node-crypto.wasm',
+  './http-parser.wasm',
   './zlib.wasm',
   './brotli.wasm',
   './amaro.wasm',

@@ -138,6 +138,7 @@ export function workbenchWorkersPlugin(
         'quickjs.wasm',
         'amaro.wasm',
         'node-crypto.wasm',
+        'http-parser.wasm',
         'zlib.wasm',
         'brotli.wasm',
         'node-assert.js',

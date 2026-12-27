@@ -13,7 +13,7 @@ const DECLARED = {
     ...['closed', 'cork', 'errored', 'uncork', 'writableCorked'],
     ...['writableHighWaterMark', 'writableLength', 'writableNeedDrain', 'writableObjectMode'],
     // net/http-client-members: the http members.
-    ...['addTrailers', 'agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],
+    ...['agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],
     ...['maxHeaderSize', 'maxHeadersCount', 'maxRequestsOnConnectionReached', 'onSocket'],
     ...['outputSize', 'parser', 'sendDate', 'socketPath', 'strictContentLength'],
     ...['upgradeOrConnect', 'useChunkedEncodingByDefault'],

@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { urlHttpOptions } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import {
   URLConstructor,
@@ -34,15 +35,19 @@ export function fileURLToPath(u: URL | string): string {
   return fileURLToPathPosix(u);
 }
 
-/** ada's WHATWG host parser and `urlToHttpOptions` (owner: backlog node-url-legacy-format-and-helpers). */
+/** ada's WHATWG host parser (owner: backlog node-url-legacy-format-and-helpers). */
 function domainToASCII(..._args: unknown[]): never {
   throw new NotImplementedError('url.domainToASCII');
 }
 function domainToUnicode(..._args: unknown[]): never {
   throw new NotImplementedError('url.domainToUnicode');
 }
-function urlToHttpOptions(..._args: unknown[]): never {
-  throw new NotImplementedError('url.urlToHttpOptions');
+function urlToHttpOptions(url: URL): object {
+  if (url === null || (typeof url !== 'object' && typeof url !== 'function'))
+    throw Object.assign(new TypeError(invalidArgTypeMessage('url', 'object', url)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  return urlHttpOptions(url);
 }
 
 const { url: node } = legacy;

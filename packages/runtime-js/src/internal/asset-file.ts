@@ -1,5 +1,5 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
+ * Files a program's first use reads (`node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
  * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
@@ -27,6 +27,8 @@ const readNodeFile = ((): ReadFile | undefined => {
   return (hostBuiltinModule?.('node:fs') as { readFileSync: ReadFile } | undefined)?.readFileSync;
 })();
 const HostURL = URL;
+const { Module } = WebAssembly;
+const { customSections } = Module;
 const utf8 = new TextDecoder();
 const decode = utf8.decode.bind(utf8);
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
@@ -62,6 +64,14 @@ function read(url: string): BufferSource {
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
   return bytes;
+}
+
+/** A wasm file whose `rifty:lib` section is the JS over it. */
+export function wasmLibrary(bytes: BufferSource): [module: WebAssembly.Module, js: string] {
+  const module = new Module(bytes);
+  const [lib] = customSections(module, 'rifty:lib');
+  if (lib === undefined) throw new Error('not the file');
+  return [module, decode(lib)];
 }
 
 /** `open`'s value over the file's bytes, read now. A failure keeps nothing: the next call reads again. */

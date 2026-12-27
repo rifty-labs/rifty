@@ -43,6 +43,7 @@ export const SOURCE_LANES = new Set([
   'check:arch',
   'zlib-wasm:rebuild',
   'node-crypto:rebuild',
+  'node-http-parser:rebuild',
   'test:run',
   'test:parity',
 ]);
@@ -310,6 +311,7 @@ export const STAGES = {
     'check:amaro-drift',
     'check:node-source-map-drift',
     'check:node-crypto-drift',
+    'check:node-http-parser-drift',
     'check:vm-engine-drift',
     'check:module-hooks-drift',
     'check:fs-cp-drift',
@@ -362,6 +364,7 @@ export const STAGES = {
     'backlog:check',
     'zlib-wasm:rebuild', // ADR-0573: the pinned toolchain rebuilds the committed zlib.wasm bytes
     'node-crypto:rebuild', // ADR-0630: the same toolchain, node-crypto.wasm
+    'node-http-parser:rebuild', // ADR-0705: the same, http-parser.wasm
   ],
   test: ['test:run', 'test:parity'],
 };
@@ -397,6 +400,7 @@ export const PROCESS_BLIND = new Set([
   'check:amaro-drift',
   'check:node-source-map-drift',
   'check:node-crypto-drift',
+  'check:node-http-parser-drift',
   'check:vm-engine-drift',
   'check:module-hooks-drift',
   'check:fs-cp-drift',
@@ -443,6 +447,7 @@ export const PROCESS_BLIND = new Set([
   'check:sync-sha256-cores',
   'zlib-wasm:rebuild',
   'node-crypto:rebuild',
+  'node-http-parser:rebuild',
 ]);
 
 /** @type {Task[]} */

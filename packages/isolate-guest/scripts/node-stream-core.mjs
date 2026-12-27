@@ -1,7 +1,7 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
+ * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630), `http-parser.wasm` (ADR-0705),
  * `node-glob.js` and `node-assert.js` (ADR-0640), `node-domain.js` (ADR-0672), `vm-engine.js` (ADR-0654), `module-hooks.js`
  * (ADR-0652), `node-source-map.js` (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an
  * anchor it did not find exactly once fails the build.
@@ -21,6 +21,7 @@ const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const HTTP_PARSER = `${ROOT}packages/runtime-js/src/node-http-parser/load.ts`;
 const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts`;
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
 const DOMAIN = `${ROOT}packages/runtime-js/src/builtins/node-domain/from-file.ts`;
@@ -84,6 +85,14 @@ const LOADS = {
   // No file or network to read `node-crypto.wasm` from: keys and signatures are absent here.
   [NODE_CRYPTO]: () => ({
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
+    loader: 'ts',
+  }),
+  // Nor `http-parser.wasm`: a request over a program's own socket is refused by name.
+  [HTTP_PARSER]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const loadHttpParser = () => {
+        throw new NotImplementedError('http.HTTPParser', 'this host has no http-parser.wasm');
+      };\n`,
     loader: 'ts',
   }),
   // Nor `amaro.wasm`: TypeScript is refused by name (ADR-0680).

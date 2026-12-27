@@ -131,6 +131,7 @@ const SPEC = {
       './zlib-engine',
       './amaro.wasm',
       './node-crypto.wasm',
+      './http-parser.wasm',
       './zlib.wasm',
       './brotli.wasm',
       './node-assert.js',
@@ -162,6 +163,10 @@ const SPEC = {
       './node-crypto.wasm': {
         dev: './src/node-crypto/generated/node-crypto.wasm',
         published: './dist/node-crypto.wasm',
+      },
+      './http-parser.wasm': {
+        dev: './src/node-http-parser/generated/http-parser.wasm',
+        published: './dist/http-parser.wasm',
       },
       './node-source-map.js': {
         dev: './src/source-maps/generated/node-source-map.js',

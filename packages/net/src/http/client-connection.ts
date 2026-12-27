@@ -4,10 +4,22 @@
  * The socket is `client-socket.ts` (a transport exchange); what differs from
  * Node's parser is named where it happens.
  */
-import { nodeInternals, resistingOnceOptions } from '@riftydev/io';
+import {
+  type EventEmitter,
+  deferTask,
+  deferTick,
+  finished,
+  nodeInternals,
+  resistingOnceOptions,
+} from '@riftydev/io';
 import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
-import { type ClientSocket, loopTask, responseTick } from './client-socket.ts';
+import {
+  type ClientSocket,
+  loopTask,
+  responseTick,
+  socketClosedBeforeConnectionError,
+} from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
@@ -226,7 +238,7 @@ function tickOnSocket(req: ClientRequest, socket: ClientSocket): void {
 }
 
 /** `_http_client.js:945` */
-function emitRequestTimeout(this: ClientSocket): void {
+export function emitRequestTimeout(this: ClientSocket): void {
   const req = this._httpMessage;
   if (req) req.emit('timeout');
 }
@@ -286,6 +298,60 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket, failure?: Error): 
   }
   socket.destroy(failure ?? req[kError]);
   socket.finished((er) => destroy(er ?? failure ?? req[kError]));
+}
+
+/** `_http_client.js:981` for a request that got an error in place of an exchange. */
+export function failWithoutExchange(req: ClientRequest, socket: unknown, err: unknown): void {
+  deferTick(() => {
+    req.destroyed = true;
+    const close = (reason?: Error): void => {
+      req.emit('error', reason ?? err);
+      req._closed = true;
+      req.emit('close');
+    };
+    if (socket) {
+      const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
+      finished(stream.destroy(err), close);
+    } else close();
+  });
+}
+
+type WriteCallback = (err?: Error) => void;
+
+/** The write completions of a request's socket: held while it connects. */
+export class SocketWrites {
+  #held: WriteCallback[] | null = [];
+
+  get held(): number {
+    return this.#held?.length ?? 0;
+  }
+
+  add(callback: WriteCallback): void {
+    if (this.#held) this.#held.push(callback);
+    else deferTask(callback);
+  }
+
+  /**
+   * `net.js` `_writeGeneric` while connecting: the writes go out at `'connect'`
+   * (an I/O completion, after every tick queued now), or fail at a `'close'`
+   * before it, after the request's own `'close'` handling.
+   */
+  connect(socket: ClientSocket): void {
+    const take = (): WriteCallback[] => {
+      const writes = this.#held ?? [];
+      this.#held = null;
+      return writes;
+    };
+    const onClose = (): void => {
+      for (const callback of take()) callback(socketClosedBeforeConnectionError());
+    };
+    socket.once('close', onClose);
+    loopTask(() => {
+      if (socket.destroyed) return;
+      socket.off('close', onClose);
+      for (const callback of take()) callback();
+    });
+  }
 }
 
 function abortError(cause: unknown): Error {

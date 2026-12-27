@@ -2,11 +2,13 @@ import {
   type BuiltinGroup,
   bindNodeInternalsUtil,
   registerBuiltin,
+  registerHttpParser,
   setEncodingNameFormat,
   setReceivedInspect,
 } from '@riftydev/io';
 import { setInspectFileHref } from '@riftydev/io/internal';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
+import { loadHttpParser } from '../../node-http-parser/load.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
 import nodeConstants from '../constants.ts';
@@ -138,6 +140,7 @@ export const baseBuiltins: BuiltinGroup = {
     // Of the cwd, an absolute path: no guest-replaceable `path.resolve` step.
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
+    registerHttpParser(loadHttpParser);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

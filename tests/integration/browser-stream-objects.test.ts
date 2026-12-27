@@ -122,6 +122,7 @@ function getBundledRunner(): string {
   // Beside the bundle that reads them, as every host serves them (ADR-0640).
   for (const file of [
     'node-crypto/generated/node-crypto.wasm',
+    'node-http-parser/generated/http-parser.wasm',
     'zlib-engine/generated/zlib.wasm',
     'zlib-engine/generated/brotli.wasm',
     'builtins/node-domain/generated/node-domain.js',
