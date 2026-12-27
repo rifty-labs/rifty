@@ -250,7 +250,8 @@ type ExecPromise<Child> = Promise<ExecPromiseResult> & { child: Child };
 /** Node's `customPromiseExecFunction`: what `util.promisify(exec)` and `(execFile)` return. */
 export function definePromisified<Child>(name: string, original: unknown): void {
   const invoke = original as (...args: unknown[]) => Child;
-  const promisified = (...args: unknown[]): ExecPromise<Child> => {
+  // biome-ignore lint/complexity/useArrowFunction: Node's has a `prototype` and `new`.
+  const promisified = function (...args: unknown[]): ExecPromise<Child> {
     let resolvePromise!: (value: ExecPromiseResult) => void;
     let rejectPromise!: (reason: unknown) => void;
     const promise = new Promise<ExecPromiseResult>((resolve, reject) => {

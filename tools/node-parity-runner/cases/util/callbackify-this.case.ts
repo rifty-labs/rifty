@@ -2,6 +2,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
+  stdin: [],
   code: `
     const { callbackify } = require('node:util');
     const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -31,6 +33,17 @@ const c: ParityCase = {
       callbackify(late)((e, v) => seen.push(['thenable', v]));
       seen.push(['after the call']);
       await nextTurn();
+      const { AsyncLocalStorage } = require('node:async_hooks');
+      const als = new AsyncLocalStorage();
+      const inside = async () => { als.enterWith('the original'); await null; };
+      const asks = (name) => () => seen.push(['store', name, als.getStore()]);
+      als.run('the call', () => {
+        callbackify(inside)(asks('async'));
+        callbackify(late)(asks('thenable'));
+        callbackify(() => Promise.reject(new Error('no')))(asks('refused'));
+      });
+      await nextTurn();
+      seen.push(['store', 'after', als.getStore() ?? 'none']);
       const own = Object.assign((e, v) => seen.push(['own bind', v]), { bind: null });
       callbackify(async () => 'called')(own);
       await nextTurn();

@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
   code: `
-    const { promisify } = require('node:util');
+    const { callbackify, promisify } = require('node:util');
     class Counter {
       constructor(base) { this.base = base; }
       add(n, cb) { cb(null, this.base + n); }
@@ -67,6 +67,9 @@ const c: ParityCase = {
       const got = promisify(getter);
       const mark = Object.getOwnPropertyDescriptor(custom, promisify.custom);
       console.log('custom', got === custom, reads, mark.value === custom, mark.enumerable, mark.writable, mark.configurable);
+      for (const make of [promisify, callbackify])
+        for (const configurable of [true, false])
+          try { make(Object.defineProperty(() => {}, 'prototype', { get: () => ({}), configurable })); console.log('taken'); } catch (e) { console.log(e.name, e.message); }
       const Native = Promise;
       globalThis.Promise = class Other extends Native {};
       const answer = promisify((cb) => cb(null))();

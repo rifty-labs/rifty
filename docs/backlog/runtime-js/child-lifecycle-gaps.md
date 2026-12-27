@@ -106,6 +106,9 @@ matches the child's pid after 15 ms. Nested `spawn` prints true on all three.
 With `execFile` or `util.promisify(execFile)` Node prints true. Both rifty builds
 exit 0 with empty stdout, or print false if a 40 ms child timer holds them open.
 The child neither owns the grandchild's lifetime nor supplies its parent pid.
+`execFile` needs no Promise turn for it (PR #1833, 2026-12-27, in-process): `execFile('node', ['late.js'], cb)` or
+`promisify(execFile)` in the child's first turn, `late.js` printing after 50 ms: Node runs `cb`, rifty's child
+exits 0 before it. `exec` waits: `bindChildProcessBuiltin` (`child_process-exec.ts`) binds it, not `execFile`.
 
 A CJS dependency loaded through `module.createRequire` schedules
 `setTimeout(() => process.stdout.write(process.arch), 15)`. Node prints its CPU.

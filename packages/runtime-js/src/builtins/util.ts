@@ -2,7 +2,7 @@
  * Node-compatible `node:util` (subset). `inspect` and `format*` are Node's own
  * (`io/src/repl/inspect.ts`).
  */
-import { deferTick, primordials } from '@riftydev/io';
+import { NotImplementedError, deferTick, primordials } from '@riftydev/io';
 import {
   bindDebugProcess,
   debug,
@@ -12,7 +12,7 @@ import {
   stripVTControlCharacters,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
-import { type NodeStartupOptions, nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
@@ -21,6 +21,7 @@ import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
 import { createParseArgs } from './perf/parse-args.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
 import { publicNodeProcess } from './process-public.ts';
 import type { NodeProcess } from './process.ts';
@@ -267,15 +268,21 @@ export function promisify<T extends (...a: unknown[]) => unknown>(
 }
 
 /** An absent module's function: a read of its `prototype` throws its name (ADR-0621 §2). */
-function prototypeThrows(fn: object): boolean {
+function prototypeRefused(fn: object): boolean {
   const own = Object.getOwnPropertyDescriptor(fn, 'prototype');
-  return own?.get !== undefined && !own.configurable;
+  if (own?.get === undefined || own.configurable) return false;
+  try {
+    Reflect.apply(own.get, fn, []);
+    return false;
+  } catch (error) {
+    return error instanceof NotImplementedError;
+  }
 }
 
-/** The original's, for its wrapper; one whose `prototype` throws leaves the wrapper its own. */
+/** The original's, for its wrapper; an absent one leaves the wrapper its own `prototype`. */
 function ownDescriptors(original: object): PropertyDescriptorMap {
   const own = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
-  if (prototypeThrows(original)) Reflect.deleteProperty(own, 'prototype');
+  if (prototypeRefused(original)) Reflect.deleteProperty(own, 'prototype');
   return own;
 }
 
@@ -301,6 +308,8 @@ function falsyRejection(reason: unknown): Error {
   return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
 }
 
+type NodeCallback = (err: unknown, value?: unknown) => void;
+
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   original: T,
 ): (...args: unknown[]) => void {
@@ -308,10 +317,9 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   function callbackified(this: unknown, ...args: unknown[]): void {
     const last = args.pop();
     if (typeof last !== 'function') throw invalidArgType('last argument', 'function', last);
-    const cb = Reflect.apply(Function.prototype.bind, last, [this]) as (
-      err: unknown,
-      value?: unknown,
-    ) => void;
+    const bound = Reflect.apply(Function.prototype.bind, last, [this]) as NodeCallback;
+    const owner = sameRealmCallbacks();
+    const cb: NodeCallback = owner ? (...given) => owner.invoke(() => bound(...given)) : bound;
     // Node calls back on a tick.
     (Reflect.apply(original, this, args) as Promise<unknown>).then(
       (v) => deferTick(() => runNodeCallback(cb, null, v)),
@@ -328,7 +336,7 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
 
 type Deprecatable = (...args: unknown[]) => unknown;
 /** The codes a program has warned of: Node warns of each once. A started program has its own record. */
-const warnedCodes = new WeakMap<NodeStartupOptions, Set<string>>();
+const warnedCodes = new WeakMap<object, Set<string>>();
 
 /** Node's `internal/util.deprecate`: the program's warning, as the command line's flags have it. */
 export function deprecate<T extends Deprecatable>(
@@ -346,7 +354,7 @@ export function deprecate<T extends Deprecatable>(
       process.emitWarning(msg, code ?? 'DeprecationWarning', deprecated);
       return;
     }
-    const program = nodeStartupOptions();
+    const program = sameRealmCallbacks(process) ? process : nodeStartupOptions();
     const codes = warnedCodes.get(program) ?? new Set();
     warnedCodes.set(program, codes);
     if (codes.has(code)) return;
@@ -360,7 +368,7 @@ export function deprecate<T extends Deprecatable>(
   }
   if (modifyPrototype) {
     Object.setPrototypeOf(deprecated, fn);
-    if (!prototypeThrows(fn) && fn.prototype) deprecated.prototype = fn.prototype;
+    if (!prototypeRefused(fn) && fn.prototype) deprecated.prototype = fn.prototype;
     Object.defineProperty(deprecated, 'length', {
       ...Object.getOwnPropertyDescriptor(fn, 'length'),
     });

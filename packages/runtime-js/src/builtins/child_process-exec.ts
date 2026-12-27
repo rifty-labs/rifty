@@ -560,8 +560,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
           return name === 'execSync' ? result : trackOwnedChild(result, 'close');
         };
+        if (name === 'exec') definePromisified(name, bound.exec);
       }
-      definePromisified('exec', bound.exec);
       return bound;
     };
     const perf = createPerfHooks(localSetImmediate, localSetInterval, childProcess);

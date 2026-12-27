@@ -31,6 +31,11 @@ const c: ParityCase = {
       console.log(plain.length, plain.name, Object.getPrototypeOf(plain) === Function.prototype, new plain(4).v);
       const wide = Object.defineProperty((a) => a, 'length', { value: 7, writable: true, enumerable: true });
       console.log(JSON.stringify(Object.getOwnPropertyDescriptor(deprecate(wide, 'wide'), 'length')));
+      const bound = (get, configurable) => Object.defineProperty(Old.bind(null), 'prototype', { get, configurable });
+      const Bound = deprecate(bound(() => Old.prototype, false), 'bound', 'DEP_BOUND');
+      console.log(new Bound(5) instanceof Old, new Bound(5).v, Bound.prototype === Old.prototype);
+      for (const configurable of [true, false])
+        try { deprecate(bound(() => { throw new RangeError('own'); }, configurable), 'throws'); } catch (e) { console.log(e.name, e.message); }
       for (const name of ['one', 'two']) deprecate(() => {}, 'experimental ' + name, 'ExperimentalWarning')();
       await new Promise(setImmediate);
     })();
