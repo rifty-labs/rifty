@@ -31,7 +31,7 @@ export type NpmInstallHandler = (
 
 export type NpmScriptCommandDeps = Pick<
   NpmShellCommandDeps,
-  'vfs' | 'runScript' | 'mapInvocationContext' | 'toGuestPath' | 'relayed'
+  'vfs' | 'runScript' | 'mapInvocationContext' | 'toGuestPath' | 'relayed' | 'onProjectInstalled'
 >;
 
 /** Existing npm parsing/lifecycles for hosts whose installation has a separate owner. */
@@ -239,11 +239,12 @@ async function installProject(
   command: NpmInstallCommand,
 ): Promise<ShellCommandResult> {
   const installed = await install([...words.flags, ...words.operands], ctx, command);
-  const ignored = command === 'uninstall' || ctx.config.get('ignore-scripts');
-  if (deps.relayed || ignored || shellCommandExitCode(installed) !== 0) return installed;
+  if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
+    return installed;
   if (command === 'install' && words.operands.length > 0) return installed;
+  const ignored = ctx.config.get('ignore-scripts');
   const log = npmLog(ctx);
-  for (const event of PROJECT_SCRIPTS) {
+  for (const event of ignored ? [] : PROJECT_SCRIPTS) {
     // npm reads it before each: a script may have changed it.
     const manifest = await readManifest(deps.vfs, ctx.cwd);
     const line = await projectScript(deps.vfs, ctx.cwd, manifest, event);
@@ -258,6 +259,7 @@ async function installProject(
       return exit.code;
     }
   }
+  deps.onProjectInstalled?.(normalizePath(ctx.cwd));
   return installed;
 }
 

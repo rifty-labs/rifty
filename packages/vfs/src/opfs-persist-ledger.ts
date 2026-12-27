@@ -1,10 +1,61 @@
-import type { PersistOperation } from './opfs-drain-scheduler.ts';
-import type { PersistFailure, TrackedPersistFailure } from './opfs-sync-types.ts';
+import type { OpfsDrainScheduler, PersistOperation } from './opfs-drain-scheduler.ts';
+import type { IndexEntry } from './opfs-preload.ts';
+import {
+  PERSIST_REPORT_SAMPLE,
+  type PersistFailure,
+  type PersistFailureReport,
+  type TrackedPersistFailure,
+} from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
 
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
   readonly failures = new Map<string, TrackedPersistFailure>();
+
+  report(): PersistFailureReport {
+    const failures: PersistFailure[] = [];
+    for (const tracked of this.failures.values()) {
+      if (failures.length >= PERSIST_REPORT_SAMPLE) break;
+      failures.push(tracked.failure);
+    }
+    return {
+      failures,
+      total: this.failures.size,
+      anyFailure: (predicate) => {
+        for (const path of this.failures.keys()) if (predicate(path)) return true;
+        return false;
+      },
+    };
+  }
+
+  /** Re-admit paths, never old bytes. A delete heals a subtree: include even children
+   * healed individually since the refusal. Enqueue in one turn before batch capture. */
+  retryReplica(
+    matches: (path: string) => boolean,
+    index: ReadonlyMap<string, IndexEntry>,
+    scheduler: OpfsDrainScheduler,
+  ): void {
+    const replace = new Set<string>();
+    const entries = new Set<string>();
+    for (const [path, failure] of this.failures) {
+      if (!matches(path)) continue;
+      if (failure.subtreeSequence !== undefined || !index.has(path)) replace.add(path);
+      else entries.add(path);
+    }
+    if (replace.size) scheduler.enqueue('rm', [...replace]);
+    const subtrees = new Set(replace);
+    for (const path of subtrees) {
+      const children = index.get(path)?.children;
+      if (!children) continue;
+      for (const name of children) {
+        const child = `${path}/${name}`;
+        subtrees.add(child);
+        if (!replace.has(child)) entries.add(child);
+      }
+    }
+    for (const path of entries)
+      scheduler.enqueue(index.get(path)?.kind === 'dir' ? 'mkdir' : 'write', [path]);
+  }
 
   /** Replica: the paths the next batch captures again with its own (ADR-0682 §4) — a program went on
    * past its sync, so no later batch lands without them. Each heals with the ledger's own heal. */
