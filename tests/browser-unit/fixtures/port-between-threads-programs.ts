@@ -221,6 +221,22 @@ process.on('exit', () => console.log('exit'));
     }
     console.log(end, new Set(await Promise.all(closes)));
   }
+  // And one sent from the 'close' of another, whose thread has ended by then.
+  for (const end of ['process.exit()', 'terminate']) {
+    const worker = new Worker("require('node:worker_threads').parentPort.on('message', ({ port }) => { port.postMessage('up'); " + (end === 'terminate' ? '' : 'setTimeout(() => ' + end + ', 50);') + " })", { eval: true });
+    const exit = once(worker, 'exit');
+    const send = () => {
+      const { port1, port2 } = new MessageChannel();
+      worker.postMessage({ port: port2 }, [port2]);
+      return port1;
+    };
+    const first = send();
+    await once(first, 'message');
+    const closed = closing(first).then(() => closing(send())).then((how) => ['the next one', how]);
+    if (end === 'terminate') worker.terminate();
+    console.log(end, await closed);
+    await exit;
+  }
   process.exit(); // a port that never closed would hold it
 })();
 `,
