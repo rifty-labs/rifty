@@ -57,10 +57,12 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
+  const { stats } = seams.resolver;
   const nodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
+    stats,
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
     load(filename, parent, isMain) {
@@ -128,7 +130,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         return undefined;
       }
       const script = text.replace(/^#!.*/, '');
-      return compileCjsSource(this as CjsModule, script, filename, seams.deps());
+      return compileCjsSource(this as CjsModule, script, filename, seams.deps(), stats);
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

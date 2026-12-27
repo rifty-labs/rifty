@@ -286,7 +286,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         esm: false,
         lookup: lookup?.(),
       });
-      if (target.kind !== 'builtin') return realPath(target.path);
+      if (target.kind !== 'builtin') {
+        const { path, canonical } = target;
+        return canonical ? path : resolver.hasTwins ? realPath(path) : resolver.realFile(path);
+      }
       return request.startsWith('node:') ? request : target.id.slice(5);
     };
 

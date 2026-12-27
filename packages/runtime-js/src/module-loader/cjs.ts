@@ -28,6 +28,7 @@ import type { RequireResolve } from './require-resolve.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 import { rewriteScript } from './script-rewrite.ts';
+import type { StatCache } from './stat-cache.ts';
 
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
@@ -187,6 +188,7 @@ export function compileCjsSource(
   sourceText: string,
   filename: string,
   deps: CjsLoaderDeps,
+  stats?: StatCache,
 ): unknown {
   const require = deps.makeRequire(filename, moduleObject);
   const dynamicImport = createDynamicImport(filename, deps);
@@ -232,14 +234,11 @@ export function compileCjsSource(
 
   keepSourceMap(filename, sourceText, moduleObject);
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  return fn.call(
-    moduleObject.exports,
-    moduleObject.exports,
-    require,
-    moduleObject,
-    filename,
-    dirname(filename),
-  );
+  const { exports } = moduleObject;
+  stats?.begin();
+  const result = fn.call(exports, exports, require, moduleObject, filename, dirname(filename));
+  stats?.end();
+  return result;
 }
 
 // Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
