@@ -560,8 +560,8 @@ export function rejectionFrame(promise: unknown, reason: unknown): object | null
   if (cell.domains) return undefined;
   const frame = rejected.get(promise as object);
   if (frame !== undefined) return frame;
-  // Who takes it from here on took none of those left.
-  rejected.set(promise as object, null);
+  // Who takes it from here on took none of those left. The isolate host gives no promise.
+  if (isPromise(promise)) rejected.set(promise, null);
   return told(reason);
 }
 
