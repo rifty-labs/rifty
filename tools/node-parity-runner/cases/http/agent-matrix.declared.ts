@@ -26,8 +26,6 @@ interface Rule {
 
 /** The option a cell names: its last segment, without `=value`/`@condition`. */
 const last = (id: string): string => id.slice(id.lastIndexOf('/') + 1).replace(/[=@].*$/, '');
-const OWN_CONNECTIONS =
-  "the agent's own net.connect has no direct same-realm HTTP exchange for this destination (backlog net/http-agent-connect-intent)";
 const WHERE_NODE_CONNECTS =
   "decided at the base createConnection, on the options Node would connect with: the transport goes to the request's own target and cannot apply this option, so the connect is refused by name (ADR-0600)";
 
@@ -195,8 +193,8 @@ const RULES: readonly Rule[] = [
   {
     match: /^request\/loopback\/direct\/live-proxy$/,
     verdict: 'declared',
-    why: 'The registered proxy accepts a local connection, but its raw CONNECT write fails on the request.',
-    rifty: () => 'net.Socket.write,close 0 0',
+    why: 'The proxy accepts the connection; a CONNECT request on it is refused by name.',
+    rifty: () => 'net.Socket.write.CONNECT,close 0 0',
   },
   {
     match: /^request\/loopback\/direct\/lookup$/,
@@ -212,12 +210,6 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest._implicitHeader',
   },
   {
-    match: /^request\/loopback\/package\/socks-proxy-agent$/,
-    verdict: 'refused',
-    why: "socks-proxy-agent's own connect runs, as in Node, and reaches rifty's net.Socket, which has no socket to open (backlog net/http-agent-connect-intent)",
-    feature: () => 'net.Socket.connect',
-  },
-  {
     match: /^request\/egress\/package\/socks-proxy-agent$/,
     verdict: 'refused',
     why: "socks-proxy-agent's own connect runs, as in Node, and resolves the target first; rifty's dns.lookup is refused (backlog net/http-agent-connect-intent)",
@@ -228,13 +220,7 @@ const RULES: readonly Rule[] = [
     verdict: 'declared',
     why: 'The local proxy connection cannot carry CONNECT. Neither endpoint receives bytes.',
     rifty: () =>
-      'error NotImplementedError:Not implemented: net.Socket.write (an HTTP exchange cannot carry raw bytes) || proxy=none',
-  },
-  {
-    match: /^request\/(egress|loopback)\/package\/https-proxy-agent$/,
-    verdict: 'refused',
-    why: OWN_CONNECTIONS,
-    feature: () => 'net.connect',
+      'error NotImplementedError:Not implemented: net.Socket.write.CONNECT (a browser socket carries HTTP/1.1 only, as the page fetch can send it) || proxy=none',
   },
   {
     match: /^request\/egress\/override\/addRequest\+onSocket\(net\.connect\)$/,

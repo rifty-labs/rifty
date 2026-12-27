@@ -164,6 +164,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0683 | A module's rewrite keeps its lines, and one record gives its frames Node's columns and names |
 | 0684 | npm image carries the loader analysis of its files |
 | 0686 | An ES module is one instance per URL; its path stays its file |
+| 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 
 ### runtime-wasi
 
@@ -201,6 +202,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0671 | The processes of a project share a table of ports |
 | 0676 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
+| 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 
 ### service-worker
 
@@ -265,6 +267,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 | 0649 | Install scripts run inside the install, as npm runs them |
 | 0665 | npm's own Arborist decides the tree and writes the lock |
+| 0685 | Packages come from the registry of npm's settings, no key passes the proxy |
 
 ### playground
 
@@ -520,6 +523,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
+| 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 
 ## Superseded (removed)
 
@@ -600,6 +604,7 @@ superseded.
 | 0571 P2 (trailer version projected) | 0345 / note 2026-12-23 (§Corrections) | the trailer is compared as Node printed it |
 | 0601 §Decision 3 `process.version` `v24.0.0` | 0345 / note 2026-12-23 (§Corrections) | v24.16.0 |
 | 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
+| 0573 §7 Brotli stays loud | 0692 | it runs on every host over `brotli.wasm`; zstd stays loud |
 | 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0581 §1 «No source-map branch» | ADR-0670, note 2026-12-26 (§Corrections) | the default maps frames once a program turns source maps on |
 | 0632 §1 `--enable-source-maps` as a missing diagnostic | ADR-0670, note 2026-12-26 (§Corrections) | honoured |

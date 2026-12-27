@@ -9,9 +9,19 @@ export default {
   nodeFetch: true,
   code: `
     const http = require('node:http');
+    const net = require('node:net');
     const { once } = require('node:events');
     const { text } = require('node:stream/consumers');
     const names = ['Headers', 'Request', 'Response'];
+    // A DOM library's: it works, and its signal is of no class of Node's.
+    class AbortController {
+      signal = Object.assign(new EventTarget(), { aborted: false, reason: undefined });
+      abort(reason) {
+        Object.assign(this.signal, { aborted: true, reason });
+        this.signal.dispatchEvent(new Event('abort'));
+      }
+    }
+    const { AbortController: nodes } = globalThis;
     const kept = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
     const ops = {
       async get(url) {
@@ -31,6 +41,12 @@ export default {
         req.end('ody');
         const [res] = await once(req, 'response');
         return [res.headers['x-seen'], await text(res)];
+      },
+      async socket(url) {
+        const socket = net.connect(Number(new URL(url).port), '127.0.0.1');
+        socket.write('GET /s HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nx-a: 3\\r\\nConnection: close\\r\\n\\r\\n');
+        const answer = await text(socket);
+        return [answer.split('\\r\\n')[0], /x-seen: (.*)\\r/i.exec(answer)?.[1], answer.includes('GET/s')];
       },
     };
     (async () => {
@@ -54,6 +70,13 @@ export default {
         }
         for (const name of set) Object.defineProperty(globalThis, name, kept[name]);
       }
+      globalThis.AbortController = AbortController;
+      for (const [op, run] of Object.entries(ops)) {
+        let row;
+        try { row = await run(url); } catch (e) { row = [e.name, e.message]; }
+        console.log('AbortController', op, JSON.stringify(row));
+      }
+      globalThis.AbortController = nodes;
       server.closeAllConnections();
       server.close();
     })();

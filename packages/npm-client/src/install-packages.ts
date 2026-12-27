@@ -26,6 +26,7 @@ import {
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { assertNativeSupported, nativeSupported } from './native-gate.ts';
 import { normalizePackageBin } from './package-bin.ts';
+import { RegistryKeyRefusal } from './registry.ts';
 import { assertShimSupported, isPatched } from './shadow-shims.ts';
 import { extractPackageTarGz } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
@@ -76,7 +77,11 @@ export function createDownloads(
       ...{ name: packageName, version, resolved: resolved! },
       ...(integrity && { integrity }),
     };
-    const got: FetchAndUnpackResult = await slots.run(() => fetchAndUnpackToCache(spec, ctx));
+    // npm asks for an alias by its own name.
+    const getTarball = (url: string) => ctx.getTarball(url, name);
+    const got: FetchAndUnpackResult = await slots.run(() =>
+      fetchAndUnpackToCache(spec, { ...ctx, getTarball }),
+    );
     onPackage({ name, version, cacheHit: got.cacheHit });
     const files = await extractPackageTarGz(got.bytes).catch((error) => {
       if (error.code === 'EINVALIDPACKAGETAR' || error.name === 'NotImplementedError') throw error;
@@ -255,6 +260,7 @@ export async function installPackages(
         installed.add(node);
         continue;
       }
+      if (error instanceof RegistryKeyRefusal) throw error;
       const patched = [...node.edgesIn].find(
         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
       )?.from;

@@ -1,10 +1,4 @@
-import {
-  type NpmFlags,
-  joinFlagValues,
-  npmIgnoreScripts,
-  npmTreeOptions,
-  takeNpmFlags,
-} from './npm-config.ts';
+import { type NpmContext, npmTreeOptions } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
@@ -232,31 +226,40 @@ export function formatInstallDuration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
-/** Classify a leading-`-` install flag: which dep map it targets (or global),
- *  or the freshness escape hatch. */
+/** What an install does with an option, as `NpmWords` has it. */
 function installFlagKind(
   flag: string,
 ): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
-  if (flag === '-D' || flag === '--save-dev') return 'dev';
-  if (flag === '-S' || flag === '--save') return 'prod';
-  if (flag === '-E' || flag === '--save-exact') return 'exact';
-  if (flag === '-g' || flag === '--global') return 'global';
-  // The stale-window escape hatch (ADR-0216): forces a fresh server-side
-  // recompute AND bypasses pins/prefetch client-side (installer semantics).
-  if (flag === '--prefer-online') return 'prefer-online';
-  // They turn off reports this npm never prints.
-  if (/^--(?:no-(?:audit|fund|progress)|(?:audit|fund|progress)=false)$/.test(flag)) return 'no-op';
-  // A hint: a package the cache holds is not fetched again without it either.
-  if (flag === '--prefer-offline') return 'no-op';
-  // The one processor this npm installs for.
-  if (flag === '--cpu=wasm32') return 'no-op';
-  return 'unknown';
+  switch (flag) {
+    case '--save-dev':
+      return 'dev';
+    case '--save':
+      return 'prod';
+    case '--save-exact':
+      return 'exact';
+    case '--global':
+      return 'global';
+    // The stale-window escape hatch (ADR-0216): forces a fresh server-side
+    // recompute AND bypasses pins/prefetch client-side (installer semantics).
+    case '--prefer-online':
+      return 'prefer-online';
+    // They turn off reports this npm never prints.
+    case '--no-audit':
+    case '--no-fund':
+    case '--no-progress':
+    // A hint: a package the cache holds is not fetched again without it either.
+    case '--prefer-offline':
+    // The one processor this npm installs for.
+    case '--cpu=wasm32':
+      return 'no-op';
+    default:
+      return 'unknown';
+  }
 }
 
 export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
-  readonly flags: NpmFlags;
   /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
   readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
@@ -269,64 +272,60 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
+/** `args`: the options and operands of `NpmWords`. */
 export function parseNpmInstallRequest(
-  specs: readonly string[],
+  args: readonly string[],
   command: NpmInstallCommand | undefined,
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
   let saveExact = false;
-  const pkgSpecs: string[] = [];
-  const { flags, rest } = takeNpmFlags(specs);
-  for (const spec of joinFlagValues(rest)) {
-    if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
-    if (spec.startsWith('-')) {
-      const kind = installFlagKind(spec);
-      if (kind === 'global') {
-        return {
-          status: 'rejected',
-          message:
-            "npm: global installs aren't supported in the browser sandbox — install into the project instead\n",
-        };
-      }
-      if (kind === 'dev') target = 'devDependencies';
-      else if (kind === 'prefer-online') prefer = 'online';
-      else if (kind === 'exact') saveExact = true;
-      else if (kind === 'unknown') {
-        return {
-          status: 'rejected',
-          message: `npm: flag '${spec}' not supported (M9 scope)\n`,
-        };
-      }
-      // -S/--save keeps npm's existing dependency section.
-      continue;
+  const operands = args.filter((arg) => !arg.startsWith('-'));
+  for (const flag of args) {
+    if (!flag.startsWith('-')) continue;
+    if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(flag)) continue;
+    const kind = installFlagKind(flag);
+    if (kind === 'global') {
+      return {
+        status: 'rejected',
+        message:
+          "npm: global installs aren't supported in the browser sandbox — install into the project instead\n",
+      };
     }
-    pkgSpecs.push(spec);
+    if (kind === 'dev') target = 'devDependencies';
+    else if (kind === 'prefer-online') prefer = 'online';
+    else if (kind === 'exact') saveExact = true;
+    else if (kind === 'unknown') {
+      return {
+        status: 'rejected',
+        message: `npm: flag '${flag.split('=')[0]}' not supported (M9 scope)\n`,
+      };
+    }
+    // --save keeps npm's existing dependency section.
   }
-  if (command === 'uninstall') assertUninstallArguments(pkgSpecs);
+  if (command === 'uninstall') assertUninstallArguments(operands);
   return {
     status: 'ready',
     request: {
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      flags,
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       ...(command === 'ci' ? { ci: true as const } : {}),
-      packageSpecs: command === 'ci' ? [] : pkgSpecs,
+      packageSpecs: command === 'ci' ? [] : operands,
     },
   };
 }
 
 async function runInstall(
   command: NpmInstallCommand,
-  specs: string[],
-  ctx: CommandContext,
+  args: readonly string[],
+  ctx: NpmContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
 ): Promise<number> {
-  const parsed = parseNpmInstallRequest(specs, command);
+  const parsed = parseNpmInstallRequest(args, command);
   if (parsed.status === 'rejected') {
     ctx.stderr.write(parsed.message);
     return 1;
@@ -345,7 +344,7 @@ async function runInstall(
           identity: installArtifactIdentityForTier(deps.runtimeTier),
         };
       },
-      argv: specs,
+      argv: args,
       command,
       context: ctx,
       ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
@@ -370,12 +369,22 @@ async function runInstall(
   }
 }
 
+async function withProjectRegistry(
+  ctx: NpmContext,
+  deps: NpmInstallOperationDeps,
+): Promise<Omit<NpmInstallOperationDeps, 'registry'> & Pick<InstallOptions, 'registry'>> {
+  if (deps.registry === undefined) return deps;
+  const { installRegistry } = await import('./npm-registries.ts');
+  const { registry, common } = await installRegistry(deps.vfs, ctx, deps.registry);
+  return common ? { ...deps, registry } : { ...deps, registry, resolverUrl: undefined };
+}
+
 /** The only npm tree-mutation path. The package authority owns FIFO order,
  * demotion, session activity, and promotion; this operation owns npm behavior. */
 export async function executeNpmInstallOperation(
   request: ParsedNpmInstallRequest,
-  ctx: CommandContext,
-  deps: NpmInstallOperationDeps,
+  ctx: NpmContext,
+  hostDeps: NpmInstallOperationDeps,
   execution?: PackageInstallExecution,
 ): Promise<
   | {
@@ -391,6 +400,8 @@ export async function executeNpmInstallOperation(
   const { target, prefer, packageSpecs: pkgSpecs } = request;
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
+  const { config } = ctx;
+  const deps = await withProjectRegistry(ctx, hostDeps);
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
 
@@ -455,8 +466,8 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.flags['ignore-scripts']);
-  const npmOptions = await npmTreeOptions(deps.vfs, ctx, request.flags);
+  const ignoreScripts = !!config.get('ignore-scripts');
+  const npmOptions = npmTreeOptions(config);
   const nothingToInstall =
     !request.ci &&
     pkgSpecs.length === 0 &&

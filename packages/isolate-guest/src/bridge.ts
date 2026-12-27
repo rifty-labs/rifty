@@ -6,7 +6,8 @@
  * `functions` in its own callback type.
  */
 import { randomBytes } from 'node:crypto';
-import type { HostFunctions } from './contract.ts';
+import { readFileSync } from 'node:fs';
+import { GUEST_ASSETS, type HostFunctions } from './contract.ts';
 import { createSubtleHost } from './subtle-host.ts';
 
 const MAX_TIMER = 2 ** 31 - 1;
@@ -36,6 +37,24 @@ function guard<A extends unknown[], R>(name: string, fn: (...args: A) => R): (..
       return refuse(`${name} failed`);
     }
   };
+}
+
+/** Read once in the host's process, at the first guest that asks. */
+const assets = new Map<string, Uint8Array>();
+function asset(name: unknown): Uint8Array {
+  // The guest's string is only compared: the path is made from the list's own.
+  const file = GUEST_ASSETS.find((known) => known === name);
+  if (file === undefined) refuse('asset: no such file');
+  let bytes = assets.get(file);
+  if (bytes === undefined) {
+    try {
+      bytes = readFileSync(new URL(`./${file}`, import.meta.url));
+    } catch {
+      refuse(`asset: ${file} is not beside the bridge's module`);
+    }
+    assets.set(file, bytes);
+  }
+  return new Uint8Array(bytes);
 }
 
 /** What the embedder does with validated calls. */
@@ -188,6 +207,7 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       const { rss, heapTotal, heapUsed, external, arrayBuffers } = usage;
       return Float64Array.of(rss, heapTotal, heapUsed, external, arrayBuffers);
     }),
+    asset: guard('asset', asset),
   };
   return {
     functions,
