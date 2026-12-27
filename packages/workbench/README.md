@@ -55,6 +55,13 @@ with compatible resource headers). If SW scope extends above its directory,
 set `Service-Worker-Allowed` to the intended scope. Existing deployment URL/scope
 options still apply. The packed consumer fixture is a complete copy/serve example.
 
+**A site with a login opens Workbench on a separate site**: another registrable
+domain, not another port or a subdomain. Guest code runs on the page's origin, and
+its `WebSocket` takes the cookies of the page's user, `HttpOnly` and
+`SameSite=Strict` too, to that origin, to its other ports and to the rest of its
+domain. `fetch`, `node:http` and `node:net` send none. As a second defence the
+site's server checks the `Origin` of each `WebSocket` handshake.
+
 Custom bundler deployments remain supported only when every worker entry
 (`@riftydev/workbench/owner-worker`, `@riftydev/workbench/kernel-worker`,
 `@riftydev/workbench/node-worker`, `@riftydev/workbench/dev-server-worker`, and

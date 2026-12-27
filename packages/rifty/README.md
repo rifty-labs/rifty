@@ -49,6 +49,14 @@ CPU, memory, spawn, or egress quotas. See the
 [trust model](https://github.com/rifty-labs/rifty/blob/main/docs/public/trust-model.md)
 for the current boundary.
 
+**A site with a login opens rifty on a separate site**: another registrable
+domain, not another port or a subdomain. Guest code runs on the page's origin. Its
+`WebSocket` takes the cookies of the page's user, `HttpOnly` and `SameSite=Strict`
+too, to that origin, to its other ports and to the rest of its domain; without COI
+its `XMLHttpRequest` and `EventSource` take them as well. `fetch`, `node:http` and
+`node:net` send none. As a second defence the site's server checks the `Origin` of
+each `WebSocket` handshake.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
