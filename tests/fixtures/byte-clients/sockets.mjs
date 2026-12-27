@@ -53,6 +53,15 @@ if (mode === 'server') {
         resolve();
       }),
     );
+  const kept = net.connect(port, 'localhost').setEncoding('latin1');
+  for (const time of ['first', 'second']) {
+    let text = '';
+    kept.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+    while (!text.includes('\r\n0\r\n\r\n') && !text.endsWith('late'))
+      text += (await once(kept, 'data'))[0];
+    console.log(time, 'answer on one connection');
+  }
+  kept.destroy();
   const idle = net.connect(port, 'localhost', () => child.kill()).resume();
   await once(idle, 'end');
   console.log('the end of its server');
