@@ -609,6 +609,20 @@ of one command start go one at a time. `npm install` and `npm ci` run install sc
 `toolchain.install` refuses a package that has some. Unsupported specs and flags retain their
 existing loud errors.
 
+### Git over a CORS proxy
+
+Pass a trusted smart-HTTP proxy in the command environment. It can see the
+repository login. A command prefix overrides this value. Empty disables the proxy.
+
+```ts
+const result = await project.run('git clone https://github.com/owner/repo', {
+  env: { RIFTY_GIT_CORS_PROXY: 'https://proxy.example' },
+}).completion;
+```
+
+Clone saves the proxy address in `http.corsProxy` for later fetches.
+If the proxy requires a login, supply it again on each call.
+
 ### Agent files and commands without COI
 
 ```ts
