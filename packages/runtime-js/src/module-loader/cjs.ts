@@ -1,5 +1,7 @@
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
+import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
+import { setScriptText } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
@@ -88,8 +90,11 @@ export interface CjsLoaderDeps {
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
-  /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
-  precomputedCjs?(source: string): CjsAnalysis | undefined;
+  /**
+   * Taken once: whether `source` is what the default `.js` hook has just read of the file, with the
+   * analysis computed ahead for it (`ResolvedModule.analysis`).
+   */
+  justRead?(source: string): { readonly analysis: CjsAnalysis | undefined } | undefined;
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -218,7 +223,8 @@ export function compileCjsSource(
   ) => void;
 
   // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
-  const known = deps.precomputedCjs?.(sourceText);
+  const read = deps.justRead?.(sourceText);
+  const known = read?.analysis;
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
   const { source, shifts } = analyzedCjsSource(sourceText, analysis);
@@ -248,6 +254,8 @@ export function compileCjsSource(
     );
   }
 
+  // A file's text is read again when it is asked for; a hook's is nowhere else.
+  setScriptText(sourceURLOf(filename), read === undefined ? sourceText : sourceText.length);
   keepSourceMap(filename, sourceText, moduleObject);
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
   return fn.call(

@@ -1,0 +1,1 @@
+- New asset `node-assert.js` (12 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm`. A program's first `node:assert` reads it.

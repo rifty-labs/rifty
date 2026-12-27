@@ -47,7 +47,7 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
   global-leak check 20 (`distribution/isolate-guest-global-descriptors`); `util.getCallSites` 6
   (`runtime-js/util-surface-completions`); brotli/zstd 6 (`runtime-js/zlib-brotli-zstd`); `node:test` 4
   (`runtime-js/node-test-runner-built-in`); `assert.throws` with a RegExp 1
-  (`runtime-js/assert-throws-regexp-against-message`); `buffer.kMaxLength` patch 1
+  (since 2026-12-27 Node's own `assert`); `buffer.kMaxLength` patch 1
   (fixed: PR #743); `--expose-gc` and `test/common/gc.js` 2 (`exec` takes no Node
   flags; no item); `zlib.constants` read-only 1 (fixed in unit 3). Unit 3's parity rides on its own
   programs (`packages/isolate-host/tests/zlib-programs.test.ts`, `zlib-diff.test.ts`). Retry the trial

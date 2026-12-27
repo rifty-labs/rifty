@@ -24,6 +24,7 @@ import {
   type ModuleFiles,
   type ShiftedScripts,
   type SourceColumn,
+  parseIdentity,
   projectTrace,
   sourceColumn,
   sourceURLOf,
@@ -33,6 +34,19 @@ import { withoutNames } from './async-context-text.ts';
 
 /** An error's text over its CallSites; `undefined`: the default's. */
 export type StackFormat = (error: object, trace: readonly unknown[]) => string | undefined;
+/**
+ * What a script ran: its text, the length of its file's text, or a way to the text while the script
+ * lives.
+ */
+export type ScriptText = string | number | (() => string | undefined);
+/** A place of a script, line and column from 1 in its source. */
+export interface ErrorPlace {
+  /** A module's file, an ES module's URL. */
+  readonly name: string;
+  readonly line: number;
+  readonly column: number;
+  readonly text: ScriptText | undefined;
+}
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
 interface StackHookOwner {
@@ -47,6 +61,8 @@ interface StackHookOwner {
   /** Scripts whose columns a rewrite moved. */
   readonly shifted: ShiftedScripts;
   readonly modules: ModuleFiles;
+  readonly texts: Map<string, ScriptText>;
+  readonly placeOf: (error: object) => ErrorPlace | undefined;
   /** Undo a rewrite in the engine's message, which quotes the running text. */
   readonly messages: ((message: string) => string)[];
   readonly restoreMessage: (error: unknown) => void;
@@ -153,6 +169,17 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
+/** The text of the script named `url`; none: it is gone. */
+export function setScriptText(url: string, text: ScriptText | undefined): void {
+  if (text === undefined) owner.texts.delete(url);
+  else owner.texts.set(url, text);
+}
+
+/** V8's `getErrorSourcePositions`: the first frame of `error`, whose stack nothing has read. */
+export function errorPlace(error: object): ErrorPlace | undefined {
+  return owner.placeOf(error);
+}
+
 /**
  * Holds the slot's hook; the call gives it back to an accessor `Object.seal(Error)` made permanent.
  * `false`: `Error` is frozen, another hook stays.
@@ -195,6 +222,7 @@ export const nextScriptId = (): number => owner.scriptId();
 export function nameEvalScript(name: string, source: string, shifts: readonly number[]): string {
   const url = sourceURLOf(name);
   setModuleFrames(url, name, source, 0, shifts);
+  setScriptText(url, source);
   return url;
 }
 
@@ -218,6 +246,7 @@ function createOwner(): StackHookOwner {
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
+  const texts = new Map<string, ScriptText>();
   const messages: ((message: string) => string)[] = [];
   const hostHook: unknown = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.value;
   let lastScript = 0;
@@ -268,6 +297,35 @@ function createOwner(): StackHookOwner {
     configurable: true,
     value: ErrorPrepareStackTrace,
   } as PropertyDescriptor;
+
+  function placeOf(error: object): ErrorPlace | undefined {
+    const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+    let site: NodeJS.CallSite | undefined;
+    // V8's own CallSite: the text is the running one's, line for line the source's.
+    const take: StackHook = (_error, trace) => {
+      site = (trace as readonly NodeJS.CallSite[])[0];
+    };
+    if (!defineProperty(ErrorCtor, 'prepareStackTrace', { ...defaultSlot, value: take }))
+      return undefined;
+    try {
+      void (error as Error).stack;
+    } finally {
+      if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
+      else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
+    }
+    const url = site?.getScriptNameOrSourceURL();
+    const line = site?.getLineNumber();
+    const column = site?.getColumnNumber();
+    if (!url || !line || !column) return undefined;
+    // V8 counts a script's `columnOffset` in, on its first line, for the text it does not move.
+    const offset = line === 1 ? (parseIdentity(url)?.columnOffset ?? 0) : 0;
+    return {
+      name: modules.get(url) ?? url,
+      line,
+      column: (shifted.get(url)?.(line, column) ?? column) + offset,
+      text: texts.get(url),
+    };
+  }
 
   // --- ADR-0450: the accessor an offset script installs ---
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
@@ -329,6 +387,8 @@ function createOwner(): StackHookOwner {
   return {
     shifted,
     modules,
+    texts,
+    placeOf,
     messages,
     restoreMessage,
     scriptId: () => ++lastScript,

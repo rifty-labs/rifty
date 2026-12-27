@@ -7,6 +7,7 @@
 import {
   addMessageRewrite,
   restoreMessage,
+  setScriptText,
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
@@ -21,8 +22,9 @@ import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope
 import { hostScriptSourceURL } from './script-offsets.ts';
 import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
 
-/** The two rewrites of a script, last first. */
+/** The two rewrites of a script, last first, and its text. */
 interface Columns {
+  readonly text: string;
   readonly edits: Int32Array;
   readonly shifts: Int32Array;
 }
@@ -58,8 +60,11 @@ function editedColumn(columns: Int32Array, line: number, column: number): number
     : column - end + (columns[edit + 4] as number);
 }
 
-/** A script's columns live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
-const ended = new FinalizationRegistry<string>((url) => setSourceColumn(url, undefined));
+/** A script's columns and text live as long as its closures, which hold them (`RUNNER_NAMES.columns`). */
+const ended = new FinalizationRegistry<string>((url) => {
+  setSourceColumn(url, undefined);
+  setScriptText(url, undefined);
+});
 
 function sourceColumnOf(columns: Columns) {
   const held = new WeakRef(columns);
@@ -95,7 +100,7 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
   } catch (error) {
     throw unknownSyntax(code, error, script);
   }
-  const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
+  const columns = { text: code, edits: source.columns, shifts: Int32Array.from(shifts) };
   const url =
     script &&
     hostScriptSourceURL(
@@ -105,7 +110,11 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
       script.columnOffset ?? 0,
       sourceColumnOf(columns),
     );
-  if (url !== undefined) ended.register(columns, url);
+  if (url !== undefined) {
+    const held = new WeakRef(columns);
+    setScriptText(url, () => held.deref()?.text);
+    ended.register(columns, url);
+  }
   const { quoted } = source;
   const helpers = source.helpers.map(([kind, name]) => helperSource(kind, name, quoted.has(name)));
   // Read as it is, unless the code also assigns to it: the scope object lets nothing change it.

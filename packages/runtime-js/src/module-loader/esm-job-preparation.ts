@@ -1,5 +1,5 @@
 import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
-import { setModuleFrames } from '../internal/error-stack-hook.ts';
+import { setModuleFrames, setScriptText } from '../internal/error-stack-hook.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
@@ -141,6 +141,8 @@ function compileEsmBody(
   const url = urlOf(resolved);
   const name = sourceURLOf(url);
   setModuleFrames(name, url, resolved.source, head.length, columnShifts);
+  // Its job holds the text anyway.
+  setScriptText(name, resolved.source);
   try {
     const factory = indirectEval(`${head}${body}\n${close}})})\n//# sourceURL=${name}`);
     return scope ? (...values: unknown[]) => factory(...values, scope) : factory;

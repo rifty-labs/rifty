@@ -460,7 +460,7 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
   return `${head}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
 }
 
-function parseIdentity(url: unknown): ScriptIdentity | undefined {
+export function parseIdentity(url: unknown): ScriptIdentity | undefined {
   if (typeof url !== 'string' || !apply(StringPrototypeStartsWith, url, [SCHEME])) return undefined;
   const match = apply(RegExpPrototypeExec, IDENTITY_RE, [url]) as RegExpExecArray | null;
   if (!match) return undefined;

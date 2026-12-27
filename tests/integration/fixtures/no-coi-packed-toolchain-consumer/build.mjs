@@ -43,6 +43,7 @@ for (const name of [
   'zlib.wasm',
   'node-crypto.wasm',
   'amaro.wasm',
+  'node-assert.js',
   'node-domain.js',
   'node-glob.js',
   'vm-engine.js',

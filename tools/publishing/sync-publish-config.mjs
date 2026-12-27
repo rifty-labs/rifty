@@ -129,6 +129,7 @@ const SPEC = {
       './amaro.wasm',
       './node-crypto.wasm',
       './zlib.wasm',
+      './node-assert.js',
       './node-domain.js',
       './node-glob.js',
       './vm-engine.js',
@@ -160,6 +161,10 @@ const SPEC = {
       './zlib.wasm': {
         dev: './src/zlib-engine/generated/zlib.wasm',
         published: './dist/zlib.wasm',
+      },
+      './node-assert.js': {
+        dev: './src/builtins/node-assert/generated/node-assert.js',
+        published: './dist/node-assert.js',
       },
       './node-domain.js': {
         dev: './src/builtins/node-domain/generated/node-domain.js',

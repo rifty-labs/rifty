@@ -13,6 +13,7 @@ export const INTERNALS = {
     'codes',
     'genericNodeError',
     'hideStackFrames',
+    'isErrorStackTraceLimitWritable',
     'isStackOverflowError',
     'kEnhanceStackBeforeInspector',
   ],
@@ -43,11 +44,14 @@ export const INTERNALS = {
 };
 /** `internal/errors` codes thrown. */
 export const CODES = [
+  'ERR_AMBIGUOUS_ARGUMENT',
   'ERR_ARG_NOT_ITERABLE',
+  'ERR_ASSERTION',
   'ERR_ASYNC_CALLBACK',
   'ERR_ASYNC_TYPE',
   'ERR_BROTLI_INVALID_PARAM',
   'ERR_BUFFER_TOO_LARGE',
+  'ERR_CONSTRUCT_CALL_REQUIRED',
   'ERR_FS_EISDIR',
   'ERR_HTTP_BODY_NOT_ALLOWED',
   'ERR_HTTP_CONTENT_LENGTH_MISMATCH',
@@ -91,6 +95,7 @@ export const CODES = [
   'ERR_STREAM_WRITE_AFTER_END',
   'ERR_SYSTEM_ERROR',
   'ERR_TRAILING_JUNK_AFTER_STREAM_END',
+  'ERR_UNAVAILABLE_DURING_EXIT',
   'ERR_UNHANDLED_ERROR',
   'ERR_UNKNOWN_ENCODING',
   'ERR_USE_AFTER_CLOSE',

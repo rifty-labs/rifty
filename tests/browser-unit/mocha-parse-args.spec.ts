@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
@@ -11,6 +12,22 @@ describe('sum', () => {
   it('fails', () => assert.equal(1, 2));
 });
 `;
+// Real Node v24.16.0's `npx mocha equal.test.js` of the same file, times dropped.
+const report = (name: string) =>
+  readFileSync(new URL(`../fixtures/assert-report/${name}`, import.meta.url), 'utf8');
+const FAILS = `const assert = require('node:assert');
+assert.deepStrictEqual({ port: 1, host: 'a' }, { port: 2, host: 'a' });
+`;
+/** Node v24.16.0's lines at a terminal; none of the colours into a file. */
+const DIFF = [
+  '\x1b[32m+ actual\x1b[39m \x1b[31m- expected\x1b[39m',
+  '',
+  '\x1b[39m  {',
+  "\x1b[39m    host: 'a',",
+  '\x1b[32m+\x1b[39m   port: 1',
+  '\x1b[31m-\x1b[39m   port: 2',
+  '\x1b[39m  }',
+].join('\n');
 // The bounds an 80 ms block forces on any host clock and timer.
 const MONITOR = `import { createHistogram, monitorEventLoopDelay } from 'node:perf_hooks';
 import inspector from 'node:inspector';
@@ -28,10 +45,12 @@ setTimeout(() => {
 }, 40);
 `;
 
-test('mocha 12 runs by its command line; histograms read as in Node', async ({ page }) => {
+test('mocha 12 runs by its command line and reports node:assert as in Node; histograms too', async ({
+  page,
+}) => {
   await gotoHarness(page);
   const result = await page.evaluate(
-    async ({ fixtureUrl, mochaTest, monitor, lockFile }) => {
+    async ({ fixtureUrl, mochaTest, asserts, fails, monitor, lockFile }) => {
       const fixture = (await import(/* @vite-ignore */ fixtureUrl)) as typeof SealedFixture;
       await fixture.openSealedWorkbenchFixture({
         workspaceId: 'mocha-parse-args',
@@ -49,6 +68,8 @@ test('mocha 12 runs by its command line; histograms read as in Node', async ({ p
             })}\n`,
             ...lockFile,
             '/test/sum.cjs': mochaTest,
+            '/equal.test.js': asserts,
+            '/fails.cjs': fails,
             '/monitor.mjs': monitor,
           },
           firstMaterialization: { kind: 'install' },
@@ -65,6 +86,9 @@ test('mocha 12 runs by its command line; histograms read as in Node', async ({ p
         return {
           grep: await run('npx mocha test/sum.cjs --reporter tap --fgrep adds'),
           all: await run('npx mocha test/sum.cjs -R tap'),
+          asserts: await run('npx mocha equal.test.js --no-color'),
+          terminal: await run('node fails.cjs'),
+          file: await run('node fails.cjs 2> report.txt; cat report.txt'),
           monitor: await run('node monitor.mjs -p 80 in.txt'),
         };
       } finally {
@@ -74,6 +98,8 @@ test('mocha 12 runs by its command line; histograms read as in Node', async ({ p
     {
       fixtureUrl: sealedWorkbenchFixtureUrl,
       mochaTest: MOCHA_TEST,
+      asserts: report('equal.test.js'),
+      fails: FAILS,
       monitor: MONITOR,
       lockFile: registryLockFile('/package-lock.json', 'bu-mocha'),
     },
@@ -85,6 +111,19 @@ test('mocha 12 runs by its command line; histograms read as in Node', async ({ p
   expect(result.all.exit, result.all.out).toBe(1);
   expect(result.all.out).toContain('not ok 3 sum fails');
   expect(result.all.out).toContain('# pass 2');
+  const text = (out: string) => out.replaceAll('\r', '');
+  // Node's own timers' frame, which rifty's timers have none of, and the times.
+  const lines = (out: string) =>
+    text(out)
+      .split('\n')
+      .filter((line) => !line.includes('processImmediate'))
+      .map((line) => line.replace(/ \(\d+ms\)/, ''));
+  expect(lines(result.asserts.out)).toEqual(lines(report('mocha.txt')));
+  expect(result.asserts.exit).toBe(10);
+  expect(result.terminal.exit).toBe(1);
+  expect(text(result.terminal.out)).toContain(DIFF);
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the colours themselves
+  expect(text(result.file.out)).toContain(DIFF.replaceAll(/\x1b\[\d+m/g, ''));
   // Node v24.16.0's readings of the same samples.
   expect(result.monitor.out.replaceAll('\r', '').trim()).toBe(
     [

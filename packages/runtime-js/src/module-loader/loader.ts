@@ -333,8 +333,10 @@ function createModuleLoaderCore(
   const stagePendingResolved = (resolved: ResolvedModule) => {
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
-  // What the default `.js` hook read with the text it compiles: valid for that text only.
-  let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
+  // What the default `.js` hook has just read, and its analysis: valid for that text only.
+  let pendingText:
+    | { readonly source: string; readonly analysis: CjsAnalysis | undefined }
+    | undefined;
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     if (hooks.active) {
       const { source, format } = hooks.loading.loadSource(module, filename);
@@ -358,7 +360,8 @@ function createModuleLoaderCore(
     detected = looked ? { ...resolved, source: text } : undefined;
     // Own only: a guest's `Object.prototype.analysis` is no record.
     const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
-    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
+    const script = text.replace(/^#!.*/, '');
+    pendingText = { source: script, analysis: script === resolved.source ? analysis : undefined };
     module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
@@ -423,10 +426,10 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
-    precomputedCjs(source: string): CjsAnalysis | undefined {
-      const pending = pendingAnalysis;
-      pendingAnalysis = undefined;
-      return pending?.source === source ? pending.analysis : undefined;
+    justRead(source: string) {
+      const pending = pendingText;
+      pendingText = undefined;
+      return pending?.source === source ? pending : undefined;
     },
     // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
     get modulePrototype(): object {
