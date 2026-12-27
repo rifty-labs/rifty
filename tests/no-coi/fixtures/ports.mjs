@@ -37,9 +37,10 @@ const does = {
 const main = await serve(port, async (req, res) => {
   const what = req.url.slice(1);
   if (what === 'end') return res.end('end', () => process.exit(0));
-  if (what === 'again') {
+  if (what === 'again' || what === 'later') {
     res.end('again');
-    main.close(() => setTimeout(() => main.listen(Number(port)), 50));
+    const pause = what === 'again' ? 50 : 60_000;
+    main.close(() => setTimeout(() => main.listen(Number(port)), pause));
     return main.closeAllConnections();
   }
   res.end((await does[what]?.()) ?? (child ? 'child' : 'main'));

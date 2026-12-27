@@ -181,6 +181,29 @@ test('no-COI: each listener hears the ports in order, also where one stops the p
   expect(heard).toEqual([`${PORT + 7}`, '', 'reset']);
 });
 
+test('no-COI: the preview of `startBin` stays while its server is closed, whatever its port', async ({
+  page,
+}) => {
+  await open(page);
+  const status = await page.evaluate(async () => {
+    const { sandbox, next } = Reflect.get(globalThis, 'seen') as Seen;
+    const { previewUrl } = await sandbox.toolchain.startBin({
+      cwd: '/app',
+      binPath: '/app/node_modules/.bin/ports',
+      args: ['50263'],
+      port: 50_263,
+    });
+    await next();
+    await fetch(`${previewUrl}later`);
+    await next();
+    const { status } = await fetch(previewUrl);
+    sandbox.dispose();
+    return status;
+  });
+  // Not 503, a Service Worker that knows no such preview.
+  expect(status).toBe(502);
+});
+
 test('no-COI: a Worker given up after a `runBin` tells its ports closed', async ({ page }) => {
   await open(page);
   const seen = await page.evaluate(async (port) => {

@@ -53,6 +53,7 @@ const modes = {
     fs.unlinkSync('old');
     fs.unlinkSync('link');
     fs.symlinkSync('new', 'link');
+    fs.writeFileSync('made', 'program');
     await step(1);
     console.log('stuck');
     for (;;);

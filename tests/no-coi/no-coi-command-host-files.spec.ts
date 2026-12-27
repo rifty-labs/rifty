@@ -85,11 +85,19 @@ test("no-COI: the page's writes beside a command are not the command's", async (
       install: await how(sandbox.toolchain.install({ cwd: '/app', registryUrl: '/none' })),
       run: kind((await open.run('echo no').completion).error),
     };
+    // A directory: the call has no answer of its own, and the program must not get it.
+    const told = new Promise<string>((resolve) => {
+      sandbox.runtime.on((event) => {
+        if (event.type === 'stderr') resolve(event.chunk);
+      });
+    });
+    sandbox.runtime.writeFile('/app/locked', 'text');
+    const failed = await told;
     sandbox.runtime.writeFile('/app/step', '1');
     const end = await run.completion;
     const next = await open.run('node -p "require(\'./mod.cjs\')"').completion;
     sandbox.dispose();
-    return { calls, end, next: next.stdout };
+    return { calls, failed, end, next: next.stdout };
   });
   expect(value.calls).toEqual({
     writes: ['done', 'done', 'done', 'done', 'done'],
@@ -101,6 +109,7 @@ test("no-COI: the page's writes beside a command are not the command's", async (
     install: 'busy',
     run: 'busy',
   });
+  expect(value.failed).toMatch(/^runtime\.writeFile: VfsError: EISDIR.*\/app\/locked/);
   expect(value.end).toMatchObject({
     status: 'exited',
     exitCode: 0,
@@ -158,13 +167,14 @@ test("no-COI: the page's writes beside a command outlive a forced Stop in memory
     const { sandbox, start } = Reflect.get(globalThis, 'seen') as Seen;
     const project = sandbox.project({ root: '/app' });
     const { fs } = project;
-    for (const name of ['old', 'kept', 'new/a.txt']) await fs.writeFile(name, 'first');
+    for (const name of ['old', 'kept', 'new/a.txt', 'renamed']) await fs.writeFile(name, 'first');
     await project.run(`node -e "fs.symlinkSync('kept', 'link')"`).completion;
     const run = await start('stuck');
     await sandbox.fs.writeFile('/app/raw.txt', 'raw');
     await fs.writeFile('project.txt', 'project');
     await fs.writeFile('old/a.txt', 'under old');
     await fs.writeFile('link/a.txt', 'by link');
+    await fs.rename('made', 'renamed');
     const stuck = new Promise<void>((resolve) => {
       run.onOutput(({ chunk }) => {
         if (chunk.includes('stuck')) resolve();
@@ -174,7 +184,7 @@ test("no-COI: the page's writes beside a command outlive a forced Stop in memory
     await stuck;
     const { status, worker } = await run.stop();
     const files: Record<string, string> = {};
-    for (const name of ['raw.txt', 'project.txt', 'old/a.txt', 'new/a.txt', 'kept'])
+    for (const name of ['raw.txt', 'project.txt', 'old/a.txt', 'new/a.txt', 'kept', 'renamed'])
       files[name] = await fs.readFile(name, 'utf8');
     sandbox.dispose();
     return { status, worker, files };
@@ -185,6 +195,8 @@ test("no-COI: the page's writes beside a command outlive a forced Stop in memory
     'old/a.txt': 'under old',
     'new/a.txt': 'by link',
     kept: 'first',
+    // The program's own bytes went with it.
+    renamed: 'first',
   };
   expect(value).toEqual({ status: 'cancelled', worker: 'replaced', files });
 });

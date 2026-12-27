@@ -280,7 +280,12 @@ export function bootRuntimeWorker(
         // Route writes through the active mirror (ADR-0072) so saves land on the
         // wired backend, not a dead memory instance (`loadFixture` is optional on
         // FsSync; memory + OPFS both provide it).
-        fs.loadFixture?.(msg.files);
+        try {
+          fs.loadFixture?.(msg.files);
+        } catch (error) {
+          // Its own answer (the call has none): thrown here, it would end the program that runs.
+          post({ type: 'stderr', chunk: `runtime.writeFile: ${String(error)}\n` });
+        }
         // No program yet: no module cache to drop.
         invalidate();
         break;

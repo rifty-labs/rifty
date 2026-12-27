@@ -202,9 +202,8 @@ describe('recovery image: links and modes follow host fs operations (ADR-0596)',
       const removed = await record(timed, { op: 'rm', path: '/p/made/a' }, realm);
       expect(Object.keys(removed.times ?? {})).toEqual(['/p']);
       const op = { op: 'rename', sourcePath: '/p/made/b', targetPath: '/p/x/cli.js' } as const;
-      const moved = await record(timed, op, realm);
-      expect(text(moved)).toEqual({});
-      expect(Object.keys(moved.times ?? {}).sort()).toEqual(['/p', '/p/x']);
+      // Its bytes are the program's alone: what the name had before stays.
+      expect(await record(timed, op, realm)).toEqual(timed);
     });
   });
 });

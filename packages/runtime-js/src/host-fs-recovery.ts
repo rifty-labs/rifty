@@ -52,6 +52,9 @@ export function applyRecoveryFsOperation(
   } else if (op.op === 'mkdir') stand(at);
   else if (op.op === 'rm') drop((path) => contains(at, path));
   else if (op.op === 'rename' && target !== undefined && target !== at) {
+    // A program's own file: its bytes are not here, and what it replaced is all there is.
+    if (![...files, ...links].some(({ path }) => contains(at, path)) && !directories.includes(at))
+      return state;
     const moved = (path: string): string =>
       contains(at, path) ? target + path.slice(at.length) : path;
     drop((path) => contains(target, path));

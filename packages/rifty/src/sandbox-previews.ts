@@ -10,6 +10,8 @@ const EPHEMERAL_MIN = 49152;
  */
 export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeEvent) => void) {
   const mounts = new Map<number, () => void>();
+  /** `startBin`'s own. */
+  const asked = new Set<number>();
   let told = '';
   const tear = (port: number): void => {
     mounts.get(port)?.();
@@ -28,19 +30,23 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
     return { port, previewUrl: `${PREVIEW_BASE}${port}/` };
   };
   return {
-    mount,
+    mount(port: number) {
+      asked.add(port);
+      return mount(port);
+    },
     /** All the Worker has open now. */
     show(ports: readonly number[]): void {
       for (const port of ports) mount(port);
       // Another closed port keeps its preview: a dev server that restarts opens it again, and its page
       // reloads at once.
       for (const port of [...mounts.keys()])
-        if (port >= EPHEMERAL_MIN && !ports.includes(port)) tear(port);
+        if (port >= EPHEMERAL_MIN && !ports.includes(port) && !asked.has(port)) tear(port);
       tell(ports);
     },
     /** The Worker is gone. */
     clear(): void {
       for (const port of [...mounts.keys()]) tear(port);
+      asked.clear();
       tell([]);
     },
   };

@@ -188,7 +188,7 @@ sandbox.runtime.on((event) => {
 project.run('npm run dev');
 ```
 
-`ports` holds all that are open now, on each change, and each `previewUrl` works by then. It is empty after a
+`ports` holds all that are open now, on each change, and each `previewUrl` is routed by then. It is empty after a
 restart, `stopResident()`, `dispose()` or the program's end. Subscribe before the program starts: there is no
 replay. Where `startBin` refuses for want of a preview, the event does not come; where
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
@@ -650,14 +650,16 @@ when the ended program left a request, a WebSocket or an import open, or when it
 not ended within one second. A Worker whose thread does not answer within that second (a
 `while (true)` loop, a long synchronous step) is replaced at once: what the program wrote
 since the last completed command is lost in memory storage and `effects` is unknown; what
-the host wrote through `sandbox.fs` and `project.fs` stays.
+the host wrote through `sandbox.fs` and `project.fs` stays. A file the program made goes
+with it, also one the host has renamed: what the new name had before is back.
 A never-admitted invocation (busy Worker, invalid input) reports `failed` even
 after Stop. Failed or unknown persistence of a settled command is also reported
 as `unflushedWrites` by the next `restart`.
 Recovery never replays a command or promises rollback. Memory recovery uses the
 retained image; unknown effects can be lost. Concurrent finite operations reject
 busy. `sandbox.fs`, `runtime.writeFile` and `project.fs` go on beside a command: its
-`readonlyPaths` and `effects` are not theirs, `project.fs` keeps to its own project's,
+`readonlyPaths` and `effects.applied` are not theirs (`persistence` is of the storage, so a
+host's write it did not take fails the command too), `project.fs` keeps to its own project's,
 and what the program has `require`d stays as loaded. A `runtime.eval` there is refused.
 Project methods alongside a resident bin reject resident-concurrency.
 
