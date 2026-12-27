@@ -176,6 +176,27 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
+Every port a program of the sandbox opens is told, one of a process it started too, so a project
+command has a preview as well:
+
+```ts
+sandbox.runtime.on((event) => {
+  if (event.type !== 'ports') return;
+  const web = event.ports.find(({ port }) => port === 3000);
+  if (web) previewIframe.src = web.previewUrl;
+});
+project.run('npm run dev');
+```
+
+`ports` holds all that are open now, on each change, and each `previewUrl` works by then. It is empty after a
+restart, `stopResident()`, `dispose()` or the program's end. Subscribe before the program starts: there is no
+replay. Where `startBin` refuses for want of a preview, the event does not come.
+Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
+
+Next 16 refuses its own dev socket to a page that is not on `localhost`, and its page then shows but does not
+react, as with Node behind any other host. Name the host of your site in the project's `next.config.js`:
+`module.exports = { allowedDevOrigins: ['app.example.com'] }`.
+
 A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
 
 ```ts

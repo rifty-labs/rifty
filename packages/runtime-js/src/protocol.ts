@@ -311,6 +311,8 @@ export type ToolchainWorkerMessage =
       /** Its resident program ended by itself. */
       readonly exitCode?: number;
     }
+  /** All its programs have open, on each change. */
+  | { readonly type: 'toolchain-ports'; readonly ports: readonly number[] }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
   /** Answers a stop at once: this Worker's thread is not stuck. */
   | { readonly type: 'toolchain-command-stopping'; readonly id: number }

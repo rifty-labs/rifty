@@ -68,6 +68,7 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly httpRegistry?: string;
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
+    readonly onPorts?: (ports: readonly number[]) => void;
   };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
@@ -443,6 +444,9 @@ function createRuntimeController(
           }
           break;
         }
+        case 'toolchain-ports':
+          opts.onPorts?.(msg.ports);
+          break;
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();

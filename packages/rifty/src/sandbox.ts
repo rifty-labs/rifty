@@ -22,6 +22,7 @@ import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import { admitModeOptions } from './sandbox-mode-options.ts';
+import { createSandboxPreviews } from './sandbox-previews.ts';
 import {
   type SandboxProject,
   type SandboxProjectOptions,
@@ -30,11 +31,9 @@ import {
 import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
 import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
-  PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
   isHardReloaded,
-  mountToolchainPreview,
   previewCapability,
   previewRefusal,
 } from './sandbox-service-worker.ts';
@@ -383,10 +382,6 @@ async function bootSandbox(
   };
 }
 
-function previewUrl(port: number): string {
-  return `${PREVIEW_BASE}${port}/`;
-}
-
 function logToolchainStartup(
   runtime: ToolchainRuntimeController,
   logger: Pick<Console, 'warn' | 'error'>,
@@ -407,7 +402,12 @@ async function bootToolchainSandbox(
   logger: Pick<Console, 'warn' | 'error'>,
   events: ReturnType<typeof createSandboxEvents>,
 ): Promise<ToolchainSandbox> {
-  let current: ToolchainRuntimeController = spawnToolchainRuntime(options);
+  // Where `startBin` would refuse, there is no URL to tell.
+  const onPorts = (ports: readonly number[]): void => {
+    if (previewRefusal(sw, childBridge?.routesPreview) === null) previews.show(ports);
+  };
+  const spawn = () => spawnToolchainRuntime({ ...options, onPorts });
+  let current: ToolchainRuntimeController = spawn();
   let childBridge: SyncFsBridge | null = null;
   let childPort: MessagePort | null = null;
   const closeChildBridge = (): void => {
@@ -454,9 +454,8 @@ async function bootToolchainSandbox(
     detachOpening();
   }
 
-  const ownerToken = `sdk-${crypto.randomUUID()}`;
+  const previews = createSandboxPreviews(`sdk-${crypto.randomUUID()}`, events.emit);
   let detachCurrent: () => void = () => {};
-  let tearPreview: (() => void) | null = null;
   let pendingWrites = 0;
   let unflushedMarker = false;
   let restarting = false;
@@ -475,9 +474,8 @@ async function bootToolchainSandbox(
         residentEnded ||= event.reason === 'exited';
         // Nobody vouches for an OPFS Worker that is gone.
         if (pendingWrites > 0 || flushBeforeRestart(current) !== true) unflushedMarker = true;
-        tearPreview?.();
-        tearPreview = null;
       }
+      if (event.type === 'exit') previews.clear();
       events.emit(event);
     });
   };
@@ -535,12 +533,6 @@ async function bootToolchainSandbox(
     isReady: () => !disposed && !restarting && current.isReady(),
   };
 
-  const mountResidentPreview = (port: number): SandboxResidentBin => {
-    tearPreview?.();
-    tearPreview = mountToolchainPreview(port, ownerToken);
-    return { port, previewUrl: previewUrl(port) };
-  };
-
   const toolchain: SandboxToolchain = {
     get registryConnected() {
       return options.registryUrl !== undefined;
@@ -583,7 +575,7 @@ async function bootToolchainSandbox(
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
-      return mountResidentPreview(resident.port);
+      return previews.mount(resident.port);
     },
   };
   Object.defineProperty(runtime, 'toolchain', {
@@ -597,8 +589,7 @@ async function bootToolchainSandbox(
     if (disposed) return;
     disposed = true;
     closeChildBridge();
-    tearPreview?.();
-    tearPreview = null;
+    previews.clear();
     detachCurrent();
     current.dispose();
     events.clear();
@@ -643,8 +634,7 @@ async function bootToolchainSandbox(
       const currentActivation = current.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;
       if (pendingWrites > 0) unflushedMarker = true;
-      tearPreview?.();
-      tearPreview = null;
+      previews.clear();
       detachCurrent();
       events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
@@ -652,7 +642,7 @@ async function bootToolchainSandbox(
       current.dispose();
       closeChildBridge();
 
-      current = spawnToolchainRuntime(options);
+      current = spawn();
       attachCurrent();
       const detachStartup = logToolchainStartup(current, logger);
       try {
@@ -677,7 +667,7 @@ async function bootToolchainSandbox(
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;
-        resident = mountResidentPreview(started.port);
+        resident = previews.mount(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
       }
