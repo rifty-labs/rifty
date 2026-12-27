@@ -80,6 +80,10 @@
     "bytes": 63202,
     "sha256": "f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6"
   },
+  "file": {
+    "bytes": 74388,
+    "sha256": "90d3d5d31d0ce9e7f3d58feae73e5d1bfff899496cdc90f132fee2cacec3817e"
+  },
   "licence": "49bed8c96bf9eaa915c298cf60d32b3a5f8028640436c0e96f90cdc9d237ddb3",
   "fixtures": {
     "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
@@ -208,6 +212,7 @@
       "link": [
         "-Wl,-z,stack-size=262144",
         "-Wl,--stack-first",
+        "-Wl,--wrap=malloc",
         "-Wl,--no-entry",
         "-Wl,--strip-debug",
         "-Wl,--export=BrotliEncoderCreateInstance",
@@ -225,7 +230,6 @@
         "-Wl,--export=BrotliDecoderDecompressStream",
         "-Wl,--export=BrotliDecoderGetErrorCode",
         "-Wl,--export=BrotliDecoderErrorString",
-        "-Wl,--export=malloc",
         "-Wl,--export=free"
       ],
       "wasmOpt": [
@@ -236,8 +240,12 @@
       ]
     },
     "wasm": {
-      "bytes": 453647,
-      "sha256": "e841f30c702401ecead8549bfc9868d625b6fb08ba30b245f3c13f98ea344662"
+      "bytes": 453680,
+      "sha256": "971dbba55a193992cfb437ddaaced8ada70fdc86223482501187c1c34b4b783e"
+    },
+    "file": {
+      "bytes": 461306,
+      "sha256": "502dea0dfe29f39752c9b20ce5b23035cefb24ef053c9741adea8cf00bebf625"
     }
   }
 }

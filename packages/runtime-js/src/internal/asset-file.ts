@@ -1,6 +1,6 @@
 /**
- * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-domain.js`,
- * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`; ADR-0640):
+ * Files a program's first use reads (`node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-domain.js`,
+ * `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`; ADR-0640):
  * the start bundle carries their readers only. One place, one override and one failure text for all of them.
  */
 import { browserGlobals } from '@riftydev/io';
@@ -27,7 +27,8 @@ const readNodeFile = ((): ReadFile | undefined => {
   return (hostBuiltinModule?.('node:fs') as { readFileSync: ReadFile } | undefined)?.readFileSync;
 })();
 const HostURL = URL;
-const HostTextDecoder = TextDecoder;
+const utf8 = new TextDecoder();
+const decode = utf8.decode.bind(utf8);
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
 const inDocument = typeof document === 'object';
 
@@ -78,13 +79,14 @@ export function loadAsset<T>(file: AssetFile, open: (bytes: BufferSource) => T):
   }
 }
 
-/** What a script file puts in `module.exports`, over `host`. */
-export function loadScript<T>(file: AssetFile, host: object): T {
-  return loadAsset(file, (bytes) => {
-    const run = new HostFunction('host', 'module', new HostTextDecoder().decode(bytes));
-    const module: { exports?: T } = {};
-    run(host, module);
-    if (module.exports === undefined) throw new Error('not the file');
-    return module.exports;
-  });
+/** What a script puts in `module.exports`, over `host`. */
+export function runScript<T>(text: BufferSource, host: object): T {
+  const run = new HostFunction('host', 'module', decode(text));
+  const module: { exports?: T } = {};
+  run(host, module);
+  if (module.exports === undefined) throw new Error('not the file');
+  return module.exports;
 }
+
+export const loadScript = <T>(file: AssetFile, host: object): T =>
+  loadAsset(file, (bytes) => runScript(bytes, host));

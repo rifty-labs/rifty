@@ -42,6 +42,7 @@ function guestOnTerminal({ installed = true } = {}) {
       input.unwant();
     },
     ready: () => input.ready() as StdinState,
+    file: () => input.file(),
     close: () => input.close(),
   });
   const proc = { stdin: reader.stdin as unknown, nextTick: (fn: () => void) => queueMicrotask(fn) };
@@ -517,6 +518,7 @@ describe('a poll of stdin that blocks its thread', () => {
     let asked = 0;
     const { stdin } = makeStdinReader(undefined, true, {
       read: () => null,
+      file: () => false,
       unwant: () => {},
       ready: () => {
         dead = ++asked === 2; // The key lands while the poll waits.

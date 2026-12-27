@@ -8,19 +8,20 @@ import {
   uploadingFetch,
 } from '@riftydev/io';
 import { cpuResumes } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
-import { publicNodeProcess } from '../process-public.ts';
 import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
 import type { Dispatcher, FetchAlgorithm } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
+import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
-// A program may replace the global one (vitest's jsdom does).
-const { DOMException } = globalThis;
+// A program may replace the global ones (vitest's jsdom does).
+const { DOMException, Headers } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([
@@ -51,26 +52,18 @@ const forbiddenHeaders = new Set([
   'via',
 ]);
 
-/** Per process: a no-COI realm runs one after another. */
-const warnedHeaders = new WeakMap<object, Set<string>>();
-
 /**
  * What a browser request can carry of the caller's headers. SDKs always set `user-agent`: dropping
  * one of `browserOwnHeaders` warns once per name; any other the browser drops is a loud ceiling.
  */
 function browserHeaders(entries: Iterable<readonly [string, string]>): [string, string][] {
   const sent: [string, string][] = [];
-  const process = publicNodeProcess();
-  const warned = warnedHeaders.get(process) ?? new Set();
-  warnedHeaders.set(process, warned);
   for (const [originalName, value] of entries) {
     const name = originalName.toLowerCase();
     if (browserOwnHeaders.has(name)) {
-      if (warned.has(name)) continue;
-      warned.add(name);
-      installFetchPlatformBindings().emitWarning(
+      warnOnce(
+        `fetch ${name}`,
         `fetch: the '${name}' header is not sent outside the sandbox: the browser sets its own`,
-        { code: 'RIFTY_FETCH_HEADER' },
       );
       continue;
     }
@@ -92,7 +85,7 @@ function browserHeaders(entries: Iterable<readonly [string, string]>): [string, 
  * A redirect from a loopback server out of the sandbox.
  * What undici adds itself is no loss to tell of, nor a length the browser counts too.
  */
-function outsideHeaders({ url, method, headers }: HttpExchangeRequest): [string, string][] {
+function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string, string][] {
   const own = new Map([
     ['host', [new URL(url).host]],
     ['connection', ['keep-alive', method === 'HEAD' ? 'close' : '']],
@@ -129,7 +122,7 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
     const release = algorithm === undefined ? holdHostIo(caller.owner) : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
-      transport ??= createTransport(algorithm, classes, outsideHeaders);
+      transport ??= createTransport(algorithm, classes, redirectHeaders);
       if (!caller.end?.aborted)
         return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
@@ -248,6 +241,16 @@ function networkBody(
   return stream;
 }
 
+/** The browser's `fetch` takes its own class alone; a Request's is of the global `AbortController`, a DOM library's too. */
+function browserSignal(signal: AbortSignal): AbortSignal {
+  const own = new AbortController();
+  if (Object.getPrototypeOf(own.signal) === Object.getPrototypeOf(signal)) return signal;
+  const abort = () => own.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+  return own.signal;
+}
+
 /** One network body, owned by the JS Response; consumers never get a second view. */
 export function createGuestFetch(
   classes: FetchClasses,
@@ -298,7 +301,7 @@ export function createGuestFetch(
         method: request.method,
         headers,
         body,
-        signal,
+        signal: browserSignal(signal),
         redirect: request.redirect,
         // Node 24 has no HTTP cache, including force-cache/only-if-cached.
         cache: 'no-store',
@@ -392,6 +395,10 @@ function responseFromHost(
   );
 }
 
+/** `node:http` gives pairs: their names keep their case on the wire, which `Headers` lowers. */
+const headerPairs = (headers: HeadersInit = []): [string, string][] =>
+  Array.isArray(headers) ? (headers as [string, string][]) : [...new Headers(headers)];
+
 /**
  * Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref
  * owner. Keeps the host's `'cors'` type: `node:http` reads it to know CORS may
@@ -402,9 +409,21 @@ export function createNodeNetworkFetch(
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
   const send = uploadingFetch(nativeFetch);
-  const transport: NodeNetworkFetch = (url, init, lifetime) =>
+  // Read once, before a program can define one. A Node host's `fetch` sends the program's own.
+  const browser = browserGlobals().location !== undefined;
+  const transport: NodeNetworkFetch = (url, asked, lifetime) =>
     holdNetwork(
       async (release, holdRead, childEnd) => {
+        const init = browser
+          ? {
+              ...asked,
+              headers: outsideHeaders(
+                lifetime ? 'net.Socket' : 'http.request',
+                new URL(url),
+                headerPairs(asked.headers),
+              ),
+            }
+          : asked;
         // A socket (net, `http/socket.ts`) owns both the loop ref and the exchange abort controller.
         const end = lifetime ? undefined : commandHttpEnd();
         const receive = (response: Response, finish: () => void) =>
@@ -452,6 +471,7 @@ export function createNodeNetworkFetch(
       lifetime,
     );
   return Object.assign(transport, {
+    upgradeHeaders,
     loop: {
       ref,
       unref,

@@ -13,6 +13,7 @@ import {
 import {
   NEXT,
   REACT_ROUTER,
+  openFrame,
   pageAddressFiles,
   proveBlankClaimsNothing,
   proveBlockedScript,
@@ -22,10 +23,12 @@ import {
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
+  proveLoadingFrames,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
   provePopups,
+  proveRedirects,
   proveReturn,
   proveRouters,
 } from './fixtures/page-address.ts';
@@ -84,9 +87,11 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url, otherUrl));
+    await test.step('redirects', () => proveRedirects(page, url, otherUrl));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('loading frames', () => proveLoadingFrames(page, url));
     await test.step('link menu', () => proveLinkMenu(page, url));
     await test.step('return', () => proveReturn(page, url));
     await test.step('blank', () => proveBlankClaimsNothing(page, url, otherUrl));
@@ -168,7 +173,11 @@ test('usePathname() of Next has no prefix', async ({ page }) => {
       page,
       'NEXT_TEST_WASM_DIR=node_modules/@next/swc-wasm-nodejs npx next build --webpack',
     );
-    await proveFramework(page, await serve(page, 'npx next start', 3000), NEXT);
+    const url = await serve(page, 'npx next start', 3000);
+    await proveFramework(page, url, NEXT);
+    // `Location: http://localhost:3000/about`, as Next sends it.
+    await openFrame(page, `${url}go`, 'program');
+    await expect(page.frameLocator('[name=program]').locator('h1')).toHaveText(NEXT.about);
   } finally {
     await closeOwner(page);
   }

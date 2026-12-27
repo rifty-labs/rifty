@@ -37,6 +37,7 @@ export async function installToolchainPackages(
   if (npm === undefined) {
     const { projectRegistry } = await import('../glue/npm-registries.ts');
     const { npmTreeOptions } = await import('../glue/npm-config.ts');
+    const { npmLog } = await import('../glue/npm-log.ts');
     const { untypedInstall } = await import('../glue/npm-scripts.ts');
     const { cwd } = input;
     const say = (text: string | Uint8Array) => console.warn(String(text).trimEnd());
@@ -46,6 +47,7 @@ export async function installToolchainPackages(
     const npmOptions = npmTreeOptions(ctx.config);
     result = await install({
       ...{ vfs, cwd, registry: own, runtimeTier: 'no-coi' },
+      onWarning: (line) => npmLog(ctx).warn(`npm warn ${line}`),
       ...(npmOptions && { npmOptions }),
     });
   } else {

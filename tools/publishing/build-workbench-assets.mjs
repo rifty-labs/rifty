@@ -48,10 +48,12 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-source-map.js': requireRuntime.resolve('@riftydev/runtime-js/node-source-map.js'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
+  'node-assert.js': requireRuntime.resolve('@riftydev/runtime-js/node-assert.js'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
+  'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

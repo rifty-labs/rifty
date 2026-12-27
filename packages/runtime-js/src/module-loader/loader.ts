@@ -26,6 +26,7 @@ import {
   executeCjs,
   hasGuestHook,
   initialiseDetachedCjsRecord,
+  registeredExtension,
   rewriteCjsSource,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
@@ -174,6 +175,7 @@ function createModuleLoaderCore(
     cache: cjsCache,
     resolver,
     loadBuiltin: loadBuiltinForLoader,
+    runsAsJs: (path) => registeredExtension(path, deps) === '.js',
     reexport: (specifier, from) =>
       from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),
   });
@@ -196,7 +198,7 @@ function createModuleLoaderCore(
       const held = registry.get(filename);
       try {
         return executeCjs(
-          { id: filename, kind, source: '', packageRoot: null },
+          { id: filename, kind, source: '', packageRoot: null, hooked: false },
           {
             ...deps,
             // The module an `import` holds keeps its record.
@@ -222,13 +224,7 @@ function createModuleLoaderCore(
       return { ...(imported({ ...read, suffix }) as ResolvedModule), url };
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
-    staticNames(resolved) {
-      try {
-        cjsInterop.staticImportNames(resolved);
-      } catch {
-        // The import that needs the names reports it.
-      }
-    },
+    staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
   });
   const nodeModule = createLoaderModule({
     vfs,
@@ -425,6 +421,7 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    published: cjsInterop.published,
     precomputedCjs(source: string): CjsAnalysis | undefined {
       const pending = pendingAnalysis;
       pendingAnalysis = undefined;
@@ -538,7 +535,10 @@ function createModuleLoaderCore(
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
       if (hooks.active) return hooks.loading.require(specifier, parent, from);
-      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      // Node refuses another request before it looks for a package.
+      const asks = typeof specifier === 'string' && specifier !== '';
+      const byModule = asks && parent?.filename === from;
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
         const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);

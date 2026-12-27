@@ -70,6 +70,23 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
   not named yet is waited for, two rounds at most and only if
   the last run served pages; it got a 503 at once before.
+- **A redirect** (`service-worker/src/preview-redirect.ts`): `Location` with a loopback address and a port
+  that the owner who answered named under the same token leads to that port's address in the preview.
+  So another project of the page is not reached, and another tab on that port does not send the page to
+  the user's machine (it gets the 503 of a port with two owners). Any other port or host is left as
+  sent. The own port gets no prefix if the request had none or is a navigation: a tab, or a page whose
+  CSP blocks the script, could not take it off. A relative `Location` gets the prefix only where the
+  browser would lose it: a host's `fetch` of a preview address, a narrow scope. In the SW, on the way
+  to the browser: a client inside the project reads the server's own header.
+- **A link with `download`**: the browser shows the SW no request of it, and the network has the host's
+  page at that address. `navigate` tells of it (`downloadRequest`), so the script cancels it and the
+  host's page asks for the same through a hidden frame. The frame's address ends in the link's name, the
+  path to ask for is in its fragment, and the SW alone makes the answer an attachment: so the browser
+  names the file (a `filename` made of the link's name gets no extension of the answer's type). In the
+  host's page, not the program's: nothing for its `MutationObserver` or its CSP, and it may leave
+  meanwhile (a page in a tab of its own is the host, and may not until the head is there).
+  `SerializedRequest.browser` says it is no document, so no script goes into it. Rejected: a `fetch`
+  into a `blob:` (a file held whole), a navigation of the page itself (`beforeunload`, one at a time).
 - The script loads when a server listens, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
@@ -89,7 +106,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - Hosts that read `frame.contentWindow.location` see the program's address: no prefix, no port.
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
-  host, `performance` names the prefixed URL in a frame's first document, a tab of its own.
+  host, `performance` names the prefixed URL in a frame's first document, a tab of its own, no CORS
+  between ports, a link or `location.href` with `http://localhost:<port>`.
 - Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is
   not measured. Without the Navigation API both stay as they were.
 - Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the

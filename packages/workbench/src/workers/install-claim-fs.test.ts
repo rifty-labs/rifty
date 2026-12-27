@@ -28,6 +28,25 @@ describe('install claim guarded filesystem', () => {
     expect(() => fs.rmSync(installStampPath('/project'), {})).toThrow(/reserved/);
   });
 
+  it('a claim leaves the time of node_modules as it was', () => {
+    const memory = new MemoryFsSync();
+    const { fs, claims } = createInstallClaimFs(memory);
+    memory.mkdirSync('/project/node_modules', { recursive: true });
+    memory.utimes('/project/node_modules', 1000, 2000);
+    const timeAfter = (change: () => void) => {
+      change();
+      return memory.statSync('/project/node_modules').mtime;
+    };
+    const write = () => claims.write('/project', encode('claim'), { mkdirTree: true });
+    expect([write, write, () => claims.remove('/project')].map(timeAfter)).toEqual(
+      Array(3).fill(2000),
+    );
+    write();
+    fs.renameSync('/project', '/moved');
+    expect(claims.read('/moved')).toBeNull();
+    expect(fs.statSync('/moved/node_modules').mtime).toBe(2000);
+  });
+
   // As Node; the owner with COI revokes the claims of such a call before it too.
   it('removes and moves an installed project without its claim', () => {
     const { fs, claims } = createInstallClaimFs(new MemoryFsSync());

@@ -78,6 +78,11 @@ is the next prompt's input (PR #965). Left (Node 24.16.0 under a PTY,
   pulled for the async read: a line, or now a `^D` record (Node: the async read,
   blocked in the kernel first, gets it: `fdsyncsteal` async `0`, sync `7a0a`;
   rifty sync `0`, async `7a0a`). The line case on main too.
+- `process.stdin` on a `<` file: a `'data'` listener that calls `read(0)` and then throws, the throw
+  handled. Node 24.16.0 (`node r.js < big`, 200,000 bytes) reads on: 65536, 131072, 196608, 200000, `end`;
+  without the `read(0)`: 65536 alone, as rifty; rifty loses that read and stops (COI and no-COI,
+  PR #1788 review r2): `deliver()` stops a file's handle after the throw, whatever the listener asked.
+  No row. Trigger: a program that does so;
 
 ## Next
 

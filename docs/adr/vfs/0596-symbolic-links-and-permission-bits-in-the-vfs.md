@@ -75,9 +75,13 @@ owner tree at another path.
    (`/dev/mqueue`), which has no hard links and needs no root. The
    per-file OPFS layout (`files`) keeps modes in memory only and refuses
    `symlink` (`opfs.files.symlink`) — the replica layout persists both.
-7. **npm-client** places what it placed before (`.bin` launcher shims, tar links
-   dropped as pacote does); it now leaves npm's modes: tar modes through
-   pacote's formula, each linked bin and its shim 0o755.
+7. **npm-client** creates relative `.bin` links to `../<owner>/<bin>`. Each
+   target gets 0o755 and, as bin-links `fixBin` does, loses the CR at the end of
+   its `#!` line. Other tar modes follow pacote's formula. Tar links are dropped. Only `opfs.files.symlink` keeps the executable import launcher
+   on the per-file layout. Recursive execution there can load the bin as a dependency.
+   The `.bin` form is in the install-artifact identity (`npmBinLayout`): a snapshot
+   with launchers is refused. A saved project that began with an install gets its packages
+   anew; one that began with a snapshot opens as saved (ADR-0415), until `npm install`.
 
 ## Alternatives
 
@@ -97,3 +101,18 @@ owner tree at another path.
   form keeps the bits in memory, as its sync surface does.
 - Each consumer's carry-or-refuse is listed in the body of the PR that added
   this ADR; each refusal left has a backlog item naming it.
+
+## Corrections
+
+2026-12-27 — §6 across mounts: two names on different mounts of a guest namespace (Workbench:
+the project, `/tmp`, `/home/rifty`, `/usr/local`, twins) answer as `link(2)` across two
+filesystems: after the walks, `EEXIST` and a free name's trailing-slash `ENOENT`, `EXDEV`; on
+one mount `EPERM` as before. A new name on a twin keeps `EPERM` (Linux `EROFS`: no read-only
+mount on CI to guard it, `backlog/runtime-js/fs-link-onto-read-only-mount-erofs`). vfs `hardLink` asks the store
+(`FsSync.assertLinkable`); the namespace answers with the mount rule `rename` uses. A hook, not a
+check in `hardLink`: vfs is below the namespace that knows the mounts. WASI `path_link`:
+`E_XDEV`, as uvwasi across two preopens. The no-COI SDK and the isolate are one filesystem.
+Oracle: Node 24.16.0 and uvwasi on Linux, live: the temp dir, `/dev/shm`, `/dev/mqueue`, a
+read-only mount when there is one (`hard-link-cross-mount.test.ts`). pnpm's store (`/home/rifty`)
+and project are two mounts: it copies after two failed links per importing worker (pnpm 11.5.2), as Node with its store on
+another device.

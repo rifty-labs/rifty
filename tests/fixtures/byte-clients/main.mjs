@@ -72,6 +72,14 @@ for (const [version, { Agent, MockAgent, fetch, request, stream }] of Object.ent
 
   const fetched = await fetch(`${origin}/echo`, { method: 'PUT', body: 'x', dispatcher: agent });
   say('  its fetch', fetched.status, await fetched.text());
+  const packed = await fetch(`${origin}/br`, { dispatcher: agent });
+  const unpacked = await packed.text();
+  say(
+    '  its fetch, br',
+    packed.headers.get('content-encoding'),
+    unpacked.length,
+    unpacked.slice(0, 7),
+  );
   say('  its fetch, its own agent', await (await fetch(`${origin}/json`)).json());
 
   const controller = new AbortController();

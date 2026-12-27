@@ -7,10 +7,32 @@
  */
 import { OpfsFsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { createGuestLayout } from '../../../packages/workbench/src/workers/guest-layout.ts';
+import { ProjectTerminalFsSync } from '../../../packages/workbench/src/workers/project-terminal-namespace.ts';
 
 const refused = (): Promise<never> => Promise.reject(new Error('no OPFS in Node'));
 
-export function caseStore(opfs: boolean | undefined): MemoryFsSync | OpfsFsSync {
+/**
+ * `guestMounts`: a Workbench guest's namespace (ADR-0531) over the memory store — the project at
+ * `/home/project`, `/tmp`, `/home/rifty`, and a read-only twin mount at `/ro` holding the file `/ro/f`.
+ */
+class GuestMountsStore extends ProjectTerminalFsSync {
+  constructor(memory = new MemoryFsSync()) {
+    super(memory, createGuestLayout('/home/project', '/owner/project'));
+    memory.mkdirSync('/owner/project', { recursive: true });
+    memory.loadFixture({ '/owner/ro/f': 'R' });
+    this.mountTwin('/ro', '/owner/ro');
+  }
+
+  /** No setup: `validateRunOptions` refuses it (rooted at `/`, above every mount). */
+  loadFixture(_files: Readonly<Record<string, string>>): void {}
+}
+
+export function caseStore(
+  opfs: boolean | undefined,
+  guestMounts?: boolean,
+): MemoryFsSync | OpfsFsSync | GuestMountsStore {
+  if (guestMounts) return new GuestMountsStore();
   if (!opfs) return new MemoryFsSync();
   const root = {
     kind: 'directory',

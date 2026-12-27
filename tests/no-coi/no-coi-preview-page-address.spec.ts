@@ -11,10 +11,12 @@ import {
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
+  proveLoadingFrames,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
   provePopups,
+  proveRedirects,
   proveReturn,
   proveRouters,
 } from '../browser-unit/fixtures/page-address.ts';
@@ -90,9 +92,11 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url));
+    await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));
+    await test.step('loading frames', () => proveLoadingFrames(page, url));
     await test.step('link menu', () => proveLinkMenu(page, url));
     await test.step('return', () => proveReturn(page, url));
     await test.step('blank', () => proveBlankClaimsNothing(page, url));
@@ -117,8 +121,8 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
   }
 });
 
-// `react-router dev` serves from a child, whose port `startBin` does not preview
-// (backlog/distribution/no-coi-command-port-preview.md): its Vite plugin under `vite` itself.
+// Not `react-router dev`: it serves from a child process, whose module loading takes up to 30 s on a
+// CI runner (#1816). Its Vite plugin under `vite` itself.
 test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
@@ -129,16 +133,12 @@ test('a React Router framework app hydrates at it, in dev', async ({ page }) => 
   }
 });
 
-// `react-router-serve` is refused by `startBin` (“port 3000 is not live”): a server of the app's own.
 test('a React Router framework app hydrates at it, built', async ({ page }) => {
   test.setTimeout(240_000);
-  const project = await openProject(page, {
-    ...pageAddressFiles('framework/'),
-    '/node_modules/.bin/serve': "#!/usr/bin/env node\nimport('../../serve.mjs');\n",
-  });
+  const project = await openProject(page, pageAddressFiles('framework/'));
   try {
     await project.run('react-router', ['build']);
-    const url = await project.serve('serve', [], 3000);
+    const url = await project.serve('react-router-serve', ['./build/server/index.js'], 3000);
     await proveFramework(page, url, REACT_ROUTER);
   } finally {
     await project.dispose();

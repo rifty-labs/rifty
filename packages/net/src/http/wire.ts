@@ -23,7 +23,7 @@ export interface Line {
   readonly socket: Duplex;
   /** `registry`: the mapped npm registry, with rules of its own. */
   readonly kind: SocketPeer;
-  /** Of the peer; outside the only `Host` a request may name. */
+  /** Of the peer. */
   readonly authority: URL;
   readonly send: (request: WireRequest) => Promise<Response>;
   /** The connection was lost: with its error, or as the server's FIN without one. */
@@ -39,6 +39,8 @@ export interface Line {
 }
 
 export interface WireTools {
+  /** The realm's, whatever the program puts on the global. */
+  readonly AbortController: new () => AbortController;
   readonly systemError: (syscall: string, code: string, errno: number) => Error;
   readonly bytes: (text: string) => Buffer;
   readonly concat: (parts: Uint8Array[]) => Uint8Array;
@@ -80,7 +82,8 @@ const tokens = (value: string): string[] =>
     .split(',')
     .map((token) => token.trim());
 /** The connection's own: the browser frames what it sends itself. */
-const HOP = ['connection', 'content-length', 'host', 'keep-alive', 'te', 'transfer-encoding'];
+const FRAMING = ['connection', 'content-length', 'keep-alive', 'transfer-encoding'];
+const HOP = [...FRAMING, 'host', 'te'];
 
 /** Origin-form requests, one after another. */
 class Decoder {
@@ -222,10 +225,8 @@ class Decoder {
     });
     const all = (name: string) =>
       headers.filter(([key]) => key.toLowerCase() === name).map(([, value]) => value);
-    // The browser sends its own `Host`: another one, of a virtual host or for an address, would be lost.
-    if (kind === 'loopback') {
-      if (!all('host').length) throw refusal('host');
-    } else {
+    if (!all('host').length) throw refusal('host');
+    if (this.#registry) {
       const host = all('host').join().toLowerCase();
       const port = authority.port || (authority.protocol === 'https:' ? '443' : '80');
       if (host !== authority.host && host !== `${authority.hostname}:${port}`)
@@ -257,7 +258,7 @@ class Decoder {
       headers:
         kind === 'loopback'
           ? headers
-          : headers.filter(([name]) => !HOP.includes(name.toLowerCase())),
+          : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
       close: connection.includes('close'),
       body,
     };
@@ -265,15 +266,16 @@ class Decoder {
 }
 
 class Exchange {
-  readonly #abort = new AbortController();
+  readonly #abort: AbortController;
   readonly head: Head;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
   /** Whether the server answers is known: what it did not take of the upload is dropped. */
   #known = false;
 
-  constructor(head: Head) {
+  constructor(head: Head, abort: AbortController) {
     this.head = head;
+    this.#abort = abort;
   }
 
   get signal(): AbortSignal {
@@ -416,7 +418,10 @@ export class Wire {
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
-          due = this.#exchange = this.#uploading = new Exchange(part);
+          due =
+            this.#exchange =
+            this.#uploading =
+              new Exchange(part, new this.#tools.AbortController());
           this.#settle();
         }
       }

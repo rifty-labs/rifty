@@ -37,6 +37,61 @@ setTimeout(() => console.log('never'), 5);
 throw new Error('stdin failure');
 `,
   'syntax.txt': 'const a = 1;\nconst b = ;\n',
+  'input.txt': 'a\nb\n',
+  'main.js': `const c = require('child_process').spawn(process.execPath, ['child.js']);
+c.stdout.pipe(process.stdout);
+c.stdin.end('a');
+`,
+  'child.js': `process.on('uncaughtException', e => console.log(e.message));
+process.stdin.on('data', () => { throw new Error('x'); });
+`,
+  'recover.cjs': `process.on('uncaughtException', e => console.log('caught', e.message));
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => { throw new Error(JSON.stringify(chunk)); });
+process.stdin.on('end', () => console.log('done'));
+if (process.stdin.isTTY) console.log('ready');
+`,
+  'resume.cjs': `const input = process.stdin;
+let bytes = 0;
+process.on('uncaughtException', e => console.log(e.message));
+input.on('data', chunk => {
+  if (!bytes) setTimeout(() => { input.pause(); input.resume(); }, 50);
+  bytes += chunk.length;
+  throw new Error('read ' + bytes);
+});
+input.on('end', () => console.log('done'));
+`,
+  'inherit.cjs': `require('child_process').spawn('node', process.argv.slice(2), { stdio: 'inherit' });
+`,
+  // Blocked from the child's first bytes until its exception handler ran.
+  'busy.cjs': `const fs = require('fs');
+for (const name of ['got', 'waiting', 'handled']) fs.rmSync(name, { force: true });
+require('child_process').spawn('node', ['handled.cjs'], { stdio: 'inherit' });
+const poll = setInterval(() => {
+  if (!fs.existsSync('got')) return;
+  clearInterval(poll);
+  fs.writeFileSync('waiting', '');
+  const until = Date.now() + 5000;
+  while (!fs.existsSync('handled') && Date.now() < until);
+  console.log(fs.existsSync('handled') ? 'handled' : 'blocked');
+}, 5);
+`,
+  'handled.cjs': `const fs = require('fs');
+process.on('uncaughtException', () => fs.writeFileSync('handled', ''));
+process.stdin.on('data', () => {
+  fs.writeFileSync('got', '');
+  while (!fs.existsSync('waiting'));
+  throw new Error('data');
+});
+`,
+  'sync.cjs': `const read = () => require('fs').readSync(0, Buffer.alloc(65536));
+process.on('uncaughtException', (e) => console.log(e.message, read(), read()));
+process.stdin.on('data', (chunk) => { throw new Error('read ' + chunk.length); });
+process.stdin.on('end', () => console.log('done'));
+`,
+  'read.cjs': `const length = Number(process.argv[2]);
+require('fs').read(0, Buffer.alloc(length), 0, length, null, (e, n) => console.log(e, n));
+`,
   'parent.cjs': `const { spawn } = require('child_process');
 const child = spawn('node', ['-', 'from parent'], { stdio: ['pipe', 'pipe', 'inherit'] });
 child.stdout.on('data', (d) => process.stdout.write('child: ' + d));
@@ -47,6 +102,13 @@ child.stdin.end('process.exitCode = 6');
 };
 
 export const STDIN_PROGRAM_LINES: readonly string[] = [
+  'node main.js',
+  "printf 'a\\nb\\n' | node recover.cjs",
+  'node recover.cjs < input.txt',
+  'node resume.cjs < input.txt',
+  'printf a > one && node resume.cjs < one',
+  `node -e "require('fs').writeFileSync('big', Buffer.alloc(200000))" && node resume.cjs < big`,
+  "sh -c 'node read.cjs 1; wc -c' < input.txt",
   'echo "console.log(1)" | node',
   'node - a b < edit.txt',
   'cat esm.txt | node',
@@ -61,6 +123,22 @@ export const STDIN_PROGRAM_LINES: readonly string[] = [
   'node parent.cjs',
   'node --input-type=module -e \'import fs from "node:fs"; console.log(typeof fs.statSync, await 1)\'',
   'node -e \'const module = 1; import("node:path").then((m) => console.log(module, typeof m.join))\' a',
+];
+
+/** After the lines above (`big`). No-COI gives a child its parent's input ahead, and no `readSync(0)`. */
+export const COI_STDIN_LINES: readonly string[] = [
+  'node sync.cjs < big',
+  'node inherit.cjs resume.cjs < big',
+  'node inherit.cjs inherit.cjs resume.cjs < big',
+  "printf 'a\\nb\\n' | node inherit.cjs inherit.cjs recover.cjs",
+  'printf a | node busy.cjs',
+  'node busy.cjs < one',
+];
+
+/** After the lines above (`big`). COI reads at most its 64 KiB pipe at once. */
+export const NO_COI_STDIN_LINES: readonly string[] = [
+  'node read.cjs 200000 < big',
+  "sh -c 'node read.cjs 200000; wc -c' < big",
 ];
 
 export interface StdinProgramResult {

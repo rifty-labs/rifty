@@ -11,9 +11,7 @@ import {
   deferTick,
   finished,
   isLoopbackHost,
-  nodeInternals,
   normalizeEncoding,
-  resistingOnceOptions,
   unknownEncodingError,
   unpooledCopy,
   unpooledFromString,
@@ -25,6 +23,7 @@ import {
   connResetException,
   kAgentTimeout,
   kError,
+  listenSignal,
   listenSocketTimeout,
   onSocket,
   parserOnIncomingClient,
@@ -141,13 +140,6 @@ function connectionUrl(url: string, tls: boolean): string {
   return parsed.href;
 }
 
-function abortError(cause: unknown): Error {
-  const { AbortError } = nodeInternals('internal/errors') as {
-    AbortError: new (message: undefined, options: { cause: unknown }) => Error;
-  };
-  return new AbortError(undefined, { cause });
-}
-
 export class ClientRequest extends EventEmitter {
   readonly method: string;
   /** Agents may rewrite the target until headers are rendered. */
@@ -190,6 +182,7 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  #sent = false;
   #dispatchStarted = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   readonly #frame = asyncContext.c;
@@ -254,7 +247,7 @@ export class ClientRequest extends EventEmitter {
       rewriteForProxiedHttp(this, init.agent.options);
     }
     // Node: `if (options.signal)`: a falsy signal is none.
-    if (init.signal) this.#listenSignal(init.signal);
+    if (init.signal) listenSignal(this, init.signal);
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
@@ -265,6 +258,11 @@ export class ClientRequest extends EventEmitter {
       mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
     });
     startRequest(this, agent, init.agent.options);
+    // Node: a head with `Expect` goes out at once, its body when the answer has come. After the agent, which may add to it.
+    const expect = this.#wire
+      ? this.#wire.some(([name]) => name.toLowerCase() === 'expect')
+      : this.#headers.get('expect');
+    if (expect) this.flushHeaders();
   }
 
   /** Bind exactly one transport exchange, from base creation or a direct socket. */
@@ -341,32 +339,16 @@ export class ClientRequest extends EventEmitter {
     });
   }
 
-  /**
-   * Node `addAbortSignal`: an abort destroys the request. Its `finished()`
-   * listens for `'error'` (so an error is never uncaught) and drops the abort
-   * listener then or at `'close'`.
-   */
-  #listenSignal(signal: unknown): void {
-    if (signal === null || typeof signal !== 'object' || !('aborted' in signal)) {
-      throw invalidArgType('signal', 'an instance of AbortSignal', signal);
-    }
-    const s = signal as AbortSignal;
-    const onAbort = (): void => {
-      this.destroy(abortError(s.reason));
-    };
-    if (s.aborted) return void onAbort();
-    s.addEventListener('abort', onAbort, resistingOnceOptions());
-    const drop = (): void => s.removeEventListener('abort', onAbort);
-    this.on('error', drop);
-    this.on('close', drop);
-  }
-
-  /** Node renders the head into `_header`/`outputData` (a proxy agent re-renders it); rifty keeps no head string. */
-  _implicitHeader(): never {
-    throw new NotImplementedError(
-      'http.ClientRequest._implicitHeader',
-      'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
-    );
+  /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
+  _implicitHeader(): void {
+    if (this.#wire !== null)
+      throw new NotImplementedError(
+        'http.ClientRequest._implicitHeader',
+        'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
+      );
+    this.#wirePath = String(this.path);
+    this.#wire = this.#withConnection(this.#headers.wire());
+    this.#headers.sent = true;
   }
 
   get headersSent(): boolean {
@@ -437,10 +419,11 @@ export class ClientRequest extends EventEmitter {
     if (name.toLowerCase() === 'connection') this.#removedConnection = true;
   }
 
-  /** Sends the headers now; a bodied method's body streams after them, as `write()` does. */
+  /** Sends the headers now; a body the method or the head tells of streams after them, as `write()` does. */
   flushHeaders(): void {
     this.#renderHeaders();
-    if (!BODYLESS_BY_DEFAULT.has(this.method)) this.#ensureBody();
+    if (!BODYLESS_BY_DEFAULT.has(this.method) || this.#tellsBody()) this.#ensureBody();
+    this.#sent = true;
     this.#startDispatch();
   }
 
@@ -523,6 +506,7 @@ export class ClientRequest extends EventEmitter {
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
   #send(callback: ((err?: Error) => void) | undefined): void {
+    this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
@@ -620,10 +604,7 @@ export class ClientRequest extends EventEmitter {
   }
 
   #renderHeaders(): void {
-    if (this.#wire !== null) return;
-    this.#wirePath = String(this.path);
-    this.#wire = this.#withConnection(this.#headers.wire());
-    this.#headers.sent = true;
+    if (this.#wire === null) this._implicitHeader();
   }
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
@@ -631,6 +612,13 @@ export class ClientRequest extends EventEmitter {
     if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
     return wire;
+  }
+
+  #tellsBody(): boolean {
+    return (this.#wire ?? []).some(
+      ([name, value]) =>
+        /^transfer-encoding$/i.test(name) || (/^content-length$/i.test(name) && Number(value) > 0),
+    );
   }
 
   #ensureBody(): ReadableStream<Uint8Array> {
@@ -707,10 +695,10 @@ export class ClientRequest extends EventEmitter {
     }
   }
 
-  /** The exchange starts once the socket is assigned and the head is rendered. */
+  /** The exchange starts once the socket is assigned and the program sends: a rendered head waits. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
+    if (this.#dispatchStarted || socket === null || !this.#sent) return;
     this.#dispatchStarted = true;
     void this.#dispatch(socket);
   }

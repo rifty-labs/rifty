@@ -163,6 +163,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       response.write('pending');
       return;
     }
+    if (request.url?.endsWith('/never')) return;
     if (request.method === 'OPTIONS') {
       response.end();
       return;

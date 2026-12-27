@@ -1,0 +1,113 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "b234bee6c6d7302922249a16da30cbd5e454915af176395967a1f2a73a918f9d",
+  "sources": {
+    "lib/assert.js": "6f388bad36064dc1dbc5558d3c8018d9daf5d1d2f28acc1b159a93a6e468643e",
+    "lib/internal/assert/assertion_error.js": "41ebb0538f7707b144042ea4ac1085db1268751f8a727760f09fb06d720e6ba4",
+    "lib/internal/util/colors.js": "f6b6702f24abe359726f05115767142148bcd5f87b84896dab47488db08af516",
+    "lib/internal/assert/myers_diff.js": "811f14c9c9f0a85b39cc2925dc351f9ce6d0ce0f4e0426802c72e5bf0d905ea6",
+    "lib/internal/assert/utils.js": "ea5b811f58b5d6ee922bd8aaa9f2bec0826b0ba04d1f929eddbfe0ba1224f596",
+    "lib/internal/errors/error_source.js": "ba84ebd73ab2ff0460036cf86591773c5fb05f86abce8396be0399694a77236f",
+    "lib/internal/assert/calltracker.js": "b73a7f5296ed47e22ca20f28d03c2aaa3f0a2f53c295e35c20f8a337391bf9ba",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "assert": "whole",
+    "internal/assert/assertion_error": "whole",
+    "internal/assert/calltracker": "whole",
+    "internal/assert/myers_diff": "whole",
+    "internal/assert/utils": "whole",
+    "internal/errors/error_source": "whole",
+    "internal/util": "selected",
+    "internal/util/colors": "whole"
+  },
+  "bindings": {
+    "internal/deps/acorn/acorn/dist/acorn": [
+      "Parser"
+    ],
+    "internal/errors": [
+      "codes",
+      "isErrorStackTraceLimitWritable"
+    ],
+    "internal/process/warning": [
+      "emitWarningSync"
+    ],
+    "internal/source_map/source_map_cache": [
+      "findSourceMap",
+      "getSourceLine",
+      "getSourceMapsSupport"
+    ],
+    "internal/tty": [],
+    "internal/util/comparisons": [
+      "isDeepEqual",
+      "isDeepStrictEqual",
+      "isPartialStrictEqual"
+    ],
+    "internal/util/inspect": [
+      "inspect"
+    ],
+    "internal/util/types": [
+      "isPromise",
+      "isRegExp"
+    ],
+    "internal/validators": [
+      "validateFunction",
+      "validateObject",
+      "validateOneOf",
+      "validateString",
+      "validateUint32"
+    ]
+  },
+  "internalBindings": [
+    "errors",
+    "types"
+  ],
+  "hostGlobals": [
+    "Infinity",
+    "arguments",
+    "undefined"
+  ],
+  "primordials": [
+    "ArrayPrototypeForEach",
+    "ArrayPrototypeIndexOf",
+    "ArrayPrototypeJoin",
+    "ArrayPrototypePop",
+    "ArrayPrototypePush",
+    "ArrayPrototypeSlice",
+    "Error",
+    "ErrorCaptureStackTrace",
+    "FunctionPrototype",
+    "FunctionPrototypeBind",
+    "FunctionPrototypeCall",
+    "FunctionPrototypeSymbolHasInstance",
+    "Int32Array",
+    "NumberIsNaN",
+    "ObjectAssign",
+    "ObjectDefineProperty",
+    "ObjectFreeze",
+    "ObjectGetOwnPropertyDescriptor",
+    "ObjectGetPrototypeOf",
+    "ObjectIs",
+    "ObjectKeys",
+    "ObjectPrototypeHasOwnProperty",
+    "ObjectPrototypeIsPrototypeOf",
+    "ObjectSetPrototypeOf",
+    "Proxy",
+    "ReflectApply",
+    "ReflectConstruct",
+    "RegExpPrototypeExec",
+    "SafeSet",
+    "SafeWeakMap",
+    "String",
+    "StringPrototypeCharCodeAt",
+    "StringPrototypeEndsWith",
+    "StringPrototypeIndexOf",
+    "StringPrototypeRepeat",
+    "StringPrototypeReplace",
+    "StringPrototypeSlice",
+    "StringPrototypeSplit",
+    "Symbol"
+  ]
+}

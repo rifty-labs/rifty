@@ -155,8 +155,8 @@ describe('linker — dir dedup + parallel writes (#7, perf-audit 2026-06-05)', (
   });
 });
 
-describe('linker — node_modules/.bin launcher shims', () => {
-  it('leaves modes as npm does: package file modes carried, each linked bin and its shim 0o755', async () => {
+describe('linker — node_modules/.bin links', () => {
+  it('leaves modes as npm does: package file modes carried, each linked bin 0o755', async () => {
     const { vfs, fsSync } = createMemoryFs();
     await vfs.mkdir('/proj', { recursive: true });
     const cli = pkg(
@@ -171,13 +171,28 @@ describe('linker — node_modules/.bin launcher shims', () => {
       (fsSync.statSync(`/proj/node_modules/${path}`).mode ?? 0) & 0o777;
     // npm 11 / Node 24.16.0: bin-links chmods the target 0o755; untouched files stay 0o644.
     expect(mode('cli/bin/cli.js')).toBe(0o755);
-    expect(mode('.bin/cli')).toBe(0o755);
+    expect(fsSync.lstatSync('/proj/node_modules/.bin/cli').isSymbolicLink).toBe(true);
+    expect(await vfs.readlink('/proj/node_modules/.bin/cli')).toBe('../cli/bin/cli.js');
     expect(mode('cli/run.sh')).toBe(0o744);
     expect(mode('cli/lib.js')).toBe(0o644);
     expect(mode('cli/package.json')).toBe(0o644);
   });
 
-  it('writes launcher shims (not byte copies) so the real bin keeps relative resolution', async () => {
+  // npm 11.21.3 / Node 24.16.0 leaves these bytes; a package's other files keep theirs.
+  it('takes the CR off the #! line of a linked bin', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const crlf = '#!/usr/bin/env node\r\nrun("é");\r\n';
+    const files = { 'cli.js': crlf, 'lib.js': crlf, 'plain.js': 'a\r\n' };
+    await link(vfs, '/proj', [pkg('w', files, undefined, { w: 'cli.js', plain: 'plain.js' })]);
+    const text = (name: string) => vfs.readFileText(`/proj/node_modules/w/${name}`);
+    expect(await text('cli.js')).toBe('#!/usr/bin/env node\nrun("é");\r\n');
+    expect(await text('lib.js')).toBe(crlf);
+    expect(await text('plain.js')).toBe('a\r\n');
+    expect((fsSync.statSync('/proj/node_modules/w/cli.js').mode ?? 0) & 0o777).toBe(0o755);
+  });
+
+  it('writes relative links so the real bin keeps relative resolution', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
 
@@ -212,17 +227,13 @@ describe('linker — node_modules/.bin launcher shims', () => {
       ),
     ]);
 
-    expect(await vfs.readFileText('/proj/node_modules/.bin/vite')).toBe(
-      "#!/usr/bin/env node\nimport('../vite/bin/vite.js');\n",
+    expect(await vfs.readlink('/proj/node_modules/.bin/vite')).toBe('../vite/bin/vite.js');
+    expect(await vfs.readlink('/proj/node_modules/.bin/tsc')).toBe('../typescript/bin/tsc');
+    expect(await vfs.readlink('/proj/node_modules/.bin/tsserver')).toBe(
+      '../typescript/bin/tsserver',
     );
-    expect(await vfs.readFileText('/proj/node_modules/.bin/tsc')).toBe(
-      "#!/usr/bin/env node\nimport('../typescript/bin/tsc');\n",
-    );
-    expect(await vfs.readFileText('/proj/node_modules/.bin/tsserver')).toBe(
-      "#!/usr/bin/env node\nimport('../typescript/bin/tsserver');\n",
-    );
-    expect(await vfs.readFileText('/proj/node_modules/vite/node_modules/.bin/nested')).toBe(
-      "#!/usr/bin/env node\nimport('../nested-cli/bin/nested');\n",
+    expect(await vfs.readlink('/proj/node_modules/vite/node_modules/.bin/nested')).toBe(
+      '../nested-cli/bin/nested',
     );
   });
 
@@ -236,7 +247,17 @@ describe('linker — node_modules/.bin launcher shims', () => {
     expect(await vfs.readdir('/proj/node_modules/.bin')).toEqual([]);
   });
 
-  it('[fault: torn-state] does not write a bin shim after cancellation while its target is made executable', async () => {
+  // npm 11.21.3: `bin: { d: 'sub' }` over a directory installs, `.bin/d -> ../w/sub`.
+  it('links a command whose target is a directory, as npm does', async () => {
+    const { vfs } = createMemoryFs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const files = { 'sub/x.js': '', 'cli.js': '' };
+    await link(vfs, '/proj', [pkg('w', files, undefined, { d: 'sub', w: 'cli.js' })]);
+    expect(await vfs.readlink('/proj/node_modules/.bin/d')).toBe('../w/sub');
+    expect(await vfs.readlink('/proj/node_modules/.bin/w')).toBe('../w/cli.js');
+  });
+
+  it('[fault: torn-state] does not link a bin after cancellation while its target is made executable', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const chmodStarted = deferred<void>();

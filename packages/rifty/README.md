@@ -49,6 +49,14 @@ CPU, memory, spawn, or egress quotas. See the
 [trust model](https://github.com/rifty-labs/rifty/blob/main/docs/public/trust-model.md)
 for the current boundary.
 
+**A site with a login opens rifty on a separate site**: another registrable
+domain, not another port or a subdomain. Guest code runs on the page's origin. Its
+`WebSocket` takes the cookies of the page's user, `HttpOnly` and `SameSite=Strict`
+too, to that origin, to its other ports and to the rest of its domain; without COI
+its `XMLHttpRequest` and `EventSource` take them as well. `fetch`, `node:http` and
+`node:net` send none. As a second defence the site's server checks the `Origin` of
+each `WebSocket` handshake.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
@@ -193,17 +201,17 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Nine files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (26 KB gzipped, the first compression), `brotli.wasm` (165 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
+Eleven files are read by the first call that needs them, from beside the Worker's own:
+`zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
-gzipped, the first `module.registerHooks()`) and `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`). Vite's and webpack's builds emit them there. Another bundler: copy
+`path.matchesGlob`), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
+gzipped, the first `module.registerHooks()`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
@@ -345,7 +353,7 @@ const unsubscribe = opening.runtime.on(event => {
 });
 const sandbox = await opening; // Still waits for actual readiness.
 // Subscription survives resolution and sandbox.restart().
-// Later: unsubscribe(); sandbox.dispose();
+// Later: unsubscribe(); await sandbox.dispose();
 ```
 
 `SandboxOpening<T>` is a Promise with an early runtime.on view. No replay; attach
@@ -403,7 +411,7 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
         return kind;
       } // no kind: disposed, its Worker gone or replaced: nothing to keep
     }
-    owned.dispose();
+    await owned.dispose(); // the taker opens once this Worker let the namespace go
     onReleased();
     return 'released';
   });
@@ -490,7 +498,9 @@ write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded
 navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
 `waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
 frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
-not produced: `Page.setWebLifecycleState` left the page running.
+not produced: `Page.setWebLifecycleState` left the page running. Measured before `dispose()`
+waited for the owner's flush (above): two more Worker answers (probe, flush) for an idle owner;
+with a resident or a write in flight, also its pending spaced batch (ADR-0643).
 
 ### Original npm and npx (provisional, no COI)
 
@@ -554,6 +564,12 @@ Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
 The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
 It buffers audit uploads, omits browser credentials and referrer, and refuses
 credential headers and redirects.
+
+`npm install` sends the keys of `.npmrc` (`//host/:_authToken` and the like) from the page to
+the project's own registry, never to `registryUrl`; that registry has to allow the page and the
+`authorization` header by CORS. In Chromium before 119 the key goes where that registry
+redirects: the browser takes it along. There, use such keys only with a registry whose redirects
+you trust (compat: Registries and keys).
 
 Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
@@ -657,7 +673,9 @@ still loading its program for a waiting `eval`, is replaced then), and its files
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
 reports a failed write, a project command, a `startBin` launch or a `project.fs` call
 still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
-`'exited'`, also when called from that listener): neither waits for those, both replace it at once, now
+`'exited'`, also when called from that listener): neither waits for those, both replace it at once (a
+project command whose program holds the Worker's thread, a synchronous loop, answers nothing: the
+1 s bound), now
 reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
 `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
 before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
@@ -665,11 +683,38 @@ the bounds, unless refused as busy when it arrived (then it never applied); past
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running during the flush (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
-ends included) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
+ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked, it is terminated after
 the flush answers, a call still pending rejects with `WorkerTerminated`, and a write it
 makes from the flush request to the termination (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
 `restart-loses-writes-after-flush-answer`).
+
+`await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
+before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
+unknown effects; one still awaiting the Worker's readiness: "Runtime is not running",
+`RUNTIME_NOT_RUNNING`; a running project command settles `failed`, `worker: 'terminated'`, once
+the Worker is let go, `cancelled` if `run.stop()` was called on it; a
+`restart()`/`stopResident()` in progress rejects "Sandbox was disposed during restart", with
+`WorkerTerminated` while it awaits an answer of its replacement Worker (handshake, restore,
+relaunch), or with a rejecting `beforeStart` callback's own error),
+preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
+Worker is let go only once its files are on disk, with the bounds, exceptions and window of
+`restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` write in flight at the
+call, or a `beforeStart` fs kept and called past it, counts, though nothing may be lost). Until the promise settles the guest's servers still
+answer the origin's other realms (another sandbox, another tab) and keep their ports, as during
+the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog
+`flush-wait-serves-sibling-realms`); such a request's write is code running during the flush
+(above): it may be lost without counting. Await `dispose()` before reusing the port or the
+namespace. Memory
+storage and generic mode let the Worker go within the call; generic mode counts no writes and
+resolves `{unflushedWrites: false}` (a `sandbox.fs` call in flight still rejects `WorkerTerminated`
+with unknown effects). `sandbox.runtime.dispose()` is the
+same call, typed `void`. Before opening the same namespace again, here or in another tab, await
+it: unawaited, the opening waits at the writer guard, and a flush that outlasts its
+`startupTimeoutMs` rejects it, retryable once disposed (nothing is lost or torn): `occupied`
+(`ERR_STORAGE_OCCUPIED`) when it was waiting at the guard, the handshake timeout
+(`NotImplementedError`, "did not complete … handshake") when that deadline passed while its
+Worker still imported.
 
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
@@ -685,8 +730,8 @@ admission by less than 100 ms is admitted into a commit when 100 ms have passed
 since that admission, on the Worker's timer (a busy event loop or a throttled or
 frozen background tab delays it), or
 when the commit then running lands if that is later, and is on OPFS when its
-own commit lands. `restart()` and `stopResident()` wait for it within their bounds
-(above); `dispose()` or a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
+own commit lands. `restart()`, `stopResident()` and `dispose()` wait for it within their bounds
+(above); a closed page before that loses it without a report, reopening at the last committed state. A guest `fsync` is no barrier on
 OPFS storage (ADR-0682): it answers at once (`fsyncSync` too), and the writes
 before it go in the next spaced batch, one batch interval after the previous
 admission plus the commits it queues behind (after a failed save it waits for

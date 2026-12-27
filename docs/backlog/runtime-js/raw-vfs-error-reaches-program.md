@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/runtime-js/s
 
 `fs-errors.ts` (`toNodeFsError`/`withSyscall`, `fsError`) makes Node's error of a `VfsError`; besides it
 call sites that catch one themselves (`process-chdir.ts:20`, `dotenv.ts:160,191`; inside `node:fs`,
-`fs-cp.ts`, `fs-opendir.ts`). Observed
+`fs-cp/copy-paths.ts`, `fs-opendir.ts`). Observed
 (in-process parity runner, main `3a3ec1b70c`, Node v24.16.0), setup `f.txt` a file:
 
 ```js
