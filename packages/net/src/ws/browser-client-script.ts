@@ -64,15 +64,20 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     open: scope.open,
     revokeObjectURL: URL.revokeObjectURL
   };
-  // The document this was last told of. Another one, of a server: its policy refused the script, so it has
-  // the browser's WebSocket (compat), not one of the page that put this here.
+  // The document this was last told of. Another one that gets the window of an empty one, of a server:
+  // its policy refused the script, so it has what the browser gives, not the bridge of the page before.
   var shown = scope.document;
-  function refused() {
-    return scope.document !== shown && /^http/.test(scope.location.protocol);
+  var define = (name, how) => Object.defineProperty(scope, name, { configurable: true, ...how });
+  var served = () => /^http/.test(scope.location.protocol);
+  function give(name, ours) {
+    var set = (value) => define(name, { writable: true, value });
+    if (!shown || served()) return set(ours);
+    var get = () => scope.document !== shown && served() ? natives[name] : ours;
+    define(name, { get, set });
   }
   watch.port = previewPort;
   watch.natives = natives;
-  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { configurable: true, value: watch });
+  define('__riftyWebSocketBridgeInstalled', { value: watch });
   var NativeWebSocket = natives.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
@@ -317,7 +322,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     constructor(rawUrl, protocols) {
       super();
       var target = toWsUrl(rawUrl);
-      if (refused() || !shouldBridge(target)) {
+      if (!shouldBridge(target)) {
         if (!NativeWebSocket) throw new Error('Native WebSocket is not available');
         return new NativeWebSocket(rawUrl, protocols);
       }
@@ -520,7 +525,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   RiftyBridgeWebSocket.OPEN = NativeWebSocket ? NativeWebSocket.OPEN : 1;
   RiftyBridgeWebSocket.CLOSING = NativeWebSocket ? NativeWebSocket.CLOSING : 2;
   RiftyBridgeWebSocket.CLOSED = NativeWebSocket ? NativeWebSocket.CLOSED : 3;
-  scope.WebSocket = RiftyBridgeWebSocket;
+  give('WebSocket', RiftyBridgeWebSocket);
 
   // A Worker made from a blob whose text names WebSocket runs this first (Vite waits for its server in
   // one): a load before the program's text, so it stays one script with its lines. Any other Worker is
@@ -602,19 +607,19 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       });
     }
   };
-  Object.defineProperty(scope, '__riftyBlobWorkers', { configurable: true, value: blobWorkers });
+  give('__riftyBlobWorkers', blobWorkers);
   ['Worker', 'SharedWorker'].forEach(function (name) {
     var Native = natives[name];
     if (!Native) return;
-    scope[name] = Native.prototype.constructor = new Proxy(Native, {
+    give(name, Native.prototype.constructor = new Proxy(Native, {
       construct: function (target, args, newTarget) {
         // Not a TrustedScriptURL: a string of ours is none.
         var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
-        if (/^blob:/i.test(url) && !refused())
+        if (/^blob:/i.test(url))
           args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
         return Reflect.construct(target, args, newTarget);
       }
-    });
+    }));
   });
   // A document the page makes itself ('about:blank', 'srcdoc', 'blob:', 'document.write') comes from no
   // server: its parent or opener puts this script in, before any of its own.
@@ -668,12 +673,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     look();
   }
   watch();
-  if (scope.document) scope.open = new Proxy(natives.open, {
+  if (scope.document) give('open', new Proxy(natives.open, {
     apply: function (target, self, args) {
       var win = Reflect.apply(target, self, args);
-      if (win && !refused()) enter(win);
+      if (win) enter(win);
       return win;
     }
-  });
+  }));
 })();`;
 }

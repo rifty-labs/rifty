@@ -6,18 +6,25 @@ import { deflateSync, gzipSync } from 'node:zlib';
 const port = Number(process.argv[2]);
 const ITEM = '<li>é one</li>';
 const HTML = 'text/html; charset=utf-8';
-/** Pages the preview's script does not run in: they tell whether their socket is the browser's. */
-const native =
-  "fetch('/native' + location.search + '&amp;is=' + /native code/.test(new WebSocket('ws://' + location.host + '/ws').constructor));";
+/** Pages the preview's script does not run in tell what of theirs is the browser's: the class, one made of it, that of a window they open and of a Worker. */
+const native = `
+class Own extends WebSocket { own() {} }
+const socket = new Own('ws://' + location.host + '/ws');
+const view = open('');
+const is = [/native code/.test(WebSocket), 'own' in socket, /native code/.test(view.WebSocket)];
+view.close();
+new Worker(URL.createObjectURL(new Blob(['postMessage(/native code/.test(WebSocket))']))).onmessage = ({ data }) => {
+  fetch('/native' + location.search + '&is=' + [...is, data]);
+};`;
 const without = {
   '/guarded': [
     HTML,
-    `<!doctype html><script nonce="a">${native.replace('&amp;', '&')}</script>`,
-    { 'content-security-policy': "script-src 'nonce-a'" },
+    `<!doctype html><script nonce="a">${native}</script>`,
+    { 'content-security-policy': "script-src 'nonce-a'; worker-src blob:" },
   ],
   '/drawn': [
     'image/svg+xml',
-    `<svg xmlns="http://www.w3.org/2000/svg"><script>${native}</script></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg"><script><![CDATA[${native}]]></script></svg>`,
   ],
 };
 /** Of one length at any port. */
