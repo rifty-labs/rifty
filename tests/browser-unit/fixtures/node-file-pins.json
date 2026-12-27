@@ -775,7 +775,10 @@
     "report-longer-line": "node",
     "report-message-cannot-convert": "node",
     "report-text-of-a-replaced-module": "node",
-    "report-module-body-reported-later": "node"
+    "report-module-body-reported-later": "node",
+    "report-built-beside-its-map": "node",
+    "report-mapped-source-absent": "node",
+    "report-mapped-source-in-the-map": "node"
   },
   "COI": {
     "register-hooks": "node",
@@ -1690,7 +1693,10 @@
     "report-longer-line": "node",
     "report-message-cannot-convert": "node",
     "report-text-of-a-replaced-module": "node",
-    "report-module-body-reported-later": "node"
+    "report-module-body-reported-later": "node",
+    "report-built-beside-its-map": "node",
+    "report-mapped-source-absent": "node",
+    "report-mapped-source-in-the-map": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -2446,6 +2452,11 @@
     "report-module-body-reported-later": {
       "stdout": "",
       "stderr": "Error: body\n    at file://<root>/dep.mjs:2:7\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "report-built-beside-its-map": {
+      "stdout": "",
+      "stderr": "Error: built1\n    at Object.<anonymous> (<root>/main.js:1:20)\n    at [eval]:1:457\n\nNode.js v24.16.0\n",
       "exitCode": 1
     }
   }
