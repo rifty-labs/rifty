@@ -141,6 +141,7 @@ function createModuleLoaderCore(
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const cjsExtensions = Object.create(null) as CjsExtensions;
   const resolver = createResolver(vfs, opts, () => Object.keys(cjsExtensions));
+  const { stats } = resolver;
   const http = createHttpBuiltins?.(loaderEnvironment());
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
@@ -535,17 +536,22 @@ function createModuleLoaderCore(
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      if (hooks.active) return hooks.loading.require(specifier, parent, from);
-      // Node refuses another request before it looks for a package.
-      const asks = typeof specifier === 'string' && specifier !== '';
-      const byModule = asks && parent?.filename === from;
-      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
-      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (target.canonical && pendingMain?.id !== target.path) {
-        const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
-        if (cached !== CJS_CACHE_MISS) return cached;
+      stats.depth++;
+      try {
+        if (hooks.active) return hooks.loading.require(specifier, parent, from);
+        // Node refuses another request before it looks for a package.
+        const asks = typeof specifier === 'string' && specifier !== '';
+        const byModule = asks && parent?.filename === from;
+        const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
+        if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+        if (target.canonical && pendingMain?.id !== target.path) {
+          const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
+          if (cached !== CJS_CACHE_MISS) return cached;
+        }
+        return deps.loadSync(resolver.readResolved(target.path), parent);
+      } finally {
+        stats.depth--;
       }
-      return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
     req.resolve = createRequireResolve(resolver, from, parent, requireResolveHooks);
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
@@ -563,14 +569,19 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active) return hooks.loading.require(specifier, undefined, from);
-      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
-      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (target.canonical && pendingMain?.id !== target.path) {
-        const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
-        if (cached !== CJS_CACHE_MISS) return cached;
+      stats.depth++;
+      try {
+        if (hooks.active) return hooks.loading.require(specifier, undefined, from);
+        const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+        if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+        if (target.canonical && pendingMain?.id !== target.path) {
+          const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
+          if (cached !== CJS_CACHE_MISS) return cached;
+        }
+        return deps.loadSync(resolver.readResolved(target.path));
+      } finally {
+        stats.depth--;
       }
-      return deps.loadSync(resolver.readResolved(target.path));
     },
     async import(specifier, from = cwd) {
       importStarted();

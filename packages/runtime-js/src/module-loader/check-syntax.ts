@@ -13,9 +13,9 @@ import {
 } from 'acorn';
 import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
+import { createPkgCache, findPackageScope } from './package-scope.ts';
 import { isTypeScriptFile, nodeExtname, packageTypeOf } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
-import { createPkgCache, findPackageScope } from './resolver.ts';
 
 type Format = 'module' | 'commonjs' | undefined;
 
