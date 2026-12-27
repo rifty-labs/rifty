@@ -1,3 +1,4 @@
+import { sleepSync } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupFdCtx } from './fd-test-fixture.ts';
 import { pollOneoff } from './poll.ts';
@@ -66,6 +67,21 @@ describe('poll_oneoff: absolute timeouts', () => {
     }
   });
 
+  it('a pause between the clock readings never wakes early', () => {
+    const now = Date.now.bind(Date);
+    const until = now() + 15;
+    const reading = vi.spyOn(Date, 'now').mockImplementationOnce(() => {
+      sleepSync(8);
+      return now();
+    });
+    try {
+      expect(poll({ clock: CLOCKID_REALTIME, until: ns(until) }).events).toHaveLength(1);
+      expect(now()).toBeGreaterThanOrEqual(until - 1);
+    } finally {
+      reading.mockRestore();
+    }
+  });
+
   it.each([CLOCKID_REALTIME, CLOCKID_MONOTONIC])('the nearer clock wins (id %i)', (id) => {
     const realtime = (ms: number) => ({ clock: CLOCKID_REALTIME, until: ns(Date.now() + ms) });
     const monotonic = (ms: number) => ({
@@ -84,10 +100,10 @@ describe('poll_oneoff: absolute timeouts', () => {
     ]);
   });
 
-  it('a deadline of now is due even beside a ready fd', () => {
-    const until = BigInt(Date.now()) * 1_000_000n;
-    const answer = poll({ clock: CLOCKID_REALTIME, until }, { fd: 1, type: 2 });
-    expect(answer.events).toEqual([{ userdata: 1, errno: 0 }]);
+  it('a ready fd comes before a time already past, as Node', () => {
+    const past = { clock: CLOCKID_REALTIME, until: ns(Date.now() - 1000) };
+    expect(poll(past, { fd: 1, type: 2 }).events).toEqual([{ userdata: 2, errno: 0 }]);
+    expect(poll({ fd: 1, type: 2 }, past).events).toEqual([{ userdata: 1, errno: 0 }]);
   });
 
   it('a CPU clock has no reading to wait for', () => {
@@ -142,26 +158,62 @@ describe.each(['relative', 'monotonic', 'realtime'])(
       expect(besideStdin('stdin', 100, 'none')).toEqual({ asked: [0, 70], event: 0 });
     });
 
-    it('keeps ready stdin when the clock expires during the query', () => {
-      expect(besideStdin('clock', 5, 'data')).toEqual({ asked: [0], event: 1 });
-    });
+    it.each(['clock', 'stdin'] as const)(
+      'keeps ready stdin when the clock expires during the query (%s first)',
+      (first) => {
+        expect(besideStdin(first, 5, 'data')).toEqual({ asked: [0], event: 1 });
+      },
+    );
 
     it('reports expiry without waiting again on idle stdin', () => {
       expect(besideStdin('clock', 5, 'none')).toEqual({ asked: [0], event: 0 });
     });
 
-    it('reports an already due clock alone', () => {
-      expect(besideStdin('clock', 0, 'data')).toEqual({ asked: [0], event: 0 });
-    });
-
-    it('checks whether the deadline is due when reading the subscription after stdin', () => {
-      expect(besideStdin('stdin', 5, 'data')).toEqual({
-        asked: [0],
-        event: kind === 'relative' ? 1 : 0,
-      });
-    });
+    it.each(['clock', 'stdin'] as const)(
+      'only a relative 0 comes before ready stdin, as Node (%s first)',
+      (first) => {
+        const event = kind === 'relative' ? 0 : 1;
+        expect(besideStdin(first, 0, 'data')).toEqual({ asked: [0], event });
+      },
+    );
   },
 );
+
+describe.each([
+  ['realtime', CLOCKID_REALTIME, () => Date.now()],
+  ['monotonic', CLOCKID_MONOTONIC, () => performance.now()],
+] as const)('poll_oneoff: %s deadline beside stdin, real clocks', (_kind, id, now) => {
+  function besideStdin(until: number, wait: (ms: number) => 'data' | 'none') {
+    const { ctx, memory } = setupFdCtx({ stdio: { wait } });
+    const view = new DataView(memory.buffer);
+    view.setUint8(8, 1);
+    view.setUint32(48 + 16, id, true);
+    view.setBigUint64(48 + 24, ns(until), true);
+    view.setUint16(48 + 40, 1, true);
+    expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
+    return view.getUint8(4096 + 10);
+  }
+
+  it('does not wake before the time when asking stdin was slow', () => {
+    const until = now() + 200;
+    let asked = 0;
+    const event = besideStdin(until, (ms) => {
+      sleepSync(asked++ === 0 ? 100 : ms);
+      return 'none';
+    });
+    expect(now()).toBeGreaterThanOrEqual(until - 1);
+    expect(event).toBe(0);
+  });
+
+  it('keeps ready stdin when the time passes while it is asked', () => {
+    const until = now() + 50;
+    const event = besideStdin(until, () => {
+      while (now() <= until) sleepSync(5);
+      return 'data';
+    });
+    expect(event).toBe(1);
+  });
+});
 
 // Every Go wasip1 program sets it on fd 0-2 at start, tsc 7 too (`syscall/fs_wasip1.go`). As Node, yes;
 // a read still waits (compat: Polling stdin).

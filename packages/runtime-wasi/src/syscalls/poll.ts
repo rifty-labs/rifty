@@ -1,11 +1,11 @@
 /**
  * `poll_oneoff`: wait for clocks and fds. Oracle: Node's `node:wasi` (uvwasi), parity
- * `wasi/poll-*`: every ready fd is reported, in subscription order; of the clocks only the earliest,
- * and one already due is reported alone; a regular file is `EPERM` (epoll refuses it), a directory
- * `ENOTCAPABLE`; `nbytes` is 0.
+ * `wasi/poll-*`: every ready fd is reported, in subscription order; with none ready, only the
+ * earliest clock; a relative 0 is reported alone, a past absolute deadline yields to ready fds; a
+ * regular file is `EPERM` (epoll refuses it), a directory `ENOTCAPABLE`; `nbytes` is 0.
  *
  * preview1 where Node 24.16.0 has no usable answer: absolute deadlines use the selected clock
- * (uvwasi waits on REALTIME even for MONOTONIC and hangs on past deadlines), an unknown fd
+ * (uvwasi waits on REALTIME even for MONOTONIC and hangs on past deadlines when no fd is ready), an unknown fd
  * is its own `EBADF` event (uvwasi: an event with no userdata).
  */
 import { type StdinState, sleepSync } from '@riftydev/io';
@@ -65,34 +65,31 @@ export function pollOneoff(
   eventCount: number,
 ): number {
   if (count === 0) return E_INVAL;
+  // In this order a pause between the readings can only wake late.
+  const realtime = clockNow(CLOCKID_REALTIME)!;
   const started = clockNow(CLOCKID_MONOTONIC)!;
   const input = ctx.view();
   const ready: (PollEvent | undefined)[] = [];
   const stdinReads: PollEvent[] = [];
   let stdin: FileDescriptor | undefined;
-  let realtimeOffset: bigint | undefined;
-  let clock:
-    | { readonly event: PollEvent; readonly deadline: bigint; readonly due: boolean }
-    | undefined;
+  let clock: { readonly event: PollEvent; readonly deadline: bigint } | undefined;
+  let zero: PollEvent | undefined;
   for (let i = 0; i < count; i++) {
     const at = subscriptions + i * SUBSCRIPTION_SIZE;
     const type = input.getUint8(at + 8);
     const event: PollEvent = { userdata: input.getBigUint64(at, true), type };
     if (type === EVENTTYPE_CLOCK) {
-      // Compare monotonic deadlines. Only relative timers start at poll entry.
+      // Every deadline is kept in MONOTONIC time.
       let deadline = input.getBigUint64(at + 24, true);
-      let due = deadline === 0n;
       if (input.getUint16(at + 40, true) & SUBCLOCKFLAGS_ABSTIME) {
         const id = input.getUint32(at + 16, true);
-        const now = clockNow(id);
-        if (now === null) return E_INVAL;
-        due = deadline <= now;
-        if (id === CLOCKID_REALTIME) {
-          realtimeOffset ??= now - clockNow(CLOCKID_MONOTONIC)!;
-          deadline -= realtimeOffset;
-        }
-      } else deadline += started;
-      if (!clock || deadline < clock.deadline) clock = { event, deadline, due };
+        if (id === CLOCKID_REALTIME) deadline += started - realtime;
+        else if (id !== CLOCKID_MONOTONIC) return E_INVAL;
+      } else {
+        if (deadline === 0n) zero ??= event;
+        deadline += started;
+      }
+      if (!clock || deadline < clock.deadline) clock = { event, deadline };
       continue;
     }
     if (type !== EVENTTYPE_FD_READ && type !== EVENTTYPE_FD_WRITE) return E_INVAL;
@@ -112,19 +109,21 @@ export function pollOneoff(
   }
 
   let result = ready.filter((event) => event !== undefined);
-  // Only a clock already due when read displaces ready fds. Asking stdin can take time.
-  const timeout = clock
-    ? Number(clock.deadline - clockNow(CLOCKID_MONOTONIC)!) / 1e6
-    : Number.POSITIVE_INFINITY;
-  if (clock && (clock.due || (result.length === 0 && timeout <= 0))) result = [clock.event];
+  if (zero) result = [zero];
   else if (result.length === 0) {
-    if (stdin) {
-      const state = waitStdin(ctx, stdin, timeout);
-      if (state !== 'none') result = stdinReads.map((event) => readable(event, state));
-    } else {
-      // Only fds that never become ready (reading stdout, writing stdin): Node waits forever.
-      if (!clock) return E_BADF;
-      sleepSync(timeout);
+    // Asking stdin's holder above can take time: the clock ran.
+    const timeout = clock
+      ? Number(clock.deadline - clockNow(CLOCKID_MONOTONIC)!) / 1e6
+      : Number.POSITIVE_INFINITY;
+    if (timeout > 0) {
+      if (stdin) {
+        const state = waitStdin(ctx, stdin, timeout);
+        if (state !== 'none') result = stdinReads.map((event) => readable(event, state));
+      } else {
+        // Only fds that never become ready (reading stdout, writing stdin): Node waits forever.
+        if (!clock) return E_BADF;
+        sleepSync(timeout);
+      }
     }
     if (result.length === 0 && clock) result = [clock.event];
   }
