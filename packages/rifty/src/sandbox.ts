@@ -462,13 +462,17 @@ async function bootToolchainSandbox(
   let generation = 0;
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
   let residentRequest = current.snapshotResidentRequest();
+  /** By itself: only `restart()` starts it again. */
+  let residentEnded = false;
 
   const attachCurrent = (): void => {
     detachCurrent();
     detachCurrent = current.on((event) => {
       if (event.type === 'exit' && event.reason !== 'reset') {
         markCrashed(current);
-        if (pendingWrites > 0) unflushedMarker = true;
+        residentEnded ||= event.reason === 'exited';
+        // Nobody vouches for an OPFS Worker that is gone.
+        if (pendingWrites > 0 || flushBeforeRestart(current) !== true) unflushedMarker = true;
         tearPreview?.();
         tearPreview = null;
       }
@@ -574,6 +578,7 @@ async function bootToolchainSandbox(
       if (refusal !== null) throw refusal;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
+      residentEnded = false;
       return mountResidentPreview(resident.port);
     },
   };
@@ -603,6 +608,7 @@ async function bootToolchainSandbox(
     assertLive();
     if (restarting) throw restartBusyError();
     restarting = true;
+    const explicit = 'flush' in operation;
     try {
       let relaunch: SandboxRestartOptions | null = null;
       if ('restart' in operation) {
@@ -655,12 +661,13 @@ async function bootToolchainSandbox(
       await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
 
       let resident: SandboxResidentBin | null = null;
-      if (relaunch !== null && residentRequest !== null) {
+      if (relaunch !== null && residentRequest !== null && (explicit || !residentEnded)) {
         // The handshake above re-read the SW's parts: a relaunch refuses where startBin would.
         const refusal = previewRefusal(sw, childBridge?.routesPreview);
         if (refusal !== null) throw refusal;
         const started = await current.toolchain.startBin(residentRequest);
         residentRequest = current.snapshotResidentRequest();
+        residentEnded = false;
         resident = mountResidentPreview(started.port);
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;

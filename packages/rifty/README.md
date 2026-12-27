@@ -184,7 +184,9 @@ sandbox.runtime.on((event) => {
 
 `exitCode` is Node's: 0 after `server.close()` with nothing left, 1 after an uncaught error (its report is on
 `stderr`). `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
-Worker; until one of them every call rejects with `WorkerTerminated`.
+Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
+to the next one: a bin that ended is started by `restart()` alone. Files the bin wrote are kept on OPFS if storage takes
+them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name

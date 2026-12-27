@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
+import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 const PORT = 5198;
@@ -101,10 +102,11 @@ async function inNode(page: Page, port: number, how: string) {
   }
 }
 
-async function inRifty(page: Page, how: string) {
+/** `stall`: storage that stops taking writes once the server is up. */
+async function inRifty(page: Page, how: string, stall = '') {
   await page.goto('/no-coi-harness.html');
   return page.evaluate(
-    async ({ root, source, port, how, client }) => {
+    async ({ root, source, port, how, client, stall }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = (await createSandbox({
         requireCrossOriginIsolation: false,
@@ -130,12 +132,27 @@ async function inRifty(page: Page, how: string) {
         const look = new Function(`return ${client}`)() as (
           input: readonly [string, string],
         ) => Promise<unknown>;
+        if (stall !== '' && !(await sandbox.runtime.eval(stall)).ok) throw new Error('no stall');
         const seen = await look([previewUrl, how]);
-        const { stdout, stderr } = out;
+        if (stall !== '') {
+          while (exits.length === 0) await new Promise((resolve) => setTimeout(resolve, 100));
+          return { exits, ...out, report: await sandbox.stopResident() };
+        }
+        const ended = { seen, exits: exits.slice(0, 1), ...out };
+        const read = (name: string) =>
+          sandbox.fs.readFile(`/app/${name}`, 'utf8').catch(() => 'none');
+        // A command finds the Worker gone; the next one runs, the server stays ended.
+        const app = sandbox.project({ root: '/app' });
+        const commands = [];
+        for (const line of ['echo lost', 'echo runs']) {
+          const { status, worker, stdout } = await app.run(line).completion;
+          commands.push({ status, worker, stdout });
+        }
+        const left = await read('last.txt');
+        const starts = await read('starts.txt');
         await sandbox.restart({ preview: { src: '' } });
-        const left = await sandbox.fs.readFile('/app/last.txt', 'utf8').catch(() => 'none');
         const again = await fetch(previewUrl).then((response) => response.text());
-        return { seen, exits: exits.slice(0, 1), stdout, stderr, left, again };
+        return { ...ended, commands, left, starts, again };
       } finally {
         sandbox.dispose();
       }
@@ -146,6 +163,7 @@ async function inRifty(page: Page, how: string) {
       port: PORT,
       how,
       client: String(client),
+      stall,
     },
   );
 }
@@ -176,7 +194,11 @@ for (const [at, how] of WAYS.entries())
     // The addresses in it differ, and the lines around it (compat process.md).
     const told = ({ stderr }: { stderr: string }) => /^Error: [\w ]+/m.exec(stderr)?.[0];
     expect(told(rifty)).toBe(told(node));
-    expect(rifty.left).toBe(node.left);
+    expect(rifty.commands).toEqual([
+      { status: 'failed', worker: 'replaced', stdout: '' },
+      { status: 'exited', worker: 'retained', stdout: 'runs\n' },
+    ]);
+    expect([rifty.left, rifty.starts]).toEqual([node.left, 'start ']);
     expect(rifty.again).toBe('up');
   });
 
@@ -187,4 +209,18 @@ test('no-COI: a rifty gap that ends a server of startBin is named in what it pri
   expect(exits).toEqual([{ type: 'exit', reason: 'exited', exitCode: 1 }]);
   expect(stderr).toContain('NotImplementedError: Not implemented: cluster.fork');
   expect({ left, again }).toEqual({ left: 'exit 1', again: 'up' });
+});
+
+test('[fault: storage] no-COI: a write a server of startBin leaves behind is not lost in silence', async ({
+  page,
+}) => {
+  const { exits, stderr, report } = await inRifty(
+    page,
+    'last',
+    `${nativeReplicaProbeSource}
+observeNativeReplicaWrites((records) => records.some(({ path }) => path === '/app/last.txt') ? new Promise(() => {}) : undefined);`,
+  );
+  expect(exits[0]).toEqual({ type: 'exit', reason: 'exited', exitCode: 0 });
+  expect(stderr).toMatch(/^\[rifty\] storage did not take .+ within 10000 ms$/m);
+  expect(report).toEqual({ unflushedWrites: true, resident: null });
 });

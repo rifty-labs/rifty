@@ -30,7 +30,7 @@ async function startBin(
   twinSubstitution: RunNodeEntryOptions['twinSubstitution'],
   owner: {
     onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
-    saveWrites(): Promise<void>;
+    saveWrites(limit: Promise<never>): Promise<void>;
   },
 ) {
   // What the bin prints until it listens or fails; the error carries it.

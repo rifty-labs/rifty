@@ -395,8 +395,8 @@ async function startInstalledBin(
       {
         onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
         // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
-        saveWrites: () =>
-          flushMirror().catch((failure: Error) =>
+        saveWrites: (limit) =>
+          Promise.race([flushMirror(), limit]).catch((failure: Error) =>
             self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
           ),
       },

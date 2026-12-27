@@ -39,8 +39,8 @@ export interface ResidentNodeEntryInput {
   readonly args: readonly string[];
   readonly twinSubstitution?: NonNullable<RunNodeEntryOptions['twinSubstitution']>;
   readonly requestedPort: number;
-  /** Before the process's end is told: nothing of it runs any more. */
-  readonly saveWrites: () => Promise<void>;
+  /** Before the process's end is told: nothing of it runs any more. `limit` rejects. */
+  readonly saveWrites: (limit: Promise<never>) => Promise<void>;
   readonly timeoutMs?: number;
 }
 
@@ -118,7 +118,7 @@ async function waitForLivePort(
   owner: PortRegistrationOwner,
   completion: Promise<void>,
   timeoutMs: number,
-  saveWrites: () => Promise<void>,
+  saveWrites: ResidentNodeEntryInput['saveWrites'],
   stderrWrite: typeof riftyProcess.stderr.write,
 ): Promise<StartedResidentNodeEntry> {
   let unsubscribe: () => void = () => {};
@@ -126,7 +126,12 @@ async function waitForLivePort(
   let settled = false;
   // Storage that never answers must not hide the end.
   const saved = () =>
-    Promise.race([saveWrites(), new Promise<void>((late) => hostSetTimeout(late, timeoutMs))]);
+    saveWrites(
+      new Promise((_, late) => {
+        const error = new Error(`storage did not take what it wrote last within ${timeoutMs} ms`);
+        hostSetTimeout(() => late(error), timeoutMs);
+      }),
+    );
   const ownPorts = () => listPorts().filter((open) => isPortRegisteredBy(open, owner));
   const ended = rejectAtProcessEnd(
     completion,

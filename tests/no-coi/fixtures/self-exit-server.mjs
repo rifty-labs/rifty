@@ -1,10 +1,11 @@
 // A dev server that ends itself, as `how` of `/end?how=` says.
 import { spawn } from 'node:child_process';
 import cluster from 'node:cluster';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 
 const port = Number(process.argv[2]);
+appendFileSync('starts.txt', 'start ');
 process.on('exit', (code) => {
   writeFileSync('last.txt', `exit ${code}`);
   console.log(`exit ${code}`);
