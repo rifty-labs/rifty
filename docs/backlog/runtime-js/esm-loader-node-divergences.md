@@ -60,9 +60,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `delete require.cache[…]` drops them: the link failed, a file `./b.cjs` re-exports is edited, both entries are deleted,
   `import('./b.cjs?2')` has the old names here and the new ones in Node; under a hook also when `./b.cjs` itself is
   edited. The reverse with `require.extensions['.x']` registered between two imports. Under a hook, after an error or in a
-  `require` cycle, a re-export may ask `load` once more or once less. Main before PR #1718 answered as Node in 7 of 9 000
-  random module graphs without hooks and 14 of 9 000 under one where the loader now does not, and the other way round in
-  1 983 and 3 447.
+  `require` cycle, a re-export may ask `load` once more or once less.
+  Root: Node puts a module in `require.cache` as it reads the names, before it runs, and keeps names and text on it; here
+  such a file is not in `require.cache` and its names live beside it (`namesAhead`, `cjs-interop-authority.ts`; under
+  hooks its text in `readAhead`, `hooked-loading.ts`). Until the module itself is there, more cases of this kind will turn
+  up; `pnpm test:cjs-graphs` finds them (PR #1718 against main before it: about 1 graph in 1 500 without hooks and 5 with
+  them lost, 580 and 560 gained).
 
 Loud (throws where Node loads, or Node's error under another text):
 
