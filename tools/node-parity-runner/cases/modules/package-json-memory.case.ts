@@ -157,6 +157,42 @@ setTimeout(async () => {
     ['a.js', '', 'resolve'], ['a.js', '', 'import'], ['a.cjs', '', 'import'], ['a.mjs', '', 'import'],
     ['bin', '', 'import'],
   ];
+  // Files the \`.js\` handler never gets, and directories asked for as \`import\` asks.
+  const js = require.extensions['.js'];
+  const unread = {
+    'a hook in place of .js': (at) => {
+      require.extensions['.js'] = (m, file) => m._compile('module.exports = "hook"', file);
+      try { return require(path.join(root, at, 'a.js')); } finally { require.extensions['.js'] = js; }
+    },
+    'a filled require.cache': (at) => {
+      const file = path.join(root, at, 'a.js');
+      require.cache[file] = { loaded: true, exports: 'cache' };
+      try { return require(file); } finally { delete require.cache[file]; }
+    },
+    'a re-export not taken': async (at, above) => {
+      write(above + '/ask.cjs', 'if (false) module.exports = require("./node_modules/pkg/out/a.js"); exports.b = "barrel";');
+      return (await import(require('node:url').pathToFileURL(path.join(root, above, 'ask.cjs')).href)).default.b;
+    },
+    'import of the directory': async (at, above) => {
+      write(above + '/ask.mjs', 'export default () => import("./node_modules/pkg/out")');
+      return (await import(require('node:url').pathToFileURL(path.join(root, above, 'ask.mjs')).href)).default();
+    },
+    '#name of the directory': (at, above) => {
+      write(above + '/package.json', '{"imports":{"#gen":"pkg/out"}}');
+      write(above + '/ask.cjs', 'module.exports = require');
+      return require(path.join(root, above, 'ask.cjs'))('#gen');
+    },
+  };
+  for (const [name, load] of Object.entries(unread)) {
+    const above = 'L' + loaded++;
+    const at = above + '/node_modules/pkg/out';
+    write(at + '/a.js', '');
+    let first;
+    try { first = await load(at, above); } catch (e) { first = 'refused'; }
+    pack(at, 'k.js', 'main');
+    console.log('package.json appears after', name + ':', first, get(at));
+  }
+
   const all = async (how) => {
     for (const [file, text, by = 'require'] of files) {
       console.log('package.json appears beside a file', how, by, file, await beside(file, text, by));

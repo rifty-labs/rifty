@@ -1,8 +1,10 @@
 /** The package.json files a process has asked for, and the nearest one to a file. */
-import type { SafeMapLike } from '@riftydev/io';
+import { type SafeMapLike, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import { type PackageJson, parsePackageConfig } from './package-config.ts';
+
+const { SafeMap } = primordials;
 
 /** Parsed `package.json` by ABSOLUTE path; `null`: none was there, kept as long (Node). */
 export type PkgCache = Pick<SafeMapLike<string, PackageJson | null>, 'get' | 'set'>;
@@ -48,7 +50,56 @@ export function readPackageJson(
   return read;
 }
 
-/** Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one. */
+/**
+ * What a process remembers of its package.json files. Node keeps what it asked for, an absence too, so
+ * `node` is written where Node itself asks and nowhere else. `own`: rifty's other questions (twins,
+ * `packageRoot`, a directory `import` probes); it keeps no absence.
+ */
+export interface PackageMemory {
+  readonly node: PkgCache;
+  readonly own: PkgCache;
+  /** A read Node may turn out to make: `node` learns of it at `keep()`. */
+  pending(): PkgCache & { keep(): void };
+  forgetAbsent(): void;
+  clear(): void;
+}
+
+export function createPackageMemory(): PackageMemory {
+  const node = new SafeMap<string, PackageJson | null>();
+  const found = new SafeMap<string, PackageJson>();
+  return {
+    node,
+    own: {
+      get(path) {
+        const kept = node.get(path);
+        return kept === undefined ? found.get(path) : kept;
+      },
+      set: (path, pkg) => pkg !== null && found.set(path, pkg),
+    },
+    pending() {
+      const seen = new SafeMap<string, PackageJson | null>();
+      return {
+        get: (path) => node.get(path),
+        set: (path, pkg) => seen.set(path, pkg),
+        keep() {
+          for (const [path, pkg] of seen) node.set(path, pkg);
+        },
+      };
+    },
+    forgetAbsent() {
+      for (const [path, pkg] of node) if (pkg === null) node.delete(path);
+    },
+    clear() {
+      node.clear();
+      found.clear();
+    },
+  };
+}
+
+/**
+ * Nearest manifest up to node_modules; `broken`: what Node throws where it reads this one. A failure
+ * of the store itself is thrown: whoever asks, it is no answer.
+ */
 export function findPackageScope(
   vfs: FsSync,
   pkgCache: PkgCache,
@@ -62,6 +113,7 @@ export function findPackageScope(
       const pkg = readPackageJson(vfs, pkgCache, candidate);
       if (pkg !== null) return { dir, pkg, broken: undefined };
     } catch (broken) {
+      if ((broken as { code?: unknown }).code !== 'ERR_INVALID_PACKAGE_CONFIG') throw broken;
       return { dir, pkg: {}, broken };
     }
     if (dir === '/') return null;

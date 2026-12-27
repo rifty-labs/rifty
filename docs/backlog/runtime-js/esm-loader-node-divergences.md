@@ -73,6 +73,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
   require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
   (2026-12-27, live Node v24.16.0; `main` too).
+- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
+  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+  `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
+- `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
+- a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
+- under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -146,10 +152,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
   `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
 - an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
-- a `package.json` broken while the program runs, after a `.cjs`, `.mjs` or `.json` of its package was loaded: the first
-  reading stands; Node has not read it yet and refuses (PR review, 2026-12-27).
-- a `package.json` created during the run in a directory a load already looked in: read at once, so the
-  package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
 - the `imported from …` end of `ERR_PACKAGE_PATH_NOT_EXPORTED` (PR #1393 review, 2026-12-24): absent for a

@@ -13,7 +13,13 @@ import {
   requireNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
-import { type PkgCache, findPackageScope, readPackageJson } from './package-lookup.ts';
+import {
+  type PackageMemory,
+  type PkgCache,
+  createPackageMemory,
+  findPackageScope,
+  readPackageJson,
+} from './package-lookup.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -141,7 +147,7 @@ export function createResolver(
   // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
   // would silently flip ESM/CJS classification.
   // Node's own maps: a guest's `Map.prototype.get` run mid-lookup could move the file about to be read.
-  const pkgCache = new SafeMap<string, PackageJson | null>();
+  const packages = createPackageMemory();
   // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
   // file-id. NEVER caches not-found (guest writes / npm install create files
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
@@ -159,35 +165,24 @@ export function createResolver(
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
   const precomputed = resolverOpts.precomputedAnalysis;
-  // The scope of a file whose format needs none is asked for by rifty alone (twins, `packageRoot`):
-  // Node's cache learns nothing of it, and an absence is not kept.
-  const ownPackages = new SafeMap<string, PackageJson>();
-  const own: PkgCache = {
-    get(path) {
-      const kept = pkgCache.get(path);
-      return kept === undefined ? ownPackages.get(path) : kept;
-    },
-    set: (path, pkg) => pkg !== null && ownPackages.set(path, pkg),
-  };
-  const scopeOf = (filePath: string, route: ModuleRoute) =>
-    findPackageScope(vfs, readsPackageType(filePath, route) ? pkgCache : own, filePath);
-  const read = (
-    p: string,
-    route: ModuleRoute,
-    scope = (filePath: string) => scopeOf(filePath, route),
-  ): ResolvedModule => {
+  const scopeOf = (filePath: string, route: ModuleRoute, asked: PkgCache = packages.node) =>
+    findPackageScope(vfs, readsPackageType(filePath, route) ? asked : packages.own, filePath);
+  const read = (p: string, route: ModuleRoute, asked?: PkgCache): ResolvedModule => {
+    const scope = (filePath: string, above?: boolean) =>
+      above ? findPackageScope(vfs, packages.own, filePath) : scopeOf(filePath, route, asked);
     const resolved = readResolvedModule(vfs, p, scope, twinHook, route, false, precomputed);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = read(p, route);
+    // `require` reads ahead of Node, whose `.js` handler asks for the package: a hook may stand there.
+    const ahead = route === 'require' ? packages.pending() : undefined;
+    const resolved = read(p, route, ahead);
     loadedFiles.set(resolved.id, true);
-    return resolved;
+    return ahead ? { ...resolved, keepScope: ahead.keep } : resolved;
   };
   // Node's `require.resolve` asks for no package.json of the file found.
-  const filenameOf = (p: string): string =>
-    read(p, 'require', (filePath) => findPackageScope(vfs, own, filePath)).id;
+  const filenameOf = (p: string): string => read(p, 'require', packages.own).id;
   // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
   const fileTarget = (p: string, esm: boolean): ResolvedPath => {
     // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
@@ -226,12 +221,12 @@ export function createResolver(
     }
     if (opts.exact && isAbsolute(specifier)) {
       if (vfs.statSyncOrNull(specifier)?.isFile) return fileTarget(specifier, opts.esm);
-      throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
+      throw importNotFound(vfs, packages.node, specifier, opts.fromFile, fromDir);
     }
 
     if (specifier.startsWith('#')) {
       const order = orderFor(opts.esm);
-      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm, order);
+      const filePath = resolveImportsSpecifier(vfs, packages, specifier, fromDir, opts.esm, order);
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
@@ -252,7 +247,7 @@ export function createResolver(
       if (tsconfigResolution !== undefined) {
         const aliased: PathAliasResolution =
           tsconfigResolution.paths !== undefined
-            ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
+            ? resolvePathAlias(vfs, packages.own, specifier, tsconfigResolution.paths)
             : { status: 'no-match' };
         if (aliased.status === 'resolved') return fileTarget(aliased.path, opts.esm);
         if (
@@ -262,7 +257,7 @@ export function createResolver(
         ) {
           const baseUrlResolved = resolveAsFileOrDir(
             vfs,
-            pkgCache,
+            packages.own,
             joinPath(tsconfigResolution.baseUrl, specifier),
             TSCONFIG_RESOLUTION,
           );
@@ -282,7 +277,7 @@ export function createResolver(
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     // Node's `require` reads the asking package first.
     if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
-      const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+      const asking = findPackageScope(vfs, packages.node, joinPath(fromDir, 'package.json'));
       if (asking?.broken) throw asking.broken;
       void asking?.pkg.exports;
       askedFrom.set(fromDir, true);
@@ -291,7 +286,7 @@ export function createResolver(
 
     const filePath = resolveSpecifierToFile(
       vfs,
-      pkgCache,
+      packages,
       specifier,
       fromDir,
       opts.fromFile,
@@ -303,7 +298,7 @@ export function createResolver(
       const entry =
         isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
       throw opts.esm && !entry
-        ? importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir)
+        ? importNotFound(vfs, packages.node, specifier, opts.fromFile, fromDir)
         : requireNotFound(specifier, opts.fromFile, entry);
     }
     if (memo) resolveCache.set(resolveKey, filePath);
@@ -328,8 +323,7 @@ export function createResolver(
   };
   return {
     clearCaches() {
-      pkgCache.clear();
-      ownPackages.clear();
+      packages.clear();
       resolveCache.clear();
       askedFrom.clear();
       loadedFiles.clear();
@@ -338,16 +332,14 @@ export function createResolver(
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches?.();
     },
-    forgetAbsent() {
-      for (const [path, pkg] of pkgCache) if (pkg === null) pkgCache.delete(path);
-    },
+    forgetAbsent: packages.forgetAbsent,
     ...(twinHook?.mainSource && {
       mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
     }),
     resolvePath,
     readResolved: finish,
     filenameOf,
-    scopeOf,
+    scopeOf: (filePath, route) => scopeOf(filePath, route),
     hasTwins: twinHook !== undefined,
     requiredFrom: () =>
       [...resolveCache].flatMap(([key, file]) => (key[0] === '0' ? [[key.slice(2), file]] : [])),
@@ -425,7 +417,7 @@ export function isRelativeSpecifier(specifier: string): boolean {
 
 function resolveSpecifierToFile(
   vfs: FsSync,
-  pkgCache: PkgCache,
+  packages: PackageMemory,
   specifier: string,
   fromDir: string,
   fromFile: string,
@@ -433,12 +425,14 @@ function resolveSpecifierToFile(
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
 ): string | null {
+  // A directory `import` probes here Node refuses unasked.
+  const probed = esm ? packages.own : packages.node;
   // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (base: string) =>
     !hasTrailingDirectorySegment(specifier)
-      ? resolveAsFileOrDir(vfs, pkgCache, base, order)
+      ? resolveAsFileOrDir(vfs, probed, base, order)
       : vfs.statSyncOrNull(base)?.isDirectory
-        ? resolveAsDirectory(vfs, pkgCache, base, order)
+        ? resolveAsDirectory(vfs, probed, base, order)
         : null;
   if (isRelativeSpecifier(specifier)) {
     for (const dir of lookup ?? [fromDir]) {
@@ -448,7 +442,7 @@ function resolveSpecifierToFile(
     return null;
   }
   if (isAbsolute(specifier)) return find(normalizePath(specifier));
-  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, fromFile, esm, order, lookup);
+  return resolveBareSpecifier(vfs, packages, specifier, fromDir, fromFile, esm, order, lookup);
 }
 
 /**
@@ -605,22 +599,32 @@ function resolveAsDirectory(
 
 function resolveBareSpecifier(
   vfs: FsSync,
-  pkgCache: PkgCache,
+  packages: PackageMemory,
   specifier: string,
   fromDir: string,
   fromFile: string,
   esm: boolean,
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
+  /** Node looks as `import` does (`packageResolve`): behind a `#name` for `require` too. */
+  asImport = esm,
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
-  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
+  const self = resolveOwnName(vfs, packages.node, specifier, fromDir, fromFile, esm);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   for (const nodeModulesDir of lookup ?? nodeModulesPaths(fromDir)) {
     // Node `_findPath`: nothing is asked, so no absence kept, below a directory not there.
     if (vfs.statSyncOrNull(nodeModulesDir)?.isDirectory !== true) continue;
-    const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
+    const exported = resolvePackageExports(
+      vfs,
+      packages.node,
+      nodeModulesDir,
+      specifier,
+      fromFile,
+      esm,
+      asImport,
+    );
     if (exported !== null) return exported;
 
     const candidate = joinPath(nodeModulesDir, specifier);
@@ -630,7 +634,12 @@ function resolveBareSpecifier(
       if (file !== null) return file;
     }
     if (candidateStat?.isDirectory) {
-      const directory = resolveAsDirectory(vfs, pkgCache, candidate, order);
+      const directory = resolveAsDirectory(
+        vfs,
+        asImport ? packages.own : packages.node,
+        candidate,
+        order,
+      );
       if (directory !== null) return directory;
     }
   }
@@ -702,13 +711,14 @@ function resolvePackageExports(
   specifier: string,
   fromFile: string,
   esm: boolean,
+  asImport: boolean,
 ): string | null {
   const parsed = parsePackageRequest(specifier);
   if (parsed === null) return null;
   const pkgDir = joinPath(nodeModulesDir, parsed.name);
   const pkgJsonPath = joinPath(pkgDir, 'package.json');
   // Node `getPackageJSONURL`: `import` asks for the package's directory first, `require` does not.
-  if (esm && vfs.statSyncOrNull(pkgDir)?.isDirectory !== true) return null;
+  if (asImport && vfs.statSyncOrNull(pkgDir)?.isDirectory !== true) return null;
   const importing = esm ? ` while importing "${specifier}" from ${fromFile}` : undefined;
   const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath, importing);
   if (pkg === null) return null;
@@ -757,13 +767,13 @@ function resolveExactPackageTarget(vfs: FsSync, targetPath: string): string | nu
  */
 function resolveImportsSpecifier(
   vfs: FsSync,
-  pkgCache: PkgCache,
+  packages: PackageMemory,
   specifier: string,
   fromDir: string,
   esm: boolean,
   order: FileDirResolutionOrder,
 ): string | null {
-  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  const scope = findPackageScope(vfs, packages.node, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
   if (scope.broken) throw scope.broken;
   readWhole(scope.pkg);
@@ -778,15 +788,9 @@ function resolveImportsSpecifier(
     return resolveExactPackageTarget(vfs, joinPath(dir, resolved));
   }
   if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
-  // Bare specifier: the normal bare resolver. For `require` too Node looks as `import` does, for the
-  // package's directory first (`packageResolve`).
+  // Bare specifier — recurse through the normal bare resolver.
   const from = joinPath(dir, 'package.json');
-  const name = parsePackageRequest(resolved)?.name;
-  const lookup =
-    esm || name === undefined
-      ? undefined
-      : nodeModulesPaths(dir).filter((at) => vfs.statSyncOrNull(joinPath(at, name))?.isDirectory);
-  return resolveBareSpecifier(vfs, pkgCache, resolved, dir, from, esm, order, lookup);
+  return resolveBareSpecifier(vfs, packages, resolved, dir, from, esm, order, undefined, true);
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {
