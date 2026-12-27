@@ -184,6 +184,7 @@ without a test measured in Chromium on 2026-12-24 and 2026-12-26):
 | Workbench, jest 30.5.2, ts-jest 29.4.6 | `npx jest`, `npm test`, `--coverage`, as they are | Node's report and exit code: Babel, TypeScript with its type errors, `jest.mock`, fake timers, snapshots, coverage by Babel (the default), node, jsdom and happy-dom environments (`tests/browser-unit/jest-30.spec.ts`). The first run installs the WASI build of `unrs-resolver`, as that package does where it has no native one, and prints a harmless `Failed to move …/.rifty-install-stamp.json` (`backlog/npm-client/install-record-visible-in-node-modules.md`). A failed `node:assert` shows a frame of rifty's `assert.ts` in place of the test's lines, and an error made in a timer or after an `await` compiled to `.then` one frame more (`backlog/runtime-js/jest-report-runtime-frames.md`) |
 | Workbench, jest 30.5.2 | `--coverage` with `coverageProvider: 'v8'` | ❌ Each test file fails (`You need to call collectV8Coverage first`): it needs `node:inspector`, a named refusal |
 | Workbench, jest 30.5.2 | `npx jest --watch`, `--watchAll` | ❌ Exit 1, `Failed to start watch mode.`: `@parcel/watcher` is a native addon (`backlog/runtime-js/parcel-watcher-wasm-ceiling`). Behind it `--watch` needs `git ls-files`, which rifty's `git` lacks (`backlog/shell/git-verbs-tools-call`) |
+| jest with `jest-environment-jsdom` | `net` or `http` `server.listen({ port, signal })` with the page's `AbortSignal` | ❌ `ERR_INVALID_ARG_TYPE`: only the realm's own class is taken (Node: any object with `aborted`) |
 | jest 29 and 30, ES module tests | `NODE_OPTIONS=--experimental-vm-modules npx jest` | ❌ The test file fails: `Must use import to load ES Module`. There is no `vm.SourceTextModule` |
 | No-COI toolchain, jest 30.5.2 | `npx jest` | ❌ Stops at start (`jest-circus/build/runner.js in the testRunner option was not found`): no build of `unrs-resolver` for rifty is installed (`backlog/npm-client/jest-30-native-resolver`). With `@unrs/resolver-binding-wasm32-wasi` among the project's dependencies it reports as Node: Babel, ts-jest, node and jsdom environments (`tests/no-coi/no-coi-jest.spec.ts`) |
 
@@ -196,14 +197,15 @@ execution controls (`timeout`/`cachedData`/`contextExtensions`/…) throw loudly
 `createContext` accepts Node's `name` metadata. Both engines enforce
 `codeGeneration.strings: false` and `codeGeneration.wasm: false`. `origin` and
 `microtaskMode` remain loud gaps. `vm.constants` is Node's data (parity `vm/constants`);
-`createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (a fresh,
-non-contextified global — jsdom's window) throw `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`:
-both engines contextify a given object and never hand out a realm's own global (ADR-0464);
-`createContext` validates `name` first, as Node. ❌ `runInNewContext` / `Script#runInNewContext`
+`createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (an ordinary
+global object, jsdom's window since 30) work as in Node on the `host` engine (parity `vm/dont-contextify`,
+`vm/global-declarations`), the built-in classes apart (below); a strict write of an undeclared name throws even
+where the object inherits from a `Proxy` (Node asks the proxy);
+QuickJS refuses it: `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`.
+❌ `runInNewContext` / `Script#runInNewContext`
 ignore `contextName` / `contextOrigin` / `contextCodeGeneration` (invalid values run;
-`contextCodeGeneration: { strings: false }` is not enforced, Node throws `EvalError`), and with
-`DONT_CONTEXTIFY` the ceiling replaces Node's `ERR_INVALID_ARG_TYPE` for those, `filename` and
-offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
+`contextCodeGeneration: { strings: false }` is not enforced, Node throws `EvalError`) —
+`backlog/runtime-js/vm-run-in-new-context-options`.
 
 QuickJS: a context object may refer to itself at any depth (parity `vm/quickjs-membrane`;
 happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
@@ -318,7 +320,13 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | A write to a `const` whose initializer threw | ⚠️ | `ReferenceError` (Node: `TypeError`) |
 | A frame of `o.f = function () {}` with a free `o` | ⚠️ | `Object.f` (Node `o.f`) |
 | The last value a script read of a free name | ⚠️ | Kept from garbage collection while the script's functions live, until the script reads or writes the name again: dropped by the host or another script, it is not collected (Node: is) |
-| A frozen, sealed or non-extensible context object (both engines) | ❌ | `createContext` throws a `TypeError` (Node: runs) |
+| A frozen, sealed or non-extensible context object | ⚠️ | `host`: the context keeps a name it declares or writes, the object stays as it is, as in Node (parity `vm/global-declarations`); ❌ `Object.defineProperty(this, 'x', …)` is refused (Node: the context keeps `x`). QuickJS ❌: a script that declares or writes a name throws a `TypeError` (Node: the context keeps the name, the object stays as it is) |
+| Two functions of one name over a setter of a contextified object | ❌ | The setter is called once, with the last (Node: with each) |
+| `eval("{ function f() {} }")` over a `let f` of an earlier script | ❌ | Runs (Node: `SyntaxError`); over one of the same script both run |
+| `stack` of the `SyntaxError` of a name declared twice (`let a` in two scripts) | ⚠️ | `host`: begins with the message; Node puts `page.js:1`, the source line and the caret above it. `name` and `message` are Node's |
+| Names declared twice, or already on the object, in a context made of an ordinary object | ❌ | `delete f` answers otherwise after `eval("var f")` then `function f(){}` (Node `false`, here `true`) and after `var f` then `eval("function f(){}")` (Node `true`, here `false`); `var had` over a property the object had: Node's `delete had` is `false` and yet removes it, here it stays; `Object.setPrototypeOf(this, { f: 4 }); eval("var f; f")` gives 4 (Node `undefined`); `function undefined() {}` runs (Node: `SyntaxError`); `Object.freeze(this)` says `Cannot prevent extensions` (Node `Cannot freeze`). A `DONT_CONTEXTIFY` context, so a jsdom page, is as Node in all of them |
+| `let f` a script did not reach (`throw 1; let f = 1`), read by a later script | ⚠️ | `ReferenceError: Cannot access 'f' before initialization` (Node: `f is not defined`) |
+| A script refused for its second function (`function a() {} function location() {}`) | ❌ | Nothing of it is there (Node keeps `a`) |
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |
 | `AsyncLocalStorage` after an `await` in a context script, its `eval` and `Function` text included | ✅ | As in a module, with a module's gaps (`node:async_hooks` row); parity `vm/host-async-context` |
 | A function with the name of a built-in (`function Array() {}`) | ❌ | `delete Array` removes it, a later `let Array` runs (Node: `false`, `SyntaxError`). `function undefined() {}`, `NaN` or `Infinity` runs and puts the name on the context object (Node: `SyntaxError`, in `eval` a `TypeError`) |
@@ -331,7 +339,7 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 |---|---|---|
 | `runInThisContext` / `new Script(…).runInThisContext()` with `lineOffset` / `columnOffset` | ✅ | Node's int32 validation; `.stack`, guest `Error.prepareStackTrace` CallSites (line/column/enclosing getters, `toString`) and default rendering show Node's positions: every line + `lineOffset`, physical line 1 + `columnOffset`, unclamped (≤ 0 getters null, zero omitted). Parity `vm/run-in-this-context-offsets{,-callsites,-async}` + Chromium browser-unit `vm-script-offsets.spec.ts` |
 | Script whose code has its own `//# sourceURL=` / `//@ sourceURL=` (any offsets) | ✅ | Named by it as in Node (last valid comment, as V8 parses it), also when evaluated inside a stack hook or a formatter's getter: line/column/`toString` without offsets, enclosing getters with them. Parity `vm/run-in-this-context-own-source-url{,-in-hook}` + Chromium browser-unit |
-| Refused arguments of every entry: `code`, the context, `options`, `filename`, offsets, `createContext`'s options | ⚠️ | Node's error, `code`, text and order. Not Node's: an option rifty lacks (`timeout`, `cachedData`, a run's `microtaskMode`, `contextExtensions`) is refused by its own name whatever its value; `createContext(5, { name: 5 })` names the option (Node: the object); an object that inherits from a context counts as one. Parity `vm/arguments`, `vm/compile-function` |
+| Refused arguments of every entry: `code`, the context, `options`, `filename`, offsets, `createContext`'s options | ⚠️ | Node's error, `code`, text and order. Not Node's: an option rifty lacks (`timeout`, `cachedData`, a run's `microtaskMode`, `contextExtensions`) is refused by its own name whatever its value. Parity `vm/arguments`, `vm/compile-function` |
 | Non-zero offsets in `runInContext` / `runInNewContext`, QuickJS engine | ❌ | `NotImplementedError('vm.runInContext.lineOffset' \| 'vm.runInContext.columnOffset')` |
 | `Script` built with offsets run by `runInContext` / `runInNewContext`, QuickJS engine | ❌ | `NotImplementedError('vm.Script.lineOffset' \| 'vm.Script.columnOffset')` |
 | `Error.prepareStackTrace` once an offset script ran, a source whose columns the loader's rewrite moved was loaded (one with an `await`, ADR-0636) or one that assigns it (ADR-0638) | ❌ | An accessor (Node: data property); reading back after assigning a function yields a wrapper delegating to it, after a non-function the default (Node: the assigned value) |
