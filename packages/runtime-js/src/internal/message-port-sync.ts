@@ -137,6 +137,9 @@ export interface MessagePortSync {
   capture(): () => void;
 }
 
+// A program may replace the global one (vitest's jsdom does).
+const { MessageEvent } = globalThis;
+
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
 /** Turns of the loop with no message: none is on its way. A posted one takes two at most. */
 const LOST_AFTER = 1000;

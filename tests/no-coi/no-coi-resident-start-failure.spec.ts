@@ -392,6 +392,11 @@ for (const { name, source } of [
     source:
       "(async () => { await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])); const { port1, port2 } = new MessageChannel(); await new Promise((r) => { port1.onmessage = r; port2.postMessage(1); }); require('node:http').createServer((q, r) => r.end('ready\\n')).listen(PORT, () => port1.close()); })();",
   },
+  {
+    name: 'a message an unref’d timer sends',
+    source:
+      "const { port1, port2 } = new MessageChannel(); port1.onmessage = () => require('node:http').createServer((q, r) => r.end('ready\\n')).listen(PORT, () => port1.close()); setTimeout(() => port2.postMessage(1), 300).unref();",
+  },
 ]) {
   test(`startBin still waits for a bin that listens after ${name}`, async ({ page }) => {
     const outcome = await startBin(page, asBin('cli.cjs', source.replace('PORT', String(PORT))));

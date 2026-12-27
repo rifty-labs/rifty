@@ -17,6 +17,8 @@ jest 29.7.0 and 30.5.2 in the Workbench against Node 24.16, 2026-12-27, the same
   and no code; Node's report has the lines of the test with the mark under `assert.equal`. jest also
   prints the message a second time, under `Message:`.
 - an error made in a `setTimeout` callback has one frame more, `timers.ts` (review of #1719).
+- mocha: under the test's frame each failure has three frames of `timers.ts`; Node has one,
+  `at process.processImmediate (node:internal/timers:504:21)` (acceptance of #1736, 2026-12-27).
 - seen in the review of #1719, not reproduced by a second run: one frame more (`async-context.ts`) for
   an error behind an `await` that ts-jest compiled to `.then`; a shorter stack of
   `console.error(new Error())`.
