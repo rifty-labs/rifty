@@ -31,10 +31,10 @@ test('no-COI: a program neither sends the cookies of the page’s user nor sets 
           sandbox.dispose();
         }
       },
-      { root, program: PROGRAM, line: `node program.mjs ${site.origin}/cookies` },
+      { root, program: PROGRAM, line: `node program.mjs ${site.args}` },
     );
     expect(run.stdout, run.stderr).toBe(OUTPUT);
-    expect(await site.names()).toEqual(['login', 'seen']);
+    expect(await site.names()).toEqual(['login', 'parent', 'seen']);
   } finally {
     site.close();
   }

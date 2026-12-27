@@ -131,7 +131,7 @@ export const httpMatrix = {
     [
       'External WebSocket client egress',
       '⚠️',
-      'Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive. It takes the subprotocols alone: every other header of the program (`authorization`, `cookie`, `origin`, …) stays behind and is told of on stderr (ADR-0704), so a server that asks for a login there refuses: give it in the URL or a subprotocol where the server allows that. To the origin of the page rifty is open on, a browser’s `WebSocket` adds the cookies of the page’s user, `HttpOnly` ones too, and nothing turns that off: a program can use their login there (Node sends none). A site with a login opens rifty on another origin (`tests/{browser-unit,no-coi}/*page-cookies.spec.ts`)',
+      'Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive. It takes the subprotocols alone: every other header of the program (`authorization`, `cookie`, `origin`, …) stays behind and is told of on stderr (ADR-0704), so a server that asks for a login there refuses: give it in the URL or a subprotocol where the server allows that. To the origin of the page rifty is open on, to its other ports and to the rest of its domain a browser’s `WebSocket` adds the cookies of the page’s user, `HttpOnly` and `SameSite=Strict` ones too, and nothing turns that off: a program can use their login there (Node sends none). A site with a login opens rifty on a separate site, another registrable domain, and its server checks the `Origin` of a handshake (`tests/{browser-unit,no-coi}/*page-cookies.spec.ts`)',
     ],
     ['Streaming responses', '✅', 'SSE chunks, long-poll delay, one chunk per `write()`'],
     [

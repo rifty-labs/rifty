@@ -19,13 +19,17 @@ const socket = net.connect(url.port, url.hostname);
 socket.write(`GET ${url.pathname} HTTP/1.1\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n`);
 say('net.Socket', cookies(await text(socket)));
 say('fetch', cookies(await (await fetch(url)).text()));
-const ws = new WebSocket(url.href.replace('http', 'ws'));
-say(
-  'WebSocket',
-  await new Promise((resolve, reject) => {
-    ws.onmessage = ({ data }) => resolve(cookies(data));
+for (const [name, to] of Object.entries({
+  '': url.href,
+  ', another port': process.argv[3],
+  ', the parent domain': process.argv[4],
+})) {
+  const ws = new WebSocket(to.replace('http', 'ws'));
+  const answer = await new Promise((resolve, reject) => {
+    ws.onmessage = ({ data }) => resolve(data);
     ws.onerror = reject;
-  }),
-);
-ws.close();
+  });
+  say(`WebSocket${name}`, cookies(answer));
+  ws.close();
+}
 process.exit();

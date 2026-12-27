@@ -19,9 +19,9 @@ test('a program neither sends the cookies of the page’s user nor sets any', as
       persistence: 'ephemeral',
     });
     await writeOwnerFile(page, '/scratch/program.mjs', PROGRAM);
-    const run = await execLine(page, `node program.mjs ${site.origin}/cookies`);
+    const run = await execLine(page, `node program.mjs ${site.args}`);
     expect(run.out.replaceAll('\r\n', '\n')).toBe(OUTPUT);
-    expect(await site.names()).toEqual(['login', 'seen']);
+    expect(await site.names()).toEqual(['login', 'parent', 'seen']);
   } finally {
     await closeOwner(page);
     site.close();

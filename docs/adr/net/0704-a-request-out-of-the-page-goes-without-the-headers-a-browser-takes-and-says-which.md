@@ -34,7 +34,8 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 
 ## Consequences
 
-- A `WebSocket` to the page's own origin sends them still: the browser has no switch.
+- A `WebSocket` sends them still, to the page's origin, its other ports and the rest of its domain: the browser has no
+  switch. A site with a login opens rifty on a separate site and checks the `Origin` of a handshake.
 - axios prints one line per program: it sets `user-agent`.
 - `'continue'` never comes and is not invented: the head goes out at once, as Node's, the AWS SDK waits its 6 s before a
   large upload, and a client that waits without a limit has read on stderr why.
