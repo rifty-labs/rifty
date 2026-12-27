@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 // What a connection does next is decided by the order of events on it: every short one, against Node.
 // F, S, U: a request answered at once, in two parts, before its upload is whole. s, u: its rest.
-// H: half a head. E: end(). C: server.close(). K: closeIdleConnections(). P, R: pause, resume.
+// H: half a head. E: end(). C: server.close(). K: closeIdleConnections(). A: closeAllConnections(). P, R: pause, resume.
 // D: destroy(). `,`: all that is due has come. `half`: allowHalfOpen.
 // Left out, each in compat: two requests at once, end() inside a request, destroy() or the server's
 // close in the tick of a write.
@@ -55,6 +55,7 @@ const c: ParityCase = {
         E: () => socket.end(),
         C: () => server.close(),
         K: () => server.closeIdleConnections(),
+        A: () => server.closeAllConnections(),
         P: () => socket.pause(),
         R: () => socket.resume(),
         D: () => socket.destroy(),
@@ -82,14 +83,15 @@ const c: ParityCase = {
       const inHead = state === 'F,H,', busy = state === 'S,', upload = state === 'U,';
       const after = ['E', 'C', 'K', 'P', 'D'].filter((event) => !(inHead && event === 'E') && !(state === 'F' && event === 'D'));
       if (state && !inHead) names.add(state);
-      for (const one of after) {
-        names.add(state + one);
-        for (const gap of ['', ',']) for (const two of ['E', 'C', 'K', 'R', 'D', 'F', 's', 'u']) {
+      for (const one of [...after, 'A']) {
+        if (one !== 'A' || (state && state !== 'F')) names.add(state + one);
+        for (const gap of ['', ',']) for (const two of ['E', 'C', 'K', 'A', 'R', 'D', 'F', 's', 'u']) {
           if (two === one || (two === 'R') !== (one === 'P' && two === 'R') || one === 'D') continue;
           if ('Fsu'.includes(two) && one === 'E') continue;
           if (two === 'F' && (busy || upload || inHead || !at)) continue;
           if ((two === 's' && !busy) || (two === 'u' && !upload) || (two === 'E' && inHead)) continue;
           if (two === 'D' && state === 'F' && !gap) continue;
+          if ((one === 'A' || two === 'A') && (state === '' || state === 'F')) continue;
           names.add(state + one + gap + two);
         }
       }

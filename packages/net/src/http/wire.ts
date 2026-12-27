@@ -32,7 +32,7 @@ export interface Line {
   readonly activity: () => void;
   /** An HTTP server for all that is known: it will not speak first. */
   readonly http: boolean;
-  /** The server ends its idle connections; `gone`: those that asked for nothing yet, too. */
+  /** The server ends its idle connections; `gone`: every one. */
   readonly onServerClose: (closed: (gone: boolean) => void) => () => void;
   /** The last request as an `http.Server` of this realm has it. */
   readonly served: () => ServedRequest | undefined;
@@ -112,7 +112,8 @@ class Decoder {
   *write(chunk: Buffer): Generator<Head | Uint8Array | typeof END, void, void> {
     for (let at = 0; at < chunk.length; ) {
       if (this.#state === 'data') {
-        const part = chunk.subarray(at, at + this.#left);
+        // In pieces: the server takes one at a time.
+        const part = chunk.subarray(at, at + Math.min(this.#left, UPLOAD_ROOM));
         at += part.length;
         this.#left -= part.length;
         if (this.#left === 0) this.#state = this.#chunked ? 'delimiter' : 'head';
@@ -267,6 +268,8 @@ class Exchange {
   readonly head: Head;
   #upload: ReadableStreamDefaultController<Uint8Array> | undefined;
   #room: (() => void) | undefined;
+  /** Whether the server answers is known: what it did not take of the upload is dropped. */
+  #known = false;
 
   constructor(head: Head) {
     this.head = head;
@@ -283,9 +286,12 @@ class Exchange {
         start: (controller) => {
           this.#upload = controller;
         },
-        pull: () => this.#room?.(),
-        // The server wants no more of it: the rest is read and dropped.
-        cancel: () => void this.drop(),
+        pull: () => this.#release(),
+        // The server wants no more of it: the rest is read and dropped, once it is known to answer.
+        cancel: () => {
+          this.#upload = undefined;
+          if (this.#known) this.#release();
+        },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: UPLOAD_ROOM }),
     );
@@ -295,13 +301,29 @@ class Exchange {
   drop(): ReadableStreamDefaultController<Uint8Array> | undefined {
     const upload = this.#upload;
     this.#upload = undefined;
-    this.#room?.();
+    this.#known = true;
+    this.#release();
     return upload;
+  }
+
+  #release(): void {
+    this.#room?.();
+    this.#room = undefined;
+  }
+
+  answered(): void {
+    this.#known = true;
+    if (!this.#upload) this.#release();
+  }
+
+  /** A write waits for the server to read. */
+  get blocked(): boolean {
+    return this.#room !== undefined;
   }
 
   async give(part: Uint8Array): Promise<void> {
     this.#upload?.enqueue(part);
-    if (this.#upload && (this.#upload.desiredSize ?? 1) <= 0)
+    if (this.#upload ? (this.#upload.desiredSize ?? 1) <= 0 : !this.#known)
       await new Promise<void>((resolve) => {
         this.#room = resolve;
       });
@@ -350,8 +372,8 @@ export class Wire {
     this.#tools = tools;
     this.#decoder = new Decoder(line, tools);
     this.#unwatch = line.onServerClose((gone) => {
-      const idle = this.#exchange ? line.served()?.ended() : this.#spoken || gone;
-      if (!idle || this.#decoder.partial) return;
+      const idle = this.#exchange ? line.served()?.ended() : this.#spoken;
+      if (!gone && (!idle || this.#decoder.partial)) return;
       this.#shut = true;
       this.#settle();
     });
@@ -384,6 +406,11 @@ export class Wire {
           activity();
           start();
           await this.#uploading?.give(part);
+          if (socket.destroyed)
+            throw Object.assign(new Error('write ECANCELED'), {
+              code: 'ECANCELED',
+              syscall: 'write',
+            });
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
@@ -502,6 +529,7 @@ export class Wire {
     const body = exchange.body();
     try {
       const response = await send({ method, path, headers, body, signal });
+      exchange.answered();
       if (socket.destroyed) await response.body?.cancel();
       else await this.#answer(exchange, response);
     } catch (error) {
@@ -514,10 +542,10 @@ export class Wire {
 
   async #answer(exchange: Exchange, response: Response): Promise<void> {
     const { socket } = this.#line;
-    const { first, close, empty, length, idle } = this.#frame(exchange.head, response);
+    const { first, close, empty, length, keepMs } = this.#frame(exchange.head, response);
     if (empty || !response.body) {
       await response.body?.cancel();
-      return this.#finish(first, close, idle);
+      return this.#finish(first, close, keepMs);
     }
     await this.#push(first);
     const reader = response.body.getReader();
@@ -540,8 +568,8 @@ export class Wire {
         }
         continue;
       }
-      if (part && left === null) return this.#finish(this.#tools.bytes('0\r\n\r\n'), close, idle);
-      if (part && last) return this.#finish(last, close, idle);
+      if (part && left === null) return this.#finish(this.#tools.bytes('0\r\n\r\n'), close, keepMs);
+      if (part && last) return this.#finish(last, close, keepMs);
       // A body cut short stays without its end, for the program's parser to tell.
       return this.#broken(exchange);
     }
@@ -578,25 +606,39 @@ export class Wire {
     else if (empty && !none) head += 'content-length: 0\r\n';
     const last = close || ends || connection.includes('close');
     if (!ends) head += last ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
-    const idle = own ? /timeout=(\d+)/.exec(shown.get('keep-alive') ?? '')?.[1] : undefined;
+    // Another process tells its `keepAliveTimeout` in whole seconds; its buffer is one.
+    const limit = own ? /timeout=(\d+)/.exec(shown.get('keep-alive') ?? '')?.[1] : undefined;
+    const keepMs =
+      this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined);
     const length = told === null && !chunked ? undefined : told;
-    return { first: bytes(`${head}\r\n`), close: last, empty, length, idle };
+    return { first: bytes(`${head}\r\n`), close: last, empty, length, keepMs };
   }
 
   /** The connection ended before the answer did. */
   #broken(exchange: Exchange): Promise<void> {
+    const { socket } = this.#line;
+    // Bytes the server never read: a reset, not a FIN.
+    if (exchange.blocked)
+      return this.#turn(() =>
+        socket.destroy(
+          Object.assign(new Error('read ECONNRESET'), {
+            errno: -104,
+            code: 'ECONNRESET',
+            syscall: 'read',
+          }),
+        ),
+      );
     exchange.drop();
     return this.#finish(undefined, true);
   }
 
-  #finish(bytes: Uint8Array | undefined, close: boolean, idle?: string): Promise<void> {
+  #finish(bytes: Uint8Array | undefined, close: boolean, keepMs?: number): Promise<void> {
     const { socket, activity } = this.#line;
     return this.#turn(() => {
       // First: a write from inside `push` is the next request.
       this.#exchange = undefined;
       this.#shut ||= close;
-      // `keepAliveTimeout`, told in whole seconds, and its buffer of one.
-      this.#keepMs = idle === undefined ? undefined : (Number(idle) + 1) * 1000;
+      this.#keepMs = keepMs;
       activity();
       try {
         if (bytes) socket.push(bytes);

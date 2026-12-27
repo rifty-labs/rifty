@@ -166,6 +166,20 @@ const c: ParityCase = {
       await once(counted, 'close');
       console.log(states.join('\n'));
     
+      // It reads nothing: what is on its way is lost with the connection, and told so.
+      const deaf = http.createServer((req) => setTimeout(() => req.socket.destroy(), 100));
+      await once(deaf.listen(0), 'listening');
+      const upload = net.connect(deaf.address().port);
+      const part = Buffer.alloc(1 << 20);
+      const told = [];
+      upload.on('error', (err) => told.push(err.message + ' ' + err.syscall));
+      upload.write(get('/', 'Content-Length: ' + 64 * part.length + '\r\n', 'POST'));
+      for (let i = 0; i < 64; i++) upload.write(part, (err) => { if (err) told.push(err.code); });
+      await new Promise((resolve) => upload.on('close', (bad) => { told.push('close ' + bad); resolve(); }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      deaf.close();
+      console.log('upload lost: ' + [...new Set(told)].join(', '));
+
       await talk('server closes', async (s, until) => {
         server.keepAliveTimeout = 60_000;
         s.write(get('/length'));

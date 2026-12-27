@@ -34,13 +34,15 @@ export interface ServedRequest {
   readonly ended: () => boolean;
   /** The client's FIN is in. */
   readonly clientEnded: () => void;
+  /** How long it waits for the next request; 0: for ever. */
+  readonly keepMs: () => number;
 }
 export const servedRequests = new WeakMap<Request, ServedRequest>();
 
 /** A client's connection between its requests, for a server that ends those (`closeIdleConnections`). */
 export interface KeptConnection {
   readonly server: PortRegistration;
-  /** `all`: one that asked for nothing yet, too. */
+  /** `all`: whatever it is in the middle of. */
   readonly end: (all: boolean) => void;
 }
 export const keptConnections = new Set<KeptConnection>();

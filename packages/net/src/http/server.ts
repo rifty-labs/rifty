@@ -27,6 +27,7 @@ import {
   serveRequest,
 } from '../net.ts';
 import {
+  type PortRegistration,
   connectionClosed,
   keptConnections,
   registrations,
@@ -90,6 +91,7 @@ const kMessages = Symbol('messages');
 const kConnections = Symbol('connections');
 const kChecker = Symbol('connectionsChecker');
 const kStopUpgrades = Symbol('stopUpgrades');
+const kRegistration = Symbol('registration');
 
 /** Node's `http.Server`. What each timeout and option does here: `docs/public/compat/http.md`. */
 export interface HttpServer extends NetServer {
@@ -118,6 +120,8 @@ export interface HttpServer extends NetServer {
   [kConnections]: Set<ServerSocket>;
   [kChecker]?: ReturnType<typeof setInterval> | undefined;
   [kStopUpgrades]?: () => void;
+  /** Of its last `listen()`. */
+  [kRegistration]?: PortRegistration | undefined;
 }
 
 export interface HttpServerConstructor {
@@ -236,8 +240,11 @@ function defineHttpServer(): HttpServerConstructor {
   };
 
   proto[portChanged] = function portOpened(open) {
-    if (open) this[kStopUpgrades] = serveUpgrades(this, (this._handle as { port: number }).port);
-    else this[kStopUpgrades]?.();
+    if (open) {
+      const { port } = this._handle as { port: number };
+      this[kRegistration] = registrations.get(port);
+      this[kStopUpgrades] = serveUpgrades(this, port);
+    } else this[kStopUpgrades]?.();
   };
 
   proto[serveRequest] = function serveHttp(request) {
@@ -266,6 +273,7 @@ function defineHttpServer(): HttpServerConstructor {
         if (!answered() && !(this as { httpAllowHalfOpen?: unknown }).httpAllowHalfOpen)
           socket.destroy();
       },
+      keepMs: () => this.keepAliveTimeout && this.keepAliveTimeout + this.keepAliveTimeoutBuffer,
     });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
@@ -348,7 +356,7 @@ function defineHttpServer(): HttpServerConstructor {
 
 /** A connection ends with its exchange here: idle ones are a client socket's. */
 function endKept(server: HttpServer, all: boolean): void {
-  const own = registrations.get((server._handle as { port: number } | null)?.port ?? 0);
+  const own = server[kRegistration];
   for (const { server, end } of [...keptConnections]) if (server === own) end(all);
 }
 
