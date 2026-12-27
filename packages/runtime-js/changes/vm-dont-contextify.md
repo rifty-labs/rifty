@@ -1,0 +1,1 @@
+- `vm.createContext(vm.constants.DONT_CONTEXTIFY)` gives the ordinary global object of a new context, as Node 24.16 does (`host` engine): jsdom 30 and later run, with vitest's `environment: 'jsdom'`, React Testing Library and jest.

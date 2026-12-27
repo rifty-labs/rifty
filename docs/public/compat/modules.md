@@ -195,14 +195,13 @@ execution controls (`timeout`/`cachedData`/`contextExtensions`/…) throw loudly
 `createContext` accepts Node's `name` metadata. Both engines enforce
 `codeGeneration.strings: false` and `codeGeneration.wasm: false`. `origin` and
 `microtaskMode` remain loud gaps. `vm.constants` is Node's data (parity `vm/constants`);
-`createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (a fresh,
-non-contextified global — jsdom's window) throw `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`:
-both engines contextify a given object and never hand out a realm's own global (ADR-0464);
-`createContext` validates `name` first, as Node. ❌ `runInNewContext` / `Script#runInNewContext`
+`createContext` / `runInNewContext` / `Script#runInNewContext` with `DONT_CONTEXTIFY` (an ordinary
+global object, jsdom's window since 30) work as in Node on the `host` engine (parity `vm/dont-contextify`);
+QuickJS refuses it: `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`.
+❌ `runInNewContext` / `Script#runInNewContext`
 ignore `contextName` / `contextOrigin` / `contextCodeGeneration` (invalid values run;
-`contextCodeGeneration: { strings: false }` is not enforced, Node throws `EvalError`), and with
-`DONT_CONTEXTIFY` the ceiling replaces Node's `ERR_INVALID_ARG_TYPE` for those, `filename` and
-offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
+`contextCodeGeneration: { strings: false }` is not enforced, Node throws `EvalError`) —
+`backlog/runtime-js/vm-run-in-new-context-options`.
 
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
