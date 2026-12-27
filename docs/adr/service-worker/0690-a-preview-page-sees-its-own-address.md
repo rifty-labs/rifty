@@ -60,7 +60,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   Used for a frame only, when no live page says yes, and for a navigation the browser calls history's
   (`Request.isHistoryNavigation`, Chromium; Firefox has none, there any new frame at the address).
   Dropped when a page with a key of that history starts, so another frame of the port does not drop it,
-  after 30 minutes, or past 64 pages. A closed port drops nothing: its server may start again. Measured
+  after 30 minutes, or beyond the last 64 when the map is pruned (past 256 clients). A closed port drops nothing: its server may start again. Measured
   on Chromium 148 and Firefox 150: after a link, a redirect of the program, a refused page and `go(-2)`.
 - **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
   parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
