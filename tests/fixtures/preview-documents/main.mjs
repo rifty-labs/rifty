@@ -16,14 +16,29 @@ const documents = {
     '',
     cp1251(page('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">')),
   ],
+  'charset utf-8 in a meta': ['', page('<meta charset="utf-8">')],
   'charset unknown': ['; charset=x-unknown-9', page('<meta charset="utf-8">')],
   'charset untold': ['', page('')],
   'utf-8 mark': ['', `\ufeff${page('')}`],
   'utf-16le mark': ['', Buffer.from(`\ufeff${page('')}`, 'utf16le')],
   'utf-16be mark': ['; charset=utf-8', utf16be(`\ufeff${page('')}`)],
   'utf-16le in a header': ['; charset=utf-16le', Buffer.from(page(''), 'utf16le')],
+  'utf-16le by another name': ['; charset=unicode', Buffer.from(page(''), 'utf16le')],
+  'utf-8 mark against the header': ['; charset=utf-16le', `\ufeff${page('')}`],
   'no head': ['; charset=utf-8', '<!doctype html><p>привет</p>'],
   'no doctype': ['; charset=utf-8', '<p>привет</p>'],
+  'tags in a script': [
+    '; charset=utf-8',
+    "<script>document.title = '<!doctype html><html><head>'</script><p>привет</p>",
+  ],
+  'tags in a comment': [
+    '; charset=utf-8',
+    `<?xml version="1.0"?><!-- <head> -->${page('', '<b title="a > b">привет</b>')}`,
+  ],
+  'a bracket in an attribute': [
+    '; charset=utf-8',
+    `<!doctype html><html data-a='>'><head data-b="a > b"><title>t</title></head>привет`,
+  ],
 };
 
 // Bodies of several parts, which do not compress away.
@@ -60,9 +75,9 @@ for (const [coding, compress, sum] of [
 
 const left = Promise.withResolvers();
 const routes = {
-  // A frame takes the charset nobody told from the page around it.
+  // A frame takes the charset nobody told from the page around it: here one that garbles UTF-8.
   page: (_name, res) => {
-    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.setHeader('content-type', 'text/html; charset=windows-1252');
     res.end(readFileSync('page.html'));
   },
   names: (_name, res) =>

@@ -37,6 +37,17 @@ describe('injectPreviewWebSocketBridge (ADR-0189)', () => {
     );
   });
 
+  it.each([
+    ["<script>document.title='<!doctype html><head>'</script><p>hey</p>", 0],
+    ['<!-- <head> --><html><head><title>', '<!-- <head> --><html><head>'.length],
+    ['<html><head data-x="a > b"><title>', '<html><head data-x="a > b">'.length],
+    ['<header>x</header>', 0],
+  ])('goes to the head itself, not to what looks like one: %s', (html, at) => {
+    const out = injectPreviewWebSocketBridge(html);
+    expect(out.startsWith(`${html.slice(0, at)}<script ${PREVIEW_WS_BRIDGE_MARKER}>`)).toBe(true);
+    expect(out.endsWith(html.slice(at))).toBe(true);
+  });
+
   it('is idempotent — marker-guarded against double injection', () => {
     const once = injectPreviewWebSocketBridge('<html><head></head><body></body></html>');
     const twice = injectPreviewWebSocketBridge(once);
