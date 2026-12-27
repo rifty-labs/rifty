@@ -233,42 +233,53 @@ export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: 
 
 const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
 
+/** `promisify` and `callbackify`: Node v24.16.0's `lib/internal/util.js` and `lib/util.js` (MIT). */
 export function promisify<T extends (...a: unknown[]) => unknown>(
-  fn: T,
+  original: T,
 ): (...args: unknown[]) => Promise<unknown> {
-  if (typeof fn !== 'function') throw invalidArgType('original', 'function', fn);
-  const custom = Reflect.get(fn, PROMISIFY_CUSTOM);
-  if (custom) {
+  if (typeof original !== 'function') throw invalidArgType('original', 'function', original);
+  const hooks = original as { [PROMISIFY_CUSTOM]?: unknown; [kCustomPromisifyArgs]?: string[] };
+  if (hooks[PROMISIFY_CUSTOM]) {
+    const custom = hooks[PROMISIFY_CUSTOM];
     if (typeof custom !== 'function') {
       throw invalidArgType('util.promisify.custom', 'function', custom);
     }
-    Object.defineProperty(custom, PROMISIFY_CUSTOM, {
-      configurable: true,
-      value: custom,
-    });
-    return custom as (...args: unknown[]) => Promise<unknown>;
+    return asOwnPromisified(custom as typeof fn);
   }
 
-  const names = Reflect.get(fn, kCustomPromisifyArgs) as readonly string[] | undefined;
-  const promisified = (...args: unknown[]): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      (fn as unknown as (...a: unknown[]) => void)(
-        ...args,
-        (err: unknown, ...values: unknown[]) => {
-          if (err) return reject(err);
-          if (names === undefined || values.length <= 1) return resolve(values[0]);
-          const named: Record<string, unknown> = {};
-          for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
-          resolve(named);
-        },
-      );
+  const names = hooks[kCustomPromisifyArgs];
+  function fn(this: unknown, ...args: unknown[]): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      args.push((err: unknown, ...values: unknown[]) => {
+        if (err) return reject(err);
+        if (names === undefined || values.length <= 1) return resolve(values[0]);
+        const named: Record<string, unknown> = {};
+        for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
+        resolve(named);
+      });
+      if (utilTypes.isPromise(Reflect.apply(original, this, args))) {
+        activeProcess().emitWarning(
+          'Calling promisify on a function that returns a Promise is likely a mistake.',
+          'DeprecationWarning',
+          'DEP0174',
+        );
+      }
     });
-  Object.defineProperties(promisified, {
-    name: { configurable: true, value: (fn as { readonly name?: string }).name ?? '' },
-    length: { configurable: true, value: fn.length },
-    [PROMISIFY_CUSTOM]: { configurable: true, value: promisified },
+  }
+  Object.setPrototypeOf(fn, Object.getPrototypeOf(original));
+  return Object.defineProperties(
+    asOwnPromisified(fn),
+    Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap,
+  );
+}
+
+function asOwnPromisified<F extends object>(fn: F): F {
+  return Object.defineProperty(fn, PROMISIFY_CUSTOM, {
+    value: fn,
+    enumerable: false,
+    writable: false,
+    configurable: true,
   });
-  return promisified;
 }
 
 Object.defineProperty(promisify, 'custom', {
@@ -285,18 +296,24 @@ function falsyRejection(reason: unknown): Error {
 }
 
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
-  fn: T,
+  original: T,
 ): (...args: unknown[]) => void {
-  if (typeof fn !== 'function') throw invalidArgType('original', 'function', fn);
-  return (...args: unknown[]) => {
-    const cb = args.pop() as (err: unknown, value?: unknown) => void;
-    if (typeof cb !== 'function') throw invalidArgType('last argument', 'function', cb);
+  if (typeof original !== 'function') throw invalidArgType('original', 'function', original);
+  function callbackified(this: unknown, ...args: unknown[]): void {
+    const last = args.pop();
+    if (typeof last !== 'function') throw invalidArgType('last argument', 'function', last);
+    const cb = last.bind(this) as (err: unknown, value?: unknown) => void;
     // Node calls back on a tick.
-    fn(...args).then(
+    (Reflect.apply(original, this, args) as Promise<unknown>).then(
       (v) => admitTick(() => runNodeCallback(cb, null, v)),
       (e) => admitTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
-  };
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
+  const { length, name } = descriptors;
+  if (typeof length?.value === 'number') length.value++;
+  if (typeof name?.value === 'string') name.value += 'Callbackified';
+  return Object.defineProperties(callbackified, descriptors);
 }
 
 type Deprecatable = (...args: unknown[]) => unknown;
@@ -334,19 +351,22 @@ export function deprecate<T extends Deprecatable>(
   if (modifyPrototype) {
     Object.setPrototypeOf(deprecated, fn);
     if (fn.prototype) deprecated.prototype = fn.prototype;
-    Object.defineProperty(deprecated, 'length', { value: fn.length, configurable: true });
+    Object.defineProperty(deprecated, 'length', {
+      ...Object.getOwnPropertyDescriptor(fn, 'length'),
+    });
   }
   return deprecated as unknown as T;
 }
 
 export function inherits(ctor: unknown, superCtor: unknown): void {
-  if (typeof ctor !== 'function' || typeof superCtor !== 'function') {
-    throw new TypeError('util.inherits expects constructors');
+  if (ctor === undefined || ctor === null) throw invalidArgType('ctor', 'Function', ctor);
+  if (superCtor === undefined || superCtor === null) {
+    throw invalidArgType('superCtor', 'Function', superCtor);
   }
-  const child = ctor as { prototype: object; super_?: unknown };
-  const parent = superCtor as { prototype: object };
-  child.super_ = superCtor;
-  Object.setPrototypeOf(child.prototype, parent.prototype);
+  const { prototype } = superCtor as { prototype?: object };
+  if (prototype === undefined) throw invalidArgType('superCtor.prototype', 'Object', prototype);
+  Object.defineProperty(ctor, 'super_', { value: superCtor, writable: true, configurable: true });
+  Object.setPrototypeOf((ctor as { prototype: object }).prototype, prototype);
 }
 
 // Full predicate set lives in its own module (also registered as the standalone
