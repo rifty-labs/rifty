@@ -226,12 +226,24 @@ it('a request that ends leaves the channel to those still waiting for a busy ser
   await vi.waitFor(() => expect(asks).toHaveLength(1));
   const second = ask(port, undefined, 'GET', 20);
   await vi.waitFor(() => expect(asks).toHaveLength(2));
-  // Taken, then given up: over twice.
+  // Taken, then given up: over twice. Which of the two it hears first does not matter.
+  const over = new Promise<void>((resolve) => {
+    const channel = new BroadcastChannel(`rifty:loopback:${asks[0]}`);
+    channel.onmessage = ({ data }) => {
+      if (data.type !== 'reset') return;
+      channel.close();
+      resolve();
+    };
+  });
   tell(asks[0], { type: 'accept', realm: REALM });
-  let last = await probe();
-  while (last === asks[0]) last = await probe();
   client.abort(new Error('left'));
   await expect(first).rejects.toThrow('left');
+  await over;
+  // What was asked before that is heard before this.
+  const mark = new BroadcastChannel(portName(port));
+  mark.postMessage({ probe: 'mark' });
+  mark.close();
+  while ((await probe()) !== 'mark');
   expect(await probe()).toBe(asks[1]);
   tell(asks[1], { type: 'accept', realm: REALM });
   tell(asks[1], { type: 'head', status: 204, statusText: '', headers: [], body: false });
