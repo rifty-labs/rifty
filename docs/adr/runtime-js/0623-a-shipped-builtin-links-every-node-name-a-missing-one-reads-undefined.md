@@ -78,3 +78,8 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
 - Once `module.syncBuiltinESMExports()` lands (PR #954; a no-op on `main` today), it refreshes each
   linked name from the object: a guest polyfill (`crypto.pbkdf2 = fn`) then reaches
   `import { pbkdf2 }`, as in Node.
+
+## Corrections
+
+- 2026-12-27 — §Context: `node:timers` has no `queueMicrotask` any more, as Node's; an extra that still links is
+  `isWeakRef` of `node:util/types`. Parity `timers/module-names`.

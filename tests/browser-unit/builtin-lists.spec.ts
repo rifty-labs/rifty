@@ -32,6 +32,12 @@ const print = `{
   base64.push(require('buffer').atob === atob, require('buffer').btoa === btoa);
   process.stdout.write(JSON.stringify({ builtins, globals: ${names}, inherited: ${names}.filter((name) => name in globalThis && !Object.hasOwn(globalThis, name)), plainConstructor: globalThis.constructor === Object, base64 }) + '\\n');
 }`;
+/** The usual call, `this` being the module, where the global stays the embedder's. */
+const base64Calls = `(() => {
+  const buffer = require('node:buffer');
+  const { atob, btoa } = buffer;
+  return JSON.stringify([buffer.atob('dGV4dA=='), buffer.btoa('text'), atob('dGV4dA=='), [atob, btoa].map(({ name, length }) => [name, length])]);
+})()`;
 
 // Declared (compat process.md, "Global names"): what a program has and Node's does not. The whole set
 // is compared, so a name a later Chromium adds, or a new one of rifty's, is red here.
@@ -56,10 +62,12 @@ const workspacePath = process.cwd().replaceAll('\\', '/');
 /** Live Node's, of a file: `-e` and stdin put `require`, `module`, … on the global. */
 let nodeGlobals: readonly string[];
 let nodeBase64: readonly unknown[];
+let nodeCalls: string;
 test.beforeAll(() => {
   const root = mkdtempSync(join(tmpdir(), 'rifty-global-names-'));
   writeFileSync(join(root, 'list.cjs'), print);
   const out = execFileSync(process.execPath, ['list.cjs'], { cwd: root }).toString();
+  nodeCalls = execFileSync(process.execPath, ['-p', base64Calls]).toString().trim();
   rmSync(root, { recursive: true });
   ({ globals: nodeGlobals, base64: nodeBase64 } = JSON.parse(out) as Lists);
 });
@@ -204,6 +212,34 @@ test("the embedder's Worker keeps its global names under runtime.eval", async ({
     ...NODE_ONLY_GLOBALS,
     ...CONSOLE_GLOBALS,
   ]);
+});
+
+test("node:buffer's atob and btoa work in the embedder's page and Worker", async ({ page }) => {
+  await gotoHarness(page);
+  const calls = await page.evaluate(
+    async ({ root, source }) => {
+      const src = `/@fs${root}/packages/runtime-js/src`;
+      const { createModuleLoader } = await import(`${src}/module-loader/index.ts`);
+      const { spawnRuntime } = await import(`${src}/index.ts`);
+      const { MemoryFsSync } = await import(`/@fs${root}/packages/vfs/src/internal/index.ts`);
+      const fs = new MemoryFsSync();
+      fs.loadFixture({ '/calls.cjs': `module.exports = ${source}` });
+      const inPage = createModuleLoader(fs).require('/calls.cjs') as string;
+      const runtime = spawnRuntime({ workerUrl: `${src}/worker-entry.ts` });
+      try {
+        let inWorker = '';
+        runtime.on((event: { type: string; chunk: string }) => {
+          if (event.type === 'stdout') inWorker += event.chunk;
+        });
+        const result = await runtime.eval(`process.stdout.write(${source}); undefined`);
+        return { inPage, inWorker: result.ok ? inWorker.trim() : result.error.message };
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: workspacePath, source: base64Calls },
+  );
+  expect(calls).toEqual({ inPage: nodeCalls, inWorker: nodeCalls });
 });
 
 const noCoiRealms = `${print}

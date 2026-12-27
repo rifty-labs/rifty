@@ -23,9 +23,6 @@ ADR-0675 §7 hides `XMLHttpRequest` from a module there that asks for it by its 
 `importScripts`, `WorkerGlobalScope` and the rest, and `XMLHttpRequest` read off `globalThis` or by code run at global
 scope (`runtime.eval`'s text, `new Function`, `vm.runInThisContext`).
 
-`require('node:buffer').atob('dGV4dA==')` throws there, `TypeError: Illegal invocation`, `btoa` too (2026-12-27; Node v24.16.0:
-`text`): both are the browser's functions, which take the global as `this`. `const { atob } = require('node:buffer')` works.
-
 In every browser realm (2026-12-25, #1533, Playwright's Chromium): `node main.js` with `console.log(globalThis)` shows the
 enumerable part. Node v24.16.0: `<ref *1> Object [global] {` and 15 names. rifty: `Buffer`, and no-COI `process`, are
 enumerable (Node's are not); COI also `__RIFTY_QUICKJS_WASM_URL`, no-COI `__riftyImport` and

@@ -41,6 +41,15 @@ function isAssigned(realm: object, name: string, property: PropertyDescriptor): 
   return !(native && (own === `get ${name}` || own === `set ${name}`));
 }
 
+/** An operation or accessor of the global, to run on it whatever its `this`; a constructor stays itself. */
+export function boundToGlobal<T>(value: T): T {
+  return typeof value === 'function' && !Object.hasOwn(value, 'prototype')
+    ? Object.defineProperty(value.bind(globalThis), 'name', {
+        ...Object.getOwnPropertyDescriptor(value, 'name'),
+      })
+    : value;
+}
+
 /**
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
  * moves to {@link browserGlobals}, so a name a later Chromium adds goes too. One the embedder put there
@@ -50,17 +59,10 @@ function isAssigned(realm: object, name: string, property: PropertyDescriptor): 
 export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned = false): void {
   const realm = globalThis;
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
-  // An operation or accessor of the global runs on it; a constructor stays itself.
-  const bound = <T>(value: T): T =>
-    typeof value === 'function' && !Object.hasOwn(value, 'prototype')
-      ? Object.defineProperty(value.bind(realm), 'name', {
-          ...Object.getOwnPropertyDescriptor(value, 'name'),
-        })
-      : value;
   const onRealm = ({ value, get, set }: PropertyDescriptor): PropertyDescriptor => ({
     ...(get === undefined
-      ? { value: bound(value), writable: true }
-      : { get: bound(get), set: bound(set) }),
+      ? { value: boundToGlobal(value), writable: true }
+      : { get: boundToGlobal(get), set: boundToGlobal(set) }),
     configurable: true,
   });
   // Over the realm: what Node has too is read where it is.

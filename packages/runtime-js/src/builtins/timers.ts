@@ -641,7 +641,6 @@ export const timers = {
   clearInterval,
   setImmediate,
   clearImmediate,
-  queueMicrotask: globalThis.queueMicrotask,
   get promises() {
     return timersPromises;
   },
