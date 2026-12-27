@@ -327,8 +327,8 @@ describe('toPlaygroundProjectPlan registry differential contract', () => {
     };
     expect(manifest.scripts).toEqual({ dev: 'webpack serve' });
     expect(Object.hasOwn(manifest, 'type')).toBe(false);
-    expect(text(plan.files['/webpack.config.js'], '/webpack.config.js')).toMatch(
-      /allowedHosts:\s*\[['"]localhost['"]\]/,
+    expect(text(plan.files['/webpack.config.js'], '/webpack.config.js')).not.toContain(
+      'allowedHosts',
     );
   });
 
