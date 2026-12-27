@@ -178,6 +178,12 @@ const lateThrows = Object.entries({
 }).map(([name, source]) =>
   program(`late-throw-${name}`, `${EXIT_ROW}\nconsole.log('L|before');\n${source};`, 'LATE'),
 );
+/** The exit goes on once a listener took what another one of it threw. */
+const exitListenerCaught = program(
+  'exit-listener-throw-caught',
+  `process.on('uncaughtException', (e, origin) => console.log('L|caught', e.message, origin));
+process.on('exit', (c) => { console.log('L|exit', c); process.exitCode = 4; throw new Error('LATE'); });`,
+);
 /** The entry's evaluation never ends: the error does. */
 const suspendedThrows = Object.entries({
   timer: "setTimeout(() => { throw new Error('LATE'); }, 1)",
@@ -198,6 +204,7 @@ const suspendedThrows = Object.entries({
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...lateThrows,
   ...suspendedThrows,
+  exitListenerCaught,
   evalCase('eval-late-throw', "setTimeout(() => { throw new Error('LATE') }, 1)", 'LATE'),
   evalCase('eval-late-rejection', "setTimeout(() => Promise.reject(new Error('LATE')), 1)", 'LATE'),
   ...exitingFlagCases,
@@ -267,6 +274,7 @@ const binCases: readonly ProcessLifecycleCase[] = [
   // `runBin` rejects with an error of the entry itself (below).
   ...lateThrows.filter((testCase) => !testCase.name.startsWith('late-throw-entry')),
   ...suspendedThrows,
+  exitListenerCaught,
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */

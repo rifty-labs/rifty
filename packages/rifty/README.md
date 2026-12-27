@@ -163,6 +163,9 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+`runBin` resolves to the program's exit code; its output, the report of an uncaught error included,
+goes to `sandbox.runtime.on`. It rejects with an error the bin threw as it loaded.
+
 If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its

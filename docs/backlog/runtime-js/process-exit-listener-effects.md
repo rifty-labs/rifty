@@ -71,6 +71,10 @@ Pinned: node-file COI `exit-output-seal-called-off-{worker,plain}`.
 2026-12-16 (#828): joining only at termination restores both `io` lines with and without a Worker. The tick still follows the microtask.
 2026-12-24 (ADR-0664): the tick runs first on COI, both rows equal Node.
 
+2026-12-27: a natural exit's listener throw is an uncaught exception on the browser hosts too
+(`exitNodeProcessAfterJobs`; no-COI rows `exit-listener-throw-caught`, `late-throw-exit-listener`). Left: an
+explicit `exit()` there, a kernel child's timer fatal.
+
 ## Next
 
 Owner runtime-js (ADR-0445 dispatch and exit path). Trigger: a claimed
