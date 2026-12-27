@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-// A 401 from the page's own origin makes Chromium open a login window of its own, and the request
-// waits for it. A CORS proxy often stands there.
+// A 401 from the page's own origin, where a CORS proxy often stands, makes Chromium open a login window of
+// its own to a request that may carry credentials, and the request waits for it.
 // Named hosts: loopback stays in the port registry. HTTP/2: Chromium streams the POST of a clone.
 const args = [
   '--host-resolver-rules=MAP own.test 127.0.0.1, MAP other.test 127.0.0.1',
@@ -148,22 +148,16 @@ for (const realm of ['page', 'worker', 'blob worker'] as const) {
       return { out, seen, windows };
     };
 
-    // The page's own origin: the login goes at once, so nothing answers 401.
+    // As git: the login goes once the server asks.
     const login = 'me:new';
-    expect(await clone(own, login)).toEqual({
-      out: 'cloned\n',
-      seen: [`GET ${login}`, `POST ${login}`],
-      windows: 0,
-    });
-    // Another one: as git, and Chromium asks nothing.
-    expect(await clone(`https://other.test:${port}`, login)).toEqual({
-      out: 'cloned\n',
-      seen: ['GET no login', `GET ${login}`, `POST ${login}`],
-      windows: 0,
-    });
-    // What compat says of a refused login on the own origin.
+    for (const origin of [own, `https://other.test:${port}`])
+      expect(await clone(origin, login)).toEqual({
+        out: 'cloned\n',
+        seen: ['GET no login', `GET ${login}`, `POST ${login}`],
+        windows: 0,
+      });
     const refused = await clone(own, 'me:old');
-    expect(refused).toMatchObject({ seen: ['GET me:old'], windows: 1 });
+    expect(refused).toMatchObject({ seen: ['GET no login', 'GET me:old'], windows: 0 });
     expect(refused.out).toContain("Authentication failed for 'https://host.test/repo.git/'");
   });
 }

@@ -18,7 +18,7 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
    text says what the browser sends instead, for `cookie` and `expect` also what follows from it.
 2. **A `Host` other than the address** too, with both: a virtual host cannot be chosen by a header. A refusal broke Vite
    `{ target }`, whose `Host` is the dev server's. Corrects ADR-0689 §4.
-3. **Silent**: headers every client sets and no answer depends on (`connection`, `accept-encoding`, …), and `sec-*`
+3. **Silent**: headers every client sets and no answer depends on (`connection`, `accept-encoding`, `user-agent`, …), and `sec-*`
    but `sec-fetch-site`, by which a server refuses another site's POST. An empty value.
 4. **Refused** (`http.request.headers`): `trailer`, `upgrade` on an ordinary request, a `transfer-encoding` other than
    `chunked`; a wrong `content-length` (`http.request.content-length`): the server would read another message. A
@@ -36,7 +36,9 @@ Over the page's `fetch` the browser drops or replaces some twenty request header
 
 - A `WebSocket` sends them still, to the page's origin, its other ports and the rest of its domain: the browser has no
   switch. A site with a login opens rifty on a separate site and checks the `Origin` of a handshake.
-- axios prints one line per program: it sets `user-agent`.
+- npm, pnpm, axios print nothing: all set `user-agent`, and a line in each install is not Node's stderr.
+- `git` goes the same way: a proxy on the page's origin gets no cookie of the user, and a 401 from there no longer opens
+  the browser's login window.
 - `'continue'` never comes and is not invented: the head goes out at once, as Node's, the AWS SDK waits its 6 s before a
   large upload, and a client that waits without a limit has read on stderr why.
 - On a `net.Socket` `Expect` stays refused (`net.Socket.write.expect`): its programs read the `100` as bytes.

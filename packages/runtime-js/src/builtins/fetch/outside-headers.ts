@@ -5,7 +5,7 @@ import { PROCESS_FDS } from '../stdio-fd-source.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 /** The browser puts its own in place of the program's. */
-const REPLACED = new Set(['origin', 'referer', 'sec-fetch-site', 'user-agent']);
+const REPLACED = new Set(['origin', 'referer', 'sec-fetch-site']);
 /** The browser sends none. */
 const DROPPED = new Set([
   'accept-charset',
@@ -49,7 +49,7 @@ export function warnOnce(key: string, message: string): void {
 /**
  * A header the browser takes from the program is told of once per name, process and thread: a dev server's
  * proxy passes on all a page sent, and its answer is still the one asked for. No word of what every
- * client sets and no answer depends on (`connection`, `accept-encoding`, …) or a browser alone does
+ * client sets and no answer depends on (`connection`, `accept-encoding`, `user-agent`, …) or a browser alone does
  * (other `sec-*`): the browser drops these itself. Refused: with what a server would read another message.
  */
 export function outsideHeaders(
@@ -88,7 +88,8 @@ export function upgradeHeaders(url: string, headers: Readonly<Record<string, str
   const target = new URL(url);
   for (const [name, sentValue] of Object.entries(headers)) {
     const value = sentValue.trim();
-    if (!value || /^(accept-encoding|connection|upgrade|sec-websocket-.*)$/.test(name)) continue;
+    if (!value || /^(accept-encoding|connection|upgrade|sec-websocket-.*|user-agent)$/.test(name))
+      continue;
     if (name === 'host' && ownHost(target, value)) continue;
     const what =
       name === 'host'

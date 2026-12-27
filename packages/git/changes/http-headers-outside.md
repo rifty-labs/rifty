@@ -1,0 +1,1 @@
+- The login of an address goes to a proxy on the page's own origin after a 401 too, as from git; a refused one no longer opens the browser's login window, and the cookies of the page's user do not go along.

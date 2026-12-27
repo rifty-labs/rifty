@@ -6,9 +6,9 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 /** Each program, and the headers it is told of. */
 const PROGRAMS = {
-  proxies: ['cookie', 'host', 'origin', 'referer', 'sec-fetch-site', 'user-agent'],
-  clients: ['authorization', 'cookie', 'expect', 'host', 'user-agent'],
-  jsdom: ['referer', 'user-agent'],
+  proxies: ['cookie', 'host', 'origin', 'referer', 'sec-fetch-site'],
+  clients: ['authorization', 'cookie', 'expect', 'host'],
+  jsdom: ['referer'],
 };
 type Program = keyof typeof PROGRAMS;
 

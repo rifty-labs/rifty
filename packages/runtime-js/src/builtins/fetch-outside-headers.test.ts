@@ -29,6 +29,7 @@ describe('headers of http.request outside the page', () => {
     ['Transfer-Encoding', 'chunked'],
     ['connection', 'keep-alive'],
     ['accept-encoding', 'gzip'],
+    ['user-agent', 'npm/11'],
     ['sec-fetch-mode', 'cors'],
     ['Transfer-Encoding', ' Chunked '],
     ['Transfer-Encoding', ''],
@@ -67,7 +68,7 @@ describe('headers of http.request outside the page', () => {
     expect(emitWarning).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['cookie', 'origin', 'referer', 'user-agent', 'expect', 'te', 'proxy-connection'])(
+  it.each(['cookie', 'origin', 'referer', 'expect', 'te', 'proxy-connection'])(
     'tells of %s once and sends the rest',
     (name) => {
       const entries: [string, string][] = [
