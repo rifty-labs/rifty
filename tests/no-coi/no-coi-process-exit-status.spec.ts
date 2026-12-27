@@ -178,6 +178,25 @@ const lateThrows = Object.entries({
 }).map(([name, source]) =>
   program(`late-throw-${name}`, `${EXIT_ROW}\nconsole.log('L|before');\n${source};`, 'LATE'),
 );
+/** What the first error's listener queued throws next, still inside that error's own `error` event. */
+const thrownByHandler = (['nextTick', 'queueMicrotask', 'then-stat'] as const).map((how) => {
+  const second = `() => { throw new Error('two'); }`;
+  const queue = {
+    nextTick: `process.nextTick(${second})`,
+    queueMicrotask: `queueMicrotask(${second})`,
+    'then-stat': `Promise.resolve().then(() => process.nextTick(${second}))`,
+  }[how];
+  return program(
+    `handler-queues-throw-${how}`,
+    `${EXIT_ROW}
+process.on('uncaughtException', (e) => {
+  console.log('L|caught', e.message);
+  if (e.message === 'one') ${queue};
+});
+setTimeout(() => { throw new Error('one'); }, 1);
+setTimeout(() => console.log('L|later'), 20);`,
+  );
+});
 /** The exit goes on once a listener took what another one of it threw. */
 const exitListenerCaught = program(
   'exit-listener-throw-caught',
@@ -205,6 +224,7 @@ const commandCases: readonly ProcessLifecycleCase[] = [
   ...lateThrows,
   ...suspendedThrows,
   exitListenerCaught,
+  ...thrownByHandler,
   evalCase('eval-late-throw', "setTimeout(() => { throw new Error('LATE') }, 1)", 'LATE'),
   evalCase('eval-late-rejection', "setTimeout(() => Promise.reject(new Error('LATE')), 1)", 'LATE'),
   ...exitingFlagCases,

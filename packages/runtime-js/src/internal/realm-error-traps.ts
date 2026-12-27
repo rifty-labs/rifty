@@ -156,8 +156,12 @@ export function installUnhandledErrorTrap(
       event.preventDefault?.();
       event.stopImmediatePropagation?.();
     } finally {
-      hearThrows(true);
-      closeTurn(turn, true);
+      try {
+        // The ticks run inside this event too: no other one would tell of their throw.
+        closeTurn(turn, true);
+      } finally {
+        hearThrows(true);
+      }
     }
   });
   ownErrors((error) => typeof ErrorEvent === 'function' && askListeners(target, error));
