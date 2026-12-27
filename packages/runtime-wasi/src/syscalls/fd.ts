@@ -3,8 +3,7 @@
  *
  * Primary calls: `fd_read`, `fd_write`, `fd_close`, `fd_seek`,
  * `fd_fdstat_get`, `fd_prestat_get`, `fd_prestat_dir_name`. Mutates the fd
- * table and (for `fd_write` on file fds) writes through to the shared VFS via
- * `syncMirror()` (ADR-0014).
+ * table. Regular files use the VFS open file (ADR-0645).
  *
  * Auxiliary calls: `fd_fdstat_set_flags`, `fd_filestat_get`,
  * `fd_filestat_set_size`, `fd_pread`, `fd_pwrite`, `fd_readdir`,
@@ -13,16 +12,16 @@
  * `fd_datasync`, `fd_sync`, `fd_fdstat_set_rights`).
  */
 import type { VfsDirent } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { PartialWriteError, syncMirror } from '@riftydev/vfs/internal';
 import {
   E_BADF,
-  E_FAULT,
   E_INVAL,
   E_ISDIR,
   E_NAMETOOLONG,
   E_NOSYS,
   E_NOTCAPABLE,
   E_NOTDIR,
+  E_OVERFLOW,
   E_SUCCESS,
   FDFLAGS_APPEND,
   FILETYPE_DIRECTORY,
@@ -42,8 +41,10 @@ import {
   WHENCE_SET,
   type WasiCtx,
   enc,
+  errToWasiErrno,
   filetypeOf,
   hasRight,
+  inMemory,
 } from './shared.ts';
 import { setTimes } from './times.ts';
 
@@ -82,27 +83,82 @@ function toSafeNonNegativeNumber(value: bigint): number | null {
   return Number(value);
 }
 
-function allocateFileBytes(length: number): Uint8Array | null {
-  try {
-    return new Uint8Array(length);
-  } catch (err) {
-    if (err instanceof RangeError) return null;
-    throw err;
+/** One store call for the whole vector. Validate before touching the file or the cursor. */
+function fileIo(
+  ctx: WasiCtx,
+  entry: FileDescriptor & { type: 'file' },
+  op: 'read' | 'write',
+  iovs: number,
+  count: number,
+  result: number,
+  offset?: bigint,
+): number {
+  const view = ctx.view();
+  const bytes = ctx.bytes();
+  if (!inMemory(bytes.length, iovs, 8 * count) || !inMemory(bytes.length, result, 4)) {
+    return E_OVERFLOW;
   }
+
+  const vectors: Uint8Array[] = [];
+  let length = 0;
+  for (let i = 0; i < count; i++) {
+    const ptr = view.getUint32(iovs + i * 8, true);
+    const len = view.getUint32(iovs + i * 8 + 4, true);
+    if (!inMemory(bytes.length, ptr, len)) return E_OVERFLOW;
+    // libuv reads at most IOV_MAX entries on Linux, but Node validates the whole table first.
+    if (len === 0 || (op === 'read' && i >= 1024)) continue;
+    vectors.push(bytes.subarray(ptr, ptr + len));
+    length += len;
+  }
+  const right = op === 'write' ? RIGHTS_FD_WRITE : RIGHTS_FD_READ;
+  if (!hasRight(entry, offset === undefined ? right : right | RIGHTS_FD_SEEK)) return E_NOTCAPABLE;
+  const position = offset === undefined ? (entry.cursor ?? 0) : toSafeNonNegativeNumber(offset);
+  if (position === null) return E_INVAL;
+  if (length > 0xffffffff) return E_INVAL;
+  try {
+    if (length && op === 'write') {
+      // Linux O_APPEND applies to pwrite too, but only write advances the cursor.
+      const append = (entry.fdflags ?? 0) & FDFLAGS_APPEND;
+      if (!append && !Number.isSafeInteger(position + length)) return E_INVAL;
+      const data = vectors.length === 1 ? (vectors[0] as Uint8Array) : new Uint8Array(length);
+      if (vectors.length > 1) {
+        let at = 0;
+        for (const v of vectors) {
+          data.set(v, at);
+          at += v.length;
+        }
+      }
+      const end = entry.file.writeRangeSync(data, append ? null : position);
+      if (offset === undefined) entry.cursor = end;
+    } else if (length) {
+      const data = entry.file.readRangeSync(position, length);
+      let at = 0;
+      for (const v of vectors) {
+        if (at >= data.length) break;
+        v.set(data.subarray(at, at + v.length));
+        at += v.length;
+      }
+      length = data.length;
+      if (offset === undefined) entry.cursor = position + length;
+    }
+  } catch (err) {
+    if (op !== 'write' || !(err instanceof PartialWriteError)) return errToWasiErrno(err);
+    length = err.bytesWritten;
+    if (offset === undefined) entry.cursor = err.end;
+  }
+  view.setUint32(result, length, true);
+  return E_SUCCESS;
 }
 
 export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
   return {
-    // TODO(backlog: runtime-wasi/wasi-fd-write-by-range)
     fd_write: (fd: number, iovs: number, iovsLen: number, nwritten: number) => {
       const fdEntry = ctx.fds.get(fd);
       if (!fdEntry) return E_BADF;
       // Non-writable fd types fail loudly (was: silent fake success counting bytes).
       if (fdEntry.type === 'dir') return E_ISDIR;
       if (fdEntry.type === 'stdin') return E_BADF;
-      // Only enforce RIGHTS_FD_WRITE when path_open saved an explicit rights bag;
-      // stdio and preopens leave `rights` undefined → default-permissive.
-      if (fdEntry.type === 'file' && !hasRight(fdEntry, RIGHTS_FD_WRITE)) return E_NOTCAPABLE;
+      if (fdEntry.type === 'file') return fileIo(ctx, fdEntry, 'write', iovs, iovsLen, nwritten);
       const view = ctx.view();
       const bytes = ctx.bytes();
       let written = 0;
@@ -110,24 +166,11 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
         const slice = bytes.subarray(ptr, ptr + len);
-        if (fdEntry.type === 'stdout' || fdEntry.type === 'stderr') {
-          // A copy: the guest may reuse its buffer, and shared memory must not leak out.
-          const errno = ctx.stdio.write(fdEntry.type === 'stdout' ? 1 : 2, slice.slice());
-          if (errno !== E_SUCCESS) {
-            if (written > 0) break; // POSIX writev: the bytes already written are the result
-            return errno;
-          }
-        } else if (fdEntry.type === 'file') {
-          const existing = fdEntry.data ?? new Uint8Array(0);
-          const cur =
-            (fdEntry.fdflags ?? 0) & FDFLAGS_APPEND ? existing.length : (fdEntry.cursor ?? 0);
-          const needed = cur + slice.length;
-          const next = needed > existing.length ? new Uint8Array(needed) : existing;
-          if (next !== existing) next.set(existing, 0);
-          next.set(slice, cur);
-          fdEntry.data = next;
-          fdEntry.cursor = needed;
-          if (fdEntry.path) syncMirror().writeFileSync(fdEntry.path, next);
+        // A copy: the guest may reuse its buffer, and shared memory must not leak out.
+        const errno = ctx.stdio.write(fdEntry.type === 'stdout' ? 1 : 2, slice.slice());
+        if (errno !== E_SUCCESS) {
+          if (written > 0) break; // POSIX writev: the bytes already written are the result
+          return errno;
         }
         written += slice.length;
       }
@@ -176,41 +219,26 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
       // stdout/stderr are write-only.
       if (fdEntry.type !== 'file') return E_BADF;
-      if (!hasRight(fdEntry, RIGHTS_FD_READ)) return E_NOTCAPABLE;
-      const view = ctx.view();
-      const bytes = ctx.bytes();
-      let readTotal = 0;
-      let cursor = fdEntry.cursor ?? 0;
-      const data = fdEntry.data ?? new Uint8Array(0);
-      for (let i = 0; i < iovsLen; i++) {
-        const ptr = view.getUint32(iovs + i * 8, true);
-        const len = view.getUint32(iovs + i * 8 + 4, true);
-        const remaining = data.length - cursor;
-        if (remaining <= 0) break;
-        const take = Math.min(len, remaining);
-        bytes.set(data.subarray(cursor, cursor + take), ptr);
-        cursor += take;
-        readTotal += take;
-      }
-      fdEntry.cursor = cursor;
-      view.setUint32(nread, readTotal, true);
-      return E_SUCCESS;
+      return fileIo(ctx, fdEntry, 'read', iovs, iovsLen, nread);
     },
     fd_close: (fd: number) => {
-      if (!ctx.fds.has(fd)) return E_BADF;
-      if (fd <= 2) return E_SUCCESS;
+      const entry = ctx.fds.get(fd);
+      if (!entry) return E_BADF;
+      if (entry.type === 'file') entry.file.closeSync();
+      else if (fd <= 2) return E_SUCCESS;
       ctx.fds.delete(fd);
       return E_SUCCESS;
     },
     fd_seek: (fd: number, offset: bigint, whence: number, newOffset: number) => {
       const fdEntry = ctx.fds.get(fd);
       if (!fdEntry || fdEntry.type !== 'file') return E_BADF;
+      const view = ctx.view();
+      if (!inMemory(view.byteLength, newOffset, 8)) return E_OVERFLOW;
       if (!hasRight(fdEntry, RIGHTS_FD_SEEK)) return E_NOTCAPABLE;
       if (whence !== WHENCE_SET && whence !== WHENCE_CUR && whence !== WHENCE_END) {
         return E_INVAL;
       }
       const cur = fdEntry.cursor ?? 0;
-      const size = (fdEntry.data ?? new Uint8Array(0)).length;
       const offsetNum = toSafeNonNegativeNumber(offset < 0n ? -offset : offset);
       if (offsetNum === null) return E_INVAL;
       let next: number;
@@ -221,18 +249,25 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         next = offset < 0n ? cur - offsetNum : cur + offsetNum;
         if (next < 0) return E_INVAL;
       } else {
+        let size: number;
+        try {
+          size = fdEntry.file.statSync().size ?? 0;
+        } catch (err) {
+          return errToWasiErrno(err);
+        }
         next = offset < 0n ? size - offsetNum : size + offsetNum;
         if (next < 0) return E_INVAL;
       }
       if (!Number.isSafeInteger(next)) return E_INVAL;
+      view.setBigUint64(newOffset, BigInt(next), true);
       fdEntry.cursor = next;
-      ctx.view().setBigUint64(newOffset, BigInt(next), true);
       return E_SUCCESS;
     },
     fd_fdstat_get: (fd: number, outPtr: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       const view = ctx.view();
+      if (!inMemory(view.byteLength, outPtr, 24)) return E_OVERFLOW;
       // preview1 fdstat layout (24 bytes total):
       //   0: fs_filetype (u8)
       //   1: padding (1 byte)
@@ -278,31 +313,18 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       const view = ctx.view();
-      // preview1 filestat layout (64 bytes):
-      //   0: dev (u64)        — always 0 (single VFS)
-      //   8: ino (u64)        — always 0 (we don't track inodes)
-      //  16: filetype (u8)
-      //  17: padding (7 bytes)
-      //  24: nlink (u64)      — always 1
-      //  32: size (u64)
-      //  40: atim (u64)       — 0 (atime not modelled)
-      //  48: mtim (u64)       — best-effort from VFS
-      //  56: ctim (u64)       — 0
-      view.setBigUint64(outBuf, 0n, true);
-      view.setBigUint64(outBuf + 8, 0n, true);
-      view.setUint8(outBuf + 16, filetypeFor(entry));
-      for (let i = 17; i < 24; i++) view.setUint8(outBuf + i, 0);
-      view.setBigUint64(outBuf + 24, 1n, true);
+      if (!inMemory(view.byteLength, outBuf, 64)) return E_OVERFLOW;
       let size = 0n;
       let mtime = 0n;
-      if (entry.type === 'file' && entry.path) {
+      let nlink = 1n;
+      if (entry.type === 'file') {
         try {
-          const st = syncMirror().statSync(entry.path);
+          const st = entry.file.statSync();
           size = BigInt(st.size ?? 0);
-          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000)); // ms → ns
-        } catch {
-          // Fall back to in-memory cursor view if the path isn't reachable.
-          size = BigInt((entry.data ?? new Uint8Array(0)).length);
+          nlink = BigInt(st.nlink ?? 1);
+          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000));
+        } catch (err) {
+          return errToWasiErrno(err);
         }
       } else if (entry.type === 'dir' && entry.path) {
         try {
@@ -312,6 +334,11 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
           /* directory may be virtual; size stays 0 */
         }
       }
+      view.setBigUint64(outBuf, 0n, true);
+      view.setBigUint64(outBuf + 8, 0n, true);
+      view.setUint8(outBuf + 16, filetypeFor(entry));
+      for (let i = 17; i < 24; i++) view.setUint8(outBuf + i, 0);
+      view.setBigUint64(outBuf + 24, nlink, true);
       view.setBigUint64(outBuf + 32, size, true);
       view.setBigUint64(outBuf + 40, 0n, true);
       view.setBigUint64(outBuf + 48, mtime, true);
@@ -324,28 +351,20 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (!hasRight(entry, RIGHTS_FD_FILESTAT_SET_SIZE)) return E_NOTCAPABLE;
       const sizeNum = toSafeNonNegativeNumber(size);
       if (sizeNum === null) return E_INVAL;
-      const existing = entry.data ?? new Uint8Array(0);
-      let next: Uint8Array;
-      if (sizeNum === existing.length) {
-        next = existing;
-      } else if (sizeNum < existing.length) {
-        next = new Uint8Array(existing.subarray(0, sizeNum));
-      } else {
-        const grown = allocateFileBytes(sizeNum);
-        if (!grown) return E_INVAL;
-        grown.set(existing, 0);
-        next = grown;
+      try {
+        entry.file.truncateSync(sizeNum);
+        return E_SUCCESS;
+      } catch (err) {
+        return errToWasiErrno(err);
       }
-      entry.data = next;
-      if (entry.path) syncMirror().writeFileSync(entry.path, next);
-      return E_SUCCESS;
     },
     fd_filestat_set_times: (fd: number, atim: bigint, mtim: bigint, fstFlags: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       // stdio: no such right on a pipe (uvwasi).
-      if (!entry.path || !hasRight(entry, RIGHTS_FD_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
-      return setTimes(entry.path, true, atim, mtim, fstFlags);
+      const target = entry.file ?? entry.path;
+      if (!target || !hasRight(entry, RIGHTS_FD_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
+      return setTimes(target, true, atim, mtim, fstFlags);
     },
     fd_readdir: (fd: number, bufPtr: number, bufLen: number, cookie: bigint, bufUsed: number) => {
       const entry = ctx.fds.get(fd);
@@ -404,6 +423,8 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     fd_renumber: (from: number, to: number) => {
       const src = ctx.fds.get(from);
       if (!src) return E_BADF;
+      if (from === to) return E_SUCCESS;
+      ctx.fds.get(to)?.file?.closeSync();
       ctx.fds.set(to, src);
       ctx.fds.delete(from);
       return E_SUCCESS;
@@ -411,77 +432,20 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
     fd_tell: (fd: number, outPtr: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry || entry.type !== 'file') return E_BADF;
-      ctx.view().setBigUint64(outPtr, BigInt(entry.cursor ?? 0), true);
+      const view = ctx.view();
+      if (!inMemory(view.byteLength, outPtr, 8)) return E_OVERFLOW;
+      view.setBigUint64(outPtr, BigInt(entry.cursor ?? 0), true);
       return E_SUCCESS;
     },
     fd_pread: (fd: number, iovs: number, iovsLen: number, offset: bigint, nread: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry || entry.type !== 'file') return E_BADF;
-      // preview1: fd_pread requires fd_read AND fd_seek.
-      if (!hasRight(entry, RIGHTS_FD_READ) || !hasRight(entry, RIGHTS_FD_SEEK)) {
-        return E_NOTCAPABLE;
-      }
-      const offsetNum = toSafeNonNegativeNumber(offset);
-      if (offsetNum === null) return E_INVAL;
-      const view = ctx.view();
-      const bytes = ctx.bytes();
-      let readTotal = 0;
-      let cursor = offsetNum;
-      const data = entry.data ?? new Uint8Array(0);
-      for (let i = 0; i < iovsLen; i++) {
-        const ptr = view.getUint32(iovs + i * 8, true);
-        const len = view.getUint32(iovs + i * 8 + 4, true);
-        if (ptr + len > bytes.length) return E_FAULT;
-        const remaining = data.length - cursor;
-        if (remaining <= 0) break;
-        const take = Math.min(len, remaining);
-        bytes.set(data.subarray(cursor, cursor + take), ptr);
-        cursor += take;
-        readTotal += take;
-      }
-      view.setUint32(nread, readTotal, true);
-      return E_SUCCESS;
+      return fileIo(ctx, entry, 'read', iovs, iovsLen, nread, offset);
     },
     fd_pwrite: (fd: number, iovs: number, iovsLen: number, offset: bigint, nwritten: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry || entry.type !== 'file') return E_BADF;
-      // preview1: fd_pwrite requires fd_write AND fd_seek.
-      if (!hasRight(entry, RIGHTS_FD_WRITE) || !hasRight(entry, RIGHTS_FD_SEEK)) {
-        return E_NOTCAPABLE;
-      }
-      const offsetNum = toSafeNonNegativeNumber(offset);
-      if (offsetNum === null) return E_INVAL;
-      const view = ctx.view();
-      const bytes = ctx.bytes();
-      const chunks: { offset: number; data: Uint8Array }[] = [];
-      let writeOffset = offsetNum;
-      let written = 0;
-      let neededLength = (entry.data ?? new Uint8Array(0)).length;
-      for (let i = 0; i < iovsLen; i++) {
-        const ptr = view.getUint32(iovs + i * 8, true);
-        const len = view.getUint32(iovs + i * 8 + 4, true);
-        if (ptr + len > bytes.length) return E_FAULT;
-        const slice = bytes.subarray(ptr, ptr + len);
-        const needed = writeOffset + slice.length;
-        if (!Number.isSafeInteger(needed)) return E_INVAL;
-        chunks.push({ offset: writeOffset, data: slice });
-        writeOffset = needed;
-        written += slice.length;
-        neededLength = Math.max(neededLength, needed);
-      }
-      const existing = entry.data ?? new Uint8Array(0);
-      let next = existing;
-      if (neededLength > existing.length) {
-        const grown = allocateFileBytes(neededLength);
-        if (!grown) return E_INVAL;
-        grown.set(existing, 0);
-        next = grown;
-      }
-      for (const chunk of chunks) next.set(chunk.data, chunk.offset);
-      entry.data = next;
-      if (entry.path) syncMirror().writeFileSync(entry.path, next);
-      view.setUint32(nwritten, written, true);
-      return E_SUCCESS;
+      return fileIo(ctx, entry, 'write', iovs, iovsLen, nwritten, offset);
     },
     fd_advise: () => E_SUCCESS, // advisory hint; honest no-op
     fd_allocate: () => E_NOSYS, // pre-allocating storage is meaningless in-memory

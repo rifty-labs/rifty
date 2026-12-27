@@ -162,6 +162,8 @@ export async function runWasiInWorker(proc: WasiProcess): Promise<void> {
       proc.stderr.write(message);
       exitCode = 1;
     }
+  } finally {
+    wasi.closeFiles();
   }
 
   if (exitCode !== 0) proc.exit(exitCode);

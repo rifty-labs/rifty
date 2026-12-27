@@ -47,8 +47,8 @@ check). Node's descriptor is the file it opened: temp files unlinked once opened
 - A same-realm child's fd opened in a promise job has no known owner (`runtime-js/same-realm-child-async-throw-ownership`): it
   closes with the process that holds the realm.
 - An unlinked file held open takes memory until its last close, on OPFS too; Node's takes disk.
-- `cp` over a file still writes in place, so its fds stay `ENOENT` (`runtime-js/fs-cp-replaced-file-identity`). WASI's
-  fds keep their own image (`runtime-wasi/wasi-fd-write-by-range`).
+- `cp` over a file still writes in place, so its fds stay `ENOENT` (`runtime-js/fs-cp-replaced-file-identity`). WASI regular files now
+  use `OpenFile` too (2026-12-26, parity `wasi/open-file`).
 - `FsSync` breaks: every implementation gains the method. `fs.open`/`fs.fdRead`/`fs.fdWrite`/`fs.fd` join the RPC.
 - `w` takes the file, then empties it by handle. Looking at the path, creating and taking are still
   separate steps at the owner (`runtime-js/fs-open-create-in-one-step`).

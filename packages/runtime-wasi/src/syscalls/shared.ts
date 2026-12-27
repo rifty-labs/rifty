@@ -8,15 +8,18 @@
  * ({@link errToWasiErrno}), keeping these definitions in one place.
  */
 import type { StdinState } from '@riftydev/io';
+import type { OpenFile } from '@riftydev/vfs';
 
 // preview1 errno subset
 export const E_SUCCESS = 0;
 export const E_ACCES = 2;
 export const E_AGAIN = 6;
 export const E_BADF = 8;
+export const E_DQUOT = 19;
 export const E_EXIST = 20;
 export const E_FAULT = 21;
 export const E_INVAL = 28;
+export const E_IO = 29;
 export const E_ISDIR = 31;
 export const E_LOOP = 32;
 export const E_NAMETOOLONG = 37;
@@ -25,7 +28,9 @@ export const E_NOENT = 44;
 export const E_NOSYS = 52;
 export const E_NOTDIR = 54;
 export const E_NOTEMPTY = 55;
+export const E_OVERFLOW = 61;
 export const E_PERM = 63;
+export const E_ROFS = 69;
 export const E_NOTCAPABLE = 76;
 
 // path_open oflags (preview1)
@@ -161,11 +166,13 @@ export function filetypeOf(entry: {
   return entry.isFile ? FILETYPE_REGULAR_FILE : FILETYPE_UNKNOWN;
 }
 
-export interface FileDescriptor {
-  type: 'stdin' | 'stdout' | 'stderr' | 'file' | 'dir';
-  /** VFS path (for files/dirs). */
+export type FileDescriptor = (
+  | { type: 'file'; file: OpenFile }
+  | { type: 'stdin' | 'stdout' | 'stderr' | 'dir'; file?: never }
+) & {
+  /** Directory path. A regular file can lose its name. */
   path?: string;
-  /** File contents (for files), kept in memory for the fd's lifetime. */
+  /** Unconsumed stdin. */
   data?: Uint8Array;
   cursor?: number;
   isPreopen?: boolean;
@@ -189,7 +196,7 @@ export interface FileDescriptor {
    * fds. `undefined` = default-permissive (stdio, preopens).
    */
   rightsInheriting?: bigint;
-}
+};
 
 /**
  * WASI's `AT_FDCWD` base-fd sentinel: "resolve against the cwd". The witx type
@@ -246,6 +253,11 @@ export interface WasiCtx {
   bytes(): Uint8Array;
 }
 
+// Node 24 checks even the start of a zero-length buffer (parity wasi/file-vectors).
+export function inMemory(size: number, ptr: number, length: number): boolean {
+  return ptr >= 0 && ptr < size && length >= 0 && ptr + length <= size;
+}
+
 export const enc = new TextEncoder();
 export const dec = new TextDecoder('utf-8');
 
@@ -285,6 +297,12 @@ export function errToWasiErrno(err: unknown): number {
         return E_ACCES;
       case 'EPERM':
         return E_PERM;
+      case 'EDQUOT':
+        return E_DQUOT;
+      case 'EIO':
+        return E_IO;
+      case 'EROFS':
+        return E_ROFS;
       case 'EINVAL':
         return E_INVAL;
       case 'ENOTEMPTY':

@@ -87,7 +87,7 @@ describe('path_unlink_file', () => {
 
   it('returns E_BADF if base is not a directory', () => {
     const t = setupPathCtx();
-    t.fds.set(9, { type: 'file', path: '/x' });
+    t.fds.set(9, { type: 'file', file: syncMirror().openFileSync('/work/doomed.txt') });
     const len = t.writePath(100, 'whatever');
     const rc = t.ns.path_unlink_file(9, 100, len);
     expect(rc).toBe(E_BADF);
@@ -162,7 +162,7 @@ describe('path_rename', () => {
 
   it('returns E_BADF when source base fd is not a directory', () => {
     const t = setupPathCtx();
-    t.fds.set(9, { type: 'file', path: '/x' });
+    t.fds.set(9, { type: 'file', file: syncMirror().openFileSync('/work/src.txt') });
     const srcLen = t.writePath(100, 'src.txt');
     const dstLen = t.writePath(200, 'dst.txt');
     const rc = t.ns.path_rename(9, 100, srcLen, 3, 200, dstLen);

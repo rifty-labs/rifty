@@ -1,0 +1,1 @@
+- The RPC client preserves acknowledged progress on a failed multi-part descriptor write for WASI. Node fs callers still receive the store error.

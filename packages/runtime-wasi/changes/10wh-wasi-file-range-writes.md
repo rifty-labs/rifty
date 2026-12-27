@@ -1,0 +1,3 @@
+- WASI file descriptors read and write by range. Repeated writes no longer copy the whole file. Open descriptors see other writers’ changes and keep their file across rename, replacement and unlink.
+- WASI file operations now report Node’s overflow error for invalid memory ranges before checking descriptor rights.
+- When storage refuses a later chunk of a WASI file write over RPC, the guest receives the number of bytes already written and can retry just the remainder.

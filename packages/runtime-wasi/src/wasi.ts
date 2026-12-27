@@ -142,6 +142,15 @@ export class Wasi {
     return this.exitCode.value;
   }
 
+  /** One-shot runners discard the instance. Node's WASI.start itself leaves fds usable. */
+  closeFiles(): void {
+    for (const [fd, entry] of this.fds) {
+      if (entry.type !== 'file') continue;
+      this.fds.delete(fd);
+      entry.file.closeSync();
+    }
+  }
+
   collectedStdout(): string {
     return this.stdoutBuffer.join('');
   }
@@ -201,6 +210,8 @@ export async function runWasi(
   } catch (err) {
     if (err instanceof WasiExit) exitCode = err.exitCode;
     else throw err;
+  } finally {
+    wasi.closeFiles();
   }
   return { exitCode, stdout: wasi.collectedStdout(), stderr: wasi.collectedStderr() };
 }
