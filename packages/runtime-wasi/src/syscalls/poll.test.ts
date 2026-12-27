@@ -199,6 +199,7 @@ describe.each([
     view.setBigUint64(48 + 24, ns(absolute ? until : ms), true);
     view.setUint16(48 + 40, absolute, true);
     expect(pollOneoff(ctx, 0, 4096, 2, 8192)).toBe(E_SUCCESS);
+    expect(view.getUint32(8192, true)).toBe(1);
     return { asked, event: view.getUint8(4096 + 10), late: now() - until };
   }
 
