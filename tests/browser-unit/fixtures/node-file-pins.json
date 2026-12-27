@@ -1,6 +1,8 @@
 {
   "no-COI": {
     "register-hooks": "node",
+    "module-interception": "node",
+    "module-interception-clean": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -900,6 +902,8 @@
   },
   "COI": {
     "register-hooks": "node",
+    "module-interception": "node",
+    "module-interception-clean": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",

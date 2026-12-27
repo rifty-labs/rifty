@@ -1,4 +1,4 @@
-import { NotImplementedError, primordials } from '@riftydev/io';
+import { primordials } from '@riftydev/io';
 import {
   type ModuleBinding,
   type ModuleInstance,
@@ -6,6 +6,7 @@ import {
   createNodeModule,
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
+import { ERR_INVALID_ARG_TYPE } from '../internal/node-validators.ts';
 import { callNoting, callPlainly } from '../internal/throw-place.ts';
 import { runningEsmText } from './cjs-cache.ts';
 import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
@@ -45,7 +46,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     loading: seams.loading,
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
       if (!(this instanceof nodeModule.Module)) {
-        throw new NotImplementedError('module.prototype._compile', 'the receiver is not a Module');
+        throw new ERR_INVALID_ARG_TYPE('mod', 'Module', this);
       }
       let text = content;
       let esmText = format === 'module';

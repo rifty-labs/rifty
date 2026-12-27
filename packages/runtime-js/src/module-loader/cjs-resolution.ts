@@ -67,14 +67,16 @@ export function createCjsResolution(
     const absolute = isAbsolute(request);
     if (!absolute && !paths?.length) return false;
     const dirs = absolute ? [''] : (paths as readonly string[]);
+    // Node keeps no answer of an `exports`, so none of other conditions.
+    const kept = conditions === undefined || conditions === DEFAULT_CONDITIONS;
     const key = `${request}\0${dirs.join('\0')}`;
     const known = Module._pathCache[key];
-    if (known) return known;
-    // The resolver would answer the builtin; Node's looks for a package of its name.
-    const spelled = isLoaderBuiltin(request) ? `./${request}` : request;
+    if (known && kept) return known;
+    // The resolver would answer the builtin or an `imports` name; Node's looks for a package of it.
+    const spelled = isLoaderBuiltin(request) || request[0] === '#' ? `./${request}` : request;
     const filename = underSet(conditions, () => find(spelled, IN_NO_PACKAGE, searched(dirs)));
     if (filename === undefined) return false;
-    Module._pathCache[key] = filename;
+    if (kept) Module._pathCache[key] = filename;
     return filename;
   };
 
@@ -120,7 +122,8 @@ export function createCjsResolution(
       const name = !imports || (parent?.id !== 'internal/preload' && hasImports(from));
       const own = name && underSet(conditions, () => find(request, from, imports ? undefined : []));
       if (own) {
-        if (!imports) Module._pathCache[`${request}\0${paths?.join('\0')}`] = own;
+        if (!imports && conditions === DEFAULT_CONDITIONS)
+          Module._pathCache[`${request}\0${paths?.join('\0')}`] = own;
         return own;
       }
     }

@@ -16,7 +16,7 @@ import {
   type ModuleTables,
   isLoaderBuiltin,
 } from '../builtins/module.ts';
-import { dirname } from '../builtins/path.ts';
+import { dirname, resolve } from '../builtins/path.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
@@ -281,8 +281,12 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     resolver.hasTwins ? resolver.readResolved(path).id : vfs.realpathSync(path);
 
   /** A URL that names no file is read as Node reads it: a path from the cwd, its error included. */
-  const readBytes = (path: string): Uint8Array =>
-    isAbsolute(path) ? vfs.readFileBytesSync(path) : readAsNode(path);
+  const readBytes = (path: string): Uint8Array => {
+    const file = resolve(path);
+    return isAbsolute(path) || vfs.statSyncOrNull(file)?.isFile
+      ? vfs.readFileBytesSync(file)
+      : readAsNode(path);
+  };
   const readAsNode = (path: string): Uint8Array =>
     (seams.loadBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
 
@@ -412,7 +416,8 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       const cached = seams.required(filename, owner);
       if (cached !== CJS_CACHE_MISS) return cached;
     }
-    if (early || isLoaderBuiltin(filename)) {
+    // `node:` in an answer is a file's name in Node.
+    if (early || (isLoaderBuiltin(filename) && (url || !filename.startsWith('node:')))) {
       const builtin = builtinOr(filename, url ?? `node:${filename}`, format);
       if ('exports' in builtin) return builtin.exports;
       state.format = builtin.given.format;
@@ -448,6 +453,13 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
     // Not read: it may be a getter, which Node reads once.
     const handler = Object.getOwnPropertyDescriptor(Module._extensions, extension)?.value;
     if (handler !== defaultJsExtension && handler !== defaultJsonExtension) return false;
+    if (!isAbsolute(filename)) {
+      // Of a replaced `_resolveFilename`: Node reads it from the cwd and keeps the name.
+      const source = withoutBom(readText(filename));
+      if (extension === '.json') module.exports = JSON.parse(source);
+      else (module as unknown as CjsModule)._compile(source, filename);
+      return true;
+    }
     if (vfs.statSyncOrNull(filename) === null) readAsNode(filename);
     if (extension !== '.js' || !isTextFile(filename)) return false;
     module.exports = readText(filename);

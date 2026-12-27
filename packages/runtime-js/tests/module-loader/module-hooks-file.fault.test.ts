@@ -45,7 +45,7 @@ interface Hooks {
   load(id: string): unknown;
 }
 const failure = (reason: string) =>
-  `rifty: module.registerHooks() could not load module-hooks.js (${directory}/module-hooks.js): ${reason}`;
+  `rifty: node:module could not load module-hooks.js (${directory}/module-hooks.js): ${reason}`;
 const put = () => copyFileSync(FILE, join(directory, 'module-hooks.js'));
 
 it('is read by the first registration only; one that fails leaves the loader without hooks', async () => {

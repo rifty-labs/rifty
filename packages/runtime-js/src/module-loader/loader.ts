@@ -209,6 +209,7 @@ function createModuleLoaderCore(
       const beside =
         registry.get(filename)?.kind === 'esm' ||
         (!hooks.active &&
+          filename[0] === '/' &&
           vfs.statSyncOrNull(filename)?.isFile === true &&
           /^(?:esm|typescript)$/.test(resolver.readResolved(filename).kind));
       try {
@@ -556,13 +557,13 @@ function createModuleLoaderCore(
   const resolveSeams: RequireResolveSeams = { resolver, Module: nodeModule.Module, asked, hooks };
 
   function makeRequire(from: string, parent: CjsModule): CjsRequire {
-    // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
-    // stackTraceLimit retains the caller frame on uncaught errors in required modules.
+    // Inline, no wrapper frame: V8 keeps 10, the caller's among them when a required module throws.
     const req = ((specifier: string): unknown => {
       if (typeof specifier !== 'string' || asked(parent, from, specifier))
         return parent.require(specifier);
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
-      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+      if (target.kind === 'builtin')
+        return cjsCache()[specifier] ? parent.require(specifier) : loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
         const cached = tryLoadCachedCjs(target.path, registry, cjsCache(), parent);
         if (cached !== CJS_CACHE_MISS) return cached;
@@ -684,19 +685,16 @@ function createModuleLoaderCore(
       let loaded: Promise<NamespaceBox>;
       if (nodeModule.runMain() !== undefined) {
         nodeModule.Module.runMain(specifier);
-        returned = true;
-        return Promise.resolve(boxNamespace({}));
-      }
-      if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
+        loaded = Promise.resolve(boxNamespace({}));
+      } else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
         loaded = Promise.resolve(boxNamespace({ default: loadMain(specifier, onMain) }));
-        returned = true;
-        return loaded;
+      } else {
+        const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
+        if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
+        else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
+          loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
+        else loaded = importMain(() => main, onMain, onEsm, onThrow);
       }
-      const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
-      if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
-      else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
-        loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
-      else loaded = importMain(() => main, onMain, onEsm, onThrow);
       returned = true;
       return loaded;
     } finally {

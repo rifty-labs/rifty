@@ -27,3 +27,4 @@ What a hook sees is Node's internal order: `import` reads a dependency before it
 
 - 2026-12-25 (ADR-0680): §5 is over. The loader strips types itself, so TypeScript text a hook gives and a `.ts` no hook
   changes go Node's way: `import` strips before it runs and asks no `require.extensions`, `require` strips in `_compile`.
+- 2026-12-27 (ADR-0708): the file is also the way a `require` takes while a member of `Module` is replaced, hooks or none; that way ends when the member is put back, §2 is about hooks only.

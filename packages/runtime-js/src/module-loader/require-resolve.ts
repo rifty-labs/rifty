@@ -46,6 +46,7 @@ export function createAsked(nodeModule: NodeModule, hooks: LoaderHooks) {
     hooks.active ||
     nodeModule.asked(parent as unknown as ModuleInstance) ||
     parent.filename !== from ||
+    from[0] !== '/' ||
     hasOwnPaths(parent, request) ||
     hooks.remembers(parent as unknown as ModuleInstance, request);
 }

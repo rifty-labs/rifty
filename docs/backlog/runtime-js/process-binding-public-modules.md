@@ -26,6 +26,9 @@ Node 24.16.0, `process.binding(name)`:
 - an allow-list of names answers (`fs`, `buffer`, `natives`, `tty_wrap`, `uv`, …)
 - the rest, and any unknown name: `Error: No such module: <name>`
 
+nyc stops at the same call: `node node_modules/nyc/bin/nyc.js node test.js` ends with the same `TypeError`
+(`process-on-spawn` and `spawn-wrap` read `process.binding`; 2026-12-27). Its `require` hook itself, istanbul-lib-hook, works.
+
 Prisma's bundle also names `buffer` and `tty_wrap`, not reached by the runs below.
 
 With that one call replaced by the public constants, `-v`, `validate` and `generate`
