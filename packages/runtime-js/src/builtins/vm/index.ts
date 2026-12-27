@@ -60,6 +60,7 @@ export interface CreateContextOptions {
     wasm?: boolean;
   };
   microtaskMode?: string;
+  importModuleDynamically?: unknown;
 }
 
 type VmOptions = string | ScriptOptions | undefined;
@@ -71,9 +72,7 @@ const runGlobalScript = new Function('source', 'return (0, eval)(source);') as (
 const { validateObject, validateString, validateBoolean } = validators;
 
 function assertContextified(value: unknown): void {
-  assertObject(value);
-  if (!isVmContext(value))
-    throw new ERR_INVALID_ARG_TYPE('contextifiedObject', 'vm.Context', value);
+  if (!isContext(value)) throw new ERR_INVALID_ARG_TYPE('contextifiedObject', 'vm.Context', value);
 }
 
 function assertObject(value: unknown): void {
@@ -104,25 +103,16 @@ function assertSupportedRunOptions(options: RunningScriptOptions, feature: strin
 }
 
 /**
- * Node takes it where a script runs; `Script`'s constructor and `compileFunction` ignore it. rifty
+ * Node takes them where a script runs; `Script`'s constructor and `compileFunction` ignore them. rifty
  * decorates no stack either way (compat ❌ default `displayErrors` decoration).
  */
-function validateDisplayErrors({ displayErrors }: RunningScriptOptions): void {
-  if (displayErrors !== undefined) validateBoolean(displayErrors, 'options.displayErrors');
+function validateRunOptions(options: RunningScriptOptions): void {
+  const { displayErrors = true, breakOnSigint = false } = options;
+  validateBoolean(displayErrors, 'options.displayErrors');
+  validateBoolean(breakOnSigint, 'options.breakOnSigint');
 }
 
-function assertSupportedScriptOptions(options: ScriptOptions, feature: string): void {
-  if (options.filename !== undefined) validateString(options.filename, 'options.filename');
-  validateInt32(options.lineOffset, 'options.lineOffset');
-  validateInt32(options.columnOffset, 'options.columnOffset');
-  assertSupportedRunOptions(options, feature);
-  if (options.cachedData !== undefined) {
-    throw new NotImplementedError(`${feature}.cachedData`);
-  }
-  if (options.produceCachedData) {
-    throw new NotImplementedError(`${feature}.produceCachedData`);
-  }
-  const { importModuleDynamically } = options;
+function validateImportCallback({ importModuleDynamically }: ScriptOptions): void {
   if (
     importModuleDynamically !== undefined &&
     importModuleDynamically !== constants.USE_MAIN_CONTEXT_DEFAULT_LOADER &&
@@ -133,6 +123,24 @@ function assertSupportedScriptOptions(options: ScriptOptions, feature: string): 
       'function',
       importModuleDynamically,
     );
+  }
+}
+
+/** What Node refuses first, then what rifty lacks. */
+function assertScriptOptions(options: ScriptOptions, feature: string, runs = true): void {
+  if (options.filename !== undefined) validateString(options.filename, 'options.filename');
+  validateInt32(options.lineOffset, 'options.lineOffset');
+  validateInt32(options.columnOffset, 'options.columnOffset');
+  const { produceCachedData = false } = options;
+  validateBoolean(produceCachedData, 'options.produceCachedData');
+  validateImportCallback(options);
+  if (runs) validateRunOptions(options);
+  assertSupportedRunOptions(options, feature);
+  if (options.cachedData !== undefined) {
+    throw new NotImplementedError(`${feature}.cachedData`);
+  }
+  if (produceCachedData) {
+    throw new NotImplementedError(`${feature}.produceCachedData`);
   }
 }
 
@@ -163,8 +171,8 @@ function validateInt32(value: unknown, name: string): void {
 
 function assertRunOptions(feature: string, options: RunningScriptOptions = {}): void {
   validateObject(options, 'options');
+  validateRunOptions(options);
   assertSupportedRunOptions(options, feature);
-  validateDisplayErrors(options);
 }
 
 function normalizeContextCodeGeneration(
@@ -176,15 +184,16 @@ function normalizeContextCodeGeneration(
   if (name !== undefined) validateString(name, 'options.name');
   if (origin !== undefined) validateString(origin, 'options.origin');
   if (codeGeneration !== undefined) validateObject(codeGeneration, 'options.codeGeneration');
+  const { strings = true, wasm = true } = codeGeneration ?? {};
+  validateBoolean(strings, 'options.codeGeneration.strings');
+  validateBoolean(wasm, 'options.codeGeneration.wasm');
   if (microtaskMode !== undefined && microtaskMode !== 'afterEvaluate')
     throw invalidArgValue(
       'options.microtaskMode',
       microtaskMode,
       "must be one of: 'afterEvaluate', undefined",
     );
-  const { strings = true, wasm = true } = codeGeneration ?? {};
-  validateBoolean(strings, 'options.codeGeneration.strings');
-  validateBoolean(wasm, 'options.codeGeneration.wasm');
+  validateImportCallback(options);
   if (origin !== undefined) throw new NotImplementedError('vm.createContext.origin');
   if (microtaskMode !== undefined) {
     throw new NotImplementedError('vm.createContext.microtaskMode');
@@ -242,14 +251,14 @@ export function createContext<T extends Record<string, unknown> = Record<string,
 }
 
 export function isContext(value: unknown): boolean {
+  assertObject(value);
   return isVmContext(value);
 }
 
 export function runInThisContext(code: string, options?: VmOptions): unknown {
   const normalized = normalizeOptions(options);
-  assertSupportedScriptOptions(normalized, 'vm.runInThisContext');
+  assertScriptOptions(normalized, 'vm.runInThisContext');
   refuseImportCallback(normalized, 'vm.runInThisContext');
-  validateDisplayErrors(normalized);
   return runScriptInThisContext(
     `${code}`,
     normalized.filename,
@@ -265,8 +274,7 @@ export function runInContext(
 ): unknown {
   assertContextified(contextifiedObject);
   const normalized = typeof options === 'string' ? { filename: options } : { ...options };
-  assertSupportedScriptOptions(normalized, 'vm.runInContext');
-  validateDisplayErrors(normalized);
+  assertScriptOptions(normalized, 'vm.runInContext');
   // Its callback is given the script.
   if (normalized.importModuleDynamically)
     return new Script(code, normalized).runInContext(contextifiedObject);
@@ -312,7 +320,7 @@ export class Script {
 
   constructor(code: string, options?: VmOptions) {
     const normalized = normalizeOptions(options);
-    assertSupportedScriptOptions(normalized, 'vm.Script');
+    assertScriptOptions(normalized, 'vm.Script', false);
     this.#script = toContextScript(`${code}`, normalized, this);
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
