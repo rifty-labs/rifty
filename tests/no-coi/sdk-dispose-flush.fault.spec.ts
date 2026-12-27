@@ -255,6 +255,7 @@ const commandAtDispose = (command: string, marker: string) => `
     const project = sandbox.project({ root: '/res' });
     await project.fs.writeFile('package.json', '{"name":"res","version":"1.0.0"}');
     await project.fs.writeFile('spin.js', "let n = 0, next = Date.now(); for (;;) if (Date.now() >= next) { process.stdout.write('TICK ' + n++ + '\\\\n'); next += 100; }");
+    await project.fs.writeFile('log.js', "const fs = require('node:fs'); (async () => { for (let n = 0; ; n += 1) { await fs.promises.appendFile('kept.txt', 'line ' + n + '\\\\n'); if (n === 200) console.log('TICK 200'); } })();");
     let entered;
     const entrance = new Promise((resolve) => { entered = resolve; });
     const active = project.run(${JSON.stringify(command)});
@@ -307,6 +308,22 @@ test('dispose() while a project command waits on I/O: its file is kept; the comm
   // A command does not refuse fs: the flush is asked and answered, the command not waited for.
   expect(observed.disposedMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
   expect(observed.completedMs).toBeGreaterThanOrEqual(observed.disposedMs);
+});
+
+test('dispose() while a project command writes without a pause: the wait does not follow its writes', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const observed = await inPage<CommandAtDispose>(
+    page,
+    'kit-dispose-command-writes',
+    listen,
+    commandAtDispose('node log.js', 'TICK 200'),
+  );
+  expect(observed).toMatchObject({ report: { unflushedWrites: true }, outcome: failedAsOnMain });
+  expect(observed.disk['/res/kept.txt']).toContain('line 199\n');
+  expect(observed.disposedMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });
 
 test('dispose() while a project command holds the CPU: let go at the liveness bound; the command fails as on main, at the termination', async ({

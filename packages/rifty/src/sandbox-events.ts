@@ -3,8 +3,9 @@ import type { RuntimeController, RuntimeEvent } from '@riftydev/runtime-js';
 /** One subscription owner from opening through replacement Workers. */
 export function createSandboxEvents() {
   const handlers = new Set<(event: RuntimeEvent) => void>();
+  let over = false;
   const on: RuntimeController['on'] = (handler) => {
-    handlers.add(handler);
+    if (!over) handlers.add(handler);
     return () => handlers.delete(handler);
   };
   // A handler may cause the next event (`stopResident()`): every handler hears this one first.
@@ -17,7 +18,10 @@ export function createSandboxEvents() {
   return {
     on,
     /** At once: a handler that disposes is the last to hear (ADR-0377). */
-    clear: () => handlers.clear(),
+    clear() {
+      over = true;
+      handlers.clear();
+    },
     emit: (event: RuntimeEvent) =>
       inTurn(() => {
         for (const handler of handlers) {

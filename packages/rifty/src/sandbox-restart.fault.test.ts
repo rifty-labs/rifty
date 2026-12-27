@@ -565,6 +565,34 @@ describe('a start whose port the Service Worker has not read yet', () => {
     sandbox.dispose();
   });
 
+  it.each(['startBin', 'restart'])(
+    'dispose() as the port is read: %s fails and leaves `preview.src` alone',
+    async (kind) => {
+      const { sandbox, outcome } = await starting();
+      const preview = { src: '' };
+      let pending: Promise<unknown> = outcome;
+      if (kind === 'restart') {
+        pending = sandbox.restart({ preview }).then(
+          () => 'done',
+          (error: Error) => error.message,
+        );
+        await vi.waitFor(() => expect(BoundaryWorker.instances).toHaveLength(2));
+        worker(1).ready();
+        await listens(1);
+      }
+      sandbox.runtime.on((event) => {
+        if (event.type === 'ports' && event.ports.length > 0)
+          queueMicrotask(() => void sandbox.dispose());
+      });
+      worker(kind === 'restart' ? 1 : 0).emit({ type: 'toolchain-ports', ports: [5193] });
+      for (const port of unread) port.postMessage('read');
+      await expect(pending).resolves.toBe(
+        kind === 'restart' ? 'Sandbox was disposed during restart' : 'Error',
+      );
+      expect(preview.src).toBe('');
+    },
+  );
+
   it('dispose() during the restart: it fails and leaves `preview.src` alone', async () => {
     const { sandbox } = await starting();
     const preview = { src: '' };
@@ -789,6 +817,35 @@ describe('dispose() storage wait (OPFS)', () => {
       await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     },
   );
+
+  it('a command refused before it was sent is no write: flushed', async () => {
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('oops\0');
+    const disposing = dispose(sandbox);
+    await idle();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+    await expect(run.completion).resolves.toMatchObject({ effects: { applied: 'no' } });
+  });
+
+  it('run.stop() while its Worker is flushed for dispose(): cancelled', async () => {
+    const sandbox = await open();
+    const run = sandbox.project({ root: '/app' }).run('node server.js');
+    await idle();
+    const request = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (request?.type !== 'toolchain') throw new Error('no command request');
+    worker(0).emit({ type: 'toolchain-command-started', id: request.request.id } as never);
+    const disposing = dispose(sandbox);
+    await idle();
+    const stopped = run.stop();
+    worker(0).answer('stat', { ok: true, value: DIR });
+    await idle();
+    worker(0).answer('flush', FLUSHED);
+    await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    await expect(stopped).resolves.toMatchObject({ status: 'cancelled', worker: 'terminated' });
+  });
 
   it("a stuck command's replacement that fails, not disposed: the command ends 'terminated'", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -1201,6 +1258,19 @@ describe('dispose() in the tick a step answers, or around the preview (OPFS)', (
     await idle();
     worker(0).answer('flush', FLUSHED);
     await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it('a listener added in the call that disposes hears nothing', async () => {
+    const sandbox = await open();
+    const heard: string[] = [];
+    sandbox.runtime.on((event) => {
+      if (event.type !== 'ports') return;
+      void dispose(sandbox);
+      sandbox.runtime.on((late) => heard.push(late.type));
+    });
+    worker(0).emit({ type: 'toolchain-ports', ports: [5199] });
+    await idle();
+    expect(heard).toEqual([]);
   });
 
   it('a crashed Worker leaves no preview, also of a port it had told', async () => {

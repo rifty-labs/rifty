@@ -536,7 +536,9 @@ async function bootToolchainSandbox(
       assertLive(); // answered in a disposal's tick: no preview after its teardown
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
-      return await previews.mount(resident.port);
+      const mounted = await previews.mount(resident.port);
+      assertLive();
+      return mounted;
     },
   };
   Object.defineProperty(runtime, 'toolchain', {
@@ -650,6 +652,7 @@ async function bootToolchainSandbox(
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;
         resident = await previews.mount(started.port);
+        live();
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
         live(); // a host's src setter may have disposed
