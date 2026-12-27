@@ -580,6 +580,7 @@ async function bootToolchainSandbox(
       const refusal = previewRefusal(sw, childBridge?.routesPreview);
       if (refusal !== null) throw refusal;
       const resident = await current.toolchain.startBin(input);
+      assertLive(); // answered in a disposal's tick: no preview after its teardown
       residentRequest = current.snapshotResidentRequest();
       return mountResidentPreview(resident.port);
     },
@@ -614,8 +615,6 @@ async function bootToolchainSandbox(
     events.clear();
     return disposal;
   }
-
-  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart, flush: true });
 
   async function replaceWorker(
     operation: { restart: SandboxRestartOptions; flush?: true } | { readonly stop: true },
@@ -772,7 +771,7 @@ async function bootToolchainSandbox(
       });
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
-    restart,
+    restart: (restart) => replaceWorker({ restart, flush: true }),
     stopResident() {
       return replaceWorker({ stop: true });
     },
