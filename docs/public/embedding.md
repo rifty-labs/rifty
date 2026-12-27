@@ -163,7 +163,10 @@ name such as `note.txt` or `src/note.txt` in an existing directory. Press
 Enter to create it. **Rename** takes a new name in the same directory.
 **Delete** requires confirmation. Existing targets and changed source
 versions cause conflicts. Select a changed file again to refresh it.
-With Monaco mounted, rename and delete require a successfully opened file.
+With Monaco mounted, rename and delete wait for the file read and editor
+load. You can rename or delete binary files and files with mixed line
+endings even when Monaco cannot edit them. Hiding the tree during a file
+operation preserves the resulting selection and any error on return.
 While editing or saving you can still expand folders. Save or discard
 before switching files or changing the tree.
 
@@ -184,7 +187,8 @@ would normalize on open report an error.
 
 Hiding the editor retains its draft in the provider. Pass
 `onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
-controls while busy. Save or discard to unlock them. For forced teardown
+controls while busy. Save or discard edits, or wait for the current file
+operation to finish, to unlock them. For forced teardown
 or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
 any active save settles. Keep recovery UI outside the provider, as in the
 example. Without this callback, forced teardown logs a warning and loses

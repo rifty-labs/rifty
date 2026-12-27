@@ -152,6 +152,8 @@ async function previewStyles(browser, url) {
   await compare(undefined);
   for (const style of [
     { all: 'unset' },
+    { all: 'unset', borderTop: '4px dotted red' },
+    { all: 'unset', backgroundColor: 'yellow' },
     { borderWidth: 4, borderTop: 'var(--accent)' },
     { borderWidth: 4, borderTop: 'inherit' },
     { border: 'none', background: 'none' },

@@ -58,11 +58,13 @@ function EditorView({ editor, className, style }: RiftyEditorProps & { editor: E
         throw new Error('Monaco cannot preserve these line endings.');
       }
       instance.onDidChangeModelContent(() => editor.edit(selection, value()));
-      editor.ready(selection);
+      editor.viewSettled(selection);
       setView({ selection });
     }
     void start().catch((cause: unknown) => {
-      if (!abort.signal.aborted) setView({ selection, error: String(cause) });
+      if (abort.signal.aborted) return;
+      editor.viewSettled(selection);
+      setView({ selection, error: String(cause) });
     });
     return () => {
       abort.abort();

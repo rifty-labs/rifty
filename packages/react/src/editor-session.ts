@@ -2,6 +2,7 @@ import {
   type ProjectDocument,
   type ProjectDocuments,
   ProjectFileOperationError,
+  type ProjectFiles,
 } from '@riftydev/workbench';
 
 function saveError(cause: unknown) {
@@ -28,11 +29,13 @@ export function createEditorSession(
 ) {
   let selection = { path: initialPath };
   let file: ProjectDocument | undefined;
-  let text = '';
+  let text: string | undefined;
+  let filePending = false;
+  let fileFailure: unknown;
   let dirty = false;
   let saving: Promise<void> | undefined;
   let error: string | undefined;
-  let ready = false;
+  let settled = false;
   let mounted = false;
   let closed = false;
   let recover: ((draft: UnsavedDocument) => void) | undefined;
@@ -45,15 +48,16 @@ export function createEditorSession(
   }
 
   function selectPath(path: string | null, discard = false) {
+    if (filePending) throw new Error('A file operation is in progress.');
     if (closed || saving || (dirty && !discard))
       throw new Error('Save or discard changes before switching files.');
     if (file) void file.close({ dirty: 'discard' });
-    ready = false;
+    settled = false;
     selection = { path };
     file = undefined;
     dirty = false;
     error = undefined;
-    text = '';
+    text = undefined;
     notify();
   }
 
@@ -63,7 +67,7 @@ export function createEditorSession(
     },
     mount() {
       if (mounted) throw new Error('Mount only one RiftyEditor per project.');
-      ready = false;
+      settled = false;
       mounted = true;
       notify();
       return () => {
@@ -80,17 +84,49 @@ export function createEditorSession(
     get path() {
       return selection.path;
     },
-    ready(target: typeof selection) {
+    viewSettled(target: typeof selection) {
       if (target !== selection) return;
-      ready = true;
+      settled = true;
       notify();
     },
     get version() {
-      if (mounted && !ready) return null;
+      if (mounted && !settled) return null;
       return file?.snapshot().version ?? null;
     },
     get busy() {
-      return dirty || !!saving;
+      return dirty || !!saving || filePending;
+    },
+    get filePending() {
+      return filePending;
+    },
+    get fileFailure() {
+      return fileFailure;
+    },
+    clearFileFailure() {
+      if (!fileFailure) return;
+      fileFailure = undefined;
+      notify();
+    },
+    // Selection belongs to the project even while the host hides the tree.
+    async changeFile(files: ProjectFiles, commit: () => Promise<string | null>) {
+      const previous = selection.path;
+      selectPath(null);
+      filePending = true;
+      let next: string | null;
+      try {
+        next = await commit();
+      } catch (cause) {
+        if (closed) return;
+        fileFailure = cause;
+        next = files
+          .snapshot()
+          .entries.some((entry) => entry.path === previous && entry.kind === 'file')
+          ? previous
+          : null;
+      } finally {
+        filePending = false;
+      }
+      if (!closed) selectPath(next);
     },
     get saving() {
       return !!saving;
@@ -113,16 +149,18 @@ export function createEditorSession(
           await opened.close();
           return;
         }
-        try {
-          text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-            opened.snapshot().bytes,
-          );
-        } catch {
-          await opened.close();
-          throw new Error('Cannot edit this file as UTF-8.');
-        }
         file = opened;
         notify();
+      }
+      // Keep the atomic version even when Monaco cannot represent the bytes.
+      if (text === undefined) {
+        try {
+          text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+            file.snapshot().bytes,
+          );
+        } catch {
+          throw new Error('Cannot edit this file as UTF-8.');
+        }
       }
       return text;
     },
@@ -174,7 +212,7 @@ export function createEditorSession(
       await saving;
       if (!file) return;
       try {
-        if (dirty) {
+        if (dirty && text !== undefined) {
           if (recover) recover({ path: file.path, text });
           else
             console.error(

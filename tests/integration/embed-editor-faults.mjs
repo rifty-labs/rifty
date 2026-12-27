@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { hasWorkbenchClaim } from './embed-dev-loop.mjs';
-import { guestWriteDuringDelete } from './embed-files.mjs';
+import { guestWriteDuringDelete, manageNonTextFiles, unmountDuringCreate } from './embed-files.mjs';
 
 export async function proveEditorFaults(browser, url) {
   const page = await browser.newPage();
@@ -34,6 +34,9 @@ export async function proveEditorFaults(browser, url) {
   await page.goto(new URL('editor.html', url).href);
   await ready();
   assert.deepEqual(assets, []);
+  const panel = page.locator('details').filter({ hasText: 'Workspace files' });
+  await expect(panel).toHaveJSProperty('open', false);
+  await page.getByText('Workspace files', { exact: true }).press('Enter');
   await page.addStyleTag({
     content: '.code { border: 3px solid currentColor } .project-files { color: #324567 }',
   });
@@ -62,6 +65,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await toggle.click();
   await expect(lines).toContainText('α');
+  await unmountDuringCreate(page);
   await expect(page.locator('.code')).toHaveCSS('border-top-width', '3px');
   await expect(token).toHaveCSS('color', color);
   await expect(page.locator('head style.monaco-colors')).toHaveCount(0);
@@ -152,6 +156,7 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await ready();
   assert.deepEqual(await bytes(), [255]);
+  await manageNonTextFiles(page, bytes);
   await button('Switch project').click();
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
   await ready();
@@ -180,6 +185,23 @@ export async function proveEditorFaults(browser, url) {
   await expect(editorStatus).toHaveText('Saved');
   await expect(button('Delete')).toBeEnabled();
   await expect(alert).toHaveCount(0);
+  try {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1 });
+    await button('New file').click();
+    await input.fill('quota.txt');
+    await input.press('Enter');
+    await expect(files.getByRole('alert')).toContainText('/quota.txt failed (applied)');
+    await expect(button('quota.txt')).toBeVisible();
+    await expect(button('file.txt')).toHaveAttribute('aria-current', 'true');
+    await expect(lines).toHaveText('retained');
+  } finally {
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+  }
+  await button('quota.txt').click();
+  await button('Delete').click();
+  await button('Confirm delete').click();
+  await expect(button('quota.txt')).toHaveCount(0);
+  await expect(files.getByRole('alert')).toHaveCount(0);
   await button('Toggle project').click();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await button('Toggle project').click();

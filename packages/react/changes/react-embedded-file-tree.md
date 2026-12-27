@@ -1,2 +1,3 @@
 - Add a headless `RiftyFileTree` with source browsing, shared editor selection and conditional create, rename and confirmed delete.
+- Keep file operations active when the tree is hidden and allow rename and delete for non-text files.
 - Preserve inline resets and mixed border widths over editor and preview theme defaults.

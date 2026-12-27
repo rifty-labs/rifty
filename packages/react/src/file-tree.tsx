@@ -41,11 +41,12 @@ function FileTreeView({
 }: RiftyFileTreeProps & { files: ProjectFiles; editor: EditorSession }) {
   const [snapshot, setSnapshot] = useState(() => files.snapshot());
   const [action, setAction] = useState<Action>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const pending = editor.filePending;
+  const [validation, setError] = useState<string>();
+  const error = validation ?? (editor.fileFailure ? describe(editor.fileFailure) : undefined);
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLElement>(null);
-  const disabled = editor.busy || pending;
+  const disabled = editor.busy;
   const { path, version } = editor;
   const selected = snapshot.entries.find((entry) => entry.path === path && entry.kind === 'file');
   const stale = selected && version !== null && version !== selected.version;
@@ -56,7 +57,7 @@ function FileTreeView({
   useEffect(() => {
     if (!path) return;
     let ancestor = root.current?.querySelector('[aria-current]')?.closest('details');
-    while (ancestor) {
+    while (ancestor && root.current?.contains(ancestor)) {
       ancestor.open = true;
       ancestor = ancestor.parentElement?.closest('details');
     }
@@ -85,6 +86,7 @@ function FileTreeView({
   }, [editor, path, selected, disabled, snapshot]);
 
   function begin(next?: Action) {
+    editor.clearFileFailure();
     setError(undefined);
     setAction(next);
   }
@@ -123,54 +125,28 @@ function FileTreeView({
       setError('Selection changed. Select the file again.');
       return;
     }
-    const previous = editor.path;
-    // Detach the clean document before the owner can invalidate it. selectPath
-    // also refuses a dirty buffer synchronously, even before React re-renders.
-    try {
-      editor.selectPath(null);
-    } catch (cause) {
-      setError(describe(cause));
-      return;
-    }
-    setPending(true);
     begin();
-    let next: string | null;
     try {
-      if (action.kind === 'create') {
-        next = (await files.writeFile(`/${name}`, new Uint8Array(), { expectedVersion: null }))
-          .path;
-      } else {
-        // Only the version the user saw when beginning this action is authorized.
+      await editor.changeFile(files, async () => {
+        if (action.kind === 'create') {
+          return (await files.writeFile(`/${name}`, new Uint8Array(), { expectedVersion: null }))
+            .path;
+        }
+        // Only the version seen when the user began this action is authorized.
         const { path, version } = action.source;
         if (action.kind === 'rename') {
-          next = (
+          return (
             await files.rename(path, directory(path) + name, {
               expectedSourceVersion: version,
               expectedTargetVersion: null,
             })
           ).path;
-        } else {
-          await files.remove(path, { expectedVersion: version });
-          next = null;
         }
-      }
+        await files.remove(path, { expectedVersion: version });
+        return null;
+      });
     } catch (cause) {
-      if (!root.current) return;
       setError(describe(cause));
-      next = files
-        .snapshot()
-        .entries.some((entry) => entry.path === previous && entry.kind === 'file')
-        ? previous
-        : null;
-    } finally {
-      setPending(false);
-    }
-    if (root.current && next && editor.path === null) {
-      try {
-        editor.selectPath(next);
-      } catch (cause) {
-        setError(describe(cause));
-      }
     }
   }
 
@@ -217,7 +193,11 @@ function FileTreeView({
       aria-label="Project files"
       aria-busy={pending}
       className={className}
-      style={{ color: 'var(--rifty-files-color, revert-layer)', ...style }}
+      style={
+        style?.all || style?.color
+          ? style
+          : { ...style, color: 'var(--rifty-files-color, revert-layer)' }
+      }
     >
       <button type="button" disabled={disabled} onClick={() => begin({ kind: 'create' })}>
         New file

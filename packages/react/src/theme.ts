@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 // Leave explicit shorthands to React. CSSOM can serialize even "none" as "".
 export function themeRef(theme: { border: string; background?: string }, style?: CSSProperties) {
   return (node: HTMLElement | null) => {
-    if (!node || node.style.all) return;
+    if (!node || style?.all?.trim()) return;
     for (const family of ['border', 'background'] as const) {
       const fallback = theme[family];
       if (!fallback || String(style?.[family] ?? '').trim()) continue;

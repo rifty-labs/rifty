@@ -86,3 +86,64 @@ export async function guestWriteDuringDelete(page, bytes) {
   await button(files, 'file.txt').click();
   await expect(page.locator(editor)).toContainText('guest update');
 }
+
+async function confirmAndHide(page, action) {
+  // One task, before the owner can reply.
+  await button(page, action).evaluate(
+    (confirm, toggle) => {
+      confirm.click();
+      toggle.click();
+    },
+    await button(page, 'Toggle files').elementHandle(),
+  );
+  await expect(page.locator('.project-files')).toHaveCount(0);
+}
+
+export async function unmountDuringCreate(page) {
+  await button(page, 'New file').click();
+  await page.getByRole('textbox', { name: 'File name' }).fill('file.txt');
+  await confirmAndHide(page, 'Create');
+  await expect(page.locator(editor)).toContainText('α');
+  await button(page, 'Toggle files').click();
+  await expect(page.locator('.project-files [role=alert]')).toContainText(
+    '/file.txt already exists',
+  );
+  await expect(button(page, 'file.txt')).toHaveAttribute('aria-current', 'true');
+}
+
+export async function manageNonTextFiles(page, bytes) {
+  const alert = page.locator('.code > [role=alert]');
+  const input = page.getByRole('textbox', { name: 'File name' });
+  await expect(button(page, 'Rename')).toBeEnabled();
+  await button(page, 'Rename').click();
+  await input.fill('binary.dat');
+  await confirmAndHide(page, 'Confirm rename');
+  await expect(page.locator('.code > span')).toHaveText('/binary.dat');
+  await expect(alert).toContainText('UTF-8');
+  await button(page, 'Toggle files').click();
+  await expect(button(page, 'binary.dat')).toHaveAttribute('aria-current', 'true');
+  await button(page, 'Rename').click();
+  await input.fill('file.txt');
+  await input.press('Enter');
+  await expect(button(page, 'file.txt')).toHaveAttribute('aria-current', 'true');
+  expect(await bytes()).toEqual([255]);
+  await button(page, 'mixed.txt').click();
+  await expect(alert).toContainText('line endings');
+  await expect(page.locator(editor)).toHaveCount(0);
+  await button(page, 'Delete').click();
+  await button(page, 'Confirm delete').click();
+  await expect(button(page, 'mixed.txt')).toHaveCount(0);
+  await button(page, 'file.txt').click();
+  await expect(alert).toContainText('UTF-8');
+  await button(page, 'Rename').click();
+  await input.fill('moved.txt');
+  const changed = [...Buffer.from('guest update')];
+  expect(await bytes('PUT')).toEqual(changed);
+  const files = page.locator('.project-files');
+  await expect(files.getByRole('status')).toContainText('/file.txt changed');
+  await button(page, 'Confirm rename').click();
+  await expect(files.getByRole('alert')).toContainText('/file.txt changed');
+  await expect(button(page, 'moved.txt')).toHaveCount(0);
+  expect(await bytes()).toEqual(changed);
+  await expect(page.locator(editor)).toContainText('guest update');
+}

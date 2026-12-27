@@ -17,6 +17,7 @@ function project(id: string, text: string | Uint8Array) {
     files: {
       '/index.html': '<h1>Ready</h1>',
       '/file.txt': text,
+      '/mixed.txt': 'one\r\ntwo\n',
       '/vite.config.mjs': `import fs from 'node:fs'
 export default {plugins: [{name:'writer', configureServer(server) {
   server.middlewares.use('/file-bytes', (req,res) => {
@@ -43,8 +44,12 @@ function Host() {
   const [active, setActive] = useState(first);
   const [style, setStyle] = useState<CSSProperties>();
   const [shown, setShown] = useState(false);
+  const [files, setFiles] = useState(true);
   return (
     <>
+      <button type="button" onClick={() => setFiles(!files)}>
+        Toggle files
+      </button>
       <button type="button" onClick={() => setShown(!shown)}>
         Toggle editor
       </button>
@@ -82,7 +87,15 @@ function Host() {
           initialPath="/file.txt"
           onUnsavedDocument={setDraft}
         >
-          <RiftyFileTree className="project-files" style={style ? { color: '#e01' } : undefined} />
+          <details>
+            <summary>Workspace files</summary>
+            {files && (
+              <RiftyFileTree
+                className="project-files"
+                style={{ color: style ? '#e01' : undefined }}
+              />
+            )}
+          </details>
           {shown && <RiftyEditor className="code" style={style} />}
           <RiftyPreview title="Probe" />
         </RiftyProvider>
