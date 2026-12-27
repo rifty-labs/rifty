@@ -15,8 +15,8 @@ import {
 
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
- * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it is part of
- * what every project loads at its start.
+ * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
+ * into every HTML answer.
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click or a submit unless the page

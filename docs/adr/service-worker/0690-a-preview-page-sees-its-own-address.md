@@ -54,8 +54,10 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   creation URL and by the record too, so a SW restart no longer opens that door. The record is no
   boundary: a program shares the origin, and a script of its can clear it as it can unregister the SW.
 - `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
-- The script loads when a server listens, not at the project's start (ADR-0620): it and the WebSocket
-  bridge are a chunk of their own.
+- **After a SW restart** the host names its ports again, one bridge at a time, once a second. A port
+  not named yet is waited for, two rounds at most and only if pages of the last run are alive; it got
+  a 503 at once before.
+- The script loads with the first HTML answer, not at the project's start (ADR-0620, ADR-0688).
 
 ## Rejected
 
@@ -73,8 +75,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
   host, `performance` names the prefixed URL in a frame's first document, a tab of its own.
-- Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is not measured. Without the
-  Navigation API both stay as they were.
+- Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is
+  not measured. Without the Navigation API both stay as they were.
 - Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the
   host, as before.
 - Next: a tab of its own (its address, `POST` into it).

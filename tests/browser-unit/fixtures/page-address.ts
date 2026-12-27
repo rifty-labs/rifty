@@ -301,7 +301,10 @@ export async function proveBlockedScript(page: Page, url: string): Promise<void>
   const frame = await openFrame(page, `${url}csp`, 'program');
   expect(await seen(frame)).toEqual({ seen: '5173 GET /csp', at: `${path}csp` });
   expect(await frame.evaluate(async () => (await fetch('/api/x')).text())).toBe('5173 GET /api/x');
-  await act(frame, "document.querySelector('#absolute').click()");
+  // Not by `act`: the page's CSP stops `new Function`.
+  await frame.evaluate(() => {
+    setTimeout(() => document.querySelector<HTMLElement>('#absolute')?.click());
+  });
   await expect
     .poll(() => shown(page, 'program'))
     .toEqual({ seen: '5173 GET /about/?x=1', at: '/about/?x=1#top' });
