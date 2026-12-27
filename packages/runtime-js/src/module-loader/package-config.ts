@@ -17,7 +17,7 @@ export interface PackageJson {
   imports?: ExportsField;
 }
 
-// Captured at load: no method a guest replaced runs between a request and the file it is given.
+// Captured at load: reading a package.json calls no method a guest replaced.
 const { ReflectApply, RegExpPrototypeExec: exec, StringPrototypeSlice: slice } = primordials;
 const { assign, create, defineProperty, setPrototypeOf } = Object;
 const NativeError = Error;
@@ -58,6 +58,7 @@ function outerMembers(text: string): Record<string, string> | undefined {
     if (name === undefined) return undefined;
     at = NAME.lastIndex;
     let end = -1;
+    if (at === text.length) return undefined;
     if (text[at] === '{' || text[at] === '[') end = nestedEnd(text, at);
     else {
       VALUE.lastIndex = at;
@@ -95,8 +96,8 @@ function lenient(text: string): PackageJson | undefined {
   // Node parses these two apart, where it asks for them: their own `SyntaxError`, there.
   for (let i = 3; i < READ.length; i++) {
     const key = READ[i] as string;
-    const written = members[key] ?? '';
-    if (written[0] === '{' || written[0] === '[')
+    const written = members[key];
+    if (written?.[0] === '{' || written?.[0] === '[')
       defineProperty(read, key, {
         __proto__: null,
         enumerable: true,

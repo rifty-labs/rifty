@@ -33,6 +33,17 @@ function replaced<T>(run: () => T): { value: T; called: string[] } {
         },
       });
     }
+  // What reading a character past the end of a text calls.
+  for (let i = 0; i < 9; i++) {
+    undo[undo.length] = () => Reflect.deleteProperty(String.prototype, i);
+    defineProperty(String.prototype, i, {
+      configurable: true,
+      get() {
+        if (on) called[called.length] = `String.prototype[${i}]`;
+        return '{';
+      },
+    });
+  }
   try {
     on = true;
     const value = run();
@@ -45,16 +56,21 @@ function replaced<T>(run: () => T): { value: T; called: string[] } {
 }
 
 it.each([
-  ['whole', '{"name":"app","type":"module","main":"a.js"}'],
+  ['whole', '{"name":"app","type":"module","main":"a.js"}', {}],
+  ['read past a trailing comma', '{"scripts":{"a":[1,],},"name":"app"}', { type: undefined }],
   [
-    'read past a trailing comma',
-    '{"scripts":{"a":[1,],},"name":"app","type":"module","main":"a.js"}',
+    'with exports read past one',
+    '{"scripts":{"a":[1,],},"exports":{".":"./a.js"},"imports":{"#a":"./b.js"}}',
+    { type: undefined, exports: { '.': './a.js' }, imports: { '#a': './b.js' } },
   ],
-])('a package.json %s is read without a method the program may have replaced', (_, text) => {
+])('a package.json %s is read without a method the program may have replaced', (_, text, own) => {
   const bytes = new TextEncoder().encode(text);
-  const { value, called } = replaced(() => parsePackageConfig(bytes, '/app/package.json'));
+  const { value, called } = replaced(() => {
+    const { exports, imports, type } = parsePackageConfig(bytes, '/app/package.json');
+    return { exports, imports, type };
+  });
   expect(called).toEqual([]);
-  expect(value).toMatchObject({ name: 'app', type: 'module', main: 'a.js' });
+  expect(value).toEqual({ exports: undefined, imports: undefined, type: 'module', ...own });
 });
 
 it('a package.json Node refuses is refused without one', () => {
