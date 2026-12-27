@@ -47,6 +47,7 @@ import type { PlaygroundCatalogSnapshot } from '../workbench/playground.ts';
 import { projectStorageSegment } from '../workbench/project-definition.ts';
 import {
   type ProjectMaterializer,
+  corePackageStatus,
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
@@ -604,6 +605,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               authority,
               npm,
               packageState,
+              installOnRun:
+                config.playgroundUrlContext === undefined &&
+                !originalNpm &&
+                corePackageStatus(input.materialized.acquisition).installPending === true,
               nodeEntryWorkerUrl: config.deployment.workers.node,
               devServerWorkerUrl: config.deployment.workers.devServer,
               previewPrefix: config.deployment.previewPrefix,

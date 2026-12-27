@@ -1,4 +1,4 @@
-# ADR 0686: Run the first Workbench install in the terminal on request
+# ADR 0693: Run the first Workbench install in the terminal on request
 
 Status: Accepted
 Date: 2026-12
@@ -13,9 +13,11 @@ A host showing the install needs its live output and a way to interrupt it.
 Registry `packageAcquisition.installOnRun: true` lets a newly promoted core project
 use the owner's first-materialization decision. Only a pending install prefixes the
 runtime command with `npm install &&`. The terminal carries the command's own output.
-A successful root install, including a manual one, clears pending work before
-the terminal exits. Storage settles in the background (ADR-0261). A refusal
-makes the next run retry, including a lock still in memory but missing on disk.
+A root install, including a manual one, clears pending work only when npm
+succeeds, including its project scripts (ADR-0649). Servers those scripts
+start cannot prove readiness for the runtime. Storage settles independently
+(ADR-0261). A refusal keeps or restores pending work. A retry repairs a lock
+the storage failure ledger names, including after an interrupted write.
 A pending install alone raises no health issue.
 
 ## Consequences

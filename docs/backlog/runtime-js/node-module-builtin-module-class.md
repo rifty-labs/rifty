@@ -31,9 +31,7 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    chain (`'app'`).
 3. `options.paths`: delivered (parity `modules/require-resolve-paths`).
 4. `_compile`: its `require` follows the module, not the compiled name (`module._compile("return require('./dep')", 'alt/fake.js')` → `./dep` beside the
-   module, rifty: beside `alt/fake.js`); `require` of an ES module `.js`/`.mjs` calls a patched
-   `Module.prototype._compile` with the text (rifty: only for a CommonJS file, or behind a hook
-   that calls the default handler); a `new M(f)` without `paths` finds no bare package
+   module, rifty: beside `alt/fake.js`); a `new M(f)` without `paths` finds no bare package
    (`MODULE_NOT_FOUND`; rifty resolves from `f`).
    ES module text compiled over a file an `import()` holds as CommonJS (PR #1059): Node's ES module
    cache is apart from `Module._cache`, rifty keeps one record per file. An import that failed, or
