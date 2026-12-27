@@ -47,7 +47,8 @@ it.each(Object.entries(handled))(
     };
     const before = await many(20);
     const after = await many(100);
-    // Read 2026-12-27: 0.8 MB at most; with a note kept for each, 19 MB at least.
+    // A note kept for each: 19 MB at least.
+    // physical: observed 0.8 MB, margin 6× (linux-x64, WSL2, Node v24.16.0, 2026-12-27)
     expect((after - before) / 1e6).toBeLessThan(5);
   },
 );
