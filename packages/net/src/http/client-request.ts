@@ -44,7 +44,6 @@ import {
 } from './client-headers.ts';
 import {
   ClientSocket,
-  DirectSocket,
   TlsExchange,
   assertKeepAlive,
   assertNoDelay,
@@ -56,8 +55,8 @@ import {
   timerDuration,
 } from './client-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
-import { RegistrySocket } from './registry-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';
+import { Socket } from './socket.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
 const HIGH_WATER_MARK = 64 * 1024;
@@ -191,6 +190,7 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  #sent = false;
   #dispatchStarted = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   readonly #frame = asyncContext.c;
@@ -300,16 +300,17 @@ export class ClientRequest extends EventEmitter {
   }
 
   #socketError(socket: unknown): Error | undefined {
-    if (socket instanceof RegistrySocket) {
+    if (socket instanceof Socket && socket.outside) {
       socket.destroy();
       return new NotImplementedError(
         this.protocol === 'https:' ? 'tls.connect' : 'net.connect',
         'expected an active HTTP request of the same protocol',
       );
     }
-    if (socket instanceof DirectSocket) {
+    if (socket instanceof Socket) {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
-      if (local && !this.#minted && !socket.used && !socket.destroyed) return;
+      if (local && !this.#minted && socket.free) return;
+      if (socket.raw) socket.destroy();
     } else if (socket && socket === this.#minted) return;
     else if (socket instanceof ClientSocket && !this.#minted)
       return socket.assignmentError(transportExchange.get(this)!);
@@ -319,7 +320,7 @@ export class ClientRequest extends EventEmitter {
   /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
-      if (socket instanceof DirectSocket && socket === this.#minted) return;
+      if (socket instanceof Socket && socket === this.#minted) return;
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
       if (socket instanceof ClientSocket && !this.#minted)
@@ -361,12 +362,16 @@ export class ClientRequest extends EventEmitter {
     this.on('close', drop);
   }
 
-  /** Node renders the head into `_header`/`outputData` (a proxy agent re-renders it); rifty keeps no head string. */
-  _implicitHeader(): never {
-    throw new NotImplementedError(
-      'http.ClientRequest._implicitHeader',
-      'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
-    );
+  /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
+  _implicitHeader(): void {
+    if (this.#wire !== null)
+      throw new NotImplementedError(
+        'http.ClientRequest._implicitHeader',
+        'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
+      );
+    this.#wirePath = String(this.path);
+    this.#wire = this.#withConnection(this.#headers.wire());
+    this.#headers.sent = true;
   }
 
   get headersSent(): boolean {
@@ -441,6 +446,7 @@ export class ClientRequest extends EventEmitter {
   flushHeaders(): void {
     this.#renderHeaders();
     if (!BODYLESS_BY_DEFAULT.has(this.method)) this.#ensureBody();
+    this.#sent = true;
     this.#startDispatch();
   }
 
@@ -523,6 +529,7 @@ export class ClientRequest extends EventEmitter {
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
   #send(callback: ((err?: Error) => void) | undefined): void {
+    this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
@@ -620,10 +627,7 @@ export class ClientRequest extends EventEmitter {
   }
 
   #renderHeaders(): void {
-    if (this.#wire !== null) return;
-    this.#wirePath = String(this.path);
-    this.#wire = this.#withConnection(this.#headers.wire());
-    this.#headers.sent = true;
+    if (this.#wire === null) this._implicitHeader();
   }
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
@@ -707,10 +711,10 @@ export class ClientRequest extends EventEmitter {
     }
   }
 
-  /** The exchange starts once the socket is assigned and the head is rendered. */
+  /** The exchange starts once the socket is assigned and the program sends: a rendered head waits. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
+    if (this.#dispatchStarted || socket === null || !this.#sent) return;
     this.#dispatchStarted = true;
     void this.#dispatch(socket);
   }

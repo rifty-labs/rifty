@@ -1,4 +1,3 @@
-/** I5/ADR-0160: configured addressing reaches the unchanged real owner bindings. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SW_FRAME_VERSION,
@@ -6,6 +5,8 @@ import {
   SW_ROUTING_VERSION,
   createPreviewInterceptor,
 } from '../src/index.ts';
+/** I5/ADR-0160: configured addressing reaches the unchanged real owner bindings. */
+import { memoryCaches } from './memory-caches.ts';
 
 const prefix = '/sandbox/preview-a/';
 const origin = 'https://host.test';
@@ -20,6 +21,7 @@ function browserBoundary(clients: BrowserClient[]) {
   const listeners = new Map<string, Set<Listener>>();
   const scope = {
     location: new URL(`${origin}/sandbox/sw.js`),
+    caches: memoryCaches(),
     clients: {
       async matchAll(options: { type?: ClientTypes }) {
         return clients.filter(
@@ -50,6 +52,7 @@ function browserBoundary(clients: BrowserClient[]) {
       versions = { frame: SW_FRAME_VERSION, routing: SW_ROUTING_VERSION },
     ) {
       const event = {
+        waitUntil: () => {},
         source: client,
         data: {
           type: SW_PREVIEW_READY,
@@ -75,6 +78,7 @@ function browserBoundary(clients: BrowserClient[]) {
         request,
         clientId,
         resultingClientId,
+        waitUntil: () => {},
         respondWith(result: Promise<Response>) {
           response = result;
         },

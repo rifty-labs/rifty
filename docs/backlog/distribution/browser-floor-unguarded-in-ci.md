@@ -17,7 +17,7 @@ Facts (PR #470):
   Found by the node-streams carrier's one-off 108 run (PR #467), not by CI.
 - Every gating CI browser lane runs Playwright 1.60's Chromium 148. `browser-floor.yml` (ADR-0477:
   pinned runners, macOS 14, manual dispatch, record-only) runs the no-COI SDK protocol, which stops at
-  `vite build` on every Chromium (`runtime-js/chromium108-sdk-sync-wasm-import`), so it cannot see a
+  `vite build` on Chromium 108 and 148 (`runtime-js/chromium108-sdk-sync-wasm-import`), so it cannot see a
   Workbench-only regression.
 - `check:es-floor` (static, shipped bundles) is incomplete by construction; its header lists the
   read forms it does not see (`getOwnPropertyDescriptors`, `__lookupGetter__`, a receiver from an

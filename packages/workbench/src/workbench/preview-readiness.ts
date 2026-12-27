@@ -33,16 +33,24 @@ export class PreviewReadinessBusyError extends Error {
   }
 }
 
+/** `ok`: the program answered, whatever its status. */
+export interface PreviewProbe {
+  readonly ok: boolean;
+  readonly status: number;
+  /** Of a 502 the program did not give: what the bridge says of it. */
+  readonly reason?: string;
+}
+
+/** Between two asks while nothing serves the advertised port. */
+const ASK_AGAIN_MS = 100;
+
 export interface PreviewReadinessDependencies {
   readonly timeoutMs: number;
   subscribe(listener: (entries: readonly PreviewAdvertisement[]) => void): () => void;
   requestSnapshot(): void;
   mountRoute(entry: PreviewAdvertisement): () => void;
   proveServiceWorkerControl(signal: AbortSignal): Promise<void>;
-  probe(
-    url: string,
-    signal: AbortSignal,
-  ): Promise<{ readonly ok: boolean; readonly status: number }>;
+  probe(url: string, signal: AbortSignal): Promise<PreviewProbe>;
 }
 
 export interface PreviewReadiness {
@@ -213,8 +221,9 @@ export function createPreviewReadiness(
     const current: Attempt = { key: keyOf(entry), entry, abort, tearDown };
     attempt = current;
     if (pending.settled || closed || wait !== pending) return;
+    let last = '';
     timeout = setTimeout(
-      () => fail(new Error(`Preview readiness timed out after ${dependencies.timeoutMs}ms`)),
+      () => fail(new Error(`Preview readiness timed out after ${dependencies.timeoutMs}ms${last}`)),
       dependencies.timeoutMs,
     );
 
@@ -222,10 +231,17 @@ export function createPreviewReadiness(
       try {
         await dependencies.proveServiceWorkerControl(abort.signal);
         if (attempt !== current || pending.settled || closed) return;
-        const response = await dependencies.probe(entry.url, abort.signal);
-        if (attempt !== current || pending.settled || closed) return;
-        if (!response.ok) {
-          throw new Error(`Preview readiness routed proof failed with HTTP ${response.status}`);
+        for (;;) {
+          const response = await dependencies.probe(entry.url, abort.signal);
+          if (attempt !== current || pending.settled || closed) return;
+          if (response.ok) break;
+          if (response.status !== 502)
+            throw new Error(`Preview readiness routed proof failed with HTTP ${response.status}`);
+          // Vite 8 closes its port and opens it again before it serves. Not left to the
+          // advertisement: closed and opened at once, it does not change.
+          last = `: HTTP 502, ${response.reason}`;
+          await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
+          if (attempt !== current || pending.settled || closed) return;
         }
         pending.settled = true;
         clearTimeoutIfNeeded();

@@ -6,11 +6,16 @@ function shellWord(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+export type RuntimeAcquisition =
+  | ProjectAcquisitionPlan
+  | (() => ProjectAcquisitionPlan | undefined);
+
 export function projectRuntimeShellLine(
   runtimeLine: string,
-  acquisition: ProjectAcquisitionPlan | undefined,
+  plan: RuntimeAcquisition | undefined,
   cwd = '/',
 ): string {
+  const acquisition = typeof plan === 'function' ? plan() : plan;
   if (acquisition?.kind !== 'install') return runtimeLine;
   const notices = acquisition.snapshotFailures.map(
     (failure) => `echo ${shellWord(`${failure.snapshotId}: ${failure.reason}`)}`,

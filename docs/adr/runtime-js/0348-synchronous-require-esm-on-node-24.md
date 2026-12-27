@@ -50,18 +50,17 @@ and
    `ERR_REQUIRE_ASYNC_MODULE` with zero graph side effects. Instantiation also
    preserves Node binding initialization: functions are callable and `var` is
    `undefined` before dependency evaluation; lexical/class bindings stay TDZ.
-   CJS names and re-export edges come from pinned `cjs-module-lexer@2.2.0` (its JS
-   text, ADR-0687). The loader resolves that
+   CJS names and re-export edges come from a JS lexer that answers as Node's own
+   (ADR-0687). The loader resolves that
    static graph before evaluation, primes the same namespace object with those
-   names, and excludes runtime-computed keys. A token-preserving second lexer
-   pass recovers independently assigned names that the package filters after an
-   unsafe `Object.defineProperty` overwrite; standalone unsafe getters stay
+   names, and excludes runtime-computed keys. Names assigned besides an
+   unsafe `Object.defineProperty` stay; standalone unsafe getters stay
    absent, matching Node 24. Builtin names come from the enumerable keys of
    their synchronously materialized rifty runtime object: validation covers the
    delivered subset, not a speculative full Node export table. Thus CJS/builtin
    named imports and ordinary CJS re-exports use the same missing/ambiguity
    validation as ESM edges. A detected CJS re-export whose target is itself ESM
-   stays a directed `module-loader.cjs-static-named-exports` ceiling. Vite 7/8's
+   gives no name, as in Node (ADR-0687, 2026-12-27; before it, a directed ceiling). Vite 7/8's
    observed `node:child_process.execFile` edge is admitted only with its real
    spawn-owned callback/error/timeout/maxBuffer contract and Node custom
    promisified `{ stdout, stderr }` result; link-only placeholders are forbidden.

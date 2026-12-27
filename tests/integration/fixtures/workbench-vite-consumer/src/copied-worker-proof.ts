@@ -22,12 +22,10 @@ const { SourceMap } = require('node:module')
 const map = new SourceMap({ version: 3, sources: ['a.ts'], names: [], mappings: 'AAEA' })
 console.log('packed-line-' + map.findOrigin(1, 1).lineNumber)
 const fs = require('node:fs')
-// Absolute: the SDK's first cwd is not made yet, and Node's recursive mkdir of 'a/b' never ends in a cwd that is gone.
-const at = process.cwd() + '/packed-'
-fs.mkdirSync(at + 'tree/in', { recursive: true })
-fs.writeFileSync(at + 'tree/in/a.txt', 'a')
-fs.cpSync(at + 'tree', at + 'copy', { recursive: true })
-console.log('packed-copy-' + fs.readFileSync(at + 'copy/in/a.txt', 'utf8'))
+fs.mkdirSync('packed-tree/in', { recursive: true })
+fs.writeFileSync('packed-tree/in/a.txt', 'a')
+fs.cpSync('packed-tree', 'packed-copy', { recursive: true })
+console.log('packed-copy-' + fs.readFileSync('packed-copy/in/a.txt', 'utf8'))
 `;
 export const PACKED_FILES =
   'packed-ed25519-7a89898589ef27d4\npacked-deflate-789c2b484cce4e4d512820930200e18516c9\npacked-brotli-1b3e00f8053c64a93e574352c43d9140b9bc06\npacked-types-const a    = 1;\npacked-glob-true\npacked-domain-1\npacked-hooks-function\npacked-line-3\npacked-copy-a';

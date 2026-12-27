@@ -167,11 +167,13 @@ If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
 `NotImplementedError`, with the same output). A bin that lives on without the port rejects after
-10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+30 s, or `startBin({ …, startupTimeoutMs })`, with the same `stdout` and `stderr` and the ports it does listen on
+(`next dev` needs 4–9 s on two to eight cores of a desktop, 11 s on one). The port may be opened by a process the bin
+started (`next dev`). A start that fails once
 the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
 them within 10 s. Fix the files in
 `sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
-bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
 A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
@@ -217,6 +219,11 @@ if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.
+
+A sandbox opens with two directories, with or without COI: `/workspace`, where `runtime.eval`
+starts, and `/tmp`, its `os.tmpdir()`. Saved ones stay as they are. A saved file in the place of one
+stays too: opening says so on stderr, and programs lack that directory until you move the file and
+make it.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
