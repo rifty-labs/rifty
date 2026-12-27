@@ -8,6 +8,7 @@ import {
   canonicalClaimGuardPath,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
+import { claimsKeepingTreeTime } from './install-claim-time.ts';
 
 export interface InstallClaimFs extends FsSync {
   loadFixture(files: Readonly<Record<string, string>>): void;
@@ -35,7 +36,7 @@ export function createInstallClaimFs(raw: FsSync): {
   };
   /** The claims of trees about to go, before their bytes: a tree half gone must not be trusted. */
   const revokeIn = (path: string): void => {
-    for (const claim of [...guard.claimsIn(path)]) raw.rmSync(claim, { force: true });
+    for (const claim of [...guard.claimsIn(path)]) claims.remove(dirname(dirname(claim)));
   };
   const fs: InstallClaimFs = {
     loadFixture(files) {
@@ -142,10 +143,10 @@ export function createInstallClaimFs(raw: FsSync): {
   function removeInstallStampClaim(root: string): void {
     raw.rmSync(installStampPath(canonicalRoot(root)), { recursive: true, force: true });
   }
-  const claims: InstallStampClaimIo = {
+  const claims = claimsKeepingTreeTime(raw, {
     read: readInstallStampClaim,
     write: writeInstallStampClaim,
     remove: removeInstallStampClaim,
-  };
-  return Object.freeze({ fs, claims: Object.freeze(claims) });
+  });
+  return Object.freeze({ fs, claims });
 }
