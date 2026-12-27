@@ -1,3 +1,11 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
+import {
+  SW_FRAME_VERSION,
+  SW_PREVIEW_GOODBYE,
+  SW_PREVIEW_READY,
+  SW_ROUTING_VERSION,
+} from '../src/protocol.ts';
 /**
  * Tests for the SW-side state machine of the preview-bridge handshake
  * (`rifty:preview:ready`). Covers: pre-handshake queuing, post-handshake
@@ -7,14 +15,7 @@
  * that owns the fetch + message handlers and an internal ready-clients
  * registry.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
-import {
-  SW_FRAME_VERSION,
-  SW_PREVIEW_GOODBYE,
-  SW_PREVIEW_READY,
-  SW_ROUTING_VERSION,
-} from '../src/protocol.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockClient {
   id: string;
@@ -81,6 +82,7 @@ function dispatchFetchEvent(
     request,
     clientId: clientId ?? '',
     resultingClientId: resultingClientId ?? '',
+    waitUntil: () => {},
     respondWith(p: Promise<Response>): void {
       response = p;
     },
@@ -92,6 +94,7 @@ function dispatchFetchEvent(
 function makeMockScope(clients: MockClient[]): MockScope {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   return {
+    caches: memoryCaches(),
     clients: {
       matchAll: vi.fn(async () => clients),
       get: vi.fn(async (id: string) => clients.find((c) => c.id === id)),
@@ -116,14 +119,14 @@ function makeMockScope(clients: MockClient[]): MockScope {
     },
     postMessage(data, source): void {
       const messageListeners = listeners.message ?? [];
-      const event = { data, source };
+      const event = { data, source, waitUntil: () => {} };
       for (const fn of messageListeners) fn(event);
     },
   };
 }
 
 async function flushPreviewDispatch(): Promise<void> {
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     await Promise.resolve();
   }
 }

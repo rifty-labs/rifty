@@ -11,7 +11,7 @@ export function createControlPingHandler(
   warn: (message: string) => void = (message) => console.warn(message),
   previewPrefix?: string,
   transportErrorToken?: string,
-  isUntrustedClient?: (clientId: string, url?: string) => boolean,
+  isUntrustedClient?: (clientId: string, url?: string) => boolean | Promise<boolean>,
 ): (event: ExtendableMessageEvent) => void {
   const mismatchWarned = new Set<string>();
   return (event): void => {
@@ -42,31 +42,31 @@ export function createControlPingHandler(
       }
       return;
     }
-    const exposeToken =
-      transportErrorToken !== undefined &&
-      !(
-        source &&
-        'id' in source &&
-        typeof source.id === 'string' &&
-        isUntrustedClient?.(source.id, 'url' in source ? source.url : undefined)
-      );
-    const pong: SwPongFrame = {
-      type: SW_PONG,
-      frameVersion: SW_FRAME_VERSION,
-      routingVersion: SW_ROUTING_VERSION,
-      from: 'service-worker',
-      ...(previewPrefix === undefined ? {} : { previewPrefix }),
-      ...(exposeToken ? { transportErrorToken } : {}),
+    const pong = (untrusted: boolean | undefined): void => {
+      const frame: SwPongFrame = {
+        type: SW_PONG,
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+        from: 'service-worker',
+        ...(previewPrefix === undefined ? {} : { previewPrefix }),
+        ...(transportErrorToken === undefined || untrusted ? {} : { transportErrorToken }),
+      };
+      const replyPort = event.ports[0];
+      if (replyPort === undefined) {
+        source?.postMessage(frame);
+        return;
+      }
+      try {
+        replyPort.postMessage(frame);
+      } finally {
+        replyPort.close();
+      }
     };
-    const replyPort = event.ports[0];
-    if (replyPort === undefined) {
-      source?.postMessage(pong);
-      return;
-    }
-    try {
-      replyPort.postMessage(pong);
-    } finally {
-      replyPort.close();
-    }
+    const untrusted =
+      source && 'id' in source && typeof source.id === 'string'
+        ? isUntrustedClient?.(source.id, 'url' in source ? source.url : undefined)
+        : false;
+    if (untrusted instanceof Promise) event.waitUntil(untrusted.then(pong));
+    else pong(untrusted);
   };
 }

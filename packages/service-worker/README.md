@@ -50,8 +50,9 @@ otherwise routing falls back to the historical first controlled window bridge.
 ### A page's own address
 
 A page in a preview frame takes `/preview/<port>` off its URL (ADR-0690). `preview-frames.ts`
-knows each client as a page of a port or as the host's: by the document the SW served, after a
-SW restart by the URL the client was created with, and for a navigation without a client (a new
+knows each client as a page of a port or as the host's: by the document the SW served (one
+record in Cache Storage, `rifty-preview-frames`, keeps that over a SW restart), by the URL the
+client was created with, and for a navigation without a client (a new
 frame or window) by asking the pages, 3 s at most. The first request of a client it does not
 know goes through `respondWith(fetch(request))`; a `fetch` listener of your own in the same
 Service Worker goes before `createPreviewInterceptor`.
@@ -151,7 +152,7 @@ per-field semantics.
 `@riftydev/io/preview-protocol` (`PREVIEW_PREFIX_RE`, `PREVIEW_LOCAL_HOST`,
 `synthesizePreviewUrl` return shape / synthesized Host, `parsePreviewPath`), (b) the preview-frame port
 context that routes root-relative iframe requests to the same preview port
-by iframe `clientId`, the client's creation URL, the page that started a navigation
+by iframe `clientId` (kept over a SW restart), the client's creation URL, the page that started a navigation
 without a client, or same-origin `/preview/<port>/` request referrer, and
 (c) the owner-fallback and owner-scoping rules in the
 preview owner bindings, including the unambiguous Worker fallback for copied

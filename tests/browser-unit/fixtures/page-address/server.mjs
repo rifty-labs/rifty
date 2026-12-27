@@ -27,7 +27,10 @@ createServer(async (request, response) => {
   if (url.pathname.startsWith('/api/')) return send('text/plain', seen);
   if (url.pathname === '/data.json') return send(types['.json'], '{"json":true}');
   if (url.pathname === '/worker.js')
-    return send(types['.js'], "fetch('/api/worker').then((r) => r.text()).then(postMessage)");
+    return send(
+      types['.js'],
+      "(onmessage = () => fetch('/api/worker').then((r) => r.text()).then(postMessage))()",
+    );
   if (url.pathname === '/csp')
     return send('text/html', page(seen), { 'content-security-policy': "script-src 'self'" });
   if (url.pathname === '/frames')

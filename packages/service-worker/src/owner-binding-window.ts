@@ -53,13 +53,15 @@ import {
 export interface FirstWindowOwnerBindingOptions {
   readonly resolver?: PreviewOwnerResolver;
   readonly logger?: ReadyClientsLogger;
-  readonly isUntrustedSource?: (id: string, url?: string) => boolean;
+  readonly isUntrustedSource?: (id: string, url?: string) => boolean | Promise<boolean>;
 }
 
 export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   readonly #resolver: PreviewOwnerResolver;
   readonly #logger: ReadyClientsLogger | undefined;
-  readonly #isUntrustedSource: ((id: string, url?: string) => boolean) | undefined;
+  readonly #isUntrustedSource:
+    | ((id: string, url?: string) => boolean | Promise<boolean>)
+    | undefined;
   readonly #readiness = new WeakMap<ServiceWorkerGlobalScope, ReadinessSignal>();
   readonly #registries = new WeakMap<ServiceWorkerGlobalScope, ReadyClientsRegistry>();
 
@@ -167,16 +169,20 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       if (!sourceId) return;
       // ADR-0160 anti-hijack: reject ready AND goodbye from SW-served
       // preview-document clients — a previewed app must not claim the bridge.
-      if (this.#isUntrustedSource?.(sourceId, source?.url)) {
-        if (!authWarned.has(sourceId)) {
-          authWarned.add(sourceId);
-          logger?.warn(
-            `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`,
-          );
+      const settle = (untrusted: boolean | undefined): void => {
+        if (!untrusted) {
+          registry.handleMessage(sourceId, data);
+          return;
         }
-        return;
-      }
-      registry.handleMessage(sourceId, data);
+        if (authWarned.has(sourceId)) return;
+        authWarned.add(sourceId);
+        logger?.warn(
+          `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`,
+        );
+      };
+      const untrusted = this.#isUntrustedSource?.(sourceId, source?.url);
+      if (untrusted instanceof Promise) ev.waitUntil(untrusted.then(settle));
+      else settle(untrusted);
     };
 
     scope.addEventListener('message', messageHandler);

@@ -2,10 +2,10 @@
 /**
  * Which clients show a program's page, and at which port (ADR-0097, ADR-0690).
  *
- * A preview page takes its prefix off its own address, so neither its requests nor their referrer
- * name the port. What does: the client id the SW gave the document; after a SW restart the client's
- * creation URL, which `history.replaceState` leaves alone; for a browsing context that has no client
- * yet, the page that opened it.
+ * A preview page shows no prefix, so neither its requests nor their referrer name the port. What
+ * does: the client id the SW gave the document, kept over a SW restart; the client's creation URL,
+ * for the first document of a frame; for a browsing context that has no client yet, the page that
+ * opened it.
  */
 
 import {
@@ -34,6 +34,10 @@ interface KnownClient {
 /** A navigation the pages are asked about waits this long, then belongs to the host. */
 export const PREVIEW_OPENER_TIMEOUT_MS = 3_000;
 
+/** One record: the pages by client id. The SW is stopped after 30 s without an event. */
+const STORE = 'rifty-preview-frames';
+const RECORD = '/rifty-preview-frames.json';
+
 const PRUNE_ABOVE = 256;
 /** `clients` lists no document before it commits: a younger entry is not a dead one. */
 const COMMIT_GRACE_MS = 60_000;
@@ -47,10 +51,15 @@ export class PreviewFrames {
   /** The page asked under a token: a child's claim names the token, never a port. */
   readonly #asked = new Map<string, PreviewFrame>();
   #pruning = false;
+  /** Until the pages of the SW's previous run are known again. */
+  restoring: Promise<void> | undefined;
 
   constructor(scope: ServiceWorkerGlobalScope, previewPrefix: string) {
     this.#scope = scope;
     this.#previewPrefix = previewPrefix;
+    this.restoring = this.#restore().finally(() => {
+      this.restoring = undefined;
+    });
   }
 
   get(clientId: string): PreviewFrame | 'host' | undefined {
@@ -63,14 +72,39 @@ export class PreviewFrames {
     if (this.#known.size > PRUNE_ABOVE) void this.#prune();
   }
 
-  /** ADR-0160: such a client owns no bridge. By its creation URL too, so a SW restart forgets none. */
-  isPreviewDocument(clientId: string, url?: string): boolean {
+  /** ADR-0160: such a client owns no bridge. A promise while the SW's previous run is read back. */
+  isPreviewDocument(clientId: string, url?: string): boolean | Promise<boolean> {
     const kind = this.get(clientId);
-    return (kind !== undefined && kind !== 'host') || this.#portAt(url) !== undefined;
+    if ((kind !== undefined && kind !== 'host') || this.#portAt(url) !== undefined) return true;
+    return this.restoring?.then(() => this.isPreviewDocument(clientId, url)) ?? false;
+  }
+
+  /** Keeps the known pages for the SW's next run; the event waits for it, its answer does not. */
+  async save(): Promise<void> {
+    await this.restoring;
+    try {
+      const pages = [...this.#known].flatMap(([id, { kind }]) =>
+        kind === 'host' ? [] : [[id, kind]],
+      );
+      await (await this.#scope.caches.open(STORE)).put(RECORD, Response.json(pages));
+    } catch (error) {
+      console.warn('[rifty/service-worker] preview pages are not kept over a restart', error);
+    }
+  }
+
+  async #restore(): Promise<void> {
+    try {
+      const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
+      for (const [id, frame] of ((await record?.json()) ?? []) as [string, PreviewFrame][])
+        if (!this.#known.has(id)) this.set(id, frame);
+    } catch (error) {
+      console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
+    }
   }
 
   /** The frame of a request whose client the SW has not seen, or null: the host's. */
   async identify({ clientId, request }: FetchEvent): Promise<PreviewFrame | null> {
+    await this.restoring;
     const client = clientId === '' ? undefined : await this.#scope.clients.get(clientId);
     let frame = client === undefined ? null : this.#frameOf(client);
     const nameless = client !== undefined && isNameless(client);

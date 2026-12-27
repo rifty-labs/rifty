@@ -6,7 +6,7 @@ import { SW_CLAIM, SW_FRAME_VERSION, SW_ROUTING_VERSION } from './protocol.ts';
 export interface PingPreview {
   readonly previewPrefix: string;
   readonly transportErrorToken: string;
-  isPreviewDocumentClient(clientId: string, url?: string): boolean;
+  isPreviewDocumentClient(clientId: string, url?: string): boolean | Promise<boolean>;
 }
 
 /**

@@ -22,6 +22,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - `WindowClient.url` is the URL the document was created with; `replaceState` does not change it.
 - A navigation's `clientId` is the document being replaced (reload, link, form, back). It is empty for
   a new context: a nested frame, `_blank`, `window.open`. In Firefox it is always empty.
+- A redirect on reload or back drops the entry's `history.state`, its Navigation API state and key, and
+  the document two `pushState` entries share. In both browsers.
 - A page rewritten naively loses nested frames, new windows and everything after a SW restart.
 
 ## Decision
@@ -36,9 +38,10 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **Port and prefix are given to the script**, not read from the address: `previewPortFromPath` of
   `webSocketBridgeClientScript` became `previewPort`.
 - **The SW** (`service-worker/src/preview-frames.ts`): one map, client → page of a port, or host. An
-  unknown client is looked up once by its creation URL. A page's navigation of its frame is answered
-  with 307 to the prefixed address, so every document of a program has the port in its creation URL
-  and nothing is stored. One request per host client goes through `fetch(request)`; the rest pass by.
+  unknown client is looked up once by its creation URL. Only a frame's first document has the prefix
+  there; the next are served at their own address. So the map outlives the SW in Cache Storage, one
+  record (`rifty-preview-frames`), written after a navigation, read when the SW starts; the first
+  events wait for that read. One request per host client goes through `fetch(request)`; the rest pass by.
 - **A navigation without a client**, sent from this origin, is put to the pages. A page answers by
   evidence: what it did in the last ten seconds that opens a window, its own navigation, a frame or a
   window of its own that is still blank. Not by referrer alone: host and program can both be at `/`.
@@ -48,7 +51,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   blocked script) is not asked. A host page's own navigations and requests ask nobody.
 - **ADR-0160**: an `about:` child claims itself, through its own controller, naming the token its
   parent was asked under; a client with an address cannot. A page is refused as a bridge owner by its
-  creation URL too, so a SW restart no longer opens that door.
+  creation URL and by the record too, so a SW restart no longer opens that door. The record is no
+  boundary: a program shares the origin, and a script of its can clear it as it can unregister the SW.
 - `SW_ROUTING_VERSION` `'9'`: old page and new SW, or the reverse, refuse each other as before.
 - The script loads when a server listens, not at the project's start (ADR-0620): it and the WebSocket
   bridge leave the start set, −4.5 KB gzip.
@@ -58,6 +62,8 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **An origin per port** (`5173.preview.example`), what StackBlitz does. Right by construction, but
   every host would need a wildcard domain and certificate; storage is partitioned from the host, so a
   tab of its own finds no owner; HMR, WebSocket and the owner need relays across origins.
+- **307 to the prefixed address** for every document, so that the creation URL alone tells the port and
+  nothing is stored. Built first; it costs the history state above.
 - **Putting the prefix back at `pagehide`.** The navigation has read the address by then.
 - **The referrer as the only evidence.** It takes the host's popups when both are at `/`.
 
@@ -66,9 +72,9 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - Hosts that read `frame.contentWindow.location` see the program's address: no prefix, no port.
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
-  host, `performance` names the prefixed URL, a tab of its own.
-- Firefox gets it by the evidence path (every navigation asks); WebKit is not measured. Without the
+  host, `performance` names the prefixed URL in a frame's first document, a tab of its own.
+- Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is not measured. Without the
   Navigation API both stay as they were.
-- Not covered: links inside a closed shadow root; `blob:` documents, nested Workers and Workers that
-  outlive a SW restart go to the host, as before.
+- Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the
+  host, as before.
 - Next: a tab of its own (its address, `POST` into it).

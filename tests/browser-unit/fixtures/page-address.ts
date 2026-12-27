@@ -102,7 +102,10 @@ export async function proveNavigations(page: Page, url: string): Promise<void> {
 export async function provePageStart(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}a/b?q=1#h`, 'program');
   const origin = new URL(page.url()).origin;
-  const start = () => frameOf(page, 'program').evaluate(() => Reflect.get(window, 'atStart'));
+  const start = () =>
+    frameOf(page, 'program')
+      .evaluate(() => Reflect.get(window, 'atStart'))
+      .catch(() => null);
   expect(await start()).toEqual({
     path: '/a/b',
     state: null,
@@ -138,8 +141,26 @@ export async function proveFramesAndWorkers(
   await expect(
     page.frameLocator('[name=program]').frameLocator('[name=srcdoc]').locator('body'),
   ).toContainText('5173 GET /api/srcdoc');
+  await frame.evaluate(() => {
+    const old = new Worker('/worker.js?old');
+    Reflect.set(window, 'old', old);
+    return new Promise((resolve) => {
+      old.onmessage = resolve;
+    });
+  });
   for (const restarted of [false, true]) {
     if (restarted) await stopServiceWorker(page);
+    expect(await text(frameOf(page, 'inner'), '/api/z')).toBe('5173 GET /api/z');
+    expect(
+      await frame.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const old: Worker = Reflect.get(window, 'old');
+            old.onmessage = ({ data }) => resolve(data);
+            old.postMessage(null);
+          }),
+      ),
+    ).toBe('5173 GET /api/worker');
     expect(await text(frame, '/api/x')).toBe('5173 GET /api/x');
     if (other) expect(await text(other, '/api/x')).toBe('3000 GET /api/x');
     expect(await text(frameOf(page, 'srcdoc'), '/api/y')).toBe('5173 GET /api/y');

@@ -210,7 +210,7 @@ export interface PreviewInterceptor {
   /** Removes the fetch and message listeners. */
   teardown(): void;
   /** True when `clientId` was served a `/preview/<port>/` document (ADR-0160 untrusted guest). */
-  isPreviewDocumentClient(clientId: string, url?: string): boolean;
+  isPreviewDocumentClient(clientId: string, url?: string): boolean | Promise<boolean>;
 }
 
 /**
@@ -251,17 +251,21 @@ export function createPreviewInterceptor(
     const route = (
       match: { port: number; path: string },
       ownerClientId: string | null,
-    ): Promise<Response> =>
-      routePreview(
-        scope,
-        request,
-        match,
-        subscription.readiness,
-        timeoutMs,
-        ownerClientId,
-        binding,
-        transportErrorToken,
-      );
+    ): Promise<Response> => {
+      const answer = (): Promise<Response> =>
+        routePreview(
+          scope,
+          request,
+          match,
+          subscription.readiness,
+          timeoutMs,
+          ownerClientId,
+          binding,
+          transportErrorToken,
+        );
+      // An owner's `ready` may be waiting for the same: the request does not overtake it.
+      return frames.restoring?.then(answer) ?? answer();
+    };
     // A redirected navigation keeps the client it will result in.
     const known = frames.get(clientId) ?? frames.get(resultingClientId);
     const knownFrame = known === 'host' ? undefined : known;
@@ -292,17 +296,14 @@ export function createPreviewInterceptor(
     }
 
     /**
-     * A document a page navigates its frame to is made at the prefixed address, like the first one
-     * (ADR-0690): its script finds the prefix to take off, a restarted SW its port. A new window has
-     * the address on show, and a page that kept its prefix goes on as it did.
+     * A document or a Worker. Served where it is: a redirect would cost a reloaded document its
+     * `history.state` (ADR-0690).
      */
-    const serve = (frame: PreviewFrame, keptPrefix: boolean): Response | Promise<Response> => {
-      frames.set(resultingClientId, frame, false);
-      if (navigates && !keptPrefix && !frame.copiedTopLevel && request.destination !== 'document')
-        return Response.redirect(
-          `${scopeOrigin}${previewPrefix}${frame.port}${url.pathname}${url.search}`,
-          307,
-        );
+    const serve = (frame: PreviewFrame): Promise<Response> => {
+      if (resultingClientId !== '') {
+        frames.set(resultingClientId, frame, false);
+        event.waitUntil(frames.save());
+      }
       return route({ port: frame.port, path: url.pathname }, frame.copiedTopLevel ? null : '');
     };
     if (known === 'host') {
@@ -313,7 +314,7 @@ export function createPreviewInterceptor(
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);
-      event.respondWith(Promise.resolve(serve(frame, referrerPort !== undefined)));
+      event.respondWith(serve(frame));
       return;
     }
     if (!clientId && !(navigates && request.referrer.startsWith(`${scopeOrigin}/`))) {
@@ -323,7 +324,7 @@ export function createPreviewInterceptor(
     // Once a client: the answer is kept, and the host's later requests pass by the SW.
     event.respondWith(
       frames.identify(event).then((frame) => {
-        if (frame) return serve(frame, false);
+        if (frame) return serve(frame);
         frames.set(resultingClientId, 'host');
         return fetch(request);
       }),

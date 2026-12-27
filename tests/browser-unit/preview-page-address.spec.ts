@@ -1,5 +1,7 @@
 /** A program's page sees the address it has on localhost, not `/preview/<port>/…` (ADR-0690). */
-import { type Page, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { type Page, expect, test } from '@playwright/test';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
   closeOwner,

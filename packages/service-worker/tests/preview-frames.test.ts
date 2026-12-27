@@ -1,8 +1,3 @@
-/**
- * How the SW finds the port of a page that shows no prefix (ADR-0690), over `createPreviewInterceptor`
- * with a scope of fake clients. The pages' side and the browser's client ids are proved in a browser:
- * `tests/browser-unit/preview-page-address.spec.ts`.
- */
 import {
   PREVIEW_CHILD_CLAIM,
   PREVIEW_OPENER_ASK,
@@ -12,6 +7,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPreviewInterceptor } from '../src/preview-bridge.ts';
 import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
+/**
+ * How the SW finds the port of a page that shows no prefix (ADR-0690), over `createPreviewInterceptor`
+ * with a scope of fake clients. The pages' side and the browser's client ids are proved in a browser:
+ * `tests/browser-unit/preview-page-address.spec.ts`.
+ */
+import { memoryCaches } from './memory-caches.ts';
 
 type Ask = PreviewOpenerQuestion & { readonly token: string };
 type Asked = (ask: Ask, port: MessagePort) => void;
@@ -69,9 +70,17 @@ interface Navigation {
   readonly referrer?: string;
 }
 
-function install(clients: FakeClient[], registrationScope = 'http://x/', previewPrefix?: string) {
+function install(
+  clients: FakeClient[],
+  registrationScope = 'http://x/',
+  previewPrefix?: string,
+  caches: CacheStorage = memoryCaches(),
+) {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const work: Promise<unknown>[] = [];
+  const waitUntil = (promise: Promise<unknown>): void => void work.push(promise);
   const scope = {
+    caches,
     clients: {
       matchAll: async () => clients,
       get: async (id: string) => clients.find((client) => client.id === id),
@@ -87,7 +96,7 @@ function install(clients: FakeClient[], registrationScope = 'http://x/', preview
     previewPrefix,
   });
   const send = (data: unknown, source: FakeClient | undefined, ports: MessagePort[] = []): void => {
-    for (const listener of listeners.message ?? []) listener({ data, source, ports });
+    for (const listener of listeners.message ?? []) listener({ data, source, ports, waitUntil });
   };
   const ready = (source: FakeClient, ports: number[]): void =>
     send(
@@ -113,6 +122,7 @@ function install(clients: FakeClient[], registrationScope = 'http://x/', preview
       request,
       clientId: init.clientId ?? '',
       resultingClientId: init.resultingClientId ?? '',
+      waitUntil,
       respondWith: (answer: Promise<Response>) => {
         response = answer;
       },
@@ -120,7 +130,7 @@ function install(clients: FakeClient[], registrationScope = 'http://x/', preview
     for (const listener of listeners.fetch ?? []) listener(event);
     return response;
   };
-  return { send, ready, fetchEvent, interceptor };
+  return { send, ready, fetchEvent, interceptor, idle: () => Promise.all(work) };
 }
 
 const yes: Asked = (_ask, port) => port.postMessage(true);
@@ -166,6 +176,35 @@ describe('a client the SW does not know (it restarted)', () => {
     expect(sw.interceptor.isPreviewDocumentClient('host', 'http://x/')).toBe(false);
   });
 
+  it('is the page it was when it was made at an address without the prefix', async () => {
+    const shell = host();
+    const taken = vi.fn();
+    const inner = { ...page('new', 'http://x/inner'), postMessage: taken };
+    const clients = [shell, page('guest', 'http://x/preview/5173/', yes), inner];
+    const profile = memoryCaches();
+    const before = install(clients, undefined, undefined, profile);
+    before.ready(shell, [5173]);
+    expect(await (await before.fetchEvent('/inner', opened()))?.text()).toBe('5173 /inner');
+    await before.idle();
+
+    const after = install(clients, undefined, undefined, profile);
+    // The first events of the new run: no bridge for the page (ADR-0160), its requests to its port.
+    after.ready(inner, [5173]);
+    after.ready(shell, [5173]);
+    const answer = after.fetchEvent('/api/x', { clientId: 'new', referrer: 'http://x/inner' });
+    expect(await (await answer)?.text()).toBe('5173 /api/x');
+    expect(taken).not.toHaveBeenCalled();
+    expect(after.interceptor.isPreviewDocumentClient('new', inner.url)).toBe(true);
+  });
+
+  it('is the host’s, and says so, when the browser refuses the storage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refused = { open: () => Promise.reject(new Error('quota')) } as unknown as CacheStorage;
+    const sw = install([page('inner', 'http://x/inner')], undefined, undefined, refused);
+    expect(await (await sw.fetchEvent('/api/x', { clientId: 'inner' }))?.text()).toBe('network');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('not known'), expect.any(Error));
+  });
+
   it('a host page asks no program page', async () => {
     const asked = vi.fn(no);
     const sw = install([host(), page('guest', 'http://x/preview/5173/', asked)]);
@@ -181,27 +220,27 @@ describe('a client the SW does not know (it restarted)', () => {
 });
 
 describe('a navigation without a client', () => {
-  it('of a frame the page made goes to the address with the prefix', async () => {
+  it('of a frame the page made is served at that address', async () => {
+    const shell = host();
     const asked = vi.fn(yes);
-    const sw = install([host(), page('guest', 'http://x/preview/5173/', asked)]);
-    const answer = await sw.fetchEvent('/inner?q=1', opened());
-    expect(answer?.status).toBe(307);
-    expect(answer?.headers.get('location')).toBe('http://x/preview/5173/inner?q=1');
+    const sw = install([shell, page('guest', 'http://x/preview/5173/', asked)]);
+    sw.ready(shell, [5173]);
+    expect(await (await sw.fetchEvent('/inner?q=1', opened()))?.text()).toBe('5173 /inner');
     expect(asked.mock.calls[0]?.[0]).toMatchObject({
       navigation: { url: 'http://x/inner?q=1', referrer: 'http://x/', newWindow: false },
       nameless: false,
     });
   });
 
-  it('knows and restores the host’s own prefix (ADR-0409)', async () => {
+  it('knows a page by the host’s own prefix (ADR-0409)', async () => {
+    const shell = host();
     const guest = page('guest', 'http://x/sandbox/p/5173/', yes);
-    const sw = install([host(), guest], 'http://x/', '/sandbox/p/');
-    expect((await sw.fetchEvent('/inner', opened()))?.headers.get('location')).toBe(
-      'http://x/sandbox/p/5173/inner',
-    );
+    const sw = install([shell, guest], 'http://x/', '/sandbox/p/');
+    sw.ready(shell, [5173]);
+    expect(await (await sw.fetchEvent('/inner', opened()))?.text()).toBe('5173 /inner');
   });
 
-  it('of a window the page opened is served at the address on show, its redirect too', async () => {
+  it('of a window the page opened is served there, its redirect too', async () => {
     const shell = host();
     const asked = vi.fn(yes);
     const sw = install([shell, page('guest', 'http://x/preview/5173/', asked)]);
@@ -212,14 +251,14 @@ describe('a navigation without a client', () => {
   });
 
   it('goes to the page that said yes, not to another port', async () => {
+    const shell = host();
     const sw = install([
-      host(),
+      shell,
       page('one', 'http://x/preview/3000/', no),
       page('two', 'http://x/preview/5173/', yes),
     ]);
-    expect((await sw.fetchEvent('/inner', opened()))?.headers.get('location')).toBe(
-      'http://x/preview/5173/inner',
-    );
+    sw.ready(shell, [3000, 5173]);
+    expect(await (await sw.fetchEvent('/inner', opened()))?.text()).toBe('5173 /inner');
   });
 
   it('is the host’s when every page says no, or there is none', async () => {
