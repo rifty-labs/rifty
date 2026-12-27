@@ -102,6 +102,29 @@ async function interruptFromSibling(browser, url) {
   await page.close();
 }
 
+async function checkSelectedText(page, view) {
+  await view.getByText('readable', { exact: true }).dblclick();
+  const selected = view.locator('.xterm-decoration-top');
+  await expect(selected).toHaveText('readable');
+  // The selection overlay can completely cover correctly colored glyphs.
+  const png = await selected.screenshot();
+  const contrast = await page.evaluate(
+    async (bytes) => {
+      const image = await createImageBitmap(
+        new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+      );
+      const { width, height } = image;
+      const context = new OffscreenCanvas(width, height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(1, 1, width - 2, height - 2).data;
+      const red = pixels.filter((_, i) => i % 4 === 0);
+      return Math.max(...red) - Math.min(...red);
+    },
+    [...png],
+  );
+  assert.ok(contrast > 128, `Selected text contrast: ${contrast}`);
+}
+
 async function checkComposition(page, primary, split) {
   const cdp = await page.context().newCDPSession(page);
   const text = 'にほん';
@@ -134,6 +157,8 @@ async function terminalIo(browser, url) {
   await expect(page.frameLocator('iframe').locator('h1')).toHaveText('Live', { timeout: 120_000 });
   const primary = page.getByRole('region', { name: 'Terminal' });
   const split = page.getByRole('region', { name: 'Split' });
+  await checkSelectedText(page, primary);
+  await checkSelectedText(page, split);
   for (const [word, decoration] of [
     ['under', 'underline'],
     ['over', 'overline'],

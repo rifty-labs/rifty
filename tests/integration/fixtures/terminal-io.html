@@ -14,6 +14,7 @@
       '/index.html': '<h1>Live</h1>',
       '/vite.config.js': `
         let keys = '';
+        console.log('readable');
         console.log('\\x1b[4munder\\x1b[0;53mover\\x1b[0;9mstrike\\x1b[0m');
         process.stdin.on('data', bytes => {
           keys += bytes.toString('hex');
