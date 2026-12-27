@@ -263,9 +263,11 @@ const detach = run.terminal.attach((chunk) => terminal.write(chunk));
 
 Call `detach()` when the view closes. The runtime starts only if `npm install` succeeds.
 After a failed or interrupted install, await `run.close()` and call `project.run()` to retry.
-A manual `npm install` at the project root also counts. The command must finish
-successfully, including the project's lifecycle scripts. Later runs skip the install
-while storage saves it. If storage refuses it, the next run tries again.
+A manual `npm install` or `npm ci` in a project terminal also counts. Wait for it to
+finish successfully at the project root, including any enabled lifecycle scripts,
+before calling `project.run()`. Adding or removing individual packages leaves the
+first install pending. Later runs skip a completed install while storage saves it.
+If storage refuses it, the next run tries again.
 
 Reopening uses the usual saved-project restore rules, even if you closed before running.
 The option applies to rifty's npm, including fallback mode. Original npm and Playground
