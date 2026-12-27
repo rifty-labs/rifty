@@ -42,12 +42,13 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    `QueuedRequest`).
 5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
    async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
-   as in Node. Where programs run one after another in one realm (no-COI) the wrappers end with the program, with
-   what it put over them (`off`): the next one has the engine's own (Corrections, 2026-12-27). Two programs never
-   overlap there: a pipeline's stages run one after another, `&` is refused, `xargs` runs one, an npm script runs
-   inside its line or in a child Worker. Only code of `runtime.eval` lives beside them, so after an eval the wrappers
-   stay on for the realm's life. Where the global has no own `queueMicrotask` (a page's Worker with no program
-   realm) they cannot be taken off, and `off` says so.
+   as in Node. Where programs run one after another in one realm (no-COI) the wrappers end with the program, and
+   these slots are again what they were at its start (`captureAsyncContext`; Corrections, 2026-12-27); one locked:
+   all stay and the Worker is replaced. Two programs never overlap there: a pipeline's stages run one after another,
+   `&` is refused, `xargs` runs one, an npm script runs inside its line or in a child Worker. What an ended program
+   still has pending in the browser (`AbortSignal.timeout`) runs on without a store
+   (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`). Code of `runtime.eval` lives
+   beside programs, so after an eval the wrappers stay on for the realm's life.
 6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's
    text in the generated `node:events` set (ADR-0580), over an `async_context_frame` binding that
    reads and writes the cell.

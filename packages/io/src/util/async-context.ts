@@ -39,10 +39,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
-  /** Ends that, for a realm whose next program is another process; `false`: a slot cannot go back. */
-  off?: () => boolean;
   /** An eval of the embedder ran: its code lives beside every program after it, so none ends that. */
-  evals?: true;
+  evals: boolean;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The state of a function resumed now: 0, or `undefined` inside an async generator's `next()`. */
@@ -75,6 +73,7 @@ const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineP
 const getOwnPropertyDescriptor =
   primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
 const reflectDefineProperty = primordials.ReflectDefineProperty as typeof Reflect.defineProperty;
+const reflectDeleteProperty = primordials.ReflectDeleteProperty as typeof Reflect.deleteProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
@@ -312,6 +311,7 @@ if (holder.ª === undefined) {
     },
     c: null,
     active: false,
+    evals: false,
     n: 0,
     s: State,
     g: GeneratorState,
@@ -449,27 +449,55 @@ function carriedThen(then: Callback): Callback {
     );
 }
 
+const asyncGenerator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
+/** What `activateAsyncContext` wraps. */
+const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
+  { target: NativePromise.prototype, name: 'then' },
+  { target: NativePromise, name: 'resolve' },
+  { target: holder, name: 'queueMicrotask' },
+  { target: asyncGenerator, name: 'next' },
+  { target: asyncGenerator, name: 'return' },
+  { target: asyncGenerator, name: 'throw' },
+];
+
+/**
+ * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage`, its slots as they
+ * are now. `false`: one cannot go back; all stay then, and work for what runs before the realm goes.
+ */
+export function captureAsyncContext(): () => boolean {
+  const { active } = cell;
+  const slots: (PropertyDescriptor | undefined)[] = [];
+  for (let i = 0; i < WRAPPED.length; i++) {
+    const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
+    const slot = getOwnPropertyDescriptor(target, name);
+    if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
+    defineProperty(slots, i, { __proto__: null, value: slot } as PropertyDescriptor);
+  }
+  return () => {
+    if (active || !cell.active || cell.evals) return true;
+    for (let i = 0; i < WRAPPED.length; i++) {
+      const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
+      if (getOwnPropertyDescriptor(target, name)?.configurable === false) return false;
+    }
+    cell.active = false;
+    let back = true;
+    for (let i = 0; i < WRAPPED.length; i++) {
+      const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
+      const slot = slots[i];
+      back =
+        (slot ? reflectDefineProperty(target, name, slot) : reflectDeleteProperty(target, name)) &&
+        back;
+    }
+    return back;
+  };
+}
+
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  const slots: [object, string, PropertyDescriptor | undefined][] = [];
   const define = (target: object, name: string, value: unknown): void => {
-    // None: `queueMicrotask` of a Worker is its prototype's, and the wrapper, not configurable, cannot go.
-    const slot = getOwnPropertyDescriptor(target, name);
-    if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
-    slots.push([target, name, slot]);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
-  };
-  cell.off = () => {
-    cell.active = false;
-    cell.off = undefined;
-    let back = true;
-    for (let i = 0; i < slots.length; i++) {
-      const [target, name, slot] = slots[i] as (typeof slots)[number];
-      back = slot !== undefined && reflectDefineProperty(target, name, slot) && back;
-    }
-    return back;
   };
   warm();
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
@@ -511,7 +539,7 @@ export function activateAsyncContext(): void {
       },
     }.queueMicrotask,
   );
-  const generator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
+  const generator = asyncGenerator;
   // The engine awaits a `return()`'s value where the generator is suspended at a `yield`, and only
   // there within the call: read by a promise's `constructor`, the one step of it a program sees.
   let awaited = false;

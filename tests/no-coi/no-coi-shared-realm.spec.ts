@@ -99,11 +99,14 @@ const read = async (at) => {
 read('before').then(() => als.run('B', read, 'in')).then(() => read('after'));
 `;
 /** What a program puts over the wrappers its `AsyncLocalStorage` made, and leaves there. */
+const ALS = "require('node:async_hooks').AsyncLocalStorage;";
 const ALS_REPLACES = {
-  'own-microtask': 'globalThis.queueMicrotask = (run) => microtask(run);',
-  'first-microtask': 'globalThis.queueMicrotask = microtask;',
-  'dead-microtask': 'globalThis.queueMicrotask = () => {};',
-  'first-then': 'Promise.prototype.then = then;',
+  'own-microtask': `${ALS} globalThis.queueMicrotask = (run) => microtask(run);`,
+  'first-microtask': `${ALS} globalThis.queueMicrotask = microtask;`,
+  'dead-microtask': `${ALS} globalThis.queueMicrotask = () => {};`,
+  // As fake timers, put on before the read and taken off after it.
+  'fake-microtask': `globalThis.queueMicrotask = () => {}; ${ALS} globalThis.queueMicrotask = microtask;`,
+  'first-then': `${ALS} Promise.prototype.then = then;`,
 };
 
 const files: Readonly<Record<string, string>> = {
@@ -253,6 +256,7 @@ console.log(als.getStore());
 `,
   'als-reads.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');\n${ALS_READS}`,
   'als-reads.mjs': `import { AsyncLocalStorage } from 'node:async_hooks';\n${ALS_READS}`,
+  'als-freezes.cjs': `${ALS} Object.freeze(Promise.prototype); console.log('frozen');`,
   'als-none.cjs': `const { then } = Promise.prototype;
 console.log([then, Promise.resolve].map((own) => own.name + own.length + Function.prototype.toString.call(own).includes('[native code]')));
 console.log(queueMicrotask.name, queueMicrotask.length);
@@ -263,7 +267,6 @@ queueMicrotask(() => console.log('microtask'));
     Object.entries(ALS_REPLACES).map(([name, replace]) => [
       `als-${name}.cjs`,
       `const microtask = queueMicrotask, { then } = Promise.prototype;
-require('node:async_hooks').AsyncLocalStorage;
 ${replace}
 console.log('replaced');
 `,
@@ -1006,6 +1009,17 @@ test('an AsyncLocalStorage a program left entered, or changed, is not the next c
     expectSameStatus(runs[index]!, native[index]!, step, label);
     expect(runs[index]!.stdout, `${step.line} ${index}`).toBe(native[index]!.stdout);
   });
+});
+
+test('an AsyncLocalStorage works in the next node of a line after one that froze Promise.prototype', async ({
+  page,
+}) => {
+  const native = await nativeOracle(['als-freezes.cjs', 'als-reads.cjs'].map(file));
+  const [run] = await runRifty(page, [
+    { argv: [], line: 'node als-freezes.cjs; node als-reads.cjs' },
+  ]);
+  expect(run!.exitCode, run!.stderr).toBe(0);
+  expect(run!.stdout).toBe(native.map(({ stdout }) => stdout).join(''));
 });
 
 // A program's first async context, a domain is one, wraps `queueMicrotask`; both end with the program, so all of

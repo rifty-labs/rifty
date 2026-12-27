@@ -153,7 +153,7 @@ it.each([
   [
     "a realm whose queueMicrotask is its prototype's: the Worker goes",
     'Object.setPrototypeOf(globalThis, { queueMicrotask }); delete globalThis.queueMicrotask;',
-    [true, false, false, true],
+    [true, true, false, false],
   ],
   ['one started while another has it', 'asyncLocalStorage();', [true, true, true, true]],
   [
@@ -174,10 +174,10 @@ void globalThis.FormData; // Node's own lazy getter locks a symbol of undici's
 const restore = captureNodeProcessGlobals(false, new NodeProcess());
 asyncLocalStorage();
 const during = asyncContext.active;
-${before === '' ? 'Promise.prototype.then = start[1].value; globalThis.queueMicrotask = () => {}; Object.prototype.get = () => {};' : ''}
+${before === '' ? 'Promise.prototype.then = start[1].value; globalThis.queueMicrotask = () => {}; Object.prototype.get = () => {}; Object.prototype.off = 1; Object.prototype.evals = true;' : ''}
 const { retire } = restore();
-delete Object.prototype.get;
-const back = slots().every((slot, i) => Object.keys(start[i] ?? {}).every((key) => slot[key] === start[i][key]));
+for (const name of ['get', 'off', 'evals']) delete Object.prototype[name];
+const back = slots().every((slot, i) => JSON.stringify(slot && Object.keys(slot)) === JSON.stringify(start[i] && Object.keys(start[i])) && Object.keys(start[i] ?? {}).every((key) => slot[key] === start[i][key]));
 process.stdout.write(JSON.stringify([during, asyncContext.active, !retire, back]));`;
   const child = spawnSync(TSX, ['--input-type=module', '--eval', code], {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
