@@ -30,13 +30,16 @@ Node's `deps/merve`, MIT), a C++ port of the same lexer with rules of its own. T
    - Babel's `export *` follows the first binding of a name;
    - a getter the lexer cannot follow takes no name away from another assignment;
    - every character past ASCII belongs to an identifier, so acorn's identifier tables are gone.
-3. The loader follows Node's `cjsPreparseModuleExports` and `createCJSModuleWrap`. A file's names are kept
-   before its re-exports are read, so in a cycle the one read last has the names found so far, and an ES
-   module graph reads its CommonJS files in source order before it links. A re-export that does not resolve,
-   or whose suffix has a `require.extensions` handler of its own, is skipped; a load that fails (a hook's, a
-   gap of rifty's) fails the import. ES module text gives no name (`module-loader.cjs-static-named-exports`
-   is gone; a missing name is Node's `SyntaxError`). A name takes an own property of the exports alone. The
-   second lexer pass over acorn's tokens (ADR-0348) is gone: Node's rule for getters made it unnecessary.
+3. The loader follows Node's `cjsPreparseModuleExports` and `createCJSModuleWrap`:
+   - names are read before the file runs, in a static graph in source order before it links, and stay with
+     the module until the program deletes it from `require.cache`;
+   - they are kept before the re-exports are read, so in a cycle the file read last has those found so far;
+   - a re-export that does not resolve, or whose suffix has a `require.extensions` handler of its own, is
+     skipped; a load that fails (a hook's, a gap of rifty's) fails the import;
+   - ES module text gives no name (`module-loader.cjs-static-named-exports` is gone; a missing name is Node's
+     `SyntaxError`); a name takes an own property of the exports alone.
+
+   The second lexer pass over acorn's tokens (ADR-0348) is gone: Node's rule for getters made it unnecessary.
 4. The package becomes a devDependency: the source of the text.
 5. An asset that inlines the wasm fails `check:esbuild-legacy-retirement`: ADR-0391's exemption is gone.
 

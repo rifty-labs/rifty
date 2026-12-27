@@ -34,6 +34,13 @@ export interface Reexport {
   readonly read: () => ResolvedModule;
 }
 
+interface FileNames {
+  readonly written: string;
+  readonly names: ReadonlySet<string>;
+  /** The deleted record these names came after. */
+  readonly deleted: ModuleRecord | undefined;
+}
+
 export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;
   importJob(id: string): Promise<NamespaceBox> | undefined;
@@ -60,6 +67,8 @@ export function createCjsInteropAuthority(options: {
   readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
+  /** `require.cache`. */
+  readonly cache: object;
   /** Whether `require` hands the file to the `.js` handler: the re-exports Node reads names of. */
   readonly runsAsJs: (path: string) => boolean;
   /** A re-export under hooks; null for one Node reads no names of. */
@@ -70,28 +79,42 @@ export function createCjsInteropAuthority(options: {
   const importJobs = new Map<string, CjsImportJob>();
   const fileNamespaces = new Map<string, FileNamespace>();
   const builtinIds = new Set<string>();
-  const fileNames = new Map<
-    string,
-    { readonly written: string; readonly names: ReadonlySet<string> }
-  >();
+  const fileNames = new Map<string, FileNames>();
+
+  /** The record of a file the program took out of `require.cache`. */
+  function deletedRecord(id: string): ModuleRecord | undefined {
+    // The descriptor: Node asks a guest's getter once, to load the module.
+    return Object.getOwnPropertyDescriptor(options.cache, id) ? undefined : cjsRecord(id);
+  }
+
+  /** Node keeps a file's names with its module: until the program deletes that from `require.cache`. */
+  function knownNames(id: string): FileNames | undefined {
+    const known = fileNames.get(id);
+    const deleted = deletedRecord(id);
+    return deleted === undefined || deleted === known?.deleted ? known : undefined;
+  }
 
   /** Node's `cjsPreparseModuleExports`: the names in a file's text, then those of its re-exports. */
   function namesInFile(resolved: ResolvedModule): ReadonlySet<string> {
-    const hit = fileNames.get(resolved.id);
+    const { id } = resolved;
+    const known = knownNames(id);
     // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
     const written = resolved.written ?? resolved.source;
-    if (hit?.written === written) return hit.names;
+    // A file that has not run has no record to miss, so a changed text is a new module; hooks may
+    // give `import` and `require` two texts of one module.
+    if (known && (known.written === written || resolved.hooked !== undefined || cjsRecord(id)))
+      return known.names;
     const lexed = lexCjsStaticExports(resolved.source);
     const names = new Set(lexed.names);
     // Before the re-exports: one that leads back here gets the names found so far.
-    fileNames.set(resolved.id, { written, names });
+    fileNames.set(id, { written, names, deleted: deletedRecord(id) });
     try {
       for (const specifier of lexed.reexports) {
         for (const name of namesReexported(specifier, resolved)) names.add(name);
       }
     } catch (error) {
       // As Node, the next import finds the names so far; a gap of rifty's is found again.
-      if (isGap(error)) fileNames.delete(resolved.id);
+      if (isGap(error)) fileNames.delete(id);
       throw error;
     }
     return names;
@@ -100,15 +123,16 @@ export function createCjsInteropAuthority(options: {
   function namesReexported(specifier: string, from: ResolvedModule): Iterable<string> {
     const hooked = options.reexport?.(specifier, from);
     if (hooked === null) return [];
-    if (hooked !== undefined) return fileNames.get(hooked.id)?.names ?? namesInFile(hooked.read());
+    if (hooked !== undefined) return knownNames(hooked.id)?.names ?? namesInFile(hooked.read());
     let target: ResolvedPath;
     try {
       target = resolver.resolvePath(specifier, { fromFile: from.id, esm: false });
     } catch {
       return []; // Node skips one it cannot resolve; a failed read is the import's error.
     }
-    if (target.kind === 'builtin' || !options.runsAsJs(target.path)) return [];
-    return namesInFile(resolver.readResolved(target.path));
+    if (target.kind === 'builtin') return [];
+    const child = resolver.readResolved(target.path);
+    return options.runsAsJs(child.id) ? namesInFile(child) : [];
   }
 
   function staticImportNames(resolved: ResolvedModule): ReadonlySet<string> {
@@ -179,6 +203,8 @@ export function createCjsInteropAuthority(options: {
     // Taken before the run: `invalidate()` during it starts a new one.
     const file = fileNamespace(resolved.id);
     if (file.loaded) return file.loaded;
+    // Before the run, as Node: the body may register a handler or enter a cycle itself.
+    const names = resolved.kind === 'json' ? undefined : staticImportNames(resolved);
     const earlier = cjsRecord(resolved.id);
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
@@ -199,7 +225,7 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    file.loaded = cjsNamespaceFor(record, file.primed, staticImportNames(resolved));
+    file.loaded = cjsNamespaceFor(record, file.primed, names ?? staticImportNames(resolved));
     return file.loaded;
   }
 
@@ -218,11 +244,18 @@ export function createCjsInteropAuthority(options: {
     importJobs.set(resolved.id, { kind: 'module', promise });
 
     if (captured?.state === 'loading' && captured.kind !== 'esm') {
+      let names: ReadonlySet<string>;
+      try {
+        names = staticImportNames(resolved);
+      } catch (error) {
+        rejectJob(error);
+        return promise;
+      }
       // One checkpoint observes that exact synchronous require generation.
       void Promise.resolve().then(() => {
         try {
           if (captured.state === 'loaded') {
-            file.loaded = cjsNamespaceFor(captured, file.primed, staticImportNames(resolved));
+            file.loaded = cjsNamespaceFor(captured, file.primed, names);
             resolveJob(boxNamespace(file.loaded));
             return;
           }

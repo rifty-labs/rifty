@@ -265,7 +265,6 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
   const urls = new Map<string, string>();
   /** CommonJS files read for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
-  const reexports = new Map<string, Reexport | null>();
 
   const typeOf = (path: string): string | undefined =>
     isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
@@ -628,53 +627,39 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       return Object.assign(Object.create(null), { '.js': run });
     },
     reexport(specifier, from) {
-      const key = `${from.id}\0${specifier}`;
-      const known = reexports.get(key);
-      if (known !== undefined) return known;
-      let found: Reexport | null = null;
-      let target: HookResolveResult | undefined;
+      let target: HookResolveResult;
       try {
         const parent = { path: '', filename: from.id } as CjsModule;
         target = resolveCjs(specifier, parent, locateFrom(from.id), true);
       } catch (error) {
         // Node skips a re-export it cannot resolve; a failed load is the import's error.
         if (error instanceof NotImplementedError) throw error;
+        return null;
       }
-      if (target !== undefined) {
-        const { url, format } = target;
-        const id = urlToFilename(url);
-        const named = format ?? requireFormatByName(id, typeOf(id));
-        const script = registeredExtension(id, seams.deps()) === '.js';
-        if (named === 'commonjs' || (!isLoaderBuiltin(id) && script)) {
-          let module: ResolvedModule | undefined;
-          const read = (): ResolvedModule => {
-            if (module !== undefined) return module;
-            const state = readState({ url, format }, id);
-            readAhead.set(id, state);
-            const kind = state.format === 'module' ? 'esm' : 'cjs';
-            module = { id, kind, source: state.source as string, packageRoot: null, hooked: false };
-            return module;
-          };
-          found = { id, read };
-        }
-      }
-      reexports.set(key, found);
-      return found;
+      const { url, format } = target;
+      const id = urlToFilename(url);
+      const script = registeredExtension(id, seams.deps()) === '.js';
+      if (format !== 'commonjs' && (isLoaderBuiltin(id) || !script)) return null;
+      const read = (): ResolvedModule => {
+        const state = readState({ url, format }, id);
+        readAhead.set(id, state);
+        const kind = state.format === 'module' ? 'esm' : 'cjs';
+        return { id, kind, source: state.source as string, packageRoot: null, hooked: false };
+      };
+      return { id, read };
     },
     required(entries) {
       for (const [request, file] of entries) required.set(request, file);
     },
     invalidate(id) {
       if (id === undefined) {
-        for (const map of [required, loaded, urls, readAhead, reexports]) map.clear();
+        for (const map of [required, loaded, urls, readAhead]) map.clear();
         return;
       }
       for (const [url, module] of loaded) if (module.id === id) loaded.delete(url);
       for (const [key, filename] of required) if (filename === id) required.delete(key);
       urls.delete(id);
       readAhead.delete(id);
-      for (const [key, module] of reexports)
-        if (module?.id === id || key.startsWith(`${id}\0`)) reexports.delete(key);
     },
   };
 }

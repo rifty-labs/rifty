@@ -172,6 +172,7 @@ function createModuleLoaderCore(
     },
     resolver,
     loadBuiltin: loadBuiltinForLoader,
+    cache: cjsCache,
     runsAsJs: (path) => registeredExtension(path, deps) === '.js',
     reexport: (specifier, from) =>
       from.hooked === undefined ? undefined : hooks.loading.reexport(specifier, from),

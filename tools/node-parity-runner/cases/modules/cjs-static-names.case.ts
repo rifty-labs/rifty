@@ -21,17 +21,33 @@ const c: ParityCase = {
       console.log(file, Object.keys(await import('./' + file + '.cjs')).sort().join());
     console.log(typeof (await import('./inherited.cjs')).toString);
     createRequire(import.meta.url).extensions['.foo'] = (module) => { module.exports = { after: 2 }; };
-    console.log(Object.keys(await import('./suffix.cjs')).join());
+    for (const file of ['suffix', 'late', 'body'])
+      console.log(file, Object.keys(await import('./' + file + '.cjs')).sort().join());
     for (const file of ['named-esm.mjs', 'named-cycle.mjs', 'star-cycle.mjs', 'bare-cycle.mjs', 'null.cjs'])
       await import('./' + file).catch((error) => console.log(error.name));
+    let edits = 0;
     registerHooks({
       load(url, context, nextLoad) {
         if (url.endsWith('/refused.cjs')) throw new Error('hook');
         if (/(once|shared)\\.cjs$/.test(url)) console.log(url.split('/').pop(), context.conditions.includes('import'));
+        if (url.endsWith('/edited.cjs')) {
+          edits += 1;
+          return { format: 'commonjs', source: 'exports.edit' + edits + ' = 1;', shortCircuit: true };
+        }
+        if (url.endsWith('/texts.cjs') && context.conditions.includes('import'))
+          return { format: 'commonjs', source: 'exports.imported = 1;', shortCircuit: true };
         return nextLoad(url, context);
       },
     });
-    for (const file of ['once', 'shared']) await import('./' + file + '.mjs');
+    for (const file of ['once', 'shared', 'texts']) await import('./' + file + '.mjs');
+    const { cache, extensions, resolve } = createRequire(import.meta.url);
+    for (const turn of [1, 2, 3]) {
+      console.log(Object.keys(await import('./edited' + turn + '.cjs')).sort().join());
+      delete cache[resolve('./edited.cjs')];
+    }
+    extensions['.cjs'] = extensions['.js'];
+    console.log(Object.keys(await import('./handled.cjs')).join());
+    delete extensions['.cjs'];
     for (let turn = 0; turn < 2; turn++)
       await import('./hooked.cjs').then(
         (names) => console.log(Object.keys(names).sort().join()),
@@ -64,6 +80,24 @@ const c: ParityCase = {
       'bare-cycle.mjs': 'import "./bare-a.cjs"; import { b } from "./bare-c.cjs"; console.log(b);',
       'leaf.foo': 'exports.before = 1;',
       'suffix.cjs': 'module.exports = require("./leaf.foo");',
+      'late.cjs':
+        'require.extensions[".bar"] = require.extensions[".js"]; module.exports = require("./leaf.bar");',
+      'leaf.bar': 'exports.late = 1;',
+      ...cycle('body'),
+      'body.mjs': 'import "./body-c.cjs";',
+      'body.cjs':
+        'exports.own = 1; require("./body.mjs"); module.exports = { ...require("./body-a.cjs") };',
+      'texts.cjs': 'exports.required = 42;',
+      'texts-a.cjs': 'module.exports = require("./texts.cjs");',
+      'texts-b.cjs': 'module.exports = require("./texts.cjs");',
+      'texts.mjs':
+        'import "./texts-a.cjs"; import "./texts.cjs"; import { required } from "./texts-b.cjs"; console.log(required);',
+      'edited.cjs': '',
+      'edited1.cjs': 'module.exports = require("./edited.cjs");',
+      'edited2.cjs': 'module.exports = require("./edited.cjs");',
+      'edited3.cjs': 'module.exports = require("./edited.cjs");',
+      'handled.cjs': 'module.exports = require("./handled-leaf.cjs");',
+      'handled-leaf.cjs': 'exports.run = 1;',
       'once.cjs': 'exports.z = 42;',
       'once-a.cjs': 'module.exports = require("./once.cjs");',
       'once-b.cjs': 'module.exports = require("./once.cjs");',

@@ -377,6 +377,34 @@ describe('CJS static export link validation', () => {
     expect(loader.require('./entry.mjs', '/work/entry.cjs')).toMatchObject({ result: 11 });
   });
 
+  it('drops the names of every file that re-exports an invalidated one', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/child.cjs': 'exports.old = 1;',
+      '/work/value.cjs': "module.exports = require('./child.cjs');",
+      '/work/first.mjs': "import './value.cjs';",
+      '/work/second.cjs': "module.exports = require('./value.cjs');",
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    await loader.import('./first.mjs', '/work/entry.mjs');
+    vfs.loadFixture({ '/work/child.cjs': 'exports.fresh = 11;' });
+    loader.invalidate('/work/child.cjs');
+
+    expect(Object.keys(await loader.import('./second.cjs', '/work/entry.mjs'))).toContain('fresh');
+  });
+
+  it('goes by the suffix of the file a link names', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/leaf.cjs': 'exports.run = 1;',
+      '/work/value.cjs': "module.exports = require('./alias.json');",
+    });
+    vfs.symlinkSync('leaf.cjs', '/work/alias.json');
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+
+    expect(await loader.import('./value.cjs', '/work/entry.mjs')).toMatchObject({ run: 1 });
+  });
+
   it('retries a lexer parse failure after source repair', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
