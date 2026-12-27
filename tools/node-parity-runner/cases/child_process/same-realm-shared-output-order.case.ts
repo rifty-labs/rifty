@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// Both outputs of a child on one file: its bytes in the order written, at the parent's offset.
+// Both outputs of a child on one file: its bytes in the order written, at the parent's offset. A failure's report too.
 export default {
   patchesSharedRealm: true,
   cwd: '/project',
@@ -17,6 +17,7 @@ export default {
         console.log('f');
         process.channel?.unref();
       `,
+      'project/fail.cjs': "throw new Error('child failure')",
     },
   },
   code: `
@@ -35,6 +36,11 @@ export default {
       await once(stream, 'open');
       await once(spawn('node', ['child.cjs'], { stdio: ['ignore', stream, stream] }), 'close');
       console.log(fs.readFileSync('log', 'utf8'));
+      const err = fs.openSync('err', 'w');
+      const failed = spawn('node', ['fail.cjs'], { stdio: ['ignore', 'ignore', err] });
+      fs.closeSync(err);
+      const [code] = await once(failed, 'close');
+      console.log(code, fs.readFileSync('err', 'utf8').includes('Error: child failure'));
     })();
   `,
 } satisfies ParityCase;

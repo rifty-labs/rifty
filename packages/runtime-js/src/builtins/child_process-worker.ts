@@ -374,7 +374,7 @@ function output(
   return { expose: false, target: file ? sharedFile(file) : target };
 }
 
-/** A `fs.WriteStream` as a child's: its open file, at its offset, also when this program is dead. */
+/** An fd or a `fs.WriteStream` as a child’s: its open file, at its offset, also when this program is dead. */
 function sharedFile(file: FdRecord): WritableTarget {
   const path = file.file.pathSync();
   return {
