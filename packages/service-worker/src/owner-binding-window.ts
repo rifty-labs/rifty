@@ -91,6 +91,19 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     }
   }
 
+  async ownsTogether(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean> {
+    for (;;) {
+      const owns = this.#registries.get(scope)?.clientOwnsTogether(ownerId, port, other) ?? false;
+      if (owns || !this.#isSettling?.()) return owns;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
   async #resolveNow(
     scope: ServiceWorkerGlobalScope,
     request: Request,
