@@ -3,8 +3,8 @@
 [Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
 
 Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
-runs the guest install and Vite server and shows the live page. Terminal,
-editor and file tree components are outside this slice.
+shows the guest install, Vite output and live page. Editor and file tree
+components are outside this slice.
 
 ## Serve the runtime
 
@@ -45,7 +45,7 @@ Keep the inputs stable across renders. Put them at module scope on the client
 or memoize them. A new options or project object replaces the session.
 
 ```tsx
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -59,13 +59,16 @@ const options: WorkbenchOptions = {
     serviceWorker: { url: '/sw.js', scope: '/' },
     previewProbeTimeoutMs: 30_000,
   },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  packageAcquisition: { installOnRun: true, registryUrl: new URL('/npm-registry/', location.origin).href },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };
 const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
-  files: { '/index.html': '<h1>Hello from rifty</h1>' },
+  files: {
+    '/index.html': '<h1>Hello from rifty</h1>',
+    '/vite.config.js': 'export default { clearScreen: false };',
+  },
 });
 
 export function Workspace() {
@@ -73,6 +76,7 @@ export function Workspace() {
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
       <RiftyProvider options={options} project={project}>
+        <RiftyTerminal className="console" style={{ height: 180 }} />
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -91,6 +95,23 @@ cannot await unmount, so close failures go to the console.
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.
+
+With a registry, set `packageAcquisition.installOnRun: true` to see a cold
+install scroll in the terminal. Otherwise Workbench normally installs before
+the project opens. A trusted saved tree starts Vite directly. The guest's
+`clearScreen: false` keeps npm's last lines visible alongside Vite's URL.
+
+Place one or more terminals anywhere inside the provider. Each lazy-loads
+xterm into a shadow root. No CSS import or xterm worker is needed. Set the
+height via class or style (default 16rem), and set the inherited colors
+`--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
+Give additional views distinct `aria-label` values.
+
+Each view shows the same running command. The last resized view sets the
+process dimensions. Keystrokes go to its stdin. Ctrl+C and Ctrl+\\ signal the
+run, so interrupting Vite also ends the preview. Hide a terminal by unmounting
+it. Other views and the run stay live. Remounts replay recent output, with an
+omission marker when the provider trims its history above one million characters.
 
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className`, `style` or inherited `--rifty-preview-border` and

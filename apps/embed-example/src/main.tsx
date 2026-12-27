@@ -1,4 +1,4 @@
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
 import { type WorkbenchOptions, projects } from '@riftydev/workbench';
 import { Component, type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +15,10 @@ const options: WorkbenchOptions = {
     serviceWorker: { url: '/sw.js', scope: '/' },
     previewProbeTimeoutMs: 30_000,
   },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  packageAcquisition: {
+    installOnRun: true,
+    registryUrl: new URL('/npm-registry/', location.origin).href,
+  },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };
 
@@ -23,6 +26,7 @@ const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
+    '/vite.config.js': 'export default { clearScreen: false };',
     '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
     '/src/main.ts': `import { message } from './message.ts'
 const render = value => { document.querySelector('#app').textContent = value }
@@ -41,6 +45,23 @@ class ProjectBoundary extends Component<{ children: ReactNode }, { error?: Error
   override render() {
     return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children;
   }
+}
+
+function ConsoleViews() {
+  const [open, setOpen] = useState(true);
+  const [split, setSplit] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)}>
+        {open ? 'Close terminal' : 'Open terminal'}
+      </button>
+      <button type="button" onClick={() => setSplit(!split)}>
+        {split ? 'Close split' : 'Split terminal'}
+      </button>
+      {open && <RiftyTerminal className="console" style={{ marginTop: '1rem' }} />}
+      {split && <RiftyTerminal className="console" aria-label="Second terminal" />}
+    </div>
+  );
 }
 
 function App() {
@@ -63,6 +84,7 @@ function App() {
         {open && (
           <ProjectBoundary>
             <RiftyProvider options={options} project={project}>
+              <ConsoleViews />
               <RiftyPreview title="Live preview" className="preview" />
             </RiftyProvider>
           </ProjectBoundary>

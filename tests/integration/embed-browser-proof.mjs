@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-import { expectMissingTerminal } from './embed-dev-loop.mjs';
+import {
+  checkInstallScrollback,
+  checkTerminalViews,
+  expectMissingEditor,
+} from './embed-dev-loop.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -44,10 +48,44 @@ async function failedInstall(browser, url) {
   await page.goto(url);
   await expect.poll(() => requested, { timeout: 60_000 }).toBe(true);
   await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('.xterm-rows')).toContainText('npm: installing all from package.json', {
+    timeout: 30_000,
+  });
   release.resolve();
   await expect(page.getByRole('alert')).toContainText(/exited/i, { timeout: 60_000 });
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.waitForFunction(async () => (await navigator.locks.query()).held.length === 0);
+  await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+  await page.close();
+}
+
+async function interruptFromSibling(browser, url) {
+  const page = await browser.newPage();
+  let loading;
+  await page.context().route(
+    '**/assets/terminal-view-*.js',
+    (route) => {
+      loading = route;
+    },
+    { times: 1 },
+  );
+  await page.goto(url);
+  await expect(page.frameLocator(frame).locator('#app')).toHaveText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await button(page, 'Split terminal').click();
+  await button(page, 'Close terminal').click();
+  const sibling = page.getByRole('region', { name: 'Second terminal' });
+  await expect(page.locator('.xterm')).toHaveCount(0);
+  assert.ok(loading, 'lazy terminal module still in flight');
+  await loading.continue();
+  await checkInstallScrollback(page, sibling);
+  await sibling.locator('.xterm-rows').click();
+  await page.keyboard.press('Control+c');
+  await expect(page.getByRole('alert')).toContainText('Preview process exited', {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.xterm,iframe')).toHaveCount(0);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
   await page.close();
 }
@@ -80,6 +118,7 @@ async function strictMode(browser, url) {
   const app = page.frameLocator(frame).locator('#app');
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '2px');
+  await checkTerminalViews(page, app);
   const guest = await app.elementHandle();
   await button(page, 'Wide preview').click();
   await expect(page.locator(frame)).toHaveCSS('border-top-width', '4px');
@@ -111,7 +150,8 @@ export async function proveEmbed(url, dev, hmr) {
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
-    await expectMissingTerminal(await browser.newPage(), url, hmr);
+    await interruptFromSibling(browser, url);
+    await expectMissingEditor(await browser.newPage(), url, hmr);
   } finally {
     await browser.close();
   }

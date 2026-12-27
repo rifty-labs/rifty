@@ -16,3 +16,9 @@
   max-width: none;
   --rifty-preview-border: 4px solid #4757ad;
 }
+
+.workspace .console {
+  height: 12rem;
+  --rifty-terminal-background: #141823;
+  --rifty-terminal-foreground: #edf1ff;
+}

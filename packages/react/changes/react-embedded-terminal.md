@@ -1,0 +1,1 @@
+- Show live install and Vite output in independently mountable xterm views with shared input and resize.
