@@ -377,7 +377,7 @@ describe('CJS static export link validation', () => {
     expect(loader.require('./entry.mjs', '/work/entry.cjs')).toMatchObject({ result: 11 });
   });
 
-  it('drops the names of every file that re-exports an invalidated one', async () => {
+  it('keeps the names of a module that ran when a file it re-exports is invalidated', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/child.cjs': 'exports.old = 1;',
@@ -390,7 +390,10 @@ describe('CJS static export link validation', () => {
     vfs.loadFixture({ '/work/child.cjs': 'exports.fresh = 11;' });
     loader.invalidate('/work/child.cjs');
 
-    expect(Object.keys(await loader.import('./second.cjs', '/work/entry.mjs'))).toContain('fresh');
+    // `value.cjs` is not run again: it still holds the first `child.cjs`.
+    const second = await loader.import('./second.cjs', '/work/entry.mjs');
+    expect(second).toMatchObject({ old: 1 });
+    expect(second).not.toHaveProperty('fresh');
   });
 
   it('reads a rewritten file anew once `require` has loaded it again', async () => {

@@ -187,8 +187,9 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   // As Node's link: names in a cycle of re-exports depend on the file read first.
   const read = new Set<string>();
   collectLinkedJobs(root, deps, new Set(), jobs, (file) => {
-    if (read.has(file.id)) return;
-    read.add(file.id);
+    const key = moduleKey(file);
+    if (read.has(key)) return;
+    read.add(key);
     deps.staticImportNames(file);
   });
   const candidates = linkedExportCandidates(jobs, deps);

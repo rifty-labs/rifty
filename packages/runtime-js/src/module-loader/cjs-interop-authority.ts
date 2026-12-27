@@ -47,8 +47,6 @@ export interface Reexport {
 interface NamesAhead {
   readonly written: string;
   readonly names: ReadonlySet<string>;
-  /** The record the program had deleted from `require.cache` when these were read. */
-  readonly deleted: ModuleRecord | undefined;
 }
 
 export interface CjsInteropAuthority {
@@ -59,6 +57,8 @@ export interface CjsInteropAuthority {
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   /** Whether an `import()` or a static import has this module's namespace. */
   imported(key: string): boolean;
+  /** `require.cache` got this module: names read before are its own from now on. */
+  published(id: string, module: CjsModule): void;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -87,22 +87,16 @@ export function createCjsInteropAuthority(options: {
   const fileNamespaces = new Map<string, FileNamespace>();
   const builtinIds = new Set<string>();
   /** Node keeps a CommonJS module's names with the module, whatever its file holds since. */
-  let keptNames = new WeakMap<object, ReadonlySet<string>>();
+  const keptNames = new WeakMap<object, ReadonlySet<string>>();
   /** Those of files that have not run: they have no module yet. */
   const namesAhead = new Map<string, NamesAhead>();
 
   /** The file's names, if read before; `written`: only as those of this text. */
   function knownNames(id: string, written?: string): ReadonlySet<string> | undefined {
     const shown = visibleModule(options.cache, id);
-    const kept = shown && keptNames.get(shown);
-    if (kept) return kept;
+    if (shown) return keptNames.get(shown);
     const ahead = namesAhead.get(id);
-    if (!ahead || (written !== undefined && ahead.written !== written)) return undefined;
-    if (!shown) return ahead.deleted === cjsRecord(id) ? ahead.names : undefined;
-    // It has run since.
-    keptNames.set(shown, ahead.names);
-    namesAhead.delete(id);
-    return ahead.names;
+    return written === undefined || ahead?.written === written ? ahead?.names : undefined;
   }
 
   /** Node's `cjsPreparseModuleExports`: the names in a file's text, then those of its re-exports. */
@@ -118,7 +112,7 @@ export function createCjsInteropAuthority(options: {
     // Before the re-exports: one that leads back here gets the names found so far.
     const shown = visibleModule(options.cache, id);
     if (shown) keptNames.set(shown, names);
-    else namesAhead.set(id, { written, names, deleted: cjsRecord(id) });
+    else namesAhead.set(id, { written, names });
     try {
       for (const specifier of lexed.reexports) {
         for (const name of namesReexported(specifier, resolved)) names.add(name);
@@ -220,8 +214,6 @@ export function createCjsInteropAuthority(options: {
     names: ReadonlySet<string>,
   ) => {
     file.names = names;
-    keptNames.set(record, names);
-    namesAhead.delete(resolved.id);
     return cjsNamespaceFor(
       resolved.suffix === undefined
         ? record
@@ -361,6 +353,11 @@ export function createCjsInteropAuthority(options: {
   return {
     staticImportNames,
     imported: (key) => importJobs.has(key) || fileNamespaces.get(key)?.loaded !== undefined,
+    published(id, module) {
+      const ahead = namesAhead.get(id);
+      if (ahead) keptNames.set(module, ahead.names);
+      namesAhead.delete(id);
+    },
     importBuiltin,
     importCjs,
     loadSyncForImport,
@@ -381,9 +378,8 @@ export function createCjsInteropAuthority(options: {
         deleteInstances(importJobs, id);
         deleteInstances(fileNamespaces, id);
       }
-      // Whole: a file's names hold those of its re-exports.
+      // Whole: a file's names hold those of its re-exports. A module that ran keeps its own.
       namesAhead.clear();
-      keptNames = new WeakMap();
     },
   };
 }

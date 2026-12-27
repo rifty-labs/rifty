@@ -420,6 +420,7 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    published: cjsInterop.published,
     precomputedCjs(source: string): CjsAnalysis | undefined {
       const pending = pendingAnalysis;
       pendingAnalysis = undefined;

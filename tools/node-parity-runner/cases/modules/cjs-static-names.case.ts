@@ -25,9 +25,16 @@ const c: ParityCase = {
       console.log(file, Object.keys(await import('./' + file + '.cjs')).sort().join());
     for (const file of ['named-esm.mjs', 'named-cycle.mjs', 'star-cycle.mjs', 'bare-cycle.mjs', 'null.cjs'])
       await import('./' + file).catch((error) => console.log(error.name));
+    const { cache, extensions, resolve } = createRequire(import.meta.url);
+    await import('./again-a.cjs?1');
+    for (const file of ['a', 'b', 'c']) delete cache[resolve('./again-' + file + '.cjs')];
+    await import('./again.mjs').catch((error) => console.log(error.name));
     let edits = 0;
+    let evicted = false;
     registerHooks({
       load(url, context, nextLoad) {
+        if (evicted && url.endsWith('/evicted.cjs'))
+          return { format: 'commonjs', source: 'exports.fresh = 2;', shortCircuit: true };
         if (url.endsWith('/refused.cjs')) throw new Error('hook');
         if (/(once|shared)\\.cjs$/.test(url)) console.log(url.split('/').pop(), context.conditions.includes('import'));
         if (url.endsWith('/edited.cjs')) {
@@ -40,7 +47,11 @@ const c: ParityCase = {
       },
     });
     for (const file of ['once', 'shared', 'texts']) await import('./' + file + '.mjs');
-    const { cache, extensions, resolve } = createRequire(import.meta.url);
+    await import('./evicted-by.cjs');
+    delete cache[resolve('./evicted.cjs')];
+    evicted = true;
+    console.log(createRequire(import.meta.url)('./evicted.cjs').fresh);
+    await import('./evicted.mjs').catch((error) => console.log(error.name));
     for (const turn of [1, 2, 3]) {
       console.log(Object.keys(await import('./edited' + turn + '.cjs')).sort().join());
       delete cache[resolve('./edited.cjs')];
@@ -78,6 +89,12 @@ const c: ParityCase = {
         'import { c } from "./star-a.cjs"; export * from "./star-b.cjs"; console.log(c);',
       ...cycle('bare'),
       'bare-cycle.mjs': 'import "./bare-a.cjs"; import { b } from "./bare-c.cjs"; console.log(b);',
+      ...cycle('again'),
+      'again.mjs':
+        'import "./again-a.cjs?1"; import { c } from "./again-a.cjs?2"; import "./again-b.cjs"; console.log(c);',
+      'evicted.cjs': 'exports.old = 1;',
+      'evicted-by.cjs': 'module.exports = require("./evicted.cjs");',
+      'evicted.mjs': 'import { fresh } from "./evicted.cjs"; console.log(fresh);',
       'leaf.foo': 'exports.before = 1;',
       'suffix.cjs': 'module.exports = require("./leaf.foo");',
       'late.cjs':
