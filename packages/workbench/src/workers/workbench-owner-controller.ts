@@ -1,4 +1,5 @@
 import type { VfsMutationIntent } from '@riftydev/vfs';
+import type { PtyPreview, PtyPreviewReq } from '../glue/pty-protocol.ts';
 import {
   ClosedHandleError,
   ProjectBusyError,
@@ -20,6 +21,7 @@ import type {
   OwnerPlaygroundSessionToolsFrame,
   PagePlaygroundSessionToolsFrame,
 } from '../workbench/internal/playground-session-tools-transport.ts';
+import type { OwnerProjectPtyFrame, PageProjectPtyFrame } from '../workbench/owner-protocol-pty.ts';
 import {
   type OwnerProjectToken,
   type PageToWorkbenchOwnerMessage,
@@ -37,48 +39,28 @@ import {
   corePackageStatus,
 } from '../workbench/project-materialization.ts';
 import type {
+  OwnerProjectVfsFrame,
+  PageProjectVfsFrame,
+} from '../workbench/project-vfs-protocol.ts';
+import type {
   PlaygroundProjectAuthority,
   PlaygroundProjectMutationKind,
 } from './playground-project-authority.ts';
 import type { OwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 
-type ProjectPtyInput = Extract<
-  PageToWorkbenchOwnerMessage,
-  { readonly type: 'workbench:project-pty' }
->['frame'];
-type ProjectPreviewInput = Extract<
-  PageToWorkbenchOwnerMessage,
-  { readonly type: 'workbench:project-preview' }
->['frame'];
-type ProjectVfsInput = Extract<
-  PageToWorkbenchOwnerMessage,
-  { readonly type: 'workbench:project-vfs' }
->['frame'];
-type ProjectPtyOutput = Extract<
-  WorkbenchOwnerToPageMessage,
-  { readonly type: 'workbench:project-pty' }
->['frame'];
-type ProjectPreviewOutput = Extract<
-  WorkbenchOwnerToPageMessage,
-  { readonly type: 'workbench:project-preview' }
->['frame'];
-type ProjectVfsOutput = Extract<
-  WorkbenchOwnerToPageMessage,
-  { readonly type: 'workbench:project-vfs' }
->['frame'];
-
 /** Token-free project ingress. The controller is the sole correlation authority. */
 export type WorkbenchOwnerProjectRuntimeFrame =
-  | { readonly type: 'pty'; readonly frame: ProjectPtyInput }
-  | { readonly type: 'preview'; readonly frame: ProjectPreviewInput }
-  | { readonly type: 'vfs'; readonly frame: ProjectVfsInput };
+  | { readonly type: 'pty'; readonly frame: PageProjectPtyFrame }
+  | { readonly type: 'preview'; readonly frame: PtyPreviewReq }
+  | { readonly type: 'vfs'; readonly frame: PageProjectVfsFrame };
 
 /** Token-free project egress. The controller adds its current owner-minted token. */
 export type WorkbenchOwnerProjectRuntimeOutput =
-  | { readonly type: 'pty'; readonly frame: ProjectPtyOutput }
-  | { readonly type: 'preview'; readonly frame: ProjectPreviewOutput }
-  | { readonly type: 'vfs'; readonly frame: ProjectVfsOutput }
+  | { readonly type: 'pty'; readonly frame: OwnerProjectPtyFrame }
+  | { readonly type: 'preview'; readonly frame: PtyPreview }
+  | { readonly type: 'vfs'; readonly frame: OwnerProjectVfsFrame }
   | { readonly type: 'packages-restored' }
+  | { readonly type: 'install-pending'; readonly pending: boolean }
   | { readonly type: 'playground-tools'; readonly frame: OwnerPlaygroundSessionToolsFrame };
 
 export interface WorkbenchOwnerProjectRuntime {
@@ -274,6 +256,9 @@ export function createWorkbenchOwnerController(
         return;
       case 'vfs':
         send({ type: 'workbench:project-vfs', projectToken, frame: output.frame });
+        return;
+      case 'install-pending':
+        send({ type: 'workbench:project-install-pending', projectToken, pending: output.pending });
         return;
       case 'packages-restored':
         send({ type: 'workbench:project-packages-restored', projectToken });

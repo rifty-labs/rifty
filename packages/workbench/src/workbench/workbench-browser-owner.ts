@@ -409,11 +409,12 @@ export function startBrowserWorkspaceOwner(
           takePending(message.opId, 'open').resolve(message);
           return;
         }
+        case 'workbench:project-install-pending':
+          if (activeProject?.token === message.projectToken && activeProject.install !== 'always')
+            activeProject.install = message.pending ? 'once' : undefined;
+          return;
         case 'workbench:project-packages-restored':
-          if (activeProject?.token === message.projectToken) {
-            if (activeProject.install === 'once') activeProject.install = undefined;
-            else publishHealth({ kind: 'packages' });
-          }
+          if (activeProject?.token === message.projectToken) publishHealth({ kind: 'packages' });
           return;
         case 'workbench:project-closed': {
           const operation = takePending(message.opId, 'close');

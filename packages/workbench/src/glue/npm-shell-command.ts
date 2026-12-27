@@ -144,8 +144,8 @@ export interface NpmShellCommandDeps {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
   readonly holdSaving?: () => () => void;
   readonly isAlone?: () => boolean;
-  /** An install completed and storage kept it. */
-  readonly onInstallKept?: (root: string) => void;
+  /** The background install stamp decision (ADR-0261). */
+  readonly onInstallSettled?: (root: string, kept: boolean) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -351,9 +351,9 @@ async function runInstall(
       ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
+        deps.onInstallSettled?.(root, result.status === 'trusted');
         const reason = installNotKeptReason(result, ctx.cwd);
         if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
-        if (result.status === 'trusted') deps.onInstallKept?.(root);
       },
     });
     return 0;
