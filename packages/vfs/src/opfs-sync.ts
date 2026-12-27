@@ -11,7 +11,14 @@
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
-import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import {
+  type FsSync,
+  type OpenFile,
+  type ReplicaRetry,
+  assertWriteRange,
+  retryReplicaFailures,
+  sliceReadRange,
+} from './fs-sync.ts';
 import { openEntry, unlinkEntry } from './open-file/opfs.ts';
 import {
   type DrainTimers,
@@ -62,6 +69,7 @@ import type { VfsDirent } from './types.ts';
 declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirectoryHandle> } };
 
 export class OpfsFsSync implements FsSync {
+  readonly [retryReplicaFailures]?: ReplicaRetry;
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
   private readonly ledger = new PersistLedger();
   private readonly index = new Map<string, IndexEntry>();
@@ -146,6 +154,12 @@ export class OpfsFsSync implements FsSync {
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
       options.timers,
     );
+    const replica = this.replica;
+    if (replica)
+      this[retryReplicaFailures] = (matches) => {
+        replica.assertWritable();
+        this.ledger.retryReplica(matches, this.index, this.scheduler);
+      };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
     for (const entry of options.initialImage ?? []) {
@@ -680,12 +694,7 @@ export class OpfsFsSync implements FsSync {
     const onProgress = options?.onProgress;
     if (onProgress !== undefined) this.scheduler.observeFlushProgress(onProgress);
     await this.scheduler.reportingBarrier();
-    const replica = this.replica;
-    if (!replica || this.ledger.failures.size === 0) return this.ledger.report();
-    return this.ledger.report((matches) => {
-      replica.assertWritable();
-      this.ledger.retryReplica(matches, this.index, this.scheduler);
-    });
+    return this.ledger.report();
   }
 
   /** Installer eligibility only; equality still requires a fresh native read (ADR-0392). A
