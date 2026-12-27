@@ -136,6 +136,8 @@ export interface MessagePortSync {
 }
 
 const RECEIVE = 'worker_threads.receiveMessageOnPort';
+/** Turns of the loop with no message: none is on its way. A posted one takes two at most. */
+const LOST_AFTER = 1000;
 /** Node's other emitter methods: by name, no program needs them yet. */
 const ABSENT = [
   ['emit', 2],
@@ -262,28 +264,37 @@ export function installMessagePortSync(
     states.delete(port);
     if (pair) endPeer(pair.peer.port);
   };
-  /** What it posted here has not come to the other end's listener. */
-  const posting = (port: MessagePort): boolean => {
-    const pair = realm.whole(port);
-    const state = pair && states.get(pair.peer.port);
-    if (!pair || !state || realm.detached(pair.peer.port)) return false;
-    if (listened(pair.peer.port, state))
-      return state.arrived < pair.posted || state.held.length > 0;
-    return state.flowing && state.arrived < pair.posted;
+  /**
+   * What the other end posted here is on its way to this one's listener. One the program kept from
+   * `arrive` (a listener it added past this module stopped it) never comes, and Node ends all the same.
+   */
+  const awaiting = (port: MessagePort): (() => boolean) => {
+    let turns = 0;
+    let arrived = 0;
+    return () => {
+      const pair = realm.whole(port);
+      const state = states.get(port);
+      if (!pair || !state || realm.detached(port)) return false;
+      const heard = listened(port, state);
+      const holds = heard && state.held.length > 0;
+      if (!holds && !((heard || state.flowing) && state.arrived < pair.peer.posted)) return false;
+      if (state.arrived > arrived || holds) turns = 0;
+      arrived = state.arrived;
+      turns += 1;
+      if (turns > LOST_AFTER) state.arrived = pair.peer.posted;
+      return turns <= LOST_AFTER;
+    };
   };
-  const closingPhase = (port: MessagePort, peer: boolean): void =>
-    queueClosing(() => end(port), {
-      peer,
-      polls: () => !peer && posting(port),
-      frame: realm.frame(port),
-    });
+  /** `to`: the phase waits for what is on its way to that end. */
+  const closingPhase = (port: MessagePort, peer: boolean, to?: MessagePort): void =>
+    queueClosing(() => end(port), { peer, polls: to && awaiting(to), frame: realm.frame(port) });
   const endSoon = (port: MessagePort): void => {
-    if (!told.has(port)) closingPhase(port, false);
+    if (!told.has(port)) closingPhase(port, false, realm.whole(port)?.peer.port);
   };
   /** Node's loop does not wait for this one unless the port is referenced. */
   const endPeer = (port: MessagePort): void => closingPhase(port, true);
-  const endIfClosed = (port: MessagePort): void => {
-    if (realm.whole(port)?.closed && !realm.detached(port)) endPeer(port);
+  const endIfClosed = (port: MessagePort, to?: MessagePort): void => {
+    if (realm.whole(port)?.closed && !realm.detached(port)) closingPhase(port, true, to);
   };
 
   /** The messages a stopped port held, each in a task of its own, while somebody listens. */
@@ -307,6 +318,7 @@ export function installMessagePortSync(
     if (!after) return;
     start.call(port);
     replay(port, state);
+    endIfClosed(port, port);
   };
 
   const add = (

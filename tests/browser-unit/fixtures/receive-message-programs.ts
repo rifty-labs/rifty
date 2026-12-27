@@ -335,6 +335,20 @@ const PORT_CLOSE_LOOP = eachInAProcess(`  'after a web listener left, the port m
     a.close();
     a.postMessage(3);
   },
+  'a message its listener never sees is not waited for': () => {
+    EventTarget.prototype.addEventListener.call(b, 'message', (event) => event.stopImmediatePropagation());
+    b.on('message', log('never'));
+    b.on('close', log('b'));
+    a.postMessage(1);
+    a.close(log('a'));
+  },
+  'nor by one that listens after the close': () => {
+    EventTarget.prototype.addEventListener.call(b, 'message', (event) => event.stopImmediatePropagation());
+    b.on('close', log('b'));
+    a.postMessage(1);
+    a.close(log('a'));
+    setTimeout(() => b.on('message', log('never')), 20);
+  },
   'the last closed is the first told': () => { a.close(log('a')); b.close(log('b')); },
   'messages first': () => {
     b.on('message', console.log);
