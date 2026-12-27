@@ -2,24 +2,12 @@ import type { NpmDevServerProjectSpec } from './project-spec.ts';
 
 const READY_TEXT = 'node-ws ready';
 
-function pageOrigin(): string {
-  if (typeof globalThis.location === 'undefined') return 'http://localhost';
-  const { origin } = globalThis.location;
-  if (origin.length === 0 || origin === 'null') {
-    throw new TypeError('npm-dev-server-node-ws template requires a browser location origin');
-  }
-  return origin;
-}
-
-const ALLOWED_ORIGIN = pageOrigin();
-
 const SERVER_SOURCE = `import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 const PORT = Number(process.env.PORT ?? 5191);
-const ALLOWED_ORIGIN = ${JSON.stringify(ALLOWED_ORIGIN)};
 const root = process.cwd();
 const htmlPath = join(root, 'public/index.html');
 const messagePath = join(root, 'public/message.txt');
@@ -67,7 +55,7 @@ const server = createServer((req, res) => {
 });
 
 server.on('upgrade', (req, socket) => {
-  if (req.headers.origin !== ALLOWED_ORIGIN) {
+  if (req.headers.origin !== 'http://' + req.headers.host) {
     socket.write('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\nInvalid Origin');
     socket.destroy();
     return;
@@ -133,7 +121,7 @@ const README = `# npm-dev-server node ws
 Class-proof fixture for the generic \`npm-dev-server\` seam:
 
 - \`package.json\` \`scripts.dev\` is ordinary \`node server.mjs\` — no extra npm deps.
-- The server allow-lists the exact Playground page origin and refuses any other Origin.
+- The server refuses a socket of any page but its own: \`Origin\` against \`Host\`.
 - Preview updates travel over a stock browser WebSocket through the generic bridge.
 
 Not a product starter. Deep-link only: \`?preset=npm-dev-server-node-ws\`.
