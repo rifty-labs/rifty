@@ -23,6 +23,7 @@ import {
   WebSocketClientSocket,
   headerOverflow,
   headerOverflowError,
+  headerValueOf,
   parseResponseHead,
   switchingHead,
 } from './upgrade-socket.ts';
@@ -171,7 +172,7 @@ export function openWebSocketClientUpgrade(
       onRealmDeath(frame.realm, over.signal, serverDied);
       return;
     }
-    if ((frame.type === 'open-ack' || frame.type === 'reply') && !opened) {
+    if ((frame.type === 'reply' || (frame.type === 'open-ack' && !reply)) && !opened) {
       accepted = true;
       clearTimeout(timer);
       activeChannel ??=
@@ -222,7 +223,9 @@ export function openWebSocketClientUpgrade(
       cid,
       url: wsUrl,
       // The bridge has no compression: its server gets no offer of it (`net/ws-permessage-deflate`).
-      headers: opts.sent.filter(([name]) => !/^sec-websocket-extensions$/i.test(name)).flat(),
+      headers: opts.sent
+        .filter(([name]) => !/^sec-websocket-extensions$/i.test(name))
+        .flatMap(([name, value]) => [name, headerValueOf(value)]),
       protocols,
       realm: REALM,
     });

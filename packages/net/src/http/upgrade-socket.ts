@@ -525,9 +525,14 @@ export function parseResponseHead(head: string): { statusMessage: string; raw: s
   const raw: string[] = [];
   for (const line of lines) {
     const colon = line.indexOf(':');
-    if (colon > 0) raw.push(line.slice(0, colon), line.slice(colon + 1).trim());
+    if (colon > 0) raw.push(line.slice(0, colon), headerValueOf(line.slice(colon + 1)));
   }
   return { statusMessage: status.slice(SWITCHING.length + 1), raw };
+}
+
+/** As a parser gives it. */
+export function headerValueOf(sent: string): string {
+  return sent.replace(/^[ \t]+|[ \t]+$/g, '');
 }
 
 export function headerOf(raw: readonly string[], name: string): string | undefined {

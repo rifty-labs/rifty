@@ -478,6 +478,40 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     server.closeAllConnections();
   });
 
+  it('gives a client one answer where two servers hear its port', async () => {
+    const peer = new BroadcastChannel(portChannelNameForPort(4123));
+    peer.addEventListener('message', (event) => {
+      const { type, cid } = (event as MessageEvent<{ type: string; cid: string }>).data;
+      if (type !== 'open') return;
+      const answer = (text: string) =>
+        peer.postMessage({ type: 'reply', cid, data: new TextEncoder().encode(text) });
+      answer('HTTP/1.1 401 No\r\nContent-Length: 2\r\n\r\n');
+      peer.postMessage({ type: 'open-ack', cid, protocol: '' });
+      answer('no');
+    });
+    const heard: string[] = [];
+    await new Promise<void>((resolve) => {
+      const request = httpDefault.get({
+        port: 4123,
+        path: '/chat',
+        headers: {
+          connection: 'Upgrade',
+          upgrade: 'websocket',
+          'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+        },
+      });
+      request.on('upgrade', () => heard.push('upgrade'));
+      request.on('response', (response: unknown) => {
+        const res = response as { on(event: string, listener: (data: unknown) => void): void };
+        heard.push('response');
+        res.on('data', (data) => heard.push(String(data)));
+      });
+      request.on('close', () => resolve());
+    });
+    expect(heard).toEqual(['response', 'no']);
+    peer.close();
+  });
+
   it('propagates real ws terminate() to the bridged client', async () => {
     const { WebSocketServer } = requireFromHere('ws') as {
       WebSocketServer: RealWsServerCtor;

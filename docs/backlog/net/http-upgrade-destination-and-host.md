@@ -18,6 +18,8 @@ listening for the same path can both accept. This is separate from preview termi
 Reproduce from the checkout on Node v24.16.0 (PR #790, `cap-bridge.log`). Compare the
 listeners reached. Node reports only `upgrade`. Rifty reports both `bridge` and `upgrade`.
 Both clients receive 101.
+The first answer wins: a server without an `'upgrade'` listener beside such a bridge answers a
+program as an ordinary request, as Node does.
 
 ```sh
 node --import tsx --input-type=module <<'JS'

@@ -511,9 +511,16 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       }
       const req = new server[kMessages].IncomingMessage(socket);
       req.joinDuplicateHeaders = server.joinDuplicateHeaders ?? false;
-      receive(req, { method: 'GET', url: target, rawHeaders, body: null, upgrade: true });
+      receive(req, {
+        method: 'GET',
+        url: `http://${url.host}${target}`,
+        rawHeaders,
+        body: null,
+        upgrade: true,
+      });
       req.complete = true;
-      server.emit('upgrade', req, socket, Buffer.alloc(0));
+      // Its last listener left at 'connection'.
+      if (!server.emit('upgrade', req, socket, Buffer.alloc(0))) socket.destroy();
     });
   };
 

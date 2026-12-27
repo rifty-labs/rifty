@@ -81,6 +81,11 @@ const c: ParityCase = {
         headers: [...long(0).slice(0, 8), 'User-Agent', 'u', 'User-Agent', 'w'],
         answer: see(),
       });
+      await ask('a path of two slashes, a value in spaces', {
+        client: { path: '//a:x/y?z' },
+        headers: { ...upgrade, 'X-Pad': ' \\t a b \\t ' },
+        answer: see('X-Pad: \\t c \\t \\r\\n'),
+      });
       await ask('401 with a body', ends('HTTP/1.1 401 Unauthorized\\r\\nContent-Length: 2\\r\\nWWW-Authenticate: Basic\\r\\nSet-Cookie: a=1\\r\\nSet-Cookie: b=2\\r\\n\\r\\nno'));
       await ask('401 without one', ends('HTTP/1.1 401 Unauthorized\\r\\n\\r\\n'));
       await ask('401 till the end', ends('HTTP/1.1 401 Who\\r\\nConnection: close\\r\\n\\r\\nwho are you'));
