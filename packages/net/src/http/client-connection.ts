@@ -206,6 +206,7 @@ function emitFreeNT(req: ClientRequest): void {
   req.emit('close');
   const socket = req.socket;
   if (socket) {
+    socket.idle(); // an agent need not listen: `'agentRemove'`
     socket.emit('free');
     // Pooled by the transport: no timer of this request stays on it.
     socket._httpMessage = null;

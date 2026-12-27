@@ -59,6 +59,11 @@ async function partBytes(part: unknown): Promise<Uint8Array> {
   const { Blob } = globalThis;
   if (part instanceof Blob) return new Uint8Array(await Blob.prototype.arrayBuffer.call(part)); // its own, whatever `part` says
   if (typeof part === 'symbol') throw invalidArgValue('value', part, 'is invalid');
+  if (isView(part)) {
+    // A copy, as Node's: of a view whose buffer has moved on it is an error, not empty bytes.
+    const { buffer, byteOffset, byteLength } = part as ArrayBufferView;
+    return new Uint8Array(buffer.slice(byteOffset, byteOffset + byteLength));
+  }
   return bytesIn(part) ?? unpooledFromString(`${part}`, 'utf8');
 }
 

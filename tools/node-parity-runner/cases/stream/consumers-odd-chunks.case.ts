@@ -40,6 +40,21 @@ const shown = async (value) => {
       }
       console.log(name, how, line);
     }
+  // A BYOB reader's view, used again for the next read: its buffer moved on.
+  const again = async function* () {
+    const source = new ReadableStream({
+      type: 'bytes',
+      start(controller) { controller.enqueue(new Uint8Array([65, 66])); controller.enqueue(new Uint8Array([67, 68])); controller.close(); },
+    });
+    const reader = source.getReader({ mode: 'byob' });
+    let view = new Uint8Array(2);
+    for (let i = 0; i < 2; i++) {
+      view = (await reader.read(view)).value;
+      yield view;
+    }
+  };
+  for (const how of ['text', 'bytes', 'arrayBuffer', 'buffer', 'blob'])
+    console.log('moved on', how, await consumers[how](again()).then(shown, (error) => error.name));
 })();
 `,
 } satisfies ParityCase;

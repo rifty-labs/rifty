@@ -19,7 +19,7 @@ import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { ClientSocket, loopTask } from './client-socket.ts';
+import { loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import {
   type ProxyConfig,
@@ -358,7 +358,6 @@ function defineAgent(): AgentConstructor {
       throw outOfRange('maxTotalSockets', '>= 1', this.maxTotalSockets);
 
     this.on('free', ((socket: AgentSocket, options: Options) => {
-      if (socket instanceof ClientSocket) socket.idle();
       const name = this.getName(options);
       if (!socket.writable) {
         socket.destroy();
