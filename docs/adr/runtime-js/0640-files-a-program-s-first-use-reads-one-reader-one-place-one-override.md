@@ -84,3 +84,5 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   `brotli.wasm` has its own, `rifty:brotli` (ADR-0692); the handle both share, its checks and the turns of
   one-shot calls stay in the bundle.
   Rejected: `zlib-engine.js` beside the wasm, two requests for one use.
+  A file's script runs after the program may have replaced built-ins: running it calls none of theirs (no esbuild
+  export helper, no array destructuring); parity `modules/first-use-after-replaced-builtins`.

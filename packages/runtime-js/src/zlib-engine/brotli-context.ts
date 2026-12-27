@@ -13,11 +13,16 @@ const { max } = realm;
 
 const BROTLI_OPERATION_FINISH = 2;
 const MAX_QUALITY = 11;
-const [RESULT_ERROR, RESULT_NEEDS_MORE_INPUT] = [0, 2];
+const RESULT_ERROR = 0;
+const RESULT_NEEDS_MORE_INPUT = 2;
 const ERROR_ALLOC_RING_BUFFER_1 = -26;
 const Z_BUF_ERROR = -5;
 /** A call's `size_t` and pointers, one word each. */
-const [AVAIL_IN, NEXT_IN, AVAIL_OUT, NEXT_OUT, ARGS_SIZE] = [0, 4, 8, 12, 16];
+const AVAIL_IN = 0;
+const NEXT_IN = 4;
+const AVAIL_OUT = 8;
+const NEXT_OUT = 12;
+const ARGS_SIZE = 16;
 
 const failed = (message: string, code: string, err = -1): CompressionError => ({
   message,
@@ -162,7 +167,10 @@ export class BrotliContext extends CallerMemory implements CompressionContext {
       e.setU32(args + NEXT_IN, inPtr);
       e.setU32(args + AVAIL_OUT, out.length);
       e.setU32(args + NEXT_OUT, outPtr);
-      const [a, b, c, d] = [args + AVAIL_IN, args + NEXT_IN, args + AVAIL_OUT, args + NEXT_OUT];
+      const a = args + AVAIL_IN;
+      const b = args + NEXT_IN;
+      const c = args + AVAIL_OUT;
+      const d = args + NEXT_OUT;
       this.lastResult = this.encodes
         ? e.x.BrotliEncoderCompressStream(state, flush, a, b, c, d, 0)
         : e.x.BrotliDecoderDecompressStream(state, a, b, c, d, 0);

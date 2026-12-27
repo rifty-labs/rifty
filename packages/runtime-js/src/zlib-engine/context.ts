@@ -35,9 +35,14 @@ const ZS = {
   msg: 24,
 } as const;
 const Z_NO_FLUSH = 0;
-const [Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_DATA_ERROR, Z_BUF_ERROR] = [0, 1, 2, -3, -5];
+const Z_OK = 0;
+const Z_STREAM_END = 1;
+const Z_NEED_DICT = 2;
+const Z_DATA_ERROR = -3;
+const Z_BUF_ERROR = -5;
 const Z_DEFLATED = 8;
-const [GZIP_HEADER_ID1, GZIP_HEADER_ID2] = [0x1f, 0x8b];
+const GZIP_HEADER_ID1 = 0x1f;
+const GZIP_HEADER_ID2 = 0x8b;
 const ZLIB_ERROR_CODES: Record<number, string> = {
   0: 'Z_OK',
   1: 'Z_STREAM_END',

@@ -40,7 +40,7 @@ function engineLoader<E>(file: AssetFile, section: string): () => E {
     if (makeEngine !== undefined) return makeEngine();
     return loadAsset(file, (bytes) => {
       const module = new Module(bytes);
-      const [lib] = customSections(module, section);
+      const lib = customSections(module, section)[0];
       if (lib === undefined)
         throw new Error(`no ${section} in it: another file, or another release's`);
       const Engine = runScript<new (source: () => WebAssembly.Module) => E>(lib, host);

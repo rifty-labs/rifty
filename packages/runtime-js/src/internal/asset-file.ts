@@ -28,7 +28,8 @@ const readNodeFile = ((): ReadFile | undefined => {
   return (hostBuiltinModule?.('node:fs') as { readFileSync: ReadFile } | undefined)?.readFileSync;
 })();
 const HostURL = URL;
-const HostTextDecoder = TextDecoder;
+const utf8 = new TextDecoder();
+const decode = utf8.decode.bind(utf8);
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
 const inDocument = typeof document === 'object';
 
@@ -81,7 +82,7 @@ export function loadAsset<T>(file: AssetFile, open: (bytes: BufferSource) => T):
 
 /** What a script puts in `module.exports`, over `host`. */
 export function runScript<T>(text: BufferSource, host: object): T {
-  const run = new HostFunction('host', 'module', new HostTextDecoder().decode(text));
+  const run = new HostFunction('host', 'module', decode(text));
   const module: { exports?: T } = {};
   run(host, module);
   if (module.exports === undefined) throw new Error('not the file');

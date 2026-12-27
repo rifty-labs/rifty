@@ -5,7 +5,7 @@
  * too: a program may have replaced its own before the file is read. Beside it `asset-url.ts`, its URL.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -26,22 +26,25 @@ export async function hostScript({ name, entry, exported, host, sourceURL, globa
   const source = fileURLToPath(new URL(`../../packages/runtime-js/src/${entry}`, import.meta.url));
   const directory = dirname(source);
   const { outputFiles, metafile } = await build({
-    entryPoints: [source],
+    // Not `globalName`: esbuild's export helpers call the realm's `Object.defineProperty` as the file runs.
+    stdin: {
+      contents: `import { ${exported} } from './${basename(source)}';\nmodule.exports = ${exported};\nexport {};`,
+      resolveDir: directory,
+    },
+    logOverride: { 'commonjs-variable-in-esm': 'silent' },
     absWorkingDir: directory,
     bundle: true,
     write: false,
     metafile: true,
     format: 'iife',
-    globalName: 'engine',
     target: 'es2022',
     // Not `minifySyntax`: it drops the names of function expressions, which stacks show.
     minifyWhitespace: true,
-    // esbuild's own "use strict" is no directive behind a statement.
     banner: {
-      js: globals.length > 0 ? `'use strict';\nconst { ${globals.join(', ')} } = host;` : '',
+      js: `'use strict';${globals.length > 0 ? `\nconst { ${globals.join(', ')} } = host;` : ''}`,
     },
-    // The body of a function; its frames read as Node's own. In brackets: cut anywhere it does not parse.
-    footer: { js: `module.exports = (engine.${exported});\n//# sourceURL=${sourceURL}` },
+    // Its frames read as Node's own.
+    footer: { js: `//# sourceURL=${sourceURL}` },
     plugins: [fromHost(host)],
   });
   const outside = Object.keys(metafile.inputs).filter(

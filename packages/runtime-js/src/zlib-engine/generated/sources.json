@@ -81,8 +81,8 @@
     "sha256": "f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6"
   },
   "file": {
-    "bytes": 75160,
-    "sha256": "3206aba8d05481ac23e68548be9aeb9fa1da3bc1997fb5bffeaad2618bf5db13"
+    "bytes": 74388,
+    "sha256": "90d3d5d31d0ce9e7f3d58feae73e5d1bfff899496cdc90f132fee2cacec3817e"
   },
   "licence": "49bed8c96bf9eaa915c298cf60d32b3a5f8028640436c0e96f90cdc9d237ddb3",
   "fixtures": {
@@ -244,8 +244,8 @@
       "sha256": "e841f30c702401ecead8549bfc9868d625b6fb08ba30b245f3c13f98ea344662"
     },
     "file": {
-      "bytes": 462084,
-      "sha256": "9771dac966104f6e8ec6f2c4ac5ec433f0b99962a52cd997ed8c4e6afde6a8b5"
+      "bytes": 461273,
+      "sha256": "d7717ef89599058de86779b8e9384ef123f9d17f75ddf5b92e57b99dd5b01477"
     }
   }
 }

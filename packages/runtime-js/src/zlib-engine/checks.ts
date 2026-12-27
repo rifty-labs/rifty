@@ -12,11 +12,19 @@ const { Error, Uint8Array } = realm;
 export const Z_FINISH = 4;
 export const Z_BLOCK = 5;
 /** node_zlib_mode */
-export const [NONE, DEFLATE, INFLATE, GZIP, GUNZIP, DEFLATERAW, INFLATERAW, UNZIP] = [
-  0, 1, 2, 3, 4, 5, 6, 7,
-];
-export const [BROTLI_DECODE, BROTLI_ENCODE] = [8, 9];
-const [PARAM_QUALITY, PARAM_LGWIN, PARAM_LARGE_WINDOW] = [1, 2, 6];
+export const NONE = 0;
+export const DEFLATE = 1;
+export const INFLATE = 2;
+export const GZIP = 3;
+export const GUNZIP = 4;
+export const DEFLATERAW = 5;
+export const INFLATERAW = 6;
+export const UNZIP = 7;
+export const BROTLI_DECODE = 8;
+export const BROTLI_ENCODE = 9;
+const PARAM_QUALITY = 1;
+const PARAM_LGWIN = 2;
+const PARAM_LARGE_WINDOW = 6;
 /** A Brotli parameter not given. */
 export const UNSET = 0xffffffff;
 
