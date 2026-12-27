@@ -242,9 +242,9 @@
   (async () => {
     const url = `ws://${location.host}/`;
     const result = {};
-    for (const path of ['bye', 'refused', 'busy']) {
+    for (const path of ['bye', 'refused', 'busy', 'late']) {
       const { ws, said, closed } = socket(url + path);
-      if (path === 'busy') said.then(() => ws.close(4002, 'enough'));
+      if (path === 'busy' || path === 'late') said.then(() => ws.close(4002, 'enough'));
       result[path] = await closed;
     }
     const slow = socket(`${url}slow-close`);
