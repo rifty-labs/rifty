@@ -77,6 +77,8 @@ export interface PortLinks {
   received(ends: ThreadEnds, ports: readonly PortEnd[]): void;
   /** Before the program gets the message they came in. */
   adopt(ports: readonly MovedPort[]): void;
+  /** This thread ends, and with it every end here: its creator, which would tell, may be blocked. */
+  end(): void;
   /** The thread ended: so did its ends. `then`, once each other end here was told that has its messages coming. */
   over(ends: ThreadEnds, then?: () => void): void;
 }
@@ -381,7 +383,8 @@ export function installMessagePortReference(
     ref(this: unknown): void {
       const record = recordOf(this);
       if (record?.over === true) return;
-      if (record === undefined || !(wholePair(record) || farEnd(record))) {
+      // One moved away holds the loop until the 'close' of the object left behind.
+      if (record === undefined || !(record.moved || wholePair(record) || farEnd(record))) {
         throw new NotImplementedError('MessagePort.ref.transferred', TRANSFERRED_HINT);
       }
       record.heard = false;
@@ -604,7 +607,7 @@ export function installMessagePortReference(
   const links: PortLinks = {
     move(transfer, send) {
       const ports: MovedPort[] = [];
-      const added: PortRecord[] = [];
+      const taken: PortRecord[] = [];
       for (let i = 0; i < transfer.length; i++) {
         const record = records.get(transfer[i] as object);
         if (record === undefined || detached(record.port)) continue;
@@ -614,9 +617,9 @@ export function installMessagePortReference(
           know(record.end);
           if (record.peer.over) endOver(record.peer.end);
         }
-        if (record.end === null || isLost(otherOf(record.end)) || linking.has(record)) continue;
+        if (record.end === null || isLost(otherOf(record.end))) continue;
         linking.add(record);
-        added.push(record);
+        taken.push(record);
         ports.push({ ...record.end, port: record.port, arrived: sync.arrived(record.port) });
       }
       let sent = false;
@@ -625,11 +628,9 @@ export function installMessagePortReference(
         sent = true;
         return result;
       } finally {
-        for (const record of added) {
-          linking.delete(record);
-          // A getter of the value moved it elsewhere.
-          if (!sent && record.moved) loseEnd(record.end as PortEnd);
-        }
+        // A getter of the value may have moved it: by a `move` within this one, or out of sight.
+        for (const record of taken)
+          if (linking.delete(record) && !sent && record.moved) loseEnd(record.end as PortEnd);
       }
     },
     sent(ends, ports) {
@@ -652,6 +653,9 @@ export function installMessagePortReference(
         sync.begin(port, arrived);
         follow(record);
       }
+    },
+    end() {
+      for (const { end } of here.values()) endOver(end as PortEnd);
     },
     over(ends, then) {
       const told: MessagePort[] = [];

@@ -18,6 +18,12 @@ const acts = {
   manyAndQuit(port) { for (let i = 0; i < 2000; i++) port.postMessage(i); process.exit(); },
   spin(port) { for (let i = 0; ; i++) port.postMessage(i); },
   hang() { for (;;); },
+  tell(port, cell) {
+    port.on('message', () => cell[1]++);
+    port.on('close', () => { Atomics.store(cell, 0, 1); Atomics.notify(cell, 0); });
+    parentPort.postMessage('up');
+  },
+  back(port, cell) { parentPort.postMessage({ port }, [port]); Atomics.store(cell, 0, 1); Atomics.notify(cell, 0); for (;;); },
 };
 const run = ({ port, act, cell }) => { if (act === 'many') setTimeout(() => {}, 1e6); acts[act](port, cell); };
 if (workerData) run(workerData); else parentPort.once('message', run);
@@ -122,6 +128,63 @@ process.on('exit', () => console.log('exit'));
   port.ref();
   port.on('close', () => console.log('never: its message was not taken'));
   setTimeout(() => { console.log('ref holds', port.hasRef()); port.unref(); }, 300).unref();
+})();
+`,
+  ),
+  row(
+    'moves',
+    `(async () => {
+  const hold = (worker) => once(worker, 'message').then(() => worker.terminate());
+  // The object a port moved from, until its 'close'.
+  for (const by of ['thread', 'clone']) {
+    const { port1, port2 } = new MessageChannel();
+    const load = { port: port2, act: 'hold' };
+    const worker = by === 'thread' && new Worker('./thread.cjs', { workerData: load, transferList: [port2] });
+    if (!worker) structuredClone(port2, { transfer: [port2] });
+    port2.ref();
+    console.log(by, port2.hasRef());
+    await once(port2, 'close');
+    port2.ref();
+    console.log(port2.hasRef());
+    if (worker) await hold(worker);
+  }
+  // A getter of what one thread starts with moves its port to another.
+  {
+    const { port1, port2 } = new MessageChannel();
+    const other = new Worker('./thread.cjs');
+    const workerData = { get act() { other.postMessage({ port: port2, act: 'end' }, [port2]); return 'end'; }, port: port2 };
+    try { new Worker('./thread.cjs', { workerData, transferList: [port2] }); } catch (e) { console.log(e.name); }
+    port1.on('message', (m) => console.log(m));
+    await once(port1, 'close');
+  }
+  // Two threads tell each other while the one that made them is blocked.
+  for (const act of ['end', 'quit', 'crash', 'close']) {
+    const { port1, port2 } = new MessageChannel();
+    const cell = new Int32Array(new SharedArrayBuffer(8));
+    const listens = new Worker('./thread.cjs', { workerData: { port: port1, act: 'tell', cell }, transferList: [port1] });
+    await once(listens, 'message');
+    const ends = new Worker('./thread.cjs', { workerData: { port: port2, act }, transferList: [port2] });
+    ends.on('error', () => {});
+    console.log(act, Atomics.wait(cell, 0, 0, 20000), cell[1]);
+    await once(ends, 'exit');
+  }
+  // On its way back when its thread is terminated; then to one more thread, and back again.
+  {
+    const { port1, port2 } = new MessageChannel();
+    let port = port2;
+    for (const act of ['back', 'back', 'back']) {
+      const cell = new Int32Array(new SharedArrayBuffer(4));
+      const worker = new Worker('./thread.cjs', { workerData: { port, act, cell }, transferList: [port] });
+      Atomics.wait(cell, 0, 0, 20000);
+      worker.terminate();
+      ({ port } = await once(worker, 'message'));
+      await once(worker, 'exit');
+    }
+    port1.on('message', (m) => { console.log(m); port1.close(); });
+    port.on('close', () => console.log('closed'));
+    port.ref();
+    port.postMessage('alive');
+  }
 })();
 `,
   ),
