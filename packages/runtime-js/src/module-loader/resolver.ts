@@ -23,7 +23,7 @@ import {
   parsePackageConfig,
   readWhole,
 } from './package-config.ts';
-import { refuseOldWatcher, watcherBinding } from './parcel-watcher-binding.ts';
+import { withWatcherBinding } from './parcel-watcher-binding.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -272,8 +272,6 @@ export function createResolver(
     }
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
-    const asking = () => findScope(joinPath(fromDir, 'package.json'));
-    if (!opts.esm) refuseOldWatcher(specifier, asking);
     const filePath = resolveSpecifierToFile(
       vfs,
       pkgCache,
@@ -285,8 +283,6 @@ export function createResolver(
       opts.lookup,
     );
     if (filePath === null) {
-      const binding = opts.esm ? undefined : watcherBinding(specifier, asking);
-      if (binding) return binding;
       const entry =
         isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
       throw opts.esm && !entry
@@ -297,12 +293,11 @@ export function createResolver(
     return fileTarget(filePath, opts.esm);
   };
   /** The path an `import` names is a URL's; the entry's, and a file's own given back, is as written. */
-  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
-    const { fromFile } = opts;
-    if (!opts.esm || opts.main || specifier === fromFile) return resolveFile(specifier, opts);
+  const resolvePath = withWatcherBinding(findScope, (specifier, opts): ResolvedPath => {
+    if (!opts.esm || opts.main || specifier === opts.fromFile) return resolveFile(specifier, opts);
     const marked = isMarkedPath(specifier);
     if (!marked && !hasURLScheme(specifier, 'file')) return resolveFile(specifier, opts);
-    const url = importUrl(specifier, fromFile, marked ? dirOf(fromFile) : undefined);
+    const url = importUrl(specifier, opts.fromFile, marked ? dirOf(opts.fromFile) : undefined);
     const suffix = url.search + url.hash;
     try {
       const found = resolveFile(fileURLToPathPosix(url), opts, true);
@@ -312,7 +307,7 @@ export function createResolver(
       if (missing.url) missing.url += suffix;
       throw error;
     }
-  };
+  });
   return {
     clearCaches() {
       pkgCache.clear();
