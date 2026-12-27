@@ -26,6 +26,9 @@ Worst remaining (lines at pin time): `shell/src/commands/git.ts` 3064,
 2069, `runtime-js/src/builtins/vm/membrane.ts` 2058. Full list: `tools/checks/file-size.mjs`
 `BASELINE`.
 
+At the limit, not pinned: `workbench/src/workers/owner-vfs-authority.ts`, 799 of
+800 (2026-12-27); its next growth needs its cut first.
+
 The largest file is already cut: `npm-client/installer-decomposition.md` (ready)
 decomposes `installer.ts` and is the worked example for the shape a unit here
 takes — evidenced seams, move-only diff, unedited suites, ADR boundary lists

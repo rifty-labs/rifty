@@ -257,10 +257,45 @@ export function directCells(): Cell[] {
     `,
     ],
   ];
-  return cells.map(([name, code]) => ({
-    id: `request/loopback/direct/${name}`,
-    route: 'loopback',
-    packages: true,
-    code,
-  }));
+  return [
+    ...cells.map(([name, code]) => ({
+      id: `request/loopback/direct/${name}`,
+      route: 'loopback' as const,
+      packages: true as const,
+      code,
+    })),
+    ...proxyCells(),
+  ];
+}
+
+/** http-proxy-agent's connect renders the head itself, or a second time: neither goes past the proxy. */
+function proxyCells(): Cell[] {
+  const sends = {
+    'end-later': "setTimeout(() => req.end('b'), 20)",
+    'write-later': "setTimeout(() => { req.write('a'); setTimeout(() => req.end('b'), 20); }, 20)",
+    'write,end-later': "req.write('a'); setTimeout(() => req.end('b'), 20)",
+  };
+  return (['loopback', 'egress'] as const).flatMap((route) =>
+    Object.entries(sends).map(([name, send]) => ({
+      id: `request/${route}/package/http-proxy-agent/${name}`,
+      route,
+      packages: true as const,
+      code: `
+      const {HttpProxyAgent} = require('http-proxy-agent');
+      const agent = new HttpProxyAgent('http://127.0.0.1:' + ctx.other);
+      const tag = ctx.tag();
+      const answer = await new Promise(resolve => {
+        const path = '/order?cell=' + tag + '&t=a';
+        const req = ctx.http.request({...ctx.base, path, method:'POST', agent}, res => {
+          res.resume();
+          resolve('status ' + res.statusCode);
+        });
+        req.on('error', e => resolve('error ' + (e.code ?? e.name + ':' + e.message)));
+        ${send};
+      });
+      await ctx.wait(60);
+      return (await ctx.order(tag)) ? 'past the proxy' : answer;
+    `,
+    })),
+  );
 }

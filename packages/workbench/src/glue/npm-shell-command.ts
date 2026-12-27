@@ -58,6 +58,7 @@ import {
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import { installBesideOthers } from './install-beside-others.ts';
+import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
 
 export { installNotKeptReason };
 
@@ -138,8 +139,9 @@ export interface NpmShellCommandDeps {
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
   readonly holdSaving?: () => () => void;
   readonly isAlone?: () => boolean;
-  /** An install completed and storage kept it. */
-  readonly onInstallKept?: (root: string) => void;
+  /** The whole project command and the background stamp settle independently (ADR-0695). */
+  readonly onProjectInstalled?: (root: string) => void;
+  readonly onInstallSettled?: (root: string, result: InstallStampPromotionResult) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -350,9 +352,9 @@ async function runInstall(
       ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
+        deps.onInstallSettled?.(root, result);
         const reason = installNotKeptReason(result, ctx.cwd);
         if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
-        if (result.status === 'trusted') deps.onInstallKept?.(root);
       },
     });
     return 0;

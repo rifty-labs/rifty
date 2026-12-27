@@ -4,8 +4,8 @@ import {
   projectRelativePath,
   projectRuntimeShellWord,
 } from './internal/node-command.ts';
+import type { RuntimeAcquisition } from './internal/project-runtime-acquisition.ts';
 import type { PreviewHandle, PreviewReadiness } from './preview-readiness.ts';
-import type { ProjectAcquisitionPlan } from './project-materialization.ts';
 import type { ProjectRuntime } from './project-session.ts';
 import {
   type ProjectTerminal,
@@ -17,7 +17,7 @@ import { createPreviewProjectRuntime, projectRuntimeShellLine } from './vite-pro
 interface NodeProjectRuntimeDependencies {
   readonly terminal: ProjectTerminal;
   readonly entryPath: string;
-  readonly acquisition?: ProjectAcquisitionPlan;
+  readonly acquisition?: RuntimeAcquisition;
 }
 
 export interface NodeServerProjectRuntimeDependencies extends NodeProjectRuntimeDependencies {
@@ -30,7 +30,7 @@ export interface NpmDevServerProjectRuntimeDependencies {
   readonly terminal: ProjectTerminal;
   readonly ownerToken: string;
   readonly createPreviewReadiness: () => PreviewReadiness;
-  readonly acquisition?: ProjectAcquisitionPlan;
+  readonly acquisition?: RuntimeAcquisition;
 }
 
 export interface NodeCliProjectRuntimeDependencies extends NodeProjectRuntimeDependencies {
