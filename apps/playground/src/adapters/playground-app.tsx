@@ -32,6 +32,7 @@ import { ScmPanel } from '../components/ScmPanel.tsx';
 import { Splitter } from '../components/Splitter.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
 import type { TerminalDims, TerminalModeHint } from '../components/TerminalPanel.tsx';
+import { waitForTerminalPanel, warmTerminalPanel } from '../components/TerminalSlot.tsx';
 import type { EditorApi, EditorOpenFileOptions } from '../components/editor-host-core.ts';
 import { type EditorTabState, createEditorTabState } from '../components/editor-tab-state.ts';
 import { Icon } from '../components/icons.tsx';
@@ -525,9 +526,10 @@ export function App(props: AppProps) {
     project.unsubscribePreviews();
     project.unsubscribeTerminal();
     terminalWriters.clear();
+    setSessions([]);
     await project.terminal.dispose();
     project.mirror.dispose();
-    setSessions([]);
+    setTerminalFocusEpoch(0);
     setActiveSessionId('');
     setScmSnapshot({ history: [], changes: [] });
     setPreviewPorts([]);
@@ -638,6 +640,7 @@ export function App(props: AppProps) {
     if (projectBusy()) throw new Error('Project transition is already running');
     const app = currentRuntime();
     setProjectBusy(true);
+    void warmTerminalPanel();
     const work = (async () => {
       await disposeBound();
       let context: PlaygroundAppProjectContext | null;
@@ -1184,9 +1187,7 @@ export function App(props: AppProps) {
       flashError('Open a project before creating a terminal');
       return;
     }
-    const created = project.terminal.createSession();
-    project.terminal.select(created.id);
-    setActiveSessionId(created.id);
+    project.terminal.createSession();
     setTerminalFocusEpoch((epoch) => epoch + 1);
   }
 
@@ -1696,10 +1697,7 @@ export function App(props: AppProps) {
               activeSessionId={activeSessionId()}
               terminalFocusEpoch={terminalFocusEpoch()}
               onToggleCollapse={layout.toggleConsole}
-              onSelectSession={(id) => {
-                bound()?.terminal.select(id);
-                setActiveSessionId(id);
-              }}
+              onSelectSession={(id) => bound()?.terminal.select(id)}
               onCreateSession={createTerminal}
               onCloseSession={(id) => {
                 terminalWriters.delete(id);
@@ -1734,9 +1732,10 @@ export function App(props: AppProps) {
                 context={project.context}
                 terminalUi={project.terminal}
                 preview={() => (bound() === project ? agentPreview() : undefined)}
-                showTerminal={() => {
+                showTerminal={(signal) => {
                   if (layout.consoleCollapsed()) layout.toggleConsole();
                   setTerminalFocusEpoch((epoch) => epoch + 1);
+                  return waitForTerminalPanel(signal);
                 }}
                 onClose={() => setChatOpen(false)}
               />

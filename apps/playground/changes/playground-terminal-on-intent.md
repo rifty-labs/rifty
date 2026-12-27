@@ -1,0 +1,1 @@
+- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message in the terminal.

@@ -388,9 +388,13 @@ export function TerminalPanel(props: {
     term.mount(container);
     const mounted = term;
     disposePresenter = props.bindPresenter?.(async (line, execute) => {
-      const result = await mounted.executeLine(line, (submitted) =>
+      // executeLine focuses synchronously, even if the user moved on during import.
+      const keepFocus = props.focusEpoch ? null : document.activeElement;
+      const running = mounted.executeLine(line, (submitted) =>
         execute(submitted, { cols: mounted.cols, rows: mounted.rows }),
       );
+      if (keepFocus instanceof HTMLElement && terminalOwnsFocus()) keepFocus.focus();
+      const result = await running;
       scheduleTerminalBufferRefresh();
       if (result === undefined)
         throw new Error(

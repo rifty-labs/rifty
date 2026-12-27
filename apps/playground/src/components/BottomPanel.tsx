@@ -15,7 +15,8 @@ import type {
   TerminalSessionSnapshot,
 } from '../adapters/playground-terminal-ui.ts';
 import { ProblemsPanel } from './ProblemsPanel.tsx';
-import { type TerminalDims, type TerminalModeHint, TerminalPanel } from './TerminalPanel.tsx';
+import type { TerminalDims, TerminalModeHint } from './TerminalPanel.tsx';
+import { TerminalSlot } from './TerminalSlot.tsx';
 
 export function BottomPanel(props: {
   collapsed: boolean;
@@ -185,7 +186,7 @@ export function BottomPanel(props: {
                 data-session-id={id}
                 data-active={id === props.activeSessionId}
               >
-                <TerminalPanel
+                <TerminalSlot
                   testId={id === props.activeSessionId ? 'terminal' : undefined}
                   active={view() === 'terminal' && id === props.activeSessionId}
                   attach={(write) => props.attach(id, write)}
