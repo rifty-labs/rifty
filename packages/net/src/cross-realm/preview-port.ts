@@ -17,6 +17,8 @@ export interface PreviewDispatchStruct {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Uint8Array | null;
+  /** What the browser asks for; a file to save is a navigation to `''`. */
+  readonly browser?: { readonly mode: string; readonly destination: string } | undefined;
 }
 
 export interface CrossRealmPortHandler extends PortHandler {
@@ -52,7 +54,7 @@ export function bridgeCrossRealmPreview(
   loaded.catch(() => {});
 
   const send = async (
-    { url, method, body }: Omit<PreviewDispatchStruct, 'headers'>,
+    { url, method, body, browser }: Omit<PreviewDispatchStruct, 'headers'>,
     headers: Iterable<[string, string]>,
     toWorker: boolean,
     signal = new AbortController().signal,
@@ -80,7 +82,9 @@ export function bridgeCrossRealmPreview(
       const html = response.body !== null && mediaType(response.headers) === 'text/html';
       // The page's own `httpGet` decodes for itself, as in Node.
       if (toWorker || html) response = withoutCoding(response);
-      return html ? withPageScript(response, port, prefix) : response;
+      // A file is saved without the script.
+      const saves = browser?.mode === 'navigate' && browser.destination === '';
+      return html && !saves ? withPageScript(response, port, prefix) : response;
     } catch (err) {
       // The server's connection ends with an answer nobody reads.
       response?.body?.cancel().catch(() => {});
