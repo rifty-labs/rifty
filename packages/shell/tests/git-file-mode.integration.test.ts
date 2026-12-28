@@ -70,6 +70,32 @@ it('a mode staged then undone is modified twice', async () => {
   expect(git.said[1]).toMatchObject({ out: 'MM script.sh\n' });
   expect(rifty).toEqual(git);
 });
+it.each(['-m', '-am'])('a staged mode undone on disk through commit %s', async (flag) => {
+  const { git, rifty } = await session(
+    (r) => chmod(r).git('add', path).chmod(path, 0o644),
+    [
+      ['status', '--short'],
+      ['diff'],
+      ['diff', '--staged'],
+      ['commit', flag, 'publish'],
+      ['status', '--short'],
+    ],
+  );
+  expect(git.said[0]).toMatchObject({ out: 'MM script.sh\n' });
+  expect(git.said[1]).toMatchObject({
+    out: expect.stringContaining('old mode 100755\nnew mode 100644'),
+  });
+  expect(git.said[2]).toMatchObject({
+    out: expect.stringContaining('old mode 100644\nnew mode 100755'),
+  });
+  expect(git.said[3]).toMatchObject({ code: flag === '-m' ? 0 : 1 });
+  expect(rifty).toEqual(git);
+});
+it('a mode-only edit in diff <rev> and its summary forms', async () => {
+  const { git, rifty } = await session(chmod, [['diff', 'main'], ...lists('main')]);
+  expect(git.said[1]).toMatchObject({ out: 'script.sh\n' });
+  expect(rifty).toEqual(git);
+});
 it('worktree and staged patches with only a mode change', async () => {
   const { git, rifty } = await session(chmod, [
     ['diff'],

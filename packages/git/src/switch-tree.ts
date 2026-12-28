@@ -138,7 +138,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     for (const { path, oid, mode } of index.entries) staged.set(path, { oid, mode });
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
-  // `git init` here writes `filemode = false`: with `-f` the bit is put right all the same.
+  // A forced checkout restores the indexed mode even with core.fileMode=false.
   const fileMode = force || (await tracksFileMode(fs, dir));
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
