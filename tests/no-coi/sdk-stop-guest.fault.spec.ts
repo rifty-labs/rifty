@@ -1108,9 +1108,7 @@ for (const caller of callers)
   });
 
 for (const caller of callers)
-  test(`${caller}(): an install in flight ends as on main, its stamp too`, async ({
-    page,
-  }) => {
+  test(`${caller}(): an install in flight ends as on main, its stamp too`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
     // Its outcome as on main; the stamp's ENOENT is the held storage's fence's too, as on main. The

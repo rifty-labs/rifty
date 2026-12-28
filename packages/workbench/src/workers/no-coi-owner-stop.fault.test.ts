@@ -1,4 +1,5 @@
 // The stop over the shipped replica store; only the native OPFS handles are supplied (ADR-0697).
+import { untilNoIoRequest as untilQuiet } from '@riftydev/runtime-js/internal';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { expect, it, vi } from 'vitest';
 import { nativeReplica } from './native-replica.test-fixture.ts';
@@ -24,6 +25,7 @@ it('in its turn only fs answers reach the page and the servers end; past the tur
   const dying: unknown[] = [];
   ownGuest({
     stopServing: () => steps.push('serving ends'),
+    untilQuiet,
     stopGuest: () => {
       steps.push('dies');
       try {
@@ -57,6 +59,7 @@ it('in its turn only fs answers reach the page and the servers end; past the tur
   // A program that installs after the death dies as it installs.
   ownGuest({
     stopServing: () => steps.push('later serving'),
+    untilQuiet,
     stopGuest: () => steps.push('later'),
   });
   expect(steps).toEqual(['serving ends', 'dies', 'later']);
@@ -76,7 +79,11 @@ it('a stop ahead of the program seals the store all the same; one that installs 
   const { createNoCoiInstallContext: compose } = await import('./no-coi-install-context.ts');
   const death = stopOwner(compose().applicationFs);
   const steps: string[] = [];
-  ownGuest({ stopServing: () => steps.push('serving ends'), stopGuest: () => steps.push('dies') });
+  ownGuest({
+    stopServing: () => steps.push('serving ends'),
+    untilQuiet,
+    stopGuest: () => steps.push('dies'),
+  });
   expect(steps).toEqual(['serving ends']);
   await death;
   expect(steps).toEqual(['serving ends', 'dies']);

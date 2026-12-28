@@ -26,6 +26,7 @@ import {
   openCommandStdio,
   runNodeEntry,
   takeUnhandledRejection,
+  untilNoIoRequest,
 } from '@riftydev/runtime-js/internal';
 import {
   createRuntimeProgram,
@@ -77,7 +78,16 @@ export function install(list: NoCoiOwnerProgramList) {
   installHostAsyncKeepalive();
   const stopServing = () => list.net?.stopServing();
   const stopGuest = () => killGuest(list.net);
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net, stopServing, stopGuest };
+  return {
+    runtime,
+    vmEngine,
+    runBin,
+    runScriptChild,
+    net: list.net,
+    stopServing,
+    untilQuiet: untilNoIoRequest,
+    stopGuest,
+  };
 }
 
 /** ADR-0697: as a child realm's at its death, its effects unwind (the store's flush stays). */

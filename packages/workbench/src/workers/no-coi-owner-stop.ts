@@ -6,10 +6,7 @@
  * flight (what it began lands); then the store takes no more writes and the flush follows. The
  * Worker runs on only for the flush; the page ends it, also at its total bound.
  */
-import {
-  stopNoCoiChildRequests,
-  untilNoIoRequest,
-} from '@riftydev/runtime-js/internal/runtime-worker-boot';
+import { stopNoCoiChildRequests } from '@riftydev/runtime-js/internal/runtime-worker-boot';
 import type { FsSync } from '@riftydev/vfs';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -17,6 +14,8 @@ declare const self: DedicatedWorkerGlobalScope;
 interface OwnerGuest {
   /** Its servers, claims and connections end; it runs on. */
   stopServing(): void;
+  /** Settles at its first turn with no fs request of its own in flight (`untilNoIoRequest`). */
+  untilQuiet(): Promise<void>;
   stopGuest(): void;
 }
 
@@ -52,7 +51,8 @@ export function stopOwner(store: FsSync): Promise<void> {
   if (typeof seal.closeAll !== 'function') throw new TypeError('the realm store has no seal');
   stopNoCoiChildRequests();
   guest?.stopServing();
-  death = untilNoIoRequest().then(() => {
+  // No program yet: none has a request to wait for.
+  death = (guest ? guest.untilQuiet() : Promise.resolve()).then(() => {
     seal.closeAll();
     died = true;
     guest?.stopGuest();

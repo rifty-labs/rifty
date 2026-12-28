@@ -50,7 +50,6 @@ export {
   noCoiSandboxId,
   stopNoCoiChildRequests,
 } from './ipc/no-coi-child-transport.ts';
-export { untilNoIoRequest } from './builtins/fs-io-submitted.ts';
 export { validateCommandInput, validateProjectOptions } from './host-project-inputs.ts';
 export {
   claimSandboxToolchainResidentTransition,
