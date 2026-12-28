@@ -52,6 +52,9 @@ export interface PreviewPanelEntry {
   readonly source: 'dev-server' | 'preview' | 'node';
 }
 
+const sameEntry = (a: PreviewPanelEntry, b: PreviewPanelEntry): boolean =>
+  a.port === b.port && a.url === b.url && a.label === b.label && a.source === b.source;
+
 export interface PreviewPanelTarget {
   readonly url: string;
   readonly frame: HTMLIFrameElement;
@@ -103,19 +106,13 @@ export function PreviewPanel(props: {
   const [frameEpoch, setFrameEpoch] = createSignal(0);
   let frame: HTMLIFrameElement | undefined;
 
-  const entries = createMemo<readonly PreviewPanelEntry[]>(() => props.ports?.() ?? []);
-  // The same entry of a later snapshot is no change: the frame stays.
+  // An entry that a later snapshot repeats stays the same object: its option and the frame stay.
+  const entries = createMemo<readonly PreviewPanelEntry[]>(
+    (was) => (props.ports?.() ?? []).map((entry) => was.find((e) => sameEntry(e, entry)) ?? entry),
+    [],
+  );
   const selectedEntry = createMemo<PreviewPanelEntry | undefined>(
     () => entries().find((entry) => entry.port === port()) ?? entries().at(-1),
-    undefined,
-    {
-      equals: (a, b) =>
-        a === b ||
-        (a?.port === b?.port &&
-          a?.url === b?.url &&
-          a?.label === b?.label &&
-          a?.source === b?.source),
-    },
   );
   /** By URL, what a live port answered at `/`: a page (HTML, 2xx or 3xx) or not. */
   const [answers, setAnswers] = createSignal<ReadonlyMap<string, boolean>>(new Map());
@@ -145,8 +142,8 @@ export function PreviewPanel(props: {
   createEffect(() => {
     const live = entries();
     if (manualPort !== null && !live.some((e) => e.port === manualPort)) manualPort = null;
-    const candidates = previewCandidates(live, answers());
-    const next = manualPort ?? reconcileSelectedPort(candidates, port(), knownPorts);
+    const candidates = manualPort === null ? previewCandidates(live, answers()) : live;
+    const next = reconcileSelectedPort(candidates, port(), knownPorts, manualPort);
     knownPorts = new Set(candidates.map((e) => e.port));
     if (next !== port()) setPort(next);
   });

@@ -121,6 +121,8 @@ PTY admission, and `previewScope`. Kernel owns no preview route or port claim;
 the existing PreviewRegistry remains that authority. Old process/scope events
 cannot clear a successor.
 
+> **Specified (2026-12-28):** a port's owner is its process, not the command: a command's processes list theirs side by side, and the kernel's report of an end removes that process's alone.
+
 ## Consequences
 
 - Recursive Workers have truthful owner-visible identities, shared VFS

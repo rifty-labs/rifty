@@ -1,27 +1,38 @@
 /** `ready` is the first port that answers; the host finds the page in `session.previews`. */
-import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import { type Page, expect, test } from '@playwright/test';
+import { registryLockFile } from '../registry-locks/locks.ts';
+import {
+  bootOwner,
+  closeOwner,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 const API = 3001;
 const PAGE = 5173;
-// The page opens only when asked for: `ready` cannot have waited for it.
-const SERVER = `import http from 'node:http';
-const page = http.createServer((_, res) => {
+const HTTP = "import http from 'node:http';\n";
+const page = `const page = http.createServer((_, res) => {
   res.setHeader('content-type', 'text/html');
   res.end('<h1>page</h1>');
 });
-http.createServer((req, res) => {
-  if (req.url === '/open') page.listen(${PAGE});
-  if (req.url === '/close') page.close();
+`;
+// The page opens and closes only when asked to: `ready` cannot have waited for it.
+const api = (open: string, close: string) => `http.createServer((req, res) => {
+  if (req.url === '/open') ${open};
+  if (req.url === '/close') ${close};
   res.statusCode = 404;
   res.setHeader('content-type', 'application/json');
   res.end('{}');
 }).listen(${API});
 `;
 
-test('a project is ready at its API, and its session lists the page beside it', async ({
-  page,
-}) => {
+async function boot(
+  page: Page,
+  files: Readonly<Record<string, string>>,
+  dev = 'node server.js',
+  dependencies: Readonly<Record<string, string>> = {},
+): Promise<void> {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-session-previews',
@@ -32,15 +43,38 @@ test('a project is ready at its API, and its session lists the page beside it', 
       starterId: 'session-previews',
       templateId: 'browser-unit:session-previews',
       files: {
-        '/package.json':
-          '{"private":true,"type":"module","scripts":{"dev":"node server.js"},"dependencies":{}}',
-        '/server.js': SERVER,
+        '/package.json': JSON.stringify({
+          private: true,
+          type: 'module',
+          scripts: { dev },
+          dependencies,
+        }),
+        ...files,
       },
-      dependencies: {},
+      dependencies,
       firstMaterialization: { kind: 'install' },
     },
   });
-  try {
+}
+
+test.afterEach(({ page }) => closeOwner(page));
+
+for (const [where, files] of [
+  ['in its process', { '/server.js': HTTP + page + api(`page.listen(${PAGE})`, 'page.close()') }],
+  [
+    'in a child process',
+    {
+      '/server.js': `${HTTP}import { spawn } from 'node:child_process';
+let child;
+${api("child = spawn('node', ['page.js'], { stdio: 'inherit' })", 'child.kill()')}`,
+      '/page.js': `${HTTP}${page}page.listen(${PAGE});`,
+    },
+  ],
+] as const)
+  test(`a project is ready at its API, and its session lists the page ${where}`, async ({
+    page,
+  }) => {
+    await boot(page, files);
     const seen = await page.evaluate(
       async ({ fixtureUrl, api }) => {
         type Previews = readonly { readonly port: number; readonly url: string }[];
@@ -55,9 +89,11 @@ test('a project is ready at its API, and its session lists the page beside it', 
           changed();
         });
         const until = async (ports: string) => {
+          const late = AbortSignal.timeout(20_000);
           while (String(list.map(({ port }) => port)) !== ports)
-            await new Promise<void>((resolve) => {
+            await new Promise<void>((resolve, reject) => {
               changed = resolve;
+              late.onabort = () => reject(new Error(`no ${ports} in ${JSON.stringify(lists)}`));
             });
         };
         const ready = await run().ready;
@@ -80,7 +116,35 @@ test('a project is ready at its API, and its session lists the page beside it', 
       same: true,
       lists: [[], [API], [API, PAGE], [API]],
     });
-  } finally {
-    await closeOwner(page);
-  }
+  });
+
+test('a server nodemon starts again on another port leaves nothing of its first', async ({
+  page,
+}) => {
+  const server = (port: number) =>
+    `${HTTP}http.createServer((_, res) => res.end('${port}')).listen(${port});`;
+  await page.route('**/npm-registry/**', (route) => route.continue());
+  await page.route('**/npm-tarballs/**', (route) => route.continue());
+  await boot(
+    page,
+    { ...registryLockFile('/package-lock.json', 'nodemon-3.1.14'), '/main.js': server(4397) },
+    'nodemon --legacy-watch --no-stdin --no-update-notifier main.js',
+    { nodemon: '3.1.14' },
+  );
+  await page.evaluate(async (fixtureUrl) => {
+    const fixture = await import(/* @vite-ignore */ fixtureUrl);
+    const { previews, run } = fixture.currentProject();
+    const lists = document.body.appendChild(document.createElement('pre'));
+    lists.id = 'lists';
+    previews.subscribe((next: readonly { readonly port: number }[]) =>
+      lists.append(`[${next.map(({ port }) => port)}]`),
+    );
+    await run().ready;
+  }, sealedWorkbenchFixtureUrl);
+  const lists = page.locator('#lists');
+  await expect(lists).toHaveText('[][4397]');
+  await writeOwnerFile(page, '/scratch/main.js', server(4396));
+  await expect(lists).toHaveText('[][4397][][4396]', { timeout: 30_000 });
+  expect(await page.evaluate(async () => (await fetch('/preview/4396/')).text())).toBe('4396');
+  await expect(lists).toHaveText('[][4397][][4396]');
 });

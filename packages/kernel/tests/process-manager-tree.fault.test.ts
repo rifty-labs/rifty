@@ -937,6 +937,38 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
   });
 
   it.each(['settle', 'peer-death'] as const)(
+    'refuses the ports a process reports after its %s',
+    async (terminal) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('nodemon', workerSpec('nodemon'));
+      if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+      const controls: ProcessListeningControl[] = [];
+      owner.onListeningControl((control) => controls.push(control));
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const payload = { command: 'node', ppid: owner.pid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      const listening = { pid, ports: [3000], previewScope: 'first-run' };
+      await callProcessRpc(caller, 'process.listening', listening);
+      await callProcessRpc(
+        caller,
+        `process.${terminal}`,
+        terminal === 'settle' ? { pid, code: 0, signal: null } : { pid, message: 'closed' },
+      );
+
+      const late = await callProcessRpc(caller, 'process.listening', listening);
+      expect(late.ok).toBe(false);
+      expect(late.error?.message).toContain(`PID ${pid} has no matching remote owner`);
+      expect(controls).toEqual([listening, { pid, ports: [] }]);
+      owner.kill();
+    },
+  );
+
+  it.each(['settle', 'peer-death'] as const)(
     'releases the owner barrier when a %s listening-removal listener throws',
     async (terminal) => {
       const manager = new ProcessManager();
