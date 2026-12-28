@@ -182,11 +182,11 @@ export async function pushRefs(
       ...(old === undefined ? {} : { old }),
     });
   }
-  const transmit = async (ranHook: boolean) => {
+  const transmit = async () => {
     // HTTP resolves moving names again after pre-push, but the report and tracking
     // refs use the original ids. Check all names before the first send.
     const changed = new Map<string, string>();
-    if (ranHook) {
+    if (input.withPrePush) {
       for (const ref of judged) {
         if (!ref.src || ref.status === 'rejected' || ref.status === 'up-to-date') continue;
         const prior = updates.get(ref.dst)!;
@@ -214,7 +214,7 @@ export async function pushRefs(
     }
     return refs;
   };
-  return input.withPrePush ? input.withPrePush(judged, transmit) : transmit(false);
+  return input.withPrePush ? input.withPrePush(judged, transmit) : transmit();
 }
 
 /** isomorphic-git writes `refs/remotes/<remote>/…` whatever was pushed and wherever to. */

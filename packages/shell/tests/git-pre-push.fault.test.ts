@@ -209,6 +209,28 @@ describe.skipIf(!gitHttpBackendAvailable())('pre-push over HTTP', () => {
     ]);
     expect(syncMirror().existsSync(hook)).toBe(true);
   });
+  // git too names what arrived before it reports a local write that failed.
+  it.each([
+    ['without a hook', undefined, 1],
+    ['with a hook', 'exit 0', 2],
+  ])(
+    'the owner fails once the push is out, %s: what arrived is said first [fault: lossy-aggregate]',
+    async (_, body, fails) => {
+      let turns = 0;
+      const r = await setup(body, async (_intents, apply) => {
+        const value = await apply();
+        if (++turns === fails) throw new Error('publication failed');
+        return value;
+      });
+      const sent = await r.shell.run('git push -u origin main');
+      expect(sent.exitCode).toBe(1);
+      expect(sent.stderr).toBe(
+        `To ${r.url}\n   ${r.a.slice(0, 7)}..${r.b.slice(0, 7)}  main -> main\ngit: publication failed\n`,
+      );
+      expect(r.remote()).toBe(r.b);
+      expect((await r.shell.run('git config branch.main.remote')).stdout).toBe('origin\n');
+    },
+  );
   it('a moved tag is resolved again but an explicit object name stays fixed [fault: torn-state]', async () => {
     const r = await setup('git tag -f v1 third && git reset --soft third');
     expect((await r.shell.run('git tag v1')).exitCode).toBe(0);

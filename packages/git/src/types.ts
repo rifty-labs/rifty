@@ -168,7 +168,7 @@ export interface PushArgs extends PushTarget {
   /** Run once after discovery, before any write. Call send inside the owner's write guard. */
   withPrePush?: (
     refs: readonly Readonly<PushedRef>[],
-    send: (ranHook: boolean) => Promise<PushedRef[]>,
+    send: () => Promise<PushedRef[]>,
   ) => Promise<PushedRef[]>;
   onMessage?: (line: string) => void;
 }

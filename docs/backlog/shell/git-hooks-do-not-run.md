@@ -32,3 +32,4 @@ Control panel (`playground-session-tools-owner.ts`), and a `core.hooksPath` set 
 `[include]`d file. And a `pre-push` that appears while a push without one reads the remote's refs: git 2.53
 runs it. In Workbench the owner's queue puts that write after the push; without a queue (`createSandbox`
 no-COI, a bare `Shell`) the push goes unchecked, if the program writes the hook beside its own push.
+A `pre-push` that makes a repository of the caller's directory (`git init` there): git sends, rifty refuses, 128.

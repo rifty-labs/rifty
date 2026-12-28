@@ -17,6 +17,8 @@ code: [packages/shell/src/commands/_git-push.ts, packages/git/src/git-push.ts, p
   addresses (git writes to each).
 - `origin/x` is written as `refs/remotes/origin/x` also where `remote.origin.fetch` places it elsewhere. A
   stale `origin/a` in the way of `origin/a/b`: the ref arrives, the command ends with 128, git's with 0.
+  The same where the write of `refs/remotes/origin/x` fails: only the error is printed, not the ref that
+  arrived, which git names first.
 - isomorphic-git's `push` takes one ref, so three refs are three requests. `--atomic` needs one;
   a server hook that counts refs sees one at a time.
 - `<id of a tag object>:t2` gets the advice for a commit. `@~1:refs/heads/b` matches nothing here.

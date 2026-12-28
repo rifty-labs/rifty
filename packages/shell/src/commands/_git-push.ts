@@ -161,25 +161,28 @@ function rowOf({ src, dst, oid = '', old = '', status, reason }: PushedRef, porc
 class GuardRejected extends Error {}
 class HookRejected extends Error {}
 
-/** The guard is free while a hook may start another writer. */
-function pushGuard(ctx: CommandContext, root: string, vfs: Vfs) {
+/** The guard is free while a hook may start another writer. `late`: it failed, the work was done. */
+function pushGuard(ctx: CommandContext, root: string, vfs: Vfs, late: GuardRejected[]) {
   const path = joinPath(commandFileSystem(ctx).realpathSync(root), '.git');
   return async <T>(apply: () => Promise<T>): Promise<T> => {
-    let result: { value: T } | { error: unknown };
+    let result: { value: T } | { error: unknown } | undefined;
+    let rejected: GuardRejected | undefined;
     try {
-      result = await guardVfsMutations(ctx.mutationGuard, [{ kind: 'write', path }], async () => {
+      await guardVfsMutations(ctx.mutationGuard, [{ kind: 'write', path }], async () => {
         try {
           ctx.signal?.throwIfAborted();
           if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
             throw new GitUsageError('repository root changed while waiting to push', 128);
-          return { value: await apply() };
+          result = { value: await apply() };
         } catch (error) {
-          return { error };
+          result = { error };
         }
       });
     } catch (cause) {
-      throw new GuardRejected('push refused by owner', { cause });
+      rejected = new GuardRejected('push refused by owner', { cause });
     }
+    if (!result) throw rejected;
+    if (rejected) late.push(rejected);
     if ('error' in result) throw result.error;
     return result.value;
   };
@@ -219,11 +222,10 @@ async function push(
     if (hook)
       input.withPrePush = async (refs, send) => {
         ctx.signal?.throwIfAborted();
-        const ran = hook(to, refs);
-        const passed = await ran;
+        const passed = await hook(to, refs);
         ctx.signal?.throwIfAborted();
         if (passed === false) throw new HookRejected();
-        return guard(() => send(!!ran));
+        return guard(send);
       };
     const run = () => g.push(input).catch((error: unknown) => ({ error }));
     return { plan, branch, to, url, result: hook ? run : await run() };
@@ -323,7 +325,10 @@ export async function doPush(
   programs?: EnvPrograms,
 ): Promise<number> {
   try {
-    return await push(g, args, ctx, root, pushGuard(ctx, root, vfs), programs);
+    const late: GuardRejected[] = [];
+    const code = await push(g, args, ctx, root, pushGuard(ctx, root, vfs, late), programs);
+    if (late[0]) throw late[0];
+    return code;
   } catch (raw) {
     if (raw instanceof GuardRejected) throw raw.cause;
     if (ctx.signal?.aborted) return 130;
