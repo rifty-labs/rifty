@@ -384,5 +384,5 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `sandbox-capability-report.test.ts`, `check-sandbox-support.test.ts` (its refusal is the storage owner's).
   Bytes (`main` + #1877 → this, clean trees): file names same in each entry's static closure, stock
   and set; page +1,707 min / +500 gzip (all in `page.js`, most of it the report table), toolchain
-  Worker +29 / +2 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
+  Worker +29 / +2, the set's +6 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
   +1,705 / +511 (25,276 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
