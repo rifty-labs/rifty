@@ -1,0 +1,1 @@
+- no-COI: an uncaught error (or an `exit()`) of what `runtime.eval` or an ended program left behind is reported and no longer hangs the shell line that runs; a `runtime.eval` still running when a command replaces the Worker fails with `SandboxWorkerReplacedError`.
