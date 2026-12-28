@@ -491,7 +491,7 @@ function spawnViaSameRealm(
   const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
-  const env = snapshotChildEnvironment(opts.env, parent.env);
+  const env = snapshotChildEnvironment(opts.env, parent.env, true);
   const execution = buildChildExecutionPlan(parent.cwd, opts.cwd, args[0]);
   const resolvedArgs =
     execution.entryPath === undefined ? args.slice() : [execution.entryPath, ...args.slice(1)];
@@ -526,8 +526,6 @@ function spawnViaSameRealm(
   );
 
   wiring.handle = handle;
-  handle.on('stdout', pushInto(stdout));
-  handle.on('stderr', pushInto(stderr));
   const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,
@@ -537,13 +535,13 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  for (const [source, target] of [
-    [stdout, stdio.stdout],
-    [stderr, stdio.stderr],
+  for (const [name, source, target] of [
+    ['stdout', stdout, stdio.stdout],
+    ['stderr', stderr, stdio.stderr],
   ] as const) {
-    if (!target) continue;
-    source.on('data', (chunk) => target.write(chunk));
-    if (target.hold) source.once('close', target.hold());
+    // At once: both outputs can be one file, in the order the child wrote.
+    handle.on(name, target ? (chunk) => target.write(chunk) : pushInto(source));
+    if (target?.hold) source.once('close', target.hold());
   }
   return child;
 }

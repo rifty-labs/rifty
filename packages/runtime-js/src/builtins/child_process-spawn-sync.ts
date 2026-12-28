@@ -108,20 +108,17 @@ function killSignalName(signal: unknown): string {
 
 /** The stdio plan of `spawn`; a number names this process's own fd. */
 function stdioPlan(stdio: unknown): WorkerStdioPlan {
-  const own = activeProcessStdio();
-  let entries = stdio;
-  if (Array.isArray(stdio)) {
-    if (stdio.includes('ipc')) {
-      throw Object.assign(new Error('IPC cannot be used with synchronous forks'), {
-        code: 'ERR_IPC_SYNC_FORK',
-      });
-    }
-    entries = stdio.map((entry: unknown, fd) => {
-      if (entry === 0 && fd === 0) return 'inherit';
-      return fd > 0 && entry === 1 ? own.stdout : fd > 0 && entry === 2 ? own.stderr : entry;
+  if (Array.isArray(stdio) && stdio.includes('ipc')) {
+    throw Object.assign(new Error('IPC cannot be used with synchronous forks'), {
+      code: 'ERR_IPC_SYNC_FORK',
     });
   }
-  const plan = resolveWorkerStdio((entries || 'pipe') as SpawnStdio, own, false, false);
+  const plan = resolveWorkerStdio(
+    (stdio || 'pipe') as SpawnStdio,
+    activeProcessStdio(),
+    false,
+    false,
+  );
   if (plan.stdin && !inheritedStdin(plan.stdin)) {
     throw new NotImplementedError(
       'child_process.spawnSync.stdio',
