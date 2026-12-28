@@ -173,13 +173,10 @@ export async function history(
       into.push(entry);
       return;
     }
-    const [parent] = entry.commit.parent;
-    if (parent && commits.get(parent)?.tree === entry.commit.tree) return;
-    const changes = await input.select(entry.oid, entry.commit.parent, async (filepath) => {
-      const path = pathOf(filepath);
-      const old = parent ? (await read(parent)).tree : EMPTY_TREE;
-      return [await lookUp(old, path), await lookUp(entry.commit.tree, path)];
-    });
+    const { parent } = entry.commit;
+    const changes = await input.select(entry.oid, parent, async (oid, filepath) =>
+      lookUp((await read(oid)).tree, pathOf(filepath)),
+    );
     if (changes.length) into.push({ ...entry, changes });
   };
   const asked = (entries: HistoryEntry[]) => entries.slice(skip, skip + depth);

@@ -14,14 +14,15 @@ export async function shallowText(repo: Repo): Promise<string> {
   return String((await readShallow(repo)) || '');
 }
 
-export async function isShallow(repo: Repo): Promise<boolean> {
-  const text = await readShallow(repo);
-  if (text === false) return false;
-  for (const line of String(text).match(/[^\n]*\n|[^\n]+$/g) ?? [])
+/** git reads them as having no parents, also where one is here. */
+export async function shallowCommits(repo: Repo): Promise<Set<string>> {
+  const text = await shallowText(repo);
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? [])
     if (!/^[a-f0-9]{40}/i.test(line)) throw new Error(`bad shallow line: ${line}`);
-  return true;
+  return new Set(text.toLowerCase().match(/^[0-9a-f]{40}/gm));
 }
 
-/** git reads them as having no parents, also where one is here. */
-export const shallowCommits = async (repo: Repo): Promise<Set<string>> =>
-  new Set((await shallowText(repo)).match(/[0-9a-f]{40}/g));
+export async function isShallow(repo: Repo): Promise<boolean> {
+  await shallowCommits(repo);
+  return (await readShallow(repo)) !== false;
+}

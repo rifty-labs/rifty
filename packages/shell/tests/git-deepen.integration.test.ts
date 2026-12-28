@@ -60,6 +60,22 @@ it.runIf(gitHttpBackendAvailable()).each([true, false])(
   },
 );
 
+it.runIf(gitHttpBackendAvailable())('fetch --deepen takes away an empty shallow file', async () => {
+  const { server, port } = await startGitServer(root);
+  try {
+    installMemoryFs();
+    const shell = new Shell({ cwd: '/', env: ENV });
+    await shell.run(`git clone http://localhost:${port}/base/.git r`);
+    const asked = 'git rev-parse --is-shallow-repository';
+    const res = await shell.run(
+      `cd r && touch .git/shallow && ${asked} && git fetch --deepen=1 && ${asked}`,
+    );
+    expect([res.exitCode, res.stdout]).toEqual([0, 'true\nfalse\n']);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 it.each(['', 'bad\n'])('rev-parse checks a shallow file containing %j', async (text) => {
   const { git, rifty } = await session(
     (r) => r.write('.git/shallow', text),

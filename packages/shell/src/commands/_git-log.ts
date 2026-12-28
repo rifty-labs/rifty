@@ -371,6 +371,7 @@ export async function doLog(
     const page = await pageOf(g, ctx);
     const counted = plan.changes.names === undefined;
     let selection: LogOptions['changes'];
+    let mostSkipped = 0;
     const filter = filterNames(plan.filter);
     if (filter || plan.follow) {
       if (reverse) throw new NotImplementedError('git.log.reverse-filter');
@@ -384,7 +385,7 @@ export async function doLog(
         renameEmpty: !plan.noRenameEmpty,
         mergeDiff: !!firstParent && !plan.noMergeDiff,
         select(files, skipped) {
-          warnSkipped(ctx, skipped);
+          mostSkipped = Math.max(mostSkipped, skipped);
           return filter?.(files) ?? files;
         },
       };
@@ -396,13 +397,11 @@ export async function doLog(
         return namesText(selected, plan.changes.names, page, plan.z);
       if (selected?.some((f) => f.oldPath !== undefined))
         throw new NotImplementedError('git.log.rename-stat');
-      const files = await g.changedFiles(
-        parents[0],
-        oid,
-        selected?.map((f) => f.filepath) ?? mapped,
-        counted,
-      );
-      return changesText(files, plan.changes, page, plan.z);
+      const names = selected?.map((f) => f.filepath);
+      const files = await g.changedFiles(parents[0], oid, names ?? mapped, counted);
+      // As a pathspec a name also takes what is under it: `a` that became `a/b`.
+      const shown = names ? files.filter((f) => names.includes(f.filepath)) : files;
+      return changesText(shown, plan.changes, page, plan.z);
     };
     const entries = await g
       .log({
@@ -414,6 +413,7 @@ export async function doLog(
         ...(firstParent ? { firstParent } : {}),
         ...(merges || noMerges ? { merges: merges === true } : {}),
       })
+      .finally(() => warnSkipped(ctx, mostSkipped))
       .catch(async (error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;
         const { lost, child, why, listed } = error as LostHistoryError<LogEntry>;

@@ -50,8 +50,28 @@ function spans(bytes: Uint8Array) {
   return { counts, size: bytes.length };
 }
 
+const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);
+
+/** Of two files, in percent. */
+function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {
+  if (farInSize(a.size, b.size)) return 0;
+  let bytes = 0;
+  for (const [span, count] of a.counts) bytes += Math.min(count, b.counts.get(span) ?? 0);
+  return (100 * bytes) / Math.max(a.size, b.size);
+}
+
 const regular = (b: BlobRef) => (b.mode & 0o170000) === 0o100000;
 const sameName = (a: BlobRef, b: BlobRef) => basename(a.filepath) === basename(b.filepath);
+const sameContent = (a: BlobRef, b: BlobRef) =>
+  a.oid === b.oid && (a.mode === b.mode || (regular(a) && regular(b)));
+
+interface Match {
+  src: BlobRef;
+  dst: BlobRef;
+  score: number;
+  name: number;
+}
+const better = (a: Match, b: Match) => b.score - a.score || b.name - a.name;
 
 export interface StagedNames {
   files: ChangedName[];
@@ -100,11 +120,7 @@ export async function stagedNames(
     byId.set(src.oid, list);
   }
   for (const dst of added) {
-    const choices = byId
-      .get(dst.oid)
-      ?.filter(
-        (src) => deleted.has(src) && (src.mode === dst.mode || (regular(src) && regular(dst))),
-      );
+    const choices = byId.get(dst.oid)?.filter((src) => deleted.has(src) && sameContent(src, dst));
     const best = choices?.find((src) => sameName(src, dst)) ?? choices?.[0];
     if (best) rename(best, dst, 100);
   }
@@ -116,15 +132,6 @@ export async function stagedNames(
     const value = spans(await read(oid));
     cache.set(oid, value);
     return value;
-  }
-  async function similarity(src: BlobRef, dst: BlobRef) {
-    const a = await measure(src);
-    const b = await measure(dst);
-    const size = Math.max(a.size, b.size);
-    if (Math.min(a.size, b.size) * 2 < size) return 0;
-    let bytes = 0;
-    for (const [span, count] of a.counts) bytes += Math.min(count, b.counts.get(span) ?? 0);
-    return (100 * bytes) / size;
   }
   function unique(files: Set<BlobRef>) {
     const names = new Map<string, BlobRef | undefined>();
@@ -138,17 +145,10 @@ export async function stagedNames(
   for (const [name, src] of unique(deleted)) {
     const dst = targets.get(name);
     if (!src || !dst || !regular(src) || !regular(dst)) continue;
-    const score = await similarity(src, dst);
+    const score = similarity(await measure(src), await measure(dst));
     if (score >= 75) rename(src, dst, score);
   }
 
-  interface Match {
-    src: BlobRef;
-    dst: BlobRef;
-    score: number;
-    name: number;
-  }
-  const better = (a: Match, b: Match) => b.score - a.score || b.name - a.name;
   const candidates: Match[] = [];
   const skipped =
     limit > 0 && added.size * deleted.size > limit * limit ? Math.max(added.size, deleted.size) : 0;
@@ -158,7 +158,7 @@ export async function stagedNames(
     const best: Match[] = [];
     for (const src of deleted) {
       if (!regular(src)) continue;
-      const score = await similarity(src, dst);
+      const score = similarity(await measure(src), await measure(dst));
       if (score >= 50) best.push({ src, dst, score, name: Number(sameName(src, dst)) });
     }
     candidates.push(...best.sort(better).slice(0, 4));
@@ -169,7 +169,45 @@ export async function stagedNames(
   return finish(0);
 }
 
-/** --follow changes the path for the next diff even if the rename itself is filtered out. */
+/** Where --follow takes an added file from: measured, git does not choose as it does for a rename. */
+async function sourceOf(
+  dst: BlobRef,
+  gone: BlobRef[],
+  kept: BlobRef[],
+  read: (oid: string) => Promise<Uint8Array>,
+  limit: number,
+): Promise<ChangedName> {
+  const from = (src: BlobRef, score: number): ChangedName => ({
+    filepath: dst.filepath,
+    oldPath: src.filepath,
+    status: `${gone.includes(src) ? 'R' : 'C'}${String(Math.floor(score)).padStart(3, '0')}`,
+  });
+  const all = [...gone, ...kept].sort((a, b) => byBytes(a.filepath, b.filepath));
+  const rank = (src: BlobRef) => Number(sameName(src, dst)) + Number(gone.includes(src));
+  const [exact] = all.filter((src) => sameContent(src, dst)).sort((a, b) => rank(b) - rank(a));
+  if (exact) return from(exact, 100);
+  if (!regular(dst)) return { filepath: dst.filepath, status: 'A' };
+  const target = spans(await read(dst.oid));
+  for (const [sources, compared] of [
+    [gone, gone.length],
+    [kept, all.length],
+  ] as const) {
+    if (limit > 0 && compared > limit * limit) break;
+    const matches: Match[] = [];
+    for (const src of sources) {
+      if (!regular(src)) continue;
+      const bytes = await read(src.oid);
+      // Every file of the repository comes by: tables of all at once would not fit in memory.
+      const score = farInSize(bytes.length, target.size) ? 0 : similarity(spans(bytes), target);
+      if (score >= 50) matches.push({ src, dst, score, name: Number(sameName(src, dst)) });
+    }
+    const [best] = matches.sort(better);
+    if (best) return from(best.src, best.score);
+  }
+  return { filepath: dst.filepath, status: 'A' };
+}
+
+/** `look`: what a commit has at a path, of a file its mode and id. */
 export function logChanges(
   { follow, renames, renameEmpty, mergeDiff, select }: NonNullable<LogOptions['changes']>,
   paths: (string | BracketPath)[],
@@ -177,44 +215,43 @@ export function logChanges(
   read: (oid: string) => Promise<Uint8Array>,
 ) {
   const specs = paths.map((p) => (typeof p === 'string' ? p : p.path));
+  /** The path --follow is at, by commit: each side of a merge has its own. */
+  const at = new Map<string, string>();
+  /** Goes on past a commit --skip or --no-merges left out. */
+  let last = specs[0] ?? '';
   return async (
     oid: string,
     parents: string[],
-    probe: (filepath: string) => Promise<[string | undefined, string | undefined]>,
+    look: (oid: string, filepath: string) => Promise<string | undefined>,
   ) => {
-    if (parents.length > 1 && !mergeDiff) return [];
-    const filepath = specs[0];
-    if (follow && filepath !== undefined) {
-      const [before, after] = await probe(filepath);
-      if (before === after) return [];
-    }
-    const pairs = await changedPairs(repo, parents[0], oid, specs);
-    // An addition at the one path: also look for its source among files that stayed.
-    const added = pairs[0]?.after;
-    if (
-      follow &&
-      parents[0] &&
-      pairs.length === 1 &&
-      added &&
-      added.filepath === specs[0] &&
-      !pairs[0]?.before
-    ) {
-      const sources = await changedPairs(repo, undefined, parents[0], []);
-      const from = sources.map((f) => f.after!);
-      const { files, skipped } = await stagedNames(
-        blobPairs(from, [added]),
-        read,
-        renames === false ? 1000 : renames,
-      );
-      const match = files.find((f) => f.filepath === added.filepath)!;
-      if (match.oldPath) {
-        specs[0] = match.oldPath;
-        const [, remaining] = await probe(match.oldPath);
-        if (remaining?.includes(' ')) match.status = `C${match.status.slice(1)}`;
+    const hidden = parents.length > 1 && !mergeDiff;
+    if (hidden && !follow) return [];
+    const path = follow ? (at.get(oid) ?? last) : '';
+    last = path;
+    const now = await look(oid, path);
+    for (const parent of hidden ? parents : [parents[0]]) {
+      const before = parent && (await look(parent, path));
+      if (parent) at.set(parent, path);
+      if (follow && parent && before === undefined && now?.includes(' ')) {
+        const [mode, id] = now.split(' ') as [string, string];
+        const pairs = await changedPairs(repo, parent, oid, []);
+        const gone = pairs.flatMap((p) => (p.before && !p.after ? [p.before] : []));
+        const lost = new Set(gone.map((f) => f.filepath));
+        const kept = (await changedPairs(repo, undefined, parent, []))
+          .map((f) => f.after!)
+          .filter((f) => !lost.has(f.filepath));
+        const added = { filepath: path, oid: id, mode: Number.parseInt(mode, 8) };
+        const match = await sourceOf(added, gone, kept, read, renames === false ? 1000 : renames);
+        last = match.oldPath ?? path;
+        at.set(parent, last);
+        if (!hidden) return select([match], 0);
       }
-      return select([match], skipped);
+      if (hidden) continue;
+      if (before === now) return [];
+      const pairs = await changedPairs(repo, parent, oid, follow ? [path] : specs);
+      const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);
+      return select(files, skipped);
     }
-    const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);
-    return select(files, skipped);
+    return [];
   };
 }

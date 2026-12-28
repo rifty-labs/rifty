@@ -48,10 +48,12 @@ async function changedLeaves(
       for (const name of new Set([...was.keys(), ...is.keys()]))
         await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
-    const [old, now] = [before, after].map((leaf) => (leaf?.type === 'tree' ? undefined : leaf));
-    const name = old?.type === 'commit' || now?.type === 'commit' ? `${path}/` : path;
-    if ((old === undefined && now === undefined) || !takes(name)) return;
-    await visit(path, old, now);
+    const [old, now] = [before, after].map((leaf) =>
+      leaf && leaf.type !== 'tree' && takes(leaf.type === 'commit' ? `${path}/` : path)
+        ? leaf
+        : undefined,
+    );
+    if (old || now) await visit(path, old, now);
   };
   const root = (at: string): Leaf => ({ mode: '040000', type: 'tree', oid: at });
   const before = from === undefined ? undefined : root(await tree(from));

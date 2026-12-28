@@ -97,7 +97,7 @@ export async function fetchWhole(
         await here(parent);
     }
     if (after !== '') await inner.writeFile(path, after);
-    else if (before !== '') await inner.unlink(path).catch(absentOnProbe);
+    else await inner.unlink(path).catch(absentOnProbe);
   }
 
   const left = refs.get(packed);

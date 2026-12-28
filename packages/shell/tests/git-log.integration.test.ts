@@ -158,6 +158,14 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--name-status', '--', 'sub/'),
     ],
   ],
+  'a submodule that became a file, by its directory name': [
+    (r) => {
+      const link = `160000,${native(r.dir, ['rev-parse', 'HEAD']).out.trim()},sub`;
+      dated(r.git('update-index', '--add', '--cacheinfo', link), 'commit', '-qm', 'submodule');
+      commit(r.write('sub', 'text\n'), 'file');
+    },
+    [s('-1', '--name-status', '--', 'sub/'), ['diff', '--numstat', 'HEAD~1', 'HEAD', '--', 'sub/']],
+  ],
   'diff-filter and empty files': [
     (r) => {
       commit(r.write('zero', ''), 'empty file');
@@ -190,6 +198,42 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--diff-filter=AD', '--name-status', '--', 'old', 'new'),
       s('--follow', '--diff-filter=A', '--', 's'),
     ],
+  ],
+  'follow takes a file that went before one that stayed': [
+    (r) => {
+      const text = 'a whole line\nanother whole line\none more line\nlast line\n';
+      commit(r.write('kept', text).write('d/named', text), 'both stay');
+      commit(r.write('went', text).write('went-2', text.replace('last', 'other')), 'both go');
+      commit(r.move('went', 'exact').move('went-2', 'close').write('close', `${text}x\n`), 'moved');
+      commit(r.write('x/named', text), 'the same name');
+      r.git('config', 'diff.renameLimit', '1');
+    },
+    ['exact', 'close', 'x/named'].flatMap((path) => [
+      s('--follow', '--name-status', '--', path),
+      s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
+    ]),
+  ],
+  'a filter by class counts the lines of the files it lists': [
+    (r) => {
+      commit(r.rm('a').write('a/b', 'y\n'), 'a file, now a directory');
+      commit(r.rm('a').write('a', 'z\n'), 'and back');
+    },
+    ['A', 'D'].flatMap((class_) =>
+      ['--numstat', '--stat'].map((form) => s(`--diff-filter=${class_}`, '-2', form)),
+    ),
+  ],
+  'one warning for all renames past the limit': [
+    (r) => {
+      commit(r.write('e1', 'a').write('e2', 'b'), 'start');
+      commit(r.rm('e1').rm('e2').write('f1', 'c').write('f2', 'd'), 'next');
+      commit(r.rm('f1').rm('f2').write('g1', 'e').write('g2', 'f').write('g3', 'g'), 'last');
+      r.git('config', 'diff.renameLimit', '1');
+    },
+    [s('--diff-filter=R', '--name-status')],
+  ],
+  'a list of shallow commits that is none': [
+    (r) => r.write('.git/shallow', 'bad\n'),
+    [s(), s('--diff-filter=A')],
   ],
   'the whole of it': [same, [log(), log('--oneline'), log('--all', '--oneline', '--decorate')]],
   'the named styles': [
@@ -958,6 +1002,39 @@ describe('git log beside git', () => {
       expect(rifty.said).toEqual(git.said);
     });
   }
+
+  // git 2.56: each side of a merge goes on from its own name of the file. 2.53 has one name for all.
+  it('follow goes through a merge', async () => {
+    const text = 'a whole line\nanother whole line\nlast line\n';
+    const credit = ['--follow', '--diff-filter=AC', '--max-count=1', '--'];
+    const lines = [
+      s('--follow', '--name-status', '--', 'new'),
+      s('--follow', '--no-merges', '--', 'new'),
+      s('--follow', '--skip=1', '--', 'new'),
+      s('--follow', '--first-parent', '--name-status', '--', 'new'),
+      s(...credit, 'new'),
+      s(...credit, 'inside'),
+    ];
+    const { git, rifty } = await session((r) => {
+      commit(r.write('old', text).write('memo', `memo\n${text}`), 'create');
+      r.git('checkout', '-qb', 'topic');
+      commit(r.move('old', 'new'), 'topic renames');
+      r.git('checkout', '-q', 'main');
+      commit(r.write('old', `${text}more\n`), 'main edits');
+      r.git('merge', '-q', '--no-commit', 'topic').git('mv', 'memo', 'inside');
+      commit(r, 'merge');
+    }, lines);
+    const out = [
+      'main edits\n\nM\told\ntopic renames\n\nR100\told\tnew\ncreate\n\nA\told\n',
+      'topic renames\ncreate\n',
+      'topic renames\ncreate\n',
+      'merge\n\nR100\told\tnew\nmain edits\n\nM\told\ncreate\n\nA\told\n',
+      'create\n',
+      'create\n',
+    ];
+    expect(rifty.said).toMatchObject(out.map((out) => ({ code: 0, out, err: '' })));
+    if (!older) expect(rifty.said).toEqual(git.said);
+  });
 
   it('names unsupported combinations instead of listing unfiltered changes', async () => {
     const { rifty } = await session(
