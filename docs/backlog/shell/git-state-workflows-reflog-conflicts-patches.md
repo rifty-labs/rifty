@@ -24,6 +24,8 @@ Implement only when the state model is real and parity-tested:
   A submodule a file takes the place of is reverted as in git.
 - `git apply <patch-file>` / `git apply -` supports clean text unified diffs for add/modify/delete hunks against the VFS worktree, all-or-nothing. Unsupported patch modes/features throw directed `NotImplementedError('git.apply.<x>')`; context conflicts leave every file untouched.
 - `stash apply --index` and `pop --index` refuse overlapping binary and partial-context index patches, link and binary worktree merges, and earlier isomorphic-git stashes. Ordinary worktree text conflicts write markers and stages 1–3.
+  With another file staged since (`echo e > a; git add a; git stash; echo z > b; git add b; git stash apply --index`) git exits
+  128 and `b` is no longer staged; rifty restores `a` and leaves `b` staged.
 - Stash conflict detection misses renames inferred from similar content. On
   1eb6d5a58 with Node 24.16.0, commit `src/plain` containing four lines
   (one, two, three, four, each LF-terminated). Delete it, run `git stash push`,
