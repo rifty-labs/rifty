@@ -132,6 +132,8 @@ export class Socket extends ClientSocket {
   #over = false;
   #refed = true;
   #held = false;
+  /** The program looks the name up: what that waits for holds the process, not this. */
+  #asks = false;
   #preAborted = false;
   #processEnd: AbortSignal | undefined;
   readonly #retire = (): void => void this.destroy();
@@ -347,7 +349,7 @@ export class Socket extends ClientSocket {
     this.#hold();
   }
 
-  #dialPath(path: PathPeer): this {
+  #dialPath(path: PathPeer): void {
     if (path.id === undefined) loopTask(bindFrame(() => void this.destroy(path.error)));
     else
       import('../pipe.ts').then(
@@ -359,12 +361,10 @@ export class Socket extends ClientSocket {
         }),
         this.#fail,
       );
-    return this;
   }
 
   /** The connection's addresses; `false`: no port is left to connect from. */
-  #place({ url, port }: Peer): boolean {
-    const address = loopbackAddress(url.hostname);
+  #place(address: string, port: number): boolean {
     const { port: local, leave } = takeClientPort();
     this.#ends = { local: { address, port: local }, remote: { address, port } };
     this.#closed = leave;
@@ -382,13 +382,14 @@ export class Socket extends ClientSocket {
     }
     if (typeof listener === 'function')
       this.once(peer.tls ? 'secureConnect' : 'connect', listener as never);
-    this.#processEnd = this.#loop?.processEnd;
-    this.#processEnd?.addEventListener('abort', this.#retire, { once: true });
     this.#hold();
     this.carries();
-    if (peer.kind === 'program') return this.#dialPath(peer.path as PathPeer);
-    if (peer.kind === 'loopback') this.#dialPort(peer);
+    if (peer.kind === 'program') this.#dialPath(peer.path as PathPeer);
+    else if (peer.kind === 'loopback') this.#dialPort(peer);
     else loopTask(bindFrame(() => void (this.destroyed || this.#connected())));
+    // Its `lookup` may have thrown: nobody has that socket.
+    this.#processEnd = this.#loop?.processEnd;
+    if (!this.destroyed) this.#processEnd?.addEventListener('abort', this.#retire, { once: true });
     return this;
   }
 
@@ -398,7 +399,7 @@ export class Socket extends ClientSocket {
    */
   #dialPort(peer: Peer): void {
     const { port, url } = peer;
-    const address = loopbackAddress(url.hostname);
+    let address = loopbackAddress(url.hostname);
     const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
@@ -410,7 +411,8 @@ export class Socket extends ClientSocket {
       if (!this.#server && !this.#holder) this.destroy(connRefusedError(address, port));
       else if (!same) this.destroy(reset);
       else if (this.destroyed && !bytes) return;
-      else if (!this.#place(peer)) this.destroy(connectError('EADDRNOTAVAIL', -99, address, port));
+      else if (!this.#place(address, port))
+        this.destroy(connectError('EADDRNOTAVAIL', -99, address, port));
       else {
         const { local } = this.#ends as SocketEnds;
         const connection = connectionName();
@@ -434,7 +436,7 @@ export class Socket extends ClientSocket {
       this.#holder = portBind(port);
     };
     const go = bindFrame(() => {
-      if (!literal) submit();
+      if (!literal && !peer.ask) submit();
       if (!submitted) return;
       const asks = !this.#server && !hasPortTable();
       if (!asks && this.#readsBytes === false) return void connected();
@@ -451,7 +453,26 @@ export class Socket extends ClientSocket {
       );
     });
     if (literal) responseTick(submit);
-    loopTask(go);
+    if (!peer.ask) {
+      loopTask(go);
+      return;
+    }
+    this.#asks = true;
+    this.#hold();
+    let resolve!: () => void;
+    this.sought = new Promise((done) => {
+      resolve = done;
+    });
+    const found = (at: string): void => {
+      if (submitted) return void this.destroy(connectError('EALREADY', -114, address, port));
+      this.#asks = false;
+      this.#hold();
+      address = at;
+      submit();
+      loopTask(go);
+      resolve();
+    };
+    peer.ask(this, found, this.#fail);
   }
 
   #connected(): void {
@@ -492,6 +513,7 @@ export class Socket extends ClientSocket {
     const holds =
       (this.#refed || this.connecting) &&
       this.#peer !== undefined &&
+      !this.#asks &&
       !this.#pipe &&
       !this.used &&
       !this.destroyed;

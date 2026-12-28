@@ -13,6 +13,7 @@ import {
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   type PreviewOpenerQuestion,
   parsePreviewPath,
 } from '@riftydev/io';
@@ -26,6 +27,10 @@ export interface PreviewFrame {
 interface HistoryEntry {
   readonly url: string;
   readonly key: string;
+  /** The document that tells of it made it. */
+  readonly own?: boolean;
+  /** Whose page it is: a frame can go from one port of a project to another. */
+  readonly port?: number;
 }
 
 interface KnownClient {
@@ -36,6 +41,8 @@ interface KnownClient {
    * Undefined for a page this SW did not serve: only asking tells.
    */
   readonly listens: boolean | undefined;
+  /** Of its frame, as it loaded: "back" may lead to another port. */
+  readonly history?: readonly HistoryEntry[] | undefined;
   /** It left its frame: its history, for "back" from another site. */
   readonly left?: readonly HistoryEntry[];
 }
@@ -103,7 +110,8 @@ export class PreviewFrames {
 
   set(clientId: string, kind: PreviewFrame | 'host', listens?: boolean): void {
     if (clientId === '') return;
-    this.#known.set(clientId, { kind, at: Date.now(), listens });
+    const { history } = this.#known.get(clientId) ?? {};
+    this.#known.set(clientId, { kind, at: Date.now(), listens, history });
     if (this.#known.size > PRUNE_ABOVE) void this.#prune();
   }
 
@@ -146,7 +154,9 @@ export class PreviewFrames {
       const page = pages.get(client.id);
       const frame = page?.kind ?? this.#frameOf(client);
       if (frame && frame !== 'host') {
-        if (typeof this.get(client.id) !== 'object') this.set(client.id, frame, page?.listens);
+        // One that asked meanwhile is known by its port alone.
+        if (page && !this.#known.get(client.id)?.history) this.#known.set(client.id, page);
+        else if (typeof this.get(client.id) !== 'object') this.set(client.id, frame);
       } else if (!isNameless(client)) this.set(client.id, 'host');
     }
   }
@@ -232,17 +242,20 @@ export class PreviewFrames {
   /** From here on the page itself is asked: what left its frame before it is forgotten. */
   async #arrives(client: Client, entries: readonly HistoryEntry[]): Promise<void> {
     await this.restoring;
+    const frame = this.#frameOf(client);
+    const history = frame ? this.#withPorts(entries, frame) : [];
     const keys = new Set(entries.map(({ key }) => key));
     for (const [id, { left }] of this.#known)
       if (left?.some(({ key }) => keys.has(key))) this.#known.delete(id);
-    this.#listens(client);
+    if (frame) this.#known.set(client.id, { kind: frame, at: Date.now(), listens: true, history });
     await this.save();
   }
 
-  async #leaves(client: Client, left: readonly HistoryEntry[]): Promise<void> {
+  async #leaves(client: Client, entries: readonly HistoryEntry[]): Promise<void> {
     await this.restoring;
     const kind = this.#frameOf(client) ?? this.#before.get(client.id)?.kind;
-    if (!kind) return;
+    if (!kind || kind === 'host') return;
+    const left = this.#withPorts(entries, kind);
     // The last to leave is the last in the map.
     this.#known.delete(client.id);
     this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
@@ -251,10 +264,42 @@ export class PreviewFrames {
 
   #leftAt(address: string): PreviewFrame | null {
     const bare = address.split('#')[0];
-    for (const page of [...this.#known.values()].reverse())
-      if (page.kind !== 'host' && isBackable(page) && page.left?.some(({ url }) => url === bare))
-        return page.kind;
+    for (const page of [...this.#known.values()].reverse()) {
+      const entry = isBackable(page) && page.left?.filter(({ url }) => url === bare).pop();
+      if (page.kind !== 'host' && entry)
+        return { ...page.kind, port: entry.port ?? page.kind.port };
+    }
     return null;
+  }
+
+  /** An entry the page did not make has the port the page before it in the frame told. */
+  #withPorts(entries: readonly HistoryEntry[], { port }: PreviewFrame): HistoryEntry[] {
+    const told = [...this.#known.values()].flatMap(({ history, left }) => left ?? history ?? []);
+    const ports = new Map(told.map((entry) => [entry.key, entry.port]));
+    return entries.map(({ url, key, own }) => ({
+      url,
+      key,
+      port: own ? port : (ports.get(key) ?? port),
+    }));
+  }
+
+  /** The frame its client shows after this navigation: "back" may lead to the page of another port. */
+  async after({ clientId, request }: FetchEvent, frame: PreviewFrame): Promise<PreviewFrame> {
+    if (Reflect.get(request, 'isHistoryNavigation') !== true) return frame;
+    await this.restoring;
+    const { listens, history } = this.#known.get(clientId) ?? {};
+    if (!listens) return this.#leftAt(request.url) ?? frame;
+    if (!history?.some(({ port }) => port !== frame.port)) return frame;
+    const client = await this.#scope.clients.get(clientId);
+    if (!client) return frame;
+    const { port1, port2 } = new MessageChannel();
+    const key = await new Promise((resolve) => {
+      port1.onmessage = ({ data }) => resolve(data);
+      setTimeout(resolve, PREVIEW_OPENER_TIMEOUT_MS);
+      client.postMessage({ type: PREVIEW_RETURN_ASK }, [port2]);
+    });
+    port1.close();
+    return { ...frame, port: history.find((entry) => entry.key === key)?.port ?? frame.port };
   }
 
   #portAt(url: string | undefined): number | undefined {

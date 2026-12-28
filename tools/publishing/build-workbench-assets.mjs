@@ -60,6 +60,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
   'parcel-watcher.js': requireRuntime.resolve('@riftydev/runtime-js/parcel-watcher.js'),
   'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
+  'watch-mode.js': requireRuntime.resolve('@riftydev/runtime-js/watch-mode.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

@@ -35,12 +35,19 @@ if (leave) {
       const mine = [];
       told = mine;
       for (const event of ['data', 'end', 'error', 'close'])
-        s.on(event, (e) => mine.push(event === 'data' ? `${e}`.slice(0, 9) : event));
+        s.on(event, (e) =>
+          mine.push(
+            event === 'data'
+              ? `${e}`.slice(0, 9)
+              : [event, e?.syscall, e?.code].filter(Boolean).join(' '),
+          ),
+        );
       s.on('error', () => {}).on('data', (d) => {
         bytes += d.length;
       });
       if (text === 'http')
         s.once('data', () => s.end('HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nhi'));
+      else if (text === 'deaf') s.pause().write('x');
       else s.end(text);
     });
     // Waits for the port to be free.
@@ -185,6 +192,18 @@ if (leave) {
   await s.over;
   console.log('its own client:', s.told());
   b.kill();
+
+  // It has gone with a reset before the server lets it in, which hears that as it writes.
+  const deaf = await start('deaf');
+  await deaf.ask('spin', 500);
+  s = await connect(deaf.port);
+  s.write(Buffer.alloc(300_000));
+  s.resetAndDestroy();
+  const heard = Date.now() + 20_000;
+  do last = await deaf.ask('last');
+  while (!last.endsWith('close') && Date.now() < heard);
+  console.log('reset before it was let in:', last);
+  deaf.kill();
 
   const web = await start('http');
   await web.ask('spin', 300);
