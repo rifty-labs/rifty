@@ -88,6 +88,7 @@ export class ClientRequest extends EventEmitter {
   path: string;
   readonly host: string;
   readonly protocol: string;
+  readonly socketPath: unknown;
   /** Each request gets a fresh transport view; none is reused. */
   reusedSocket = false;
   /** Own only when a constructed Agent carries the request. */
@@ -168,6 +169,7 @@ export class ClientRequest extends EventEmitter {
         this.#removed.add(name);
     this.host = init.host;
     this.protocol = init.protocol;
+    this.socketPath = this.#options.socketPath;
     this.#url = init.url;
     this.#transport = transport;
     const agent = init.agent.agent;

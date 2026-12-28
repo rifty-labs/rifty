@@ -18,7 +18,7 @@ class of their own.
    `pipe.ts`: a channel per connection, a window, `end`, `gone`. It loads with the first connection, and imports nothing:
    its tools are handed in.
 2. **The server chooses.** Its own method `[acceptBytes]` (`net.ts`) takes a connection's bytes; `http.Server` sets it to
-   nothing and answers requests, over the wire of ADR-0689. HTTP over the pipe is to be that method's other body.
+   nothing and answers requests, over the wire of ADR-0689. At a path its bytes are read as HTTP (ADR-0705, Corrections); at a port they are not.
 3. **The table of ports tells the client which one it is, and which `listen`** (ADR-0671: a cell holds the run, the count of
    takes, whether the server reads bytes). A client of an `http.Server` never opens a pipe. Another `listen` on the port, by
    the same process too, is another server: a connection to the one before is reset.

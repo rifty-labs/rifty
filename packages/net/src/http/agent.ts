@@ -265,6 +265,9 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   }
   const { exchange, oncreate } = current;
   let options = connectionOptions(args, tls);
+  // At a path the connection is bytes.
+  if (!tls && options.path && !checkShouldUseProxy(agent[kProxyConfig], options))
+    return Socket.open(options, false, args.at(-1) === oncreate ? undefined : args.at(-1));
   // internal/tls/wrap.js:1725: defaults precede even an own undefined.
   if (tls && exchange.readEnv?.().NODE_TLS_REJECT_UNAUTHORIZED === '0')
     options = { rejectUnauthorized: false, ...options };

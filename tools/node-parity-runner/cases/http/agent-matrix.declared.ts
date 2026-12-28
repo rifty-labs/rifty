@@ -93,7 +93,7 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /^request\/loopback\/(url-agent\/own|bracket-host\/lookup|connect-overload\/(ipc|tls-options))$/,
+      /^request\/loopback\/(url-agent\/own|bracket-host\/lookup|connect-overload\/tls-options)$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) =>
@@ -101,9 +101,7 @@ const RULES: readonly Rule[] = [
         ? 'http.Agent.proxyEnv'
         : id.endsWith('/lookup')
           ? 'http.Agent.lookup'
-          : id.endsWith('/ipc')
-            ? 'http.Agent.path'
-            : 'node:https.rejectUnauthorized',
+          : 'node:https.rejectUnauthorized',
   },
   {
     match:
@@ -147,7 +145,7 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /\/agent-option\/(host|port|socketPath|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
+      /\/agent-option\/(host|port|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
@@ -166,7 +164,7 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.Agent.port',
   },
   {
-    match: /\/(request-option\/socketPath|no-agent\/request-option\/(localAddress|lookup))$/,
+    match: /\/no-agent\/request-option\/(localAddress|lookup)$/,
     verdict: 'refused',
     why: `the request's own option reaches the connect (no agent: the default agent's); ${WHERE_NODE_CONNECTS}`,
     feature: (id) => `http.request.${last(id)}`,

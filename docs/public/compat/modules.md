@@ -114,7 +114,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 | `crypto` | `argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed` |
 | `dns` | `Resolver setServers getServers` |
 | `dns/promises` | `Resolver setServers getServers` |
-| `http` | `_connectionListener setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
+| `http` | `setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
 | `module` | `_debug _initPaths` |
 | `net` | `_createServerHandle _normalizeArgs Stream` |
 | `path` | `_makeLong` |

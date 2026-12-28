@@ -45,7 +45,8 @@ export function startRequest(
 export function hasIntent(options?: Options): boolean {
   const req = options?.[kRequest];
   const target = req && transportExchange.get(req);
-  if (!req || !target) return false;
+  // At a path the connection is bytes.
+  if (!req || !target || options.path) return false;
   if (!isLoopbackHost(target.host)) return true;
   // Registered HTTP sockets can prove readiness. Upgrades need the bridge.
   return (

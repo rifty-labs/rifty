@@ -35,7 +35,7 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `crypto` | 17 | argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate secureHeapUsed fips prng pseudoRandomBytes rng |
 | `dns` | 3 | Resolver setServers getServers |
 | `dns/promises` | 3 | Resolver setServers getServers |
-| `http` | 4 | _connectionListener ClientRequest setMaxIdleHTTPParsers setGlobalProxyFromEnv |
+| `http` | 2 | setMaxIdleHTTPParsers setGlobalProxyFromEnv |
 | `module` | 8 | _stat _pathCache globalPaths _debug _readPackage _findPath _resolveLookupPaths _initPaths |
 | `net` | 5 | _createServerHandle _normalizeArgs BlockList SocketAddress Stream |
 | `node:sqlite` | 4 | StatementSync Session constants backup |

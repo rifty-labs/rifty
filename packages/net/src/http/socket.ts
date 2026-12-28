@@ -18,7 +18,6 @@ import {
 } from '@riftydev/io';
 import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
-import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
@@ -58,10 +57,12 @@ import {
   askLookup,
   connectError,
   connectOptions,
+  familyOf,
   loopbackEnds,
   lost,
   peerOf,
   refusal,
+  refuseOptions,
 } from './socket-peer.ts';
 import { type Part, bytesOf, onServerClose, wireTools } from './wire-line.ts';
 import type { Wire, WireRequest } from './wire.ts';
@@ -70,12 +71,6 @@ type Options = Record<string, unknown>;
 type Done = (error?: Error | null) => void;
 
 type PipeClass = typeof Pipe;
-
-const familyOf = (ends: ConnectionEnds | undefined): string | undefined =>
-  ends && (ends.address.includes(':') ? 'IPv6' : 'IPv4');
-
-/** Of `net.Socket`'s options: an OS socket to take over, a buffer to read into. */
-const NO_HANDLE = ['fd', 'handle', 'onread'];
 
 export class Socket extends ClientSocket {
   #peer: Peer | Program | undefined;
@@ -125,14 +120,7 @@ export class Socket extends ClientSocket {
   #tls: Options | undefined;
 
   constructor(options: SocketOptions = {}) {
-    for (const key of NO_HANDLE)
-      if ((options as Options | null)?.[key] != null)
-        throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
-    const { blockList } = (options as Options | null) ?? {};
-    if (blockList) {
-      checkBlockList(blockList);
-      throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
-    }
+    refuseOptions((options as Options | null) ?? {});
     const { allowHalfOpen = false, highWaterMark, readable, writable, signal } = options ?? {};
     super(undefined, { allowHalfOpen, highWaterMark, readable, writable });
     if (signal) this.#listen(signal);
@@ -176,6 +164,11 @@ export class Socket extends ClientSocket {
 
   override push(chunk: Uint8Array | null): boolean {
     this.#received += chunk?.length ?? 0;
+    return this.tap ? this.tap(chunk) : super.push(chunk);
+  }
+  /** Has what comes ahead of the stream, as Node's C++ that reads the handle; `pass` gives it on. */
+  declare tap?: (chunk: Uint8Array | null) => boolean;
+  pass(chunk: Uint8Array | null): boolean {
     return super.push(chunk);
   }
 

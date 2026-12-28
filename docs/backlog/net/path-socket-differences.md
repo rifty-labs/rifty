@@ -19,6 +19,9 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `connect` to a server whose thread is busy | connects at once (the backlog) | once the thread is free; a server that waits synchronously for that client waits for ever |
 | `end(reply)`, then `destroy()` once the reply is out (`'finish'`, an immediate), the request unread | the reply, `ECONNRESET` | the reply, the end |
 | `end()` in an immediate or a timer, one more waits behind it | that one, then `'finish'` | `'finish'` first |
+| a listener of `req.on('data')` throws, `process.on('uncaughtException', () => {})`; on a path or over a stream | the request stays unfinished: `end` never comes | it goes on to `end`, and its handler may answer |
+| `req.socket.bytesRead` of an `http.Server`'s paused connection, one chunk sent since | without it | with it: the chunk is in hand, unread |
+| a write in `'connect'` to a server that has closed the connection, as one past its `maxConnections` | its callback gets `EPIPE`, then `'error'` `write EPIPE` | the callback hears no error; the same `'error'` |
 | `pause()` in each `'data'`, then a reset | 131,072 of 190,000 bytes | all |
 | `write` of 215,000 bytes to a peer that does not read | its callback; exits after `unref()` | waits for room and holds the process: the window is 212,992 |
 | 180 writes of 1,024 bytes to such a peer | the last waits: Linux counts each packet's overhead | all are taken |

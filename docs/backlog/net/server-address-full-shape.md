@@ -111,8 +111,6 @@ mechanism, cache, persistence, or remote network read is introduced.
 
 ## Out of scope
 
-- `http.Server.listen(path)`: `NotImplementedError('net.Server.listen.path')`
-  (`net/http-server-on-a-path`); `net.Server` takes a path (ADR-0660).
 - Existing file-descriptor, native handle, and `net.BoundSocket` listen forms:
   `NotImplementedError('net.Server.listen.handle')` and
   `NotImplementedError('http.Server.listen.handle')` + compat ❌.
