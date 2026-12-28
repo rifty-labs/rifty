@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import {
   type InstallStampAuthority,
+  type InstallStampClaimIo,
   createInstallStampAuthority,
 } from '../glue/install-stamp-authority.ts';
 import { installStampPath, readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
@@ -97,7 +98,7 @@ async function coi(flush?: () => Promise<{ failures: []; total: 0 }>) {
         guardVfsMutations((batch, run) => mutations.guardedMutationNow(batch, run), intents, apply),
       ),
     );
-  return { owner, stamps, program, mutations };
+  return { owner, stamps, program, mutations, claims: installStampClaims };
 }
 
 describe('COI: a program removes the install record', () => {
@@ -296,8 +297,9 @@ describe('COI: a program removes the install record', () => {
 });
 
 /** Typed in the project terminal over the owner, its guard the package FIFO. */
-async function terminal(line: string) {
-  const { owner, stamps, mutations } = await coi();
+async function terminal(line: string, before?: (claims: InstallStampClaimIo) => void) {
+  const { owner, stamps, mutations, claims } = await coi();
+  before?.(claims);
   const namespace = createProjectTerminalNamespace({
     layout: createGuestLayout('/home/project', ROOT),
     fileSystem: owner,
@@ -323,6 +325,19 @@ describe('COI: typed in the terminal', () => {
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
     expect(owner.readdirSync(`${ROOT}/node_modules`).map(({ name }) => name)).toEqual(left);
     await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  // Bytes no reader trusts (not JSON, or another root's claim): no claim, the removal is as Node's.
+  it.each([
+    ['not JSON', 'x'],
+    ['another root', JSON.stringify({ root: '/elsewhere' })],
+  ])('rm of a record of %s: exit 0 as bash', async (_name, text) => {
+    const { exitCode, stderr, owner } = await terminal(
+      'rm node_modules/.rifty-install-stamp.json',
+      (claims) => claims.write(ROOT, enc.encode(text), { mkdirTree: false }),
+    );
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+    expect(owner.existsSync(RECORD)).toBe(false);
   });
 
   // A move to another mount is a rename of the record: EPERM as on main, nothing lost.

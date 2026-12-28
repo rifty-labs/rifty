@@ -693,16 +693,12 @@ export function createInstallStampAuthority(options: {
       const prior = await readStamp(io, input.root);
       const restorePrior = (): Promise<void> =>
         restoreStampForTransition(state, transitionId, input.root, prior);
-      // A claim of an epoch no install holds: none promotes it; the program's removal takes it.
+      // In place: a claim of an epoch no install holds (none promotes it), or bytes no reader
+      // trusts left as they are; the program's removal takes it.
       const dead = `${authorityId}:${++epochSequence}`;
-      if (rawInput.inPlace && prior)
-        await writeRawStamp(
-          io,
-          input.root,
-          pendingInstallStamp(prior, dead, 0, runtimeTier),
-          false,
-        );
-      else await removeStamp(io, input.root);
+      const pending = prior && pendingInstallStamp(prior, dead, 0, runtimeTier);
+      if (!rawInput.inPlace) await removeStamp(io, input.root);
+      else if (pending) await writeRawStamp(io, input.root, pending, false);
       if (!options.flush) return;
       let report: PersistFailureReport | undefined;
       try {

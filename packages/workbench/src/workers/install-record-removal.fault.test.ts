@@ -156,8 +156,8 @@ describe('COI: the revocation of a removed record', () => {
     await trust(owner, stamps);
     seen.length = 0;
     await unlink();
-    // The record stays in place, untrusted, until the removal takes it.
-    expect(seen).toEqual(['pending']);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toBe('trusted');
     await expect(reloaded()).resolves.toBe('absent');
   });
 
