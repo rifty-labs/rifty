@@ -192,11 +192,11 @@ describe('http cross-realm loopback via the preview broker (ADR-0180)', () => {
   it('serves a LOCAL registered port from the registry, never the cross-realm broker', async () => {
     // A sibling realm ALSO answers on 7005 over the channel, but the local
     // registry must win — routeClientRequest returns {kind:'local'} first.
-    serve(7005, async () => new Response('from-sibling', { status: 200 }));
     await listenOn(
       createServer((_req, res) => res.end('from-local')),
       7005,
     );
+    serve(7005, async () => new Response('from-sibling', { status: 200 }));
 
     const res = await drain(get('http://localhost:7005/'));
 

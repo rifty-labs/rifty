@@ -10,7 +10,7 @@ export default {
     const { AsyncLocalStorage } = require('node:async_hooks');
     const http = require('node:http');
     const S = new AsyncLocalStorage();
-    const server = http.createServer((q, s) => { s.write('a'); setTimeout(() => s.end('b'), 5); });
+    const server = http.createServer((q, s) => { s.write('a'); q.resume().on('end', () => setTimeout(() => s.end('b'), 5)); });
     server.listen(0, '127.0.0.1', async () => {
       const { port } = server.address();
       const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });

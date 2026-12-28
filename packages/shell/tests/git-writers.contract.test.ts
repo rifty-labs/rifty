@@ -62,6 +62,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   statusSkips: 'reads',
   ignored: 'reads',
   diff: 'reads',
+  stagedNames: 'reads',
   show: 'reads',
   listTags: 'reads',
   listRemotes: 'reads',

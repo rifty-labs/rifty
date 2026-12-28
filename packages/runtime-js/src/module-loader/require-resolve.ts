@@ -59,7 +59,8 @@ export function resolvedId(
   lookup?: Iterable<string>,
 ): string {
   const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
-  if (target.kind === 'builtin') return target.id;
+  // An embedder's own module is loaded by its bare name only.
+  if (target.kind === 'builtin') return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
   return target.canonical ? target.path : resolver.readResolved(target.path).id;
 }
 

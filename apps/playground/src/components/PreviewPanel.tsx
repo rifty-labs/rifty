@@ -9,7 +9,7 @@
  *   2. Point the iframe at the route and check the nav actually *committed*
  *      (frame left `about:blank`). A sub-frame nav can abort on commit even
  *      when the subresource fetch succeeds, so report `live` only on a real
- *      document load, `unavailable` otherwise.
+ *      document load; until one comes, however late, say it has not.
  *
  * ADR-0074: under cross-origin isolation (COEP credentialless) the SW routes
  * every request from inside the preview iframe — nav and subresources — to the
@@ -60,8 +60,8 @@ export interface PreviewPanelTarget {
   readonly frame: HTMLIFrameElement;
 }
 
-// `unreachable` = the route never got an upstream response (dev server down);
-// `error` = the route responded but the in-page frame didn't commit. Distinct so
+// `unreachable` = the route has not got an upstream response yet (dev server down or busy);
+// `error` = the route responded but the in-page frame has not committed yet. Distinct so
 // the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
@@ -239,6 +239,7 @@ export function PreviewPanel(props: {
       currentFrame: () => frame,
       remountFrame,
       committed,
+      late: setPhase,
       armWake: () =>
         new Promise<void>((resolve) => {
           wakeWarmup = resolve;
@@ -246,7 +247,7 @@ export function PreviewPanel(props: {
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
     }).then((result) => {
-      if (result !== 'cancelled') setPhase(result);
+      if (result === 'live') setPhase(result);
     });
     onCleanup(() => {
       alive = false;
@@ -347,10 +348,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'error' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Preview couldn't load in-frame</p>
+            <p class="rf-preview__overlay-title">The page has not loaded yet</p>
             <p class="rf-preview__overlay-body">
-              The dev server is running (the route responds), but the in-page preview frame didn't
-              commit. Try{' '}
+              The dev server answers, but this page has not loaded yet. It will appear here when it
+              does. You can also{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>{' '}
@@ -364,10 +365,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'unreachable' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Dev server didn't come up</p>
+            <p class="rf-preview__overlay-title">The dev server has not answered yet</p>
             <p class="rf-preview__overlay-body">
-              The preview route never answered OK on port {port()}. Check the terminal for errors,
-              then{' '}
+              Nothing has come from port {port()}. The page will appear here when it does. Check the
+              terminal for errors, or{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>
@@ -387,9 +388,9 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
     props.phase() === 'live'
       ? 'Preview is live'
       : props.phase() === 'error'
-        ? 'Preview unavailable — the frame did not commit'
+        ? 'The page has not loaded yet'
         : props.phase() === 'unreachable'
-          ? 'Preview unavailable — the dev server never answered OK'
+          ? 'The dev server has not answered yet'
           : 'Waiting for the dev server…';
   return (
     <span class="rf-preview__status" data-phase={props.phase()} title={title()}>

@@ -4,7 +4,7 @@
  * The loop they report to: `event-loop-keepalive.ts`.
  */
 import { browserGlobals } from '@riftydev/io';
-import { closeTurn, openTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn, runReport } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
@@ -59,7 +59,11 @@ interface ErrorTarget {
  * else the report and the end, here and now (ADR-0445).
  * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
  */
-export function endByUncaughtError(
+// No spread: it reads the program's `Array.prototype[Symbol.iterator]`.
+export const endByUncaughtError: typeof endBy = (error, target, guestValue) =>
+  runReport(() => endBy(error, target, guestValue));
+
+function endBy(
   error: unknown,
   target?: unknown,
   guestValue = false,
@@ -122,6 +126,8 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
 
 /** `target` is asked once more, with an event the program may cancel without the browser's report. */
 function askListeners(target: ErrorTarget, error: unknown): boolean {
+  const { ErrorEvent } = browserGlobals();
+  if (typeof ErrorEvent !== 'function') return false;
   const event = new ErrorEvent('error', { cancelable: true, error, ...thrownAt(error) });
   asked = event;
   try {
@@ -164,7 +170,7 @@ export function installUnhandledErrorTrap(
       }
     }
   });
-  ownErrors((error) => typeof ErrorEvent === 'function' && askListeners(target, error));
+  ownErrors((error) => askListeners(target, error));
   hearThrows(true);
 }
 

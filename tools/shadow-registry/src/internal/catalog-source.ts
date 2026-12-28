@@ -1,8 +1,9 @@
 import { shadowSha256 } from './canonical.ts';
+import { ESBUILD_IN_PLACE } from './esbuild-in-place.ts';
 import type { ShadowCatalogDefinition, ShadowMaterializationFile } from './model.ts';
 
 export const ESBUILD_ALIAS_MAIN = `const esbuild = globalThis[Symbol.for('rifty.runtime-js.sandbox-toolchain.v1')] === true
-  ? require('esbuild-wasm')
+  ? require('./in-place.cjs')
   : globalThis.__riftyShadowRegistry?.esbuild;
 if (esbuild == null) {
   throw new Error('rifty invariant: esbuild runtime slot is not initialized');
@@ -484,6 +485,7 @@ export const builtinShadowCatalogSource: ShadowCatalogDefinition = {
         bin: { esbuild: 'bin/esbuild' },
         files: [
           file('bin/esbuild', ESBUILD_ALIAS_BIN),
+          file('lib/in-place.cjs', ESBUILD_IN_PLACE),
           file('lib/main.cjs', ESBUILD_ALIAS_MAIN),
           file('package.json', ESBUILD_ALIAS_PACKAGE),
         ],

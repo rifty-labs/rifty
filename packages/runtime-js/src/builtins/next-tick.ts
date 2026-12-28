@@ -42,6 +42,7 @@ function runTicks(): void {
     if (domains) domains.run(item.frame, item.fn, undefined, item.args);
     else {
       asyncContext.c = item.frame;
+      asyncContext.thrown = undefined; // as `runInFrame`: a throw caught before is not this one's
       // Node calls a tick callback plainly: its frame has no receiver name.
       reflectApply(item.fn, undefined, item.args);
     }

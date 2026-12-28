@@ -7,16 +7,23 @@ import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 import { sha1 } from './sha1.ts';
 
 export interface WebSocketBridgeFrame {
-  type: 'open' | 'probe' | 'accept' | 'open-ack' | 'msg' | 'close';
+  /**
+   * `reply`: the server's bytes where a browser would refuse the handshake; `plain`: nobody hears
+   * `'upgrade'` there, the request is one like any other.
+   */
+  type: 'open' | 'probe' | 'accept' | 'open-ack' | 'reply' | 'plain' | 'msg' | 'close';
   cid: string;
+  /** On `open-ack` and `reply` a string is the whole head of a 101. */
   data?: WsMessage;
   opcode?: number;
   code?: number;
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
-  origin?: string;
-  key?: string;
+  /** On `open`; none: `GET`, a browser's. */
+  method?: string;
+  /** On `open`, as `rawHeaders`: all a program sends; of a page, what the rest does not say. */
+  headers?: readonly string[];
   protocols?: readonly string[];
   protocol?: string;
   /** `open`, `accept` (the port's owner has the upgrade): the sender's realm (`realm-life.ts`). */
@@ -40,10 +47,7 @@ export interface WebSocketClientSocketOptions {
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const DEFAULT_MAX_PAYLOAD = 100 * 1024 * 1024;
 const MESSAGE_TOO_BIG_REASON = 'websocket message too big';
-const NOT_AN_UPGRADE = 'invalid websocket upgrade response';
-const UNKNOWN_PROTOCOL = 'server selected an unknown websocket protocol';
-/** The server answered the upgrade, with something else than a WebSocket. */
-export const HANDSHAKE_REFUSALS: ReadonlySet<string> = new Set([NOT_AN_UPGRADE, UNKNOWN_PROTOCOL]);
+const SWITCHING = 'HTTP/1.1 101';
 const textEncoder = new TextEncoder();
 
 type ParsedFrame =
@@ -207,8 +211,7 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
   readonly #key: string | undefined;
   #handshakeBuffer = Buffer.alloc(0);
   #serverFrameBuffer = Buffer.alloc(0);
-  #handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
-  #selectedProtocol = '';
+  #handshakeState: 'pending' | 'accepted' | 'refused' = 'pending';
 
   constructor(opts: WebSocketUpgradeSocketOptions) {
     super(opts, 'server');
@@ -224,48 +227,39 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
     if (this.#handshakeState === 'pending') this.#consumeHandshakeBytes(bytes);
     else if (this.#handshakeState === 'accepted') this.#consumeServerFrameBytes(bytes);
+    else this.#reply(unpooledCopy(bytes));
     cb();
   }
 
+  /** The client judges a 101, as in Node; `open-ack` tells a browser that it would take this one. */
   #consumeHandshakeBytes(bytes: Buffer): void {
     this.#handshakeBuffer = unpooledConcat([this.#handshakeBuffer, bytes]);
-    const sep = indexOfHeaderEnd(this.#handshakeBuffer);
+    const buffer = this.#handshakeBuffer;
+    if (!SWITCHING.startsWith(buffer.toString('latin1', 0, SWITCHING.length))) {
+      this.#handshakeState = 'refused';
+      this.#reply(buffer);
+      return;
+    }
+    const sep = indexOfHeaderEnd(buffer);
     if (sep === -1) return;
-    const head = unpooledCopy(this.#handshakeBuffer.subarray(0, sep + 4)).toString('latin1');
-    const tail = unpooledCopy(this.#handshakeBuffer.subarray(sep + 4));
-    this.#handshakeBuffer = Buffer.alloc(0);
-    const response = parseHttpResponseHead(head);
-    const expectedAccept = this.#key ? acceptKey(this.#key) : null;
-    if (
-      !response ||
-      response.statusCode !== 101 ||
-      response.headers.upgrade?.toLowerCase() !== 'websocket' ||
-      !connectionHasUpgrade(response.headers.connection) ||
-      (expectedAccept !== null && response.headers['sec-websocket-accept'] !== expectedAccept)
-    ) {
-      this.#failHandshake(NOT_AN_UPGRADE);
-      return;
-    }
-    const protocol = response.headers['sec-websocket-protocol'] ?? '';
-    if (protocol !== '' && !this.#protocols.includes(protocol)) {
-      this.#failHandshake(UNKNOWN_PROTOCOL);
-      return;
-    }
-    this.#selectedProtocol = protocol;
+    const data = buffer.toString('latin1', 0, sep);
+    const { raw } = parseResponseHead(data);
+    const protocol = headerOf(raw, 'sec-websocket-protocol') ?? '';
+    const valid =
+      headerOf(raw, 'upgrade')?.toLowerCase() === 'websocket' &&
+      connectionHasUpgrade(headerOf(raw, 'connection')) &&
+      (!this.#key || headerOf(raw, 'sec-websocket-accept') === acceptKey(this.#key)) &&
+      (protocol === '' || this.#protocols.includes(protocol));
     this.#handshakeState = 'accepted';
-    this.#bridge.send({
-      type: 'open-ack',
-      cid: this.#bridge.cid,
-      protocol: this.#selectedProtocol,
-    });
+    const { cid, send } = this.#bridge;
+    send({ type: valid ? 'open-ack' : 'reply', cid, protocol, data });
+    const tail = unpooledCopy(buffer.subarray(sep + 4));
+    this.#handshakeBuffer = Buffer.alloc(0);
     if (tail.byteLength > 0) this.#consumeServerFrameBytes(tail);
   }
 
-  #failHandshake(reason: string): void {
-    this.#handshakeState = 'failed';
-    UpgradeSocket.sendClose(this, 1006, reason);
-    // The client leaves on a refusal; to the program that is a peer gone, not a socket error.
-    deferTask(() => this.destroy());
+  #reply(data: Buffer): void {
+    this.#bridge.send({ type: 'reply', cid: this.#bridge.cid, data });
   }
 
   #consumeServerFrameBytes(bytes: Buffer): void {
@@ -486,22 +480,18 @@ export class WebSocketClientSocket extends UpgradeSocket {
   }
 }
 
+/** The request of a browser's `WebSocket`; `own` is what its page told of itself. */
 export function createWebSocketUpgradeHeaders(opts: {
   readonly host: string;
-  readonly origin?: string;
+  readonly own: readonly string[];
   readonly key: string;
   readonly protocols: readonly string[];
-}): Record<string, string> {
-  const headers: Record<string, string> = {
-    host: opts.host,
-    connection: 'Upgrade',
-    upgrade: 'websocket',
-    'sec-websocket-version': '13',
-    'sec-websocket-key': opts.key,
-  };
-  if (opts.origin !== undefined) headers.origin = opts.origin;
-  if (opts.protocols.length > 0) headers['sec-websocket-protocol'] = opts.protocols.join(', ');
-  return headers;
+}): readonly string[] {
+  return [
+    ...['Host', opts.host, 'Connection', 'Upgrade', 'Upgrade', 'websocket', ...opts.own],
+    ...['Sec-WebSocket-Version', '13', 'Sec-WebSocket-Key', opts.key],
+    ...(opts.protocols.length > 0 ? ['Sec-WebSocket-Protocol', opts.protocols.join(', ')] : []),
+  ];
 }
 
 export function createWebSocketKey(): string {
@@ -510,8 +500,10 @@ export function createWebSocketKey(): string {
   return unpooledCopy(bytes).toString('base64');
 }
 
-export function createWebSocketAccept(key: string): string {
-  return acceptKey(key);
+/** Of a server that names only the protocol: rifty's own `WebSocketServer`, one outside. */
+export function switchingHead(key: string, protocol: string | undefined): string {
+  const head = `${SWITCHING} Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptKey(key)}`;
+  return protocol ? `${head}\r\nSec-WebSocket-Protocol: ${protocol}` : head;
 }
 
 function acceptKey(key: string): string {
@@ -529,20 +521,38 @@ function indexOfHeaderEnd(buf: Buffer): number {
   return -1;
 }
 
-function parseHttpResponseHead(head: string): {
-  statusCode: number;
-  headers: Record<string, string>;
-} | null {
-  const lines = head.split('\r\n').filter((line) => line.length > 0);
-  const status = /^HTTP\/1\.[01]\s+(\d{3})\b/.exec(lines[0] ?? '');
-  if (!status) return null;
-  const headers: Record<string, string> = {};
-  for (const line of lines.slice(1)) {
+/** Without its empty line; `raw` as `rawHeaders`. */
+export function parseResponseHead(head: string): { statusMessage: string; raw: string[] } {
+  const [status = '', ...lines] = head.split('\r\n');
+  const raw: string[] = [];
+  for (const line of lines) {
     const colon = line.indexOf(':');
-    if (colon === -1) continue;
-    headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+    if (colon > 0) raw.push(line.slice(0, colon), headerValueOf(line.slice(colon + 1)));
   }
-  return { statusCode: Number(status[1]), headers };
+  return { statusMessage: status.slice(SWITCHING.length + 1), raw };
+}
+
+/** As a parser gives it. */
+export function headerValueOf(sent: string): string {
+  return sent.replace(/^[ \t]+|[ \t]+$/g, '');
+}
+
+export function headerOf(raw: readonly string[], name: string): string | undefined {
+  const at = raw.findIndex((item, i) => i % 2 === 0 && item.toLowerCase() === name);
+  return at === -1 ? undefined : raw[at + 1];
+}
+
+/** Node's parser counts so: the target or the reason, names and values. */
+export function headerOverflow(first: string, raw: readonly string[], limit: number): boolean {
+  return first.length + raw.join('').length >= limit;
+}
+
+export function headerOverflowError(): Error {
+  const reason = 'Header overflow';
+  return Object.assign(new Error(`Parse Error: ${reason}`), {
+    code: 'HPE_HEADER_OVERFLOW',
+    reason,
+  });
 }
 
 function connectionHasUpgrade(value: string | undefined): boolean {

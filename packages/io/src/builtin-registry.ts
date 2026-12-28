@@ -10,6 +10,7 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import type { HttpParserFile, HttpParserHost } from './http-parser-file.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
 export type BuiltinFactory<T = unknown> = () => T;
@@ -61,6 +62,11 @@ const ownModule = (name: string): boolean => P().StringPrototypeIncludes(name, '
  */
 export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): void {
   factories[name] = factory as BuiltinFactory<unknown>;
+  cache().delete(name);
+}
+
+/** The next `loadBuiltin` makes it anew: it held what one program did. */
+export function forgetBuiltin(name: string): void {
   cache().delete(name);
 }
 
@@ -136,6 +142,15 @@ export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): vo
   connectHttpTls = connect;
 }
 
+/** `node:tls`'s defaults as it made them: a program can put its own in their place. */
+export const tlsDefaults: { ciphers?: string; checkServerIdentity?: unknown } = {};
+
+/** Node's names of the open sockets and servers of `node:net` that hold the event loop. */
+export let netHandles: () => string[] = () => [];
+export function registerNetHandles(list: typeof netHandles): void {
+  netHandles = list;
+}
+
 export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
@@ -162,6 +177,12 @@ export function registerNetAddresses(read: NonNullable<typeof netAddresses>): vo
 export let readLinesInterface: (() => new (options: object) => object) | undefined;
 export function registerReadLines(get: NonNullable<typeof readLinesInterface>): void {
   readLinesInterface = get;
+}
+
+/** Node's HTTP parser, read at its first call (`http-parser-file.ts`): base registers it, `node:http` asks. */
+export let loadHttpParser: ((host: HttpParserHost) => HttpParserFile) | undefined;
+export function registerHttpParser(load: NonNullable<typeof loadHttpParser>): void {
+  loadHttpParser = load;
 }
 
 /** A realm's web streams: Node's (ADR-0613) or their absence's stand-ins (ADR-0621). */

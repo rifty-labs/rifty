@@ -8,17 +8,20 @@ import {
   registerHttpBuiltinFactory,
   registerHttpExchange,
   registerHttpTls,
+  registerNetHandles,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
+import { clientRequestClass } from './http/client-request-class.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
+import { httpParser } from './http/own-socket.ts';
 import { Socket, connectOptions } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { registrations } from './port-registrations.ts';
+import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -42,11 +45,13 @@ export const netBuiltins: BuiltinGroup = {
     // TLS server/socket surface (`createServer`/TLS opts) still throws —
     // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
+    _http_common: () => httpParser().common,
   },
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(exchangeHttp);
+    registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
@@ -106,7 +111,7 @@ function guestHttpBuiltins(readEnv: () => Record<string, string | undefined>) {
     // https.js accepts a variadic request, HTTP and both get functions take three arguments.
     const methods = secure
       ? { request: (...args: Args) => request(...args), get }
-      : { request, get };
+      : { request, get, ClientRequest: clientRequestClass(defaultHttp, readEnv) };
     return Object.assign(ns, methods);
   }
   let plain: Namespace | undefined;
@@ -176,6 +181,7 @@ export function createNetBuiltinOverrides(
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
+  startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */

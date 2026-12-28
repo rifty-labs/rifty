@@ -7,13 +7,16 @@
  *     launched before the preview bridge is wired can hang in the SW ready-wait
  *     up to its cap; waking on the announce re-probes immediately instead of
  *     paying that cap + interval. A deadline with NO upstream response is
- *     `unreachable` — never navigate: the SW's 503 error page commits like a
- *     real document, so the commit phase cannot arbitrate a dead route (a dead
- *     dev server used to show a LIVE preview and measure as a real boot).
+ *     `late('unreachable')`, and the probes go on: a server is announced once, when it
+ *     listens, so nothing else tells that it answers at last. Till then never navigate:
+ *     the SW's 503 error page commits like a real document, so the commit phase cannot
+ *     arbitrate a dead route (a dead dev server used to show a LIVE preview and measure
+ *     as a real boot).
  *  2. NAVIGATE the frame after an upstream response, then confirm the document
- *     committed — checked immediately and on every wake/interval tick. A commit
- *     that never happens is `error` — distinct from `unreachable` so the UI
- *     never claims "the route responds" without an observed upstream response.
+ *     committed — checked immediately and on every wake/interval tick. One that
+ *     has not by the deadline is `late('error')`, not the end: a slow server's document
+ *     still comes, and counts before its `load`, which may never end. Distinct from `unreachable`
+ *     so the UI never claims "the route responds" without an observed upstream response.
  */
 export interface PreviewWarmupHooks {
   /** One GET probe of the preview route; resolves true on any real upstream
@@ -24,6 +27,8 @@ export interface PreviewWarmupHooks {
   readonly navigate: () => Promise<void>;
   /** Did the iframe commit a document at the preview URL? */
   readonly committed: () => boolean;
+  /** The wait is over its limit and goes on; `error` also follows a late answer at once. */
+  readonly late: (phase: PreviewLatePhase) => void;
   /** Arm a one-shot external readiness signal; a fresh promise per call. */
   readonly wake: () => Promise<void>;
   readonly sleep: (ms: number) => Promise<void>;
@@ -38,7 +43,10 @@ export interface PreviewWarmupConfig {
   readonly commitIntervalMs: number;
 }
 
-export type PreviewWarmupResult = 'live' | 'error' | 'unreachable' | 'cancelled';
+/** No upstream response in `warmupTimeoutMs`, or no committed document in `commitTimeoutMs`. */
+export type PreviewLatePhase = 'unreachable' | 'error';
+
+export type PreviewWarmupResult = 'live' | 'cancelled';
 
 export async function runPreviewWarmup(
   hooks: PreviewWarmupHooks,
@@ -47,14 +55,19 @@ export async function runPreviewWarmup(
 ): Promise<PreviewWarmupResult> {
   const probeDeadline = hooks.now() + cfg.warmupTimeoutMs;
   const WAKE = Symbol('wake');
-  let reachable = false;
-  while (isAlive() && hooks.now() < probeDeadline) {
+  let late = false;
+  let capMs = cfg.probeTimeoutMs;
+  while (isAlive()) {
+    if (!late && hooks.now() >= probeDeadline) {
+      late = true;
+      hooks.late('unreachable');
+    }
     // ONE wake arm per iteration, shared by the probe race AND the interval
     // sleep below — two arms would leave a gap (probe settled, sleep not yet
     // awaited) where an announce resolves an abandoned promise and is lost.
     const wake = hooks.wake().then(() => WAKE);
     const ac = new AbortController();
-    const cap = setTimeout(() => ac.abort(), cfg.probeTimeoutMs);
+    const cap = setTimeout(() => ac.abort(), capMs);
     let raced: boolean | symbol;
     try {
       // A probe hung in the SW ready-wait must not make the announce wait out
@@ -63,27 +76,26 @@ export async function runPreviewWarmup(
     } finally {
       clearTimeout(cap);
     }
-    if (!isAlive()) {
-      ac.abort();
-      return 'cancelled';
-    }
-    if (raced === true) {
-      reachable = true;
-      break;
-    }
-    if (raced === WAKE) {
-      ac.abort();
-      continue;
-    }
+    // Out of time. An abort does not reach the server: it answers a probe given up too. So one that
+    // takes longer than the cap gets its time, and a silent one does not gather probes without end.
+    if (late && ac.signal.aborted) capMs *= 2;
+    if (raced === WAKE) ac.abort();
+    if (!isAlive()) return 'cancelled';
+    if (raced === true) break;
+    if (raced === WAKE) continue;
     await Promise.race([hooks.sleep(cfg.warmupIntervalMs), wake]);
   }
   if (!isAlive()) return 'cancelled';
-  if (!reachable) return 'unreachable';
+  // It has answered at last: only its page is late now.
+  if (late) hooks.late('error');
   await hooks.navigate();
   const commitDeadline = hooks.now() + cfg.commitTimeoutMs;
   while (isAlive()) {
     if (hooks.committed()) return 'live';
-    if (hooks.now() >= commitDeadline) return 'error';
+    if (!late && hooks.now() >= commitDeadline) {
+      late = true;
+      hooks.late('error');
+    }
     await Promise.race([hooks.sleep(cfg.commitIntervalMs), hooks.wake()]);
   }
   return 'cancelled';
