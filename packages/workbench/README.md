@@ -131,7 +131,8 @@ const stop = session.previews.subscribe((previews) => {
 });
 ```
 
-The listener gets the list at once and at each change; `snapshot()` reads it. A host that does not know the
+The listener gets the list at once and at each change; `snapshot()` reads it. The session's close empties the
+list, and both throw `ClosedHandleError` from then on. A host that does not know the
 port asks each `url`: a page answers 2xx or 3xx with `text/html`. A page's first answer may take long (Next
 compiles it then), so no answer yet is not "no page".
 

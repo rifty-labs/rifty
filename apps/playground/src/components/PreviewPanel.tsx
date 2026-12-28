@@ -215,7 +215,9 @@ export function PreviewPanel(props: {
       fetchImpl: (input, init) => fetch(input, init),
       serviceWorker: globalThis.navigator?.serviceWorker ?? null,
       previewPrefix: previewPrefixFromUrl(entry.url, entry.port),
-      onAnswer: (page) => setAnswers((all) => new Map(all).set(entry.url, page)),
+      // A page that fails later (a compile error, then Reload) is a page still.
+      onAnswer: (page) =>
+        setAnswers((all) => new Map(all).set(entry.url, page || all.get(entry.url) === true)),
     }) satisfies Partial<PreviewAsker>;
 
   // The ports not shown are asked too, each on its own: one that compiles for long holds up no other.

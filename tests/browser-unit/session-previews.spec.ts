@@ -153,6 +153,34 @@ ${api('{}', "parent.kill('SIGKILL')")}`,
   await expect(lists).toHaveText(`[][${API}][${API},${PAGE}][${API}]`);
 });
 
+// The program's own `exit` event may come before the kernel hears of that end.
+for (const [who, next] of [
+  ['another child', "spawn('node', ['page.js', 'second'], { stdio: 'inherit' })"],
+  ['the program itself', "http.createServer((_, res) => res.end('second')).listen(5173)"],
+] as const)
+  test(`a port that ${who} opens in the exit event of its last server stays listed`, async ({
+    page,
+  }) => {
+    await boot(page, {
+      '/server.js': `${HTTP}import { spawn } from 'node:child_process';
+const first = spawn('node', ['page.js', 'first'], { stdio: 'inherit' });
+first.on('exit', () => { ${next}; });
+${api('{}', 'first.kill()')}`,
+      '/page.js': `${HTTP}http.createServer((_, res) => res.end(process.argv[2])).listen(${PAGE});`,
+    });
+    await showLists(page);
+    const lists = page.locator('#lists');
+    const both = new RegExp(`\\[(${API},${PAGE}|${PAGE},${API})\\]$`);
+    await expect(lists).toHaveText(both);
+    await page.evaluate(async (url) => void (await fetch(url)), `/preview/${API}/close`);
+    const answer = () =>
+      page.evaluate(async (url) => (await fetch(url)).text(), `/preview/${PAGE}/`);
+    await expect.poll(answer).toBe('second');
+    await page.waitForTimeout(500); // A late end of the first would take the port now.
+    await expect(lists).toHaveText(both);
+    expect(await answer()).toBe('second');
+  });
+
 test('a server nodemon starts again on another port leaves nothing of its first', async ({
   page,
 }) => {

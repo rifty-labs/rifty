@@ -413,8 +413,10 @@ export class ProcessManager {
     record.catchSignal = undefined; // It holds the program; a parent's handle holds the record.
     this.signals.retired(record);
     const errors: unknown[] = [];
+    const { unlisten } = record;
+    record.unlisten = undefined; // Its listener may end this process again.
     try {
-      record.unlisten?.();
+      unlisten?.();
     } catch (error) {
       errors.push(error);
     }

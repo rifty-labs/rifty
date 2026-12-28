@@ -310,6 +310,26 @@ describe('preview-registry derived dev-server lifecycle', () => {
     expect(listed()).toEqual([]);
   });
 
+  it('keeps a port that a successor listens on when its first process ends late', () => {
+    const { send, sent } = frames();
+    const reg = createPreviewRegistry({ send });
+    const origin = ptyOrigin('term-1', 'run-1');
+    const listed = () =>
+      sent.flatMap((frame) => (frame.type === 'pty:preview' ? [frame.ports] : [])).at(-1);
+    // Either pid may be the lower: the successor may be the parent itself.
+    for (const [first, second] of [
+      [41, 42],
+      [52, 51],
+    ] as const) {
+      reg.addNode('dev', [5173], 'first', { pid: first, origin });
+      reg.addNode('dev', [5173], 'second', { pid: second, origin });
+      reg.addNode('dev', [], 'first', { pid: first, origin });
+      expect(listed()).toMatchObject([{ port: 5173, previewScope: 'second' }]);
+      reg.addNode('dev', [], 'second', { pid: second, origin });
+      expect(listed()).toEqual([]);
+    }
+  });
+
   it('no duplicate running frames while the primary is unchanged', () => {
     const { send, sent } = frames();
     const reg = createPreviewRegistry({ send });

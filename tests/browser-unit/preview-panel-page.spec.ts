@@ -11,8 +11,8 @@ import {
 const PAGE = 4300;
 const API = 5300;
 const SECOND = 6300;
-// `/open/<kinds>` of any server opens more of them in one turn. `slow`: a page that compiles, longer than
-// the panel waits for one answer.
+// `/open/<kinds>` of any server opens more of them in one turn, `/break` breaks `page` or heals it. `slow`:
+// a page that compiles, longer than the panel waits for one answer. `mute`: an API that does not answer.
 const MAIN = `const http = require('node:http');
 const compiled = new Promise((resolve) => { globalThis.compile = () => setTimeout(resolve, 6000); });
 const kinds = {
@@ -22,15 +22,18 @@ const kinds = {
   mute: [${API}, 404, 'application/json'],
   second: [${SECOND}, 200, 'text/html'],
 };
+let broken = false;
 const open = (names) => {
   for (const name of names.split(',')) {
     const [port, status, type] = kinds[name];
     http.createServer(async (req, res) => {
       if (req.url.startsWith('/open/')) open(req.url.slice(6));
+      else if (req.url === '/break') broken = !broken;
       else if (name === 'slow') { compile(); await compiled; }
       else if (name === 'mute') return void console.log('mute asked');
-      res.writeHead(status, { 'content-type': type });
-      res.end(name === 'api' ? '{}' : '<h1>' + name + '</h1>');
+      const fails = broken && name === 'page';
+      res.writeHead(fails ? 500 : status, { 'content-type': type });
+      res.end(name === 'api' ? '{}' : '<h1>' + (fails ? 'broken' : name) + '</h1>');
       if (req.url === '/') console.log(name + ' answered');
     }).listen(port);
   }
@@ -128,12 +131,28 @@ test.describe('the preview panel of a program with several servers', () => {
     await expect(shown(page)).toHaveValue(String(PAGE));
   });
 
-  test('keeps the port the user picked, whatever answers later', async ({ page }) => {
-    await start(page, 'slow,api');
-    await expect(log(page)).toContainText('api answered');
+  test('keeps the port the user picked when a page opens and answers', async ({ page }) => {
+    await start(page, 'page,api');
+    await expect(heading(page)).toHaveText('page');
     await shown(page).selectOption(String(API));
-    await expect(log(page)).toContainText('slow answered', { timeout: 20_000 });
+    const answered = page.waitForResponse(`**/preview/${SECOND}/`);
+    await open(page, PAGE, 'second');
+    await answered;
+    await page.waitForTimeout(300); // The panel reads the answer.
+    await expect(shown(page).locator('option')).toHaveCount(3);
     await expect(shown(page)).toHaveValue(String(API));
+  });
+
+  test('stays on a page that answers an error after Reload', async ({ page }) => {
+    await start(page, 'page,api');
+    await expect(heading(page)).toHaveText('page');
+    const reload = page.getByRole('button', { name: 'Reload preview' });
+    for (const text of ['broken', 'page']) {
+      await page.evaluate(async (url) => void (await fetch(url)), `/preview/${PAGE}/break`);
+      await reload.click();
+      await expect(heading(page)).toHaveText(text);
+      await expect(shown(page)).toHaveValue(String(PAGE));
+    }
   });
 
   test('goes to a second page, as to any new server', async ({ page }) => {

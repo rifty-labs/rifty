@@ -34,7 +34,10 @@ export interface ProjectRun<TReady> {
   close(): Promise<ProcessExit>;
 }
 
-/** The open ports of the project's programs, lowest first within a process. */
+/**
+ * The open ports of the project's programs, lowest first within a process. The session's close gives the
+ * listeners an empty list, if one was open; both calls then throw {@link ClosedHandleError}.
+ */
 export interface ProjectPreviews {
   snapshot(): readonly PreviewHandle[];
   /** Calls `listener` with the list at once and at each change. */
