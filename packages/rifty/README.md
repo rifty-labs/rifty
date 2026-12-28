@@ -230,7 +230,7 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
@@ -253,10 +253,10 @@ A sandbox without `toolchain` keeps the browser's names.
 
 ### Files read on first use
 
-Seventeen files are read by the first call that needs them, from beside the Worker's own:
+Eighteen files are read by the first call that needs them, from beside the Worker's own:
 `watch-mode.js` (3.7 KB gzipped, `node --watch`), `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `http-parser.wasm` (29 KB gzipped, the first `http.request` over a socket of its own agent, or `require('_http_common')`), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
+`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `node-websocket.js` (22 KB gzipped, the first `new WebSocket` to a server of the project), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
 gzipped, the first `module.registerHooks()`, `-r` preload, replaced loading member of `Module` or call of one, changed `module.paths`, `require.resolve` with options, file under a written `Module.wrapper`), `parcel-watcher.js` (3 KB gzipped, the first `require('@parcel/watcher')`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not

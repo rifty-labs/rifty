@@ -147,6 +147,7 @@ const SPEC = {
       './node-domain.js',
       './node-members.js',
       './node-sockets.js',
+      './node-websocket.js',
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
@@ -220,6 +221,10 @@ const SPEC = {
       './node-sockets.js': {
         dev: './src/builtins/node-sockets/generated/node-sockets.js',
         published: './dist/node-sockets.js',
+      },
+      './node-websocket.js': {
+        dev: './src/builtins/fetch/generated/node-websocket.js',
+        published: './dist/node-websocket.js',
       },
       './node-glob.js': {
         dev: './src/builtins/node-glob/generated/node-glob.js',

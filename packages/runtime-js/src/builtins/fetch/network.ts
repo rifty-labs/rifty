@@ -105,10 +105,17 @@ function redirectHeaders({ url, method, headers }: HttpExchangeRequest): [string
   );
 }
 
-const fetchCaller = (): FetchCaller => {
+export const fetchCaller = (): FetchCaller => {
   const owner = sameRealmCallbacks();
   return { owner, end: commandHttpEnd() ?? owner?.end };
 };
+
+const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+const realm = globalThis as typeof globalThis & { [DISPATCHER]?: Dispatcher };
+const hostDispatcher = realm[DISPATCHER];
+/** The one the program gave undici for all its requests, if it did. */
+export const programDispatcher = (): Dispatcher | undefined =>
+  realm[DISPATCHER] === hostDispatcher ? undefined : realm[DISPATCHER];
 
 /**
  * The first loopback `fetch` loads undici's algorithm: 10 KB
@@ -270,9 +277,6 @@ export function createGuestFetch(
   nativeFetch: typeof fetch,
 ): typeof fetch {
   const loopbackFetch = lazyTransport(bindings, classes);
-  const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
-  const realm = globalThis as typeof globalThis & { [dispatcherKey]?: unknown };
-  const hostDispatcher = realm[dispatcherKey];
   const guestFetch = async function fetch(
     input: RequestInfo | URL,
     init: RequestInit | undefined = undefined,
@@ -292,9 +296,8 @@ export function createGuestFetch(
       cancel?.(signal.reason);
       return rejected;
     }
-    const chosen = classes.getRequestDispatcher(requestObject) ?? realm[dispatcherKey];
-    if (chosen !== undefined && chosen !== hostDispatcher)
-      return loopbackFetch(requestObject, chosen as Dispatcher);
+    const chosen = classes.getRequestDispatcher(requestObject) ?? programDispatcher();
+    if (chosen !== undefined) return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
     const over = exchangeOver?.(url);
     if ((over && (await over.taken)) || isLoopbackUrl(url))

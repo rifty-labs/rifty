@@ -1,13 +1,13 @@
 ---
 area: net
 status: draft
-title: A preview page's WebSocket to `app.localhost` or `localhost.` does not reach the project
+title: "`app.localhost`, `localhost.` and `[::]` are not the project's: a program or a preview page asks the user's machine"
 created: 2026-12-27
-why: only `localhost` itself, 127/8, `[::1]` and `0.0.0.0` are taken for the project's servers, so a project with subdomains gets the browser's own socket, `error` and 1006; Chromium takes every `*.localhost` for this machine
+why: only `localhost` itself, 127/8, `[::1]` and `0.0.0.0` are taken for the project's servers, so `fetch`, `http`, the global `WebSocket` of a program and a page's own socket go past the project's server; Chromium takes every `*.localhost` for this machine
 user_story: As a developer of a project with subdomains, I want `ws://app.localhost:<port>` of its page to reach its server in the preview as on localhost, but today it gets `error` and 1006
 epic: fault-honest-sw-preview
-sources: [ADR-0702]
-code: [packages/net/src/ws/browser-client-script.ts]
+sources: [ADR-0702, ADR-0676, "measured against Node v24.16.0, 2026-12-28"]
+code: [packages/net/src/ws/browser-client-script.ts, packages/io/src/loopback.ts]
 ---
 
 ## Context
@@ -18,8 +18,10 @@ Found in the review of ADR-0702, Chromium beside Node 24.16.0: `ws://localhost.:
 
 The same place: `ws://…/path#fragment` throws `SyntaxError` in Chromium, here the socket opens.
 
+A program's `fetch` in Node on Linux reaches its own server at `[::]`, `[::ffff:0.0.0.0]`, `localhost.` and
+`app.localhost` alike, with that name in `Host`; `isLoopbackHost` has none of the four.
+
 ## Next
 
 Rows beside live Node in `tests/browser-unit/preview-sockets.spec.ts` and its no-COI twin, for the three.
-The HTTP side has its own list of loopback names (ADR-0676): look whether a page's and a program's
-requests to `app.localhost` are the same gap before the socket's list grows alone.
+One change of both lists, with a parity row per caller: `fetch`, `http.request`, the global `WebSocket`.

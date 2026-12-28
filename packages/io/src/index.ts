@@ -25,6 +25,9 @@ export * from './primitives.ts';
 export { captureHostStreams } from './host-fetch.ts';
 export {
   httpExchange,
+  ownRequest,
+  loopbackWebSocket,
+  registerLoopbackWebSocket,
   exchangeOver,
   isLoopbackHost,
   isLoopbackUrl,
@@ -33,6 +36,8 @@ export {
   type HttpExchangeAnswer,
   type HttpExchangeOver,
   type HttpExchangeRequest,
+  type LoopbackWebSocket,
+  type OwnRequest,
 } from './loopback.ts';
 export {
   type SocketFiles,

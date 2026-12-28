@@ -14,7 +14,7 @@ import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-cla
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { clientRequestClass } from './http/client-request-class.ts';
-import { requestWithAgent } from './http/client.ts';
+import { request, requestWithAgent } from './http/client.ts';
 import { checkSecureContext } from './http/connect-options.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
@@ -55,8 +55,10 @@ export const netBuiltins: BuiltinGroup = {
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
-    registerHttpExchange(exchangeHttp, (url) =>
-      replaced() ? httpParser().over(url, theirSocket) : undefined,
+    registerHttpExchange(
+      exchangeHttp,
+      (url) => (replaced() ? httpParser().over(url, theirSocket) : undefined),
+      request,
     );
     registerNetHandles(handleNames);
     registerHttpTls((...args) => {

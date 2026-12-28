@@ -47,7 +47,17 @@ export type HttpExchangeAnswer = Pick<Response, 'status' | 'statusText' | 'heade
 /** A loopback request rejects with its socket's error: `ECONNREFUSED`, `ECONNRESET`. */
 export type HttpExchange = (request: HttpExchangeRequest) => Promise<HttpExchangeAnswer>;
 
+/** `http.request` of net, past what a program put in its place; answers as that does. */
+export type OwnRequest = (
+  url: string,
+  options: { headers: string[]; agent: false; signal: AbortSignal; timeout: number },
+) => {
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+  end(): unknown;
+};
+
 export let httpExchange: HttpExchange | undefined;
+export let ownRequest: OwnRequest | undefined;
 /** While a program's own `net.Socket.prototype.connect` is in place: over the sockets it takes, else by `untaken`. */
 export interface HttpExchangeOver {
   (request: HttpExchangeRequest, untaken: HttpExchange): Promise<HttpExchangeAnswer>;
@@ -58,7 +68,29 @@ export interface HttpExchangeOver {
 }
 /** For a `fetch`. */
 export let exchangeOver: ((url: URL) => HttpExchangeOver | undefined) | undefined;
-export function registerHttpExchange(exchange: HttpExchange, over?: typeof exchangeOver): void {
+export function registerHttpExchange(
+  exchange: HttpExchange,
+  over?: typeof exchangeOver,
+  request?: OwnRequest,
+): void {
   httpExchange = exchange;
   exchangeOver = over;
+  ownRequest = request;
+}
+
+/**
+ * `new WebSocket(...args)` to a loopback address: `native` is the browser's class, `newTarget` its heir.
+ * The socket, and the prototype whose members are its own.
+ */
+export type LoopbackWebSocket = (
+  native: typeof WebSocket,
+  args: readonly unknown[],
+  newTarget: typeof WebSocket,
+) => [socket: object, members: object];
+
+/** Node's `WebSocket` over net's connection (runtime-js `fetch/install.ts`), or who is missing for it. */
+export let loopbackWebSocket: LoopbackWebSocket | undefined;
+/** The first stays: an absence group comes before what it would leave without its half. */
+export function registerLoopbackWebSocket(make: LoopbackWebSocket): void {
+  loopbackWebSocket ??= make;
 }

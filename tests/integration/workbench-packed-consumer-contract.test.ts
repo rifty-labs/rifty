@@ -58,6 +58,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './node-domain.js',
   './node-members.js',
   './node-sockets.js',
+  './node-websocket.js',
   './node-glob.js',
   './vm-engine.js',
   './module-hooks.js',

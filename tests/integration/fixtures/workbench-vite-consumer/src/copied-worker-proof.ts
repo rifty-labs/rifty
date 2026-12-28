@@ -2,7 +2,7 @@ import { createSandbox } from '@riftydev/sdk';
 
 /**
  * Reads the copied `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-glob.js`, `node-assert.js`,
- * `node-comparisons.js`, `node-domain.js`, `node-members.js`, `node-sockets.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, an HTTP method, deflated and Brotli
+ * `node-comparisons.js`, `node-domain.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `module-hooks.js`, `node-source-map.js` and `fs-cp.js`: an Ed25519 signature, an HTTP method, deflated and Brotli
  * bytes, stripped types, a glob match, an assertion's message, a deep comparison, a domain, a system error's name, an address, a registration, a mapped line and a copied
  * tree, their values from Node 24.16.0.
  */
