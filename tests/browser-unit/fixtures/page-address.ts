@@ -394,6 +394,7 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       'POST /pay',
     ],
     ["wrote(open(''), paid + '<script>document.forms[0].submit()</script>')", 'POST /pay'],
+    ["wrote(open(''), paid + '<script>document.forms[0].requestSubmit()</script>')", 'POST /pay'],
     // The window's own `open`, not its opener's.
     [
       'wrote(open(\'\'), \'<script>setTimeout(() => open("/pay", "_self"), 100)</script>\')',
@@ -441,6 +442,157 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
         { message: source },
       )
       .toEqual([at('GET /a'), at(server)]);
+  }
+}
+
+/**
+ * A blank window or frame the program puts a "please wait" in and sends on later, as a payment or a
+ * report does: it goes to the program's server, and nothing of that is evidence for the host's page.
+ */
+export async function proveSentOnWindows(page: Page, url: string): Promise<void> {
+  const host = new URL(page.url()).pathname;
+  const context = page.context();
+  const soft = expect.configure({ soft: true });
+  const at = (path: string, seenAt = path) => ({ seen: `5173 GET ${path}`, at: seenAt });
+  const popupOf = async (source: string) => {
+    const opened = context.waitForEvent('page');
+    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${source}`);
+    return opened;
+  };
+  const isHost = (target: Frame | Page) =>
+    target.evaluate(() => document.querySelector('main') !== null).catch(() => null);
+  const hostOpens = async (address: string, message: string) => {
+    const opened = context.waitForEvent('page');
+    await page.evaluate((address) => void window.open(address), address);
+    const own = await opened;
+    await soft.poll(() => isHost(own), { message }).toBe(true);
+    await own.close();
+  };
+
+  const waits = "const win = wrote(open('', 'taken'), '<p>wait'); win.document.close();";
+  for (const [way, source] of [
+    [
+      'sent on when the server has answered',
+      `${waits} fetch('/api/order').then(() => { win.location.href = '/pay'; })`,
+    ],
+    ['by replace()', `${waits} setTimeout(() => win.location.replace('/pay'))`],
+    ['by open(url, name)', `${waits} setTimeout(() => open('/pay', 'taken'))`],
+    [
+      'by a script written into it',
+      "wrote(open(''), '<p>wait<script>setTimeout(() => { location.href = \"/pay\"; })</script>')",
+    ],
+    [
+      'after a download',
+      `${waits} win.location.href = '/file'; setTimeout(() => { win.location.href = '/pay'; }, 500)`,
+    ],
+  ] as const) {
+    const popup = await popupOf(source);
+    await soft.poll(() => seen(popup).catch(() => null), { message: way }).toEqual(at('/pay'));
+    await popup.close();
+  }
+
+  const loads = "const win = wrote(frame(), '<p>loading'); win.document.close();";
+  for (const [way, source] of [
+    ['a frame, by src', `${loads} setTimeout(() => { win.frameElement.src = '/pay'; })`],
+    ['a frame, by location', `${loads} setTimeout(() => { win.location.href = '/pay'; })`],
+    [
+      'a srcdoc frame',
+      "const { frameElement } = frame(); frameElement.srcdoc = '<p>loading'; frameElement.onload = () => { frameElement.onload = null; frameElement.contentWindow.location.href = '/pay'; }",
+    ],
+  ] as const) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `${WRITTEN} ${source}`);
+    await soft
+      .poll(
+        () =>
+          Promise.all(
+            [program, ...program.childFrames()].map((one) => seen(one).catch(() => null)),
+          ),
+        { message: way },
+      )
+      .toEqual([at('/a'), at('/pay')]);
+    const next = await openFrame(page, `${host}?frame`, 'own');
+    soft(await isHost(next), `the host's next frame after ${way}`).toBe(true);
+  }
+
+  // Once it is there the host's page at the same address is the host's; so it is while the window
+  // shows another site, and after a leaving whose request ended without a page.
+  const own = await popupOf(`${waits} win.location.href = '${host}?own'`);
+  await soft.poll(() => seen(own).catch(() => null)).toEqual(at(`${host}?own`));
+  await hostOpens(`${host}?own`, 'at the address the window went to');
+  await own.close();
+
+  const elsewhere = `${ELSEWHERE}**`;
+  await context.route(elsewhere, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>elsewhere</h1>' }),
+  );
+  const out = await popupOf(`${waits} win.location.href = '${ELSEWHERE}'`);
+  await soft.poll(() => out.url()).toBe(ELSEWHERE);
+  await hostOpens(`${host}?out`, 'while the window shows another site');
+  await out.close();
+  await context.unroute(elsewhere);
+
+  for (const path of ['/file', '/none']) {
+    const answered = context.waitForEvent('response', (one) => one.url().endsWith(path));
+    const stays = await popupOf(`${waits} win.location.href = '${path}'`);
+    await answered;
+    await hostOpens(`${host}?after`, `after ${path}`);
+    await stays.close();
+  }
+
+  // A hidden frame a page downloads through, and one emptied again.
+  for (const [way, source] of [
+    [
+      'a file by a link into a hidden frame',
+      "frame().name = 'taken'; document.body.appendChild(Object.assign(document.createElement('a'), { href: '/file', target: 'taken' })).click(); fetch('/api/then').then(() => { document.title = 'done'; })",
+    ],
+    [
+      'about:blank again',
+      "const { frameElement } = frame(); frameElement.onload = () => { document.title = 'done'; }; frameElement.src = 'about:blank'",
+    ],
+  ] as const) {
+    const answered = way.startsWith('a file') && page.waitForEvent('download');
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `${WRITTEN} ${source}`);
+    await answered;
+    await expect.poll(() => program.title()).toBe('done');
+    const next = await openFrame(page, `${host}?hidden`, 'own');
+    soft(await isHost(next), `the host's next frame after ${way}`).toBe(true);
+  }
+
+  // While its answer is awaited, too: one leaving is one answer.
+  const ask = (path: string) =>
+    frameOf(page, 'program').evaluate(async (path) => (await fetch(path)).text(), path);
+  const link = "Object.assign(document.createElement('a'), { href: '/held', target: 'taken' })";
+  for (const [way, source] of [
+    ['location', `${waits} win.location.href = '/held'`],
+    ['open(url, name)', `${waits} open('/held', 'taken')`],
+    ['open(url, name) of a blank one', "open('', 'taken'); open('/held', 'taken')"],
+    ['a link', `${waits} document.body.appendChild(${link}).click()`],
+    [
+      'a form',
+      `${waits} document.body.insertAdjacentHTML('beforeend', '<form action="/held" method="post"><button formtarget="taken">b</button></form>'); document.body.lastElementChild.firstChild.click()`,
+    ],
+  ] as const) {
+    const waiting = await popupOf(source);
+    await ask('/arrived');
+    await hostOpens(`${host}?other`, `while ${way} is awaited`);
+    await ask('/release');
+    await waiting.close();
+  }
+
+  // One that asks nobody, `mailto:`, leaves the evidence behind: for ten seconds, by the browser's clock.
+  for (const [way, source] of [
+    ['a blank window', "open('')"],
+    ['a written one', "wrote(open(''), '<p>wait')"],
+  ] as const) {
+    const mail = await popupOf(`${source}.location.href = 'mailto:a@b.test'`);
+    const left = Date.now();
+    await expect
+      .poll(() => Date.now() - left, { message: 'ten seconds', timeout: 15_000 })
+      .toBeGreaterThan(10_500);
+    await hostOpens(`${host}?mail`, `ten seconds after mailto: in ${way}`);
+    await mail.close();
   }
 }
 
