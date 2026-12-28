@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { realmRecord } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { installCloneAdmission } from './clone-admission.ts';
@@ -162,6 +163,47 @@ describe('assertCloneable', () => {
     refused(() => assertCloneable(graph));
     expect(reads).toBe(0);
     expect(graph.b).toBe(tagged);
+  });
+
+  it('a tag an intrinsic hides is still refused where the clone reaches it', () => {
+    const tagged = tag({});
+    const hides = () => [
+      Object.assign(new Date(5), { tagged }),
+      Object.assign(/x/g, { tagged }),
+      Object.assign(new ArrayBuffer(4), { tagged }),
+      Object.assign(new Number(3), { tagged }),
+      Object.assign(new Error('x'), { tagged }),
+    ];
+    for (const hiding of hides()) {
+      expect(() => assertCloneable({ hiding })).not.toThrow();
+      expect(() => assertCloneable({ hiding: Object.setPrototypeOf(hiding, null) })).not.toThrow();
+    }
+    for (const hiding of hides()) refused(() => assertCloneable({ hiding, tagged }));
+  });
+
+  it('a Map or Set is one by its slot, whatever its prototype and realm', () => {
+    const tagged = tag({});
+    const far = runInNewContext('({ Map, Set, Object })') as {
+      Map: MapConstructor;
+      Set: SetConstructor;
+      Object: ObjectConstructor;
+    };
+    const holders = () => [
+      new Map([['k', tagged]]),
+      new Map([[tagged, 1]]),
+      new Set([tagged]),
+      new far.Map([['k', tagged]]),
+      new far.Set([tagged]),
+    ];
+    for (const holder of holders()) refused(() => assertCloneable({ holder }));
+    for (const proto of [null, Object.prototype, far.Object.prototype, Array.prototype]) {
+      for (const holder of holders())
+        refused(() => assertCloneable([Object.setPrototypeOf(holder, proto)]));
+      refused(() =>
+        assertCloneable(Object.create(proto, { tagged: { value: tagged, enumerable: true } })),
+      );
+    }
+    refused(() => assertCloneable(Object.assign(new far.Object(), { tagged })));
   });
 
   it('ignores non-enumerable, symbol-keyed and inherited reach; cycles terminate', () => {
