@@ -1,3 +1,5 @@
+import { queueIoCompletion } from '../builtins/timers.ts';
+
 const PROGRAM_STARTS = Symbol.for('rifty.runtime-js.process-program-starts.v1');
 
 // Not the guest's: its fake timers must not stop the channel.
@@ -73,7 +75,7 @@ export class NodeIpcInbox {
   peerDisconnected(disconnect: () => void, now?: boolean): void {
     this.#peerClosed = true;
     // Node reads the end apart: the messages before it, and what their listeners queue, run first.
-    this.#read(() => (now ? this.#tick(disconnect) : hostSetTimeout(disconnect, 0)));
+    this.#read(() => (now ? queueIoCompletion(disconnect) : hostSetTimeout(disconnect, 0)));
   }
 
   /** This end disconnected: what was not read or not listened for is lost. */

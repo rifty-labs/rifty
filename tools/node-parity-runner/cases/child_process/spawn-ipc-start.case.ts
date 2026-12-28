@@ -15,7 +15,7 @@ console.log('up');
 
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 8,
+  expectedPhysicalWorkers: 9,
   cwd: '/project',
   setup: {
     files: {
@@ -23,6 +23,9 @@ export default {
       'project/start-ipc.mjs': kid,
       'project/pre.cjs':
         "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m, process.connected)); process.stdin.once('end', () => console.log('end', process.connected));",
+      // The ticks of a message's listener come before the end the parent sent behind it.
+      'project/nested.cjs':
+        "process.once('message', () => process.nextTick(() => process.once('message', m => console.log('second', m))));",
       // The program runs in the turn that ends fd 0.
       'project/exit.cjs': "process.stdin.once('end', () => setImmediate(() => process.exit(7)));",
     },
@@ -41,6 +44,15 @@ const source = require('node:fs').readFileSync('start-ipc.cjs', 'utf8');
     await new Promise(resolve => child.stdout.once('end', resolve));
     console.log(args.length, args[0], JSON.stringify(out));
   }
+  const nested = spawn(process.execPath, ['-r', './nested.cjs', '-'], { stdio: ['pipe','pipe','pipe','ipc'] });
+  let lines = '';
+  nested.stdout.on('data', d => { lines += d; });
+  nested.stdin.end("console.log('main', process.connected)");
+  nested.send(1);
+  nested.send(2);
+  nested.disconnect();
+  await new Promise(resolve => nested.stdout.once('end', resolve));
+  console.log('nested', JSON.stringify(lines));
   for (const stdio of ['pipe', ['pipe','pipe','pipe','ipc']]) {
     const child = spawn(process.execPath, ['-r', './exit.cjs', '-'], { stdio });
     child.stdout.on('data', d => console.log('exit', String(d)));
