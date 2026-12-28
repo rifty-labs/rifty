@@ -68,9 +68,6 @@ const SymbolIterator = primordials.SymbolIterator as symbol;
 const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
-const getOwnPropertyDescriptor =
-  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
-const functionToString = primordials.FunctionPrototypeToString;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
 
 /**
@@ -92,8 +89,6 @@ class State {
   f: object | null | 0 | undefined = undefined;
   /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
-  /** The promise it returns, while nothing overruled that: the rewritten text sets it too. */
-  q: object | undefined = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
@@ -117,7 +112,6 @@ class State {
     recover(this);
     if (cell.active && this.v) handled(reason, this.v);
     this.v = undefined;
-    this.q = undefined;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
   t(reason: unknown): unknown {
@@ -199,10 +193,6 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
-  if (state.q !== undefined) {
-    recover(state); // an `await using` of the body's was the last
-    returns(state.q, cell.c);
-  }
   if (state.f !== undefined && cell.n === 0) cell.c = null;
 }
 
@@ -234,10 +224,7 @@ class Given {
     else if (!isPromise(value) || getPrototypeOf(value) !== NativePromise.prototype)
       this.ª = inFrame(value);
     else if (state === undefined) this.ª = rejecting(value, cell.c);
-    else {
-      this.ª = value;
-      state.q = value;
-    }
+    else this.ª = value;
   }
 }
 const rejecting = (promise: object, frame: object | null): object => ({
@@ -471,7 +458,6 @@ const warm = (): void => {
   const { next } = (walked[SymbolIterator] as () => { next: () => unknown })();
   next();
   new Resumed([state.r, state.p, state.k, state.d(undefined)], state);
-  new cell.q(new NativePromise(() => {}), state);
   new Resumed(state.x, state);
 };
 warm();
@@ -594,39 +580,6 @@ function chain(then: Callback, promise: unknown, onFulfilled: unknown, onRejecte
   return derived.p;
 }
 
-/** What a function gave the engine to resolve it with: the job after this one calls its `then`. */
-let adopts: { p: object; f: object | null } | undefined;
-
-/** The function ends here with `promise`: nothing gets between this job and the engine's. */
-function returns(p: object, f: object | null): void {
-  enqueueMicrotask(() => {
-    adopts = { p, f };
-    enqueueMicrotask(() => {
-      adopts = undefined;
-    });
-  });
-}
-
-/** A function the engine made to settle a promise with: a program has one of `new Promise` alone. */
-const isEngines = (fn: unknown): fn is Callback =>
-  typeof fn === 'function' &&
-  functionToString(fn) === 'function () { [native code] }' &&
-  getOwnPropertyDescriptor(fn, 'name')?.value === ''; // a bound one has a name
-
-/**
- * The engine's own call for such a promise: the function's is rejected with it. There is none for the
- * function's own promise, or one without a `then`: the job is another's then.
- */
-function adopted(then: Callback, promise: unknown, resolve: unknown, reject: unknown): unknown {
-  if (adopts === undefined || adopts.p !== promise || !isEngines(resolve) || !isEngines(reject))
-    return;
-  cell.c = adopts.f;
-  adopts = undefined;
-  const derived = chain(then, promise, resolve, (reason: unknown) => reject(rejects(reason)));
-  cell.c = null;
-  return derived;
-}
-
 /** Node's modules hold the engine's `then`: its reactions keep the frame here. */
 function carriedThen(then: Callback): Callback {
   return (promise, onFulfilled, onRejected) =>
@@ -657,10 +610,7 @@ export function activateAsyncContext(): void {
     'then',
     {
       then(this: Promise<unknown>, onFulfilled: unknown, onRejected: unknown) {
-        return (
-          adopted(engineThen, this, onFulfilled, onRejected) ??
-          chain(engineThen, this, onFulfilled, onRejected)
-        );
+        return chain(engineThen, this, onFulfilled, onRejected);
       },
     }.then,
   );

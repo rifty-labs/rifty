@@ -910,7 +910,11 @@
     },
     "rejection-store-then": "node",
     "rejection-store-async": "node",
-    "rejection-store-of-an-inner-call": "node",
+    "rejection-store-of-an-inner-call": {
+      "stdout": "all: all\nat once: at once\nawaited: awaited\ncatch: catch\nexpression: expression\nfinally: finally\ngenerator: generator\nkept: kept\none error, caught unnamed first: unnamed\nrethrown: rethrown\nreturned last: undefined\nreturned: returned\ntwice: twice\nyielded: yielded\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-one-error-for-many": {
       "stdout": "lost: undefined\nlost: undefined\nlost: undefined\n",
       "stderr": "",
@@ -962,7 +966,11 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-one-error-again": {
+      "stdout": "finally continues: next\nfinally fails: next\nfinally fails: outer\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: outer\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: undefined\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\nafter a finally Chaining cycle detected for promise #<Promise>\nasked by asked\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
       "stderr": "",
@@ -978,7 +986,11 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-a-returned-promise": "node",
+    "rejection-store-of-a-returned-promise": {
+      "stdout": "asked: undefined\ncleaned: undefined\ncleanup fails asked by other: other\ncleanup fails asked by undefined: undefined\ndisposer fails asked by other: other\ndisposer fails asked by undefined: undefined\nfinally break asked by other: other\nfinally break asked by undefined: undefined\nfinally return asked by other: other\nfinally return asked by undefined: undefined\nfinally throws asked by other: other\nfinally throws asked by undefined: undefined\nfinally throws, caught: undefined\nfinally throws, returned asked by other: other\nfinally throws, returned asked by undefined: undefined\nfrom a loop: undefined\ngiven asked by other: other\ngiven asked by undefined: undefined\niterator fails asked by other: other\niterator fails asked by undefined: undefined\nmay jump: undefined\nother: undefined\nown then: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself-overruled": "node",
     "rejection-itself-without-a-store": "node",
     "rejection-return-in-order": "node",
@@ -994,20 +1006,29 @@
     },
     "rejection-store-of-new-errors": "node",
     "rejection-store-of-a-return-after-it": {
-      "stdout": "asks own\nentered: entered\n",
+      "stdout": "asks asks\nentered: entered\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-itself-asked": "node",
-    "rejection-store-after-await-using": "node",
-    "rejection-store-after-await-using-several": "node",
-    "rejection-store-of-itself-wrapped": {
-      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+    "rejection-store-after-await-using": {
+      "stdout": "in a block: undefined\nreturned late: undefined\nreturned: undefined\nthrown: thrown\n",
       "stderr": "",
       "exitCode": 0
     },
+    "rejection-store-after-await-using-several": {
+      "stdout": "its own: its own\nno disposer: no disposer\nreturned: undefined\nthrown: thrown\nwaits for another: waits for another\nb a a b c a a b b a c b b a b a a b a a a goes on a\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself-wrapped": "node",
     "rejection-store-beside-a-function-left-alone": {
       "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-where-the-engine-waits": {
+      "stdout": "disposeAsync: S\nfromAsync: S\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -2042,7 +2063,11 @@
     },
     "rejection-store-then": "node",
     "rejection-store-async": "node",
-    "rejection-store-of-an-inner-call": "node",
+    "rejection-store-of-an-inner-call": {
+      "stdout": "all: all\nat once: at once\nawaited: awaited\ncatch: catch\nexpression: expression\nfinally: finally\ngenerator: generator\nkept: kept\none error, caught unnamed first: unnamed\nrethrown: rethrown\nreturned last: undefined\nreturned: returned\ntwice: twice\nyielded: yielded\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-one-error-for-many": {
       "stdout": "lost: undefined\nlost: undefined\nlost: undefined\n",
       "stderr": "",
@@ -2094,7 +2119,11 @@
     "report-rejected-in-a-store-primitive": "node",
     "report-rejected-in-a-store-then": "node",
     "rejection-leaves-the-text": "node",
-    "rejection-store-of-one-error-again": "node",
+    "rejection-store-of-one-error-again": {
+      "stdout": "finally continues: next\nfinally fails: next\nfinally fails: outer\nfinally returns: next\nfinally waits, caught: next\nfinally waits, caught: outer\nfinally waits: next\nfinally waits: outer\nloop body waits: next\nloop body waits: outer\nloop body: next\nloop body: outer\nloop closed by a throw: next\nloop closed by a throw: outer\nloop over promises: next\nloop over promises: outer\npattern, finally: next\npattern, finally: outer\npattern, thrown again: next\npattern, thrown again: outer\npattern: next\nreturned late: next\nreturned late: undefined\nreturned, dropped: next\nthenable, too late: next\nthenable: next\nthenable: outer\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself": {
       "stdout": "caught Chaining cycle detected for promise #<Promise>\nafter a finally Chaining cycle detected for promise #<Promise>\nasked by asked\n0,1,returned,2,returned late,3,4,5,6,7\nChaining cycle detected for promise #<Promise>: undefined\noverruled: overruled\n",
       "stderr": "",
@@ -2110,7 +2139,11 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-a-returned-promise": "node",
+    "rejection-store-of-a-returned-promise": {
+      "stdout": "asked: undefined\ncleaned: undefined\ncleanup fails asked by other: other\ncleanup fails asked by undefined: undefined\ndisposer fails asked by other: other\ndisposer fails asked by undefined: undefined\nfinally break asked by other: other\nfinally break asked by undefined: undefined\nfinally return asked by other: other\nfinally return asked by undefined: undefined\nfinally throws asked by other: other\nfinally throws asked by undefined: undefined\nfinally throws, caught: undefined\nfinally throws, returned asked by other: other\nfinally throws, returned asked by undefined: undefined\nfrom a loop: undefined\ngiven asked by other: other\ngiven asked by undefined: undefined\niterator fails asked by other: other\niterator fails asked by undefined: undefined\nmay jump: undefined\nother: undefined\nown then: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-of-itself-overruled": "node",
     "rejection-itself-without-a-store": "node",
     "rejection-return-in-order": "node",
@@ -2126,20 +2159,29 @@
     },
     "rejection-store-of-new-errors": "node",
     "rejection-store-of-a-return-after-it": {
-      "stdout": "asks own\nentered: entered\n",
+      "stdout": "asks asks\nentered: entered\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-of-itself-asked": "node",
-    "rejection-store-after-await-using": "node",
-    "rejection-store-after-await-using-several": "node",
-    "rejection-store-of-itself-wrapped": {
-      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+    "rejection-store-after-await-using": {
+      "stdout": "in a block: undefined\nreturned late: undefined\nreturned: undefined\nthrown: thrown\n",
       "stderr": "",
       "exitCode": 0
     },
+    "rejection-store-after-await-using-several": {
+      "stdout": "its own: its own\nno disposer: no disposer\nreturned: undefined\nthrown: thrown\nwaits for another: waits for another\nb a a b c a a b b a c b b a b a a b a a a goes on a\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself-wrapped": "node",
     "rejection-store-beside-a-function-left-alone": {
       "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-where-the-engine-waits": {
+      "stdout": "disposeAsync: S\nfromAsync: S\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -3282,15 +3324,24 @@
       "exitCode": 0
     },
     "rejection-store-of-itself-asked": "node",
-    "rejection-store-after-await-using": "node",
-    "rejection-store-after-await-using-several": "node",
-    "rejection-store-of-itself-wrapped": {
-      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+    "rejection-store-after-await-using": {
+      "stdout": "in a block: undefined\nreturned late: undefined\nreturned: undefined\nthrown: thrown\n",
       "stderr": "",
       "exitCode": 0
     },
+    "rejection-store-after-await-using-several": {
+      "stdout": "its own: its own\nno disposer: no disposer\nreturned: undefined\nthrown: thrown\nwaits for another: waits for another\nb a a b c a a b b a c b b a b a a b a a a goes on a\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself-wrapped": "node",
     "rejection-store-beside-a-function-left-alone": {
       "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-where-the-engine-waits": {
+      "stdout": "disposeAsync: S\nfromAsync: S\n",
       "stderr": "",
       "exitCode": 0
     }

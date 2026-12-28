@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withoutInsertions } from '../internal/async-context-text.ts';
+import { transformEsm } from './esm-ast.ts';
 import { rewriteScript } from './script-rewrite.ts';
 
 const FORMS: Record<string, string> = {
@@ -28,6 +29,8 @@ const FORMS: Record<string, string> = {
   'await using': 'async function f(x) { { await using a = x; a } await using b = x; }',
   'await using, several':
     'async (x) => { await using a = x, b = (x) , c = x } /* , */; async(x)=>{{await using a=x,b=x;a}};async (x) => {\n  await using a = x /* , */, // ,\n    b = x // ,\n    , /* , */ c = x\n  a }',
+  'await using, several, HTML comments':
+    'async (x) => { await using a = x\n--> ,\n, b = x <!-- ,\n, c = x }',
   'its names in the source': 'async function f(ª, ªª) { const ªc = "1ª"; await ªc; return ª }',
   'for await, sequence, yield* call':
     'async function* f(x) { for await (const a of (1, x)); yield* (1, x); yield* x.y("\\""); for await (await using a of x) a; for (await using a of x) { } }',
@@ -82,6 +85,11 @@ describe('the async context rewrite', () => {
       expect(rewritten).not.toBe(source);
       expect(withoutInsertions(rewritten)).toBe(source);
     }
+  });
+
+  it('gives a module whose top level alone names the cell its name', () => {
+    transformEsm('await 0; const s = "ªªªª"; for (await using a = null; ;) break;', '/a.mjs');
+    expect(Object.hasOwn(globalThis, 'ªªªªª')).toBe(true);
   });
 
   it('adds one global, not enumerable; a source holding its name gets a longer one', () => {

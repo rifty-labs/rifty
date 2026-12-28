@@ -16,7 +16,6 @@
 //                  try {…}catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
 //   try {…} catch … finally {…}
 //                  try{ /*ª*/try {…} catch …}/*ª*/catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
-//                  after a `return X`, `finally {const ªq=ªc.q;ªc.q=void 0;…;ªc.q=ªq;}`, `catch (e) {ªc.q=void 0;…}`
 //   for await (a of X) S
 //                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
 //                    {/*ª*/ªc.b;try{S}catch(ªe){throw ªc.t(ªe)}finally{ªc.p}}ªc.b}/*ª*/finally{ªc.r}}
@@ -147,8 +146,6 @@ interface Scope {
   suspends: boolean;
   /** What is inserted for its `return`s, once it is known to suspend. */
   readonly returns?: (() => void)[];
-  /** A `return` in here gives a value: a `finally`, an iterator or a disposer may overrule it. */
-  gives?: boolean;
   /** Its body cannot be a block: not rewritten but for {@link BLIND}, so it loses the store. */
   readonly skipped?: boolean;
 }
@@ -271,7 +268,7 @@ function after(start: number, token: string, source: string): number {
   let at = start;
   for (;;) {
     if (source.startsWith('/*', at)) at = source.indexOf('*/', at + 2) + 2;
-    else if (source.startsWith('//', at)) {
+    else if (/^(?:\/\/|<!--|-->)/.test(source.slice(at, at + 4))) {
       while (!/[\n\r\u2028\u2029]/.test(source[at] as string)) at++;
     } else if (source.startsWith(token, at)) return at;
     else at++;
@@ -298,11 +295,6 @@ const BLIND = 'ª.u;';
 const HOLD = '{ /*ª*/try';
 /** What a `try` that may suspend threw, where nothing names it before the function goes on. */
 const TELL = 'catch(ªe){throw ªc.t(ªe)}';
-/** What a `return` gives is overruled by the `catch` of a throw after it. No calls in these: the stack may be full. */
-const DROP = 'ªc.q=void 0;';
-/** Around a `finally` after a `return`: what that gives stands if the block ends by itself. */
-const TAKE = `const ªq=ªc.q;${DROP}`;
-const GIVE = ';ªc.q=ªq;';
 /** Not the property `ª` of a helper's instance. */
 const NAME = /(?<!\.)\u00AA/g;
 
@@ -481,7 +473,6 @@ export function collectAsyncContextWraps(
           } else if (!neverThenable(argument)) {
             const at = wraps.length;
             scope.returns?.push(() => suspended(at));
-            scope.gives = true;
             returned(node, argument, ').ª', GIVEN);
           }
         }
@@ -493,23 +484,13 @@ export function collectAsyncContextWraps(
         const handler = node.handler as Node | null;
         const finalizer = node.finalizer as Node | null;
         const outer = scope.suspends;
-        const { gives } = scope;
         scope.suspends = false;
-        scope.gives = false;
         // Placeholders, as a function's: what the `try` with its handler threw, what its block did.
         const at = wraps.length;
         const none = { start: block.start, end: block.end, open: '', close: '' };
         wraps.push(none, none);
         walk(block, scope);
         const inBlock = scope.suspends;
-        const place = (insert: EsmWrap): void => {
-          const at = wraps.length;
-          wraps.push(scope.suspends ? insert : none);
-          if (!scope.suspends)
-            scope.returns?.push(() => {
-              wraps[at] = insert;
-            });
-        };
         if (handler) {
           walk(handler.param, scope);
           const body = handler.body as Node;
@@ -521,7 +502,7 @@ export function collectAsyncContextWraps(
             const name = param === null ? 'ªe' : own.includes('ª') ? '' : own;
             if (!name) wraps[at + 1] = { ...none, open: HOLD, close: `${TELL}}` };
             wraps.push(entered(body, name ? `ªc.d(${name});` : `${RECOVER};`));
-          } else if (scope.gives) place(entered(body, DROP));
+          }
           walk(body, scope);
         }
         if (finalizer) {
@@ -529,16 +510,11 @@ export function collectAsyncContextWraps(
             wraps[at] = handler
               ? { ...none, end: handler.end, open: HOLD, close: `}/*ª*/${TELL}` }
               : { ...none, close: TELL };
+            wraps.push(entered(finalizer, `${RECOVER};`));
           }
-          // What it overrules by a jump of its own is not given back at its end.
-          const recover = scope.suspends ? `${RECOVER};` : '';
-          if (scope.gives && (finalizer.body as Node[]).length > 0)
-            place({ ...entered(finalizer, recover + TAKE), close: GIVE });
-          else if (recover) wraps.push(entered(finalizer, recover));
           walk(finalizer, scope);
         }
         scope.suspends ||= outer;
-        scope.gives ||= gives;
         return;
       }
       case 'BlockStatement':

@@ -40,11 +40,6 @@ const caught = (node: Tree): boolean => {
   };
   return /^ª+c$/.test(String(object?.name)) && property?.name === 'd';
 };
-/** `ªc.q=…;` */
-const gives = (node: Tree): boolean => {
-  const set = node.type === 'ExpressionStatement' ? field(node, 'expression') : undefined;
-  return set?.type === 'AssignmentExpression' && marker({ ...node, expression: set.left }) === 'q';
-};
 const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
   node.type === 'VariableDeclaration' &&
@@ -97,9 +92,8 @@ function statements(list: readonly Tree[]): Tree[] {
         marker(node) !== 'r' &&
         marker(node) !== 'b' &&
         !caught(node) &&
-        !gives(node) &&
         !blind(node) &&
-        !declares(node, /^ª+(?:g\d+|q)$/),
+        !declares(node, /^ª+g\d+$/),
     );
   const state = kept.findIndex((node) => declares(node, /^ª+c$/));
   // The state, then the guard to the end of the body, or it is no insertion.

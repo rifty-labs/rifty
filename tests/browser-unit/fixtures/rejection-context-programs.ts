@@ -325,7 +325,7 @@ passes('builder, awaited', async () => { await { then(a, b) { T('query', bad, ne
 `,
     NAMED,
   ),
-  // What an async function returns after a suspension: the engine's `then` of it, and nobody else's.
+  // What an async function returns after a suspension. Declared: its own rejection has no store.
   store(
     'of-a-returned-promise',
     `const held = () => { let give; const p = new Promise((...both) => { give = both; }); return [p, ...give]; };
@@ -457,7 +457,7 @@ T('jobs', async () => {
   // A function that returns its own promise, wherever the `return` is, and the job it fails in.
   store('of-itself-overruled', ITSELF),
   file('rejection-itself-without-a-store', `const T = (_, fn) => fn();\n${ITSELF}`),
-  // Another run asks, in the job where the engine would have.
+  // Another run asks for what a function returned, in every job around its end.
   store(
     'of-itself-asked',
     `const forms = {
@@ -580,8 +580,8 @@ T('worker', async () => { await 0; for (const { resolve, reject } of jobs) try {
     sharing("new Error('new')", "async () => { throw new Error('new'); }"),
     NAMED,
   ),
-  // Declared: what a `finally` enters after a `return`, and the callbacks a program itself gives, in a
-  // `catch` of it, the promise of a function that returned that same promise.
+  // Declared: what a `finally` enters after a `return`. As in Node: the callbacks a program itself gives,
+  // in a `catch` of it, the promise of a function that returned that same promise.
   store(
     'of-a-return-after-it',
     `N('entered', T('entered', async () => { try { return Promise.reject(new Error('x')); } finally { als.enterWith('by finally'); } }));
@@ -590,7 +590,7 @@ T('asks', () => own.catch(() => { own.then(() => {}, () => console.log('asks', a
 `,
     NAMED,
   ),
-  // Declared: a function returned its own promise, and another run wraps that in the job right after.
+  // As well, by functions of the engine's.
   store(
     'of-itself-wrapped',
     `for (let turns = 0; turns < 5; turns++) setImmediate(() => {
@@ -599,9 +599,20 @@ T('asks', () => own.catch(() => { own.then(() => {}, () => console.log('asks', a
     for (let i = 0; i < turns; i++) await 0;
     const wrapped = new Promise((resolve, reject) => own.then(resolve, reject));
     N('after ' + turns, wrapped.then());
+    N('cleaned ' + turns, own.finally(() => { if (als.getStore() !== 'B') console.log(turns, 'cleans with', als.getStore()); }));
+    N('all ' + turns, Promise.all([own]));
     if (als.getStore() !== 'B') console.log(turns, 'goes on with', als.getStore());
   });
 });
+`,
+    NAMED,
+  ),
+  // Declared: the engine waits for S's promise with no call that rifty sees.
+  store(
+    'where-the-engine-waits',
+    `const rejects = () => T('S', async () => { await 0; throw new Error('new'); });
+N('fromAsync', T('fromAsync', () => Array.fromAsync([1], rejects)));
+N('disposeAsync', T('disposeAsync', () => { const stack = new AsyncDisposableStack(); stack.defer(rejects); return stack.disposeAsync(); }));
 `,
     NAMED,
   ),

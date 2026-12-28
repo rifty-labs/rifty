@@ -29,6 +29,10 @@ An async function that awaits such a promise, a `then`, `Promise.all` of it: as 
 The engine's `reject` is no function of rifty's, and a replaced `Promise` is no answer: `await` compares
 `promise.constructor` with the engine's own, so every `await` would take two jobs more.
 
+The same for a promise an async function returns after a suspension, `await auth(); return query()`: Node
+tells the store of that function, rifty none (row `rejection-store-of-a-returned-promise`; two ways that
+failed: ADR-0636 §Alternatives).
+
 ## Next
 
 - `Promise.withResolvers`: a wrapper once a store is in use, as `Promise.reject` has.

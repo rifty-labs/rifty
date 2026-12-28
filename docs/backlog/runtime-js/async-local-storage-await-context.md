@@ -60,6 +60,8 @@ Limits of the rewrite:
 - an async function whose top-level function shares its name with a `var`, parameter or function, one in
   a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one. After a call of it or of the one above, no async function's rejection
   has a store until the program ends;
+- a promise the engine waits for itself (`Array.fromAsync`, `disposeAsync()`, an async generator's `return()`)
+  that another store rejected: `unhandledRejection` reads that other store (row `rejection-store-where-the-engine-waits`);
 - `await using b = null` after another in one block: one promise job more at its end;
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
