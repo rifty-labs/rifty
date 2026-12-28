@@ -1,0 +1,1 @@
+- A `node:http` request's `'finish'` and the callback of `end()` run in the `AsyncLocalStorage` store of the call that ended it, as in Node, also after a write from a `'socket'` or `'connect'` listener; write callbacks come before them.
