@@ -2,6 +2,96 @@
 
 ## [Unreleased]
 
+- The preview shows nothing of a text without a `Content-Type` that breaks before 1024 bytes, as from localhost: it could show those bytes.
+- Programs of a project talk to each other over a TCP port with any protocol, in one process or in two: `net.connect(port)` to a `net.Server` carries raw bytes both ways, and a server may speak first. `pg`, `redis`, `ioredis`, `mysql2` run against servers written in JavaScript. They were refused as `net.Socket.write` or `net.Socket.read` (ADR-0707). Hosts outside the browser stay refused.
+- Sockets of the project have `remoteAddress`, `remotePort`, `localAddress`, `localPort`, `address()`.
+- `new net.Socket().connect('/path')` works, and a socket at a path is a `net.Socket`.
+- A request over a program's own socket to a server that was closed and listens anew is reset, as in Node. It reached the new server.
+- A socket destroyed under a write whose callback throws still tells `'close'`.
+- Without cross-origin isolation `listen(0)` picks at random: two processes got the same port each time.
+- A socket closed in its first `'data'`, with more of the same moment on the way, ends the other side; that one got `ECONNRESET`, at a path too.
+- `http.request` takes a socket of the program's own (`createConnection`, an agent's, `req.onSocket`): the request goes into it as bytes, Node's own client code reads the answer, and the agent keeps the socket in its pool. msw 2, nock 13 and nock 14 run. It was `NotImplementedError` `http.ClientRequest.onSocket` (ADR-0705).
+- `http.ClientRequest` is exported: `new`, `instanceof` and `util.inherits` as in Node; `class extends` throws `http.ClientRequest.subclass`. A request is `instanceof` `stream.Stream` and `http.OutgoingMessage`, and has `cork`, `uncork`, `closed`, `errored`, `writableCorked`, `writableHighWaterMark`, `writableLength`, `writableNeedDrain`, `writableObjectMode`; they read `undefined`.
+- `http.request` checks `maxHeaderSize`, `insecureHTTPParser` and `joinDuplicateHeaders` as Node does; `req.addTrailers` works over a socket of the program's own and is a `NotImplementedError` elsewhere.
+- `http.Agent.prototype.createConnection` called outside a request opens a socket, as in Node. It was a `NotImplementedError`.
+- no-COI: a second `listen(port)` no longer succeeds beside an owner that computes, and a client told of a port right after `listen` is answered, not refused: a listening process holds its port's Web Lock (ADR-0731). `listen` on a free port takes 1 ms, not 100. `EADDRINUSE` beside an owner that computes comes when that one is free to answer, after 30 s at the latest; the port of a process killed as it computed is had after 2 s.
+- **Breaking:** `getDefaultClaimWindowMs` and `setDefaultClaimWindowMs` are removed: `listen` has no window to wait.
+- A host that waits for the end of a program with `awaitDrain` passes net's `portsHoldLoop` as `hasRef`, as for an open server: a no-COI `listen(port)` on its way holds the program by it alone, no longer by a timer.
+- Open sockets and servers are named for `process.getActiveResourcesInfo()`.
+- `http.Agent` and requests take `hints: dns.ADDRCONFIG`, and `https` ones the defaults spelled out (`tls.checkServerIdentity`, `tls.DEFAULT_*`): they ask for what the page's fetch does already. Other values are refused by name, as before; so is what the program put in place of `tls.checkServerIdentity` or `tls.DEFAULT_*`.
+- A server that has answered and still reads the upload keeps what its client had sent when the client's process ends. It lost up to 2.5 MB and heard no `'end'`.
+- **Changed:** a server in the project is told `Origin`, `Referer` and `Sec-Fetch-Site`/`-Mode`/`-Dest` of a preview page as of one on `http://localhost:<port>`: form actions of SvelteKit, React Router and Next accept their own page (ADR-0702).
+- **Fixed:** HTML that a page of the preview asks for with `fetch` or `XMLHttpRequest` is what its server sent: no `<script>` of
+  rifty's in it, with its `content-length` and `etag`, and in parts as they come. Only pages and frames have the script.
+  The host page's own `httpGet` of a preview's port gets HTML so too, in `br` and `zstd` as well (it was a 502).
+- **Fixed:** a document the page makes itself (`srcdoc`, `about:blank`, `document.write`, a `blob:`, a window it opens) has a
+  `WebSocket` that reaches the project.
+- **Fixed:** a `WebSocket` a preview page makes while a debugger pauses it (Playwright does at each window the page opens)
+  opens; it got `error`. Closed before its page could tell the server of it, it never reaches the server.
+- **Fixed:** a WebSocket handshake between programs of a project carries its headers both ways, in COI and
+  no-COI: the server reads the client's `Authorization`, `Cookie`, `Origin`, `Host` and its own headers
+  (`ws` `headers`, socket.io `extraHeaders`), the client reads `Set-Cookie` and the rest of the 101.
+  They were dropped without a word.
+- **Fixed:** a server that refuses a WebSocket (`401` with a body or without, `verifyClient`,
+  `allowRequest`) is heard as in Node: `'response'` / `'unexpected-response'` with the status, headers
+  and body. A server without an `'upgrade'` listener answers the request as any other. Headers past
+  16 KB get 431.
+- `net.BlockList` and `net.SocketAddress` are Node's; they were missing. `net.createServer`, `net.connect` and `net.Socket` check the `blockList` option as Node, and refuse one that is right by name; `net.connect` to a path keeps it, as Node.
+- What a `'request'` listener of `http.createServer` throws is uncaught at once, as in Node: before the ticks it queued, its file, line and `^` in the report.
+- `node:http` has `WebSocket`, `CloseEvent` and `MessageEvent`: the global classes, as Node.
+- **Changed:** a preview page's WebSocket tells the server `Host` and `Origin` of a page on
+  `http://localhost:<port>`, whatever site shows it. webpack-dev-server updates its page on a deployed
+  site without `allowedHosts`; a server that named the site in an allow-list has to accept localhost
+  (ADR-0702).
+- **Fixed:** a preview page's WebSocket to another port reaches that port's server, and `error` with 1006
+  if there is none. It reached the page's own server.
+- **Fixed:** `wss://localhost:<port>` from a preview page on an `http:` site is refused, as by Node's
+  server without TLS.
+- **Fixed:** a WebSocket of a `srcdoc` or `blob:` frame reaches the project from any site. One of a page
+  without an origin (`sandbox` without `allow-same-origin`) gets `error` and 1006 and a line in the
+  console: it waited for ever.
+- **Fixed:** a page of the preview that sends a blank frame to an address of its own (`frame.contentWindow.location.replace('/a')`)
+  at the moment it adds another one with a `src` gets its own page in both: the first one showed the host's page.
+- A page in the preview reads what its server compressed unasked: `gzip` and `deflate` in JSON, scripts, styles, images and streams reached it as raw bytes. In `br` and `zstd` such an answer is a 502 that names the coding, for every type now, not only HTML.
+- `<a download>` in the preview saves the program's file. It saved the host page's HTML under that name (ADR-0690).
+- An HTML page sent without a `Content-Type` works in the preview as any other: its WebSocket reached no server of the project, and it saw the preview's address. With `nosniff` such an answer is shown as text (it was downloaded), and an HTML file sent as an attachment is saved without the preview's script in it, by a `fetch` too (ADR-0688). Worse than before: a page without a type that tells its charset only by a `<meta>` in `<body>` was shown right and now, as one with `text/html`, may be garbled in a tab of its own (`net/preview-charset-in-the-body`).
+- `http.request`, `https.request` and `net.connect` to a host outside: a `Host` other than the address no longer refuses on a socket, the request goes out and stderr says what the browser sent instead (ADR-0704).
+- `http.request`: a head with `Expect` goes out at once, as in Node, not with the body.
+- A WebSocket upgrade to a host outside names on stderr the headers the browser's `WebSocket` does not take (`authorization`, `cookie`, …; not `user-agent`): they were lost without a word.
+- A frame that was blank or still loading while another frame of text (`srcdoc`) sent its first request no longer loses `navigator.serviceWorker.controller`; a link in it that opens a new window without a `Referer` opens the program's page, not the host's.
+- Events of a socket connected by path run in Node's `AsyncLocalStorage` store: a late write's callback, `'drain'` and `'finish'` in the writer's, `'close'` in that of the `connect()`, `'timeout'` in that of the `setTimeout()`, the innermost if they nest. They read the store of whoever connected, destroyed it or wrote last.
+- `'timeout'` of an HTTP server's response and socket runs in the store of its `setTimeout()`. It read the store of the last write.
+- What a `res.write()` callback or a `'drain'` listener throws once a slow client took the bytes is the process's uncaught error, as in Node. It was dropped, and the program went on.
+- A message whose pieces are longer than 64 KiB arrives in full when it is read with `resume()` or on `'readable'`, on both sides. After the first piece it stopped for good.
+- After an edit of `vite.config` or `.env` the preview reloads itself, as on localhost, and later edits show again; before, a preview in its own tab or in a page of the SDK stayed as it was until it was reloaded by hand. Next after `next.config` likewise. Vite's client waits for its server in a `SharedWorker` made from a `blob:`, and the preview's `WebSocket` is now in a Worker a page makes from a `blob:` too, if its text names it (ADR-0189).
+- A `WebSocket` of the preview closes when its server's process ends or is killed (1006, `wasClean: false`); it could stay open for ever. One whose server is busy for more than a second waits for it instead of failing.
+- Close codes in the preview are a browser's: 1005 after `close()` without a code (was 1000), 1006 without a reason and after an `error` for a refused upgrade and for `close()` before `open`.
+- `node:http`, `node:net` and the preview work after the program has put its own `Request`, `Response` or `Headers` on the global object, as vitest's `environment: 'happy-dom'` does: `fetch` and `XMLHttpRequest` of a happy-dom page reach a server of the test (they ended in a CORS error).
+- `server.listen({ signal })` takes any object with `aborted`, as Node: the `AbortSignal` of jsdom or happy-dom.
+- `http.request` calls an `_implicitHeader` its agent put in place of its own, as in Node: the cookies of `axios-cookiejar-support` 7 (`http-cookie-agent` 9) reach the server. They were lost without a word.
+- A request whose headers were given as an array goes out with its first `write`, `end` or `flushHeaders`, as in Node. It went out at once, without the body of a later `end`.
+- A page in the preview sees the address it has on localhost, not `/preview/<port>/…`: React Router, Vue Router, TanStack Router and `usePathname()` of Next find their routes, and Vite reloads a nested HTML page after its edit (ADR-0690).
+- **Breaking:** `webSocketBridgeClientScript()` takes `previewPort`, the program's port, in place of `previewPortFromPath`: the page's address no longer names it.
+- `net.connect`, `tls.connect` and `new net.Socket().connect(port)` open a socket that carries HTTP/1.1: npm `undici` 6, 7 and 8 and discord.js run, against the project's servers and, over the page's fetch, outside. Another protocol (`pg`, `ioredis`, SMTP), a second request before the first is answered (undici's `pipelining` above 1), CONNECT, an upgrade, a certificate of the program's own refuse by name (ADR-0689).
+- `net.connect` to a port nobody holds fails with `ECONNREFUSED`, as in Node. It was a `NotImplementedError`.
+- `net.Socket` prints no deprecation warning; it has `setTimeout`, `setNoDelay`, `setKeepAlive`, `ref`, `unref`, `readyState`.
+- System errors of `node:net` and `node:http` list their fields in Node's order (`errno, code, syscall`; `listen`: `code` first), and `write EPIPE`/`write ECANCELED` have their `errno`.
+- A server listens and closes, and a WebSocket goes out, after the program has put its own `CustomEvent` or `WebSocket` on the global object, as vitest's `environment: 'jsdom'` does.
+- `http.request`, `http.get` and `node:sqlite` take a `URL` of another class (jsdom's), as Node.
+- `http.request`/`https.request` with a body reach HTTP/1.1 hosts outside from a browser: the body goes once the program ended it (`Failed to fetch` before). A `Content-Length` other than the body's is refused by name.
+- `ClientRequest.write` takes a copy: a program may use its buffer again once the write is told done.
+- The preview shows an answer as the server writes it: server-sent events, NDJSON and other endless bodies work (they were a 502), in COI and no-COI. A reader that is behind stops `res.write()` (`false`, then `'drain'`), so a large file no longer lies in the page's memory. A page that cancels, aborts or goes elsewhere closes the server's `req` and `res` (ADR-0688). An HTML answer is still shown at its end, now without `content-length`.
+- An HTML page in the preview keeps the charset its server gave it: one with `<meta charset="windows-1251">` or an unknown charset was a 502, one with a byte order mark was garbled. A page without `<head>` and `<html>` is no longer in quirks mode. A `gzip` or `deflate` page without its end is shown, as in a browser, not a 502.
+- An answer that takes longer than 30 s is no longer cut. A request nobody answers waits, as in a browser, until its page or its server ends.
+- An answer given right before `server.close()` reaches the preview; it could be a 502.
+- New entry `@riftydev/net/page`: `bridgeCrossRealmPreview`, `getPreviewTransportError` (both no longer in the package's root) `registerPreview` and `registryOrigin` for the start of a page. The exchange and the script for HTML load with the first bridge.
+- Removed: `serveCrossRealmPreview`, `previewPortChannelUrl`, `PREVIEW_PORT_FRAME_VERSION`, `PreviewPortScopeOptions` and the options `scope` and `timeoutMs` of `bridgeCrossRealmPreview`. New option `table: false`: the server's realm has no table of ports, whatever the page has. A port bound with `registerPort` answers the preview by itself.
+- The WebSocket bridge's page script ships without comments and long local names: 9 KB instead of 17.6 in each preview page.
+- An error thrown in a client's `'response'` listener is `'uncaughtException'`, as in Node, not `'unhandledRejection'`.
+- An error thrown in a `'data'` listener of a request or a response reaches `'uncaughtException'`, or its domain, and the message ends with `aborted`; the error was lost.
+- Internal: the preview transport's error record is no longer on a program's `globalThis` (ADR-0675).
+- An `http` server tells `diagnostics_channel` of `http.server.request.start` and `http.server.response.finish`, as Node: Sentry opens a span for each request.
+- A client that leaves with its whole reply no longer cuts the `end()` the program has under way when the thread is busy: the connection closes a turn or two of the event loop later, as in Node, not 2 ms later.
 - `openProgramNet().end()`: a port the program was still binding is free at once, and its server hears nothing.
 - A request to a server in another process of the project streams both bodies with backpressure and carries every header; a killed server process is `ECONNRESET` (it hung). `process.exit()` ends its requests at once; what a program sent before it is read to its end. Every bound port answers sibling realms, a no-COI child's too. ADR-0676.
 - A request made right after `listen(port)`, before its callback, reaches the server, as in Node; it was refused.

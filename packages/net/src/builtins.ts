@@ -40,6 +40,7 @@ import {
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
+  capability: 'net',
   builtins: {
     net: () => net,
     http: () => http,

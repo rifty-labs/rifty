@@ -8,7 +8,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import {
   bootOwner,
@@ -20,7 +20,6 @@ import {
 } from './fixtures.ts';
 import { extractNpm, manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, setup } from './fixtures/npm-express/scenario.ts';
-import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 import { onDisk } from './fixtures/replica-on-disk.ts';
 
@@ -71,7 +70,6 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
 }) => {
   test.setTimeout(600_000);
   const dir = mkdtempSync(join(tmpdir(), 'replica-gather-'));
-  const outdir = mkdtempSync(resolve('node_modules/replica-gather-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   try {
@@ -83,7 +81,6 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     const options = {
       workspaceId: 'replica-gather',
       registryUrl: registry.registryUrl,
-      workerAssets: await assets(outdir),
       registryOrigin: input.origin,
       template: 'hidden-empty',
       persistence: 'required',
@@ -198,7 +195,6 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await closeOwner(page).catch(() => {});
     registry.close();
     process.umask(mask);
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });

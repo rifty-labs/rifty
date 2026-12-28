@@ -1,1 +1,0 @@
-- After Ctrl+C returns status 130, a command left running can no longer write to the terminal or overwrite a redirected file; what `sh -c` or a script runs still can. Cancelling during redirect setup or command loading also prevents a late start, and files not opened yet keep their content.

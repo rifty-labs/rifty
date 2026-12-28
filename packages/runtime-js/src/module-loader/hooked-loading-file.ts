@@ -1,16 +1,18 @@
 /**
- * Loading under `module.registerHooks()` as the loader sees it: `module-hooks.js`
- * (`hooked-loading.ts` and `module-hooks.ts`, by `tools/publishing/generate-module-hooks.mjs`), one
- * file the program's first registration reads (ADR-0640). This is the part every loader carries.
+ * Node's own loading path as the loader sees it: `module-hooks.js` (`hooked-loading.ts`, `module-hooks.ts`,
+ * by `tools/publishing/generate-module-hooks.mjs`), one file (ADR-0640) that a program reads with its first
+ * `module.registerHooks()`, replaced member of `Module` or call of one (ADR-0708). This is the part
+ * every loader carries.
  */
-import { Buffer } from '@riftydev/io';
+import { Buffer, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { isLoaderBuiltin } from '../builtins/module.ts';
+import { type ModuleInstance, isLoaderBuiltin } from '../builtins/module.ts';
+import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { ERR_INVALID_ARG_TYPE, nodeError } from '../internal/node-validators.ts';
+import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
@@ -21,8 +23,18 @@ import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { isTypeScriptFile, nodeExtname, packageTypeOf } from './resolved-module-read.ts';
+import { cannotFind, requireStackOf } from './not-found-errors.ts';
+import type { CjsModule } from './registry.ts';
+import {
+  type ResolvedModule,
+  isTextFile,
+  isTypeScriptFile,
+  nodeExtname,
+  packageTypeOf,
+} from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
+
+const { SafeMap } = primordials;
 
 /** The file's `sourceURL`. */
 const NODE_FILE = 'node:internal/modules/customization_hooks';
@@ -35,11 +47,14 @@ const host = () => ({
   isAbsolute,
   joinPath,
   isLoaderBuiltin,
+  dirname,
+  resolve,
   getProcessCwd,
   invalidArgValue,
   nodeStartupOptions,
   ERR_INVALID_ARG_TYPE,
   nodeError,
+  validators,
   URLConstructor,
   fileURLFromResolvedPath,
   CJS_CACHE_MISS,
@@ -52,6 +67,9 @@ const host = () => ({
   parseJsonModule,
   filenameToUrl,
   mainImporter,
+  cannotFind,
+  requireStackOf,
+  isTextFile,
   isTypeScriptFile,
   nodeExtname,
   packageTypeOf,
@@ -69,22 +87,41 @@ function open(): typeof createHookedLoading {
 export interface LoaderHooks {
   /** The loader's one question on its fast path: whether any hook was ever registered. */
   readonly active: boolean;
-  /** Under an `active` hook, or the first registration: reads the file. A failure is not kept. */
+  /** Reads the file. A failure is not kept. */
   readonly loading: HookedLoading;
+  /** The file `require`'s short way loads for a request, noted as in Node's `relativeResolveCache`. */
+  read(parent: CjsModule, request: string, path: string): ResolvedModule;
+  /** The load of {@link read}'s file threw. */
+  forget(parent: CjsModule, request: string): void;
+  /** {@link HookedLoading.remembers}, while the file is read. */
+  remembers(parent: ModuleInstance, request: string): boolean;
   invalidate(id?: string): void;
 }
 
 export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
   let loading: HookedLoading | undefined;
+  const loadedBy = new SafeMap<string, string>();
+  const keyOf = (parent: CjsModule, request: string) => `${parent.path}\0${request}`;
   return {
     get active() {
       return loading?.active === true;
     },
     get loading() {
       create ??= open();
-      loading ??= create(seams);
+      loading ??= create(seams, loadedBy);
       return loading;
     },
-    invalidate: (id) => loading?.invalidate(id),
+    read(parent, request, path) {
+      const file = seams.resolver.readResolved(path);
+      if (!(file.id in seams.Module._cache)) loadedBy.set(keyOf(parent, request), file.id);
+      return file;
+    },
+    forget: (parent, request) => void loadedBy.delete(keyOf(parent, request)),
+    remembers: (parent, request) => loading?.remembers(parent, request) === true,
+    invalidate(id) {
+      loading?.invalidate(id);
+      if (id === undefined) loadedBy.clear();
+      for (const [key, file] of loadedBy) if (file === id) loadedBy.delete(key);
+    },
   };
 }

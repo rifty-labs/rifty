@@ -6,7 +6,10 @@ import {
   type PreviewReadiness,
   createPreviewReadiness,
 } from './preview-readiness.ts';
-import { createUnusedProjectContent } from './project-content.test-fixture.ts';
+import {
+  createUnusedProjectContent,
+  createUnusedProjectPreviews,
+} from './project-content.test-fixture.ts';
 import { createProjectSession } from './project-session.ts';
 import { type ProjectTerminalExecOptions, createProjectTerminal } from './project-terminal.ts';
 import { createViteProjectRuntime } from './vite-project-runtime.ts';
@@ -220,6 +223,7 @@ function createHarness(
   let extraTerminalSequence = 0;
   const session = createProjectSession({
     content: createUnusedProjectContent('vite-runtime-test'),
+    previews: createUnusedProjectPreviews('vite-runtime-test'),
     runtime,
     terminal,
     createTerminal: () =>

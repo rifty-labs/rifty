@@ -251,8 +251,8 @@ A sandbox without `toolchain` keeps the browser's names.
 Sixteen files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `http-parser.wasm` (25 KB gzipped, the first `http.request` over a socket of its own agent, or `require('_http_common')`), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (5 KB gzipped, the first `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
-gzipped, the first `module.registerHooks()`), `parcel-watcher.js` (3 KB gzipped, the first `require('@parcel/watcher')`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
+`path.matchesGlob`), `node-members.js` (14 KB gzipped, the first `require('http2')` (axios, undici) or `require('cluster')`, or the first call of `util.MIMEType`, `util.diff`, `util.getSystemErrorName`, `tls.checkServerIdentity` and other rare functions), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (12 KB gzipped, the first `node:dgram`, `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (8 KB
+gzipped, the first `module.registerHooks()`, `-r` preload, replaced loading member of `Module` or call of one, changed `module.paths`, `require.resolve` with options), `parcel-watcher.js` (3 KB gzipped, the first `require('@parcel/watcher')`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
@@ -264,6 +264,9 @@ import file from '@riftydev/runtime-js/zlib.wasm?url';
 if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and finds them itself
   globalThis.__RIFTY_ASSETS_URL = new URL('.', new URL(file, location.href)).href;
 ```
+
+With webpack, set `__webpack_public_path__` in a module of its own that the entry imports first: the files' URLs are built as
+the bundle loads, before the entry's body.
 
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs

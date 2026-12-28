@@ -294,6 +294,8 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     linkPreparedGraph(root, deps);
     instantiateAsyncGraph(root, deps);
   } catch (error) {
+    // A module of it that another graph keeps may stand without its getters.
+    deps.registry.linkedExports = new Map();
     rollbackAsyncGraph(graph, deps, error);
     endLink();
     // The import of `root` fails with its own graph's error, even when an observing graph keeps

@@ -1,1 +1,0 @@
-- After built-in `npm install`, `npx nodemon --exec ts-node src/index.ts` starts Express and restarts it on edits in the Workbench.

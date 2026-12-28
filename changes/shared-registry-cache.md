@@ -1,0 +1,1 @@
+- Dev tooling: lock-lane tarballs are kept once per machine in `~/.cache/rifty/registry-tarballs` (`XDG_CACHE_HOME` honored) instead of a copy in every checkout's `node_modules/.cache`; the no-COI dev server's dependency cache drops source maps (69 → 24 MB per port).

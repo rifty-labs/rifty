@@ -15,7 +15,10 @@ export {
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';
 export { noCoiChildPorts } from '../ipc/no-coi-child-host.ts';
-export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
+export {
+  type NoCoiChildComposition,
+  installNoCoiChildWorker,
+} from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
 // Node's error text pieces, for host-side Node-shaped modules (isolate guest, ADR-0557 §6).
 export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
@@ -44,6 +47,7 @@ export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureHeldPorts } from './message-port-ref.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
+export { captureDatagramSockets } from '../builtins/node-sockets/index.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { hostSetTimeout } from './node-ipc-inbox.ts';

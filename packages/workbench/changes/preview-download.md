@@ -1,1 +1,0 @@
-- A link with `download` in the preview saves the program's file. It saved the host page's HTML under that name (ADR-0690).
