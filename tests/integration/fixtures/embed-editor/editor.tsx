@@ -15,7 +15,7 @@ function project(id: string, text: string | Uint8Array) {
     id,
     viteVersion: '7.3.6',
     files: {
-      '/index.html': '<h1>Ready</h1>',
+      '/index.html': `<h1 data-project="${id}">Ready</h1>`,
       '/file.txt': text,
       '/mixed.txt': 'one\r\ntwo\n',
       '/dist/result.txt': 'generated output',
@@ -29,7 +29,7 @@ export default {plugins: [{name:'writer', configureServer(server) {
       return res.end(JSON.stringify([...fs.readFileSync('pending.txt')]))
     }
     if (req.method === 'DELETE') fs.unlinkSync('pending.txt')
-    if (req.method === 'PUT') fs.writeFileSync('file.txt', 'guest update')
+    if (req.method === 'PUT') fs.writeFileSync('file.txt', 'guest update ${id}')
     if (req.method === 'POST') fs.writeFileSync('file.txt', 'external')
     res.end(JSON.stringify([...fs.readFileSync('file.txt')]))
   })

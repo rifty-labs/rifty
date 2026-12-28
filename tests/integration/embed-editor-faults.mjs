@@ -181,8 +181,9 @@ export async function proveEditorFaults(browser, url) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const lines = page.locator('.code .monaco-editor .view-lines');
   const preview = page.frameLocator('iframe[title="Probe"]').locator('h1');
-  const ready = async () => {
+  const ready = async (project) => {
     await expect(preview).toHaveText('Ready', { timeout: 120_000 });
+    await expect(preview).toHaveAttribute('data-project', project);
     assert.equal(await hasWorkbenchClaim(page), true);
   };
   const bytes = (method = 'GET') =>
@@ -191,13 +192,35 @@ export async function proveEditorFaults(browser, url) {
       return response.json();
     }, method);
   const saved = button('Save');
+  // Monaco receives input before React enables Save. A disabled button's
+  // click() is silent. Keep save, the next edit and any switch in one task.
+  async function saveThenEdit(text, switchProject) {
+    await expect(saved).toBeEnabled();
+    await saved.evaluate(
+      (button, { text, switchProject }) => {
+        let clicked = false;
+        button.addEventListener(
+          'click',
+          () => {
+            clicked = true;
+          },
+          { once: true },
+        );
+        button.click();
+        if (!clicked) throw new Error('Save did not dispatch a click');
+        if (!document.execCommand('insertText', false, text)) throw new Error('No focused input');
+        switchProject?.click();
+      },
+      { text, switchProject },
+    );
+  }
   const toggle = button('Toggle editor');
   const assets = [];
   page.on('request', (request) => {
     if (/\/monaco-[^/]+\.js$/u.test(request.url())) assets.push(request.url());
   });
   await page.goto(new URL('editor.html', url).href);
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(assets, []);
   const panel = page.locator('details').filter({ hasText: 'Workspace files' });
   await expect(panel).toHaveJSProperty('open', false);
@@ -353,13 +376,9 @@ export async function proveEditorFaults(browser, url) {
   await expect(section.locator('.reduce-motion .monaco-editor')).toHaveCount(1);
   await expect(section.locator('.monaco-aria-container')).toHaveCount(1);
   await expectHostStyles(page);
-  // One task. No owner ACK can arrive between the click and the next edit.
   await lines.click();
   await page.keyboard.press('ControlOrMeta+Home');
-  await saved.evaluate((button) => {
-    button.click();
-    if (!document.execCommand('insertText', false, 'Y')) throw new Error('No focused input');
-  });
+  await saveThenEdit('Y');
   await expect(lines).toContainText('YXα');
   await expect(saved).toBeEnabled();
   await expect(editorStatus).toHaveText('Unsaved changes');
@@ -392,28 +411,24 @@ export async function proveEditorFaults(browser, url) {
   await expect(lines).toHaveCount(0);
   await expect(saved).toHaveCount(0);
   await button('file.txt').click();
-  await expect(lines).toContainText('guest update');
+  await expect(lines).toContainText('guest update editor-first');
+  assert.deepEqual(await bytes(), [...Buffer.from('guest update editor-first')]);
   await lines.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('recovery');
-  await saved.evaluate(
-    (button, switchProject) => {
-      button.click();
-      if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
-      switchProject.click();
-    },
-    await button('Switch project').elementHandle(),
-  );
+  await expect(editorStatus).toHaveText('Unsaved changes');
+  await expect(lines).toHaveText('recovery');
+  await saveThenEdit('!', await button('Switch project').elementHandle());
   await expect(page.getByLabel('Unsaved changes to /file.txt')).toHaveValue('recovery!');
   await expect(page.locator('.code > [role=alert]')).toContainText('UTF-8', { timeout: 60_000 });
   await expect(lines).toHaveCount(0);
-  await ready();
+  await ready('editor-second');
   assert.deepEqual(await bytes(), [255]);
   await expectHostStyles(page);
   await manageNonTextFiles(page, bytes);
   await button('Switch project').click();
   await expect(lines).toContainText('recovery', { timeout: 60_000 });
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(await bytes(), [...Buffer.from('recovery')]);
   await expectHostStyles(page);
 
@@ -438,10 +453,7 @@ export async function proveEditorFaults(browser, url) {
   }
   await lines.click();
   await page.keyboard.press('ControlOrMeta+End');
-  await saved.evaluate((button) => {
-    button.click();
-    if (!document.execCommand('insertText', false, '!')) throw new Error('No focused input');
-  });
+  await saveThenEdit('!');
   await expect(saved).toBeEnabled();
   await expect(lines).toHaveText('retained!');
   await expect(alert).toHaveCount(0);
@@ -471,7 +483,7 @@ export async function proveEditorFaults(browser, url) {
   await button('Toggle project').click();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await button('Toggle project').click();
-  await ready();
+  await ready('editor-first');
   assert.deepEqual(await bytes(), [...Buffer.from('retained!')]);
   await button('Toggle project').click();
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);

@@ -74,7 +74,7 @@ export async function nestedCreation(page) {
 export async function guestWriteDuringDelete(page, bytes) {
   const files = page.getByRole('region', { name: 'Project files' });
   await button(files, 'Delete').click();
-  const changed = [...Buffer.from('guest update')];
+  const changed = [...Buffer.from('guest update editor-first')];
   expect(await bytes('PUT')).toEqual(changed);
   await expect(files.getByRole('status')).toContainText('/file.txt changed');
   await expect(button(files, 'Delete')).toBeDisabled();
@@ -82,9 +82,9 @@ export async function guestWriteDuringDelete(page, bytes) {
   await button(files, 'Confirm delete').click();
   await expect(files.getByRole('alert')).toContainText('/file.txt changed');
   expect(await bytes()).toEqual(changed);
-  await expect(page.locator(editor)).toContainText('guest update');
+  await expect(page.locator(editor)).toContainText('guest update editor-first');
   await button(files, 'file.txt').click();
-  await expect(page.locator(editor)).toContainText('guest update');
+  await expect(page.locator(editor)).toContainText('guest update editor-first');
 }
 
 async function confirmAndHide(page, action) {
@@ -137,7 +137,7 @@ export async function manageNonTextFiles(page, bytes) {
   await expect(alert).toContainText('UTF-8');
   await button(page, 'Rename').click();
   await input.fill('moved.txt');
-  const changed = [...Buffer.from('guest update')];
+  const changed = [...Buffer.from('guest update editor-second')];
   expect(await bytes('PUT')).toEqual(changed);
   const files = page.locator('.project-files');
   await expect(files.getByRole('status')).toContainText('/file.txt changed');
@@ -145,5 +145,5 @@ export async function manageNonTextFiles(page, bytes) {
   await expect(files.getByRole('alert')).toContainText('/file.txt changed');
   await expect(button(page, 'moved.txt')).toHaveCount(0);
   expect(await bytes()).toEqual(changed);
-  await expect(page.locator(editor)).toContainText('guest update');
+  await expect(page.locator(editor)).toContainText('guest update editor-second');
 }
