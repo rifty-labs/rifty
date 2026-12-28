@@ -1,0 +1,1 @@
+- `KernelStdioInputReader.file()`: whether what a process read from fd 0 is a file's, answered while its holder, a parent busy in synchronous code, is not. A child's handled `process.stdin` listener exception does not wait for that parent.

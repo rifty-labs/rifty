@@ -21,11 +21,13 @@ for (const name of [
   'zlib.wasm',
   'brotli.wasm',
   'node-assert.js',
+  'node-comparisons.js',
   'node-domain.js',
   'node-sockets.js',
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',
+  'fs-cp.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

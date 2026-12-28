@@ -38,6 +38,7 @@ import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-l
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
+import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
 import { cpuUsage } from './cpu-usage.ts';
@@ -560,6 +561,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
           return name === 'execSync' ? result : trackOwnedChild(result, 'close');
         };
+        if (name === 'exec') definePromisified(name, bound.exec);
       }
       return bound;
     };

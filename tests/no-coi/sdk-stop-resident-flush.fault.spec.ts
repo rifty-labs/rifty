@@ -213,7 +213,7 @@ test('stopResident() over a CPU-wedged Worker: let go at the liveness bound, unf
   expect(observed.value.disposedAfterMs).toBeLessThan(2.5 * RESTART_LIVENESS_TIMEOUT_MS);
 });
 
-test('stopResident() while a project command owns the Worker: let go at once, unflushed', async ({
+test('stopResident() while a project command runs: flushed first, and reported unflushed', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -245,6 +245,6 @@ test('stopResident() while a project command owns the Worker: let go at once, un
     report: { unflushedWrites: true, resident: null },
     settled: true,
   });
-  // Busy is answered at once: no liveness wait.
+  // The Worker answers: no liveness wait.
   expect(observed.value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });

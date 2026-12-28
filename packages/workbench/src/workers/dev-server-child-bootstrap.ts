@@ -128,7 +128,7 @@ async function bootstrapDevServerChild(): Promise<void> {
       ...(c.previewScope === undefined ? {} : { previewScope: c.previewScope }),
     });
     // Post-ready port tracking: the entry may `server.close()` / re-listen — repost the FULL set
-    // on every net-registry change so the owner's pill follows reality.
+    // when a turn changed it, so the owner's pill follows reality.
     watchPorts({
       listPorts,
       subscribe: onRegistryChange,

@@ -17,11 +17,12 @@
  * (`docs/backlog/toolchain-build/parity-native-cjs-lexer-crash.md`).
  *
  * Same transform as tsx 4.22 gives each file (target, keepNames, minifyWhitespace, inline source
- * maps + `process.setSourceMapsEnabled`); tsconfig: tsx reads the cwd's, the bundle each file's
- * nearest (same transform options today: all extend `tsconfig.base.json`). Bundling adds what
- * `LOCATION_BOUND` restores and `checkBundleInputs` refuses, and runs node_modules JS through
- * that transform too, and our generated `.js` (tsx leaves both as is: `Function#toString` of such
- * code differs; `NAME_HELPER`).
+ * maps). Node's own use of them is the launch's flag (`run-stdout.ts`): switched on in here it comes
+ * too late for the bundle's map and only maps the guest's modules, which is rifty's to do or not.
+ * tsconfig: tsx reads the cwd's, the bundle each file's nearest (same transform options today: all
+ * extend `tsconfig.base.json`). Bundling adds what `LOCATION_BOUND` restores and
+ * `checkBundleInputs` refuses, and runs node_modules JS through that transform too, and our
+ * generated `.js` (tsx leaves both as is: `Function#toString` of such code differs; `NAME_HELPER`).
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
@@ -44,7 +45,6 @@ export const CJS_FROM_ESM_REFUSED = 'parity worker bundle: CommonJS imported fro
 const BUNDLE_BANNER = [
   "import { createRequire as __riftyCreateRequire, registerHooks as __riftyRegisterHooks } from 'node:module';",
   'const require = __riftyCreateRequire(import.meta.url);',
-  'process.setSourceMapsEnabled(true);',
   '__riftyRegisterHooks({ load(url, context, nextLoad) {',
   '  const loaded = nextLoad(url, context);',
   "  if (String(loaded.format).startsWith('commonjs') && context.conditions.includes('import'))",
@@ -68,11 +68,13 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/zlib-engine/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/typescript/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/builtins/deep-equal/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-sockets/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/builtins/vm/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/module-loader/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/builtins/fs-cp/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/source-maps/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',

@@ -44,11 +44,11 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
   });
 });
 `,
-  // A preload that is not there; the frames under the error are not compared.
+  // A preload that is not there; the frames under the error, and where its brace stands, are not compared.
   'untraced.js': `let err = '';
 const child = require('child_process').spawn('node', ['--import', './tracing.js', 'app.js']);
 child.stderr.on('data', (data) => { err += data; });
-child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').match(/^\\w*Error.*$/m)[0]));
+child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').match(/^\\w*Error.*?(?= \\{$|$)/m)[0]));
 `,
 };
 

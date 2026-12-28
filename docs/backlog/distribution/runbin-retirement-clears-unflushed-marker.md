@@ -4,7 +4,7 @@ status: draft
 title: A runBin retirement clears the sandbox's unflushed marker, so the next restart() reports false
 created: 2026-12-27
 why: The runBin retirement callback replaces the Worker through `replaceWorker` and drops its report; `replaceWorker` resets `unflushedMarker`, so a mark SDK operations set before the retirement never reaches the next `restart()`/`stopResident()` report
-sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, packages/rifty/README.md, docs/backlog/distribution/restart-loses-unbarriered-opfs-guest-writes.md]
+sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, packages/rifty/README.md]
 code: [packages/rifty/src/sandbox.ts, packages/rifty/src/sandbox-restart.ts, packages/runtime-js/src/host.ts, packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/workers/no-coi-program-core.ts]
 ---
 
@@ -26,7 +26,8 @@ Worker (`discard()` → `terminateToolchainPeer`), so on OPFS `flushBeforeRestar
 and every retirement marks — although the owner flushed (`flushMirror()` in `runInstalledBin`)
 before answering `retire`. The same report consumes it; but when the replacement Worker's
 handshake fails, the mark stays and the next `restart()` reports `true` for nothing lost (on `main`:
-`false`). Carrying the marker as-is would report `true` after every retirement.
+`false`). Likewise a `dispose()` while that replacement is still restoring reports `true`
+(fault row `a runBin retirement whose restore is pending`, PR for `dispose()`). Carrying the marker as-is would report `true` after every retirement.
 
 User-action path (not run): on OPFS storage, a project command reports `persistence: 'failed'`
 (or a `sandbox.fs.writeFile` is in flight), then `runtime.toolchain.runBin` runs a bin that

@@ -1,0 +1,280 @@
+<!doctype html>
+<script>
+  // What a socket tells, in the page and in each kind of Worker a page makes from a blob.
+  function socket(url) {
+    const ws = new WebSocket(url);
+    const told = [];
+    ws.onopen = () => { told.push('open'); ws.send('hi'); };
+    ws.onmessage = ({ data }) => { told.push(data); };
+    ws.onerror = () => { told.push('error'); };
+    return {
+      ws,
+      told,
+      closed: new Promise((resolve) => {
+        ws.onclose = ({ code, reason, wasClean }) => {
+          told.push(`close ${code} ${reason} ${wasClean}`);
+          resolve(told);
+        };
+      }),
+      said: new Promise((resolve) => ws.addEventListener('message', resolve)),
+    };
+  }
+  /** Until the server that ended is there again: as Vite's client does. */
+  async function live(url, post) {
+    const { said, closed } = socket(url);
+    await said;
+    post('live');
+    post(await closed);
+    for (;;) {
+      const { ws, said, closed } = socket(url);
+      if (await Promise.race([said, closed.then(() => false)])) {
+        ws.close();
+        return post((await closed).at(-1));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  const lib = `${socket}\n${live}\nconst url = ${JSON.stringify(`ws://${location.host}/`)};`;
+  // `strict`: whether the program is still in its own mode.
+  const strict = `(function () { return this === undefined; })()`;
+  const blob = (text) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+  const sloppy = blob(`${lib}postMessage(${strict}); live(url, (m) => postMessage(m));`);
+  const module = blob(`${lib}postMessage(${strict}); live(url, (m) => postMessage(m));`);
+  const shared = blob(`"use strict";${lib}
+    let port; const early = [${strict}];
+    const post = (m) => (port ? port.postMessage(m) : early.push(m));
+    onconnect = ({ ports }) => { port = ports[0]; early.forEach(post); };
+    live(url, post);`);
+  const nested = blob(`${lib}
+    const inner = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(`${lib}live(url, (m) => postMessage(m));`)}])));
+    postMessage(${strict}); inner.onmessage = ({ data }) => postMessage(data);`);
+  const why = (run) => { try { return String(run()); } catch (error) { return `${error.name} ${error instanceof DOMException}`; } };
+  // What a page may ask of Workers that need no WebSocket. `mark`: the text names it all the same.
+  async function programs(url, mark) {
+    const text = (body) => new Blob([`${body}\n// ${mark}`], { type: 'text/javascript' });
+    const address = (body) => URL.createObjectURL(text(body));
+    const tell = (worker) =>
+      new Promise((resolve) => {
+        const target = worker.port ?? worker;
+        target.onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message, lineno, colno }) => resolve(`error ${message} ${lineno}:${colno}`);
+      });
+    const run = (body, options) => tell(new Worker(address(body), options));
+    const there = (at) => fetch(at).then(() => 'there', () => 'gone');
+    const echo = `new Promise((resolve) => { const ws = new WebSocket(${JSON.stringify(url)}); ws.onopen = () => ws.send('hi'); ws.onmessage = ({ data }) => { resolve(data); ws.close(); }; })`;
+    const seen = {};
+    // Vite's `?worker&inline`: one Blob, an address of its own for each Worker, which drops it itself.
+    for (const type of ['classic', 'module']) {
+      const own = type === 'module' ? 'import.meta.url' : 'self.location.href';
+      const inline = text(`URL.revokeObjectURL(${own});${echo}.then((m) => postMessage([m, ${own} === self.location.href]));`);
+      const two = [URL.createObjectURL(inline), URL.createObjectURL(inline)];
+      seen[`inline ${type}`] = [];
+      for (const at of two) seen[`inline ${type}`].push(await tell(new Worker(at, { type })));
+      seen[`inline ${type} dropped`] = await Promise.all(two.map(there));
+      seen[`dropped ${type}`] = [];
+      for (const drop of [true, false]) {
+        const at = address('postMessage(self.location.href)');
+        const worker = new Worker(at, { type });
+        if (drop) URL.revokeObjectURL(at);
+        const ran = await tell(worker);
+        if (!drop) seen[`dropped ${type}`].push(await there(ran));
+        URL.revokeObjectURL(at);
+        seen[`dropped ${type}`].push(await there(ran));
+      }
+      seen[`text ${type}`] = [
+        await run(`const self = globalThis; self.postMessage('self')`, { type }),
+        await run(`#!/usr/bin/env node\npostMessage('hashbang')`, { type }),
+        await run('\n\n  nothing.here;', { type }),
+      ];
+      const bytes = [
+        ['windows-1252', Uint8Array.from(`postMessage('\xe9'); // ${mark}`, (c) => c.charCodeAt(0))],
+        ['utf-16', Uint16Array.from(`\ufeffpostMessage('\u0436'); // ${mark}`, (c) => c.charCodeAt(0))],
+        ['', `\ufeffpostMessage('\u0436'); // ${mark}`],
+      ];
+      for (const [charset, body] of bytes) {
+        const blob = new Blob([body], { type: `text/javascript${charset === 'windows-1252' ? `;charset=${charset}` : ''}` });
+        seen[`text ${type}`].push(await tell(new Worker(URL.createObjectURL(blob), { type })));
+      }
+    }
+    const both = address(`postMessage(${strict})`);
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    seen.kinds = [];
+    for (const [at, options] of [[both], [both, { type: 'module' }], [new URL(both)], [new frame.contentWindow.URL(both)], [` ${both} `]])
+      seen.kinds.push(await tell(new Worker(at, options)));
+    const count = text('let n = 0; onconnect = ({ ports }) => ports[0].postMessage(++n);');
+    const [a, b] = [URL.createObjectURL(count), URL.createObjectURL(count)];
+    seen.shared = [];
+    for (const at of [a, a, b]) seen.shared.push(await tell(new SharedWorker(at, 'one name')));
+    URL.revokeObjectURL(a);
+    seen.shared.push(await tell(new SharedWorker(a, 'one name')));
+    // A page's tool that makes every request wait.
+    const { send } = XMLHttpRequest.prototype;
+    XMLHttpRequest.prototype.send = function (...args) { setTimeout(() => send.apply(this, args)); };
+    seen.patched = await run(`${echo}.then((m) => postMessage(m))`);
+    XMLHttpRequest.prototype.send = send;
+    seen.fragment = await tell(new Worker(`${address(`${echo}.then((m) => postMessage(m + location.hash))`)}#here`));
+    seen.strict = [];
+    for (const head of ['"use strict";', "/* a */ // b\n'x'; 'use strict'\n", '"a" /* b */; "use strict";', String.raw`'it\'s'; 'use strict';`, 'var s = "use strict";', '("use strict");', '"use strict" + "a";', ';"use strict";', '"use strict"\n+ "a";', '"use strict"\nvar s;', '"a"\n"use strict"\n', '"use strict"/**/;', `${'/* a */ // b\n'.repeat(60)}`])
+      seen.strict.push(await run(`${head}postMessage(${strict})`));
+    seen.syntax = await run('\n  let let;');
+    const ours = `Object.keys(globalThis).filter((name) => /blob|bridge.*installed/i.test(name))`;
+    seen.names = [Object.keys(window).filter((name) => /blob|bridge.*installed/i.test(name)), await run(`postMessage(${ours})`)];
+    // One that starts itself again.
+    seen.again = await run(`if (self.name === 'again') postMessage('again'); else new Worker(location.href, { name: 'again' }).onmessage = ({ data }) => postMessage(data);`);
+    seen.bindings = [];
+    for (const name of ['self', 'window'])
+      seen.bindings.push(await run(`const ${name} = globalThis; ${echo}.then((m) => postMessage(m))`));
+    seen.relative = await run(`const why = ${why}; postMessage(why(() => new WebSocket('/x')))`);
+    seen.constructors = [why(() => new Worker()), why(() => URL.revokeObjectURL()), new Worker(both).constructor === Worker, new Worker(both, { name: 'n' }) instanceof Worker];
+    if (mark) {
+      // An address made here, given to a Worker that starts it.
+      const outer = new Worker(address('onmessage = ({ data }) => { new Worker(data).onmessage = ({ data }) => postMessage(data); };'));
+      outer.postMessage(address(`${echo}.then((m) => postMessage(m))`));
+      seen.passed = await tell(outer);
+    } else {
+      const at = address('postMessage(location.href)');
+      seen.own = (await tell(new Worker(at))) === at;
+    }
+    // A page and its frame have one SharedWorker, whichever began; the frame may drop its address.
+    const part = document.body.appendChild(document.createElement('iframe'));
+    part.src = 'part';
+    await new Promise((resolve) => { part.onload = resolve; });
+    seen.sharedByFrames = [];
+    for (const [first, second] of [[window, part.contentWindow], [part.contentWindow, window]]) {
+      const at = first.URL.createObjectURL(count);
+      for (const { SharedWorker } of [first, second, first]) seen.sharedByFrames.push(await tell(new SharedWorker(at, 'frames')));
+      second.URL.revokeObjectURL(at);
+      seen.sharedByFrames.push(await there(at));
+    }
+    part.remove();
+    frame.remove();
+    return seen;
+  }
+  async function about() {
+    const frame = document.createElement('iframe');
+    const ran = new Promise((resolve) => {
+      onmessage = ({ data }) => resolve(data);
+    });
+    frame.src = '/about';
+    document.body.append(frame);
+    const seen = await ran;
+    frame.remove();
+    return seen;
+  }
+  async function policies() {
+    const seen = [];
+    for (const policy of [
+      "script-src 'unsafe-inline'; worker-src blob:",
+      "default-src 'self' 'unsafe-inline'; worker-src blob:",
+    ]) {
+      const frame = document.createElement('iframe');
+      const ran = new Promise((resolve) => {
+        onmessage = ({ data }) => resolve(data);
+      });
+      frame.src = `policy?${encodeURIComponent(policy)}`;
+      document.body.append(frame);
+      seen.push(await ran);
+      frame.remove();
+    }
+    return seen;
+  }
+  async function closing(url) {
+    const { ws, said, closed } = socket(url);
+    await said;
+    const seen = [why(() => ws.close(undefined, 'x')), why(() => ws.close(2000)), ws.readyState];
+    ws.close('4001');
+    seen.push(why(() => ws.close(2000)), (await closed).at(-1), why(() => ws.close(2000)));
+    const cut = socket(url);
+    await cut.said;
+    cut.ws.close(1000.9);
+    return [...seen, (await cut.closed).at(-1)];
+  }
+  // Which server a socket reaches and the Host and Origin it is told: the page's port, another, nobody's.
+  async function whom() {
+    const [other, nobody] = await (await fetch('/other')).json();
+    const ask = `(url) => new Promise((resolve) => {
+      setTimeout(resolve, 4000, 'nothing');
+      let ws;
+      try { ws = new WebSocket(url); } catch (error) { return resolve(error.name); }
+      const told = [];
+      ws.onmessage = ({ data }) => { told.push(data); ws.close(); };
+      ws.onerror = () => told.push('error');
+      ws.onclose = ({ code }) => resolve([...told, code].join(' '));
+    })`;
+    const secure = location.protocol === 'https:' ? 'wss' : 'ws';
+    const at = [`${secure}://${location.host}/who`, new URL('/who', location.href).href, `ws://localhost:${other}/who`, `${secure}://${location.hostname}:${other}/who`, `${secure}://${location.host}/own`, `ws://localhost:${other}/own`, `ws://localhost:${nobody}/who`, ...(secure === 'ws' ? [`wss://localhost:${other}/who`, `wss://${location.host}/who`] : [])];
+    const seen = {};
+    const run = (0, eval)(ask);
+    seen.page = await Promise.all(at.map(run));
+    const worker = new Worker(URL.createObjectURL(new Blob([`Promise.all(${JSON.stringify(at)}.map(${ask})).then((told) => postMessage(told)); // WebSocket`])));
+    seen.worker = await new Promise((resolve) => { worker.onmessage = ({ data }) => resolve(data); });
+    // Pages with no address of their own.
+    const leaf = await (await fetch('/leaf')).text();
+    const inFrame = async (set) => {
+      const frame = document.createElement('iframe');
+      set(frame);
+      document.body.append(frame);
+      await new Promise((resolve) => { frame.onload = resolve; });
+      const told = new Promise((resolve) => { onmessage = ({ data }) => resolve(data); });
+      frame.contentWindow.postMessage([[...at, '/who'], ask], '*');
+      const got = await told;
+      frame.remove();
+      return got;
+    };
+    seen.srcdoc = await inFrame((frame) => { frame.srcdoc = leaf; });
+    seen.blob = await inFrame((frame) => { frame.src = URL.createObjectURL(new Blob([leaf], { type: 'text/html' })); });
+    seen.opaque = await inFrame((frame) => { frame.sandbox = 'allow-scripts'; frame.srcdoc = leaf; });
+    return seen;
+  }
+  const four = (target) => {
+    const got = [];
+    let ready;
+    const isLive = new Promise((resolve) => { ready = resolve; });
+    const all = new Promise((resolve) => {
+      target.onmessage = ({ data }) => {
+        got.push(data);
+        if (data === 'live') ready();
+        if (got.length === 4) resolve(got);
+      };
+    });
+    return { isLive, all };
+  };
+  (async () => {
+    const url = `ws://${location.host}/`;
+    const result = {};
+    for (const path of ['bye', 'refused', 'busy', 'late']) {
+      const { ws, said, closed } = socket(url + path);
+      if (path === 'busy' || path === 'late') said.then(() => ws.close(4002, 'enough'));
+      result[path] = await closed;
+    }
+    const slow = socket(`${url}slow-close`);
+    slow.said.then(() => slow.ws.close(4003, 'slow'));
+    result['slow close'] = await slow.closed;
+    result.whom = await whom();
+    result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
+    result.policies = await policies();
+    result.about = await about();
+    result.closing = await closing(url);
+    const early = socket(`${url}early`);
+    early.ws.close();
+    result.early = [early.ws.readyState, ...(await early.closed)];
+    const page = new EventTarget();
+    const own = four(page);
+    const seen = {
+      page: own,
+      Worker: four(new Worker(sloppy)),
+      module: four(new Worker(module, { type: 'module' })),
+      SharedWorker: four(new SharedWorker(shared).port),
+      nested: four(new Worker(nested)),
+    };
+    for (const made of [sloppy, module, shared, nested]) URL.revokeObjectURL(made);
+    page.onmessage({ data: 'page' });
+    live(url, (data) => page.onmessage({ data }));
+    const never = socket(`${url}never`).closed;
+    await Promise.all(Object.values(seen).map(({ isLive }) => isLive));
+    await fetch('/end');
+    for (const [name, { all }] of Object.entries(seen)) result[name] = await all;
+    result.never = await never;
+    globalThis.result = result;
+  })();
+</script>

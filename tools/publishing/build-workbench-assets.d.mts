@@ -30,11 +30,13 @@ export interface WorkbenchWorkerGraphResult {
       | 'zlib.wasm'
       | 'brotli.wasm'
       | 'node-assert.js'
+      | 'node-comparisons.js'
       | 'node-domain.js'
       | 'node-sockets.js'
       | 'node-glob.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
+      | 'fs-cp.js'
       | 'node-source-map.js',
       string
     >

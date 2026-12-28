@@ -235,7 +235,9 @@ throw e;`,
     expect(result.stderr).toMatch(
       /^NotImplementedError: Not implemented: zlib\.zstdDecompressSync /u,
     );
-    expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
+    expect(result.stderr).toMatch(
+      /\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\) \{\n {2}feature: /u,
+    );
   });
 
   // Node v24.16.0: `L|exit 0 undefined`, `L|tick`, `L|job`, `L|await` (20/20); w.txt `job`; status 4.

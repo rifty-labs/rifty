@@ -29,12 +29,19 @@ interface Turns {
   /** One per bundle that carries `process.nextTick`. */
   readonly queues: TickQueue[];
   depth: number;
+  /** The turn that just closed threw: an uncaught error told now is its. */
+  threw: boolean;
   hopping: boolean;
   deferring: boolean;
   readonly deferred: Run[];
   readonly postTask: PostTask | undefined;
   /** The browser events' one way in: put in once, however many bundles ask. */
-  readonly events: { installed: boolean; readonly opensOwnTurn: WeakSet<object> };
+  readonly events: {
+    installed: boolean;
+    readonly opensOwnTurn: WeakSet<object>;
+    /** The browser's own object that `target`, a `Proxy` or an heir, stands for. */
+    behind(target: unknown): unknown;
+  };
 }
 
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
@@ -44,13 +51,14 @@ const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
+  threw: false,
   hopping: false,
   deferring: false,
   deferred: [],
   // None on a page, also where it runs programs (`createModuleLoader`): it keeps its listeners and microtasks.
   // Once per realm: a program may define a `document` later.
   postTask: 'document' in host ? undefined : host.scheduler?.postTask?.bind(host.scheduler),
-  events: { installed: false, opensOwnTurn: new WeakSet() },
+  events: { installed: false, opensOwnTurn: new WeakSet(), behind: (target) => target },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
 /** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack; or a listener. */
@@ -145,10 +153,24 @@ export function openTurn(): boolean {
   return true;
 }
 
+const forgetThrow = (): void => {
+  turns.threw = false;
+};
+/** The realm tells an uncaught error: did it leave a turn, not a promise job of the program's own? Asked once each. */
+export const turnThrew = (): boolean => {
+  const { threw } = turns;
+  forgetThrow();
+  return threw;
+};
+
 /** `returned` false: the callback threw. Node reports that first, the ticks run after its handler. */
 export function closeTurn(opened: boolean, returned: boolean): void {
   if (!opened) return;
   turns.depth--;
+  if (!returned) {
+    turns.threw = true;
+    enqueueMicrotask(forgetThrow);
+  }
   if (!ticksWait()) return;
   if (returned) drain();
   else tickQueued();

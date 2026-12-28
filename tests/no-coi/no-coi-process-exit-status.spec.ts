@@ -4,6 +4,7 @@ import { exitListenerJobSingleCases } from '../browser-unit/fixtures/exit-listen
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
+  httpBodyCases,
   lifecycleRows,
   poolExitCases,
   processLifecycleCases,
@@ -105,11 +106,12 @@ const evalFatalMicrotask = {
 // task: the 'exit' listener once, no code after exit(), a pending timer never runs.
 const microtaskExit = (delay: number) =>
   `process.on('exit',(c)=>console.log('L|exit',c));setTimeout(()=>console.log('L|timer'),${delay});console.log('L|before');Promise.resolve().then(()=>{process.exit(3);console.log('L|after')})`;
-const evalCase = (name: string, source: string): ProcessLifecycleCase => ({
+const evalCase = (name: string, source: string, fatal?: string): ProcessLifecycleCase => ({
   name,
   files: {},
   nodeArgv: ['-e', source],
   line: `node -e "${source}"`,
+  ...(fatal === undefined ? {} : { fatal }),
 });
 const evalMicrotaskExit = evalCase('eval-microtask-exit', microtaskExit(50));
 // A file entry has no eval lifecycle: the same exits from its microtasks.
@@ -154,20 +156,84 @@ const exitListenerTickAppend = program(
   `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
 );
 
-// Declared (draft distribution/no-coi-command-unhandled-rejection-exit): a no-listener throw from
-// a job an 'exit' listener queued crashes the toolchain Worker, as every no-listener async throw
-// there; the job's output is Node's.
-const JOB_THROWS = 'job-throws';
 const exitListenerJobs = exitListenerJobSingleCases.map((testCase) => ({
   ...testCase,
   name: `job-${testCase.name}`,
 }));
 
+// Whatever ends the program by an error, the process reports it and ends; its realm lives on.
+const lateThrows = Object.entries({
+  entry: "throw new Error('LATE')",
+  'entry-exit-code':
+    "process.on('exit', () => { process.exitCode = 5; });\nthrow new Error('LATE')",
+  rejection: "Promise.reject(new Error('LATE'))",
+  timer: "setTimeout(() => { throw new Error('LATE'); }, 1)",
+  'next-tick': "process.nextTick(() => { throw new Error('LATE'); })",
+  microtask: "queueMicrotask(() => { throw new Error('LATE'); })",
+  'fs-callback': "require('fs').stat('.', () => { throw new Error('LATE'); })",
+  'event-listener':
+    "require('stream').Readable.from(['a']).on('data', () => { throw new Error('LATE'); })",
+  'exit-listener': "process.exitCode = 8;\nprocess.on('exit', () => { throw new Error('LATE'); })",
+  'exit-code':
+    "process.on('exit', () => { process.exitCode = 5; });\nsetImmediate(() => { throw new Error('LATE'); })",
+}).map(([name, source]) =>
+  program(`late-throw-${name}`, `${EXIT_ROW}\nconsole.log('L|before');\n${source};`, 'LATE'),
+);
+/** What the first error's listener queued throws next, still inside that error's own `error` event. */
+const thrownByHandler = (['nextTick', 'queueMicrotask', 'then-stat'] as const).map((how) => {
+  const second = `() => { throw new Error('two'); }`;
+  const queue = {
+    nextTick: `process.nextTick(${second})`,
+    queueMicrotask: `queueMicrotask(${second})`,
+    'then-stat': `Promise.resolve().then(() => process.nextTick(${second}))`,
+  }[how];
+  return program(
+    `handler-queues-throw-${how}`,
+    `${EXIT_ROW}
+process.on('uncaughtException', (e) => {
+  console.log('L|caught', e.message);
+  if (e.message === 'one') ${queue};
+});
+setTimeout(() => { throw new Error('one'); }, 1);
+setTimeout(() => console.log('L|later'), 20);`,
+  );
+});
+/** The exit goes on once a listener took what another one of it threw. */
+const exitListenerCaught = program(
+  'exit-listener-throw-caught',
+  `process.on('uncaughtException', (e, origin) => console.log('L|caught', e.message, origin));
+process.on('exit', (c) => { console.log('L|exit', c); process.exitCode = 4; throw new Error('LATE'); });`,
+);
+/** The entry's evaluation never ends: the error does. */
+const suspendedThrows = Object.entries({
+  timer: "setTimeout(() => { throw new Error('LATE'); }, 1)",
+  rejection: "setTimeout(() => Promise.reject(new Error('LATE')), 1)",
+}).map(([name, source]): ProcessLifecycleCase => {
+  const file = `suspended-throw-${name}.mjs`;
+  return {
+    name: `suspended-throw-${name}`,
+    files: {
+      [file]: `${EXIT_ROW}\n${source};\nawait new Promise(() => {});\nconsole.log('L|on');`,
+    },
+    nodeArgv: [file],
+    line: `node ${file}`,
+    fatal: 'LATE',
+  };
+});
+
 const commandCases: readonly ProcessLifecycleCase[] = [
+  ...lateThrows,
+  ...suspendedThrows,
+  exitListenerCaught,
+  ...thrownByHandler,
+  evalCase('eval-late-throw', "setTimeout(() => { throw new Error('LATE') }, 1)", 'LATE'),
+  evalCase('eval-late-rejection', "setTimeout(() => Promise.reject(new Error('LATE')), 1)", 'LATE'),
   ...exitingFlagCases,
   // The jobs an `'exit'` listener queues run before the command ends, as in Node.
-  ...exitListenerJobs.filter((testCase) => testCase.name !== JOB_THROWS),
+  ...exitListenerJobs,
   ...roundFourCases,
+  // A late throw nobody listens for crashes this host's worker (distribution/no-coi-command-unhandled-rejection-exit).
+  ...httpBodyCases.filter((testCase) => testCase.fatal === undefined),
   ...poolExitCases,
   program(
     'zlib-immediate-exit',
@@ -227,9 +293,11 @@ const binCases: readonly ProcessLifecycleCase[] = [
   unrefInterval,
   shared('fatal-rejection'),
   shared('exiting-deleted-tick'),
-  ...exitListenerJobs.filter(
-    (testCase) => testCase.name !== JOB_THROWS && testCase.line === undefined,
-  ),
+  ...exitListenerJobs.filter((testCase) => testCase.line === undefined),
+  // `runBin` rejects with an error of the entry itself (below).
+  ...lateThrows.filter((testCase) => !testCase.name.startsWith('late-throw-entry')),
+  ...suspendedThrows,
+  exitListenerCaught,
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */
@@ -241,8 +309,8 @@ function asBin(testCase: ProcessLifecycleCase): ProcessLifecycleCase {
   return {
     name: testCase.name,
     files: {
-      [`node_modules/${bin}/cli.cjs`]: source,
-      [`node_modules/.bin/${bin}`]: `#!/usr/bin/env node\nimport('../${bin}/cli.cjs');\n`,
+      [`node_modules/${bin}/${file}`]: source,
+      [`node_modules/.bin/${bin}`]: `#!/usr/bin/env node\nimport('../${bin}/${file}');\n`,
     },
     nodeArgv: [`node_modules/.bin/${bin}`],
     ...(testCase.fatal === undefined ? {} : { fatal: testCase.fatal }),
@@ -253,8 +321,6 @@ interface Observed {
   readonly exit: number | null | 'timeout';
   readonly stdout: string;
   readonly stderr: string;
-  /** The code of the failure the SDK reports in place of a status. */
-  readonly error?: string;
 }
 
 async function expectNodeStatus(
@@ -308,7 +374,6 @@ async function runProjectCommand(
           exit: outcome.status === 'exited' ? outcome.exitCode : null,
           stdout: outcome.stdout,
           stderr: outcome.stderr,
-          error: outcome.error?.code,
         };
       } finally {
         sandbox.dispose();
@@ -321,59 +386,6 @@ async function runProjectCommand(
       runs,
     },
   );
-}
-
-/** One `sandbox.toolchain.runBin` that kills its Worker: what the page got before, and the code. */
-async function runCrashingBin(page: Page, testCase: ProcessLifecycleCase): Promise<Observed> {
-  await page.goto('/no-coi-harness.html');
-  return page.evaluate(
-    async ({ root, files, binPath }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
-        toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        },
-      });
-      const out = { stdout: '', stderr: '' };
-      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
-        if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
-      });
-      for (const [path, content] of Object.entries(files))
-        await sandbox.fs.writeFile(`/exit-status/${path}`, content);
-      const ended = await sandbox.toolchain
-        .runBin({ cwd: '/exit-status', binPath, args: [] })
-        .catch((error: { code?: string }) => ({ exitCode: null, code: error.code }));
-      sandbox.dispose();
-      return { exit: ended.exitCode, ...out, error: ended.code };
-    },
-    { root, files: testCase.files, binPath: `/exit-status/${testCase.nodeArgv[0]}` },
-  );
-}
-
-for (const host of ['project command', 'runBin']) {
-  test(`declared: a no-listener throw in an 'exit' listener's job crashes the worker, ${host}: ${JOB_THROWS}`, async ({
-    page,
-  }) => {
-    test.setTimeout(120_000);
-    const testCase = exitListenerJobs.find((candidate) => candidate.name === JOB_THROWS);
-    if (testCase?.fatal === undefined) throw new Error(`missing case ${JOB_THROWS}`);
-    const oracle = await runLifecycleOracle(testCase);
-    expect(oracle.stderr).toContain(testCase.fatal);
-    expect(oracle.code).toBe(1);
-    const observed =
-      host === 'runBin'
-        ? await runCrashingBin(page, asBin(testCase))
-        : await runProjectCommand(page, testCase);
-    expect({ ...observed, stdout: lifecycleRows(observed.stdout) }).toEqual({
-      exit: null,
-      stdout: lifecycleRows(oracle.stdout),
-      // The runtime's own output names a crashed Worker; a command's result has it in `error`.
-      stderr: host === 'runBin' ? `[worker error] Uncaught Error: ${testCase.fatal}\n` : '',
-      error: 'WORKER_CRASHED',
-    });
-  });
 }
 
 for (const testCase of commandCases) {
@@ -500,6 +512,50 @@ for (const testCase of binCases.map(asBin)) {
   });
 }
 
+test("runBin rejects with the entry's own error, reported on stderr as Node does", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const entry = lateThrows.find((testCase) => testCase.name === 'late-throw-entry');
+  if (entry === undefined) throw new Error('missing case late-throw-entry');
+  const testCase = asBin(entry);
+  const oracle = await runLifecycleOracle(testCase);
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, files, binPath }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const out = { stdout: '', stderr: '' };
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stdout' || event.type === 'stderr') out[event.type] += event.chunk;
+      });
+      try {
+        for (const [path, content] of Object.entries(files))
+          await sandbox.fs.writeFile(`/exit-status/${path}`, content);
+        const run = () =>
+          sandbox.toolchain.runBin({ cwd: '/exit-status', binPath, args: [] }).then(
+            () => 'resolved',
+            (error: Error) => `${error.name}: ${error.message}`,
+          );
+        return { first: await run(), ...out, second: await run() };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, files: testCase.files, binPath: `/exit-status/${testCase.nodeArgv[0]}` },
+  );
+  expect(observed).toMatchObject({ first: 'Error: LATE', second: 'Error: LATE' });
+  expect(lifecycleRows(observed.stdout)).toEqual(lifecycleRows(oracle.stdout));
+  expect(oracle.stderr).toContain('\nError: LATE\n');
+  expect(observed.stderr.split('Error: LATE\n')).toHaveLength(2);
+});
+
 // Each invocation is its own Node process: a finished one's listeners never run
 // in the next (its 'exit' listener neither prints nor sets the next status; its
 // 'uncaughtException' listener does not handle the next one's rejection).
@@ -508,6 +564,16 @@ const firstProcess = program(
   `process.on('exit', (c) => { console.log('L|exit-first', c); process.exitCode = 5; });
 process.on('uncaughtException', (e) => console.log('L|caught-first', e.message));
 console.log('L|first');`,
+);
+const diesLate = program(
+  'dies-late',
+  `require('fs').writeFileSync('kept.txt', 'kept');
+setTimeout(() => { console.log('L|dies'); throw new Error('LATE'); }, 1);`,
+  'LATE',
+);
+const readsAfter = program(
+  'reads-after',
+  "console.log('L|' + require('fs').readFileSync('kept.txt', 'utf8'));",
 );
 const secondProcess = program(
   'second-rejects',
@@ -520,8 +586,8 @@ for (const host of ['project command', 'runBin'] as const) {
     test.setTimeout(120_000);
     const runs =
       host === 'runBin'
-        ? [asBin(firstProcess), asBin(secondProcess)]
-        : [firstProcess, secondProcess];
+        ? [firstProcess, secondProcess, diesLate, readsAfter].map(asBin)
+        : [firstProcess, secondProcess, diesLate, readsAfter];
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
       async ({ root, host, runs }) => {
@@ -575,7 +641,9 @@ for (const host of ['project command', 'runBin'] as const) {
     );
     const oracle: { exit: number | null; rows: string[] }[] = [];
     for (const run of runs) {
-      const node = await runLifecycleOracle(run);
+      // Each in a directory of its own.
+      const files = run.name === readsAfter.name ? { ...run.files, 'kept.txt': 'kept' } : run.files;
+      const node = await runLifecycleOracle({ ...run, files });
       if (run.fatal !== undefined) expect(node.stderr).toContain(run.fatal);
       oracle.push({ exit: node.code, rows: lifecycleRows(node.stdout) });
     }
@@ -632,8 +700,7 @@ test('project command keeps its status when an exited process leaves a listening
   });
 });
 
-// distribution/no-coi-command-unhandled-rejection-exit: a no-listener callback
-// throw crashes the worker. A handled throw must drain and retain it.
+// A callback's throw ends its process, handled or not; the worker stays.
 test('zlib callback throws with and without an uncaughtException listener', async ({ page }) => {
   const oracle = callbackOracle();
   const handled = program(
@@ -665,22 +732,21 @@ test('zlib callback throws with and without an uncaughtException listener', asyn
         await sandbox.fs.writeFile('/exit-status/fatal.cjs', fatal);
         await sandbox.fs.writeFile('/exit-status/handled.cjs', handled);
         const project = sandbox.project({ root: '/exit-status' });
-        const crashed = await project.run('node fatal.cjs').completion;
+        const ended = await project.run('node fatal.cjs').completion;
         const next = await project.run('node handled.cjs').completion;
-        return { crashed, next };
+        return { fatal: ended, next };
       } finally {
         sandbox.dispose();
       }
     },
     { root, fatal: callbackThrow, handled: handled.files['handled.cjs'] },
   );
-  expect(runs.crashed).toMatchObject({
-    status: 'failed',
-    exitCode: null,
-    worker: 'replaced',
-    stderr: '',
+  expect(runs.fatal).toMatchObject({
+    status: 'exited',
+    exitCode: oracle.exitCode,
+    worker: 'retained',
+    stderr: expect.stringContaining(oracle.diagnostic),
     stdout: oracle.stdout,
-    error: { code: 'WORKER_CRASHED', message: expect.stringContaining(oracle.diagnostic) },
   });
   expect(runs.next).toMatchObject({
     status: 'exited',

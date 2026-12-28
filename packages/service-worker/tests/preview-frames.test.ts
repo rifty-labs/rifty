@@ -25,7 +25,7 @@ type Asked = (ask: Ask, port: MessagePort) => void;
 
 interface FakeClient {
   readonly id: string;
-  readonly type: 'window';
+  readonly type: 'window' | 'worker';
   readonly url: string;
   readonly frameType: 'top-level' | 'nested';
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -94,7 +94,8 @@ function install(
       get: async (id: string) => clients.find((client) => client.id === id),
     },
     location: { origin: 'http://x' },
-    registration: { scope: registrationScope },
+    // Not its first run: the browser has the script active as it starts.
+    registration: { scope: registrationScope, active: {} },
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = [...(listeners[type] ?? []), listener];
     },
@@ -239,6 +240,19 @@ describe('a client the SW does not know (it restarted)', () => {
     const gone = after.fetchEvent('/preview/4000/', { mode: 'navigate', destination: 'iframe' });
     await vi.advanceTimersByTimeAsync(2_000);
     expect((await gone)?.status).toBe(503);
+  });
+
+  it('is not waited for when it is a Worker of the host: it serves no port', async () => {
+    const worker = { ...host('worker'), type: 'worker' as const };
+    const after = install([host(), worker, page('guest', 'http://x/preview/5173/')]);
+    vi.useFakeTimers();
+    const answer = after.fetchEvent('/preview/5173/', { clientId: 'worker' });
+    let status: number | undefined;
+    void answer?.then((response) => {
+      status = response.status;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toBe(503);
   });
 
   it('has its port waited for when it is gone and the host opens another', async () => {
@@ -418,7 +432,7 @@ describe('a navigation without a client', () => {
     expect(await (await sw.fetchEvent('/inner?q=1', opened()))?.text()).toBe('5173 /inner');
     expect(asked.mock.calls[0]?.[0]).toMatchObject({
       navigation: { url: 'http://x/inner?q=1', newWindow: false },
-      nameless: false,
+      nameless: null,
     });
   });
 
@@ -658,12 +672,25 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const shell = host();
     const child = page('child', 'about:srcdoc');
     const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
-      expect(ask).toMatchObject({ navigation: null, nameless: true });
+      expect(ask).toMatchObject({ navigation: null, nameless: 'about:srcdoc' });
       claim(sw, child, ask.token);
       port.postMessage(false);
     });
     const sw = install([shell, guest, child]);
     sw.ready(shell, [5173, 3000]);
+    const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
+    expect(await answer?.text()).toBe('5173 /api/x');
+  });
+
+  it('is named by its address, a blank one too: Firefox gives it a `controller`', async () => {
+    const shell = host();
+    const child = page('child', 'about:blank');
+    const guest = page('guest', 'http://x/preview/5173/', (ask, port) => {
+      if (ask.nameless === 'about:blank') claim(sw, child, ask.token);
+      port.postMessage(false);
+    });
+    const sw = install([shell, guest, child]);
+    sw.ready(shell, [5173]);
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('5173 /api/x');
   });

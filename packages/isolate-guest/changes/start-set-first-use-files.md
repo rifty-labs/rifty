@@ -1,0 +1,1 @@
+- The guest bundle holds `fs-cp.js`, the code of `fs.cp`.

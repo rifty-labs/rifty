@@ -3,20 +3,23 @@ import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   captureDatagramSockets,
+  captureHeldPorts,
   captureInvocationEnvironment,
   captureSubmittedIo,
   captureTimerBoundary,
+  captureTrapListeners,
   clearTimersSince,
 } from '@riftydev/runtime-js/internal';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
  * runBin). Its terminal ends it (ADR-0445): none of its timers (an `'exit'`
- * listener's, an unref'd one), late `fs` requests or process/stdio listeners runs afterwards.
+ * listener's, an unref'd one), late `fs` requests, held ports or process, stdio and realm error
+ * listeners runs afterwards.
  * Open before guest code.
  */
 export interface NoCoiInvocationScope {
-  /** Its timers, its UDP sockets and the `fs` requests its end did not join. */
+  /** Its timers, its UDP sockets, the `fs` requests its end did not join and the ports that held it. */
   clearWork(): void;
   /** Ends the processes it started: each releases its hold of the loop before this returns. */
   killChildren(): void;
@@ -30,6 +33,8 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const timerBoundary = captureTimerBoundary();
   const dropSubmittedIo = captureSubmittedIo();
   const closeSockets = captureDatagramSockets();
+  const dropTrapListeners = captureTrapListeners();
+  const closeHeldPorts = captureHeldPorts();
   const priorChildren = new Set(globalProcessManager.snapshot().map((process) => process.pid));
   const listenerScopes = [
     riftyProcess,
@@ -46,6 +51,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   };
   const clearWork = (): void => {
     dropSubmittedIo();
+    closeHeldPorts();
     clearTimersSince(timerBoundary);
     closeSockets();
   };
@@ -58,6 +64,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     end() {
       endEnvironment();
       for (const retire of listenerScopes) retire();
+      dropTrapListeners();
       killChildren();
       clearWork();
     },

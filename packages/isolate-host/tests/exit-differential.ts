@@ -41,7 +41,7 @@ const COPIED =
 const FORGED =
   "an exit-shaped value a guest throws is taken for rifty's exit signal, as on main (backlog/runtime-js/forgeable-process-exit-brand)";
 const READ =
-  "rifty reads a thrown value (its brand, its report) through a Proxy's traps and getters, or cannot read a revoked one (backlog/runtime-js/process-exit-signal-check-runs-guest-getter, fatal-report-proxy-traps)";
+  "rifty reads a thrown value (its brand, its report) through a Proxy's traps and getters, or cannot read a revoked one (backlog/runtime-js/process-exit-signal-check-runs-guest-getter)";
 const HOOK =
   "a guest Error.prepareStackTrace runs at a fatal's report where Node does not run it, or not where Node does (backlog/runtime-js/fatal-report-prepare-stack-trace-moment)";
 

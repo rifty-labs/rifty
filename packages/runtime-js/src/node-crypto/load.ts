@@ -19,7 +19,7 @@ import { publicNodeProcess } from '../builtins/process-public.ts';
 import { queueIoCompletion } from '../builtins/timers.ts';
 import { types } from '../builtins/util-types.ts';
 import { format, inspect } from '../builtins/util.ts';
-import { type AssetFile, loadAsset } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset } from '../internal/asset-file.ts';
 import { viewBytes } from './bytes.ts';
 import { nodeCryptoAssetUrl } from './generated/asset-url.ts';
 import { type NodeCrypto, loadedNodeCrypto, setLoadedNodeCrypto } from './loaded.ts';
@@ -88,7 +88,7 @@ const deps: NodeCryptoDeps = {
 const FILE: AssetFile = {
   name: 'node-crypto.wasm',
   neededBy: 'node:crypto',
-  sibling: nodeCryptoAssetUrl,
+  sibling: atLoad(nodeCryptoAssetUrl),
 };
 
 /** Loads the asset on the first call; a failure is not kept (`loadAsset`). */

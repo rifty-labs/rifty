@@ -49,11 +49,13 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
   'node-assert.js': requireRuntime.resolve('@riftydev/runtime-js/node-assert.js'),
+  'node-comparisons.js': requireRuntime.resolve('@riftydev/runtime-js/node-comparisons.js'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
   'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
+  'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

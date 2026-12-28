@@ -309,6 +309,9 @@ const CASES = [
   ['gap-array-element', 'a[0]=1; echo ${a[0]}'],
   ['command-exec', 'echo pre > pre.txt; command exec echo a'],
   ['gap-builtin-in-function', 'echo pre > pre.txt; f() { trap - EXIT; }; echo a'],
+  ['gap-umask-in-function', 'echo pre > pre.txt; f() { umask 022; }; echo a'],
+  ['trap-missing-signal', "trap 'echo clean:$?' EXIT; true; trap -; echo result:$?; false; exit"],
+  ['trap-invalid-option', "trap 'echo clean:$?' EXIT; trap -x; exit"],
   ['gap-verbose', 'echo pre > pre.txt; set -v; echo a'],
   ['gap-local-readonly', 'echo pre > pre.txt; f() { local -r a=1; echo $a; }; f'],
   ['function-local', 'f() { local a=$1; a=$a$a; echo $a; }; a=0; f x; echo $a'],
@@ -472,6 +475,11 @@ const CASES = [
   [
     'command',
     'command echo a; command -v nosuch; echo $?; command -v cd >/dev/null && echo yes; command nosuch 2>/dev/null; echo $?',
+  ],
+  [
+    'program-sed',
+    "sed -n '1,3p' notes.txt; cat notes.txt | sed -e '/^foo/!d' -e 's/foo/item/' -e '4q'",
+    { 'notes.txt': 'one\nfoo two\nthree\nfoobar\na.b(c)\nfoo two\nlast\n' },
   ],
   [
     'program-heredoc',

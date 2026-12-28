@@ -1672,7 +1672,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
     const markerPath = `${first.projectRoot}/node_modules/semver/marker.txt`;
     const semverBinPath = `${first.projectRoot}/node_modules/.bin/semver`;
     expect.soft(h.authority.existsSync(markerPath)).toBe(true);
-    expect.soft(h.authority.existsSync(semverBinPath)).toBe(true);
+    expect.soft(h.authority.readlinkSync(semverBinPath)).toBe('../semver/bin/semver.js');
 
     await expect(npm(['run', 'dev'], context)).resolves.toBe(0);
     await h.packageState.quiesce();
@@ -1718,7 +1718,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
     });
     expect.soft(decoder.decode(h.authority.readFileBytesSync(runMarker))).toBe('{"run":1}\n');
     expect.soft(h.authority.existsSync(markerPath)).toBe(true);
-    expect.soft(h.authority.existsSync(semverBinPath)).toBe(true);
+    expect.soft(h.authority.readlinkSync(semverBinPath)).toBe('../semver/bin/semver.js');
   });
 
   // One Workbench owns one active ProjectSession/VFS cursor. Exercise duplicate

@@ -1886,7 +1886,10 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
       const manifest = JSON.parse(
         await sandbox.fs.readFile(`${root}/node_modules/nanoid/package.json`, 'utf8'),
       );
-      const launcher = await sandbox.fs.readFile(`${root}/node_modules/.bin/nanoid`, 'utf8');
+      const target = `${root}/node_modules/nanoid/bin/nanoid.cjs`;
+      const linked =
+        (await sandbox.fs.readFile(`${root}/node_modules/.bin/nanoid`, 'utf8')) ===
+        (await sandbox.fs.readFile(target, 'utf8'));
       const output: string[] = [];
       const off = sandbox.runtime.on((event) => {
         if ((event.type === 'stdout' || event.type === 'stderr') && event.chunk) {
@@ -1899,7 +1902,7 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
           binPath: `${root}/node_modules/.bin/nanoid`,
           args: ['--size', '7'],
         });
-        return { result, output: output.join(''), manifest, launcher };
+        return { result, output: output.join(''), manifest, linked };
       } finally {
         off();
       }
@@ -1911,7 +1914,7 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
       version: '3.3.18',
       bin: './bin/nanoid.cjs',
     });
-    expect(outcome.launcher).toContain('../nanoid/bin/nanoid.cjs');
+    expect(outcome.linked).toBe(true);
   } finally {
     await disposeSandbox(host);
     await host.close();
@@ -2218,7 +2221,8 @@ throw decorateOuter(wrap(boundary, selected.depth), mode);
       ownCauseGap: {
         resolved: false,
         name: 'NotImplementedError',
-        message: 'package own-cause identity; cause reads 0',
+        // By the report, once, as Node's own does: the projection reads none.
+        message: 'package own-cause identity; cause reads 1',
         code: undefined,
         path: undefined,
         feature: 'package.own-cause',
@@ -2496,8 +2500,10 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
       const manifest = JSON.parse(
         await sandbox.fs.readFile(`${root}/node_modules/vite/package.json`, 'utf8'),
       );
-      const launcher = await sandbox.fs.readFile(`${root}/node_modules/.bin/vite`, 'utf8');
-      const provenance = { manifest, launcher };
+      const linked =
+        (await sandbox.fs.readFile(`${root}/node_modules/.bin/vite`, 'utf8')) ===
+        (await sandbox.fs.readFile(`${root}/node_modules/vite/bin/vite.js`, 'utf8'));
+      const provenance = { manifest, linked };
       const output: string[] = [];
       const off = sandbox.runtime.on((event) => {
         if ((event.type === 'stdout' || event.type === 'stderr') && event.chunk) {
@@ -2576,7 +2582,7 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
       version: '8.0.16',
       bin: { vite: 'bin/vite.js' },
     });
-    expect(failure.provenance.launcher).toContain('../vite/bin/vite.js');
+    expect(failure.provenance.linked).toBe(true);
   } finally {
     await disposeSandbox(host);
     await host.close();

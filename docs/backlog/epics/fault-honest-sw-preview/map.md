@@ -40,9 +40,11 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
    settle since ADR-0688 (the page) and ADR-0676 (loopback `http.request`), and a server that is alive
    and never answers is waited for, as in a browser. Left: the page itself goes with a request of
    another tab under way.
-3. `net/preview-ws-bridge-termination` — **ws-termination** — WS/HMR sockets
-   error/close under faults and vite's own reconnect UX works (I3); tells the server's
-   death by its realm's lock, as ADR-0676 does.
+3. **ws-termination** — **done** (I3): WS/HMR sockets error or close under faults, the server's
+   death told by its realm's lock (ADR-0189 §5–6), and Vite's own reconnect works
+   (`tests/browser-unit/preview-sockets.spec.ts`, `tests/e2e/vite-starter-stock.spec.ts`).
+   Left: `net/preview-ws-in-a-worker-by-address`. A page lives on localhost for its
+   sockets (ADR-0702), for HTTP not yet: `service-worker/preview-request-origin`.
 
 ## Open questions
 

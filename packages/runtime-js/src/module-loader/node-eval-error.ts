@@ -1,6 +1,12 @@
-import { type Node as AcornNode, parse as acornParse } from 'acorn';
-import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
-import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
+import { parse as acornParse } from 'acorn';
+import {
+  firstGuestFrame,
+  markFatalDecorated,
+  markThrownByScript,
+} from '../builtins/fatal-report.ts';
+import { caretAt, throwOffset } from '../builtins/fatal-source.ts';
+import { isNativeError } from '../builtins/util-types.ts';
+import { tellsPlaces } from '../internal/throw-place.ts';
 import { placeOf } from './check-syntax.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, the one stdin delivers, an eval Worker's. */
@@ -21,16 +27,6 @@ export function parsesAsJavaScriptScript(source: string): boolean {
   }
 }
 
-function isAcornNode(value: unknown): value is AcornNode {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.type === 'string' &&
-    typeof record.start === 'number' &&
-    typeof record.end === 'number'
-  );
-}
-
 function sourceOffset(source: string, line: number, column: number): number | null {
   let offset = 0;
   for (let current = 1; current < line; current += 1) {
@@ -41,86 +37,11 @@ function sourceOffset(source: string, line: number, column: number): number | nu
   return offset + column;
 }
 
-function nodeEvalThrowLocation(
-  source: string,
-  frameLine: number,
-  frameColumn: number,
-): { readonly line: number; readonly column: number } | null {
-  const position = sourceOffset(source, frameLine, frameColumn);
-  if (position === null) return null;
-  let root: AcornNode;
-  try {
-    root = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: false,
-      allowReturnOutsideFunction: false,
-      allowHashBang: true,
-      locations: true,
-    });
-  } catch {
-    return null;
-  }
-  let best: AcornNode | null = null;
-  const pending: AcornNode[] = [root];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (node === undefined) break;
-    if (
-      node.type === 'ThrowStatement' &&
-      node.start <= position &&
-      position < node.end &&
-      (best === null || node.start > best.start)
-    ) {
-      best = node;
-    }
-    for (const value of Object.values(node as unknown as Record<string, unknown>)) {
-      if (Array.isArray(value)) {
-        for (const child of value) {
-          if (isAcornNode(child)) pending.push(child);
-        }
-      } else if (isAcornNode(value)) {
-        pending.push(value);
-      }
-    }
-  }
-  const start = best?.loc?.start;
-  return start === undefined || start === null ? null : { line: start.line, column: start.column };
-}
+/** A timer or a tick called the code that threw, not a promise job: Node tells the `throw`. */
+const CALLED_BY_LOOP =
+  /^\s+at (?:(?:Timeout|Immediate)\.|runTicks \(|.*\/builtins\/timers\.[cm]?[jt]s:\d+:\d+\)?$)/mu;
 
-function nodeEvalStackThroughUserFrame(stack: string): string | null {
-  const lines = stack.split('\n');
-  const frameIndex = lines.findIndex((line) =>
-    /^\s+at (?:eval \()?\[(?:eval|stdin)\]:\d+:\d+\)?$/u.test(line),
-  );
-  if (frameIndex === -1) return null;
-  const frame = /\[(?:eval|stdin)\]:\d+:\d+/u.exec(lines[frameIndex] ?? '');
-  if (frame === null) return null;
-  lines[frameIndex] = `    at ${frame[0]}`;
-  return lines.slice(0, frameIndex + 1).join('\n');
-}
-
-function nodeEvalFirstCallbackFrame(stack: string): string | null {
-  return (
-    stack
-      .split('\n')
-      .find((line) =>
-        /^\s+at (?:[A-Za-z0-9_$.[\]<> ]+ \()?\[(?:eval|stdin)\]:\d+:\d+\)?$/u.test(line),
-      ) ?? null
-  );
-}
-
-function nodeEvalHasTimerWrapperFrame(stack: string): boolean {
-  return stack
-    .split('\n')
-    .some(
-      (line) =>
-        /^\s+at Timeout\.(?:_onTimeout|eval \[as _onTimeout\]) \(/u.test(line) ||
-        /\/builtins\/timers\.[cm]?[jt]s:\d+:\d+\)?$/u.test(line),
-    );
-}
-
-/** Project the host eval frame to Node's sole claimed `[eval]` (`[stdin]`) user frame. */
+/** What Node writes above the `stack` of an error of `-e`'s (stdin's) code, where the report cannot. */
 export function projectNodeEvalError(
   error: unknown,
   source: string,
@@ -128,15 +49,16 @@ export function projectNodeEvalError(
   name: NodeEvalName = '[eval]',
   refusal?: string,
 ): unknown {
-  if (!(error instanceof Error)) return error;
-  // `stack` is read once. The isolate's report reads a throwing `stack` as Node
+  if (origin === 'sync' && Object(error) === error) markThrownByScript(error as object);
+  // Nor a Proxy of an error: its traps are the program's.
+  if (!isNativeError(error)) return error;
+  // `stack` is read once. The report reads a throwing `stack` as Node
   // does (the error's own text and the hint): leave such an error to it.
   let ownStack: string | undefined;
   try {
     ownStack = error.stack;
-  } catch (thrown) {
-    if (nodeFatalReportInstalled()) return error;
-    throw thrown;
+  } catch {
+    return error;
   }
   // A program's own `prepareStackTrace` answered: Node adds the refusal to its text.
   if (ownStack !== undefined && typeof ownStack !== 'string') {
@@ -153,33 +75,33 @@ export function projectNodeEvalError(
       return error;
     }
   }
+  // Where the realm tells the place the report reads it there; else, by where the error was made.
+  if (tellsPlaces()) return error;
   const stack = ownStack ?? firstLine;
-  // A file's frame leads (a required module threw): the isolate's report heads it.
-  if (nodeFatalReportInstalled() && !(firstGuestFrame(stack)?.includes('[eval]') ?? true))
-    return error;
+  // A file's frame leads (a required module threw): the report heads it.
+  if (!/\[(?:eval|stdin)\]|^$/u.test(firstGuestFrame(stack) ?? '')) return error;
   const frame = /\[(?:eval|stdin)\]:(\d+):(\d+)/u.exec(stack);
   if (frame === null) return error;
-  const frameLine = Number(frame[1]);
-  const frameColumn = Number(frame[2]);
-  const thrown = nodeEvalThrowLocation(source, frameLine, Math.max(0, frameColumn - 1));
-  if (origin === 'sync' && thrown === null) {
-    error.stack = nodeEvalStackThroughUserFrame(stack) ?? stack;
-    return error;
+  // Made by a builtin of ours or in `JSON.parse`'s text: Node's place is there.
+  const above = stack.slice(0, frame.index).split('\n').slice(0, -1);
+  const elsewhere = error instanceof SyntaxError ? /^\s+at / : /^\s+at .*(?<!<anonymous>\))$/;
+  if (above.some((line) => elsewhere.test(line))) return error;
+  const made = sourceOffset(source, +(frame[1] as string), +(frame[2] as string) - 1);
+  if (made === null) return error;
+  let at: number | undefined;
+  try {
+    at = origin === 'unhandled' ? made : throwOffset(source, made, error);
+  } catch {
+    // Not acorn's JavaScript.
   }
+  // Of a promise job Node tells where the error was made; a deep stack does not show who called.
+  if (at !== undefined && origin === 'uncaught' && !CALLED_BY_LOOP.test(stack))
+    at = source.slice(at, made).includes('\n') || at > made ? undefined : made;
+  if (at === undefined) return error;
+  const start = source.lastIndexOf('\n', at - 1) + 1;
+  const line = source.slice(0, start).split('\n').length;
+  const text = source.slice(start).split('\n', 1)[0] as string;
   markFatalDecorated(error);
-  const useThrowLocation =
-    thrown !== null &&
-    (origin === 'sync' || (origin === 'uncaught' && nodeEvalHasTimerWrapperFrame(stack)));
-  const preludeLine = useThrowLocation ? thrown.line : frameLine;
-  const lineText = source.split('\n')[preludeLine - 1] ?? '';
-  const caretColumn = useThrowLocation ? thrown.column : Math.max(0, frameColumn - 1);
-  const callbackFrame = origin === 'uncaught' ? nodeEvalFirstCallbackFrame(stack) : null;
-  error.stack =
-    `${name}:${String(preludeLine)}\n${lineText}\n${' '.repeat(caretColumn)}^\n\n` +
-    `${firstLine}${
-      callbackFrame === null
-        ? `\n    at ${name}:${String(frameLine)}:${String(frameColumn)}`
-        : `\n${callbackFrame}`
-    }`;
+  error.stack = `${name}:${line}\n${text}\n${caretAt(text, at - start)}\n\n${stack}`;
   return error;
 }
