@@ -51,7 +51,7 @@ export async function setup(page: Page, dir: string, inspection = inspect) {
     url: `${STEP_URL}npm`,
     unpack: `${UNPACK}
 for(const file of ${JSON.stringify(exec)}) fs.chmodSync(path.join(dir,file),0o755);
-fs.mkdirSync('app');
+fs.mkdirSync('app',{recursive:true});
 fs.writeFileSync('app/package.json',${JSON.stringify(manifest)});
 fs.writeFileSync('app/serve.cjs',${JSON.stringify(serve)});
 fs.writeFileSync('inspect.cjs',${JSON.stringify(inspection)});

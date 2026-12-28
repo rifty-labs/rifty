@@ -36,6 +36,22 @@ nor revoke), but it also fires on *creating* an absent tree. Readiness publicati
 Inferred, not probed: `tar.x` into a fresh `node_modules` and npm/pnpm/yarn run as guests hit the same
 refusal. `owner-reaction-scope.spec.ts` (PR #761) runs the rifty `npm install` first to avoid it.
 
+### Over an existing tree (2026-12-28)
+
+Same classification revokes over a tree that is there. Traced in the COI Workbench (preload over
+`fs`, `tests/browser-unit/npm-two-installers.spec.ts` scenario "npm install over rifty changes
+nothing"): npm 11.21.3's no-op `npm install` over rifty's tree writes only `mkdir -p <project>`
+(arborist `reify.js`: `mkdir(resolve(this.path), { recursive: true })`), `package-lock.json` and
+`node_modules/.package-lock.json`; the record is gone after it. The project is an ancestor of
+`node_modules` → `'tree'` → revoke. Probed directly: guest `mkdirSync('node_modules', {recursive})` or
+`utimesSync('node_modules')` over the existing directory removes it too; same-byte writes of
+`package.json`, `package-lock.json`, `.package-lock.json` keep it. A guest reify that also edits
+`package.json` (`npm install later`, `npm rm claim-b`) leaves the record rewritten, demoted
+(`packages: 0`, `lockfileSha256: null`, `durability: pending`). no-COI keeps the record through all of
+them: guest writes are not classified there (only `install-claim-fs.ts` recursive rm / rename revoke).
+Node: none of this is observable but through the record. The rows assert each host's state
+(`recordInCoi` in the spec). Evidence: `/home/user/rifty-npm-pnpm-research/stamp-removal-2026-12-28/out/coi-mkdir-utimes-revoke.json`, `coi-writes-keep-stamp.json`.
+
 ## Question
 
 - What should readiness be after a guest (not the installer) creates an absent `node_modules`? No
@@ -45,6 +61,8 @@ refusal. `owner-reaction-scope.spec.ts` (PR #761) runs the rifty `npm install` f
   branch in `package-acquisition-authority.ts`)? Not probed.
 - Does a `node` spawned by the guest itself after the mkdir (e.g. a postinstall) meet the same refusal?
   Not probed.
+- Should a no-op `mkdir -p` / `utimes` of an existing project or `node_modules` revoke at all? It
+  changes no byte of the tree; COI and no-COI disagree today.
 
 ## Challenge
 
