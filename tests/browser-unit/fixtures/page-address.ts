@@ -470,10 +470,10 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
     await popup.close();
   }
 
-  // A page whose CSP refuses our script has the browser's own functions, not those the program's page put
-  // on the blank window before it. Chromium keeps that `Window` for a frame's first page; for a popup's
-  // only without COI.
-  const natives = (target: Frame | Page) =>
+  // A page whose CSP refuses our script has none of its functions, though the program's page put them on
+  // the blank window before it. Chromium keeps that `Window` for a page asked for before the window was
+  // taken: in a frame always, in a popup only without COI.
+  const notNative = (target: Frame | Page) =>
     target
       .evaluate(() =>
         location.pathname === '/csp'
@@ -491,17 +491,58 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
       )
       .catch(() => null);
   const refused = await popupOf("open('/csp')");
-  await soft.poll(() => natives(refused), { message: 'a window of open(url)' }).toEqual([]);
+  await soft.poll(() => notNative(refused), { message: 'a window of open(url)' }).toEqual([]);
   await refused.close();
-  await act(
-    await openFrame(page, `${url}a`, 'program'),
-    "const frame = document.createElement('iframe'); frame.name = 'taken'; frame.src = '/csp'; document.body.append(frame); open('', 'taken')",
-  );
-  await soft
-    .poll(() => natives(frameOf(page, 'program').childFrames()[0] as Frame), {
-      message: "a frame taken by open('', name) before its page",
-    })
-    .toEqual([]);
+  for (const [way, then, kept] of [
+    ["a frame taken by open('', name) before its page", '', []],
+    // What the program itself put there stays, as in the browser.
+    [
+      'the same with functions of the program',
+      'win.open = function ofProgram() {}; win.HTMLFormElement.prototype.submit = function ofProgramToo() {}',
+      ['ofProgram', 'ofProgramToo'],
+    ],
+  ] as const) {
+    await act(
+      await openFrame(page, `${url}a`, 'program'),
+      `const frame = document.createElement('iframe'); frame.name = 'taken'; frame.src = '/csp'; document.body.append(frame); const win = open('', 'taken'); ${then}`,
+    );
+    await soft
+      .poll(() => notNative(frameOf(page, 'program').childFrames()[0] as Frame), { message: way })
+      .toEqual(kept);
+  }
+
+  // While the window is blank they are there, as plain as the browser's, also when it is written again.
+  for (const source of [
+    "open('')",
+    "const win = wrote(open(''), '<p>one'); win.document.close(); win.document.open(); wrote(win, '<p>two')",
+  ]) {
+    const blank = await popupOf(source);
+    await soft
+      .poll(
+        () =>
+          blank
+            .evaluate(() =>
+              [
+                [HTMLElement.prototype, 'click'] as const,
+                [HTMLFormElement.prototype, 'submit'] as const,
+                ...['open', 'write', 'writeln'].map((name) => [Document.prototype, name] as const),
+              ].map(([owner, name]) => {
+                const { value, ...rest } = Object.getOwnPropertyDescriptor(owner, name) ?? {};
+                return [typeof value, /native code/.test(String(value)), rest];
+              }),
+            )
+            .catch(() => null),
+        { message: `the functions of a blank window: ${source}` },
+      )
+      .toEqual(
+        Array(5).fill([
+          'function',
+          false,
+          { writable: true, enumerable: true, configurable: true },
+        ]),
+      );
+    await blank.close();
+  }
 
   // One form of a blank window, while its answer is awaited.
   for (const [way, source] of [

@@ -32,14 +32,14 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * children and blank windows too, they have no script of their own; a frame's `load` never reaches the window, so
  * that one is on the document; it wraps the three calls no event tells of (`open`, a click on a detached link,
  * `form.submit`), and those that take every listener off the document (`document.write`). The first page of a blank
- * window gets the same `Window`: what `watch` put there ends with its document: a page our script does not run in has
- * the functions that were there before. Strict: a bare `open()` of that window has no `this`, and must not get ours.
- * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's sake: Chromium
- * gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for the page that comes,
- * which has none either if `navigator.serviceWorker` was read before. Evidence is taken by `attempt`: what we cannot
- * read (a form with a field named `getAttribute`) is no evidence, and no error in the program. The clock is taken
- * before the program may put a fake one in its place. `object` and `embed` are not looked at: their requests go past
- * the Service Worker (Fetch standard).
+ * window gets the same `Window`: what `watch` put there ends with its document, and `pagehide` puts back the
+ * functions that were there before: our script may not run in that page. Strict: a bare `open()` of that window has
+ * no `this`, and must not get ours. Only a child at the asker's address is asked to claim itself. A blank one must
+ * not be for another's sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank
+ * window for the page that comes, which has none either if `navigator.serviceWorker` was read before. Evidence is
+ * taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no evidence, and no error in
+ * the program. The clock is taken before the program may put a fake one in its place. `object` and `embed` are not
+ * looked at: their requests go past the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -132,7 +132,6 @@ if (!file || file.off || (file.e.eventPhase && (file.off = 1))) return;
 e.stopImmediatePropagation();
 save(file);
 }, win.navigation);
-listenAll();
 const wrap = (owner, name, before, after) => {
 const was = Object.getOwnPropertyDescriptor(owner, name), native = owner[name];
 const ours = { [name](...args) {
@@ -141,16 +140,14 @@ const made = native.apply(this, args);
 here(() => after?.(made));
 return made;
 } }[name];
-const shape = { configurable: true, enumerable: true };
-attempt(() => {
-if (win === window) owner[name] = ours;
-else Object.defineProperty(owner, name, { ...shape, get: () => doc.defaultView ? ours : was.get ? was.get() : was.value, set(value) { Object.defineProperty(this, name, { ...shape, writable: true, value }); } });
-});
+attempt(() => { owner[name] = ours; });
+if (win !== window) on('pagehide', (e) => { if (!e.persisted && owner[name] === ours) Object.defineProperty(owner, name, was); });
 };
 wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
+listenAll();
 };
 const mine = ({ url, newWindow }) => {
 url = bare(url);
