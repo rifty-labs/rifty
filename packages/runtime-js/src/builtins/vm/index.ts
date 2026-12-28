@@ -74,6 +74,7 @@ const runGlobalScript = new Function('source', 'return (0, eval)(source);') as (
 ) => unknown;
 
 const { validateObject, validateString, validateBoolean } = validators;
+const { set } = Reflect;
 
 function assertContextified(value: unknown): void {
   if (!isContext(value)) throw new ERR_INVALID_ARG_TYPE('contextifiedObject', 'vm.Context', value);
@@ -130,8 +131,7 @@ function validateImportCallback({ importModuleDynamically }: ScriptOptions): voi
   }
 }
 
-/** What Node refuses first, then what rifty lacks. */
-function assertScriptOptions(options: ScriptOptions, feature: string, runs = true): void {
+function validateCompileOptions(options: ScriptOptions): void {
   if (options.filename !== undefined) validateString(options.filename, 'options.filename');
   validateInt32(options.lineOffset, 'options.lineOffset');
   validateInt32(options.columnOffset, 'options.columnOffset');
@@ -144,7 +144,12 @@ function assertScriptOptions(options: ScriptOptions, feature: string, runs = tru
     );
   validateBoolean(produceCachedData, 'options.produceCachedData');
   validateImportCallback(options);
-  if (runs) validateRunOptions(options);
+}
+
+/** What Node refuses first, then what rifty lacks. */
+function assertScriptOptions(options: ScriptOptions, feature: string): void {
+  validateCompileOptions(options);
+  validateRunOptions(options);
   assertSupportedRunOptions(options, feature);
 }
 
@@ -328,14 +333,32 @@ export class Script {
   declare cachedDataProduced?: boolean;
 
   constructor(code: string, options?: VmOptions) {
-    const normalized = normalizeOptions(options);
-    assertScriptOptions(normalized, 'vm.Script', false);
-    this.#script = toContextScript(`${code}`, normalized, this);
+    const text = `${code}`;
+    // As Node: each read once, all before the first check; a run's options are not looked at.
+    const {
+      filename,
+      lineOffset,
+      columnOffset,
+      cachedData,
+      produceCachedData,
+      importModuleDynamically,
+    } = normalizeOptions(options);
+    const read = {
+      filename,
+      lineOffset,
+      columnOffset,
+      cachedData,
+      produceCachedData,
+      importModuleDynamically,
+    } as ScriptOptions;
+    validateCompileOptions(read);
+    this.#script = toContextScript(text, read, this);
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
-    else refuseImportCallback(normalized, 'vm.Script');
-    if (normalized.cachedData !== undefined) this.cachedDataRejected = true;
-    if (normalized.produceCachedData) this.cachedDataProduced = false;
+    else refuseImportCallback(read, 'vm.Script');
+    // Node's native `Set`: a subclass's getter without a setter is no error.
+    if (cachedData !== undefined) set(this, 'cachedDataRejected', true);
+    if (produceCachedData) set(this, 'cachedDataProduced', false);
   }
 
   createCachedData(): never {

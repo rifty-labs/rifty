@@ -544,6 +544,19 @@ describe.each([undefined, 'quickjs'] as const)('node:vm subset, engine selected:
     );
   });
 
+  it('makes no code cache and refuses a given one', () => {
+    const script = new vm.Script('6 * 7', {
+      cachedData: new Uint8Array(3),
+      produceCachedData: true,
+    });
+    expect(Object.entries(script)).toEqual([
+      ['cachedDataRejected', true],
+      ['cachedDataProduced', false],
+    ]);
+    expect(script.runInNewContext()).toBe(42);
+    expect(() => script.createCachedData()).toThrow(NotImplementedError);
+  });
+
   it('rejects null contexts', () => {
     expect(() => vm.createContext(null as unknown as Record<string, unknown>)).toThrow(TypeError);
     expect(() => vm.runInNewContext('1 + 1', null as unknown as Record<string, unknown>)).toThrow(
