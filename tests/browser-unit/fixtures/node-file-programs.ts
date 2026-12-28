@@ -56,6 +56,8 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
+import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -72,32 +74,53 @@ import {
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
-import { REGISTER_HOOKS_FILES } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import {
+  MODULE_INTERCEPTION_CLEAN_FILES,
+  MODULE_INTERCEPTION_FILES,
+  MODULE_WRAPPER_FILES,
+  REGISTER_HOOKS_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
+import endThenCloseCase from '../../../tools/node-parity-runner/cases/net/end-then-close.case.ts';
+import endThenResetCase from '../../../tools/node-parity-runner/cases/net/end-then-reset.case.ts';
+import rawCloseOrderCase from '../../../tools/node-parity-runner/cases/net/raw-close-order.case.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
   eventTargetThroughProxyProgram,
 } from './event-target-programs.ts';
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
+import { fatalReportCoiPrograms, fatalReportPrograms } from './fatal-report-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
+import { portLogPrograms } from './port-log-programs.ts';
+import {
+  activeChildProgram,
+  activeResourcesProgram,
+  activeSocketProgram,
+  environmentDataProgram,
+  eventLoopUtilizationProgram,
+} from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
+import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -238,6 +261,33 @@ export const entryPrograms: readonly NodeFileProgram[] = [
     name: 'register-hooks',
     files: REGISTER_HOOKS_FILES,
     argv: ['main.mjs'],
+  },
+  {
+    name: 'module-interception',
+    files: MODULE_INTERCEPTION_FILES,
+    argv: ['app.js'],
+  },
+  { name: 'module-wrapper', files: MODULE_WRAPPER_FILES, argv: ['main.js'] },
+  // A main that a replaced `_load` starts, or none: its error, then ticks, then promise jobs.
+  ...['return _load.apply(this, arguments)', "throw new Error('refused')"].map((body, i) => ({
+    name: `module-interception-main-throws${i === 0 ? '' : '-in-load'}`,
+    files: {
+      'wrap.js': `const M = require('module'), { _load } = M;
+process.on('uncaughtException', (e) => console.log('heard', e.message));
+process.nextTick(() => console.log('preload tick'));
+M._load = function () { ${body}; };
+`,
+      'main.js': `process.nextTick(() => console.log('tick'));
+queueMicrotask(() => console.log('microtask'));
+throw new Error('failed');
+`,
+    },
+    argv: ['-r', './wrap.js', 'main.js'],
+  })),
+  {
+    name: 'module-interception-clean',
+    files: MODULE_INTERCEPTION_CLEAN_FILES,
+    argv: ['main.js'],
   },
   {
     name: 'entry-facts',
@@ -468,6 +518,45 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
+  {
+    name: 'process-active-resources',
+    files: { 'main.js': activeResourcesProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'dns-result-order-option',
+    files: {
+      'main.js':
+        "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
+    },
+    argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  ...connectionCloseThenEndPrograms,
+  {
+    name: 'http-connection-close-beside-timers',
+    files: { 'main.js': connectionCloseBesideTimersCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-connection-close-order',
+    files: { 'main.js': connectionCloseOrderCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-raw-close-order',
+    files: { 'main.js': rawCloseOrderCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-end-then-close',
+    files: { 'main.js': endThenCloseCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'event-loop-utilization',
+    files: { 'main.js': eventLoopUtilizationProgram },
+    argv: ['main.js'],
+  },
   {
     // Its own `queueMicrotask` is not locked, so without COI this realm stays for the programs below:
     // each one's domains start where the last one's end left the realm.
@@ -797,6 +886,35 @@ setTimeout(() => console.log('done'), 10);
     argv: ['main.js'],
   },
   {
+    // What a `node:` module names of the global object is that class, the realm's wrapper too, and
+    // stays it when the program replaces the global one.
+    name: 'global-classes-of-modules',
+    files: {
+      'main.mjs': `import { WebSocket, CloseEvent, MessageEvent } from 'node:http';
+import url, { URLPattern } from 'node:url';
+import threads, { BroadcastChannel, MessagePort } from 'node:worker_threads';
+import { createRequire } from 'node:module';
+const named = { WebSocket, CloseEvent, MessageEvent, URLPattern, BroadcastChannel, MessagePort };
+const { port1 } = new threads.MessageChannel();
+console.log(port1 instanceof MessagePort, port1 instanceof threads.MessagePort);
+port1.close();
+const channel = new BroadcastChannel('names');
+console.log(channel instanceof threads.BroadcastChannel, new URLPattern({ pathname: '/:id' }).test('http://h/a'));
+channel.close();
+const same = (label) => {
+  const require = createRequire(import.meta.url);
+  const modules = { ...require('http'), ...require('url'), ...require('worker_threads') };
+  for (const [name, value] of Object.entries(named))
+    console.log(label, name, typeof value, value === globalThis[name], value === modules[name], Object.keys(url).length > 0);
+};
+same('as loaded');
+for (const name of Object.keys(named)) globalThis[name] = class Other {};
+same('replaced');
+`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
     name: 'event-target-through-proxy',
     files: { 'main.js': eventTargetThroughProxyProgram },
     argv: ['main.js'],
@@ -821,13 +939,39 @@ setTimeout(() => console.log('done'), 10);
 
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportCoiPrograms,
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
+  {
+    name: 'process-active-child',
+    files: { 'main.js': activeChildProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'process-active-socket',
+    files: { 'main.js': activeSocketProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-environment-data',
+    files: { 'main.js': environmentDataProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-end-then-reset',
+    files: {
+      'main.js': endThenResetCase.code,
+      'reset.cjs': endThenResetCase.setup?.files?.['project/reset.cjs'] as string,
+    },
+    argv: ['main.js'],
+  },
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...portBetweenThreadsPrograms,
+  ...portLogPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
@@ -837,6 +981,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-upload-outlives-client',
+    files: {
+      'main.js': readFileSync(new URL('upload-outlives-client.cjs', import.meta.url), 'utf8'),
+    },
     argv: ['main.js'],
   },
   {
@@ -850,6 +1001,9 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportPrograms,
+  ...uncaughtContextPrograms,
+  ...rejectionContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
@@ -1075,7 +1229,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // The guest's Buffer names (isolate guest bundle; the browser carriers run the dev server).
+    // The guest's Buffer names (isolate guest bundle; browser-unit runs the published Workers).
     name: 'throw-in-buffer-method',
     files: {
       'main.js':
@@ -1407,10 +1561,12 @@ export function nodeFileExpected(
   const kept: string[] = [];
   const lines = oracle.stderr.split('\n');
   // A header naming Node's own source (`node:internal/…:N`, line, caret, blank).
-  if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
+  // The blank line leads above a thrown value that is no native Error.
+  if (/^node:\S+:\d+$/u.test(lines[lines[0] === '' ? 1 : 0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
+    const internal =
+      /^\s+at (?:async )?(?:.* \()?(?:node:|\[eval\]-wrapper:)[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
@@ -1431,8 +1587,7 @@ export function nodeFileRoot(parent: string, name: string, oracleRoot: string): 
 }
 
 /**
- * The browser hosts print main's fatal text, which carries rifty's runtime
- * frames at the dev server's URLs (ADR-0445 2026-11-23 rollback): a served
+ * A program's own text can carry rifty's runtime frames at the dev server's URLs: a served
  * runtime location reads `<runtime>/packages/<file>` (port, checkout path and
  * line:column dropped), so a pin holds on every machine.
  */
@@ -1477,13 +1632,6 @@ interface Expectation {
   not: { toEqual(expected: unknown): void };
 }
 
-/**
- * A Node-format report header's first line (`<file>:<line>` alone, unindented). rifty
- * prints none on any host (ADR-0445 2026-11-22): JS cannot read V8's message
- * location, so a printed one could only be inferred.
- */
-export const NODE_HEADER = /^\S+:\d+$/mu;
-
 /** Each racing row's invariant check, by program name (`nodeInvariant` holds its text). */
 const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
   ...tooLate.flatMap((row) =>
@@ -1514,9 +1662,6 @@ export function nodeFileVerdict(
   const label = `${host} ${row.program.name}`;
   const pin = nodeFilePins[host][row.program.name];
   if (pin === undefined) throw new Error(`${label}: no pin in node-file-pins.json`);
-  assert(NODE_HEADER.exec(row.actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(
-    null,
-  );
   // Rows that record Node's line: the live oracle must still print it (a pin says nothing otherwise).
   if (row.program.nodeStdout !== undefined)
     assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(

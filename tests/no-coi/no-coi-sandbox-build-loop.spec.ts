@@ -1407,13 +1407,15 @@ test('public SDK rejects an invalid real Worker before queued later frames can a
         postMessage({ type: 'ready' });
         postMessage({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v10',
+          protocol: 'rifty.sandbox-toolchain/v11',
           vfsBackend: 'memory',
+          capabilities: [],
         });
         postMessage({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v9',
+          protocol: 'rifty.sandbox-toolchain/v10',
           vfsBackend: 'memory',
+          capabilities: [],
         });
         postMessage({ type: 'ready' });
         postMessage({ type: 'result', result: { id: 1, ok: true, value: 42 } });
@@ -1507,8 +1509,9 @@ test('public SDK backend mismatch throws the canonical NotImplementedError', asy
           postMessage({ type: 'ready' });
           postMessage({
             type: 'toolchain-ready',
-            protocol: 'rifty.sandbox-toolchain/v9',
+            protocol: 'rifty.sandbox-toolchain/v10',
             vfsBackend: 'indexeddb',
+            capabilities: [],
           });
         `;
         const workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -1570,7 +1573,7 @@ test('public SDK waits for both readiness signals in either real Worker order', 
         const NativeWorker = globalThis.Worker;
         const run = async (kind: 'exact' | 'mismatch', backend: 'opfs' | 'memory') => {
           const protocol =
-            kind === 'exact' ? 'rifty.sandbox-toolchain/v9' : 'rifty.sandbox-toolchain/v10';
+            kind === 'exact' ? 'rifty.sandbox-toolchain/v10' : 'rifty.sandbox-toolchain/v11';
           const source = `
           addEventListener('message', (event) => {
             if (event.data === 'release-runtime-ready') postMessage({ type: 'ready' });
@@ -1579,6 +1582,7 @@ test('public SDK waits for both readiness signals in either real Worker order', 
             type: 'toolchain-ready',
             protocol: ${JSON.stringify(protocol)},
             vfsBackend: ${JSON.stringify(backend)},
+            capabilities: [],
           });
         `;
           const workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -2221,7 +2225,8 @@ throw decorateOuter(wrap(boundary, selected.depth), mode);
       ownCauseGap: {
         resolved: false,
         name: 'NotImplementedError',
-        message: 'package own-cause identity; cause reads 0',
+        // By the report, once, as Node's own does: the projection reads none.
+        message: 'package own-cause identity; cause reads 1',
         code: undefined,
         path: undefined,
         feature: 'package.own-cause',
@@ -2342,7 +2347,9 @@ test('clean self.close rejects an admitted toolchain request without a hang', as
       };
       const pending = holder.__riftyPendingToolchain;
       if (pending === undefined) throw new Error('admitted install promise is missing');
-      void holder.__riftyNoCoiSandbox.runtime.eval('self.close()').catch(() => {});
+      void holder.__riftyNoCoiSandbox.runtime
+        .eval("globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.close()")
+        .catch(() => {});
       try {
         await Promise.race([
           pending,

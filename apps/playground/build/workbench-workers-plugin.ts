@@ -15,16 +15,19 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, posix, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { Plugin as EsbuildPlugin } from 'esbuild';
 import type { Plugin, ResolvedConfig } from 'vite';
 import type {
   WorkbenchWorkerGraphOptions,
   WorkbenchWorkerGraphResult,
 } from '../../../tools/publishing/build-workbench-assets.mjs';
+import { contentHash } from './immutable-assets-plugin.ts';
 
 interface WorkbenchWorkerBuilderModule {
   buildWorkbenchWorkerGraph(
     options?: WorkbenchWorkerGraphOptions,
   ): Promise<WorkbenchWorkerGraphResult>;
+  WORKBENCH_WASM_SOURCES: WorkbenchWorkerGraphResult['wasmSources'];
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +42,7 @@ const URL_QUERY_RE = /[?&]url(?:&|$)/u;
 const INLINE_QUERY_RE = /[?&]inline(?:&|$)/u;
 
 /** Resolved source paths (repo-relative) mapped to their entry name in the shared graph. */
-const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
+export const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
   'packages/workbench/src/workers/workbench-owner-bootstrap.ts': 'owner-worker',
   'apps/playground/src/workers/quickjs-kernel-worker-host.ts': 'kernel-worker',
   'packages/workbench/src/workers/node-entry-bootstrap.ts': 'node-worker',
@@ -48,6 +51,37 @@ const WORKER_SOURCE_TO_ENTRY: Readonly<Record<string, string>> = Object.freeze({
   'apps/playground/src/workers/execsync-harness-guest.ts': 'execsync-harness-guest',
 });
 
+/**
+ * The files the workers read beside their own chunk (`runtime-js` `internal/asset-file.ts`, ADR-0640;
+ * `tools/publishing/workbench-kernel-asset.ts`): the module that asks for one gets its content's hash
+ * in the name, so a worker never reads the file of another version.
+ */
+export function siblingsNamedByContent(
+  sources: WorkbenchWorkerGraphResult['wasmSources'],
+  /** Gets each file asked for, under its name. */
+  siblings: Map<string, Uint8Array>,
+): EsbuildPlugin {
+  return {
+    name: 'siblings-named-by-content',
+    setup({ onLoad }) {
+      onLoad(
+        { filter: /[\\/](?:generated[\\/]asset-url|workbench-kernel-asset)\.ts$/ },
+        async ({ path }) => {
+          let contents = await readFile(path, 'utf8');
+          for (const [quoted, name] of contents.matchAll(/'\.\/([^']+)'/gu)) {
+            const source = await readFile(sources[name as keyof typeof sources]);
+            const { name: stem, ext } = posix.parse(name as string);
+            const hashedName = `${stem}-${contentHash(source)}${ext}`;
+            siblings.set(hashedName, source);
+            contents = contents.replaceAll(quoted, `'./${hashedName}'`);
+          }
+          return { contents, loader: 'ts' };
+        },
+      );
+    },
+  };
+}
+
 export function workbenchWorkersPlugin(
   /** Gets the emitted files whose names carry their content's hash. */
   hashed: Set<string>,
@@ -55,6 +89,7 @@ export function workbenchWorkersPlugin(
   let config!: ResolvedConfig;
   let built: WorkbenchWorkerGraphResult | null = null;
   let workerOutDir = '';
+  const siblings = new Map<string, Uint8Array>();
 
   return {
     name: 'rifty:workbench-workers',
@@ -66,7 +101,7 @@ export function workbenchWorkersPlugin(
     },
     async buildStart() {
       if (built !== null) return;
-      const { buildWorkbenchWorkerGraph } = (await import(
+      const { buildWorkbenchWorkerGraph, WORKBENCH_WASM_SOURCES } = (await import(
         WORKER_BUILDER_URL
       )) as WorkbenchWorkerBuilderModule;
       built = await buildWorkbenchWorkerGraph({
@@ -82,6 +117,7 @@ export function workbenchWorkersPlugin(
         minify: true,
         sourcemap: Boolean(config.build.sourcemap),
         footer: '',
+        plugins: [siblingsNamedByContent(WORKBENCH_WASM_SOURCES, siblings)],
       });
     },
     async resolveId(source, importer, options) {
@@ -132,27 +168,15 @@ export function workbenchWorkersPlugin(
         this.emitFile({ type: 'asset', fileName, source: file.contents });
         if (!rel.endsWith('.map')) hashed.add(fileName);
       }
-      // `tools/publishing/workbench-kernel-asset.ts` resolves `./quickjs.wasm` next to `kernel-worker-*.js`.
-      // runtime-js reads the others next to its own chunk (`internal/asset-file.ts`, ADR-0640).
-      for (const name of [
-        'quickjs.wasm',
-        'amaro.wasm',
-        'node-crypto.wasm',
-        'zlib.wasm',
-        'brotli.wasm',
-        'node-assert.js',
-        'node-domain.js',
-        'node-glob.js',
-        'vm-engine.js',
-        'module-hooks.js',
-        'fs-cp.js',
-        'node-source-map.js',
-      ] as const) {
-        this.emitFile({
-          type: 'asset',
-          fileName: posix.join(config.build.assetsDir, name),
-          source: await readFile(built.wasmSources[name]),
-        });
+      const code = built.workerResult.outputFiles.map(({ text }) => text).join('\n');
+      for (const name of Object.keys(built.wasmSources))
+        if (code.includes(`"./${name}"`))
+          throw new Error(`rifty:workbench-workers: a worker asks for ${name}, not named by content`);
+      // The page's build has the same names for the files its own code reads.
+      for (const [name, source] of siblings) {
+        const fileName = posix.join(config.build.assetsDir, name);
+        if (bundle[fileName] === undefined) this.emitFile({ type: 'asset', fileName, source });
+        hashed.add(fileName);
       }
       // Drop Vite's orphan `emscripten-module-*.wasm` emitted before Rollup tree-shakes
       // the unused page-side QuickJS loader import, only when nothing in the bundle references it.

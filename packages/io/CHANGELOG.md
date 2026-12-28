@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- Internal: `takePort(port, use)` tells what for: to answer requests, to read bytes, to connect from. `portBind` tells one `listen` on a port from the next (ADR-0707).
+- Internal: the seam through which `node:http` asks for `http-parser.wasm`, and `_http_common` among the built-in names.
+- Internal: `hideBrowserGlobals(names, true)` leaves on the global what the embedder assigned there under a name of its own (ADR-0703).
+- Internal: Node's names a Worker has on a prototype (`queueMicrotask`, `structuredClone`, `crypto`, …) become the program's global's own.
+- What `performance.eventLoopUtilization()` and `process.getActiveResourcesInfo()` read: the time between a program's stretches of work, and the registry's `netHandles`.
+- `registerNetAddresses`, `netAddresses` (how `net` reaches its address classes) and `fileGetters` (getters an `import` leaves unread until their name is used).
+- `util.inspect` of an error serves the uncaught-error report of `@riftydev/runtime-js` (internal: `inspectWithStacks`). No change for programs.
+- `AsyncResource#asyncId()` and `EventEmitterAsyncResource#asyncId` are real: one growing number for each resource.
+- `PREVIEW_DOWNLOAD_MARK`: the fragment of a preview request whose answer is saved (ADR-0690).
+- `http.request` and `net.Socket` in a browser no longer send the cookies of the page's user to the page's own origin, nor keep a `Set-Cookie` from it, nor use an HTTP login the browser remembers for it (ADR-0704).
+- A listener of `addAbortListener` leaves through a `Proxy` over its signal, as in Node.
+- `@riftydev/io/internal/web-classes` has the realm's `Request`, `Response`, `Headers` and `AbortController` for rifty's own HTTP: Node's, once `captureRealmWebClasses` has taken them; in a realm without Node's fetch, the global ones at each use.
+- A bundle that takes only a part of the package (the SDK's page entry, the Service Worker) no longer carries, or runs at its import, the search for the longest string of `buffer.constants` and the tables of `transcode`: 0.4 KB less in a page.
+- Constants of the preview page protocol: `PREVIEW_ADDRESS_TIMING`, `PREVIEW_OPENER_ASK`, `PREVIEW_CHILD_CLAIM`, `PREVIEW_PAGE_LISTENS` and the type `PreviewOpenerQuestion` (ADR-0690).
+- `@riftydev/io/internal` has `isNodeUrl`, Node's test of a URL, for `net` and `runtime-js`.
+- `@riftydev/io/internal` has `hostWebSocket`, the realm's own `WebSocket` whatever the program puts on the global object, and `captureHostWebSocket`.
+- Internal: in a browser the network under `node:http` gathers a streamed upload before it sends it.
+- New `ownsPort(port)`: whether this process has the port in the project's table of ports.
+- Removed from the root: `browserWebStreams`; it is at `@riftydev/io/internal/web-streams`. A consumer importing it from `@riftydev/io` (0.14.0 exports it) or `@riftydev/sdk/io` breaks. It still captures the host's classes itself. Node's web streams no longer load with the root. Added to the root: `captureHostStreams`, `registerWebStreams`, `webStreams`, `WebStreamsPart`, `webStreamsAbsent`.
+- Add `webStreamsAbsent`: a worker entry that leaves the web streams group out lists it. `node:stream/web` imports with Node 24.16's names, and each of its 17 globals is that module's own stand-in, as in Node, where the global is the export. Blob's `stream` and the stream core's `Readable`/`Writable`/`Duplex` `toWeb`/`fromWeb` are stand-ins in Node's shape. Every use throws `NotImplementedError` naming the 'web-streams' capability (ADR-0621 amendment 2026-12-26). `generate-node-builtin-exports.mjs` writes these shapes (`streamWebFunctions`, `webStreamsMembers`, `webStreamsMembersFunctions`), and the drift check covers them.
+- `registerWebStreams` / `webStreams`: the realm's web streams part, either Node's (the runtime-js group) or the absence's stand-ins.
+- `captureHostStreams` takes the host's classes for rifty's own resource I/O.
+- A host that serves `dist/` file by file gets one more io file wherever Node's web streams load: `dist/internal/web-streams.js`, 219,643 B. Its code moves out of io's large shared chunk, which shrinks from 501,746 B to 282,658 B; an entry that loads io's root without them takes 216 KB less (`dist/index.js` closure 905,858 → 689,451 B, same 9 files). Bundled graphs keep their files per stage.
+- `@riftydev/io/internal`: `asyncContext.domains`, through which `node:domain` runs callbacks in their domain (ADR-0672).
+- Internal: `browserGlobals()` gives rifty's code the browser's names a program no longer sees, `realmRecord` holds what rifty keeps once per realm (ADR-0675).
+- `processName(command)`: Linux's name of the process with this command line.
+- The turns of a program can be timed for `process.cpuUsage()`, from its first call on (ADR-0681).
+- `inspect`, `format` and `formatWithOptions` of `./internal` are Node v24.16.0's own `lib/internal/util/inspect.js` (`InspectOptions` has every Node option). **Breaking**: `depth` defaults to 2 and long values break over lines, as Node.
+- `util.types` `isAsyncFunction` / `isGeneratorFunction` are `false` for a bound function, and a `Symbol.toStringTag` of the value's own no longer hides what it is.
 - `registerHttpExchange`/`httpExchange`: net's route to a port of the project as a seam for Node's `fetch`; `isLoopbackHost` moves here from net. A realm composed without net names the capability.
 - `registerSocketFiles`: where `net` keeps the names of path sockets (ADR-0660). `registerSocketEnd`, `endSockets`: they close with the program.
 - A callback the event loop delivers is Node's turn where the realm has `scheduler.postTask`: its `process.nextTick` callbacks run when it returns, before its promise jobs.

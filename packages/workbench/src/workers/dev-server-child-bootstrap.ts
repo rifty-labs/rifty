@@ -29,7 +29,7 @@ import { refreshRuntimeJsProcessBuiltin } from '@riftydev/runtime-js/internal/bu
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
-import { npmCommands } from '../glue/npm-entry.ts';
+import { npmCommands } from '../glue/npm-commands.ts';
 import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';
@@ -128,7 +128,7 @@ async function bootstrapDevServerChild(): Promise<void> {
       ...(c.previewScope === undefined ? {} : { previewScope: c.previewScope }),
     });
     // Post-ready port tracking: the entry may `server.close()` / re-listen — repost the FULL set
-    // on every net-registry change so the owner's pill follows reality.
+    // when a turn changed it, so the owner's pill follows reality.
     watchPorts({
       listPorts,
       subscribe: onRegistryChange,

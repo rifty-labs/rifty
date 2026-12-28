@@ -5,6 +5,10 @@ import type { ParityCase } from '../../src/types.ts';
  * listener until either is called; the parent's holds the parent until `unref()`.
  */
 const HOLDS = {
+  listener: "process.on('message', () => {}); setTimeout(() => process.disconnect(), 300).unref();",
+  off: "const f = () => {}; process.on('message', f); process.off('message', f);",
+  removeAllListeners: "process.on('message', () => {}); process.removeAllListeners('message');",
+  'once, called': "process.once('message', () => {}); process.emit('message', 1);",
   unref: "process.on('message', () => {}); process.channel.unref();",
   ref: 'process.channel.ref(); setTimeout(() => process.channel.unref(), 300);',
   'unref first':
@@ -60,5 +64,5 @@ const run = (start) => new Promise((resolve) => {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 9,
+  expectedPhysicalWorkers: 13,
 } satisfies ParityCase;

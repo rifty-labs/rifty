@@ -55,6 +55,7 @@ import {
   contextMenuItems,
   dropTargetForRow,
   ensureMovablePaths,
+  entryGone,
   explorerPathText,
   isCutSource,
   parseDragPayload,
@@ -68,6 +69,7 @@ import {
   runUploadPlan,
 } from './file-explorer-core.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { keepTyping } from './keep-typing.ts';
 
 export type { FileExplorerMutations } from './file-explorer-core.ts';
 
@@ -249,6 +251,8 @@ export function FileExplorer(props: {
     }
     return out;
   });
+  const typing = keepTyping(() => editInputEl, rows);
+  createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());
 
   function currentSignature(): string {
     const out: Row[] = [];
@@ -354,7 +358,7 @@ export function FileExplorer(props: {
   }
 
   function beginRename(row: Row): void {
-    if (!canMutateRow(row)) return;
+    if (!canMutateRow(row) || busy()) return;
     setEdit({
       kind: 'rename',
       path: row.path,
@@ -644,7 +648,7 @@ export function FileExplorer(props: {
         disabled={busy()}
         aria-label="File name"
         onInput={(e) => setEditName(e.currentTarget.value)}
-        onBlur={() => void submitEdit()}
+        onBlur={() => typing.redrawing() || void submitEdit()}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -837,7 +841,7 @@ export function FileExplorer(props: {
         onDrop={(e) => void dropOnTarget(e, root())}
       >
         <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
-        <For each={rows()}>
+        <For each={typing.rows()}>
           {(row) => (
             <>
               <div

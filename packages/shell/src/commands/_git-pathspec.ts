@@ -1,7 +1,8 @@
 /** Paths that git may read as patterns. */
 import { type BracketPath, type makeGit, pathspecMatch, readPathPattern } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { normalizePath } from '@riftydev/vfs/internal';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { CommandContext } from '../types.ts';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
@@ -173,4 +174,15 @@ export function relative(from: string, path: string): string {
   let same = 0;
   while (same < here.length && here[same] === there[same]) same++;
   return '../'.repeat(here.length - same) + there.slice(same).join('/') || './';
+}
+
+/** Publish one complete repo-relative path set as deterministic absolutes. */
+export async function assertRepoPaths(
+  assertion: CommandContext['assertPortablePaths'],
+  root: string,
+  paths: Iterable<string>,
+): Promise<void> {
+  if (assertion === undefined) return;
+  const absolute = [...new Set(paths)].map((path) => normalizePath(joinPath(root, path))).sort();
+  await assertion(absolute);
 }

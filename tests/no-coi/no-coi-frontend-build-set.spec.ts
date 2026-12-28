@@ -240,11 +240,14 @@ async function buildSet(
     );
     // The owner's buffer after built, before dispose ends the owner.
     const ownerRealm = await workers[0]?.evaluate(() => {
+      // The browser's names of the owner, after it ran a program (ADR-0703).
+      const realm = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'));
+      const { WorkerGlobalScope, name } = realm.browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       const entries = timeline.getEntriesByType('resource');
       return {
-        name: self.name,
+        name,
         requested: entries.map((entry) => entry.name),
         startTimes: entries.map((entry) => entry.startTime),
         // The worker's mark once the owner's static graph has loaded, before it starts.
@@ -407,8 +410,9 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
  * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
  * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
  * (`runBin`), a child's launch, a project command's node (the set with it, `no-coi-frontend-build-command-worker.ts`), and, under an owner
- * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`
- * and the kernel's `twin.prepare` from a child whose own module asks the owner (the stock child).
+ * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`.
+ * A child with twin preparation under an owner without it, whose `twin.prepare` asked the owner, no
+ * longer composes: every program fails at landing (`no-coi-composition-checks.spec.ts`, ADR-0622).
  */
 const NO_TWINS = refusal('twin-catalogue.rollup@4.63.1', 'twin preparation', 'native-twins');
 const BASE_WORKER = 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts';
@@ -509,7 +513,7 @@ test('the frontend-build set without twin preparation: a native package that nee
   expect.soft(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
-test("an owner with net and without twin preparation refuses startBin and a stock child's twin.prepare naming the capability", async ({
+test("an owner with net and without twin preparation refuses startBin and a child's launch naming the capability", async ({
   page,
   browserName,
 }) => {

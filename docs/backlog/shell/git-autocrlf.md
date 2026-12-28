@@ -14,6 +14,7 @@ isomorphic-git takes the CR out on `add` with `core.autocrlf = true`, not of a b
 blob has it already, and puts none back; `input` it takes for `true`. So `git stash push` and `pop`, `restore`
 and `switch` leave LF where git writes CRLF, and a file with LF in the index and CRLF on the disk counts as
 unchanged, where git says ` M`: `git rm` takes it out, git refuses.
+`commit -a` and `commit <path>` rewrite a file whose blob has CRLF (git keeps it); so `-c core.autocrlf` takes `false` only.
 
 ## Direction
 

@@ -1,3 +1,5 @@
+import type { Plugin } from 'esbuild';
+
 export interface WorkbenchWorkerGraphOptions {
   readonly outdir: string;
   /** The COI workers by default. */
@@ -9,11 +11,13 @@ export interface WorkbenchWorkerGraphOptions {
   readonly minifyWhitespace?: boolean;
   readonly sourcemap?: boolean;
   readonly footer?: string;
+  readonly plugins?: readonly Plugin[];
 }
 
 export interface WorkbenchWorkerOutputFile {
   readonly path: string;
   readonly contents: Uint8Array;
+  readonly text: string;
 }
 
 export interface WorkbenchWorkerGraphResult {
@@ -27,19 +31,26 @@ export interface WorkbenchWorkerGraphResult {
       | 'sql-wasm.wasm'
       | 'amaro.wasm'
       | 'node-crypto.wasm'
+      | 'http-parser.wasm'
       | 'zlib.wasm'
       | 'brotli.wasm'
       | 'node-assert.js'
+      | 'node-comparisons.js'
       | 'node-domain.js'
+      | 'node-members.js'
+      | 'node-sockets.js'
       | 'node-glob.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
+      | 'parcel-watcher.js'
       | 'fs-cp.js'
       | 'node-source-map.js',
       string
     >
   >;
 }
+
+export const WORKBENCH_WASM_SOURCES: WorkbenchWorkerGraphResult['wasmSources'];
 
 export function buildWorkbenchWorkerGraph(
   options: WorkbenchWorkerGraphOptions,

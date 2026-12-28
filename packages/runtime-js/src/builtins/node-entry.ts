@@ -29,8 +29,8 @@ import { nodeOptionGap } from '../internal/node-command-line.ts';
 import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
+import { noteRejection } from '../internal/throw-place.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
-import { ModuleLoadError } from '../module-loader/errors.ts';
 import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
@@ -57,6 +57,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import type { ModuleTables } from './module.ts';
 import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
@@ -74,8 +75,7 @@ import {
   fatalReportText,
   forgetNodeProcessFatal,
   isRiftyProcessExit,
-  nodeFatalReportInstalled,
-  terminateFatalToParent,
+  terminateFatal,
 } from './process-lifecycle-events.ts';
 
 const utf8 = new TextDecoder();
@@ -133,64 +133,6 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
       return reflectApplyPrimordial(exit, process, [1]);
     },
   };
-}
-
-/**
- * Real-Node printed form of an uncaught CJS-loader `MODULE_NOT_FOUND`: the
- * `Error: <message>` line — the message already carries Node's `Require stack:`
- * block when the require-stack is non-empty — followed by the inspected tail of
- * the error's own props, `{ code, requireStack }`. ALL stack frames are dropped:
- * the `node:internal/…` loader frames have no in-browser equivalent (and are
- * version-specific noise tooling does not match on), and rifty does not
- * synthesize the Node-style user call-site frame either — so a nested miss omits
- * the `at <file>` line Node would interleave (an entry miss has no user frame
- * anyway). The `Node.js vX` trailer is likewise omitted. `requireStack` uses
- * Node's INLINE array form (`[]` / `[ 'a', 'b' ]`) — faithful for the common
- * short-path case; util.inspect's multi-line wrap for long paths + single-quote
- * escaping are not reproduced. See docs/public/compat/process.md.
- */
-function formatNodeModuleNotFound(err: ModuleLoadError): string {
-  const stack = err.requireStack ?? [];
-  const inspected = stack.length === 0 ? '[]' : `[ ${stack.map((p) => `'${p}'`).join(', ')} ]`;
-  return `Error: ${err.message}\n{\n  code: '${err.code}',\n  requireStack: ${inspected}\n}`;
-}
-
-/** A guest value whose traps throw (a revoked Proxy) is no loader miss. */
-function isLoaderMiss(err: unknown): err is ModuleLoadError {
-  try {
-    return (
-      err instanceof ModuleLoadError &&
-      err.code === 'MODULE_NOT_FOUND' &&
-      err.requireStack !== undefined
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Surface an uncaught `MODULE_NOT_FOUND` as Node's CJS-loader Error. The kernel
- * worker-entry writes `err.stack` to the child stderr, so set it to the printed
- * form above (plain `Error` name, no rifty `ModuleLoadError` name / frames).
- * `code`/`requireStack` ride along for error-matching tooling.
- *
- * Gated on `requireStack` being present: the resolver sets it ONLY on the
- * CJS-loader-shaped misses (a missing entry — incl. `.mjs`, which Node runs
- * through the CJS loader — and a nested `require()`). Every other error, an
- * `import`'s `ERR_MODULE_NOT_FOUND` too, propagates unchanged.
- */
-function asNodePrintedError(err: unknown): unknown {
-  if (isLoaderMiss(err)) {
-    const out = new Error(err.message) as Error & {
-      code?: string;
-      requireStack?: readonly string[];
-    };
-    out.stack = formatNodeModuleNotFound(err);
-    out.code = err.code;
-    out.requireStack = err.requireStack;
-    return out;
-  }
-  return err;
 }
 
 /**
@@ -258,6 +200,8 @@ export interface RunNodeEvalEntryOptions {
    * source has no ES modules, `import()` included.
    */
   readonly esModule?: true;
+  /** The gap this host has where the source does not compile, by its error: told in its place. */
+  readonly gapOf?: (error: unknown) => Error | null;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
   /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
@@ -310,17 +254,13 @@ function readStdinProgram(): Promise<string> {
   });
 }
 
-/**
- * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
- * loop running. The fatal report prints the loader's error in Node's shape itself, frames
- * included; the text-built stand-in is for hosts that print `err.stack`.
- */
+/** ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the loop running. */
 function entryFailed(err: unknown, origin: UncaughtOrigin): void {
-  const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
-  const outcome = dispatchUncaughtException(printed, origin);
+  if (origin === 'unhandledRejection') noteRejection(err);
+  const outcome = dispatchUncaughtException(err, origin);
   if (outcome.kind === 'handled') return;
   if (outcome.kind === 'exited') throw outcome.signal;
-  throw terminateFatalToParent(printed) ?? printed;
+  throw terminateFatal(err) ?? err;
 }
 
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
@@ -366,7 +306,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         : { precomputedAnalysis: opts.precomputedAnalysis }),
     });
     try {
-      requirePreloads(runner.loader, opts.cwd);
+      requirePreloads(runner.loader);
       if (module && opts.print) throw cannotPrintEsm();
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
@@ -417,7 +357,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         }
         const outcome = dispatchUncaughtException(error, origin);
         if (outcome.kind === 'exited') throw outcome.signal;
-        if (outcome.kind !== 'handled') throw compiled ? project() : error;
+        if (outcome.kind !== 'handled') {
+          const reported = compiled ? project() : (opts.gapOf?.(error) ?? error);
+          throw terminateFatal(reported) ?? reported;
+        }
         printCompletion = false;
       }
       const print = printCompletion ? terminalProcess.printer() : undefined;
@@ -440,12 +383,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             refusal,
           ),
         terminateUnhandled: (reason) => {
-          terminalProcess.writeStderr(
-            nodeFatalReportInstalled()
-              ? fatalReportText(reason)
-              : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
-          );
           try {
+            terminalProcess.writeStderr(fatalReportText(reason));
             const returned = terminalProcess.terminateFatal(reason);
             if (isRiftyProcessExit(returned)) return returned;
             throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
@@ -496,7 +435,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
   try {
-    requirePreloads(loader, opts.cwd);
+    requirePreloads(loader);
     // Found before the `--import` modules run (Node).
     if (opts.kind !== 'worker-eval') {
       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
@@ -506,6 +445,12 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     return entryFailed(error, 'uncaughtException');
   }
   if (imports && !(await preloaded(loader))) return;
+  let handled = false;
+  const onThrow = (error: unknown) => {
+    if (handled) return;
+    entryFailed(error, 'uncaughtException');
+    handled = true;
+  };
   try {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
@@ -525,15 +470,18 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // The ES module loader takes the program now, a CommonJS one too.
     if (imports) onEsm();
     const { specifier, from, launched } = main as NodeMain;
-    const { namespace } = await importNodeMain(loader, specifier, from, publishMainModule, onEsm);
+    const { namespace } = await importNodeMain(
+      loader,
+      specifier,
+      from,
+      publishMainModule,
+      onEsm,
+      // Behind `--import` Node runs it in a promise.
+      imports ? undefined : onThrow,
+    );
     if (launched) await exportedPromise(namespace);
   } catch (err) {
-    // A missing entry (`node ./nope.js`) or an uncaught nested-require miss
-    // surfaces real Node's `Error: Cannot find module … { code, requireStack }`
-    // on the child stderr instead of rifty's ModuleLoadError name + frames
-    // (backlog/runtime-js/node-entry-miss-node-shape). All other throws are
-    // re-raised unchanged.
-    entryFailed(err, origin);
+    if (!handled) entryFailed(err, origin);
   }
 }
 
@@ -571,9 +519,11 @@ async function runNodeEvalModule(
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
-function requirePreloads(loader: ModuleLoader, cwd: string): void {
+function requirePreloads(loader: ModuleLoader): void {
   startCpuTime();
-  for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
+  const { preloads } = nodeStartupOptions();
+  if (preloads.length > 0)
+    (loader.require('node:module') as ModuleTables)._preloadModules(preloads);
 }
 
 /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
@@ -666,26 +616,3 @@ function readChecked(loader: ModuleLoader, vfs: FsSync, entryPath: string) {
 
 const cannotPrintEsm = () =>
   nodeError('ERR_EVAL_ESM_CANNOT_PRINT', '--print cannot be used with ESM input');
-
-/** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */
-function requirePreload(loader: ModuleLoader, preload: string, cwd: string): void {
-  try {
-    loader.require(preload, cwd);
-  } catch (err) {
-    if (
-      !(err instanceof ModuleLoadError) ||
-      err.code !== 'MODULE_NOT_FOUND' ||
-      err.specifier !== preload ||
-      err.importer !== cwd
-    ) {
-      throw err;
-    }
-    throw new ModuleLoadError(
-      'MODULE_NOT_FOUND',
-      preload,
-      `Cannot find module '${preload}'\nRequire stack:\n- internal/preload`,
-      'internal/preload',
-      ['internal/preload'],
-    );
-  }
-}

@@ -123,7 +123,7 @@ export class IgnoreRules {
     const config = await fs.promises
       .readFile(joinPath(gitdir, 'config'), 'utf8')
       .catch(absentOnProbe);
-    const fold = foldsCase(String(config || ''));
+    const fold = foldsCase(String(config || '') + (fs.commandConfig ?? ''));
     return { fold, rules: await this.#rules('lstat', joinPath(dir, '.gitignore'), 0, fold) };
   }
 

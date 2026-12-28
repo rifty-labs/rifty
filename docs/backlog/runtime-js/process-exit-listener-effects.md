@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "An `'exit'` listener's throw reaches `'uncaughtException'`, and its `exitCode` sets a fatal throw's status, as in Node"
 created: 2026-09-24
-why: rifty treats a throw inside an `'exit'` listener as a new fatal error (stderr, status 1) where Node routes it to `'uncaughtException'` and keeps the status; after a no-listener throw rifty exits 1 even when an `'exit'` listener set `exitCode` (Node: that code) — kernel children and no-COI asynchronous throws; a no-COI project command's synchronous entry/eval throw honours it since 2026-11-18
+why: rifty treats a throw inside an `'exit'` listener as a new fatal error (stderr, status 1) where Node routes it to `'uncaughtException'` and keeps the status; after a no-listener throw rifty exits 1 even when an `'exit'` listener set `exitCode` (Node: that code) — kernel children's timer throws; no-COI honours it (entry/eval since 2026-11-18, timers and callbacks since 2026-12-26)
 sources: [docs/backlog/runtime-js/reference/process-lifecycle-events-exit-code-evidence.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/fs-io-submitted.ts]
 ---
@@ -70,6 +70,10 @@ exit does not undo it; Node joins its pool only at the real exit. The tick/micro
 Pinned: node-file COI `exit-output-seal-called-off-{worker,plain}`.
 2026-12-16 (#828): joining only at termination restores both `io` lines with and without a Worker. The tick still follows the microtask.
 2026-12-24 (ADR-0664): the tick runs first on COI, both rows equal Node.
+
+2026-12-27: a natural exit's listener throw is an uncaught exception on the browser hosts too
+(`exitNodeProcessAfterJobs`; no-COI rows `exit-listener-throw-caught`, `late-throw-exit-listener`). Left: an
+explicit `exit()` there, a kernel child's timer fatal.
 
 ## Next
 

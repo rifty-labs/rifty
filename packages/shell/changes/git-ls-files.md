@@ -6,6 +6,8 @@
 
 ### Fixed
 
+- A hook that asks `git diff --cached --name-only --diff-filter=ACM -- "*.js"` gets the staged files; the pattern was refused and `xargs` got an empty list.
+- `git diff <range> --` names a range it does not know as git does, so `jest --changedSince=<no such branch>` prints git's text.
 - Text patches for additions and deletions include Git mode and index headers, hunk ranges and the missing final newline marker.
 - `git diff <path>` without `--` refuses a path that is not on the disk, as git does.
 - `git apply` creates and deletes empty files and keeps the execute bit of a new file.

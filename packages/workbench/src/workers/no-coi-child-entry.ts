@@ -1,6 +1,7 @@
 import { installHttpRegistry, listPorts, onRegistryChange, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins, realmHeld } from '@riftydev/net/internal/builtins';
 import {
+  type NoCoiChildComposition,
   installNoCoiChildWorker,
   noCoiCaller,
   noCoiNpmImageUrl,
@@ -17,54 +18,57 @@ import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
-import { watchOpenPorts } from './port-watch.ts';
+import { watchPorts } from './port-watch.ts';
 
 /**
- * The stock child: its composition, every part (ADR-0622). A call, not module code: the owner's realm
- * loads this module too, only to have it cached.
+ * The stock child's composition, every part (ADR-0622): the owner's realm loads this module too, to
+ * have it cached and to check it against its capabilities.
  */
+export const composition: NoCoiChildComposition = {
+  builtins: [
+    baseBuiltins,
+    childProcessBuiltins,
+    workerThreadsBuiltins,
+    readlineBuiltins,
+    webStreamsBuiltins,
+    vmBuiltins,
+    wasiBuiltins,
+    zlibBuiltins,
+    netBuiltins,
+  ],
+  installShell: installProjectShell,
+  installRegistry: installHttpRegistry,
+  fetch: nodeFetch,
+  portsHoldLoop,
+  watchPorts: (tell) => watchPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
+  prepareTwins: async (call, cwd, entry) => {
+    const [{ invocationTwins }] = await Promise.all([
+      import('./no-coi-twin-rules.ts'),
+      realmHeld(),
+    ]);
+    return invocationTwins((name, version) => {
+      let request: unknown = { cwd, entry, name, version };
+      for (;;) {
+        const reply = call('twin.prepare', request) as PreparedTwins | number;
+        if (typeof reply !== 'number') return reply;
+        request = reply;
+      }
+    });
+  },
+  enterProgram: async (entry, call) => {
+    if (originalNpm() || !isNpmEntry(entry)) return undefined;
+    const { enterNpm } = await import('./npm-process.ts');
+    const mount = () => {
+      while (call(NPM_MOUNT, {}) === 'pending');
+    };
+    return enterNpm(entry, globalThis.process, {
+      install: (message) => call(NPM_INSTALL, { ...message, caller: noCoiCaller() }),
+      ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
+    });
+  },
+};
+
+/** A call, not module code: the owner's realm loads this module too. */
 export function startNoCoiChild(): void {
-  installNoCoiChildWorker({
-    builtins: [
-      baseBuiltins,
-      childProcessBuiltins,
-      workerThreadsBuiltins,
-      readlineBuiltins,
-      webStreamsBuiltins,
-      vmBuiltins,
-      wasiBuiltins,
-      zlibBuiltins,
-      netBuiltins,
-    ],
-    installShell: installProjectShell,
-    installRegistry: installHttpRegistry,
-    fetch: nodeFetch,
-    portsHoldLoop,
-    watchPorts: (tell) => watchOpenPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
-    prepareTwins: async (call, cwd, entry) => {
-      const [{ invocationTwins }] = await Promise.all([
-        import('./no-coi-twin-rules.ts'),
-        realmHeld(),
-      ]);
-      return invocationTwins((name, version) => {
-        let request: unknown = { cwd, entry, name, version };
-        for (;;) {
-          const reply = call('twin.prepare', request) as PreparedTwins | number;
-          if (typeof reply !== 'number') return reply;
-          request = reply;
-        }
-      });
-    },
-    enterProgram: async (entry, call) => {
-      if (originalNpm() || !isNpmEntry(entry)) return undefined;
-      const { enterNpm } = await import('./npm-process.ts');
-      const mount = () => {
-        while (call(NPM_MOUNT, {}) === 'pending');
-      };
-      return enterNpm(entry, globalThis.process, {
-        install: (message) => call(NPM_INSTALL, { ...message, caller: noCoiCaller() }),
-        ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
-      });
-    },
-  });
+  installNoCoiChildWorker(composition);
 }

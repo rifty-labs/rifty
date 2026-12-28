@@ -8,7 +8,7 @@ import { expect, test } from './fixtures/test.ts';
  * a function member reads as one function by every way in (Node's `name`; `net.Stream` is
  * `net.Socket`, as in Node), and each use (a call, `new`, a data member's read) throws
  * `NotImplementedError` naming the module, the member and the capability. The
- * stock owner beside it still has `node:http`.
+ * owner, composed without net too (ADR-0622: realms agree), reads `http.STATUS_CODES` as its absence.
  * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm, WASI and
  * net in its owner and its child: both realms take `node:vm`, `node:wasi`, `node:http`, `node:net`,
  * `node:https` and throw by name on use; with `vmEngine: 'quickjs'` too, where nothing of the
@@ -29,7 +29,11 @@ const root = process.cwd().replaceAll('\\', '/');
 
 const parent = `
 const http = require('node:http');
-console.log('owner', http.STATUS_CODES[200]);
+try {
+  console.log('owner', http.STATUS_CODES[200]);
+} catch (error) {
+  console.log('owner', error.name, error.message);
+}
 const child = require('node:child_process').fork('./child.mjs', [], { silent: true });
 child.stdout.on('data', (chunk) => process.stdout.write(chunk));
 child.stderr.on('data', (chunk) => process.stderr.write(chunk));
@@ -100,7 +104,7 @@ test('an uncomposed module imports, links by name and throws by name on use', as
     stderr: '',
   });
   expect(result.stdout.split('\n')).toEqual([
-    'owner OK',
+    `owner ${absent('http.STATUS_CODES')}`,
     'linked object true true',
     'read function createServer true true true true connect function',
     'listed true',
@@ -251,8 +255,10 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
       );
       // The owner's buffer, before dispose ends the owner (as the frontend-build set spec reads it).
       const ownerRequests = await workers[0]?.evaluate(() => {
+        const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+          .browserGlobals as typeof globalThis;
         const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-        const timeline = native?.get?.call(self) as Performance;
+        const timeline = native?.get?.call(globalThis) as Performance;
         return timeline.getEntriesByType('resource').map((entry) => entry.name);
       });
       return { result, ownerRequests: ownerRequests ?? [] };
@@ -536,7 +542,12 @@ test("the frontend-build set beside its service worker: the page's check of the 
 }) => {
   test.setTimeout(120_000);
   const result = await besideSetSw(page, SET_WORKER);
-  expect(result, JSON.stringify(result)).toEqual(refusedBesideSetSw);
+  // Without net in the composition the row names it, as the refusal does (ADR-0622 2026-12-28 row 2).
+  const hmr = {
+    ...refusedBesideSetSw.hmr,
+    error: { ...refusedBesideSetSw.hmr.error, capability: 'net' },
+  };
+  expect(result, JSON.stringify(result)).toEqual({ ...refusedBesideSetSw, hmr });
 });
 
 test("[fault: observable-order] a restart after a service worker without preview routing took the page: the relaunch refuses as startBin does, the preview's src kept", async ({
@@ -863,8 +874,10 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
       },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1082,8 +1095,10 @@ test('the frontend-build set without the shell: owner and child exec a file as s
       { files: shellFiles },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1244,8 +1259,10 @@ test('the frontend-build set without readline: owner and child import it by ever
       { probe: readlineProbe, owner: readlineOwner },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
+      const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+        .browserGlobals as typeof globalThis;
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      const timeline = native?.get?.call(globalThis) as Performance;
       return timeline.getEntriesByType('resource').map((entry) => entry.name);
     });
     return { result, ownerRequests: ownerRequests ?? [] };
@@ -1470,8 +1487,10 @@ for (const setWorker of [SET_WORKER, SET_NO_ZLIB_WORKER])
         { probe: webStreamsProbe, owner: webStreamsOwner },
       );
       const ownerRequests = await workers[0]?.evaluate(() => {
+        const { WorkerGlobalScope } = Reflect.get(globalThis, Symbol.for('rifty.realm.v1'))
+          .browserGlobals as typeof globalThis;
         const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-        const timeline = native?.get?.call(self) as Performance;
+        const timeline = native?.get?.call(globalThis) as Performance;
         return timeline.getEntriesByType('resource').map((entry) => entry.name);
       });
       return { result, ownerRequests: ownerRequests ?? [] };

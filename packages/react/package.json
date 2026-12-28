@@ -37,16 +37,23 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsup"
+    "build": "tsup && node ../../tools/publishing/build-react-terminal.mjs && node ../../tools/publishing/build-react-editor.mjs"
   },
   "dependencies": {
-    "@riftydev/workbench": "workspace:*"
+    "@riftydev/workbench": "workspace:*",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0"
   },
   "peerDependencies": {
     "react": ">=18"
   },
   "devDependencies": {
     "@types/react": "18.3.28",
+    "monaco-editor": "^0.52.0",
     "react": "18.3.1"
+  },
+  "imports": {
+    "#xterm-styles": "./dist/xterm-styles.js",
+    "#monaco": "./dist/monaco.js"
   }
 }

@@ -956,7 +956,7 @@ describe("runCode's hardening and options through exec (I6)", () => {
             'NotImplementedError Not implemented: isolate-host.fetch',
             'NotImplementedError Not implemented: isolate-host.http.request',
             'NotImplementedError Not implemented: isolate-host.child_process.spawn',
-            'undefined undefined undefined',
+            'undefined undefined function', // `process.binding` is Node's, for constants
             '',
           ].join('\n'),
         );

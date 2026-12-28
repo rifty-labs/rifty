@@ -1,1 +1,0 @@
-- Sort files and pipelines with `sort -rnusz`, filter adjacent repeats with `uniq -cduz`, or rank them with `sort notes.txt | uniq -c | sort -rn | head -3`. Both commands previously returned `command not found`.

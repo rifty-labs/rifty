@@ -19,13 +19,16 @@ export interface Run {
 /** To files: a terminal gets progress lines, which are timing. */
 export const toFiles = (line: string) => `${line} > out.txt 2> err.txt`;
 
-/** The files of `fixtures/<name>`, the manifest and the lock of `registry-locks/bu-<name>`. */
-export async function projectFiles(name: string): Promise<Record<string, string>> {
+/** The files of `fixtures/<name>`, the manifest and the lock of `registry-locks/<scenario>`. */
+export async function projectFiles(
+  name: string,
+  scenario = `bu-${name}`,
+): Promise<Record<string, string>> {
   const fixtures = join(process.cwd(), 'tests/browser-unit/fixtures', name);
-  const manifest = join(process.cwd(), 'tests/registry-locks', `bu-${name}`, 'package.json');
+  const manifest = join(process.cwd(), 'tests/registry-locks', scenario, 'package.json');
   const files: Record<string, string> = {
     'package.json': await readFile(manifest, 'utf8'),
-    ...registryLockFile('package-lock.json', `bu-${name}`),
+    ...registryLockFile('package-lock.json', scenario),
   };
   for (const file of await readdir(fixtures))
     files[file] = await readFile(join(fixtures, file), 'utf8');
@@ -68,6 +71,7 @@ export async function runsInNode(
   files: Files,
   lines: readonly string[],
   baseURL: string | undefined,
+  after?: (cwd: string) => Promise<unknown>,
 ): Promise<Run[]> {
   const runs: Run[] = [];
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-native-'));
@@ -80,6 +84,7 @@ export async function runsInNode(
       const read = (name: string) => readFile(join(cwd, name), 'utf8');
       runs.push(report(line, exit, await read('out.txt'), await read('err.txt'), cwd));
     }
+    await after?.(cwd);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -91,6 +96,7 @@ export async function runsInWorkbench(
   name: string,
   files: Files,
   lines: readonly string[],
+  after?: () => Promise<unknown>,
 ): Promise<Run[]> {
   await gotoHarness(page);
   await bootOwner(page, {
@@ -116,6 +122,7 @@ export async function runsInWorkbench(
       const read = async (file: string) => (await execLine(page, `cat ${file}`)).out;
       runs.push(report(line, exit, await read('out.txt'), await read('err.txt'), root));
     }
+    await after?.();
     return runs;
   } finally {
     await closeOwner(page);

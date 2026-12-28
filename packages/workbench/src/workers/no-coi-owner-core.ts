@@ -1,5 +1,5 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
-import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import { dirname, linkView, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { NPM_INSTALL, NPM_MOUNT } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NoCoiCommandInstall, NoCoiCommandInstalls } from './no-coi-command-installs.ts';
@@ -8,7 +8,6 @@ import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts'
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type {
-  SerializedRuntimeError,
   ToolchainActivationState,
   ToolchainCommandResult,
   ToolchainRequest,
@@ -37,9 +36,13 @@ import {
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
+import { installToolchainCloseSignal } from './no-coi-owner-close.ts';
 import {
   type NoCoiOwnerComposition,
   type NoCoiTwins,
+  compositionError,
+  mismatch,
+  programLoadError,
   refusal,
 } from './no-coi-owner-composition.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
@@ -53,17 +56,10 @@ import {
 
 declare const self: DedicatedWorkerGlobalScope;
 
-let composition: NoCoiOwnerComposition;
+/** Taken at load: a program's realm has no `postMessage` (ADR-0675). */
+const send: (message: unknown) => void = self.postMessage.bind(self);
 
-/** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
-function programLoadError(cause: unknown): Error {
-  const error = new Error(
-    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
-    { cause },
-  );
-  error.name = 'SandboxProgramLoadError';
-  return error;
-}
+let composition: NoCoiOwnerComposition;
 
 let opened!: () => void;
 const afterOpening = new Promise<void>((resolve) => {
@@ -101,22 +97,29 @@ function fetchProgram(): void {
   // module too, or the first child waits for the network; if it fails, that child reports it.
   const fetched = Promise.all([
     composition.program(),
-    composition.childEntry().catch(() => {}),
+    composition.childEntry().catch(() => null),
   ]).then(
-    ([module]) => module,
+    ([module, child]) => {
+      // Both realms' parts against the list, before anything installs: a mismatch fails every program.
+      const found = module.check(composition.capabilities, module.list, child);
+      if (found) throw mismatch(...found);
+      return module;
+    },
     (cause: unknown) => {
       throw programLoadError(cause);
     },
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    return module.install();
+    const ready = module.install(module.list);
+    ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
+    return ready;
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
     const engine = ready.vmEngine?.catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
-      self.postMessage({
+      send({
         type: 'stderr',
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
@@ -180,6 +183,9 @@ function projectFs() {
   return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
 }
 
+/** The page's own files calls go on beside a project command, until its Worker is given up. */
+const besideCommand = (): boolean => busy === 'command' && !mustTerminate;
+
 /** The npm image over the owner's store, fetched once per Worker; its analysis table (ADR-0684). */
 let npmMounting: Promise<void> | undefined;
 let npmAnalysis: Uint8Array | undefined;
@@ -204,7 +210,7 @@ function installationSlug(registryUrl: string): string {
 }
 
 function post(message: ToolchainResult): void {
-  self.postMessage({ type: 'toolchain-result', result: message });
+  send({ type: 'toolchain-result', result: message });
 }
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
@@ -328,8 +334,7 @@ async function applySnapshot(
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
-    onProgress: (progress) =>
-      self.postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
+    onProgress: (progress) => send({ type: 'progress', operation: 'snapshot', id, ...progress }),
   });
   return activationSnapshot(input.cwd, bindings);
 }
@@ -396,11 +401,11 @@ async function startInstalledBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
       {
-        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        onOutput: (chunk, stream) => send({ type: stream, chunk }),
         // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
         saveWrites: (limit) =>
           Promise.race([flushMirror(), limit]).catch((failure: Error) =>
-            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+            send({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
           ),
       },
     );
@@ -444,9 +449,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.rmSync(file.path, { force: true });
       fs.writeFileSync(file.path, file.data);
     }
-    applyRecoveryLinksAndModes(fs, state);
-    // Not a claim's own: its path is not this fs's to touch.
-    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    // Not a claim's own: it is written last.
+    const ordinary = <T>(by: Readonly<Record<string, T>> = {}) =>
+      Object.entries(by).filter(([path]) => !path.endsWith(suffix));
+    const modes = Object.fromEntries(ordinary(state.modes));
+    applyRecoveryLinksAndModes(fs, { links: state.links, modes });
+    const times = ordinary(state.times);
     applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
@@ -454,6 +462,8 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       installContext.claims.write(file.path.slice(0, -suffix.length) || '/', file.data, {
         mkdirTree: true,
       });
+      const mode = state.modes?.[file.path];
+      if (mode !== undefined) fs.chmodSync(file.path, mode);
     }
     // Its claim, written into it, gave `node_modules` a new time.
     const claimed = new Set(claims.map((file) => dirname(file.path)));
@@ -504,23 +514,14 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
     await runtimeWorker.evalTurn();
-    const release = projectContext.activate(project);
-    if (!claimSandboxToolchainResidentTransition()) {
-      release();
-      throw new Error('toolchain realm is already owned');
-    }
-    try {
-      const fsResult = await handleWorkerFsRequest(request.input.request, {
-        fs: projectFs(),
-        invalidate: invalidateRuntimeWorkerModules,
-        flush: flushProject,
-        times: true,
-      });
-      return { fsResult };
-    } finally {
-      release();
-      releaseSandboxToolchainResidentTransition();
-    }
+    const fsResult = await handleWorkerFsRequest(request.input.request, {
+      fs: linkView(projectContext.host(project.readonlyPaths)),
+      // A running command's `require` keeps what it loaded, as in Node; its end drops the cache.
+      invalidate: () => besideCommand() || invalidateRuntimeWorkerModules(),
+      flush: flushProject,
+      changes: true,
+    });
+    return { fsResult };
   }
   if (request.op === 'command') {
     const loadCommand = composition.projectCommand;
@@ -539,7 +540,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       force,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
-    self.postMessage({ type: 'toolchain-command-started', id: request.id });
+    send({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let installs: NoCoiCommandInstalls | undefined;
     let unsettled = false;
@@ -588,7 +589,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         cancelTwins: async () => twins?.cancel(),
         onOutput(chunk, stream) {
-          self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
+          send({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
         flush,
         effects: projectContext.effects,
@@ -615,7 +616,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         mustTerminate = true;
         // A retired realm finished its command: its flushed state stands for the next realm.
         if (command.retire !== true) return { command };
-      } else invalidateRuntimeWorkerModules();
+      }
       const state =
         command.effects.persistence === 'failed'
           ? undefined
@@ -624,6 +625,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     } finally {
       await installs?.programs.close();
       if (!unsettled) {
+        invalidateRuntimeWorkerModules();
         activeCommand = null;
         if (release !== undefined) {
           release();
@@ -648,7 +650,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   return undefined;
 }
 
-let busy = false;
+let busy: ToolchainRequest['op'] | null = null;
 let mustTerminate = false;
 let closeToolchainWorker: ReturnType<typeof installToolchainCloseSignal>;
 function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unknown }>): void {
@@ -660,7 +662,7 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   if (event.data?.type === 'toolchain-command-stop') {
     const { id, force } = event.data as { id?: unknown; force?: unknown };
     if (activeCommand !== null && activeCommand.id === id) {
-      self.postMessage({ type: 'toolchain-command-stopping', id });
+      send({ type: 'toolchain-command-stopping', id });
       if (force === true) activeCommand.force();
       else activeCommand.controller.abort();
     }
@@ -668,13 +670,14 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   }
   if (event.data?.type !== 'toolchain') return;
   const request = event.data.request as ToolchainRequest;
-  if (busy) {
+  const beside = request.op === 'project-fs' && besideCommand();
+  if (busy !== null && !beside) {
     const error = new Error('another sandbox toolchain operation is already active');
     error.name = 'SandboxToolchainBusyError';
     post({ id: request.id, ok: false, error: serializeRuntimeError(error) });
     return;
   }
-  busy = true;
+  if (!beside) busy = request.op;
   void dispatch(request)
     .then(
       (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
@@ -698,17 +701,24 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
       },
     )
     .finally(() => {
-      if (!mustTerminate) busy = false;
+      if (!beside && !mustTerminate) busy = null;
     });
 }
 
-/** The composition is the only list of groups and optional parts this core runs with (ADR-0622). */
+/** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
+  // One that disagrees with itself never opens: `createSandbox` rejects with its error.
+  const refused = compositionError(entryComposition);
+  if (refused) {
+    installToolchainCloseSignal(send)({ error: serializeRuntimeError(refused) });
+    return;
+  }
   composition = entryComposition;
   fetchProgram();
   runtimeWorker = bootRuntimeWorker(
     { load: async () => (await ownerProgram()).runtime },
     composition.opfs,
+    () => (besideCommand() ? linkView(projectContext.host()) : undefined),
   );
   installNoCoiChildFsOwner(
     self,
@@ -743,7 +753,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     const detached = noCoiCallerEnded((call as { caller: string }).caller);
     return activeCommand.installs.programs.handle(call, { detached });
   });
-  closeToolchainWorker = installToolchainCloseSignal();
+  closeToolchainWorker = installToolchainCloseSignal(send);
   setRuntimeWorkerFsComposition(() => {
     installContext = createNoCoiInstallContext();
     projectContext = createNoCoiProjectFs(installContext.fs);
@@ -752,34 +762,12 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   self.addEventListener('message', onToolchainMessage);
   void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
-    self.postMessage({
+    send({
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend,
       ...(reason === undefined ? {} : { vfsReason: reason }),
+      capabilities: composition.capabilities,
     });
   });
-}
-
-function installToolchainCloseSignal() {
-  const nativeClose = self.close.bind(self);
-  let signalled = false;
-  const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
-    if (!signalled) {
-      signalled = true;
-      self.postMessage({
-        type: 'toolchain-terminal',
-        reason: 'closed',
-        ...end,
-      });
-    }
-    nativeClose();
-  };
-  Object.defineProperty(self, 'close', {
-    configurable: true,
-    enumerable: false,
-    writable: false,
-    value: () => close(),
-  });
-  return close;
 }

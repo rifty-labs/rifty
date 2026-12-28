@@ -1,6 +1,7 @@
-import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
+import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
+import { callNoting, rethrow } from '../internal/throw-place.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
   asyncToken,
@@ -16,6 +17,7 @@ import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import type { MainClaim } from './main-routing.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
@@ -66,7 +68,7 @@ export interface CjsLoaderDeps {
   /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
   readonly defaultJsonExtension?: CjsExtensionHook;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
-  makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
+  makeRequire(fromFile: string, parent: CjsModule): CjsRequire;
   /**
    * Load any module synchronously by resolved id. ESM may return a namespace,
    * a synthetic default facade, or the exact `"module.exports"` binding.
@@ -82,10 +84,12 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
-  /** `cjsCache` got this module. */
-  published(resolved: ResolvedModule, module: CjsModule): void;
+  /** `cjsCache` got this module. True: `import` read its names before, and in Node made it then. */
+  published(resolved: ResolvedModule, module: CjsModule): boolean;
   /** The entry `id` runs as Node's main module: returns its installer once. */
-  claimMain?(id: string): ((module: CjsModule) => void) | undefined;
+  claimMain?(id: string): MainClaim | undefined;
+  /** `Module._nodeModulePaths`; undefined where `prototype.load` asks it. */
+  nodeModulePaths(dir: string): string[] | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
   /** The analysis computed ahead for exactly `source`, taken once (`ResolvedModule.analysis`). */
@@ -184,22 +188,24 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
   return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
-export function compileCjsSource(
+// Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
+type CjsFactory = (
+  exports: Record<string, unknown>,
+  require: CjsRequire,
+  module: CjsModule,
+  __filename: string,
+  __dirname: string,
+) => unknown;
+
+/** What `callNoting` calls to run the module: `_compile` does itself, for as few frames as Node's. */
+export function compiledCjs(
   moduleObject: CjsModule,
   sourceText: string,
   filename: string,
   deps: CjsLoaderDeps,
-): unknown {
+): [CjsFactory, self: unknown, ...Parameters<CjsFactory>] {
   const require = deps.makeRequire(filename, moduleObject);
   const dynamicImport = createDynamicImport(filename, deps);
-
-  type CjsFactory = (
-    exports: Record<string, unknown>,
-    require: CjsRequire,
-    module: CjsModule,
-    __filename: string,
-    __dirname: string,
-  ) => void;
 
   // A record (ADR-0572 Corrections 2026-12-21) also stands for the factory's body check.
   const known = deps.precomputedCjs?.(sourceText);
@@ -234,27 +240,12 @@ export function compileCjsSource(
   }
 
   keepSourceMap(filename, sourceText, moduleObject);
-  // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  return fn.call(
-    moduleObject.exports,
-    moduleObject.exports,
-    require,
-    moduleObject,
-    filename,
-    dirname(filename),
-  );
+  const { exports } = moduleObject;
+  return [fn, exports, exports, require, moduleObject, filename, dirname(filename)];
 }
 
-// Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
-function moduleLookupPaths(filename: string): string[] {
-  const paths: string[] = [];
-  let current = dirname(filename);
-  for (;;) {
-    if (basename(current) !== 'node_modules') paths.push(joinPath(current, 'node_modules'));
-    if (current === '/') return paths;
-    current = dirname(current);
-  }
-}
+export const compileCjsSource = (...source: Parameters<typeof compiledCjs>): unknown =>
+  callNoting(...compiledCjs(...source));
 
 function initialiseCjsRecord(
   record: ModuleRecord,
@@ -270,7 +261,7 @@ function initialiseCjsRecord(
 ): CjsModule {
   record.filename = identity.filename;
   record.path = identity.path;
-  record.paths = moduleLookupPaths(identity.filename);
+  record.paths = deps.nodeModulePaths(dirname(identity.filename)) as string[];
   // Node reaches `module.parent` through a deprecated accessor on
   // `Module.prototype`, so it is readable (nodemon walks it) but never an own
   // enumerable key.
@@ -395,8 +386,9 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
-  deps.published(resolved, moduleObject);
-  asMain?.(moduleObject);
+  // Node: a module `import` made has no parent, whoever runs it.
+  if (deps.published(resolved, moduleObject)) record.parent = undefined;
+  asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
 
@@ -425,7 +417,8 @@ export function executeCjs(
   } catch (error) {
     // Node: also a newer record, loaded after a guest deleted this one.
     delete cache[resolved.id];
-    failCjsRecord(registry, record, error, resolved.id);
+    detachFailedCjsChild(parent, moduleObject);
+    failCjsRecord(registry, record, error, resolved.id, asMain?.onThrow);
   }
 
   record.loaded = true;
@@ -438,6 +431,7 @@ function failCjsRecord(
   record: ModuleRecord,
   error: unknown,
   key: string,
+  onThrow?: MainClaim['onThrow'],
 ): never {
   record.state = 'errored';
   // Same rule as the other loader-private fields: recorded, never enumerated.
@@ -447,7 +441,7 @@ function failCjsRecord(
     enumerable: false,
     configurable: true,
   });
-  detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
-  throw error;
+  onThrow?.(error);
+  return rethrow(error);
 }

@@ -133,6 +133,12 @@ In flight (one PR each):
     547 s, last browser-unit (2) with streams 704 s): ≈ 106 s + ≈ 50–120 s → est. ≈ 12.7–13.7 min;
     next floor: browser-unit's total (≈ 648 s / shard) and no-coi (1). → I3
 
+24. `t3/queue-fast-stage` (user 2026-12-28, ADR-0588 correction) — a candidate whose PR head has a green
+    browser probe runs static + build + node + packed only; `main` runs the browser lanes after the
+    merge, one run at a time, its first red filed by flake-sentry (`flake-incidents.md` §A red on `main`).
+    No probe → the candidate runs everything, as before. Est. ≈ 1840 → 1350 runner-min per merged PR plus
+    `main`'s runs. → I1
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
@@ -224,6 +230,13 @@ image is a lane input; drift = a non-PR class).
 
 ## Open questions
 
+- I3 «full gate run (the candidate's run) p50 ≤ 25 min» after item 24: a candidate resting on a probe is no
+  full run, so I3 is measured only on the candidates without one, and reads not computed when there are
+  none; `ci:report` prints the probed candidates' wall in a caveat. Measure the candidate as it now is, the
+  probe, or `main`'s run? — owner: user — the user's answer (`goal.md` untouched).
+- I2 after item 24: heavy gating runs are `main`'s push runs and the unprobed candidates; a probe is no
+  gating run (goal's measurement comment), so its non-PR reds, where most browser runs now happen, are not in
+  I2 — owner: user — the user's answer, with I3's.
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
 - Merge queue (ADR-0588) — build concurrency 3, the ruleset set by hand at the merge of

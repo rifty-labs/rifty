@@ -1,4 +1,5 @@
 import {
+  type NoCoiCapability,
   type RuntimeController,
   type RuntimeFs,
   type RuntimeOptions,
@@ -25,6 +26,7 @@ import {
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import { admitModeOptions } from './sandbox-mode-options.ts';
+import { createSandboxPreviews } from './sandbox-previews.ts';
 import {
   type SandboxProject,
   type SandboxProjectOptions,
@@ -33,11 +35,9 @@ import {
 import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
 import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
 import {
-  PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
   isHardReloaded,
-  mountToolchainPreview,
   previewRefusal,
 } from './sandbox-service-worker.ts';
 
@@ -341,10 +341,6 @@ async function bootSandbox(
   };
 }
 
-function previewUrl(port: number): string {
-  return `${PREVIEW_BASE}${port}/`;
-}
-
 function logToolchainStartup(
   runtime: ToolchainRuntimeController,
   logger: Pick<Console, 'warn' | 'error'>,
@@ -365,7 +361,12 @@ async function bootToolchainSandbox(
   logger: Pick<Console, 'warn' | 'error'>,
   events: ReturnType<typeof createSandboxEvents>,
 ): Promise<ToolchainSandbox> {
-  let current: ToolchainRuntimeController = spawnToolchainRuntime(options);
+  // Where `startBin` would refuse, there is no URL to tell.
+  const onPorts = (ports: readonly number[]): void => {
+    if (previewRefusal(sw, childBridge?.routesPreview) === null) previews.show(ports);
+  };
+  const spawn = () => spawnToolchainRuntime({ ...options, onPorts });
+  let current: ToolchainRuntimeController = spawn();
   let childBridge: SyncFsBridge | null = null;
   let childPort: MessagePort | null = null;
   const closeChildBridge = (): void => {
@@ -394,6 +395,8 @@ async function bootToolchainSandbox(
     }
   };
   let vfs: VfsBootInfo;
+  // As `vfs`: the last opened Worker's, while a replacement still starts.
+  let composed: readonly NoCoiCapability[];
   let sw: Awaited<typeof options.serviceWorker>;
   const detachStartup = logToolchainStartup(current, logger);
   const detachOpening = current.on(events.emit);
@@ -403,6 +406,7 @@ async function bootToolchainSandbox(
     if (sw.active) await connectChildren();
     if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
+    composed = current.toolchainCapabilities;
     current.installProgram();
   } catch (error) {
     current.dispose();
@@ -412,9 +416,8 @@ async function bootToolchainSandbox(
     detachOpening();
   }
 
-  const ownerToken = `sdk-${crypto.randomUUID()}`;
+  const previews = createSandboxPreviews(`sdk-${crypto.randomUUID()}`, events.emit);
   let detachCurrent: () => void = () => {};
-  let tearPreview: (() => void) | null = null;
   let pendingWrites = 0;
   let unflushedMarker = false;
   let restarting = false;
@@ -433,9 +436,8 @@ async function bootToolchainSandbox(
         residentEnded ||= event.reason === 'exited';
         // Nobody vouches for an OPFS Worker that is gone.
         if (pendingWrites > 0 || flushBeforeRestart(current) !== true) unflushedMarker = true;
-        tearPreview?.();
-        tearPreview = null;
       }
+      if (event.type === 'exit') previews.clear();
       events.emit(event);
     });
   };
@@ -492,12 +494,6 @@ async function bootToolchainSandbox(
     isReady: () => !disposed && !restarting && current.isReady(),
   };
 
-  const mountResidentPreview = (port: number): SandboxResidentBin => {
-    tearPreview?.();
-    tearPreview = mountToolchainPreview(port, ownerToken);
-    return { port, previewUrl: previewUrl(port) };
-  };
-
   const toolchain: SandboxToolchain = {
     get registryConnected() {
       return options.registryUrl !== undefined;
@@ -527,7 +523,10 @@ async function bootToolchainSandbox(
           });
         });
       } catch (error) {
-        if (ready && target === current && !target.isReady()) activation = null;
+        if (ready && target === current && !target.isReady()) {
+          activation = null;
+          previews.clear();
+        }
         throw error;
       }
     },
@@ -541,7 +540,9 @@ async function bootToolchainSandbox(
       assertLive(); // answered in a disposal's tick: no preview after its teardown
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
-      return mountResidentPreview(resident.port);
+      const mounted = await previews.mount(resident.port);
+      assertLive();
+      return mounted;
     },
   };
   Object.defineProperty(runtime, 'toolchain', {
@@ -568,8 +569,7 @@ async function bootToolchainSandbox(
     disposal = typeof flushed === 'boolean' ? Promise.resolve(end(flushed)) : flushed.then(end);
     // Published first: a caller the teardown ever reached would get this same wait.
     closeChildBridge();
-    tearPreview?.();
-    tearPreview = null;
+    previews.clear();
     detachCurrent();
     events.clear();
     return disposal;
@@ -618,8 +618,7 @@ async function bootToolchainSandbox(
       const currentActivation = current.snapshotToolchainState();
       if (currentActivation !== null) activation = currentActivation;
       if (pendingWrites > 0) unflushedMarker = true;
-      tearPreview?.();
-      tearPreview = null;
+      previews.clear();
       detachCurrent();
       events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
@@ -627,7 +626,7 @@ async function bootToolchainSandbox(
       current.dispose();
       closeChildBridge();
 
-      current = spawnToolchainRuntime(options);
+      current = spawn();
       attachCurrent();
       const detachStartup = logToolchainStartup(current, logger);
       try {
@@ -635,6 +634,7 @@ async function bootToolchainSandbox(
         live();
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
+        composed = current.toolchainCapabilities;
         current.installProgram();
       } finally {
         detachStartup();
@@ -656,7 +656,8 @@ async function bootToolchainSandbox(
         live();
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;
-        resident = mountResidentPreview(started.port);
+        resident = await previews.mount(started.port);
+        live();
         generation += 1;
         relaunch.preview.src = `${resident.previewUrl}?riftyRestart=${generation}`;
         live(); // a host's src setter may have disposed
@@ -713,7 +714,7 @@ async function bootToolchainSandbox(
     capabilities: options.capabilities,
     toolchain,
     get capabilityReport() {
-      return toolchainCapabilityReport(sw, childBridge, options.vmEngine);
+      return toolchainCapabilityReport(sw, childBridge, options.vmEngine, composed);
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart: (restart) => replaceWorker({ restart, flush: true }),

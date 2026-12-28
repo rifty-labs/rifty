@@ -25,7 +25,7 @@ import {
 import { type HostWorkerRequest, noteWorkerEnd, readKernelProcessSpec } from './shared-globals.ts';
 import { registerThreadOutput } from './thread-output-rpc.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
-import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
+import { HostChannel, type WorkerLike, makeKernelWorker } from './worker-like.ts';
 import { copyOf } from './worker-stdin.ts';
 import {
   type WorkerOutputState,
@@ -106,7 +106,7 @@ let lastId = 0;
 export function requestHostedWorker(child: boolean): HostedWorker | null {
   const host = readKernelProcessSpec()?.hostWorker;
   if (host === undefined) return null;
-  const { port1, port2 } = new MessageChannel();
+  const { port1, port2 } = new HostChannel();
   const id = ++lastId;
   const listeners = new Map<string, Set<(ev: MessageEvent) => void>>();
   const hosted: HostedWorker = {
@@ -205,8 +205,8 @@ export function hostWorker(
       }
     }
     const { pid, ppid } = child && process ? process : creator;
-    const control = new MessageChannel();
-    const input = init.spec.stdinMode === 'pull' ? new MessageChannel() : null;
+    const control = new HostChannel();
+    const input = init.spec.stdinMode === 'pull' ? new HostChannel() : null;
     const spec = {
       ...init.spec,
       pid,
@@ -392,7 +392,6 @@ function admitThread(
     published: false,
     upstreamAuthority,
     physicalRoute: context,
-    remoteListening: false,
     command,
     hostOwned: false,
     cwd,

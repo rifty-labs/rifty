@@ -77,7 +77,8 @@ export async function provePackedVmSelection(root, report) {
                   outputs.push(JSON.parse(current.trim()));
                   current = '';
                   await sandbox.runtime.eval(
-                    'console.log(JSON.stringify({workerName:globalThis.name,workerUrl:globalThis.location.href}));void 0',
+                    // A program has no `name` and no `location` (ADR-0703): the Worker's own.
+                    'const own=globalThis[Symbol.for("rifty.realm.v1")].browserGlobals;console.log(JSON.stringify({workerName:own.name,workerUrl:own.location.href}));void 0',
                   );
                   metadata.push(JSON.parse(current.trim()));
                 }

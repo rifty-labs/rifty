@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/internal/crypto/{cipher,diffiehellman,hash,hashnames,keys,sig,util}.js, lib/internal/streams/lazy_transform.js, lib/internal/assert.js whole; lib/crypto.js, lib/internal/crypto/{hkdf,keygen,pbkdf2,scrypt}.js, lib/internal/{errors,validators,util,util/inspect}.js statements read; esbuild 0.28.0 keepNames. MIT, LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["ArrayBufferIsView", "ArrayBufferPrototypeGetByteLength", "ArrayBufferPrototypeSlice", "ArrayFrom", "ArrayIsArray", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePush", "ArrayPrototypeSlice", "ArrayPrototypeSort", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "BigInt", "DataViewPrototypeGetBuffer", "DataViewPrototypeGetByteLength", "DataViewPrototypeGetByteOffset", "Error", "ErrorCaptureStackTrace", "FunctionPrototypeBind", "FunctionPrototypeCall", "JSONStringify", "MapPrototypeGet", "MathAbs", "MathCeil", "Number", "NumberIsInteger", "NumberIsNaN", "NumberMAX_SAFE_INTEGER", "NumberMIN_SAFE_INTEGER", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectEntries", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectIsExtensible", "ObjectKeys", "ObjectPrototypeHasOwnProperty", "ObjectSetPrototypeOf", "PromiseWithResolvers", "RangeError", "ReflectApply", "RegExpPrototypeExec", "SafeArrayIterator", "SafeMap", "SafeSet", "SafeWeakMap", "String", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeReplace", "StringPrototypeSlice", "StringPrototypeToLowerCase", "StringPrototypeToUpperCase", "Symbol", "SymbolFor", "SymbolToStringTag", "TypeError", "TypedArrayPrototypeGetBuffer", "TypedArrayPrototypeGetByteLength", "TypedArrayPrototypeGetByteOffset", "TypedArrayPrototypeSlice", "Uint8Array"];
 const BINDINGS = ["buffer", "internal/crypto/aes", "internal/crypto/cfrg", "internal/crypto/chacha20_poly1305", "internal/crypto/ec", "internal/crypto/mac", "internal/crypto/ml_dsa", "internal/crypto/ml_kem", "internal/crypto/rsa", "internal/crypto/webidl", "internal/options", "internal/process/warning", "internal/util/types", "internal/v8/startup_snapshot", "internal/worker/js_transferable", "rifty/io-errors", "stream", "string_decoder", "util"];
 const INTERNAL_BINDINGS = ["constants", "crypto", "messaging", "uv"];
 function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-crypto: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "crypto": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -660,7 +657,7 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
             baseKey[kKeyObject][kHandle]
           )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
           if (length === null)
-            return new \u00AA.w(bits).\u00AA;
+            return new \u00AA.q(bits, \u00AAc).\u00AA;
           const sliceLength = MathCeil(length / 8);
           const { byteLength } = bits;
           if (byteLength < sliceLength)
@@ -668,11 +665,13 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
           const slice = ArrayBufferPrototypeSlice(bits, 0, sliceLength);
           const mod = length % 8;
           if (mod === 0)
-            return new \u00AA.w(slice).\u00AA;
+            return new \u00AA.q(slice, \u00AAc).\u00AA;
           masks ||= [, 128, 192, 224, 240, 248, 252, 254];
           const masked = new Uint8Array2(slice);
           masked[sliceLength - 1] = masked[sliceLength - 1] & masks[mod];
-          return new \u00AA.w(TypedArrayPrototypeGetBuffer(masked)).\u00AA;
+          return new \u00AA.q(TypedArrayPrototypeGetBuffer(masked), \u00AAc).\u00AA;
+        } catch (\u00AAe) {
+          throw \u00AAc.o(\u00AAe);
         } finally {
           \u00AAc.x;
         }
@@ -881,6 +880,8 @@ function createNodeCryptoLib(setPrimordials, setInternalBinding, bind, setProces
               )), \u00AAc).\u00AA, \u00AAc)?.\u00AA;
           }
           throw lazyDOMException("Unrecognized algorithm name", "NotSupportedError");
+        } catch (\u00AAe) {
+          throw \u00AAc.o(\u00AAe);
         } finally {
           \u00AAc.x;
         }
@@ -4920,6 +4921,5 @@ ${suffix}`;
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeCryptoLib as default
 };

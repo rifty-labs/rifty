@@ -19,6 +19,12 @@ export interface SuiteOutcome {
   readonly stderr: string;
 }
 
+/** What the browser lanes' published Workers print otherwise than Node: [row, Node's, rifty's]. */
+export const PUBLISHED = [
+  // `minifyWhitespace` of the published build.
+  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
+] as const;
+
 /** Files of `parallel/` not run, each with its reason (Node needs a flag rifty has no counterpart for). */
 export const NOT_RUN: Readonly<Record<string, string>> = {
   'test-events-on-async-iterator.js':
@@ -52,8 +58,8 @@ export interface Declared {
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
   'test-eventemitter-asyncresource.js': {
-    owner: 'runtime-js/async-hooks-silent-stubs (`AsyncResource#asyncId`)',
-    stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',
+    owner: 'runtime-js/async-hooks-silent-stubs (`createHook`)',
+    stderr: 'AssertionError',
   },
 };
 /** Both browser hosts (Workbench, SDK). */
@@ -61,7 +67,7 @@ const AL =
   "runtime-js/stream-core-abort-listeners-host-event-target (AL, the user's: a host EventTarget has none of Node's internals)";
 const BROWSER: Readonly<Record<string, Declared>> = {
   ...OUTSIDE,
-  'test-events-getmaxlisteners.js': { owner: AL, stderr: 'at getMaxListeners' },
+  'test-events-getmaxlisteners.js': { owner: AL, stderr: 'test-events-getmaxlisteners.js:16:22' },
   'test-events-once.js': { owner: AL, stderr: 'at catchesErrorsWithAbortSignal' },
   'test-event-capture-rejections.js': {
     owner:

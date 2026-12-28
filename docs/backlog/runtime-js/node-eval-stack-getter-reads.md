@@ -1,0 +1,26 @@
+---
+area: runtime-js
+status: draft
+title: "The fatal report reads a thrown value's `stack` as many times as Node"
+created: 2026-11-22
+why: "a `stack` getter with effects runs one time more or less than in Node before the report of `node -e`"
+sources: [PR-421-external-review-round-1, docs/public/compat/process.md]
+code: [packages/runtime-js/src/module-loader/node-eval-error.ts, packages/runtime-js/src/builtins/fatal-report.ts]
+---
+
+## Context
+
+Isolate, Node v24.16.0, 2026-12-26 (status and text are Node's in all but the last row):
+
+| program | Node reads | rifty |
+|---|---|---|
+| `-e`, an Error thrown in a timer or a tick | 3 | 4 |
+| `-e` or a required file, `throw { get stack() {…} }` at the top level | 3 | 2 |
+| `-e`, a timer; the getter throws on its second read | prints the first read's text | `Error: original` and the hint |
+
+Cause: `projectNodeEvalError` reads `stack` ahead of the report, to name `eval`'s frame as Node does. Trigger: a
+program whose getter counts, or the next change to the projection.
+
+## Challenge
+
+challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

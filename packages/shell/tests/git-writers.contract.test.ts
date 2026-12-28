@@ -63,6 +63,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   statusSkips: 'reads',
   ignored: 'reads',
   diff: 'reads',
+  stagedNames: 'reads',
   show: 'reads',
   listTags: 'reads',
   listRemotes: 'reads',
@@ -162,7 +163,7 @@ async function repo() {
   fs.writeFileSync('/repo/a', enc.encode('changed'));
   unheld.length = 0;
   seen.calls.length = 0;
-  return { run, unheld };
+  return { run, unheld, fs, watched };
 }
 
 /** By its row: one line may make calls of both kinds. */
@@ -182,4 +183,43 @@ it.each(writers)('$name writes in its turn: $held', async ({ name, line }) => {
   expect(writes.map((call) => call.name)).toContain(name);
   expect(writes.filter((call) => call.held !== inTurn(call.name))).toEqual([]);
   if (name !== 'init') expect(unheld).toEqual([]);
+});
+
+// All in-turn writers need the index except these ref/config operations.
+const otherWriters = new Set<keyof Git>([
+  'setConfig',
+  'setUpstream',
+  'branch',
+  'createTag',
+  'deleteTag',
+  'addRemote',
+  'deleteRemote',
+]);
+it('index writers refuse before touching the repository during a commit hook [fault: concurrent-same-key]', async () => {
+  const { run, fs, watched } = await repo();
+  const outer = new Shell({ cwd: '/repo', env, fileSystem: watched });
+  fs.mkdirSync('/repo/.git/hooks', { recursive: true });
+  fs.writeFileSync('/repo/.git/hooks/pre-commit', enc.encode('#!/bin/sh\ncheckpoint\n'), 0o755);
+  const results = new Map<string, number>();
+  outer.registerCommand('checkpoint', async () => {
+    for (const { name, line, held } of writers) {
+      if (!held || otherWriters.has(name as keyof Git)) continue;
+      seen.calls.length = 0;
+      const result = await run(line);
+      results.set(name, result.exitCode);
+      expect.soft(result.stderr, line).toContain('/repo/.git/index.lock');
+      expect
+        .soft(
+          seen.calls.filter((call) => inTurn(call.name)),
+          line,
+        )
+        .toEqual([]);
+    }
+    return 0;
+  });
+  const commit = await outer.run('git commit -qam test');
+  expect(commit.exitCode, commit.stderr).toBe(0);
+  for (const { name, held } of writers)
+    if (held && !otherWriters.has(name as keyof Git))
+      expect(results.get(name), name).toBe(name === 'stash' ? 1 : 128);
 });

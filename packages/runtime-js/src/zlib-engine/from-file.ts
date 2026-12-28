@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/errors';
 import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
-import { type AssetFile, loadAsset, runScript } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset, runScript } from '../internal/asset-file.ts';
 import type { BrotliEngine } from './brotli';
 import { brotliAssetUrl, zlibAssetUrl } from './generated/asset-url.ts';
 import {
@@ -53,11 +53,11 @@ function engineLoader<E>(file: AssetFile, section: string): () => E {
 }
 
 const loadZlib = engineLoader<ZlibEngine>(
-  { name: 'zlib.wasm', neededBy, sibling: zlibAssetUrl },
+  { name: 'zlib.wasm', neededBy, sibling: atLoad(zlibAssetUrl) },
   'rifty:zlib',
 );
 const loadBrotli = engineLoader<BrotliEngine>(
-  { name: 'brotli.wasm', neededBy, sibling: brotliAssetUrl },
+  { name: 'brotli.wasm', neededBy, sibling: atLoad(brotliAssetUrl) },
   'rifty:brotli',
 );
 

@@ -41,5 +41,5 @@ jobs:
           gh pr comment "$NUMBER" --body-file - <<EOF
           Returned to draft: \`$AFTER\` reached a ready PR (pushed after the ready mark, or opened ready): no review has seen it.
 
-          Review rounds run on the draft (CI: static + build + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`); the manager enqueues it, and the merge queue's run on the candidate (every lane, browser included) is the merge verdict (ADR-0588, traps \`ready-push-bounce\`).
+          Review rounds run on the draft (CI: static + build + node). After a clean review, probe the new head (\`gh workflow run ci.yml --ref <branch>\`: the browser lanes; a green probe counts for its own head only), then mark it ready (\`gh pr ready $NUMBER\`); the manager enqueues it, and the merge queue's run on the candidate is the merge verdict (ADR-0588, traps \`ready-push-bounce\`).
           EOF

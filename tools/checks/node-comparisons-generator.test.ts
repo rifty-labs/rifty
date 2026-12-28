@@ -90,10 +90,7 @@ describe('generate-node-comparisons', () => {
       const out = join(dir, 'out');
       cpSync(new URL(OUT), out, { recursive: true });
       const js = join(out, 'node-comparisons.js');
-      writeFileSync(
-        js,
-        readFileSync(js, 'utf8').replace('const kStrict = 2;', 'const kStrict = 3;'),
-      );
+      writeFileSync(js, readFileSync(js, 'utf8').replace('const kStrict=2;', 'const kStrict=3;'));
       await expect(generate('--check', { out })).rejects.toThrow(
         'node-comparisons drift: node-comparisons.js',
       );

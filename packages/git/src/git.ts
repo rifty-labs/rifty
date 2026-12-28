@@ -17,7 +17,7 @@ import {
   nextCommit,
 } from './commit-tree.ts';
 import { configEntries } from './config-text.ts';
-import { getGitCorsProxyUrl } from './cors-proxy.ts';
+import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
 import { type DiffSide, diffEntry } from './diff-entry.ts';
 import {
@@ -26,6 +26,7 @@ import {
   LostTipError,
   PathspecError,
   assertCorsReachable,
+  assertOneLogin,
   assertSupportedTransport,
   escapedLogin,
   isGitNotFound,
@@ -57,7 +58,6 @@ import {
   addRemote,
   configText,
   getSetting,
-  gitdirOf,
   listRemotes,
   removeRemote,
   replaceSetting,
@@ -65,7 +65,7 @@ import {
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
-import { clearStashes, listStashes } from './stash-log.ts';
+import { type StagedNames, blobPairs, diffPairs, stagedNames } from './staged-names.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
@@ -202,6 +202,11 @@ export interface Git {
   guessRemoteBranch(name: string, file?: string): Promise<string | undefined>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
+  stagedNames(
+    ref: string | undefined,
+    paths: DiffPaths | undefined,
+    limit: number | false,
+  ): Promise<StagedNames>;
   diff(input?: DiffInput): Promise<DiffEntry[]>;
   reset(input: ResetInput): Promise<void>;
   show(rev: string): Promise<ShowObject>;
@@ -215,12 +220,13 @@ export interface Git {
   lsRemote(args: { url: string; prefix?: string; forPush?: boolean }): Promise<ServerRef[]>;
   merge(input: MergeInput): Promise<MergeSummary>;
   cherryPick(input: CherryPickInput): Promise<string>;
-  /** `author`: of the stash commits, `user.name` and `user.email` of the config by default. */
+  /** `ref`: list position or object id. `index` restores the staged version too. */
   stash(
     op: StashOp,
     message?: string,
-    refIdx?: number,
+    ref?: number | string,
     author?: StashAuthor,
+    index?: boolean,
   ): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
   clone(args: CloneArgs): Promise<{ empty: boolean }>;
@@ -243,15 +249,19 @@ export function makeGit(opts: MakeGitOptions): Git {
     dir: opts.dir,
     http: opts.http ?? riftyGitHttp(),
     corsProxy: opts.corsProxy ?? getGitCorsProxyUrl(),
+    useConfig: opts.corsProxy === undefined,
     cache: {},
   };
+  const commandConfig = opts.commandConfig ?? '';
+  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig });
   return guardSurface(
-    (own) => gitOver(opts, bound, own),
+    (own) => gitOver(opts, bound, { fs: scoped(own.fs), statusFs: () => scoped(own.statusFs()) }),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),
   );
 }
 
 interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'corsProxy'>> {
+  readonly useConfig: boolean;
   /** The packs isomorphic-git has read, by name; else it reads them again for each object. */
   readonly cache: object;
 }
@@ -266,16 +276,17 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
   const gatedFs = carrier.fs.promises;
-  // The network transport: http plugin, CORS proxy (D-004), and an onAuth bridge
-  // from our narrowed GitAuthProvider to isomorphic-git's callback.
   const { dir, corsProxy } = bound;
   const repo = { fs: shownFs, dir };
   const onAuthFailure = (url: string): never => {
     throw new AuthenticationFailedError(url);
   };
   // Asked with the login of the address when the server refused it.
-  const onAuth = (url: string, { username, password }: GitAuth) =>
-    opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+  const onAuth = (url: string, { username, password }: GitAuth) => {
+    const given = opts.onAuth?.(url) ?? (username || password ? onAuthFailure(url) : undefined);
+    if (given) assertOneLogin(url, net.corsProxy, true); // It would replace the proxy's.
+    return given;
+  };
   const http = refusesBrokenLists(loginWhenAsked(bound.http));
   const net = { http, corsProxy, onAuth, onAuthFailure };
 
@@ -324,9 +335,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return { oid: match.oid, content: blob };
   };
 
-  const treeBlobsOrEmpty = async (ref: string): Promise<BlobRef[]> => {
+  const treeBlobsOrEmpty = async (ref: string, kinds?: string[]): Promise<BlobRef[]> => {
     try {
-      return await allTreeBlobs(await resolveRevision(ref));
+      return await allTreeBlobs(await resolveRevision(ref), kinds);
     } catch (e) {
       if (
         ref === 'HEAD' &&
@@ -341,28 +352,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   /** A link and a file of the same bytes have one id. */
   const sameKind = (a = 0, b = 0): boolean => a >> 12 === b >> 12;
-  const blobMapDiff = async (
-    oldBlobs: BlobRef[],
-    newBlobs: BlobRef[],
-    pathspecs: DiffPaths = [],
-  ): Promise<DiffEntry[]> => {
-    const oldMap = new Map(oldBlobs.map((b) => [b.filepath, b]));
-    const newMap = new Map(newBlobs.map((b) => [b.filepath, b]));
-    const side = async (blob?: BlobRef): Promise<DiffSide | undefined> =>
-      blob && {
-        ...blob,
-        bytes: (await git.readBlob({ fs, dir, cache: bound.cache, oid: blob.oid })).blob,
-      };
-    const allPaths = [...new Set([...oldMap.keys(), ...newMap.keys()])].sort(byBytes);
-    const entries: DiffEntry[] = [];
-    for (const filepath of allPaths) {
-      if (!selects(pathspecs, filepath)) continue;
-      const [before, after] = [oldMap.get(filepath), newMap.get(filepath)];
-      if (before?.oid === after?.oid && sameKind(before?.mode, after?.mode)) continue;
-      entries.push(diffEntry(filepath, await side(before), await side(after)));
-    }
-    return entries;
-  };
+  const readBlob = async (oid: string) =>
+    (await git.readBlob({ fs, dir, cache: bound.cache, oid })).blob;
+  const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: DiffPaths) =>
+    diffPairs(blobPairs(from, to, paths), readBlob);
 
   const diffWalk = async (pathspecs: DiffPaths = [], ref?: string): Promise<DiffEntry[]> => {
     // As in status, abandoned siblings can issue reads after the next command starts.
@@ -524,7 +517,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
 
   /** Every address a text of the network may name: the call's, the proxy's, those of the config. */
   const addresses = async (url = ''): Promise<string[]> => {
-    const known = [url, corsProxy];
+    const known = [url, net.corsProxy];
     try {
       const text = await configText(carrier.fs, dir);
       known.push(...configEntries(text).map(({ value = '' }) => value));
@@ -547,7 +540,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       mapGitNetworkError(e, await addresses(args.url));
     }
   };
-  const network = { ...net, serverRefs, addresses };
+  // One transport per operation. An explicit empty override disables even a saved proxy.
+  const network = async (url?: string, remote = false) => {
+    if (url !== undefined) assertSupportedTransport(url);
+    net.corsProxy = await proxyFor(carrier.fs, dir, bound);
+    if (url !== undefined) (remote ? assertOneLogin : assertCorsReachable)(url, net.corsProxy);
+    return { ...net, serverRefs, addresses };
+  };
 
   const api: Git = {
     init: (branch) => initRepository(carrier.fs, dir, branch),
@@ -652,6 +651,14 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         return switchRef({ fs: carrier.fs, statusFs, dir, resolveRevision, preflight }, input);
       }
       return restore(input);
+    },
+    async stagedNames(ref, paths, limit) {
+      const pairs = blobPairs(
+        await treeBlobsOrEmpty(ref ?? 'HEAD', ENTRIES),
+        await allStageBlobs(ENTRIES),
+        paths,
+      );
+      return stagedNames(pairs, readBlob, limit);
     },
     async diff(input = { kind: 'unstaged' }) {
       switch (input.kind) {
@@ -763,9 +770,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       return removeRemote(carrier.fs, dir, remote);
     },
     async lsRemote(args) {
-      assertSupportedTransport(args.url);
-      assertCorsReachable(args.url, corsProxy);
-      return serverRefs(args);
+      return (await network(args.url)).serverRefs(args);
     },
     async merge(input) {
       return mergeRef(mergeRepo, input);
@@ -773,58 +778,44 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);
     },
-    async stash(op, message, refIdx, author) {
-      if (op !== 'list' && op !== 'clear') {
-        const shown = withShownConfig(carrier.fs, dir, author);
-        return stashChanges(shown, carrier.fs, dir, op, message, refIdx, abs, preflightTreeUnion);
-      }
-      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
-      if (op === 'list') return listStashes(repo);
-      await clearStashes(repo);
+    stash(op, message, ref, author, index) {
+      const options = { op, message, ref, author, index };
+      return stashChanges(carrier.fs, dir, options, abs, preflightTreeUnion);
     },
     async clone(args) {
-      assertSupportedTransport(args.url);
-      assertCorsReachable(args.url, corsProxy);
+      await network(args.url);
       // ADR-0357: a probe storage failure must not arm the cleanup below.
       const gitdir = await bound.fs.promises.lstat(abs('.git')).catch(absentOnProbe);
       if (gitdir) await assertNothingIn(gatedFs, abs, dir, gitdir);
       try {
-        return await cloneInto({ ...repo, fileFs: carrier.fs }, args, net, preflightTreeUnion);
+        const into = { ...repo, fileFs: carrier.fs, saveProxy: !bound.useConfig };
+        return await cloneInto(into, args, net, preflightTreeUnion);
       } catch (e) {
         if (!gitdir) await removeTree(abs('.git')).catch(() => undefined);
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async fetch(args = {}) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
+      const transport = await network(args.url);
       try {
-        await fetchFrom(repo, args, network);
+        await fetchFrom(repo, args, transport);
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async pull(args) {
-      if (args.url !== undefined) {
-        assertSupportedTransport(args.url);
-        assertCorsReachable(args.url, corsProxy);
-      }
+      const transport = await network(args.url);
       try {
-        await pullInto(mergeRepo, args, () => pullFrom(repo, args, network));
+        await pullInto(mergeRepo, args, () => pullFrom(repo, args, transport));
       } catch (e) {
         mapGitNetworkError(e, await addresses(args.url));
       }
     },
     pushTarget: (choice) => pushTarget({ fs: carrier.fs, dir }, choice),
-    push: (args) =>
-      pushRefs({ fs: carrier.fs, dir }, args, {
-        // A remote's own server is asked as `fetch` and `pull` ask it: it may allow the page.
-        lsRemote: async (from) => {
-          assertSupportedTransport(from.url);
-          return args.remote ? serverRefs(from) : api.lsRemote(from);
-        },
+    async push(args) {
+      await network(args.url, !!args.remote);
+      return pushRefs({ fs: carrier.fs, dir }, args, {
+        lsRemote: serverRefs,
         send: (one) =>
           git
             .push({ fs, ...net, dir, ...one, url: escapedLogin(one.url) })
@@ -838,7 +829,8 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           await git.readObject({ fs, dir, oid, format: 'deflated' });
           return oid;
         },
-      }),
+      });
+    },
   };
   return api;
 }

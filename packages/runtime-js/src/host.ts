@@ -27,9 +27,11 @@ import {
 import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
+  FsChange,
   FsOperation,
   FsRequest,
   FsResult,
+  NoCoiCapability,
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
   ToolchainCommandInput,
@@ -38,7 +40,6 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
-  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -67,6 +68,7 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly httpRegistry?: string;
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
+    readonly onPorts?: (ports: readonly number[]) => void;
   };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
@@ -126,6 +128,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
   readonly toolchainVfs: { readonly backend: 'opfs' | 'memory'; readonly reason?: string };
+  /** The owner's composition, from its ready message. */
+  readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
@@ -193,6 +197,7 @@ function createRuntimeController(
   const pendingRequests = new Map<number, PendingRequest>();
   let toolchainBackend: 'opfs' | 'memory' | null = null;
   let toolchainReason: string | undefined;
+  let toolchainCapabilities: readonly NoCoiCapability[] | undefined;
   let waitingCause: { readonly name: string; readonly message: string } | undefined;
   let toolchainReadySettled = false;
   let resolveToolchainReady: ((backend: 'opfs' | 'memory') => void) | undefined;
@@ -207,9 +212,9 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
+  const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, times);
+    activationState = applyRecoveryFsOperation(known, operation, changed);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -329,7 +334,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) recordFsOperation(operation, result.times);
+    if (result.ok) recordFsOperation(operation, result.changed);
     return result;
   });
 
@@ -398,6 +403,7 @@ function createRuntimeController(
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
+          toolchainCapabilities = msg.capabilities;
           settleToolchainReady();
           break;
         }
@@ -438,6 +444,9 @@ function createRuntimeController(
           }
           break;
         }
+        case 'toolchain-ports':
+          if (!closed) opts.onPorts?.(msg.ports);
+          break;
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
@@ -689,7 +698,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeRuntimeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.changed);
         return result.value.fsResult;
       });
     },
@@ -722,6 +731,10 @@ function createRuntimeController(
         backend: toolchainBackend,
         ...(toolchainReason === undefined ? {} : { reason: toolchainReason }),
       };
+    },
+    get toolchainCapabilities() {
+      if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
+      return toolchainCapabilities;
     },
     snapshotToolchainState() {
       return activationState === null
@@ -769,18 +782,13 @@ function decodeToolchainReady(value: unknown): 'opfs' | 'memory' | null {
     return null;
   }
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).sort();
-  if (
-    (keys.length !== 3 && keys.length !== 4) ||
-    keys[0] !== 'protocol' ||
-    keys[1] !== 'type' ||
-    keys[2] !== 'vfsBackend' ||
-    (keys.length === 4 && keys[3] !== 'vfsReason')
-  ) {
-    return null;
-  }
+  const keys = Object.keys(descriptors).sort().join();
+  if (!/^capabilities,protocol,type,vfsBackend(,vfsReason)?$/.test(keys)) return null;
   if (Object.values(descriptors).some((descriptor) => !('value' in descriptor))) return null;
   const frame = value as Record<string, unknown>;
+  const { capabilities } = frame;
+  if (!Array.isArray(capabilities) || capabilities.some((id) => typeof id !== 'string'))
+    return null;
   if (
     'vfsReason' in frame &&
     (frame.vfsBackend !== 'memory' || typeof frame.vfsReason !== 'string')

@@ -20,7 +20,7 @@ export type PreviewProducerOrigin =
 export const HOST_PREVIEW_ORIGIN: PreviewProducerOrigin = Object.freeze({ kind: 'host' });
 
 export interface AddNodeOpts {
-  /** Kernel-attested process identity for fencing stale descendant control. */
+  /** The process that listens, attested by the kernel, which reports its end as `ports: []`. */
   readonly pid: number;
   /** Explicit host source or actor-minted PTY identity captured at child launch. */
   readonly origin: PreviewProducerOrigin;
@@ -68,11 +68,6 @@ interface TrackedEntry {
   readonly cwd?: string;
 }
 
-interface TrackedNode {
-  readonly pid: number;
-  readonly entries: TrackedEntry[];
-}
-
 interface DerivedDev {
   readonly status: DevServerStatus;
   readonly sid?: string;
@@ -103,7 +98,8 @@ export function createPreviewRegistry(deps: PreviewRegistryDeps): PreviewRegistr
   // production preview follows; node/bin entries append.
   let dev: TrackedEntry | null = null;
   const preview = new Map<string, TrackedEntry[]>();
-  const node = new Map<string, TrackedNode>();
+  /** By launch, then by process: a command's servers may be several processes. */
+  const node = new Map<string, Map<number, TrackedEntry[]>>();
   let starting: { readonly sid?: string } | null = null;
   let lastDev: DerivedDev = { status: 'stopped' };
   let closed = false;
@@ -120,7 +116,7 @@ export function createPreviewRegistry(deps: PreviewRegistryDeps): PreviewRegistr
     for (const tracked of [
       ...(dev ? [dev] : []),
       ...activePreview,
-      ...[...node.values()].flatMap(({ entries }) => entries),
+      ...[...node.values()].flatMap((processes) => [...processes.values()].flat()),
     ]) {
       if (seen.has(tracked.entry.port)) continue;
       seen.add(tracked.entry.port);
@@ -231,20 +227,18 @@ export function createPreviewRegistry(deps: PreviewRegistryDeps): PreviewRegistr
     },
     addNode(sid, ports, previewScope, opts) {
       if (closed) return;
-      const current = node.get(sid);
-      if (current !== undefined && opts.pid < current.pid) return;
+      const processes = node.get(sid) ?? new Map<number, TrackedEntry[]>();
       if (ports.length === 0) {
-        const wasVisible = current !== undefined && current.entries.length > 0;
-        // Owner PIDs are monotonic; retain the empty record as this sid's
-        // high-water mark so an older descendant cannot resurrect its route.
-        node.set(sid, { pid: opts.pid, entries: [] });
-        if (wasVisible) emit();
+        if (!processes.delete(opts.pid)) return;
+        if (processes.size === 0) node.delete(sid);
+        emit();
         return;
       }
       const labelBase = opts.labelBase ?? 'node';
-      node.set(sid, {
-        pid: opts.pid,
-        entries: ports.map((port) => ({
+      node.set(sid, processes);
+      processes.set(
+        opts.pid,
+        ports.map((port) => ({
           entry: {
             port,
             url: buildPreviewPath(port, previewPrefix),
@@ -256,7 +250,7 @@ export function createPreviewRegistry(deps: PreviewRegistryDeps): PreviewRegistr
           },
           ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         })),
-      });
+      );
       emit();
     },
     removeBySid(sid) {

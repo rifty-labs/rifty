@@ -90,8 +90,8 @@ export type FsResult =
         | RuntimeFsStat
         | readonly RuntimeFsDirent[]
         | RuntimeEffects;
-      /** After a change, where the host keeps a recovery image: what it named, each directory on the way. */
-      readonly times?: ToolchainRecoveryTimes;
+      /** After a change, where the host keeps a recovery image. */
+      readonly changed?: FsChange;
     }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
 
@@ -144,6 +144,12 @@ export interface ToolchainRecoveryFile {
 export interface ToolchainRecoveryLink {
   readonly path: string;
   readonly target: string;
+}
+
+/** What a change named, links before it followed, and the times there and of each directory on the way. */
+export interface FsChange {
+  readonly at: readonly string[];
+  readonly times: ToolchainRecoveryTimes;
 }
 
 export type ToolchainRecoveryTimes = Readonly<Record<string, readonly [number, number]>>;
@@ -238,7 +244,25 @@ export type ToolchainResult =
       readonly requiresTermination?: true;
     };
 
-export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
+/** v10: the ready frame carries the owner's `capabilities` (ADR-0622 2026-12-28 row 2). */
+export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v10' as const;
+
+/** Every capability a no-COI composition names (user, 2026-12-28); stock lists them all. */
+export type NoCoiCapability =
+  | 'child-process'
+  | 'worker-threads'
+  | 'readline'
+  | 'web-streams'
+  | 'vm'
+  | 'wasi'
+  | 'zlib'
+  | 'net'
+  | 'fetch'
+  | 'shell'
+  | 'git'
+  | 'npm-install'
+  | 'native-twins'
+  | 'opfs';
 
 /** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
 export const PROGRAM_DIRS: readonly string[] = ['/workspace', '/tmp'];
@@ -306,6 +330,8 @@ export type ToolchainWorkerMessage =
       readonly protocol: typeof SANDBOX_TOOLCHAIN_PROTOCOL;
       readonly vfsBackend: 'opfs' | 'memory';
       readonly vfsReason?: string;
+      /** The owner's composition: the page's reports follow it. */
+      readonly capabilities: readonly NoCoiCapability[];
     }
   | {
       readonly type: 'toolchain-terminal';
@@ -314,6 +340,8 @@ export type ToolchainWorkerMessage =
       /** Its resident program ended by itself. */
       readonly exitCode?: number;
     }
+  /** All its programs have open, on each change. */
+  | { readonly type: 'toolchain-ports'; readonly ports: readonly number[] }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
   /** Answers a stop at once: this Worker's thread is not stuck. */
   | { readonly type: 'toolchain-command-stopping'; readonly id: number }

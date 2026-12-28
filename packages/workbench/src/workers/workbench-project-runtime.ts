@@ -16,6 +16,7 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { npxContext } from '../glue/npm-commands.ts';
 import { NPM_CLI, NPX_CLI } from '../glue/npm-entry.ts';
 import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { routeNpm } from '../glue/npm-route.ts';
@@ -287,7 +288,8 @@ export function createWorkbenchProjectRuntime(
                 // land in the sole owner authority and its revision stream.
                 onSnapshotDirty: () => {},
                 onPortsChanged: (ports, previewScope) => {
-                  const next = ports[0];
+                  // The project's own port, whatever else its program listens on.
+                  const next = ports.includes(cfg.port) ? cfg.port : ports[0];
                   if (next === undefined) previews.clearDevServer();
                   else previews.setDevServer(next, previewScope, { origin, cwd: ctx.cwd });
                 },
@@ -350,6 +352,7 @@ export function createWorkbenchProjectRuntime(
     const shell = new Shell({
       shName: shellOrigin === 'npm-script' ? 'sh' : undefined,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
+      npxContext,
       externalNpx: !!originalNpm,
       ...(options.npm && !originalNpm
         ? { npxPackages: (args, ctx) => spawnNpm(NPX_CLI, 'npm exec', args, ctx) }

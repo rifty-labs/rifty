@@ -621,3 +621,132 @@ it('git apply takes names as they are in the headers', async () => {
   expect(below.git.said).toMatchObject([{ code: 0 }]);
   expect(below.rifty).toEqual(below.git);
 });
+
+it.each(['', 'pkg'])('git apply takes a new file from a patch with CRLF, from /%s', async (cwd) => {
+  const patchOf = async (change: (r: Repo) => unknown) => {
+    const { git } = await session((r) => change(r), [['diff', '--cached', '--no-renames']]);
+    return (git.said[0] as { out: string }).out.replaceAll('\n', '\r\n');
+  };
+  const apply = (patch: string) =>
+    session((r) => r.write('p', patch), [['apply', cwd ? '../p' : 'p']], cwd);
+  const full = await apply(
+    await patchOf((r) =>
+      r
+        .write('pkg/full', 'full\n')
+        .write('pkg/full too', 'full\n')
+        .write('pkg/run.sh', 'echo\n')
+        .chmod('pkg/run.sh', 0o755)
+        .write('out side', 'full\n')
+        .git('add', '-A'),
+    ),
+  );
+  expect(full.git.files).toEqual(
+    expect.arrayContaining(['pkg/full too full\r\n', 'pkg/run.sh* echo\r\n']),
+  );
+  // git also warns of the white space at the ends of the new lines.
+  expect(full.git.said).toMatchObject([{ code: 0, err: expect.stringContaining('whitespace') }]);
+  expect(full.rifty.said).toMatchObject([{ code: 0, out: '', err: '' }]);
+  expect({ ...full.rifty, said: [] }).toEqual({ ...full.git, said: [] });
+
+  // An empty file has its name in the first line alone, where git takes no CR.
+  const empty = await apply(
+    await patchOf((r) => r.write('pkg/full', 'full\n').write('pkg/empty', '').git('add', '-A')),
+  );
+  expect(empty.git.said).toMatchObject([{ code: 128, err: expect.stringContaining('filename') }]);
+  expect(empty.rifty.said).toMatchObject([
+    { code: 128, err: expect.stringContaining('git.apply.path') },
+  ]);
+  expect({ ...empty.rifty, said: [] }).toEqual({ ...empty.git, said: [] });
+});
+
+it('a hook picks staged files by a pattern, a filter and NUL ends', async () => {
+  const long = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+  const staged = (r: Repo) =>
+    r
+      .write('pkg/long.js', long)
+      .write('app/moved.js', long.toUpperCase())
+      .git('add', '-A')
+      .git('commit', '-qm', 'long')
+      .git('mv', 'pkg/long.js', 'pkg/longer.js')
+      .git('mv', 'app/moved.js', 'pkg/moved.js')
+      .git('rm', '-q', 'gone')
+      .write('root.js', 'staged\n')
+      .write('pkg/new one.js', 'new\n')
+      .write('pkg/new.ts', 'new\n')
+      .write('pkg/é.js', 'new\n')
+      .git('add', '-A')
+      .write('pkg/other.js', 'not staged\n')
+      .write('untracked.js', 'new\n');
+  const paths = [['*.js'], ['*.{js,ts}'], ['*.js', '*.ts'], ['pkg/*.js'], [':(glob)*.js']].concat([
+    ['*.js', ':!pkg/new*'],
+    [':(top)*.js'],
+    ['pkg/'],
+    [':/pkg/long*'],
+    ['*.none'],
+    [':!*.js'],
+  ]);
+  const lines = paths.flatMap((specs) =>
+    ['ACM', 'ACMR', 'R', 'D', 'd', '*R'].flatMap((filter) =>
+      [['--name-only', '-z'], ['--name-only'], ['--name-status', '-z']].map((how) => [
+        'diff',
+        '--cached',
+        ...how,
+        `--diff-filter=${filter}`,
+        '--',
+        ...specs,
+      ]),
+    ),
+  );
+  for (const cwd of ['', 'pkg']) {
+    const { git, rifty } = await session(staged, lines, cwd);
+    expect(rifty.said).toEqual(git.said);
+    expect(git.said.filter((said) => (said as { out: string }).out)).not.toHaveLength(0);
+  }
+});
+
+it('a pre-commit hook hands staged files of a pattern to a linter, and can stop the commit', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write(
+          '.git/hooks/pre-commit',
+          '#!/bin/sh\ngit diff --cached --name-only --diff-filter=ACM -z -- "*.js" | xargs -0 -r echo lint\n! git diff --cached --name-only -- "*.js" | grep bad\n',
+        )
+        .chmod('.git/hooks/pre-commit', 0o755)
+        .write('pkg/two words.js', 'new\n')
+        .write('pkg/b.txt', 'text')
+        .git('add', '-A'),
+    [
+      ['commit', '-m', 'both'],
+      ['mv', 'root.js', 'bad.js'],
+      ['commit', '-m', 'stopped'],
+    ],
+  );
+  expect(rifty).toEqual(git);
+  expect(git.said).toMatchObject([{ code: 0 }, { code: 0 }, { code: 1 }]);
+});
+
+it('a submodule answers to its name with a slash among staged names', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`),
+    ['sub', 'sub/', 's*', ':!sub/', ':!sub', 'sub/*'].map((spec) => [
+      'diff',
+      '--cached',
+      '--name-status',
+      '--',
+      spec,
+    ]),
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('a patch of patterned paths shows a change of mode', async () => {
+  const { git, rifty } = await session(
+    (r) => r.chmod('root.js', 0o755).chmod('tool', 0o755).git('add', '-A'),
+    [
+      ['diff', '--cached', '--', '*.js'],
+      ['diff', '--cached', '--', ':!*.js'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});

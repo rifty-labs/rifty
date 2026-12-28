@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`url.URLPattern` and `url.fileURLToPathBuffer` exist as in Node"
+title: "`url.fileURLToPathBuffer` exists as in Node, and `url.URLPattern` in the isolate guest"
 created: 2026-11-24
-why: rifty's `node:url` has neither member on any host (`typeof url.URLPattern` → `'undefined'`; `import { URLPattern } from 'node:url'` a link-time SyntaxError), Node v24.16.0 has both
+why: rifty's `node:url` has no `fileURLToPathBuffer` on any host, and no `URLPattern` in the isolate guest (browser hosts: the global one since 2026-12-27); both read `undefined`, Node v24.16.0 has both
 sources: [docs/adr/runtime-js/0574-generate-legacy-node-url-and-node-querystring-from-pinned-node-sources.md, docs/adr/runtime-js/0443-named-loud-builtin-members-for-linked-unsuppliable-edges.md, docs/adr/runtime-js/0464-named-loud-members-for-charted-unclaimed-mode-ceilings.md, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/url.ts, packages/runtime-js/src/builtins/url-legacy/bindings.ts]
 ---
@@ -13,9 +13,10 @@ code: [packages/runtime-js/src/builtins/url.ts, packages/runtime-js/src/builtins
 Found by the legacy `node:url` port (ADR-0574, 2026-11-24). Node v24.16.0:
 `node -e "const u=require('url'); console.log(typeof u.URLPattern, typeof u.fileURLToPathBuffer, Object.keys(u).join())"`
 → `function function Url,parse,resolve,resolveObject,format,URL,URLPattern,URLSearchParams,domainToASCII,domainToUnicode,pathToFileURL,fileURLToPath,fileURLToPathBuffer,urlToHttpOptions`.
-rifty's `url.ts` exports the same keys without these two (named in compat modules.md's `node:url`
-row and a `url.ts` comment; at runtime a silent `undefined`). The generated `lib/url.js` exports
-them; `bindings.ts` binds `url_pattern` to `{}` and `url.ts` drops them. Node differs from a thin
+rifty's `url.ts` exports the same keys without `fileURLToPathBuffer` (named in compat modules.md's
+`node:url` row; at runtime a silent `undefined`); `URLPattern` is the host's global one, so absent only
+in the isolate guest. The generated `lib/url.js` exports both; `bindings.ts` binds `url_pattern` to
+`{}` and `url.ts` does not take them from it. Node differs from a thin
 wrapper: `url.fileURLToPathBuffer('file:///a%FF')` → `<Buffer 2f 61 ff>` while `fileURLToPath`
 throws `URIError: URI malformed` on it. In the isolate guest the global `URLPattern` is the named
 gap `isolate-host.URLPattern` (isolate-host.md); Chromium's `URLPattern` vs Node's (ada) is not

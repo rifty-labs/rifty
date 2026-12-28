@@ -1,0 +1,1 @@
+- CI: browser-unit tests run rifty's Workers as published, built from the sources when the lane's server starts, instead of thousands of modules each, which Chromium refused at times (`net::ERR_INSUFFICIENT_RESOURCES`, #1904).

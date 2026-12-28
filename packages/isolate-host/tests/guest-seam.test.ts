@@ -65,6 +65,10 @@ const FAITHFUL: readonly { readonly label: string; readonly code: string }[] = [
     code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: { then: (ok) => ok(0) } } } : rg(t, k, r)); throw new Error('x')",
   },
   {
+    label: 'status read during the diagnostic',
+    code: 'throw { get stack() { process.exit(0) } }',
+  },
+  {
     label: 'process.exit throws',
     code: "process.exit = () => { throw new Error('boom') }; console.log(1)",
   },
@@ -263,11 +267,6 @@ const BROKEN_RUNTIME: readonly {
   };
   readonly cleanForAFailure?: true;
 }[] = [
-  {
-    label: 'status read during the diagnostic',
-    code: 'throw { get stack() { process.exit(0) } }',
-    reads: { exitCode: 1 },
-  },
   // The guest forged the runtime's own exit signal or terminal: the run reads
   // as the exit the guest chose.
   {
@@ -360,9 +359,8 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
   }
 
   it("a non-Error throw prints the runtime's fatal report, never a line of the host's", async () => {
-    // Node's report without its `[eval]` header (no stack locates a non-Error
-    // throw): a declared gap
-    // (`backlog/runtime-js/node-eval-non-error-throw-rendering`).
+    // Node's report without its `[eval]` header: isolated-vm tells no place of a throw
+    // (`backlog/runtime-js/isolate-fatal-report-header`).
     const hint = '(Use `node --trace-uncaught ...` to show where the exception was thrown)\n';
     for (const [code, stderr] of [
       ["throw 'oops'", `oops\n${hint}\nNode.js ${process.version}\n`],
@@ -427,9 +425,6 @@ describe("a loader error prints Node's shape wherever it is thrown (one report p
     const body = stderr
       .replace(/^\S+:\d+\n[^\n]*\n *\^+\n\n/u, '')
       .replace(/'[^']*\/(\[eval\]|main\.js)'/gu, "'<root>/$1'")
-      // A file required from `-e`: rifty's `requireStack` lacks Node's `[eval]`
-      // parent (declared, compat isolate-host.md).
-      .replace(/'<root>\/main\.js',\s*'<root>\/\[eval\]'/gu, "'<root>/main.js'")
       .split('\n')
       .filter(
         (line) => !/^\s+at |^\s+\.\.\. \d+ lines? matching|^\s*Require stack:$|^\s*- /u.test(line),

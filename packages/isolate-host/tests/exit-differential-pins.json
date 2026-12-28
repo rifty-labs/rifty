@@ -157,57 +157,6 @@
     },
     "main": "differs"
   },
-  "site:cleared/null-net-stubs:lookupEmpty [e]": {
-    "observed": {
-      "stdout": "CB\n",
-      "stderr": "",
-      "exitCode": 9
-    },
-    "main": "same"
-  },
-  "site:exit/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:exit/null-net-stubs:lookupUncaught [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1,
-      "files": {
-        "q": "q"
-      }
-    },
-    "main": "differs"
-  },
-  "site:cleared/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:awaited/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "site:explicit/null-net-stubs:lookupUncaught [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: The \"callback\" argument must be of type function. Received undefined",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
   "stream:cleared:iterating/pushEnd [e]": {
     "observed": {
       "stdout": "END\nCLOSE\nit false x\n",
@@ -223,78 +172,6 @@
       "exitCode": 0
     },
     "main": "differs"
-  },
-  "late:throws/tick:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tick:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/microtask:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/data:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:throws/tickData:throw:7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: late",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
   },
   "late:hook:sets/throws [e]": {
     "observed": {
@@ -394,42 +271,6 @@
     },
     "main": "same"
   },
-  "late:hook:exits/throws [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: boom\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v\n",
-      "exitCode": 6,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "late:hook:exits/timer [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: boom\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v\n",
-      "exitCode": 6,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:hook:exits/tick [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: boom\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v\n",
-      "exitCode": 6,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "late:hook:exits/listener [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: boom\n(Use `node --trace-uncaught ...` to show where the exception was thrown)\n\nNode.js v\n",
-      "exitCode": 6,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "late:hook:throws/rejects [e]": {
     "observed": {
       "stdout": "",
@@ -480,23 +321,6 @@
       "files": {}
     },
     "main": "same"
-  },
-  "thrown:top/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:top/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
   },
   "thrown:top/trapped:none [file]": {
     "observed": {
@@ -583,23 +407,6 @@
       "files": {}
     },
     "main": "same"
-  },
-  "thrown:tick/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:tick/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
   },
   "thrown:tick/trapped:none [e]": {
     "observed": {
@@ -703,23 +510,6 @@
     },
     "main": "same"
   },
-  "thrown:timer/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:timer/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:timer/trapped:none [e]": {
     "observed": {
       "stdout": "trap\ntrap\ntrap\ntrap\ntrap\ntrap\ntrap\n",
@@ -739,7 +529,7 @@
   },
   "thrown:timer/trapped:listeners [e]": {
     "observed": {
-      "stdout": "trap\ntrap\nUE object\n",
+      "stdout": "trap\nUE object\n",
       "stderr": "",
       "exitCode": 7
     },
@@ -747,7 +537,7 @@
   },
   "thrown:timer/trapped:listeners [file]": {
     "observed": {
-      "stdout": "trap\ntrap\nUE object\n",
+      "stdout": "trap\nUE object\n",
       "stderr": "",
       "exitCode": 7,
       "files": {}
@@ -822,23 +612,6 @@
     },
     "main": "same"
   },
-  "thrown:microtask/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:microtask/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:microtask/trapped:none [e]": {
     "observed": {
       "stdout": "trap\ntrap\ntrap\ntrap\ntrap\ntrap\ntrap\n",
@@ -858,7 +631,7 @@
   },
   "thrown:microtask/trapped:listeners [e]": {
     "observed": {
-      "stdout": "trap\ntrap\nUE object\n",
+      "stdout": "trap\nUE object\n",
       "stderr": "",
       "exitCode": 7
     },
@@ -866,7 +639,7 @@
   },
   "thrown:microtask/trapped:listeners [file]": {
     "observed": {
-      "stdout": "trap\ntrap\nUE object\n",
+      "stdout": "trap\nUE object\n",
       "stderr": "",
       "exitCode": 7,
       "files": {}
@@ -941,23 +714,6 @@
     },
     "main": "same"
   },
-  "thrown:writeCallback/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:writeCallback/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:writeCallback/trapped:none [e]": {
     "observed": {
       "stdout": "trap\ntrap\ntrap\ntrap\ntrap\ntrap\ntrap\n",
@@ -992,57 +748,6 @@
     },
     "main": "same"
   },
-  "thrown:exit/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "thrown:exit/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitMicrotask/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:exitMicrotask/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exitMicrotask/trapped:none [e]": {
-    "observed": {
-      "stdout": "trap\ntrap\n",
-      "stderr": "?",
-      "exitCode": 7
-    },
-    "main": "differs"
-  },
-  "thrown:exitMicrotask/trapped:none [file]": {
-    "observed": {
-      "stdout": "trap\ntrap\n",
-      "stderr": "?",
-      "exitCode": 7,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:exitExplicit/forged:listeners [e]": {
     "observed": {
       "stdout": "",
@@ -1072,23 +777,6 @@
     "observed": {
       "stdout": "",
       "stderr": "?",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:none [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:none [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
       "exitCode": 0,
       "files": {}
     },
@@ -1826,40 +1514,6 @@
     },
     "main": "differs"
   },
-  "thrown:top/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:top/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:top/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:top/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:tick/forged:preset0 [e]": {
     "observed": {
       "stdout": "",
@@ -1927,40 +1581,6 @@
       "files": {}
     },
     "main": "same"
-  },
-  "thrown:tick/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:tick/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:tick/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:tick/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
   },
   "thrown:timer/forged:preset0 [e]": {
     "observed": {
@@ -2030,40 +1650,6 @@
     },
     "main": "same"
   },
-  "thrown:timer/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:timer/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:timer/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:timer/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:microtask/forged:preset0 [e]": {
     "observed": {
       "stdout": "",
@@ -2132,40 +1718,6 @@
     },
     "main": "same"
   },
-  "thrown:microtask/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:microtask/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:microtask/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:microtask/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "thrown:writeCallback/forged:preset0 [e]": {
     "observed": {
       "stdout": "",
@@ -2233,142 +1785,6 @@
       "files": {}
     },
     "main": "same"
-  },
-  "thrown:writeCallback/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:writeCallback/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:writeCallback/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "thrown:writeCallback/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exit/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "thrown:exit/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exit/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 7
-    },
-    "main": "differs"
-  },
-  "thrown:exit/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 7,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exitMicrotask/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "thrown:exitMicrotask/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitMicrotask/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 7
-    },
-    "main": "same"
-  },
-  "thrown:exitMicrotask/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 7,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "thrown:exitExplicit/revoked:preset0 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:preset0 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:preset7 [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "thrown:exitExplicit/revoked:preset7 [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "differs"
   },
   "thrown:reject/forgedPlain:preset0 [e]": {
     "observed": {
@@ -2574,14 +1990,6 @@
     },
     "main": "differs"
   },
-  "poison:crash/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
   "poison:crash/defineProperty [file]": {
     "observed": {
       "stdout": "",
@@ -2591,113 +1999,10 @@
     },
     "main": "same"
   },
-  "poison:crash/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crash/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crash/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashZero/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
   "poison:crashZero/defineProperty [file]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashZero/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashZero/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashZero/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },
@@ -2712,104 +2017,10 @@
     },
     "main": "same"
   },
-  "poison:crashTimerZero/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimerZero/functionCall [file]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashInTimer/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "poison:crashInTimer/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:crashInTimer/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/arrayIterator [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "poison:rejection/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },
@@ -2827,23 +2038,6 @@
     "observed": {
       "stdout": "",
       "stderr": "UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"#<Object>\". {\n  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
-  "poison:rejection/push [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Uncaught exception\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },

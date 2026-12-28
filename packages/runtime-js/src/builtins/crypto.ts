@@ -281,5 +281,11 @@ Object.defineProperties(cryptoModule, {
   webcrypto: roGetter(() => platformCrypto),
   subtle: roGetter(() => platformCrypto?.subtle),
 });
+for (const name of ['pseudoRandomBytes', 'prng', 'rng'])
+  Object.defineProperty(cryptoModule, name, {
+    value: randomBytes,
+    writable: true,
+    configurable: true,
+  });
 
 export default cryptoModule;

@@ -1,3 +1,4 @@
+import type { DiffPaths } from './types.ts';
 import { byteText, readPattern, take } from './wildmatch.ts';
 
 /**
@@ -55,6 +56,8 @@ function readSuffix(suffix: string, glob: boolean): (text: string) => boolean {
 export const specMatches = (path: string, specs: string[]): boolean =>
   specs.some((s) => pathspecMatch(path, s));
 
-export function selects(specs: string[] | ((path: string) => boolean), path: string): boolean {
-  return typeof specs === 'function' ? specs(path) : !specs.length || specMatches(path, specs);
+export function selects(specs: DiffPaths, path: string, submodule = false): boolean {
+  return typeof specs === 'function'
+    ? specs(path, submodule)
+    : !specs.length || specMatches(path, specs);
 }

@@ -21,5 +21,11 @@ refuse it by name with 128.
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`
 bumps the version, commits nothing and warns `the git command was not found` (Workbench, 2026-12-23).
 
-`jest -o` (jest-changed-files 30.5.2) runs in Workbench. `jest --watch` does not start, and not because of git
-(`runtime-js/parcel-watcher-wasm-ceiling`).
+Settings git stops at and rifty passes: a bad `core.abbrev` in `.git/config` under a good one of `-c`; a bad
+`-c diff.renameLimit` or `diff.renames` for a `commit`. A hook that sets `core.abbrev` changes the summary of its own commit.
+
+`-c submodule.recurse` stays refused until lint-staged 16 and 17 can recover both files and index after `reset --hard`.
+Both need staged raw diff, stash store, apply --index and quiet drop.
+17 passes NUL paths on stdin to add/restore and reads both intent-to-add lists.
+Partial staging needs `diff --binary --output`, apply and its three-way retry. 17 also saves the index
+with write-tree, then restores selected entries. With no HEAD both versions warn and skip backup, even on git.

@@ -24,7 +24,7 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
  * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
- * Busy (an owned op refuses fs) or any rejection = unflushed.
+ * Busy (a resident's launch refuses fs) or any rejection = unflushed.
  */
 export function flushBeforeRestart(
   target: ToolchainRuntimeController,
@@ -41,7 +41,7 @@ async function flushOpfs(fs: Pick<RuntimeFs, 'stat' | 'flush'>): Promise<boolean
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    // Cheapest answer that proves the message loop runs; an owned op refuses it as busy.
+    // Cheapest answer that proves the message loop runs; a resident's launch refuses it as busy.
     const probe = fs.stat('/').then(
       () => true,
       () => false,

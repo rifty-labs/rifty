@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Without cross-origin isolation `tsx`, `node --import tsx`, `tsx watch`, `mocha --import=tsx` and `esbuild-register` run when the built-in npm installed them: esbuild's `transformSync`, `formatMessagesSync` and `analyzeMetafileSync` answer there as upstream's own process does; they were `NotImplementedError('worker_threads.Worker')`. The substitution catalog changes with it: `npm install` writes the trace of an earlier rifty's `package-lock.json` anew, versions kept; a dependency snapshot an earlier rifty made is refused by name: make it again.
+- Breaking change. Installed `node_modules/.bin` entries are relative symlinks. Raw VFS stores expose their targets through `readlink`. Per-file OPFS keeps executable import launchers. As with npm, a linked command loses the CR at the end of its `#!` line.
+- `install()`'s `registry` is a `PackageRegistry` (`getPackument`, `getTarball`): any object that has both, `RegistryClient` as before. `getTarball` gets the package's name, `packageName`; of an alias, the alias's own. A refused request's error has `code` `E<status>` and the `url` that answered. A registry that throws `KeyNotSentError` for an optional package gets an `onWarning` line for it.
+- The install result names the lock paths only rifty asks for that are not on disk (`ownPathsForInstallResult`, internal): what its twins and the packages it picked again need, by Arborist's edges.
+- `install()` takes `beforeLock`: awaited once the tree stands and its scripts have run, before the lock. A cancel meanwhile is one during the scripts: an install that ran some takes the tree back.
+- A program that loads `rollup` or `bcrypt` while `npm install` writes the same tree gets rifty's patched file. The published one lay there until the end of the install: the starter's Vite, starting beside an `npm install`, downloaded `@rollup/wasm-node` a second time, and did not start where the registry gave no answer.
+- No-COI Worker: tarball and lockfile hashes no longer hold the event loop of a program running in it.
 - `install()` gives the thread up about every 10 ms while it writes the tree; `InstallOptions.isAlone` answering that no program runs beside: every 100 ms.
 - What only a replaced package needs is no longer downloaded or written to `node_modules`: `sass-embedded` brought its own dependencies and `@parcel/watcher` (16 archives, 3.2 MB), `lightningcss` brought `detect-libc`. `package-lock.json` names them, as npm's does; a package something else needs too is installed.
 - When several replacements cannot be found, the error names the first one, as npm does, not the one whose answer came first.

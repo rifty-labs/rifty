@@ -219,8 +219,6 @@ keeps its owner; a row with no key in `CONSUMER_PINS.<host>` is a guard. Loud to
   globals (`ReadableStream`, `Response`, `Blob.stream`: ceilings, `web-shim.ts:399-427`, ADR-0557).
 - C20 on IP: the `exec-sync` kind runs the harness's own runner (`run-in-rifty.ts` `installExecSyncMode`),
   not `owner-child-node-executor.ts`; IP's loud `execSync` is pinned, not counted as C20.
-- `http.OutgoingMessage`/`ClientRequest` are `undefined` on the browser hosts' `node:http`: owner
-  `net/http-module-export-list` (its compat row).
 - C6 on IP, ISO and SDK: `stdoutIsFile` is plumbed on the kernel-Worker route only (and the
   Workbench shell's `>`); no other host gives a file stdout. C2 in-process: the `child-worker` kind's child sees only setup files, not files a program
   writes.

@@ -3,7 +3,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute } from '@riftydev/vfs/internal';
 
 export function patchPath(raw: string): string | null {
-  const token = raw.split('\t', 1)[0] ?? '';
+  const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
   if (token === '/dev/null') return null;
   if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
   // The others are those of `diff.mnemonicPrefix`.
@@ -26,9 +26,10 @@ export function pathNamedTwice(line: string): string | null {
 
 export function diffGitPaths(line: string): string[] | null {
   try {
-    const path = pathNamedTwice(line);
+    const head = line.replace(/\r$/, '');
+    const path = pathNamedTwice(head);
     if (path !== null) return [path];
-    const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(line);
+    const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(head);
     if (!match) return null;
     return [patchPath(match[1] as string), patchPath(match[2] as string)].filter(
       (path): path is string => path !== null,

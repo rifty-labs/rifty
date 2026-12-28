@@ -6,6 +6,7 @@ export const sealedWorkbenchFixtureUrl = `/@fs${workspacePath}/tests/browser-uni
 
 export interface BootOwnerOptions {
   readonly workspaceId: string;
+  readonly initialTerminalState?: { cwd: string; env: Record<string, string> };
   readonly template?: 'hidden-empty' | 'typescript' | 'vite' | 'vite8';
   readonly root?: string;
   readonly slug?: string;
@@ -52,6 +53,17 @@ export interface OwnerExecOutcome {
 export async function gotoHarness(page: Page): Promise<void> {
   await page.goto('/unit-harness.html');
   await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
+}
+
+/**
+ * Workers from sources, module by module: thousands of requests a boot, which Chromium may refuse
+ * (#1904). Only for a test that needs separate modules; say why at the call.
+ */
+export function sourceWorkerAssets(page: Page): Promise<HostAssets> {
+  return page.evaluate(async () => {
+    const url = '/src/browser-unit/workbench-vite-host-assets.ts?source';
+    return (await import(/* @vite-ignore */ url)).workbenchViteHostAssets;
+  });
 }
 
 export async function bootOwner(page: Page, options: BootOwnerOptions): Promise<void> {

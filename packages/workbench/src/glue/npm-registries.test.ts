@@ -41,11 +41,11 @@ beforeEach(() => {
   seen.length = 0;
 });
 
-async function registryWith(npmrc: string) {
+async function registryWith(npmrc: string, proxyPrefix = base) {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/app');
   await vfs.writeFile('/app/.npmrc', npmrc);
-  const connected = createProxiedRegistryClient({ proxyPrefix: base });
+  const connected = createProxiedRegistryClient({ proxyPrefix });
   return projectRegistry(await npmSettings(vfs, { cwd: '/app' }), connected);
 }
 
@@ -103,6 +103,21 @@ it('a private package of the connected registry: says that the key was not sent'
   ).rejects.toThrow(
     /404: the key of npm's settings for https:\/\/registry\.npmjs\.org\/ was not sent/,
   );
+});
+
+it('sends no key anywhere while the whole address of the proxy is unknown', async () => {
+  const host = new URL(base).host;
+  // A path of a page whose address nobody can read: any host may be the proxy's.
+  const { registry } = await registryWith(
+    `registry=http://${host}/registry/\n//${host}/:_authToken=${SECRET}\n`,
+    '/registry',
+  );
+  const refusal = `the key of npm's settings for http://${host}/ was not sent: the address of the registry proxy is unknown`;
+  await expect(registry.getPackument('open')).rejects.toThrow(refusal);
+  await expect(
+    registry.getTarball(`http://${host}/registry/open/-/open-1.0.0.tgz`),
+  ).rejects.toThrow(refusal);
+  expect(seen).toEqual([]);
 });
 
 it('the address of the proxy with another scheme is the proxy', async () => {

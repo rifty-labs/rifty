@@ -1,4 +1,5 @@
 import {
+  type PushArgs,
   PushRefusal,
   PushStopped,
   type PushTarget,
@@ -6,13 +7,17 @@ import {
   type makeGit,
   withoutLogins,
 } from '@riftydev/git';
-import { repositoryTurn } from '../repository-lock.ts';
+import type { Vfs } from '@riftydev/vfs';
+import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
+import { queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
-import { warnSkippedHooks } from './_git-hooks.ts';
+import { findRepoRoot } from './_git-gitfile.ts';
+import { prePushHook } from './_git-hooks.ts';
 import { renderNetworkError } from './_git-merge.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { commandFileSystem } from './_shared.ts';
+import type { EnvPrograms } from './env.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -153,22 +158,59 @@ function rowOf({ src, dst, oid = '', old = '', status, reason }: PushedRef, porc
   return ` ${FLAGS[status]} ${summary.padEnd(17)} ${names}${tail}\n`;
 }
 
-async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): Promise<number> {
-  const { on } = plan;
-  const branch = await g.currentBranch();
-  const { specs, repository } = plan;
-  const to = await g.pushTarget({
-    specs,
-    ...(repository === undefined ? {} : { repository }),
-    ...(on.tags ? { tags: true } : {}),
-  });
-  const follows = on['set-upstream'] || to.setUpstream;
-  const url = withoutLogins(to.url, [to.url]);
-  if (on.verbose) ctx.stderr.write(`Pushing to ${url}\n`);
-  let refs: PushedRef[];
-  let stopped: PushStopped | undefined;
-  try {
-    refs = await g.push({
+class GuardRejected extends Error {}
+class HookRejected extends Error {}
+
+/** The guard is free while a hook may start another writer. `late`: it failed, the work was done. */
+function pushGuard(ctx: CommandContext, root: string, vfs: Vfs, late: GuardRejected[]) {
+  const path = joinPath(commandFileSystem(ctx).realpathSync(root), '.git');
+  return async <T>(apply: () => Promise<T>): Promise<T> => {
+    let result: { value: T } | { error: unknown } | undefined;
+    let rejected: GuardRejected | undefined;
+    try {
+      await guardVfsMutations(ctx.mutationGuard, [{ kind: 'write', path }], async () => {
+        try {
+          ctx.signal?.throwIfAborted();
+          if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
+            throw new GitUsageError('repository root changed while waiting to push', 128);
+          result = { value: await apply() };
+        } catch (error) {
+          result = { error };
+        }
+      });
+    } catch (cause) {
+      rejected = new GuardRejected('push refused by owner', { cause });
+    }
+    if (!result) throw rejected;
+    if (rejected) late.push(rejected);
+    if ('error' in result) throw result.error;
+    return result.value;
+  };
+}
+type Guard = ReturnType<typeof pushGuard>;
+
+async function push(
+  g: Git,
+  args: readonly string[],
+  ctx: CommandContext,
+  root: string,
+  guard: Guard,
+  programs?: EnvPrograms,
+): Promise<number> {
+  const { plan, branch, to, url, result } = await guard(async () => {
+    const plan = parsePush(args);
+    const branch = await g.currentBranch();
+    const { specs, repository } = plan;
+    const to = await g.pushTarget({
+      specs,
+      ...(repository === undefined ? {} : { repository }),
+      ...(plan.on.tags ? { tags: true } : {}),
+    });
+    const hook = plan.on.verify === false ? undefined : await prePushHook(g, root, ctx, programs);
+    const { on } = plan;
+    const url = withoutLogins(to.url, [to.url]);
+    if (on.verbose) ctx.stderr.write(`Pushing to ${url}\n`);
+    const input: PushArgs = {
       ...to,
       ...(on.force ? { force: true } : {}),
       ...(on['dry-run'] ? { dryRun: true } : {}),
@@ -176,14 +218,34 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
         const text = withoutLogins(line.trimEnd(), [to.url]);
         ctx.stderr.write(`remote: ${text === '' ? '' : `${text}        `}\n`);
       },
-    });
-  } catch (error) {
+    };
+    if (hook)
+      input.withPrePush = async (refs, send) => {
+        ctx.signal?.throwIfAborted();
+        const passed = await hook(to, refs);
+        ctx.signal?.throwIfAborted();
+        if (passed === false) throw new HookRejected();
+        return guard(send);
+      };
+    const run = () => g.push(input).catch((error: unknown) => ({ error }));
+    return { plan, branch, to, url, result: hook ? run : await run() };
+  });
+  const { on } = plan;
+  const follows = on['set-upstream'] || to.setUpstream;
+  const outcome = typeof result === 'function' ? await result() : result;
+  let refs: PushedRef[];
+  let stopped: PushStopped | undefined;
+  if (Array.isArray(outcome)) refs = outcome;
+  else {
+    const { error } = outcome;
     if (error instanceof PushStopped) {
       stopped = error;
       refs = error.refs;
     } else {
-      if (!(error instanceof PushRefusal) || error.fatal) throw error;
-      ctx.stderr.write(`error: ${error.message}\nerror: failed to push some refs to '${url}'\n`);
+      if (error instanceof PushRefusal && !error.fatal)
+        ctx.stderr.write(`error: ${error.message}\n`);
+      else if (!(error instanceof HookRejected)) throw error;
+      ctx.stderr.write(`error: failed to push some refs to '${url}'\n`);
       return 1;
     }
   }
@@ -198,7 +260,7 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
     for (const ref of rows) row.write(rowOf(ref, on.porcelain ?? false));
   }
   const arrived = refs.filter((ref) => !refused.includes(ref));
-  if (follows) await follow(g, arrived, to, plan, ctx, root);
+  if (follows) await follow(g, arrived, to, plan, ctx, root, guard);
   if (on.verbose && !on['dry-run'] && to.remote !== undefined)
     for (const { dst } of arrived)
       if (dst.startsWith('refs/heads/'))
@@ -209,8 +271,6 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
   if (on.porcelain) ctx.stdout.write('Done\n');
   else if (!on.quiet && refused.length === 0 && moved.length === 0)
     ctx.stderr.write('Everything up-to-date\n');
-  if (moved.length > 0 && !on['dry-run'] && on.verify !== false)
-    await warnSkippedHooks('push', g, root, ctx);
   if (refused.length === 0) return 0;
   ctx.stderr.write(`error: failed to push some refs to '${url}'\n`);
   const head = branch === undefined ? undefined : `refs/heads/${branch}`;
@@ -235,6 +295,7 @@ async function follow(
   { on }: PushPlan,
   ctx: CommandContext,
   root: string,
+  guard: Guard,
 ): Promise<void> {
   const here = await g.currentBranch();
   for (const { src, dst } of refs) {
@@ -247,7 +308,10 @@ async function follow(
       continue;
     }
     const write = () => g.setUpstream(local, { remote: remote ?? url, branch: there });
-    await repositoryTurn({ fileSystem: commandFileSystem(ctx), root }, write, ctx.signal);
+    const repository = { fileSystem: commandFileSystem(ctx), root };
+    if (ctx.mutationGuard)
+      await queuedRepositoryTurn(repository, (admit) => guard(() => admit(write)), ctx.signal);
+    else await repositoryTurn(repository, () => guard(write), ctx.signal);
     if (!on.quiet) ctx.stdout.write(`branch '${local}' set up to track '${from}/${there}'.\n`);
   }
 }
@@ -257,10 +321,17 @@ export async function doPush(
   args: readonly string[],
   ctx: CommandContext,
   root: string,
+  vfs: Vfs,
+  programs?: EnvPrograms,
 ): Promise<number> {
   try {
-    return await push(g, parsePush(args), ctx, root);
+    const late: GuardRejected[] = [];
+    const code = await push(g, args, ctx, root, pushGuard(ctx, root, vfs, late), programs);
+    if (late[0]) throw late[0];
+    return code;
   } catch (raw) {
+    if (raw instanceof GuardRejected) throw raw.cause;
+    if (ctx.signal?.aborted) return 130;
     const error = raw instanceof PushRefusal ? new GitUsageError(`${raw.message}\n`, 128) : raw;
     try {
       return renderCheckoutError(error, ctx);

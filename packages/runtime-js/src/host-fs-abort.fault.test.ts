@@ -13,6 +13,9 @@ import {
   type ToolchainWorkerMessage,
 } from './protocol.ts';
 
+/** Where the Worker says a write landed. */
+const LANDED = { changed: { at: ['/dev/package.json'], times: {} } };
+
 class Peer {
   static latest: Peer;
   readonly sent: ToolchainHostMessage[] = [];
@@ -59,6 +62,7 @@ async function boot() {
     type: 'toolchain-ready',
     protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
     vfsBackend: 'memory',
+    capabilities: [],
   });
   await runtime.toolchainReady;
   const restoring = runtime.restoreToolchainState(state);
@@ -375,6 +379,7 @@ describe('fs abort: the caller stops waiting', () => {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: [],
     });
     await runtime.toolchainReady;
     await flushed();
@@ -395,7 +400,7 @@ describe('fs abort: the caller stops waiting', () => {
     expect(error.cause).toBe(controller.signal.reason);
     // Not yet applied as far as the host knows.
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([1]));
-    peer.emit({ type: 'fs-result', result: { id, ok: true } });
+    peer.emit({ type: 'fs-result', result: { id, ok: true, ...LANDED } });
     await flushed();
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([2]));
     runtime.dispose();
@@ -413,7 +418,7 @@ describe('fs abort: the caller stops waiting', () => {
     expect((await rejection(writing)).name).toBe('AbortError');
     peer.emit({
       type: 'toolchain-result',
-      result: { id, ok: true, value: { fsResult: { id, ok: true } } },
+      result: { id, ok: true, value: { fsResult: { id, ok: true, ...LANDED } } },
     });
     await flushed();
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([3]));
@@ -426,7 +431,7 @@ describe('fs abort: the caller stops waiting', () => {
     const first = runtime.fs.writeFile('/dev/package.json', new Uint8Array([4]), {
       signal: late.signal,
     });
-    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true } });
+    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, ...LANDED } });
     late.abort();
     expect((await rejection(first)).name).toBe('AbortError');
     await flushed();
@@ -436,7 +441,7 @@ describe('fs abort: the caller stops waiting', () => {
     const second = runtime.fs.writeFile('/dev/package.json', new Uint8Array([5]), {
       signal: after.signal,
     });
-    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true } });
+    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, ...LANDED } });
     await expect(second).resolves.toBeUndefined();
     after.abort();
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([5]));

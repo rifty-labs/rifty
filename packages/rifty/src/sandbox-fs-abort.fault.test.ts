@@ -35,6 +35,7 @@ class BoundaryWorker {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: [],
     });
   }
   /** The last data request's correlation id. */
@@ -222,7 +223,8 @@ describe('sandbox fs abort', () => {
     const id = latest().lastId();
     controller.abort();
     await aborted(writing, controller.signal.reason);
-    latest().emit({ type: 'fs-result', result: { id, ok: true } });
+    const changed = { at: ['/a'], times: {} };
+    latest().emit({ type: 'fs-result', result: { id, ok: true, changed } });
     await idle();
     const restarting = restart(sandbox);
     await idle();

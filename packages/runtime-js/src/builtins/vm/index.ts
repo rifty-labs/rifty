@@ -9,10 +9,9 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import {
-  installStackProjection,
-  ownScriptURL,
-  setColumnShifts,
+  endlessScriptURL,
   setEndlessText,
+  setScriptFrames,
 } from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
@@ -75,6 +74,7 @@ const runGlobalScript = new Function('source', 'return (0, eval)(source);') as (
 ) => unknown;
 
 const { validateObject, validateString, validateBoolean } = validators;
+const { set } = Reflect;
 
 function assertContextified(value: unknown): void {
   if (!isContext(value)) throw new ERR_INVALID_ARG_TYPE('contextifiedObject', 'vm.Context', value);
@@ -131,22 +131,26 @@ function validateImportCallback({ importModuleDynamically }: ScriptOptions): voi
   }
 }
 
-/** What Node refuses first, then what rifty lacks. */
-function assertScriptOptions(options: ScriptOptions, feature: string, runs = true): void {
+function validateCompileOptions(options: ScriptOptions): void {
   if (options.filename !== undefined) validateString(options.filename, 'options.filename');
   validateInt32(options.lineOffset, 'options.lineOffset');
   validateInt32(options.columnOffset, 'options.columnOffset');
-  const { produceCachedData = false } = options;
+  const { cachedData, produceCachedData = false } = options;
+  if (cachedData !== undefined && !ArrayBuffer.isView(cachedData))
+    throw new ERR_INVALID_ARG_TYPE(
+      'options.cachedData',
+      ['Buffer', 'TypedArray', 'DataView'],
+      cachedData,
+    );
   validateBoolean(produceCachedData, 'options.produceCachedData');
   validateImportCallback(options);
-  if (runs) validateRunOptions(options);
+}
+
+/** What Node refuses first, then what rifty lacks. */
+function assertScriptOptions(options: ScriptOptions, feature: string): void {
+  validateCompileOptions(options);
+  validateRunOptions(options);
   assertSupportedRunOptions(options, feature);
-  if (options.cachedData !== undefined) {
-    throw new NotImplementedError(`${feature}.cachedData`);
-  }
-  if (produceCachedData) {
-    throw new NotImplementedError(`${feature}.produceCachedData`);
-  }
 }
 
 function refuseImportCallback(options: ScriptOptions, feature: string): void {
@@ -213,11 +217,11 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const named = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
-  const sourceURL = named && ownScriptURL(named, code);
-  if (sourceURL !== named) installStackProjection();
+  // Before the name is taken: a text it refuses is not kept.
   const { source, shifts } = rewriteScript(code);
+  const sourceURL = named && endlessScriptURL(named, code);
   if (sourceURL) {
-    setColumnShifts(sourceURL, shifts);
+    setScriptFrames(sourceURL, code, shifts);
     setEndlessText(sourceURL, code);
   }
   return runGlobalScript(sourceURL ? `${source}\n//# sourceURL=${sourceURL}` : source);
@@ -324,14 +328,41 @@ export function runInNewContext(
 
 export class Script {
   readonly #script: CompiledScript;
+  // V8's code cache is out of JS's reach: none given fits, none is made. Node's fields say so.
+  declare cachedDataRejected?: boolean;
+  declare cachedDataProduced?: boolean;
 
   constructor(code: string, options?: VmOptions) {
-    const normalized = normalizeOptions(options);
-    assertScriptOptions(normalized, 'vm.Script', false);
-    this.#script = toContextScript(`${code}`, normalized, this);
+    const text = `${code}`;
+    // As Node: each read once, all before the first check; a run's options are not looked at.
+    const {
+      filename,
+      lineOffset,
+      columnOffset,
+      cachedData,
+      produceCachedData,
+      importModuleDynamically,
+    } = normalizeOptions(options);
+    const read = {
+      filename,
+      lineOffset,
+      columnOffset,
+      cachedData,
+      produceCachedData,
+      importModuleDynamically,
+    } as ScriptOptions;
+    validateCompileOptions(read);
+    this.#script = toContextScript(text, read, this);
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
-    else refuseImportCallback(normalized, 'vm.Script');
+    else refuseImportCallback(read, 'vm.Script');
+    // Node's native `Set`: a subclass's getter without a setter is no error.
+    if (cachedData !== undefined) set(this, 'cachedDataRejected', true);
+    if (produceCachedData) set(this, 'cachedDataProduced', false);
+  }
+
+  createCachedData(): never {
+    throw new NotImplementedError('vm.Script.createCachedData');
   }
 
   runInThisContext(options?: RunningScriptOptions): unknown {

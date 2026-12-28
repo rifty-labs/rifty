@@ -2,7 +2,7 @@
  * Node-compatible `node:util` (subset). `inspect` and `format*` are Node's own
  * (`io/src/repl/inspect.ts`).
  */
-import { admitTick } from '@riftydev/io';
+import { NotImplementedError, deferTick, primordials } from '@riftydev/io';
 import {
   bindDebugProcess,
   debug,
@@ -12,31 +12,34 @@ import {
   stripVTControlCharacters,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
-import { type NodeStartupOptions, nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
-import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
+import { comparisons } from './deep-equal/bindings.ts';
 import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { host, lateMembers } from './node-members/index.ts';
 import { createParseArgs } from './perf/parse-args.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
 import { publicNodeProcess } from './process-public.ts';
-import { NodeProcess, riftyProcess } from './process.ts';
+import type { NodeProcess } from './process.ts';
 import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
+const { ObjectDefineProperty, ReflectApply, ReflectConstruct, SafeSet, SafeWeakMap } = primordials;
+const { ObjectGetOwnPropertyDescriptor, ObjectSetPrototypeOf } = primordials as unknown as {
+  ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+  ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
+};
+
 export const inspect = inspectImpl;
 
-// Read the ACTIVE realm process (the spec-seeded one in a kernel child, ADR-0157)
-// so `debuglog` honours NODE_DEBUG / pid / stderr of THIS process — not the
-// no-spec singleton. Falls back to `riftyProcess` (REPL / in-process harness).
-function activeProcess(): NodeProcess {
-  const proc = (globalThis as { process?: unknown }).process;
-  return proc instanceof NodeProcess ? proc : riftyProcess;
-}
+/** The running program's process: a same-realm child's own, a kernel child's spec-seeded one (ADR-0157). */
+const activeProcess = publicNodeProcess as () => NodeProcess;
 
 bindDebugProcess(activeProcess);
 export { parseEnv };
@@ -228,47 +231,76 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
 
 /** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
-  return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
+  const { isDeepStrictEqual } = comparisons();
+  return isDeepStrictEqual(val1, val2, skipPrototype);
 }
 
+const { Promise: NativePromise } = primordials;
 const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
 
+/** `promisify` and `callbackify`: Node v24.16.0's `lib/internal/util.js` and `lib/util.js` (MIT). */
 export function promisify<T extends (...a: unknown[]) => unknown>(
-  fn: T,
+  original: T,
 ): (...args: unknown[]) => Promise<unknown> {
-  if (typeof fn !== 'function') throw invalidArgType('original', 'function', fn);
-  const custom = Reflect.get(fn, PROMISIFY_CUSTOM);
-  if (custom) {
+  if (typeof original !== 'function') throw invalidArgType('original', 'function', original);
+  const hooks = original as { [PROMISIFY_CUSTOM]?: unknown; [kCustomPromisifyArgs]?: string[] };
+  if (hooks[PROMISIFY_CUSTOM]) {
+    const custom = hooks[PROMISIFY_CUSTOM];
     if (typeof custom !== 'function') {
       throw invalidArgType('util.promisify.custom', 'function', custom);
     }
-    Object.defineProperty(custom, PROMISIFY_CUSTOM, {
-      configurable: true,
-      value: custom,
-    });
-    return custom as (...args: unknown[]) => Promise<unknown>;
+    return asOwnPromisified(custom as typeof fn);
   }
 
-  const names = Reflect.get(fn, kCustomPromisifyArgs) as readonly string[] | undefined;
-  const promisified = (...args: unknown[]): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      (fn as unknown as (...a: unknown[]) => void)(
-        ...args,
-        (err: unknown, ...values: unknown[]) => {
-          if (err) return reject(err);
-          if (names === undefined || values.length <= 1) return resolve(values[0]);
-          const named: Record<string, unknown> = {};
-          for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
-          resolve(named);
-        },
-      );
+  const names = hooks[kCustomPromisifyArgs];
+  function fn(this: unknown, ...args: unknown[]): Promise<unknown> {
+    return new NativePromise((resolve, reject) => {
+      args.push((err: unknown, ...values: unknown[]) => {
+        if (err) return reject(err);
+        if (names === undefined || values.length <= 1) return resolve(values[0]);
+        const named: Record<string, unknown> = {};
+        for (let i = 0; i < names.length; i++) named[names[i] as string] = values[i];
+        resolve(named);
+      });
+      if (utilTypes.isPromise(Reflect.apply(original, this, args))) {
+        activeProcess().emitWarning(
+          'Calling promisify on a function that returns a Promise is likely a mistake.',
+          'DeprecationWarning',
+          'DEP0174',
+        );
+      }
     });
-  Object.defineProperties(promisified, {
-    name: { configurable: true, value: (fn as { readonly name?: string }).name ?? '' },
-    length: { configurable: true, value: fn.length },
-    [PROMISIFY_CUSTOM]: { configurable: true, value: promisified },
+  }
+  Object.setPrototypeOf(fn, Object.getPrototypeOf(original));
+  return Object.defineProperties(asOwnPromisified(fn), ownDescriptors(original));
+}
+
+/** An absent module's function: a read of its `prototype` throws its name (ADR-0621 §2). */
+function prototypeRefused(fn: object): boolean {
+  const own = Object.getOwnPropertyDescriptor(fn, 'prototype');
+  if (own?.get === undefined || own.configurable) return false;
+  try {
+    Reflect.apply(own.get, fn, []);
+    return false;
+  } catch (error) {
+    return error instanceof NotImplementedError;
+  }
+}
+
+/** The original's, for its wrapper; an absent one leaves the wrapper its own `prototype`. */
+function ownDescriptors(original: object): PropertyDescriptorMap {
+  const own = Object.getOwnPropertyDescriptors(original) as PropertyDescriptorMap;
+  if (prototypeRefused(original)) Reflect.deleteProperty(own, 'prototype');
+  return own;
+}
+
+function asOwnPromisified<F extends object>(fn: F): F {
+  return Object.defineProperty(fn, PROMISIFY_CUSTOM, {
+    value: fn,
+    enumerable: false,
+    writable: false,
+    configurable: true,
   });
-  return promisified;
 }
 
 Object.defineProperty(promisify, 'custom', {
@@ -284,24 +316,35 @@ function falsyRejection(reason: unknown): Error {
   return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
 }
 
+type NodeCallback = (err: unknown, value?: unknown) => void;
+
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
-  fn: T,
+  original: T,
 ): (...args: unknown[]) => void {
-  if (typeof fn !== 'function') throw invalidArgType('original', 'function', fn);
-  return (...args: unknown[]) => {
-    const cb = args.pop() as (err: unknown, value?: unknown) => void;
-    if (typeof cb !== 'function') throw invalidArgType('last argument', 'function', cb);
+  if (typeof original !== 'function') throw invalidArgType('original', 'function', original);
+  function callbackified(this: unknown, ...args: unknown[]): void {
+    const last = args.pop();
+    if (typeof last !== 'function') throw invalidArgType('last argument', 'function', last);
+    const bound = Reflect.apply(Function.prototype.bind, last, [this]) as NodeCallback;
+    const owner = sameRealmCallbacks();
+    const cb: NodeCallback = owner ? (...given) => owner.invoke(() => bound(...given)) : bound;
     // Node calls back on a tick.
-    fn(...args).then(
-      (v) => admitTick(() => runNodeCallback(cb, null, v)),
-      (e) => admitTick(() => runNodeCallback(cb, e || falsyRejection(e))),
+    (Reflect.apply(original, this, args) as Promise<unknown>).then(
+      (v) => deferTick(() => runNodeCallback(cb, null, v)),
+      (e) => deferTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
-  };
+  }
+  const descriptors = ownDescriptors(original);
+  // A deleted one throws, as in Node.
+  const { length, name } = descriptors as Record<'length' | 'name', PropertyDescriptor>;
+  if (typeof length.value === 'number') length.value++;
+  if (typeof name.value === 'string') name.value += 'Callbackified';
+  return Object.defineProperties(callbackified, descriptors);
 }
 
 type Deprecatable = (...args: unknown[]) => unknown;
-/** The codes a program has warned of: Node warns of each once. A started program has its own record. */
-const warnedCodes = new WeakMap<NodeStartupOptions, Set<string>>();
+/** What a program has warned of, by its code or itself: once each. A started program has its own record, a same-realm child too. */
+const warnedOf = new (SafeWeakMap as WeakMapConstructor)<object, Set<unknown>>();
 
 /** Node's `internal/util.deprecate`: the program's warning, as the command line's flags have it. */
 export function deprecate<T extends Deprecatable>(
@@ -311,42 +354,43 @@ export function deprecate<T extends Deprecatable>(
   { modifyPrototype = true }: { readonly modifyPrototype?: boolean } = {},
 ): T {
   if (code !== undefined && typeof code !== 'string') throw invalidArgType('code', 'string', code);
-  let warned = false;
   const warn = (process: NodeProcess): void => {
-    if (warned) return;
-    warned = true;
-    if (code === undefined) {
-      process.emitWarning(msg, 'DeprecationWarning', deprecated);
-      return;
-    }
-    const program = nodeStartupOptions();
-    const codes = warnedCodes.get(program) ?? new Set();
-    warnedCodes.set(program, codes);
-    if (codes.has(code)) return;
-    process.emitWarning(msg, 'DeprecationWarning', code, deprecated);
-    codes.add(code);
+    const program = sameRealmCallbacks() ?? nodeStartupOptions();
+    const warned: Set<unknown> = warnedOf.get(program) ?? new (SafeSet as SetConstructor)();
+    warnedOf.set(program, warned);
+    const shared = code !== undefined && code !== 'ExperimentalWarning';
+    const what = shared ? code : deprecated;
+    if (warned.has(what)) return;
+    warned.add(what);
+    if (shared) process.emitWarning(msg, 'DeprecationWarning', code, deprecated);
+    else process.emitWarning(msg, code ?? 'DeprecationWarning', deprecated);
   };
   function deprecated(this: unknown, ...args: unknown[]): unknown {
-    const process = activeProcess();
+    const process = publicNodeProcess() as NodeProcess;
     if (!(process as { noDeprecation?: boolean }).noDeprecation) warn(process);
-    return new.target ? Reflect.construct(fn, args, new.target) : Reflect.apply(fn, this, args);
+    return new.target
+      ? ReflectConstruct(fn as never, args as never[], new.target)
+      : ReflectApply(fn, this, args);
   }
   if (modifyPrototype) {
-    Object.setPrototypeOf(deprecated, fn);
-    if (fn.prototype) deprecated.prototype = fn.prototype;
-    Object.defineProperty(deprecated, 'length', { value: fn.length, configurable: true });
+    ObjectSetPrototypeOf(deprecated, fn);
+    if (!prototypeRefused(fn) && fn.prototype) deprecated.prototype = fn.prototype;
+    ObjectDefineProperty(deprecated, 'length', { ...ObjectGetOwnPropertyDescriptor(fn, 'length') });
   }
   return deprecated as unknown as T;
 }
 
 export function inherits(ctor: unknown, superCtor: unknown): void {
-  if (typeof ctor !== 'function' || typeof superCtor !== 'function') {
-    throw new TypeError('util.inherits expects constructors');
+  if (ctor === undefined || ctor === null) throw invalidArgType('ctor', 'Function', ctor);
+  if (superCtor === undefined || superCtor === null) {
+    throw invalidArgType('superCtor', 'Function', superCtor);
   }
-  const child = ctor as { prototype: object; super_?: unknown };
-  const parent = superCtor as { prototype: object };
-  child.super_ = superCtor;
-  Object.setPrototypeOf(child.prototype, parent.prototype);
+  const base = superCtor as { prototype?: object };
+  if (base.prototype === undefined) {
+    throw invalidArgType('superCtor.prototype', 'Object', base.prototype);
+  }
+  Object.defineProperty(ctor, 'super_', { value: superCtor, writable: true, configurable: true });
+  Object.setPrototypeOf((ctor as { prototype: object }).prototype, base.prototype as object);
 }
 
 // Full predicate set lives in its own module (also registered as the standalone
@@ -364,6 +408,8 @@ const parseArgs = createParseArgs(
   () => (publicNodeProcess() as { argv: unknown }).argv,
   runningEvalSource,
 );
+
+host.deprecate = deprecate;
 
 const util = {
   aborted,
@@ -384,6 +430,10 @@ const util = {
   types: utilTypes,
   TextEncoder: utilTextEncoder,
   TextDecoder: utilTextDecoder,
+  ...lateMembers(
+    'util',
+    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage diff MIMEType MIMEParams',
+  ),
 };
 /** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */
 export function childUtilModule(process: { argv: unknown }) {

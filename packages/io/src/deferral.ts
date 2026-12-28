@@ -17,8 +17,9 @@
  * keeps `queueMicrotask`, listed with its reason (`check:deferrals`).
  */
 import { readBuiltinUncached } from './builtin-registry.ts';
+import { primordials } from './primordials/node-primordials.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
-import { queueTick, queueTurn } from './util/turn.ts';
+import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
 let isEnding: (owner?: unknown) => boolean = () => false;
@@ -27,6 +28,34 @@ let isEnding: (owner?: unknown) => boolean = () => false;
 export function setProcessEndingProbe(probe: (owner?: unknown) => boolean): void {
   isEnding = probe;
 }
+
+let runCallback = (run: Run): void => {
+  try {
+    run();
+  } catch (error) {
+    deferTick(() => {
+      throw error;
+    });
+  }
+};
+/** runtime-js: runs a callback of the program's; its throw is uncaught, told at once. */
+export function setCallbackRunner(runner: (run: Run) => void): void {
+  runCallback = runner;
+}
+/** A callback Node calls from C++: its throw is no failure of the caller. */
+export const callProgram = (run: Run): void => runCallback(run);
+
+let endPoll = (): void => {};
+/** runtime-js: its `immediatesFirst`. */
+export function setPollEnd(run: () => void): void {
+  endPoll = run;
+}
+/** An event of the loop's poll phase is over: the immediates that wait come ahead of a due timer. */
+export const pollEnded = (): void => endPoll();
+/** Callbacks of rifty's whose timer stands for a turn of the loop: Node has none there, its timers phase neither. Pure: a page carries none of it. */
+export const loopTurns = /* @__PURE__ */ new (
+  primordials.SafeWeakSet as unknown as WeakSetConstructor
+)<object>();
 
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
@@ -54,6 +83,8 @@ export const deferPool = (run: Run, inCall?: Run): void =>
 /** `owner`: the process the completion is delivered to, where it is not the active one. */
 export const deferTask = (run: Run, owner?: unknown): void =>
   defer(queueTurn, run, loopStopped(owner));
+/** A task libuv runs right behind the poll phase (a connection's shutdown). */
+export const deferPending = (run: Run): void => defer(queuePending, run, loopStopped());
 /** A tick that submits a pool request (a file stream's open, its close), or the reverse. */
 export const deferTickThenPool = (run: Run): void =>
   defer(queueTurn, run, loopStopped() || tickRefused());

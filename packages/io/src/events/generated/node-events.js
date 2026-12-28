@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/events.js, lib/internal/{async_context_frame,async_local_storage/async_context_frame,events/abort_listener,events/symbols,fixed_queue}.js whole; lib/async_hooks.js, lib/internal/{util,util/inspect}.js statements read; sources sha256 5c2b13063cacb72beea19c7dfc7cc15dc53a68752d8eff8801c172f80b42251b; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["Array", "ArrayPrototypeFill", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypeSlice", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "AsyncIteratorPrototype", "Boolean", "Error", "ErrorCaptureStackTrace", "FunctionPrototypeBind", "MathMin", "NumberIsSafeInteger", "NumberMAX_SAFE_INTEGER", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectGetPrototypeOf", "ObjectIs", "ObjectSetPrototypeOf", "Promise", "PromiseReject", "PromiseResolve", "ReflectApply", "ReflectConstruct", "ReflectOwnKeys", "SafeMap", "SafeSet", "String", "StringPrototypeSplit", "Symbol", "SymbolAsyncIterator", "SymbolDispose", "SymbolFor"];
 const BINDINGS = ["internal/async_hooks", "internal/errors", "internal/event_target", "internal/options", "internal/process/task_queues", "internal/process/warning", "internal/validators", "util"];
 const INTERNAL_BINDINGS = ["async_context_frame"];
 function createNodeEvents(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-events: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "async_hooks": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -886,49 +883,53 @@ Emitted 'error' event${ctorInfo} at:
       }
       __name(listenerCount, "listenerCount");
       async function once(emitter, name, options = kEmptyObject) {
-        validateObject(options, "options");
-        const { signal } = options;
-        validateAbortSignal(signal, "options.signal");
-        if (signal?.aborted)
-          throw new AbortError(void 0, { cause: signal.reason });
-        return new \u00AA.w(new Promise2((resolve, reject) => {
-          const errorListener = /* @__PURE__ */ __name((err) => {
-            emitter.removeListener(name, resolver);
+        try {
+          validateObject(options, "options");
+          const { signal } = options;
+          validateAbortSignal(signal, "options.signal");
+          if (signal?.aborted)
+            throw new AbortError(void 0, { cause: signal.reason });
+          return new \u00AA.q(new Promise2((resolve, reject) => {
+            const errorListener = /* @__PURE__ */ __name((err) => {
+              emitter.removeListener(name, resolver);
+              if (signal != null) {
+                eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              }
+              reject(err);
+            }, "errorListener");
+            const resolver = /* @__PURE__ */ __name((...args) => {
+              if (typeof emitter.removeListener === "function") {
+                emitter.removeListener("error", errorListener);
+              }
+              if (signal != null) {
+                eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              }
+              resolve(args);
+            }, "resolver");
+            kResistStopPropagation ??= require2("internal/event_target").kResistStopPropagation;
+            const opts = { __proto__: null, once: true, [kResistStopPropagation]: true };
+            eventTargetAgnosticAddListener(emitter, name, resolver, opts);
+            if (name !== "error" && typeof emitter.once === "function") {
+              emitter.once("error", errorListener);
+            }
+            function abortListener() {
+              eventTargetAgnosticRemoveListener(emitter, name, resolver);
+              eventTargetAgnosticRemoveListener(emitter, "error", errorListener);
+              reject(new AbortError(void 0, { cause: signal?.reason }));
+            }
+            __name(abortListener, "abortListener");
             if (signal != null) {
-              eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
+              eventTargetAgnosticAddListener(
+                signal,
+                "abort",
+                abortListener,
+                { __proto__: null, once: true, [kResistStopPropagation]: true }
+              );
             }
-            reject(err);
-          }, "errorListener");
-          const resolver = /* @__PURE__ */ __name((...args) => {
-            if (typeof emitter.removeListener === "function") {
-              emitter.removeListener("error", errorListener);
-            }
-            if (signal != null) {
-              eventTargetAgnosticRemoveListener(signal, "abort", abortListener);
-            }
-            resolve(args);
-          }, "resolver");
-          kResistStopPropagation ??= require2("internal/event_target").kResistStopPropagation;
-          const opts = { __proto__: null, once: true, [kResistStopPropagation]: true };
-          eventTargetAgnosticAddListener(emitter, name, resolver, opts);
-          if (name !== "error" && typeof emitter.once === "function") {
-            emitter.once("error", errorListener);
-          }
-          function abortListener() {
-            eventTargetAgnosticRemoveListener(emitter, name, resolver);
-            eventTargetAgnosticRemoveListener(emitter, "error", errorListener);
-            reject(new AbortError(void 0, { cause: signal?.reason }));
-          }
-          __name(abortListener, "abortListener");
-          if (signal != null) {
-            eventTargetAgnosticAddListener(
-              signal,
-              "abort",
-              abortListener,
-              { __proto__: null, once: true, [kResistStopPropagation]: true }
-            );
-          }
-        })).\u00AA;
+          })).\u00AA;
+        } catch (\u00AAe) {
+          throw \u00AA.o(\u00AAe);
+        }
       }
       __name(once, "once");
       function createIterResult(value, done) {
@@ -1513,6 +1514,5 @@ Emitted 'error' event${ctorInfo} at:
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeEvents as default
 };
