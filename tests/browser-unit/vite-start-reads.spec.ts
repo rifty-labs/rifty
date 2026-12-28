@@ -13,9 +13,8 @@ for (const { template, reads } of [
     test.setTimeout(180_000);
     const asked: string[] = [];
     page.context().on('request', (request) => {
-      const file = /\/runtime-js\/src\/.*\/generated\/([\w-]+\.(?:js|wasm))$/u.exec(
-        new URL(request.url()).pathname,
-      );
+      // The runtime's own requests are `fetch`.
+      const file = /\/([\w-]+\.(?:js|wasm))$/u.exec(new URL(request.url()).pathname);
       if (file && request.resourceType() === 'xhr') asked.push(file[1] as string);
     });
     await gotoHarness(page);
