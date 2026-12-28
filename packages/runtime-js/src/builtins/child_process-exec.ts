@@ -47,6 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -582,6 +583,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return zlib;
     };
     const childWeb = childWebStreams(getZlib);
+    // Its `constants` take a key of the program's.
+    let http2: Record<string, unknown> | undefined;
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:perf_hooks', perf.builtin],
@@ -627,6 +630,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
+          if (id === 'node:http2') {
+            http2 ??= createHttp2();
+            return http2;
+          }
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };

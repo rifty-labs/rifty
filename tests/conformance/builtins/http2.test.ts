@@ -1,7 +1,12 @@
+import '@riftydev/runtime-js';
+import { createModuleLoader } from '@riftydev/runtime-js/loader';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createHttp2 } from '../../../packages/runtime-js/src/builtins/null-net-stubs.ts';
 
 const http2 = createHttp2();
+type ChildProcess = typeof import('node:child_process');
+
 describe('node:http2 loud-throw facade', () => {
   it('imports with class identities for adapter instanceof checks', () => {
     expect(typeof http2.Http2ServerRequest).toBe('function');
@@ -18,4 +23,31 @@ describe('node:http2 loud-throw facade', () => {
       expect.objectContaining({ name: 'NotImplementedError' }),
     );
   });
+});
+
+it("a key a program adds to `http2.constants` stays its own, though a child shares its realm and its loader's files", async () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/lib/import.mjs': "import * as all from 'node:http2'; export default all;",
+  });
+  const loader = createModuleLoader(vfs, { cwd: '/' });
+  const { constants } = loader.require('node:http2', '/x.js') as { constants: typeof own };
+  const own: Record<string, unknown> = constants;
+  own.parent = 1;
+  const { writeFileSync } = loader.require('node:fs', '/x.js') as typeof import('node:fs');
+  writeFileSync(
+    '/child.cjs',
+    `const { constants } = require('http2');
+const all = require('module').createRequire('/lib/')('./import.mjs').default;
+constants.child = 1;
+process.stdout.write([constants.parent, all.constants === constants, all.default === require('http2')].join());`,
+  );
+  const { execFile } = loader.require('node:child_process', '/x.js') as ChildProcess;
+  const said = await new Promise((resolve) =>
+    execFile('node', ['/child.cjs'], (error, stdout, stderr) => resolve([error, stdout, stderr])),
+  );
+  expect(said).toEqual([null, ',true,true', '']);
+  expect([own.parent, own.child]).toEqual([1, undefined]);
+  // biome-ignore lint/performance/noDelete: the realm's one object, as it was
+  delete own.parent;
 });

@@ -22,15 +22,15 @@ const reads = vi.hoisted(() => {
 
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
-/** The module itself is the file, or data of it is (`http2.constants`, a plain property in Node). */
+/** The module itself is the file. */
 const WHOLE: Record<string, string> = {
   _http_common: 'http-parser.wasm',
   assert: 'node-assert.js',
+  cluster: 'node-members.js',
   domain: 'node-domain.js',
-  http2: 'node-members.js',
 };
 /** A file is read once a realm: whoever else reads one of these must come before those that are in it. */
-const LAST = [...Object.keys(WHOLE), 'assert/strict', 'cluster'];
+const LAST = [...Object.keys(WHOLE), 'assert/strict'];
 
 it('an import of a builtin reads no file of its members; the use of the name does', async () => {
   const vfs = new MemoryFsSync();
