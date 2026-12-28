@@ -13,6 +13,10 @@ const spin = (ms) => {
 };
 
 if (leave) {
+  if (leave === 'stay') {
+    process.send('ready');
+    await once(process, 'message');
+  }
   // It asked whether the port is open, and is done.
   const s = net.connect(Number(port), HOST, () => {
     if (leave === 'stay') s.write('mail', () => process.send('written'));
@@ -123,8 +127,12 @@ if (leave) {
   await s.over;
   await drained(65_536 + sent);
 
-  await a.ask('spin', 1000);
+  // Killed before the server answers: with an answer unread its end would be a reset. So it starts
+  // before the server computes, however long a start takes.
   const doomed = fork(fileURLToPath(import.meta.url), ['', a.port, 'stay']);
+  await once(doomed, 'message');
+  await a.ask('spin', 1000);
+  doomed.send('go');
   await once(doomed, 'message');
   doomed.kill('SIGKILL');
   let last;
