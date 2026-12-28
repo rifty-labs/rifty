@@ -737,14 +737,22 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
       /^3000 POST \/x -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"\s+Content-Type: text\/x\s+bytes\s+\S+\s+Content-Disposition: form-data; name="none"; filename=""\s+Content-Type: application\/octet-stream\s/,
     );
 
-  // Back, and as many entries as on localhost.
+  // Back and forward between the ports, at one address on both; as many entries as on localhost.
   const start = await openFrame(page, `${url}a?q=1`, 'program');
   const before = await start.evaluate(() => history.length);
-  await act(start, link(`${other}/x`));
-  await lands('before going back', { seen: '3000 GET /x', at: '/x' });
-  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 1);
-  await act(frameOf(page, 'program'), 'history.back()');
-  await lands('back', at);
+  await act(start, `history.pushState(null, '', '/b'); ${link(`${other}/a?q=1`)}`);
+  const there = { seen: '3000 GET /a?q=1', at: '/a?q=1' };
+  await lands('the other port', there);
+  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 2);
+  for (const [source, back] of [
+    ['history.back()', { seen: '5173 GET /b', at: '/b' }],
+    ['history.forward()', there],
+    ['history.go(-2)', at],
+    ['history.go(2)', there],
+  ] as const) {
+    await act(frameOf(page, 'program'), source);
+    await lands(source, back);
+  }
 
   // The program has its say, and hears of no failure of ours.
   const frame = await openFrame(page, `${url}a?q=1`, 'program');
