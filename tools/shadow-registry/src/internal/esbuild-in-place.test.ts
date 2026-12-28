@@ -1,0 +1,258 @@
+import childProcess from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ESBUILD_ALIAS_MAIN, ESBUILD_ALIAS_PACKAGE } from './catalog-source.ts';
+import { ESBUILD_IN_PLACE } from './esbuild-in-place.ts';
+
+type Esbuild = typeof import('esbuild-wasm');
+const NO_COI = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
+const ROUTE = 'ESBUILD_WORKER_THREADS';
+const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/package.json'));
+const roots: string[] = [];
+
+/** A project with the no-COI `esbuild`, over the published esbuild-wasm or `twin`'s files. */
+function project(twin?: Record<string, string>): {
+  load(id: string): Esbuild;
+  /** The `esbuild` tsx brings of its own, over the same esbuild-wasm. */
+  brought(): Esbuild;
+  bin: string;
+} {
+  const root = mkdtempSync(join(tmpdir(), 'esbuild-in-place-'));
+  roots.push(root);
+  const modules = join(root, 'node_modules');
+  const nested = join(modules, 'tsx/node_modules/esbuild');
+  for (const esbuild of [join(modules, 'esbuild'), nested]) {
+    mkdirSync(join(esbuild, 'lib'), { recursive: true });
+    writeFileSync(join(esbuild, 'package.json'), ESBUILD_ALIAS_PACKAGE);
+    writeFileSync(join(esbuild, 'lib/main.cjs'), ESBUILD_ALIAS_MAIN);
+    writeFileSync(join(esbuild, 'lib/in-place.cjs'), ESBUILD_IN_PLACE);
+  }
+  const wasm = join(modules, 'esbuild-wasm');
+  if (twin === undefined) cpSync(upstream, wasm, { recursive: true, dereference: true });
+  for (const [name, text] of Object.entries(twin ?? {})) {
+    mkdirSync(dirname(join(wasm, name)), { recursive: true });
+    writeFileSync(join(wasm, name), text);
+  }
+  const load = createRequire(join(root, 'main.cjs'));
+  return { load, brought: () => load(nested), bin: join(wasm, 'bin/esbuild') };
+}
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, NO_COI, { value: true, configurable: true });
+});
+afterEach(() => vi.unstubAllEnvs());
+afterAll(() => {
+  Reflect.deleteProperty(globalThis, NO_COI);
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+const source = readFileSync(join(upstream, 'lib/main.js'), 'utf8');
+const calls: Record<string, (esbuild: Esbuild) => unknown> = {
+  'TypeScript to CommonJS, map inline': (e) =>
+    e.transformSync('enum A { x = 1 }; export const a: number = A.x', {
+      loader: 'ts',
+      format: 'cjs',
+      sourcemap: 'inline',
+      sourcefile: 'a.ts',
+    }),
+  'minify with a map': (e) => e.transformSync(source, { minify: true, sourcemap: true }),
+  'over 1 MB, handed over as files': (e) =>
+    e.transformSync(source.repeat(14), { minify: true, sourcemap: 'external' }),
+  bytes: (e) => e.transformSync(new TextEncoder().encode('let a = "ё"')),
+  'a syntax error': (e) => e.transformSync('const a = ;', { loader: 'ts', logLevel: 'silent' }),
+  'a warning': (e) => e.transformSync('if (x === -0) y', { logLevel: 'silent' }),
+  'a warning on stderr': (e) =>
+    e.transformSync('if (x === -0) y', { logLevel: 'warning', sourcefile: 'ё.js' }),
+  'an unknown option': (e) => e.transformSync('1', { nope: 1 } as never),
+  mangleCache: (e) =>
+    e.transformSync('x.a_ + x.b_', { mangleProps: /_$/u, mangleCache: { a_: 'q' } }),
+  formatMessagesSync: (e) =>
+    e.formatMessagesSync(
+      [{ text: 'hi', location: { file: 'a', line: 1, column: 1, lineText: 'x y' } }],
+      { kind: 'error', color: true },
+    ),
+  analyzeMetafileSync: (e) =>
+    e.analyzeMetafileSync({
+      inputs: { a: { bytes: 1, imports: [] } },
+      outputs: { o: { bytes: 3, inputs: { a: { bytesInOutput: 1 } }, imports: [], exports: [] } },
+    }),
+};
+
+function outcome(call: (esbuild: Esbuild) => unknown, esbuild: Esbuild): unknown {
+  let printed = '';
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((data) => {
+    printed += Buffer.from(data as Uint8Array).toString();
+    return true;
+  });
+  try {
+    const value = call(esbuild);
+    return { value, printed };
+  } catch (error) {
+    const { name, message, errors, warnings } = error as Error & Record<string, unknown>;
+    return { name, message, errors, warnings, printed };
+  } finally {
+    stderr.mockRestore();
+  }
+}
+
+describe("esbuild's synchronous calls without cross-origin isolation", () => {
+  it('answer as the process upstream starts for them, and start none', () => {
+    const own = project().load('esbuild');
+    vi.stubEnv(ROUTE, '0');
+    const real = project().load('esbuild-wasm');
+    const starts = vi.spyOn(childProcess, 'execFileSync');
+    const answers = Object.values(calls).map((call) => outcome(call, own));
+    expect(starts).not.toHaveBeenCalled();
+    starts.mockRestore();
+    for (const [i, [name, call]] of Object.entries(calls).entries())
+      expect(answers[i], name).toEqual(outcome(call, real));
+  }, 60_000);
+
+  it('answer inside each other and after an error inside, with two esbuild modules', () => {
+    const { load, brought } = project();
+    const own = [load('esbuild'), brought()] as const;
+    expect(own[0]).not.toBe(own[1]);
+    vi.stubEnv(ROUTE, '0');
+    const real = [project().load('esbuild-wasm'), project().load('esbuild-wasm')] as const;
+    /** `outer` reads an option that has `inner` compile a file: a broken one, then a good one. */
+    const nested = (outer: Esbuild, inner: Esbuild) => {
+      const seen: unknown[] = [];
+      const code = outer.transformSync('let a: number = 1', {
+        loader: 'ts',
+        get banner() {
+          const during = childProcess.execFileSync;
+          for (const text of ['let = ;', 'let b: number = 2'])
+            seen.push(
+              outcome((e) => e.transformSync(text, { loader: 'ts', logLevel: 'silent' }), inner),
+              childProcess.execFileSync === during,
+            );
+          return '/* in */';
+        },
+      }).code;
+      return [seen, code];
+    };
+    const thrown = (outer: Esbuild, inner: Esbuild) =>
+      outcome(
+        (e) =>
+          e.transformSync('a', {
+            get banner(): string {
+              return inner.transformSync('let = ;', { logLevel: 'silent' }).code;
+            },
+          }),
+        outer,
+      );
+    const all = ([a, b]: readonly [Esbuild, Esbuild]) =>
+      [nested(a, b), nested(b, a), nested(a, a), thrown(a, b), thrown(b, a), nested(a, b)] as const;
+
+    const starts = vi.spyOn(childProcess, 'execFileSync');
+    const program = childProcess.execFileSync;
+    const answers = all(own);
+    expect(starts).not.toHaveBeenCalled();
+    expect(childProcess.execFileSync).toBe(program);
+    starts.mockRestore();
+    expect(answers).toEqual(all(real));
+  }, 60_000);
+
+  it("leave `buildSync` and the program's own processes to `child_process`", () => {
+    const own = project().load('esbuild');
+    const refused = vi.spyOn(childProcess, 'execFileSync').mockImplementation(() => {
+      throw new Error('refused');
+    });
+    try {
+      own.transformSync('a');
+      expect(() => own.buildSync({ stdin: { contents: '1' }, write: false })).toThrow('refused');
+      expect(() => childProcess.execFileSync('node', ['-v'])).toThrow('refused');
+      expect(refused).toHaveBeenCalledTimes(2);
+    } finally {
+      refused.mockRestore();
+    }
+  });
+
+  it('leave the environment and `child_process` as the program has them', () => {
+    const { execFileSync } = childProcess;
+    vi.stubEnv(ROUTE, undefined);
+    const own = project().load('esbuild');
+    expect(ROUTE in process.env).toBe(false);
+    own.transformSync('a');
+    expect(childProcess.execFileSync).toBe(execFileSync);
+    expect(() => own.transformSync('a', { loader: 'nope' as never })).toThrow();
+    expect(childProcess.execFileSync).toBe(execFileSync);
+    expect((own as Esbuild & { default: unknown }).default).toBe(own);
+
+    vi.stubEnv(ROUTE, '1');
+    const chosen = project().load('esbuild');
+    expect(process.env[ROUTE]).toBe('1');
+    // Upstream's Worker, as the program asked.
+    expect(chosen.transformSync('a').code).toBe('a;\n');
+    chosen.stop();
+  });
+
+  it('hold no instance of a finished call, in one turn', () => {
+    const own = project().load('esbuild');
+    for (let i = 0; i < 60; i++) own.transformSync(`let a${i}: number`, { loader: 'ts' });
+    // Kept, they are 42 MB each.
+    // physical: observed 47 MB, margin 21× (linux-x64, Node v24.16.0, 2026-12-27)
+    expect(process.memoryUsage().external).toBeLessThan(1e9);
+  }, 30_000);
+
+  const twin = (start: string, go = 'globalThis.Go = class {};') => ({
+    'package.json': '{"name":"esbuild-wasm","main":"lib/main.js"}',
+    'esbuild.wasm': '',
+    'wasm_exec.js': go,
+    'lib/main.js': `
+const cp = require('child_process');
+exports.version = '9.9.9';
+exports.route = process.env.${ROUTE};
+exports.transformSync = () => cp.execFileSync(${start});
+exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync;`,
+  });
+  const known =
+    "'node', [require('path').join(__dirname, '..', 'bin', 'esbuild'), '--service=9.9.9'], { input: new Uint8Array(), cwd: '/' }";
+  const empty = [0, 97, 115, 109, 1, 0, 0, 0];
+
+  it.each([
+    [undefined, '0'],
+    ['0', '0'],
+    ['1', '1'],
+  ])('take the way the program chose: %s', (chosen, route) => {
+    vi.stubEnv(ROUTE, chosen);
+    expect(project(twin(known)).load('esbuild')).toMatchObject({ route });
+    expect(process.env[ROUTE]).toBe(chosen);
+  });
+
+  it('fail as the process does when Go ends with a status', () => {
+    const go =
+      'globalThis.Go = class { importObject = {}; async run() { fs.writeSync(2, [98, 97, 100]); this.exit(2); } };';
+    const { load, bin } = project(twin(known, go));
+    writeFileSync(join(dirname(dirname(bin)), 'esbuild.wasm'), new Uint8Array(empty));
+    expect(outcome((e) => e.transformSync('a'), load('esbuild'))).toMatchObject({
+      message: 'Command failed: node bin/esbuild --service=9.9.9\nbad',
+      printed: 'bad',
+    });
+  });
+
+  it.each([
+    ['another program', "'esbuild', ['--service=9.9.9']", undefined, 'unknown way'],
+    ['another argument', known.replace("9.9.9'", "9.9.9', '--ping'"), undefined, 'unknown way'],
+    ['no Go', known, '', 'defines no Go'],
+    [
+      'a run that waits',
+      known,
+      'globalThis.Go = class { importObject = {}; run() { return new Promise(() => {}); } };',
+      'waits for something',
+    ],
+  ])('refuse by name and version: %s', (_name, start, go, why) => {
+    const { load, bin } = project(twin(start, go));
+    writeFileSync(join(dirname(dirname(bin)), 'esbuild.wasm'), new Uint8Array(empty));
+    expect(() => load('esbuild').transformSync('a')).toThrow(
+      expect.objectContaining({
+        name: 'NotImplementedError',
+        feature: 'esbuild.transformSync',
+        message: expect.stringMatching(new RegExp(`esbuild-wasm@9\\.9\\.9: .*${why}`, 'u')),
+      }),
+    );
+  });
+});
