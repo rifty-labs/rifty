@@ -1,0 +1,2 @@
+- **Added:** the page that dispatches a preview request is told whose it is: the port of the page that asks, its referrer and policy (`SerializedRequest.browser`, ADR-0702).
+- **Fixed:** a Worker a preview page starts from a `blob:` reaches the project's server with `fetch`, not the host's.
