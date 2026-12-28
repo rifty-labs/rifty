@@ -10,7 +10,13 @@ import {
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
 import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
+} from './fixtures.ts';
 import { blockExternalRequests } from './fixtures/npm-express/scenario.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
@@ -194,6 +200,8 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
       npmImageUrl: '/assets/npm.bin',
       registryOrigin: registry.origin,
       registryUrl: registry.registryUrl,
+      // Counts inside the running owner, reached through its module's URL.
+      workerAssets: await sourceWorkerAssets(page),
     });
     try {
       const take = await countStore(page);

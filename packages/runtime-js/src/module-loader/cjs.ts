@@ -84,8 +84,8 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
-  /** `cjsCache` got this module. */
-  published(resolved: ResolvedModule, module: CjsModule): void;
+  /** `cjsCache` got this module. True: `import` read its names before, and in Node made it then. */
+  published(resolved: ResolvedModule, module: CjsModule): boolean;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): MainClaim | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
@@ -395,7 +395,8 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
-  deps.published(resolved, moduleObject);
+  // Node: a module `import` made has no parent, whoever runs it.
+  if (deps.published(resolved, moduleObject)) record.parent = undefined;
   asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -425,6 +426,7 @@ export function executeCjs(
   } catch (error) {
     // Node: also a newer record, loaded after a guest deleted this one.
     delete cache[resolved.id];
+    detachFailedCjsChild(parent, moduleObject);
     failCjsRecord(registry, record, error, resolved.id, asMain?.onThrow);
   }
 
@@ -448,7 +450,6 @@ function failCjsRecord(
     enumerable: false,
     configurable: true,
   });
-  detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
   onThrow?.(error);
   return rethrow(error);

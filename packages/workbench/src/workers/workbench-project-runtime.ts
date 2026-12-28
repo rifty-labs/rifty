@@ -288,7 +288,8 @@ export function createWorkbenchProjectRuntime(
                 // land in the sole owner authority and its revision stream.
                 onSnapshotDirty: () => {},
                 onPortsChanged: (ports, previewScope) => {
-                  const next = ports[0];
+                  // The project's own port, whatever else its program listens on.
+                  const next = ports.includes(cfg.port) ? cfg.port : ports[0];
                   if (next === undefined) previews.clearDevServer();
                   else previews.setDevServer(next, previewScope, { origin, cwd: ctx.cwd });
                 },
