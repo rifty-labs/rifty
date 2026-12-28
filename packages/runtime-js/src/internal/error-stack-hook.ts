@@ -555,7 +555,11 @@ function createOwner(): StackHookOwner {
     } as PropertyDescriptor;
     const giveBack = (): void => {
       if (getOwnPropertyDescriptor(error, 'stack')?.get === lent.get)
-        defineProperty(error, 'stack', own as PropertyDescriptor);
+        defineProperty(error, 'stack', {
+          __proto__: null,
+          get: own?.get,
+          set: own?.set,
+        } as PropertyDescriptor);
     };
     if (!own?.get || !defineProperty(error, 'stack', lent)) {
       project(error);

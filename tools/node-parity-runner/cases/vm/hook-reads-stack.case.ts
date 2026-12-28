@@ -59,6 +59,8 @@ console.log(inOffset((e) => { e.name += ' [' + e.code + ']'; return e.stack; }, 
 console.log(inOffset((e) => { const text = e.stack; e.name = 'Late'; return text === e.stack && text; }, () => new Error('x')));
 let copy;
 console.log(inOffset((e) => { copy = Object.defineProperty({}, 'stack', Object.getOwnPropertyDescriptor(e, 'stack')); return [copy.stack, Object.create(e).stack === e.stack].join(); }, () => new Error('x')), copy.stack);
+const shown = new Error('x');
+console.log(inOffset((e) => { Object.defineProperty(e, 'stack', { enumerable: true }); return e.stack; }, () => shown), Object.keys(shown));
 let reads = 0;
 console.log(inOffset(() => reads, () => Object.defineProperty(new Error('x'), 'name', { get() { reads++; return 'N'; } })), reads);
 let calls = 0;
