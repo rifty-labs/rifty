@@ -69,15 +69,15 @@ for (const id of ['project-files', 'node-worker', 'typescript-ls']) {
   test(`?preset=${id}: npm install with nothing to change leaves git status clean`, async ({
     page,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     await page.goto(`/?preset=${id}`);
     await openShellTerminal(page);
-    await runTerminalLineSettled(page, 'npm install', 120_000);
-    await runTerminalLineSettled(page, 'git status --porcelain && echo STATUS_DONE', 60_000);
-    const output = await terminalBuffer(page);
-    expect(output.slice(output.lastIndexOf('git status --porcelain'))).toMatch(
-      /^git status --porcelain && echo STATUS_DONE\r?\nSTATUS_DONE/u,
+    await runTerminalLineSettled(
+      page,
+      'npm install && echo STATUS && git status --porcelain && echo DONE',
+      180_000,
     );
+    expect(await terminalBuffer(page)).toMatch(/^STATUS\r?\nDONE/mu);
   });
 }
 

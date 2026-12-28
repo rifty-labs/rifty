@@ -1,1 +1,1 @@
-- A project opened from a dependency snapshot has `package-lock.json` in npm's own layout: `npm install` with nothing to change leaves the file, and `git status`, as they were. The lock was one line where the snapshot was made for the other runtime tier.
+- The Playground presets that open from a baked snapshot have `package-lock.json` in npm's own layout: `npm install` with nothing to change leaves the file, and `git status`, as they were. A snapshot opened in the other runtime tier had its lock on one line.
