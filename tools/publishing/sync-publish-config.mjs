@@ -304,7 +304,7 @@ const SPEC = {
     sideEffects: false,
     // A no-COI composition's exec without sh (the shell's absence): its own entry, so a host taking
     // only it gets no shell (ADR-0622 2026-12-28).
-    addExports: { './internal/exec-commands': './src/exec-commands.ts' },
+    addExports: { './internal/exec-commands': './src/exec-commands-part.ts' },
     // In the graph of the root and `./child-commands` it split their chunks otherwise.
     partsGraph: 'internal',
     build: 'tsup && tsup --config tsup.parts.config.ts',

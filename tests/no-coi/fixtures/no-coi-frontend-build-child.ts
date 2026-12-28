@@ -1,5 +1,5 @@
 /**
- * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts` from sources, less what
+ * The child of the frontend-build set (`no-coi-frontend-build-start.ts`): `no-coi-child-entry.ts`'s list, less what
  * the cut took out. The set's owner caches it as its composition's child entry and checks it, so every
  * group it lists is in the owner's requests; each item 5 cut deletes its line, or puts its absence
  * group there, here too. zlib's group, or `zlibAbsent`, and the shell where the set has it, come from

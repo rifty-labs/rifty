@@ -5,7 +5,7 @@ import { defineConfig } from 'tsup';
 // @riftydev/* and declared external deps stay external (not double-bundled).
 export default defineConfig({
   entry: {
-    'exec-commands': 'src/exec-commands.ts',
+    'exec-commands': 'src/exec-commands-part.ts',
   },
   format: ['esm'],
   dts: true,

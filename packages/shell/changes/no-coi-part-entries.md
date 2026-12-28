@@ -1,1 +1,1 @@
-- Internal entry `./internal/exec-commands` (`createExecChildCommands`, exec without sh; no public promise), a tsup graph of its own (`dist/internal`): the root and `./child-commands` are as before.
+- Internal entry `./internal/exec-commands` (`createExecChildCommands` alone, exec without sh; no public promise), a tsup graph of its own (`dist/internal`): the root and `./child-commands` are as before.

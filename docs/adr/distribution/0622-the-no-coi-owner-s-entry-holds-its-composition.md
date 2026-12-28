@@ -356,7 +356,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   nothing of its own (`no-coi-worker.test.ts`). The set gains the `SharedArrayBuffer` it lacked
   (`no-coi-shared-memory.spec.ts`). This reverses the 2026-12-26 refusal of a shared helper: the copies
   had drifted (the set and three more fixtures, which keep theirs, never got ADR-0694's
-  `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone (manager,
+  `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone, where the
+  Worker runs from sources (`?source`, the set's fixtures: #1946) (manager,
   2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package
   entries are the next PR.
   Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
@@ -388,9 +389,11 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   (`createExecChildCommands`), service-worker `internal/{sw-lifecycle,sw-sync-fs,sw-preview}`
   (`installPreviewRouting`: what `./sw` composed inline). A part is an entry of its own: sharing one,
   a host taking the one emits the other. `owner` is `no-coi-owner-part.ts` (the core and its types,
-  named: the d.ts bundler made values of `export type *`). Twin preparation's absence is one product
+  named: the d.ts bundler made values of `export type *`), `exec-commands` is `exec-commands-part.ts`
+  (`createExecChildCommands` alone, not the class `Replaced`: below). Twin preparation's absence is one product
   module for both realms (`no-coi-twins-absent.ts`, was a test fixture). Fixtures import package
-  specifiers only, but stock's two stage modules, and write no dispatch: the three that kept a copy
+  specifiers only, but stock's two stage modules and its Worker entry from sources (`?source`, where a
+  fixture patches a source class), and write no dispatch: the three that kept a copy
   (no `SharedArrayBuffer`) call `startNoCoiWorker` (`no-coi-fixture-imports.test.ts`).
   Two graphs. As entries of stock's tsup graph the nine moved esbuild's split of stock's `dist` (#1893
   review: a Vite host requested runtime-js's `IP4D4YJM` after `LBYHC46O` and `FQTJ5Y35` at the program
@@ -403,16 +406,24 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   calls `installPreviewRouting` (`dist` +78 B, the same one chunk import; `dist/assets` +83, playground
   +89; its listeners in base's order, the preview prefix and token computed after the sync-fs
   listener, neither observable).
-  Cost: each graph has its own copy of what it uses (workbench 74 sources in both, shell 4, SW 14):
-  unpacked workbench +1.39 MB (js +363 KB, maps +961 KB, d.ts +62 KB), tarball +348 KB; shell +67 /
-  +16 KB; service-worker +204 / +53 KB. No check caps a package's size.
+  Cost: each graph has its own copy of what it uses (workbench 77 sources in both, shell 4, SW 14):
+  unpacked workbench +1.40 MB (js +367 KB, maps +969 KB, d.ts +62 KB), tarball +337 KB; shell +67 /
+  +15 KB; service-worker +204 / +53 KB. No check caps a package's size.
+  Proof they run: `tests/integration/packed/no-coi-parts.spec.ts` (packed lane), a host on the tarballs
+  composes a Worker and a service worker of all but `native-twins`, whose child part has no home yet.
+  A host's set is split otherwise than from sources (esbuild, owner / program / child files): 11 / 11 / 10
+  against 10 / 11 / 10, without zlib 11 / 11 / 10 against 9 / 10 / 9, with the command 13 / 15 / 13 against
+  12 / 16 / 14.
   Two copies in one realm: a composition takes every workbench and SW value from the parts' graph;
   stock's stage modules are no entries and stock's Worker entry exports nothing
-  (`check:no-coi-worker-entry`), so no host file mixes a stock stage with a part. Page realms load
-  stock's graph only (the parts are Worker and SW modules). A child takes one executor (one slot per
-  realm): `child-commands`' or `exec-commands`', each with its own `Replaced`. Open: a realm that runs
-  stock's Worker entry beside a part's dispatch starts two owners; one graph or two, nothing refuses
-  it by name (the dispatch's mark is redefined silently, kernel handlers are replaced). Stateful
+  (`check:no-coi-worker-entry`), so no host file mixes a stock stage with a part. A page has no use
+  for a part (they are Worker and SW modules): it loads stock's graph. A child takes one executor (one
+  slot per realm): `child-commands`' or `exec-commands`', each with its own `Replaced`, which
+  `runShFile`'s caller tells by `instanceof`: the part does not export its copy
+  (`exec-commands-entry.contract.test.ts`). Open: a realm that runs stock's Worker entry beside a
+  part's dispatch starts two owners; one graph or two, no early refusal by name: the mark is redefined
+  silently, kernel handlers are replaced, then the second fails at runtime-js's `runtime Worker
+  filesystem composition already set` (its state is one for both graphs). Stateful
   modules checked: `no-coi-owner-core.ts` (module state), `glue/shell-processes.ts` (`npmListeners`),
   `glue/install-stamp-authority.ts` (`authoritySequence`), SW `owner-resolver.ts` (`fallbackWarned`);
   classes: `workbench/errors.ts`, `package-acquisition-types.ts`, `dep-snapshot.ts`,

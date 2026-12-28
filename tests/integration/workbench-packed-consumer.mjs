@@ -351,21 +351,27 @@ async function assertExtractedWorkbench() {
   }
 }
 
-// Reads `dist`: after the build.
+// Reads `dist`: after the build. Of shell and service-worker their parts' entries: shell's
+// `child-commands.d.ts` declares a value (`Replaced`) its JS lacks, and stock's `dist` stays.
 async function assertDeclaredValues() {
-  const manifest = await readJson(resolve(workbenchRoot, 'package.json'));
-  const missingValues = declaredValuesMissing(
-    Object.values(manifest.publishConfig.exports)
-      .filter(({ types }) => types !== undefined)
-      .map((entry) => ({
-        types: resolve(workbenchRoot, entry.types),
-        js: resolve(workbenchRoot, entry.import),
-      })),
-  );
-  if (missingValues.length > 0) {
-    throw new Error(
-      `Packed Workbench types declare values its JS lacks: ${missingValues.join(', ')}`,
+  const entries = [];
+  for (const [name, prefix] of [
+    ['workbench', '.'],
+    ['shell', './internal/'],
+    ['service-worker', './internal/'],
+  ]) {
+    const root = resolve(repoRoot, 'packages', name);
+    const { publishConfig } = await readJson(resolve(root, 'package.json'));
+    const own = Object.entries(publishConfig.exports).filter(
+      ([subpath, { types }]) => subpath.startsWith(prefix) && types !== undefined,
     );
+    if (own.length === 0) throw new Error(`Packed ${name} publishes no entry under ${prefix}`);
+    for (const [, { types, import: js }] of own)
+      entries.push({ types: resolve(root, types), js: resolve(root, js) });
+  }
+  const missingValues = declaredValuesMissing(entries);
+  if (missingValues.length > 0) {
+    throw new Error(`Packed types declare values their JS lacks: ${missingValues.join(', ')}`);
   }
 }
 

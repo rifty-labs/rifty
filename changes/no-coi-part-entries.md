@@ -1,2 +1,3 @@
 - `sync-publish-config` `partsGraph`: a package's entries under that `dist` prefix are a tsup graph of their own (`tsup.parts.config.ts`, run after `tsup.config.ts`), so adding them leaves the other entries' `dist` byte for byte; workbench (`internal/no-coi`), shell and service-worker (`internal`).
 - `tests/integration/no-coi-fixture-imports.test.ts`: no-COI fixtures compose from package specifiers (but stock's two stage modules) and write no Worker dispatch of their own (no storage mark): `startNoCoiWorker`.
+- `tests/integration/packed/no-coi-parts.spec.ts` (packed lane): a host on the tarballs composes a Worker and a service worker from the parts' entries and runs them; the packed declared-values check reads shell's and service-worker's parts too.

@@ -22,7 +22,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./child-commands": "./src/child-commands.ts",
-    "./internal/exec-commands": "./src/exec-commands.ts"
+    "./internal/exec-commands": "./src/exec-commands-part.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
