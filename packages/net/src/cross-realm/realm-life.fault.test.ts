@@ -26,19 +26,41 @@ async function refusing(error: Error, times = 1) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('a lock refused as it was granted: a debugger had the page paused', () => {
-  it('is asked for again: the realm is held, a channel is held and seen, its end is told', async () => {
+  // Each asks for a lock of its own: a refusal another request met is not this one's.
+  it('is asked for again: the realm is held, a channel is held', async () => {
     const { life, refused } = await refusing(new Error(PAUSED), 2);
     await life.holdRealm();
     expect(life.realmIsHeld).toBe(true);
-    const name = `${life.REALM_LOCK_PREFIX}paused`;
-    const release = life.holdChannel(name);
-    await vi.waitFor(async () => expect(await life.channelHeld(name)).toBe(true));
-    const died = new Promise<void>((resolve) =>
-      life.onRealmDeath('paused', new AbortController().signal, resolve),
-    );
+    const release = life.holdChannel('fault:held');
+    // The lock is listed as held while it is refused too.
+    await vi.waitFor(() => expect(refused.get('fault:held')).toBe(2));
+    await vi.waitFor(async () => {
+      const { held } = await navigator.locks.query();
+      expect(held?.map(({ name }) => name)).toContain('fault:held');
+    });
     release();
-    await died;
-    expect([...refused.values()]).toEqual([2, 2]);
+  });
+
+  it('is asked for again: who answers on a channel is told at the first call', async () => {
+    const { life } = await refusing(new Error(PAUSED), 2);
+    expect(await life.channelHeld('fault:seen')).toBe(false);
+  });
+
+  it('is asked for again: a realm’s end is told', async () => {
+    const { life } = await refusing(new Error(PAUSED), 2);
+    await new Promise<void>((resolve) =>
+      life.onRealmDeath('gone', new AbortController().signal, resolve),
+    );
+  });
+
+  it('is asked for again under a fake clock of the program', async () => {
+    const { life } = await refusing(new Error(PAUSED));
+    vi.useFakeTimers();
+    try {
+      expect(await life.channelHeld('fault:clock')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is a port’s: `listen` has it, and is not told twice', async () => {
@@ -53,19 +75,25 @@ describe('a lock refused as it was granted: a debugger had the page paused', () 
   });
 
   it('is not asked for again once its wait is over', async () => {
-    const { life } = await refusing(new Error(PAUSED), Number.POSITIVE_INFINITY);
-    const over = new AbortController();
-    const taken = vi.fn();
-    life.takePortLock(4392, over.signal, taken);
-    await vi.waitFor(() =>
-      expect(vi.mocked(navigator.locks.request).mock.calls.length).toBeGreaterThan(1),
-    );
-    over.abort();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const asked = vi.mocked(navigator.locks.request).mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(vi.mocked(navigator.locks.request).mock.calls.length).toBe(asked);
-    expect(taken).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      const { life } = await refusing(new Error(PAUSED), Number.POSITIVE_INFINITY);
+      const { mock } = vi.mocked(navigator.locks.request);
+      const over = new AbortController();
+      const taken = vi.fn();
+      life.takePortLock(4392, over.signal, taken);
+      await vi.waitFor(() => expect(mock.calls.length).toBeGreaterThan(1));
+      over.abort();
+      await vi.waitFor(() =>
+        expect(mock.settledResults.at(-1)?.value).toMatchObject({ name: 'AbortError' }),
+      );
+      const asked = mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10);
+      expect(mock.calls.length).toBe(asked);
+      expect(taken).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

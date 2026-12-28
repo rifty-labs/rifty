@@ -19,6 +19,9 @@ const locks: LockManager | undefined = globalThis.navigator?.locks;
 /** Whether this host has the locks a realm's life is told by. */
 export const REALM_LOCKS = locks !== undefined;
 
+// Now: a program may put a clock of its own in its place (a test's fake timers).
+const { setTimeout: hostTimeout } = globalThis;
+
 const PAUSED = /The provided callback is no longer runnable\.$/;
 /**
  * Chromium refuses a lock it grants while a debugger has the page paused: at a breakpoint, and as
@@ -35,7 +38,7 @@ async function request<T>(
       return (await locks?.request(name, options, granted)) as T;
     } catch (error) {
       if (!(error instanceof Error && PAUSED.test(error.message))) throw error;
-      await new Promise((over) => setTimeout(over));
+      await new Promise((over) => hostTimeout(over));
     }
 }
 

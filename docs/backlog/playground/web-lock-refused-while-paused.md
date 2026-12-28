@@ -19,5 +19,6 @@ By reading, not run:
 
 - `openWorkbench` (`rifty:workbench:v1`): `openWorkbench()` rejects with that error; a second call can succeed.
 - `checkSandboxSupport`: `page-locks` is reported as failed in a browser that has the locks.
-- `repositoryTurn`, `freeRepositoryTurn`: a git write fails with that error. They run in a Worker or on a page,
-  whether a Worker's pause does the same is not known.
+- `repositoryTurn`, `freeRepositoryTurn`: a git write would fail with that error on a page. The callers found run in
+  a Worker, and none was refused there (one run without rifty: 0 of 22 660 beside `window.open`, breakpoints of the
+  page and of the Worker, `alert()`; of the page's 600 of 1990 beside `window.open`).
