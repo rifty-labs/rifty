@@ -26,7 +26,7 @@ Without COI the measurement did not end: a bare `net.Server` of another process 
 
 Differs from Node now, and would not then (review of ADR-0736):
 
-- a GET flushed (`flushHeaders()`) and not ended is at its server only with `end()`: until then a body may come;
+- a request without `Content-Length` or chunks that has begun a body (`write('')`; flushed with `setDefaultHeaders: false` and a method that has one) reaches `'end'` at its server only with the client's `end()`: until then a byte may come, which is a `400`. A turn's wait instead of `end()` makes that `400` a race between processes;
 - `destroy()` in an `'information'` listener drops the heads that came with that one;
 - `writeContinue(cb)`: in one process the client's `'continue'` comes before `cb`;
 - of a raw answer: bytes past its end, lines ended by LF alone, what follows a `100` of HTTP/1.0 are not refused; a `101` of HTTP/1.0 is no `'upgrade'`;

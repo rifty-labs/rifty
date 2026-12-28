@@ -40,7 +40,7 @@ const errorOf = ({ name, code, message }) =>
 
 async function ask(
   name,
-  { act, limit = 2_000, onContinue, body, write, parts, flushed, ...options } = {},
+  { act, limit = 2_000, onContinue, body, write, parts, flushed, held, ...options } = {},
 ) {
   if (outside && !/^(path|method|body|status|expect)/.test(name)) return;
   const told = await new Promise((done) => {
@@ -61,6 +61,7 @@ async function ask(
         : { ...options.headers, ...((act || outside) && { 'x-do': doing }) };
       const asked = { host, port, agent: false, path: '/', ...options, headers };
       req = http.request(asked, (res) => {
+        if (held) req.end();
         let text = '';
         res.setEncoding('latin1').on('data', (part) => {
           text += part;
@@ -93,6 +94,7 @@ async function ask(
         over(`connect ${res.statusCode} ${head}`);
       });
       req.on('error', (error) => over(errorOf(error)));
+      if (held) return req.flushHeaders();
       if (flushed) {
         req.flushHeaders();
         Object.assign(req, flushed);
@@ -116,6 +118,9 @@ await ask('path OPTIONS *', { method: 'OPTIONS', path: '*' });
 const METHODS = 'TRACE get patch PROPFIND M-SEARCH QUERY TRACK FOO HEAD OPTIONS DELETE';
 for (const method of METHODS.split(' ')) await ask(`method ${method}`, { method });
 await ask('method flushed', { method: 'POST', flushed: { method: 'PATCH', path: '/new' } });
+// Ended by its answer only: a head without a body is a whole request.
+for (const method of ['GET', 'HEAD', 'DELETE']) await ask(`held ${method}`, { method, held: true });
+await ask('held POST', { method: 'POST', held: true, headers: { 'Content-Length': 0 } });
 http.METHODS.push('FOO');
 http.METHODS.splice(http.METHODS.indexOf('PUT'), 1);
 await ask('method FOO made known', { method: 'FOO' });
