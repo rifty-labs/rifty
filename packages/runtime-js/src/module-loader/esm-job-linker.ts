@@ -1,6 +1,7 @@
 import { getLineInfo, parse } from 'acorn';
 import { setFatalPlace } from '../builtins/fatal-source.ts';
 import { missingExportError } from '../builtins/node-members/index.ts';
+import type { Asked } from '../builtins/node-members/link-error.ts';
 import { getSourceMapsSupport } from '../source-maps/index.ts';
 import { magicComment } from '../source-maps/mapping-url.ts';
 import { WHOLE_NAMESPACE } from './esm-declaration-plan.ts';
@@ -147,13 +148,6 @@ function resolveLinkedExport(
   return starResolution;
 }
 
-interface Asked {
-  readonly specifier: string;
-  readonly imported: string;
-  readonly local?: string;
-  readonly exported?: string;
-}
-
 function resolveAsked(
   job: EsmJob,
   { specifier, imported }: Asked,
@@ -163,29 +157,6 @@ function resolveAsked(
   return child
     ? resolveLinkedExport(child, imported, deps, new Set())
     : resolveNonEsmExport(job, specifier, imported, deps);
-}
-
-/** Where V8 throws for a missing name: past every module that only hands it on by name. */
-function originOf(from: EsmJob, first: Asked, deps: EsmLoaderDeps): [EsmJob, Asked] {
-  const seen = new Set<Asked>();
-  let job = from;
-  let asked = first;
-  while (!seen.has(asked)) {
-    seen.add(asked);
-    const { imported } = asked;
-    const child = linkedDependencyJob(job, asked.specifier, deps);
-    const linked = child?.prepared?.transformed.linkedExports;
-    if (!child || !linked) return [job, asked];
-    const own = linked.localExports.find((each) => each.exported === imported)?.local;
-    const next =
-      own === undefined
-        ? linked.namedReexports.find((each) => each.exported === imported)
-        : linked.importBindings.find((each) => each.local === own);
-    if (!next) return [job, asked];
-    job = child;
-    asked = next;
-  }
-  return [from, first];
 }
 
 /** Every name a module asks of another, its dependencies' first: whose failure V8 tells. */
@@ -211,20 +182,15 @@ function checkNames(job: EsmJob, root: EsmJob, deps: EsmLoaderDeps, seen: Set<Es
   }
   first ??= namedReexports.find(missing);
   if (!first) return;
-  const [origin, asked] = originOf(job, first, deps);
-  const { source, resolved } = origin.prepared ?? prepared;
-  const byImport = root.mode === 'async';
-  const { error, place, finish } = missingExportError({
-    ...asked,
-    source,
-    url: magicComment(source, 'sourceURL', 'module') ?? moduleUrl(resolved),
-    ambiguous: resolveAsked(origin, asked, deps) === AMBIGUOUS_EXPORT,
-    byImport,
-    advised:
-      byImport &&
-      !getSourceMapsSupport().enabled &&
-      isCommonJs(preparedDependency(root, asked.specifier)),
-    acorn: { parse, getLineInfo },
+  const { error, place, finish } = missingExportError(job, first, root, {
+    childOf: (from, specifier) => linkedDependencyJob(from, specifier, deps),
+    isAmbiguous: (from, asked) => resolveAsked(from, asked, deps) === AMBIGUOUS_EXPORT,
+    moduleUrl,
+    magicComment,
+    getSourceMapsSupport,
+    isTypeScriptFile,
+    parse,
+    getLineInfo,
   });
   if (finish) unfinished.set(error, finish);
   else setFatalPlace(error, place);
@@ -235,24 +201,14 @@ type Finish = NonNullable<ReturnType<typeof missingExportError>['finish']>;
 const unfinished = new WeakMap<object, Finish>();
 // Captured: guest code may have replaced them by the time an `import()` fails.
 const { apply } = Reflect;
-const { get, delete: forget } = WeakMap.prototype;
+const { get } = WeakMap.prototype;
 
 /**
  * A link error as `import()` rejects with it. Call it behind an `await`, as Node links: V8 then has
  * the program's `at async …` frames.
  */
 export function finishLinkError(error: unknown): void {
-  const finish: Finish | undefined = apply(get, unfinished, [error]);
-  if (!finish) return;
-  apply(forget, unfinished, [error]);
-  finish(finishLinkError);
-}
-
-/** Node's `ModuleWrap.isCommonJS`: not a TypeScript file. */
-function isCommonJs(dependency: PreparedDependency | undefined): boolean {
-  if (dependency?.resolved.kind !== 'cjs') return false;
-  const { id, hooked, written } = dependency.resolved;
-  return written === undefined && (hooked !== undefined || !isTypeScriptFile(id));
+  (apply(get, unfinished, [error]) as Finish | undefined)?.(finishLinkError);
 }
 
 function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
