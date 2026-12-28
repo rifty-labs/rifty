@@ -1,5 +1,5 @@
-// Runs `node --watch` as a child, edits its files and prints what it did, without times: the same text
-// from Node and from rifty. `node drive.cjs <scenario>…`
+// Runs `node --watch` as a child, edits its files and prints what it did, without times, as strings (a
+// terminal colours other values): the same text from Node and from rifty. `node drive.cjs <scenario>…`
 const { spawn, execFile, fork } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -95,10 +95,7 @@ const scenarios = {
     console.log(seen.join('\n'));
     console.log(said().split('\n').slice(0, 3).join('\n'));
     console.log(
-      'restarts',
-      out.split('Restarting').length - 1,
-      'EADDRINUSE',
-      /EADDRINUSE/.test(out),
+      `restarts ${out.split('Restarting').length - 1} EADDRINUSE ${/EADDRINUSE/.test(out)}`,
     );
     console.log(await stop('SIGTERM'), await get());
   },
@@ -146,7 +143,7 @@ setInterval(() => {}, 1e3); console.log('> up');`;
     await until('> up');
     console.log('its own exit code', await stop('SIGINT'));
     watch(['--watch', '--watch-kill-signal=NOPE', 'own.cjs']);
-    console.log('no such signal', await until('Unknown signal: NOPE'));
+    console.log(`no such signal ${await until('Unknown signal: NOPE')}`);
   },
   /** `--watch-path`, env files, stdin, a watcher that is itself a fork. */
   async options() {
@@ -220,11 +217,11 @@ ${threads ? "new (require('node:worker_threads').Worker)('./body.cjs');" : ''}`,
     watch(['--watch', '-r', './pre.cjs', 'all.cjs']);
     await until('Completed');
     for (const [file, text] of Object.entries(files))
-      if (file !== 'read.txt') console.log(file, await edit(file, `${text} `, 'Completed'));
+      if (file !== 'read.txt') console.log(`${file} ${await edit(file, `${text} `, 'Completed')}`);
     const times = out.split('Restarting').length;
     fs.writeFileSync('read.txt', '2');
     await wait(1500);
-    console.log('read.txt', out.split('Restarting').length > times);
+    console.log(`read.txt ${out.split('Restarting').length > times}`);
     console.log(await stop('SIGTERM'));
   },
 };
