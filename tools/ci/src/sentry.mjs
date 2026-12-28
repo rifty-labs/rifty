@@ -2,7 +2,7 @@
 // rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
 // tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
 // A test id is filed only once a queue candidate, a push or a ready PR's full run reds it too, or its
-// issue is open (`filesOn`): two PRs breaking one test are each other's other tree, never a flake. A red on a push
+// issue is open (`FILED_ON`, `loneRed`): two PRs breaking one test are each other's other tree, never a flake. A red on a push
 // to main is filed at its first sighting: no PR's run or ejection answers for it.
 // Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
@@ -41,21 +41,26 @@ const unsharded = (/** @type {string} */ name) => name.replace(/\s*\(.*$/, '');
 const laneOf = (/** @type {JobX} */ j) => unsharded(j.lane);
 const NIGHTLY = 'nightly';
 /** Runs whose red lets a test id be filed: not a draft's (`pull_request` runs prove each other: two
- * PRs breaking one pin; a probe runs a PR head). A ready PR's full run counts when the red is its
- * only red job (ADR-0588 correction 2026-12-28b): no candidate runs a browser lane any more, so a
- * flake seen on PR runs alone would hold each of them; a broken bundle reds many jobs. Any verdict:
- * a first sighting is `no-reexec` until a later tree repeats it. */
-const filesOn = (/** @type {RunX} */ r) =>
-  r.event === 'merge_group' ||
-  r.event === 'push' ||
-  (r.event === 'pull_request' && r.heavy && r.redTestJobs.length === 1);
+ * PRs breaking one pin; a probe runs a PR head). Any verdict: a first sighting is `no-reexec` until
+ * a later tree repeats it. */
+const FILED_ON = new Set(['merge_group', 'push']);
+/** A ready PR's full run counts too when one test is its whole red (ADR-0588 correction
+ * 2026-12-28b): no candidate runs a browser lane any more, so a flake seen on PR runs alone would
+ * hold each of them. Its gate concluded: the only red of a cancelled run may be the first of many
+ * (130 ids in the one red job of run 51448038909, 2026-12-24).
+ * @param {RunX} r @param {Red[]} reds */
+const loneRed = (r, reds) =>
+  r.event === 'pull_request' &&
+  r.heavy &&
+  r.attempts.some((a) => a.gate === 'failure') &&
+  reds.filter((x) => x.run === r).flatMap((x) => (x.ids?.length ? x.ids : [null])).length === 1;
 
 /**
  * Classify the reds of the window ending at `to` and return the occurrences in scope: run `runId`'s
  * reds, or with `all` every gating run's (reconcile: a run the sentry missed is filed by the next).
  * Evidence is always the whole window; a fork's run is neither filed nor evidence (its log is the
  * fork's text). A test id red by `classifyReds` on a tree without the diff is filed when, in the
- * window, it is red on a `filesOn` run too or `open` says its issue is open; else listed.
+ * window, it is red on a `FILED_ON` run or as a `loneRed` too, or `open` says its issue is open; else listed.
  * @param {Source} source
  * @param {{ repo: string, to: string, runId: number, all: boolean, open?: (sig: string) => boolean }} o
  * @returns {Promise<Collected>}
@@ -100,7 +105,8 @@ export async function collect(source, { repo, to, runId, all, open = () => false
   for (const p of parts)
     if (p.id !== null) redOn.set(p.id, [...(redOn.get(p.id) ?? []), p.red.run]);
   const filedOn = (/** @type {string} */ id) =>
-    open(`test:${id}`) || (redOn.get(id) ?? []).some(filesOn);
+    open(`test:${id}`) ||
+    (redOn.get(id) ?? []).some((r) => FILED_ON.has(r.event) || loneRed(r, all_));
   /** the other runs an unfiled id is red on: where an agent looks */
   const elsewhere = (/** @type {string} */ id, /** @type {RunX} */ run) =>
     [...new Map((redOn.get(id) ?? []).map((r) => [r.id, r])).values()]
@@ -158,7 +164,7 @@ export async function collect(source, { repo, to, runId, all, open = () => false
       rows.push({
         ...base(run, job),
         what: id,
-        outcome: `not filed: red on PR runs only (no queue candidate or push red in the window, no open issue); also red on ${elsewhere(id, run)}`,
+        outcome: `not filed: red on PR runs only (no queue candidate or push red, no full run with this one red test in the window, no open issue); also red on ${elsewhere(id, run)}`,
       });
       continue;
     }

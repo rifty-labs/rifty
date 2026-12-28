@@ -213,7 +213,7 @@ function world() {
     ];
     source.commit = async (x: string) => (x === sha ? { sha, date: t(h), parents } : commit(x));
   };
-  return { run, nightly, source, logs, mergeBases, mainMoved };
+  return { run, nightly, source, jobs, logs, mergeBases, mainMoved };
 }
 
 const vitest = (...ids: string[]) =>
@@ -614,7 +614,7 @@ describe('flake-sentry: a test id red on PR runs only', () => {
     const c = await go(w, b1, true);
     expect(c.occurrences).toEqual([]);
     expect(outcome(c, b1)).toBe(
-      `not filed: red on PR runs only (no queue candidate or push red in the window, no open issue); also red on run ${b2} (pull_request · b2), run ${b3} (pull_request · b3)`,
+      `not filed: red on PR runs only (no queue candidate or push red, no full run with this one red test in the window, no open issue); also red on run ${b2} (pull_request · b2), run ${b3} (pull_request · b3)`,
     );
     expect(outcome(c, b2)).toMatch(new RegExp(`^not filed: red on PR runs only .*run ${b1} `));
   });
@@ -645,7 +645,7 @@ describe('flake-sentry: a test id red on PR runs only', () => {
   // A ready PR's full run stands where the candidate did (ADR-0588 correction 2026-12-28b): no
   // candidate runs a browser lane, so a flake seen on PR runs alone would hold each of them.
   const browser = (...ids: string[]) => ({ 'browser-unit-chromium (3)': vitest(...ids) });
-  it("is filed once it is the only red job of a ready PR's full run and red on another tree", async () => {
+  it("is filed once it is the whole red of a ready PR's full run and red on another tree", async () => {
     const w = world();
     const b2 = w.run('p2', 'b2', 1, browser(X));
     const b1 = w.run('p1', 'b1', 5, browser(X));
@@ -657,14 +657,28 @@ describe('flake-sentry: a test id red on PR runs only', () => {
     expect((await go(one, own, true)).occurrences).toEqual([]);
   });
 
-  it('is not filed off full runs with several red jobs: two broken bundles prove each other', async () => {
-    const w = world();
-    const wide = { ...browser(X), 'browser-unit-chromium (4)': vitest('tests/a.spec.ts > other') };
-    w.run('p2', 'b2', 1, wide);
-    const b1 = w.run('p1', 'b1', 5, wide);
-    const c = await go(w, b1, true);
-    expect(c.occurrences).toEqual([]);
-    expect(outcome(c, b1)).toMatch(/^not filed: red on PR runs only/);
+  // 2026-12-24: 130 issues, one red job with 130 ids in a run cancelled before its gate
+  it('is not filed off full runs red on more than one test, or cut before their gate', async () => {
+    const other = 'tests/a.spec.ts > other';
+    const twoJobs = { ...browser(X), 'browser-unit-chromium (4)': vitest(other) };
+    for (const [what, reds, cut] of [
+      ['two red jobs', twoJobs, false],
+      ['two ids in one job', browser(X, other), false],
+      ['a second red job with no id', { ...browser(X), 'e2e-deploy': 'crashed' }, false],
+      ['cancelled before its gate', browser(X), true],
+    ] as const) {
+      const w = world();
+      const runs = [w.run('p2', 'b2', 1, reds), w.run('p1', 'b1', 5, reds)];
+      if (cut)
+        for (const r of runs)
+          for (const j of w.jobs.get(r) ?? []) if (j.name === 'CI gate') j.conclusion = 'cancelled';
+      const c = await go(w, runs[1] as number, true);
+      expect(
+        c.occurrences.filter((o: { sig: string }) => o.sig.startsWith('test:')),
+        what,
+      ).toEqual([]);
+      expect(outcome(c, runs[1] as number), what).toMatch(/^not filed: red on PR runs only/);
+    }
   });
 
   it('is not filed off a PR-caused queue red that no other tree shows', async () => {

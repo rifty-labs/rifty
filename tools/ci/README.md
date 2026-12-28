@@ -89,8 +89,8 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 after every CI run that is not green: every red test job of the 7-day window, classified per failing
 test id by `classifyReds` above (a push to `main`'s red counts at its first sighting), opens or bumps one public issue per non-PR signature (label
 `flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). A test id is filed only
-once it is red in the window too on a `merge_group` or `push` run, or as the only red job of a ready
-PR's full run (any verdict), or its issue is open (`src/sentry.mjs` `filesOn`; one issue list per
+once it is red in the window too on a `merge_group` or `push` run, or as the one red test of a ready
+PR's concluded full run (any verdict), or its issue is open (`src/sentry.mjs` `FILED_ON`, `loneRed`; one issue list per
 run, read first): other PR runs prove each other when two PRs break one test; their reds are listed `not filed: red on PR runs only`, naming
 the other runs. Gating = `pull_request`,
 `merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);

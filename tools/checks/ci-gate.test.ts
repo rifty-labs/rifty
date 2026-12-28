@@ -491,7 +491,7 @@ describe('CI gate reducer', () => {
         'no-coi-chromium',
         'browser-floor-chromium',
       ];
-      const run = async (red?: string) => {
+      const run = async (red?: string, over: Record<string, string> = {}) => {
         const results = Object.fromEntries(
           wired.map(([env, job]) => [
             env,
@@ -506,6 +506,7 @@ describe('CI gate reducer', () => {
           BROWSER_PROOF: '8',
           TEST_IDS_DIR: root,
           ...results,
+          ...over,
         };
         return new Promise<{ code: unknown; errors: string[] }>((ok) =>
           execFile(
@@ -521,6 +522,14 @@ describe('CI gate reducer', () => {
         );
       };
       expect(await run()).toEqual({ code: 0, errors: [] });
+      // the same lanes as a PR's run: a draft's gate is green, a ready PR's names what never ran
+      const asPr = { EVENT: 'pull_request', BROWSER_PROOF: '', PACKED_RESULT: 'skipped' };
+      const statics = { LINT_RESULT: 'success', STATIC_QUEUE_RESULT: 'skipped' };
+      const draft = await run('', { ...asPr, ...statics, ACTION: 'synchronize' });
+      expect(draft).toEqual({ code: 0, errors: [] });
+      const ready = await run('', { ...asPr, ...statics, ACTION: 'ready_for_review' });
+      expect(ready.code).toBe(1);
+      expect(ready.errors.filter((e) => e.endsWith("expected 'success'"))).toHaveLength(6);
       expect(wired.map(([, job]) => job)).toHaveLength(11);
       const runs = await Promise.all(wired.map(async ([, job]) => [job, await run(job)] as const));
       for (const [job, { code, errors }] of runs) {
