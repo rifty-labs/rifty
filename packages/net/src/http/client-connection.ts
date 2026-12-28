@@ -344,16 +344,32 @@ type WriteCallback = (err?: Error) => void;
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
   #socket: ClientSocket | null = null;
+  #batch: { error?: Error } | null = null;
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
-  add(callback: WriteCallback): void {
-    // With nothing waiting, what a `'connect'` listener writes is its caller's own.
-    if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
-    if (this.#held) this.#held.push(callback);
-    else deferTask(callback);
+  add(callback: WriteCallback, socket: ClientSocket, torn: () => Error | undefined): void {
+    // With nothing waiting, what a listener writes once the connection stands is its caller's own.
+    if (!this.held && connected.has(socket)) this.#held = null;
+    if (this.#held) {
+      this.#held.push(callback);
+      return;
+    }
+    this.#batch ??= this.#cork(torn);
+    const batch = this.#batch;
+    deferTask(() => callback(batch.error));
+  }
+
+  /** `connectionCorkNT`: what is written in one tick leaves after it, or not at all. */
+  #cork(torn: () => Error | undefined): { error?: Error } {
+    const batch: { error?: Error } = {};
+    deferTask(() => {
+      this.#batch = null;
+      batch.error = torn();
+    });
+    return batch;
   }
 
   /**

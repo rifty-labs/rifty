@@ -457,11 +457,10 @@ export class Socket extends ClientSocket {
   }
 
   #handshaken(): void {
-    if (!this.destroyed) {
-      this.secureConnecting = false;
-      certificateAsked(this);
-      this.emit('secureConnect');
-    }
+    if (this.destroyed) return;
+    this.secureConnecting = false;
+    certificateAsked(this);
+    this.emit('secureConnect');
     if (this.#secured) responseTick(this.#secured);
     this.#secured = undefined;
   }
@@ -664,7 +663,10 @@ export class Socket extends ClientSocket {
   }
 
   protected override cancel(): boolean {
-    return this.#pipe?.cancel() ?? false;
+    const waiting = this.#secured;
+    this.#secured = undefined;
+    waiting?.();
+    return !!waiting || (this.#pipe?.cancel() ?? false);
   }
 
   #load(): Promise<Wire> {

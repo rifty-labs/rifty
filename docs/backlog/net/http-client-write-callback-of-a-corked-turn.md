@@ -16,6 +16,8 @@ code: [packages/net/src/http/client-request.ts, packages/net/src/http/agent.ts]
   turn, one `writev` goes out in `end()`, and `cb` runs in the store of `end()`. rifty: in that of `write()`.
 - `write('x')`, then `setImmediate(() => S.run('ender', () => req.end()))` beside the request: Node has connected
   before that immediate, `'finish'` runs in `ender`. rifty connects a timer later: the request's store.
+- `write('a', cb)` before the connection, `req.destroy()` in a `'connect'` listener: Node calls `cb` with `ERR_SOCKET_CLOSED`
+  before the request's `'error'`. rifty: with `ERR_SOCKET_CLOSED_BEFORE_CONNECTION` after its `'close'`.
 
 ## Question
 

@@ -253,6 +253,39 @@ const life: [string, string][] = [
       if (!s.secureConnecting) s.destroy();
     })();`,
   ]),
+  ...['', 'req.destroy();'].flatMap((stop) =>
+    [
+      ['secureConnect', '{ ...to, agent: false }', "s.on('secureConnect', send)"],
+      [
+        "'socket' of a connection already secure",
+        '{ ...to, createConnection: (o, done) => { const s = tls.connect(o, () => done(null, s)); } }',
+        'send()',
+      ],
+    ].map(([when, options, then]): [string, string] => [
+      `the first write at ${when}, then ${stop || 'nothing'}`,
+      `als.run('request', () => {
+        const req = https.request({ ...${options}, method: 'POST' }, answered);
+        req.on('error', (e) => print('error', e.code, als.getStore()));
+        const send = () => als.run('send', () => {
+          req.write('x', (e) => print('written', e?.code, als.getStore()));
+          req.end(() => print('ended', als.getStore()));
+          ${stop}
+        });
+        req.on('socket', (s) => ${then});
+      });`,
+    ]),
+  ),
+  ...['process.nextTick(end)', 'queueMicrotask(end)', 'end()'].flatMap((how) =>
+    ['s.destroy()', "s.destroy(new Error('stop'))"].map((stop): [string, string] => [
+      `a socket of its own, a write waiting for the handshake, ${stop} by ${how}`,
+      `const s = tls.connect(to, () => print('callback'));
+      s.on('error', (e) => print('error', e.code || e.message));
+      s.on('close', () => print('close'));
+      const end = () => { ${stop}; };
+      s.on('connect', () => ${how});
+      als.run('write', () => s.write('GET / HTTP/1.1\\r\\nHost: ' + to.host + '\\r\\n\\r\\n', (e) => print('written', e?.code, als.getStore())));`,
+    ]),
+  ),
   [
     'a socket of its own, destroyed at connect',
     `const s = tls.connect(to, () => print('callback'));

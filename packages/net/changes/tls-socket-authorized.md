@@ -5,3 +5,5 @@
 - `tls.connect`'s socket emits `'connect'` and `'secureConnect'` on two turns, as in Node: a program that awaited the first missed the second.
 - A request destroyed in `'secureConnect'` has its `'finish'`, the callbacks of `write()` (`EBADF`) and `end()` before its error, as in Node.
 - The socket of an `https` request, and an upgraded `wss:` one, is `encrypted`.
+- What a request writes in `'secureConnect'`, or on a connection already secure, is told in the writer's async context and without a false `EBADF` when the request is destroyed at once. A `write()` whose request is destroyed in the same tick gets `ERR_STREAM_DESTROYED`, as in Node; its callback did not come, nor did that of a write sent before the destroy.
+- `tls.connect`: a write that waits for the handshake is told `ECANCELED` before `'close'`, not after.

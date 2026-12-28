@@ -100,7 +100,7 @@ export function peerEOF(socket: Duplex): void {
   socket.read(0);
 }
 
-/** Sockets whose `'connect'` is out, until the writes that waited for it are told. */
+/** Sockets whose `'connect'`, or `'secureConnect'`, is out, until the writes that waited for it are told. */
 export const connected = new WeakSet<object>();
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
@@ -392,6 +392,7 @@ export class TlsExchange extends ClientSocket {
     if (!this.secureConnecting || this.destroyed) return;
     this.secureConnecting = false;
     certificateAsked(this);
+    connected.add(this);
     this.emit('secureConnect');
   }
   static {
