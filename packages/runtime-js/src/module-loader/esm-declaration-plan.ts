@@ -22,7 +22,6 @@ export interface TransformHelperNames {
   readonly dynamicImport: string;
   readonly importStatic: string;
   readonly slots: string;
-  readonly rebuildExports: string;
   readonly importMeta: string;
   readonly importMetaUrl: string;
   readonly metaDirname: string;
@@ -457,7 +456,7 @@ function handleReExportNamed(
     const local = exportName(specifier.local);
     lines.push(defineExport(helpers, stringLiteral(exported), `${ns}[${stringLiteral(local)}]`));
   }
-  lines.push(`${helpers.rebuildExports}(); }`);
+  lines.push('}');
   edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
@@ -473,7 +472,6 @@ function handleExportNamed(
     for (const name of collectDeclarationNames(declaration)) {
       trailing.push(defineExport(helpers, stringLiteral(name), name));
     }
-    trailing.push(`${helpers.rebuildExports}();`);
     exportAround(node, declaration, edits, '', `;${trailing.join(' ')}`);
     return;
   }
@@ -486,7 +484,6 @@ function handleExportNamed(
     const reference = imported ? renderImportBinding(imported) : local;
     lines.push(defineExport(helpers, stringLiteral(exported), reference));
   }
-  lines.push(`${helpers.rebuildExports}();`);
   edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
 }
 
@@ -503,13 +500,8 @@ function handleExportDefault(
       ? (declaration.id?.name ?? anonymousName)
       : undefined;
   if (name !== undefined) {
-    exportAround(
-      node,
-      declaration,
-      edits,
-      '',
-      `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
-    );
+    // `instantiationBody` has defined the export as a read of `name`.
+    exportAround(node, declaration, edits, '', ';');
     if (name !== anonymousName || declaration.type !== 'FunctionDeclaration') return;
     // The name after `async`, `function`, `*`.
     let end = declaration.start;
@@ -528,7 +520,7 @@ function handleExportDefault(
     declaration,
     edits,
     `${helpers.slots}.default = (${named ? '{ default: (' : ''}`,
-    `${named ? ') }).default' : ')'}; ${helpers.rebuildExports}();`,
+    `${named ? ') }).default' : ')'};`,
   );
 }
 
@@ -557,12 +549,12 @@ function handleExportAll(
 ): void {
   if (node.exported) {
     const exportedName = exportName(node.exported);
-    const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); ${defineExport(helpers, stringLiteral(exportedName), ns)} ${helpers.rebuildExports}(); }`;
+    const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); ${defineExport(helpers, stringLiteral(exportedName), ns)} }`;
     edits.push({ start: node.start, end: node.end, text });
     return;
   }
-  const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${defineExport(helpers, '__k', `${ns}[__k]`)} ${helpers.rebuildExports}(); }`;
-  edits.push({ start: node.start, end: node.end, text });
+  // The linker has given the module these names.
+  edits.push({ start: node.start, end: node.end, text: ';' });
 }
 
 function collectDeclarationNames(declaration: Node): string[] {

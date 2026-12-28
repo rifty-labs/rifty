@@ -26,7 +26,6 @@ const HELPER_KEYS: readonly (keyof TransformHelperNames)[] = [
   'dynamicImport',
   'importStatic',
   'slots',
-  'rebuildExports',
   'importMeta',
   'importMetaUrl',
   'metaDirname',
