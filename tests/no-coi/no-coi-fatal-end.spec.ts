@@ -19,6 +19,8 @@ interface Step {
   readonly during?: string;
   /** `runtime.eval` begun before the line, awaited after it. */
   readonly beside?: string;
+  /** `runBin` of this program. */
+  readonly bin?: string;
   readonly restart?: true;
 }
 interface Seen {
@@ -72,6 +74,11 @@ function rifty(
           if (step.restart) {
             const report = await sandbox.restart({ preview: { src: '' } });
             seen.push({ stdout: JSON.stringify(report.unflushedWrites), stderr: '' });
+          } else if (step.bin) {
+            const bin = { cwd: '/p', binPath: `/p/node_modules/.bin/${step.bin}`, args: [] };
+            const launcher = `#!/usr/bin/env node\nimport('../../${step.bin}');\n`;
+            await sandbox.fs.writeFile(bin.binPath, launcher);
+            seen.push({ ...(await sandbox.toolchain.runBin(bin)), stdout: '', stderr: page });
           } else if (step.eval) {
             const stdout = await evaluate(step.eval);
             seen.push({ stdout, stderr: page });
@@ -259,6 +266,64 @@ test("the shell's own commands go on behind it", async ({ page }) => {
   expect(seen.map(asNative)).toEqual(native(files, [line, status]));
 });
 
+test('the next `node` of the line runs once the `await` has settled', async ({ page }) => {
+  const guard = (then: string) => `const guard = setTimeout(() => process.exit(3), 400);
+${then}await new Promise((resolve) => setTimeout(resolve, 20));
+console.log('done');
+`;
+  const files = {
+    'chain.mjs': `const main = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  process.exit(0);
+};
+await main();
+`,
+    'guard.mjs': guard(''),
+    'unref.mjs': guard('guard.unref();\n'),
+    'b.mjs': "console.log('b');",
+  };
+  const lines = ['chain', 'guard', 'unref'].flatMap((name) => [
+    `node ${name}.mjs && node b.mjs; echo $?`,
+    `node ${name}.mjs; echo $?; node b.mjs`,
+  ]);
+  const seen = await run(page, files, lines);
+  expect(seen.map(asNative)).toEqual(native(files, lines));
+});
+
+test('before it has, the next `node` of the line fails by name; a command of its own runs', async ({
+  page,
+}) => {
+  const files = {
+    'a.mjs': 'setTimeout(() => process.exit(0), 20); await new Promise(() => {});',
+    'b.mjs': "console.log('b');",
+    'package.json': '{ "scripts": { "prex": "node a.mjs", "x": "node b.mjs" } }',
+  };
+  const seen = await rifty(page, files, [
+    { line: 'node a.mjs && node b.mjs' },
+    { line: 'node b.mjs' },
+    { line: 'node a.mjs; node b.mjs; echo $?' },
+    { line: 'npm run -s x' },
+    { bin: 'a.mjs' },
+    { bin: 'b.mjs' },
+    { line: 'node b.mjs' },
+  ]);
+  // Node: `b`, 0 each. The realm cannot end the first one's code: compat/process.md.
+  expect(seen.map(asNative)).toEqual([
+    { exitCode: 1, stdout: '' },
+    { exitCode: 0, stdout: 'b\n' },
+    { exitCode: 0, stdout: '1\n' },
+    { exitCode: 1, stdout: '' },
+    { exitCode: 0, stdout: '' },
+    { exitCode: 0, stdout: '' },
+    { exitCode: 0, stdout: 'b\n' },
+  ]);
+  for (const refused of [seen[0], seen[2], seen[3]])
+    expect(refused?.stderr).toMatch(
+      /no-coi\.nodeAfterLiveExit.*a top-level await still pending.*cross-origin isolation/,
+    );
+  expect(seen[5]?.stderr).toContain('b\n');
+});
+
 test('what it wrote before stands, on disk too; its port goes with it', async ({ page }) => {
   const port = await freePort();
   const files = {
@@ -376,4 +441,17 @@ test('a late error of a program that ended ends no line', async ({ page }) => {
   ]);
   const seen = await run(page, files, lines);
   expect(seen.map(asNative)).toEqual(native(files, lines));
+  // `runBin` ends its program the same way.
+  const bins = await rifty(page, files, [
+    { bin: 'j.cjs' },
+    { line: 'sleep 0.6; echo done $?' },
+    { bin: 'q.cjs' },
+    { line: 'sleep 0.6; echo done $?' },
+  ]);
+  expect(bins.map(asNative)).toEqual([
+    { exitCode: 0, stdout: '' },
+    { exitCode: 0, stdout: 'done 0\n' },
+    { exitCode: 0, stdout: '' },
+    { exitCode: 0, stdout: 'done 0\n' },
+  ]);
 });
