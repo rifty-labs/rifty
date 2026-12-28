@@ -23,7 +23,7 @@ test('COI instant Vite snapshot runs upstream esbuild without loading the genera
     template: 'vite',
     setup: 'instant',
     persistence: 'ephemeral',
-    // No request for one module proves nothing about a bundle.
+    // The runtime is found by its file; on a bundle its chunk has a name of the bundler.
     workerAssets: await sourceWorkerAssets(page),
   });
   try {

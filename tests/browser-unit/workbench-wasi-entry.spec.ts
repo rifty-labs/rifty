@@ -38,8 +38,7 @@ test('Workbench kernel runs a WASI entry without installing Node globals', async
     },
     {
       packages: `/@fs${process.cwd().replaceAll('\\', '/')}/packages`,
-      // The entry is a source module: it needs the source kernel's module instances.
-      hostAssets: '/src/browser-unit/workbench-vite-host-assets.ts?source',
+      hostAssets: '/src/browser-unit/workbench-vite-host-assets.ts',
       wasm: PROC_EXIT_42,
     },
   );

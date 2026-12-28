@@ -34,7 +34,7 @@ for (const fault of ['payload', 'shadow-provenance', 'missing-lock'] as const) {
       setup: 'instant' as const,
       persistence: 'required' as const,
       namespace: `pr323-adapter-${Date.now()}`,
-      // No request for one module proves nothing about a bundle.
+      // The runtime is found by its file; on a bundle its chunk has a name of the bundler.
       workerAssets: await sourceWorkerAssets(page),
     };
     await bootOwner(page, options);

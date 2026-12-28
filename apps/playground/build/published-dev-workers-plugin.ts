@@ -1,6 +1,7 @@
 /**
  * The browser-unit lane's Workers: the published graph (`buildPublishedWorkerGraphs`, as in
- * `packages/workbench/dist/assets`), built from this tree's sources when the server starts.
+ * `packages/workbench/dist/assets`), built from this tree's sources when the server starts: an edit
+ * later (`--ui`, a server kept) needs a restart.
  *
  * Why: from sources a page's Workers ask for thousands of modules at once, and Chromium refuses
  * them (`net::ERR_INSUFFICIENT_RESOURCES`, #1904).

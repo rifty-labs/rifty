@@ -16,14 +16,7 @@ import {
   stackHeaderRows,
   suiteFiles,
 } from '../../packages/isolate-host/tests/node-events-suite.ts';
-import {
-  bootOwner,
-  closeOwner,
-  execLine,
-  gotoHarness,
-  sourceWorkerAssets,
-  writeOwnerFile,
-} from './fixtures.ts';
+import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
 // Unit E carrier, COI Workbench host (kernel child `node`;
 // ADR-0580): Node v24.16.0's own events tests and the unit's
@@ -44,6 +37,14 @@ child.on('close', (exitCode) => {
 });
 `;
 
+/** What the published Workers print otherwise than Node: [row, Node's, rifty's]. */
+const PUBLISHED = [
+  // `minifyWhitespace` of the published build.
+  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
+  // `runtime-js/minified-builds-rename-guest-visible-names`
+  ['emitter-constructor-names', 'net.Socket class Socket ', 'net.Socket class _Socket '],
+] as const;
+
 test("node:events: Node's own tests and the unit's programs (COI Workbench)", async ({ page }) => {
   test.setTimeout(900_000);
   await gotoHarness(page);
@@ -51,8 +52,6 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
     workspaceId: 'bu-node-events',
     template: 'hidden-empty',
     persistence: 'ephemeral',
-    // `String(EventEmitter)` is Node's text here; the published Workers lose its whitespace.
-    workerAssets: await sourceWorkerAssets(page),
   });
   const observed: Record<string, SuiteOutcome> = {};
   try {
@@ -109,8 +108,14 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
   for (const name of ROW_PROGRAMS) {
     const guest = observed[`row:${name}`] as SuiteOutcome;
     const node = inNodeProgram(name, await rowProgram(name));
+    let { stdout } = node;
+    for (const [row, nodes, published] of PUBLISHED) {
+      if (row !== name) continue;
+      expect.soft(stdout, `${name}: Node`).toContain(nodes);
+      stdout = stdout.replace(nodes, published);
+    }
     expect.soft({ stdout: guest.stdout, exitCode: guest.exitCode }, name).toEqual({
-      stdout: node.stdout,
+      stdout,
       exitCode: node.exitCode,
     });
   }
