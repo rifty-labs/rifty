@@ -596,12 +596,17 @@ const matrices = [
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',
         '⚠️',
-        'The process ends for its parent; the verb finishes its writes, and a push is still sent. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+        'The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C during `pre-push` stops the send. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+      ],
+      [
+        '`git push` with `pre-push`',
+        '✅',
+        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench.',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
         '⚠️',
-        "`git commit` of what is staged (`-m`, `-F`, `--amend`, `--allow-empty`) runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). A hook's `git add` goes to the index of the repository and stays there when the commit is refused. ❌ With `-a`, `-i`, `-o` (`--amend --only` too) or paths no hook runs: the commit is made and names each one skipped, `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. As in git, another commit can be made while a hook runs, and one refused after it wrote its message can leave it in `COMMIT_EDITMSG` to the first; one with `-a`, `-i`, `-o` or paths does not write that file. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`. Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend, `pre-push` on push. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
+        "`git commit` of what is staged (`-m`, `-F`, `--amend`, `--allow-empty`) runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). A hook's `git add` goes to the index of the repository and stays there when the commit is refused. ❌ With `-a`, `-i`, `-o` (`--amend --only` too) or paths no hook runs: the commit is made and names each one skipped, `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. As in git, another commit can be made while a hook runs, and one refused after it wrote its message can leave it in `COMMIT_EDITMSG` to the first; one with `-a`, `-i`, `-o` or paths does not write that file. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`. Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
       ],
     ],
     tests: [
@@ -616,6 +621,10 @@ const matrices = [
       '`packages/git/tests/network.integration.test.ts`',
       '`packages/shell/tests/git-cli.test.ts`',
       '`packages/shell/tests/git-fixtures.test.ts`',
+      '`packages/shell/tests/git-push.integration.test.ts`',
+      '`packages/shell/tests/git-pre-push.fault.test.ts`',
+      '`tests/browser-unit/git-push.spec.ts`',
+      '`tests/no-coi/no-coi-git-pre-push.spec.ts`',
     ],
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',

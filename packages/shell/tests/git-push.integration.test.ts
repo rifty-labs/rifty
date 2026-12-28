@@ -727,20 +727,73 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     expect(said[5]?.err).toContain("You are pushing to remote 'UP'");
   });
 
-  it('names the hook git would have run, unless --no-verify', async () => {
-    const { rifty } = await both(
-      (r) => r.write('.git/hooks/pre-push', '#!/bin/sh\n').chmod('.git/hooks/pre-push', 0o755),
+  const pre = (r: Repo, body: string) =>
+    r.write('.git/hooks/pre-push', `#!/bin/sh\n${body}\n`).chmod('.git/hooks/pre-push', 0o755);
+  const show = 'echo "$1 $2"\necho ran >&2\ncat';
+  it('pre-push receives the remote and updates once, including an empty input', async () => {
+    const { git, rifty } = await both(
+      (r) => pre(r, show),
       [
         p('-q', '--no-verify', 'origin', 'main:x'),
         p('-q', '-n', 'origin', 'main'),
+        p('-q', 'origin', 'main', '--tags'),
+        p('origin', 'main'),
+        ONE,
+        p('-q', 'origin', 'main', 'HEAD:another', 'main~1:refs/heads/prev'),
+        p('-q', 'origin', '--delete', 'x', 'another'),
+        p('origin', 'main~1:main'),
+        p('-q', '--force', 'origin', 'main~1:main'),
+        p('-q', 'UP', 'main:main'),
+      ],
+    );
+    expect(git.said[1]).toMatchObject({
+      out: expect.stringMatching(/^origin UP\nrefs\/heads\/main /),
+      err: 'ran\n',
+    });
+    expect(rifty).toEqual(git);
+  });
+  it('pre-push failure prevents -u, including --dry-run and --porcelain', async () => {
+    const { git, rifty } = await both(
+      (r) => pre(r, `${show}\nexit 3`),
+      [
+        p('-u', 'origin', 'main', '--tags'),
+        p('--dry-run', 'origin', 'main'),
+        p('--porcelain', 'origin', 'main'),
+      ],
+    );
+    expect(git.there).toBe('');
+    expect(git.said[0]).toMatchObject({
+      code: 1,
+      err: "ran\nerror: failed to push some refs to 'UP'\n",
+    });
+    expect(rifty).toEqual(git);
+  });
+  it('a pre-push hook sees rejected tags and a remote commit missing locally', async () => {
+    const { git, rifty } = await both(
+      (r, up) => {
+        sent(r).git('push', '-q', 'origin', 'v1').git('tag', '-f', 'v1', 'main');
+        ahead(up);
+        pre(r, show);
+      },
+      [p('origin', 'main', '--tags')],
+    );
+    expect(git.said[0]).toMatchObject({ out: expect.stringContaining('refs/tags/v1') });
+    expect(rifty).toEqual(git);
+  });
+
+  it('pre-push without the executable bit gives the hint after discovery', async () => {
+    const { git, rifty } = await both(
+      (r) =>
+        r.write('.git/hooks/pre-push', '#!/bin/sh\nexit 3\n').chmod('.git/hooks/pre-push', 0o644),
+      [
+        p('-q', 'origin', 'main'),
+        p('-q', '--no-verify', 'origin', 'main'),
+        ['config', 'advice.ignoredHook', 'false'],
         p('-q', 'origin', 'main'),
       ],
     );
-    expect(rifty.said).toMatchObject([
-      { code: 0, err: '' },
-      { code: 0, err: '' },
-      { code: 0, err: expect.stringContaining('skipped pre-push') },
-    ]);
+    expect(git.said[0]).toMatchObject({ err: expect.stringContaining('not set as executable') });
+    expect(rifty).toEqual(git);
   });
 
   it('what git has and rifty lacks is refused by name before anything is sent', async () => {
