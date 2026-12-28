@@ -17,6 +17,7 @@ import { portHolder } from '../cross-realm/realm-life.ts';
 import { localServer } from '../port-registrations.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
+import { dnsFamily } from './connect-options.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
 
@@ -24,9 +25,10 @@ import { fetchHttp } from './registry-route.ts';
 // one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
 export const CROSS_REALM_PROBE_MS = 500;
 
-/** The address a refused connection names. */
-export function loopbackAddress(hostname: string): string {
-  return hostname.includes(':') ? '::1' : '127.0.0.1';
+/** The address of a loopback host; `family`: the one its name is looked up to. */
+export function loopbackAddress(hostname: string, family?: unknown): string {
+  const six = hostname.includes(':') || (hostname === 'localhost' && dnsFamily(family) === 6);
+  return six ? '::1' : '127.0.0.1';
 }
 
 export function requestOf({ url, method, headers, body, signal }: HttpExchangeRequest): Request {

@@ -19,7 +19,7 @@ import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { loopTask } from './client-socket.ts';
+import { kFamily, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import {
@@ -284,6 +284,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
     unsupported,
     tls,
   );
+  socket[kFamily] = options.family;
   const listener = args.at(-1);
   // net.connect's listener and socket observers hear the same event. Non-proxied
   // https.js:367 calls tls.connect(options) without the agent's callback.

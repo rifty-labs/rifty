@@ -6,6 +6,7 @@ import { kRequest } from './agent-connect.ts';
 import { invalidArgType } from './client-headers.ts';
 import { closedByPeer, systemCause } from './client-socket.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal } from './connect-options.ts';
+import { loopbackAddress } from './exchange.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { isRegistryOrigin } from './registry-route.ts';
 
@@ -16,6 +17,8 @@ export interface Peer {
   readonly tls: boolean;
   readonly url: URL;
   readonly port: number;
+  /** Of a loopback one. */
+  readonly address: string;
 }
 
 /** A program of the project at the other end of a path, or of a connection that this side let in. */
@@ -93,7 +96,7 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
   if (tls && kind === 'loopback')
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
-  return { kind, tls, url, port };
+  return { kind, tls, url, port, address: loopbackAddress(url.hostname, options.family) };
 }
 
 /** The error the connection ended with; none where the server just closed it. */

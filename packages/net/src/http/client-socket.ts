@@ -109,6 +109,8 @@ export function handleCompletion(run: () => void): void {
   else loopTask(run);
 }
 
+export const kFamily = Symbol('family');
+
 /** HTTP owns the wire. Only the message can write through fetch. */
 export class HttpSocketStream extends Duplex {
   override _read(): void {}
@@ -129,6 +131,8 @@ interface Target {
 }
 
 export class ClientSocket extends HttpSocketStream {
+  /** The `family` it connects with. */
+  [kFamily]: unknown;
   readonly #target: Target | undefined;
 
   constructor(target?: Target, options: object = { allowHalfOpen: true }) {

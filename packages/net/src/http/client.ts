@@ -19,8 +19,8 @@ import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest } from './client-request.ts';
-import { socketRefusal } from './client-socket.ts';
-import type { ClientTransport, TransportResult } from './client-transport.ts';
+import { kFamily, socketRefusal } from './client-socket.ts';
+import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
 import {
   connRefusedError,
   isWebSocketUpgradeHeaders,
@@ -96,7 +96,7 @@ type ClientRoute =
  * instead of leaking to the host machine's real loopback. Anything else
  * (external hosts, `https:`) keeps real `fetch` egress.
  */
-function routeClientRequest(url: string): ClientRoute {
+function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -107,7 +107,7 @@ function routeClientRequest(url: string): ClientRoute {
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  return { kind: 'refused', address: loopbackAddress(parsed.hostname), port };
+  return { kind: 'refused', address: loopbackAddress(parsed.hostname, socket[kFamily]), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -123,9 +123,9 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out.url);
+  let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out);
   if (!route) throw connResetException('socket hang up');
-  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
+  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);
