@@ -1,8 +1,49 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createModuleLoader } from './loader.ts';
 
 describe('ESM job graph regressions', () => {
+  it('scans a namespace a constant number of times across a run of literal exports', async () => {
+    const scans = async (size: number) => {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/icons.mjs': Array.from({ length: size }, (_, i) => `export var icon${i} = "${i}"`).join(
+          '\n',
+        ),
+      });
+      const loader = createModuleLoader(vfs);
+      const keys = vi.spyOn(Object, 'keys');
+      try {
+        const ns = await loader.import('/icons.mjs', '/entry.mjs');
+        expect(ns.icon0).toBe('0');
+        expect(ns[`icon${size - 1}`]).toBe(String(size - 1));
+        return keys.mock.calls.filter(([target]) => target === ns).length;
+      } finally {
+        keys.mockRestore();
+      }
+    };
+    expect(await scans(64)).toBe(await scans(2));
+  });
+
+  it('refreshes configurable namespace getters between observable statements', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/self.mjs': `
+        import * as self from './self.mjs';
+        const getter = () => Object.getOwnPropertyDescriptor(self, 'z').get;
+        const first = getter();
+        delete self.a;
+        export let z = 1;
+        export const a = 2;
+        export const b = 3, snapshot = [getter(), Object.keys(self), delete self.a];
+        const [second, keys] = snapshot;
+        export const seen = [first !== second, second !== getter(), keys, self.a];
+      `,
+    });
+    const ns = createModuleLoader(vfs).require('/self.mjs', '/entry.cjs');
+    expect(ns).toMatchObject({ seen: [true, true, ['a', 'b', 'seen', 'snapshot', 'z'], 2] });
+  });
+
   it('preserves new-expression precedence for every static import form', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

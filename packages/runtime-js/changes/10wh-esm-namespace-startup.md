@@ -1,0 +1,1 @@
+- Large ES modules with consecutive literal exports, such as icon sets, load faster. The loader rebuilds the namespace once per run of declarations.
