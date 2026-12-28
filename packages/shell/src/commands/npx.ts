@@ -79,7 +79,10 @@ export function npx(
     if (packages === undefined) throw new NotImplementedError(feature);
     return packages(args, ctx);
   };
-  return async (args, ctx) => {
+  return async (args, given) => {
+    // A process starts in the physical directory, npm's own npx too; `PWD` stays the shell's.
+    const ctx = { ...given, cwd: asSh({ cwd: given.cwd, env: {} }).cwd };
+    const { cwd } = ctx;
     let index = 0;
     while (args[index] === '--no-install') index++;
     if (args[index] === '--') index++;
@@ -87,7 +90,6 @@ export function npx(
     const name = args[index++];
     if (!name) return other('shell.npx.interactive', args, ctx);
     const argv = args.slice(index);
-    const { cwd } = asSh({ cwd: ctx.cwd, env: {} });
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
     let selected: CommandResolution = bare
@@ -127,7 +129,7 @@ export function npx(
     const binDir = name === bin ? dirname(selected.path) : undefined;
     const noInstall = args[0] === '--no-install';
     const script = npxContext
-      ? await npxContext(asyncFileSystem(), { ...ctx, cwd }, bin, binDir, noInstall)
+      ? await npxContext(asyncFileSystem(), ctx, bin, binDir, noInstall)
       : { cwd, env: ctx.env };
     if (typeof script === 'number') return script;
     return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
