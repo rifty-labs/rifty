@@ -18,10 +18,21 @@ for (const [starter, vite] of [
   }) => {
     test.setTimeout(240_000);
     await page.goto('/');
+    // Vite sends an update to who is connected: a save before that is lost, in Node too.
+    const connected = page.waitForEvent('console', {
+      predicate: async (message) =>
+        message.text() === '[vite] connected.' &&
+        (await message
+          .args()[0]
+          ?.evaluate(() => window !== window.top)
+          .catch(() => false)) === true,
+      timeout: 150_000,
+    });
     await pickStarter(page, starter);
     expect(new URL(page.url()).hostname).toBe('hosted.rifty.test');
     await expectViteDevServerReady(page, PORT, 120_000);
     await openShellTerminal(page);
+    await connected;
     const title = page.frameLocator(`iframe[title="Preview port ${PORT}"]`).locator('title');
     const save = async (text: string) => {
       const source = `document.title = '${text}'; globalThis.saves = (globalThis.saves ?? 0) + 1; import.meta.hot.accept();`;
