@@ -949,6 +949,7 @@ it.each([
     'pkg',
   ],
   ['a time after a space', made('b/n 2020-01-01 00:00:01.000000000 +0000'), ''],
+  ['a date after a space', made('b/n 2020-01-01'), ''],
   [
     'a new submodule',
     `${withHead('a/n', 'b/n')}new file mode 160000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+Subproject commit ${'1'.repeat(40)}\n`,

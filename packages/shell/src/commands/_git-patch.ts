@@ -42,8 +42,8 @@ const refusal = (why: string) => new NotImplementedError(`git.apply.${why}`);
 /** git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`. */
 function nameOf(raw: string, bare: boolean): string | null {
   const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
-  // A time after a space is none of the name.
-  if (bare && !raw.includes('\t') && / \d\d:\d\d:\d\d/.test(token)) throw refusal('path');
+  // A date or a time after a space is none of the name.
+  if (!raw.includes('\t') && / (\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d)/.test(token)) throw refusal('path');
   if (token === '/dev/null') return null;
   const at = token.indexOf('/');
   if (token.startsWith('"') || isAbsolute(token) || (at < 0 && !bare)) throw refusal('path');
