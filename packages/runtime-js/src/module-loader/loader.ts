@@ -12,7 +12,6 @@ import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
@@ -40,7 +39,7 @@ import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { createLoaderHooks } from './hooked-loading-file.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { parseJsonModule } from './json-module.ts';
+import { importedJsonDeps, parseJsonModule } from './json-module.ts';
 import type {
   ModuleLoader,
   ModuleLoaderCore,
@@ -65,6 +64,7 @@ import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
+import { nodeEvalModule } from './node-eval-globals.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveHooks, createRequireResolve, lookupOf } from './require-resolve.ts';
 import {
@@ -394,9 +394,6 @@ function createModuleLoaderCore(
           attributes,
         )
       : resolveModuleUnhooked(specifier, fromFile, esm);
-  const jsonExtensions: typeof cjsExtensions = Object.assign(Object.create(null), {
-    '.json': defaultJsonExtension,
-  });
   const importedRun = (resolved: ResolvedModule) => (): unknown =>
     // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
     resolved.kind === 'json' && resolved.suffix !== undefined
@@ -406,9 +403,7 @@ function createModuleLoaderCore(
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
     const own = { ...deps, registry: target };
-    // Node's `import` parses JSON itself: no `require.extensions`.
-    if (resolved.hooked === undefined && resolved.kind === 'json')
-      return { ...own, extensions: jsonExtensions };
+    if (resolved.hooked === undefined && resolved.kind === 'json') return importedJsonDeps(own);
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
@@ -749,16 +744,7 @@ function createModuleLoaderCore(
     },
     importNodeEvalModule(source) {
       importStarted();
-      const cwd = getProcessCwd();
-      // Not the process's main: `import.meta.main` is false, as Node's.
-      const resolved: ResolvedModule = {
-        id: joinPath(cwd, '[eval1]'),
-        // Node resolves the name against the directory's URL: its brackets stay.
-        url: `${fileURLFromResolvedPath(joinPath(cwd, '-')).href.slice(0, -1)}[eval1]`,
-        kind: 'esm',
-        source: source.replace(/^#!.*/, ''),
-        packageRoot: null,
-      };
+      const resolved = nodeEvalModule(source, getProcessCwd());
       // As a file's: the preloads' ticks are ahead of the module.
       const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
       const settled = trackEsmEntry(resolved);
