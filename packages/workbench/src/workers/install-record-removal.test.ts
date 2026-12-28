@@ -1,0 +1,296 @@
+/**
+ * A program removes `node_modules/.rifty-install-stamp.json` (ADR-0261 correction 2026-12-28): the
+ * removal revokes the claim first, then answers as Node's unlink/rm of that file; forgery stays EPERM.
+ * COI: the owner's guarded mutation (package FIFO, revoke with its flush) over `OwnerVfsAuthority`, as
+ * runtime-js' fs handlers call it. no-COI: the Worker's `InstallClaimFs`.
+ */
+import type { FsSync, VfsMutationIntent } from '@riftydev/vfs';
+import { guardVfsMutations } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
+import {
+  type InstallStampAuthority,
+  createInstallStampAuthority,
+} from '../glue/install-stamp-authority.ts';
+import { installStampPath } from '../glue/install-stamp.ts';
+import {
+  applyPackageAwareHostCommit,
+  createPackageMutationExecutor,
+} from '../glue/package-mutation-executor.ts';
+import { createInstallClaimFs } from './install-claim-fs.ts';
+import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+import {
+  type PackageAcquisitionProject,
+  createPackageAcquisitionAuthority,
+} from './package-acquisition-authority.ts';
+
+const ROOT = '/workspace';
+const RECORD = installStampPath(ROOT);
+const PACKAGE_JSON = '{"name":"app","dependencies":{"pkg":"1.0.0"}}\n';
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const project = (root: string): PackageAcquisitionProject => ({
+  projectId: root,
+  root,
+  slug: root,
+  identity: installArtifactIdentity,
+});
+
+/** An installed tree (`pkg`, `.bin`) and a trusted claim of it at `root`. */
+async function install(fs: FsSync, stamps: InstallStampAuthority, root = ROOT) {
+  fs.mkdirSync(`${root}/node_modules/pkg`, { recursive: true });
+  fs.mkdirSync(`${root}/node_modules/.bin`, { recursive: true });
+  fs.writeFileSync(`${root}/package.json`, enc.encode(PACKAGE_JSON));
+  fs.writeFileSync(`${root}/node_modules/pkg/index.js`, enc.encode('code'));
+  const claim = await stamps.demote(project(root));
+  const promoted = await stamps.promote(
+    { ...project(root), packageJsonText: PACKAGE_JSON },
+    { epoch: claim.epoch, packages: 1 },
+  );
+  if (promoted.status !== 'trusted') throw new Error(`setup: ${JSON.stringify(promoted)}`);
+}
+
+const trusted = (stamps: InstallStampAuthority, root = ROOT) =>
+  stamps.check({ root, slug: root }).then(({ status }) => status);
+
+async function coi(flush?: () => Promise<{ failures: []; total: 0 }>) {
+  const { vfs, fsSync } = createMemoryFs();
+  const { authority: owner, installStampClaims } = createOwnerVfsAuthorityComposition(fsSync, {
+    ownerEpoch: 'owner',
+    initialRoots: ['/'],
+  });
+  const stamps = createInstallStampAuthority({ vfs, fsSync: owner, claimIo: installStampClaims });
+  await install(owner, stamps);
+  const packages = createPackageAcquisitionAuthority({
+    stamps,
+    ...(flush ? { stampTransition: { flush } } : {}),
+    adapter: {
+      planSnapshotRestore: async () => ({ status: 'rejected', reason: 'unused' }),
+      install: async () => {
+        throw new Error('unused install');
+      },
+      reset: async () => {},
+      switchProject: async () => {},
+    },
+  });
+  const mutations = createPackageMutationExecutor({
+    packages,
+    fs: owner,
+    assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
+    activeProject: () => project(ROOT),
+  });
+  /** As runtime-js' `fs.*` handlers: the intent, then the call in the guard's turn. */
+  const program = <T>(intents: readonly VfsMutationIntent[], apply: () => T) =>
+    new Promise<T>((resolve) =>
+      resolve(
+        guardVfsMutations((batch, run) => mutations.guardedMutationNow(batch, run), intents, apply),
+      ),
+    );
+  return { owner, stamps, program, mutations };
+}
+
+describe('COI: a program removes the install record', () => {
+  it.each([
+    ['unlinkSync (rimraf walk)', {}],
+    ['rmSync recursive force (npm ci, each entry)', { recursive: true, force: true }],
+    ['rmSync force', { force: true }],
+  ] as const)('%s revokes the claim first, then succeeds as on Node', async (_name, options) => {
+    const flushes: boolean[] = [];
+    const { owner, stamps, program } = await coi(async () => {
+      flushes.push(owner.existsSync(RECORD));
+      return { failures: [], total: 0 };
+    });
+    let flushedBeforeApply: number | undefined;
+    await program([{ kind: 'rm', path: RECORD }], () => {
+      flushedBeforeApply = flushes.length;
+      owner.rmSync(RECORD, options);
+    });
+    expect(flushedBeforeApply).toBe(1);
+    expect(flushes).toEqual([false]);
+    // The rest of the walk, as Node sees it.
+    expect(owner.existsSync(RECORD)).toBe(false);
+    expect(owner.readdirSync(`${ROOT}/node_modules`).map(({ name }) => name)).toEqual([
+      '.bin',
+      'pkg',
+    ]);
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`))).toBe('code');
+    for (const path of [`${ROOT}/node_modules/pkg/index.js`])
+      await program([{ kind: 'rm', path }], () => owner.rmSync(path, {}));
+    for (const path of [
+      `${ROOT}/node_modules/pkg`,
+      `${ROOT}/node_modules/.bin`,
+      `${ROOT}/node_modules`,
+    ])
+      await program([{ kind: 'rm', path }], () => owner.rmSync(path, {}));
+    expect(owner.existsSync(`${ROOT}/node_modules`)).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  it('a record that is not there: ENOENT as Node, nothing with force', async () => {
+    const { owner, program } = await coi();
+    await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {}));
+    await expect(
+      program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {})),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, { force: true }));
+    // Out of any slot too.
+    expect(() => owner.rmSync(RECORD, {})).toThrowError(
+      expect.objectContaining({ code: 'ENOENT' }),
+    );
+  });
+
+  it('removes the record once per slot: a second removal of it in the same call is ENOENT', async () => {
+    const { owner, stamps, program } = await coi();
+    const intents: VfsMutationIntent[] = [
+      { kind: 'rm', path: RECORD },
+      { kind: 'rm', path: RECORD },
+    ];
+    await expect(
+      program(intents, () => {
+        owner.rmSync(RECORD, {});
+        owner.rmSync(RECORD, {});
+      }),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  it('a removal outside the guarded mutation is still refused: nothing revoked it', async () => {
+    const { owner, stamps } = await coi();
+    expect(() => owner.rmSync(RECORD, {})).toThrowError(/EPERM/);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  it.each([
+    [
+      'write',
+      [{ kind: 'write', path: RECORD }],
+      (o: FsSync) => o.writeFileSync(RECORD, enc.encode('{}')),
+    ],
+    ['mkdir', [{ kind: 'mkdir', path: RECORD }], (o: FsSync) => o.mkdirSync(RECORD, {})],
+    ['utimes', [{ kind: 'utimes', path: RECORD }], (o: FsSync) => o.utimes(RECORD, 1, 2)],
+    ['chmod', [{ kind: 'chmod', path: RECORD }], (o: FsSync) => o.chmodSync(RECORD, 0o600)],
+    [
+      'copy to',
+      [{ kind: 'copy', sourcePath: `${ROOT}/package.json`, targetPath: RECORD }],
+      (o: FsSync) => o.copyFileSync(`${ROOT}/package.json`, RECORD),
+    ],
+    [
+      'copy from',
+      [{ kind: 'copy', sourcePath: RECORD, targetPath: '/saved.json' }],
+      (o: FsSync) => o.copyFileSync(RECORD, '/saved.json'),
+    ],
+    [
+      'rename to',
+      [{ kind: 'rename', sourcePath: `${ROOT}/package.json`, targetPath: RECORD }],
+      (o: FsSync) => o.renameSync(`${ROOT}/package.json`, RECORD),
+    ],
+    [
+      'rename from',
+      [{ kind: 'rename', sourcePath: RECORD, targetPath: '/saved.json' }],
+      (o: FsSync) => o.renameSync(RECORD, '/saved.json'),
+    ],
+    [
+      'symlink',
+      [{ kind: 'symlink', path: RECORD }],
+      (o: FsSync) => o.symlinkSync('../package.json', RECORD),
+    ],
+  ] as const)('%s at the record stays EPERM and keeps the claim', async (_name, intents, apply) => {
+    const { owner, stamps, program } = await coi();
+    const before = owner.readFileBytesSync(RECORD);
+    await expect(program(intents, () => apply(owner))).rejects.toThrowError(/EPERM/);
+    expect(owner.readFileBytesSync(RECORD)).toEqual(before);
+    expect(owner.existsSync('/saved.json')).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  it('the page removing the record revokes it too', async () => {
+    const { owner, stamps, mutations } = await coi();
+    const expectedVersion = owner.versionOf(RECORD);
+    if (!expectedVersion) throw new Error('setup: the record has no version');
+    await applyPackageAwareHostCommit(owner, mutations, ROOT, {
+      kind: 'remove',
+      operationId: 'remove-record',
+      path: RECORD,
+      expectedVersion,
+    });
+    expect(owner.existsSync(RECORD)).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  it("a nested project's record: its claim goes, the outer one stays", async () => {
+    const { owner, stamps, program } = await coi();
+    const inner = `${ROOT}/sub`;
+    await install(owner, stamps, inner);
+    const record = installStampPath(inner);
+    await program([{ kind: 'rm', path: record }], () => owner.rmSync(record, {}));
+    await expect(trusted(stamps, inner)).resolves.toBe('absent');
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+});
+
+function noCoi() {
+  const { vfs, fsSync: memory } = createMemoryFs();
+  const { fs, claims } = createInstallClaimFs(memory);
+  const stamps = createInstallStampAuthority({
+    runtimeTier: 'no-coi',
+    vfs,
+    fsSync: fs,
+    claimIo: claims,
+  });
+  return { fs, stamps };
+}
+
+describe('no-COI: a program removes the install record', () => {
+  it.each([
+    ['unlinkSync (rimraf walk)', {}],
+    ['rmSync recursive force (npm ci, each entry)', { recursive: true, force: true }],
+  ] as const)('%s revokes the claim and succeeds as on Node', async (_name, options) => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    fs.rmSync(RECORD, options);
+    expect(fs.existsSync(RECORD)).toBe(false);
+    expect(fs.readdirSync(`${ROOT}/node_modules`).map(({ name }) => name)).toEqual(['.bin', 'pkg']);
+    fs.rmSync(`${ROOT}/node_modules/pkg/index.js`, {});
+    for (const path of ['pkg', '.bin', ''].map((name) => `${ROOT}/node_modules/${name}`))
+      fs.rmSync(path.replace(/\/$/, ''), {});
+    expect(fs.existsSync(`${ROOT}/node_modules`)).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  it('a record that is not there: ENOENT as Node, nothing with force', async () => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    fs.rmSync(RECORD, {});
+    expect(() => fs.rmSync(RECORD, {})).toThrowError(expect.objectContaining({ code: 'ENOENT' }));
+    fs.rmSync(RECORD, { force: true });
+  });
+
+  it.each([
+    ['write', (fs: FsSync) => fs.writeFileSync(RECORD, enc.encode('{}'))],
+    ['mkdir', (fs: FsSync) => fs.mkdirSync(RECORD, {})],
+    ['utimes', (fs: FsSync) => fs.utimes(RECORD, 1, 2)],
+    ['copy to', (fs: FsSync) => fs.copyFileSync(`${ROOT}/package.json`, RECORD)],
+    ['copy from', (fs: FsSync) => fs.copyFileSync(RECORD, '/saved.json')],
+    ['rename to', (fs: FsSync) => fs.renameSync(`${ROOT}/package.json`, RECORD)],
+    ['rename from', (fs: FsSync) => fs.renameSync(RECORD, '/saved.json')],
+    ['symlink', (fs: FsSync) => fs.symlinkSync('../package.json', RECORD)],
+  ] as const)('%s at the record stays EPERM and keeps the claim', async (_name, apply) => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    const before = fs.readFileBytesSync(RECORD);
+    expect(() => apply(fs)).toThrowError(/EPERM/);
+    expect(fs.readFileBytesSync(RECORD)).toEqual(before);
+    expect(fs.existsSync('/saved.json')).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  it("a nested project's record: its claim goes, the outer one stays", async () => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    await install(fs, stamps, `${ROOT}/sub`);
+    fs.rmSync(installStampPath(`${ROOT}/sub`), {});
+    await expect(trusted(stamps, `${ROOT}/sub`)).resolves.toBe('absent');
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+});
