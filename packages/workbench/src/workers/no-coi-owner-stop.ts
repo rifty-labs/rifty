@@ -26,7 +26,7 @@ export const toPage = self.postMessage.bind(self) as (
 ) => void;
 
 let stopped = false;
-// At load, before any post is bound (the boot's, the owner's: ADR-0675 hides the name from programs).
+// At load, before any post is bound (the boot's, the owner's) and the name hidden (ADR-0703).
 // Past the stop only fs answers: a result settled by the death (a run's `exit` 0) would lie, and the
 // page's end rejects those calls.
 self.postMessage = ((message: { type?: unknown } | null, transfer?: Transferable[]) => {
