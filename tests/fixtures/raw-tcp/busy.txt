@@ -1,0 +1,15 @@
+written while it computes: 0 true
+and gone: close |  true
+it takes no more of a flood: true true
+its client was killed: mail end close
+listened anew: error read ECONNRESET, close true | 
+it had true
+a new client: end, close | the next one
+listened anew before the client knew: true error connect ECONNRESET, close true | 
+listened anew before the client knew: true error connect ECONNRESET, close true | 
+left: 0 null 0 null
+killed: error read ECONNRESET, close true | 
+the next process had 0 0
+its own client: end, close | b
+a request: 200 hi
+it had 1

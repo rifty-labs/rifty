@@ -209,6 +209,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0703 | A main program without isolation has Node's global names only |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
+| 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 
 ### service-worker
@@ -607,6 +608,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | note 2026-12-28 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte |
 | 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0651 Consequences «channels to other realms» (one opened later "takes a timer to be of use"), «not widened» | 0697 / note 2026-12-27 (§Corrections) | a second user, the no-COI owner's program at the stop; a rifty channel opened after a death is refused |
 | 0377 note 2026-12-24 «a write from then until terminate may be lost unreported», note 2026-12-27 «the guest's servers answer» | 0697 / note 2026-12-27 (§Corrections) | the probe is a stop: the owner's program is dead before the flush; only a child process's server still answers |
