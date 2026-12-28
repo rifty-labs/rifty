@@ -11,6 +11,8 @@ import { expect, test } from './fixtures/test.ts';
  * waits at the owner. As in Node, the write lands before the parent's `'close'`. Without the end's
  * retry on the SW's 504 it lands after once the block outlasts two owner calls of the parent (the
  * end, then its settle), each waiting out the SW's timeout: so the block is derived from it.
+ * A process beside them watches files nobody touches: its poll too waits out two calls, the count of
+ * writes and then a read, and that read without an answer is no removal (ADR-0701).
  */
 const BLOCK_MS = 2 * SYNC_FS_TIMEOUT_MS + 5_000;
 // The write starts once the root is blocked (300 ms after `ready`; the root's last line says it did,
@@ -35,19 +37,42 @@ if (role === 'child') {
     const closed = Date.now();
     console.log('write before close', fs.statSync(file).mtimeMs <= closed, code, signal);
   });
+} else if (role === 'watcher') {
+  const dir = path.join(__dirname, 'untouched');
+  const told = [];
+  fs.watch(dir, (event) => told.push('directory ' + event));
+  fs.watch(path.join(dir, 'a'), (event) => told.push('file ' + event));
+  fs.watchFile(path.join(dir, 'a'), { interval: 250 }, (now) => told.push('size ' + now.size));
+  // Past the first polls.
+  setTimeout(() => console.log('watching'), 1000);
+  process.stdin.once('data', () =>
+    setTimeout(() => {
+      console.log('told of untouched files', told);
+      process.exit();
+    }, 1000),
+  );
 } else {
+  fs.mkdirSync(path.join(__dirname, 'untouched'));
+  fs.writeFileSync(path.join(__dirname, 'untouched', 'a'), 'a');
   let blocked;
-  const parent = spawn(process.execPath, [__filename, 'parent']);
-  parent.stdout.once('data', () => {
-    blocked = Date.now();
-    for (; Date.now() - blocked < ${BLOCK_MS};);
+  const watcher = spawn(process.execPath, [__filename, 'watcher']);
+  watcher.stdout.once('data', () => {
+    const parent = spawn(process.execPath, [__filename, 'parent']);
+    parent.stdout.once('data', () => {
+      blocked = Date.now();
+      for (; Date.now() - blocked < ${BLOCK_MS};);
+    });
+    parent.stdout.pipe(process.stdout, { end: false });
+    parent.on('close', () => {
+      console.log('write while blocked', fs.statSync(file).mtimeMs >= blocked);
+      watcher.stdout.pipe(process.stdout);
+      watcher.stdin.write('done');
+    });
   });
-  parent.stdout.pipe(process.stdout);
-  parent.on('close', () => console.log('write while blocked', fs.statSync(file).mtimeMs >= blocked));
 }
 `;
 
-test('a nested kill while the owner is blocked: the child’s write lands before its parent’s close, as in Node', async ({
+test('the owner is blocked: a killed child’s write lands before its parent’s close, a watcher tells nothing, as in Node', async ({
   page,
 }) => {
   test.setTimeout(BLOCK_MS + 90_000);
@@ -90,7 +115,7 @@ test('a nested kill while the owner is blocked: the child’s write lands before
       contentType: 'application/json',
     });
     expect(node.stdout).toBe(
-      'child ready\nwrite before close true null SIGKILL\nwrite while blocked true\n',
+      'child ready\nwrite before close true null SIGKILL\nwrite while blocked true\ntold of untouched files []\n',
     );
     expect(observed, JSON.stringify(observed)).toMatchObject({
       status: 'exited',

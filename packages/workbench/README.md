@@ -527,6 +527,28 @@ a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. With
 that marker, open only creates a missing lock or reuses byte-identical input.
 It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
 
+## Git over a CORS proxy
+
+Use a trusted smart-HTTP proxy. It can see the repository login.
+With `openPlaygroundWorkbench`, seed new terminals when opening the project.
+
+```ts
+const project = await workbench.openProject(definition, {
+  initialTerminalState: { cwd: '/', env: { RIFTY_GIT_CORS_PROXY: 'https://proxy.example' } },
+});
+```
+
+With either Workbench entrypoint, set it for one terminal before running git there.
+
+```ts
+const terminal = project.terminals.open();
+await terminal.run('export RIFTY_GIT_CORS_PROXY=https://proxy.example').exitCode;
+```
+
+A command prefix overrides the session. An empty value disables the proxy.
+Clone saves the address without its login in `http.corsProxy` for later fetches.
+If the proxy requires a login, supply it again on each command.
+
 ## Projects whose packages are not restored
 
 `openProject` resolves when the project's files are readable. If its packages cannot
