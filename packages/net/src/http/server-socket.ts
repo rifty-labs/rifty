@@ -95,9 +95,10 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const { signal } = socket.#request;
     const left = (): void => {
       const reply = socket.#reply;
-      // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
+      // It has all it wanted. Node hears of it later than of an `end()` that is on its way: of one
+      // called up to three turns after the answer's last byte (measured), and the client leaves in one.
       if (reply.bodyWhole && socket._httpMessage?.finished === false)
-        afterLeaving(() => socket.destroy());
+        afterLeaving(() => handleCompletion(() => socket.destroy()));
       // A parked upload observes the reset at its next read or reply; past the reply, behind what came.
       else if (socket[demand] && (!reply.started || socket.#released))
         req.once('close', () => socket.destroy());

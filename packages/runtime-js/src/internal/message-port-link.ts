@@ -42,6 +42,9 @@ export interface MovedPort extends PortEnd {
   readonly port: MessagePort;
   /** Messages it had received where it was. */
   readonly arrived: number;
+  /** What it posts and what it hears as bytes (ADR-0653); absent where messages were before the split. */
+  readonly writes?: SharedArrayBuffer | null;
+  readonly reads?: SharedArrayBuffer | null;
 }
 
 const SWEEP_FROM = 64;

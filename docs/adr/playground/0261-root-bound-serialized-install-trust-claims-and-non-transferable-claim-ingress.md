@@ -73,6 +73,20 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   overwrite, copy to, rename to/from, or change it. External exact-path
   mutations fail before apply with a deterministic `EPERM`-class error; they
   never report success after silently dropping a requested file operation.
+
+  > Corrected (2026-12-28): a program's removal of the claim (`unlink`/`rm` of
+  > it, or a recursive `rm` of a tree holding it) is allowed: it is that root's
+  > revocation, proven durable before the removal applies (COI: the guarded
+  > mutation's FIFO slot rewrites it in place as a claim no install holds,
+  > proves that, then the program's own removal takes it, so a command that
+  > looks first still finds it; a call that never reaches the removal leaves it
+  > there as that untrusted claim, its bytes and time rewritten. no-COI: `InstallClaimFs`, ordered on the replica). The
+  > tree's time is kept, as on Node where no claim was written. A missing claim
+  > answers ENOENT, as Node. Its mode bits are a program's too (`chmod`,
+  > `fchmod`; PR 1866). Everything else stays `EPERM`: create, overwrite, write
+  > (by path or by a file opened on it, truncate), copy to/from, rename to/from (a
+  > move to another mount too), a link or directory at it, utimes, a removal
+  > resolved inside a contents scope (`git rm`), and page HostCommit removal.
 - The shared owner mutation seam owns one recursive ingress policy. It plans
   the actual source-to-target mapping before mutation and covers Shell,
   runtime `fs.*`, page VFS/HostCommit, git worktree writes, project operations,
@@ -102,6 +116,13 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
 - Ancestor deletion/reset remains supported: the authority durably revokes
   affected claims before real mutation. Direct access to the reserved file is
   not a Node-parity surface; real Node does not create this Rifty metadata.
+
+  > Corrected (2026-12-28): narrowed. A program's removal of the reserved file
+  > is a Node-parity surface: a rimraf walk, `npm ci`'s per-entry removal and
+  > `fs.rm` of `node_modules` leave the tree Node leaves, and the root is not
+  > trusted after (no-COI, removed while the root's own install runs: trusted,
+  > `backlog/npm-client/install-record-visible-in-node-modules`). Its other
+  > direct access stays outside parity.
 - Project Save/export and dependency-snapshot bake exclude claims at every
   depth. Archive/snapshot consumers validate the complete mapping before any
   write and reject claim-bearing ingress; dependency-snapshot rejection falls
@@ -276,3 +297,5 @@ This supersedes ADR-0194 only for its learned-pin 30-minute hard-TTL clause.
 ## Corrections (active)
 
 2026-09-10 — ADR-0415 supersedes only the reach/saved-open clauses named there; other decisions remain active.
+
+2026-12-28 — a program's removal of a claim is its durable revocation (inline corrections under Non-transferable reserved metadata).

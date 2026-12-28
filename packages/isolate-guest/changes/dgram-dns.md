@@ -1,0 +1,1 @@
+- `node:dgram`, `dns.lookupService` and `dns.reverse` in the guest bundle (`node-sockets.js`).

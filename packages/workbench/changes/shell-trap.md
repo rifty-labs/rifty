@@ -1,2 +1,0 @@
-- A shell started by the terminal can catch SIGINT sent to its PID.
-- A no-COI project command runs its EXIT action before it completes: the action's output, files and status are the command's.

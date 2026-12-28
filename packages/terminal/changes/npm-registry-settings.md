@@ -1,1 +1,0 @@
-- The stored history leaves out a command that may hold a key: npm's `_authToken`, `_auth`, `_password`, or a login in an address (`https://user:pass@host`, for `git` and others too). The history of the open terminal has it.

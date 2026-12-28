@@ -19,6 +19,7 @@ Source: the distribution-and-IDE epics A-E. Publishing (EPIC A) landed under ADR
 | `public-api-ai-agent-preview-question.md` | draft | SDK API | inherited generic consumer/demo preview URL question |
 | `workbench-controllers.md` | ready | embeddable-dev-loop | build deep project sessions in safe slices; Playground dogfood, then mechanical package extraction + packed Chromium proof |
 | `react-bindings.md` | ready | embeddable-dev-loop | `@riftydev/react` provider + Terminal/Preview/Editor/FileTree/CapabilitiesGate atoms, headless+themeable (DD-4) |
+| `react-terminal-query-replay.md` | draft | — | split and remounted xterm views repeat replies to guest terminal queries |
 | `embed-host-vite-example.md` | ready | embeddable-dev-loop | reference Vite React host + `docs/public/` embedding doc + CI e2e on the built bundle |
 | `iframe-embed.md` | draft | — | hosted-embed tier (StackBlitz-style iframe + postMessage); records the top-level COOP/COEP+allow constraint |
 | `framework-bindings-kit.md` | draft | — | EPIC D residual: vue atoms + `<RiftyIDE/>` + default theme + editor TS-LS (react carved out 2026-07-10) |

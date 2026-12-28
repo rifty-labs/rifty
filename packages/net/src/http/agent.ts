@@ -13,8 +13,7 @@ import {
   isLoopbackHost,
   loadBuiltin,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
-import { isIP } from '../ip-address.ts';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';

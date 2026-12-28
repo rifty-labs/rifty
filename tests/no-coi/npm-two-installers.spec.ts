@@ -7,6 +7,7 @@ import { withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 import { setup } from '../browser-unit/fixtures/npm-express/scenario.ts';
 import {
   type Outcomes,
+  RECORD,
   STEPS,
   type Scenario,
   argsOf,
@@ -102,16 +103,24 @@ test('one node_modules, two installers in the SDK: each goes on as npm over its 
   test.setTimeout(300_000);
   const { native, rifty } = await bothSides(
     page,
-    ['npm over rifty', 'npm install over rifty changes nothing', 'rifty over npm'],
+    [
+      'npm over rifty',
+      'npm install over rifty changes nothing',
+      'npm ci over rifty',
+      'rifty over npm',
+    ],
     false,
   );
-  // rifty's install writes its record; no-COI classifies no guest write (ADR-0307 keeps it).
+  // rifty's install writes its record; no-COI classifies no guest write (ADR-0307 keeps it), but
+  // `npm ci` removes it (ADR-0261).
   expectAsOnNode(
     expect,
     rifty,
     native,
-    (_name, line, before) => line.startsWith('rifty ') || before,
+    (_name, line, before) => line.startsWith('rifty ') || (before && line !== 'npm ci'),
   );
+  // The record itself, apart: trust is read from it (a Run after this: npm-tree-removal-reopen.spec.ts).
+  expect(rifty['npm ci over rifty']![1]!.tree[RECORD], 'npm ci').toBeUndefined();
 });
 
 test('the npm of the image writes node_modules in the SDK as npm', async ({ page }) => {
