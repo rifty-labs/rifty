@@ -88,7 +88,7 @@ it('cleared between the event and its task it never runs', async () => {
   expect(out).toEqual(['kept']);
 });
 
-// Without COI an installed bin runs in its parent's realm: one queue, and one's event hurries the other's.
+// Without COI an installed bin that the terminal runs shares its realm: one queue for both.
 it("another process's event runs nothing of one that ended", async () => {
   const out: string[] = [];
   let retired = false;

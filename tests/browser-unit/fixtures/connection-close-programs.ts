@@ -1,52 +1,38 @@
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 /**
- * A program that ends with an immediate waiting, while its parent's connections close (#1735). Without
- * COI an installed bin runs in its parent's realm, whose immediates are one queue: the parent's events
- * hurry the child's.
+ * A program that ends in the first of the immediates its connection's end hurried (#1735): the second
+ * has its task by then and never runs. Without COI the next program of the list is in the same realm.
  */
-export const connectionCloseBesideAnExit: NodeFileProgram = {
-  name: 'http-connection-close-beside-an-exit',
+const ending = (how: string, end: string): NodeFileProgram => ({
+  name: `http-connection-close-then-${how}`,
   files: {
     'main.js': `const http = require('node:http');
-const { chmodSync, mkdirSync, writeFileSync } = require('node:fs');
-const { exec } = require('node:child_process');
-mkdirSync('node_modules/.bin', { recursive: true });
-writeFileSync('node_modules/.bin/late', "#!/usr/bin/env node\\nrequire('../../late.js');\\n");
-chmodSync('node_modules/.bin/late', 0o755);
-const server = http.createServer((req, res) => res.end('ok'));
-server.listen(0, '127.0.0.1', async () => {
-  const { port } = server.address();
-  let going = true;
-  const get = () =>
-    new Promise((ok) => {
-      http.get({ port, host: '127.0.0.1', agent: false }, (res) => res.resume()).on('close', ok);
-    });
-  const load = (async () => { while (going) await get(); })();
-  for (const how of ['exit', 'throw', 'end']) {
-    await new Promise((ok) => {
-      exec('node_modules/.bin/late ' + how, (error, stdout) => {
-        console.log(how, error ? error.code : 0, JSON.stringify(stdout));
-        ok();
-      });
-    });
-  }
-  going = false;
-  await load;
-  server.close();
-});
-`,
-    'late.js': `const how = process.argv[2];
 process.on('exit', (code) => {
   setImmediate(() => console.log('LATE after exit'));
   console.log('exit ' + code);
 });
-setTimeout(() => {
-  setImmediate(() => console.log(how === 'end' ? 'immediate' : 'LATE'));
-  if (how === 'exit') process.exit(3);
-  if (how === 'throw') throw new Error('mine');
-}, 20);
+const server = http.createServer((req, res) => res.end('ok'));
+server.listen(0, '127.0.0.1', () => {
+  const { port } = server.address();
+  http.get({ port, host: '127.0.0.1', agent: false }, (res) => {
+    res.resume().on('end', () => {
+      setTimeout(() => console.log('LATE timer'), 1);
+      setImmediate(() => {
+        console.log('immediate');
+        ${end}
+      });
+      setImmediate(() => console.log('LATE immediate'));
+      for (const until = performance.now() + 5; performance.now() < until; );
+    });
+  });
+});
 `,
   },
   argv: ['main.js'],
-};
+});
+
+export const connectionCloseThenEndPrograms: readonly NodeFileProgram[] = [
+  ending('exit', 'process.exit(3);'),
+  ending('throw', "throw new Error('mine');"),
+];
