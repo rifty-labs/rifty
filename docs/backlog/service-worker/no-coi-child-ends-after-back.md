@@ -25,7 +25,7 @@ Error: child filesystem transport failed (503); mutation outcome unknown
 comes back, and the child takes only the bridge's own answers. In the run the page's own WebSocket (Vite's client)
 was stubbed, as an open one can keep a page out of the cache.
 
-No item, trap or declined concept names the back/forward cache (`bfcache`, `pagehide`, `persisted`). The nearest,
+No item, trap or declined concept is about the back/forward cache. The nearest,
 `sync-fs-request-across-sw-update`, is a call lost when the Service Worker itself changes.
 
 ## Question

@@ -25,17 +25,18 @@ The five are the same in both runs. Four say `Exceeded timeout of 5000 ms` (`imp
 `sourceMap-option`, gets the other configuration's module: the test before it is still running.
 
 A jest worker is a child process; without isolation each of its file calls is a synchronous request through the Service
-Worker (ADR-0539). One call from a child, same day, with a timing probe in its path: `statSync` 0.9–1.5 ms on average,
-0.03 ms with isolation; 1 KB read 0.9–1.3 ms against 0.02–0.04 ms. How many calls css-loader's workers make was not
-counted, so that the calls are the whole 65 s is a guess.
+Worker (ADR-0539). One call from a lone child, the owner idle, same day, on a later commit with a timing probe in the
+path: `statSync` 0.9–1.5 ms on average, 0.03 ms with isolation; 1 KB read 0.9–1.3 ms against 0.02–0.04 ms; with a busy
+owner 2–3 ms. How many calls css-loader's workers make was not counted: that the calls are the whole 65 s is a guess.
 
 Neighbours: `child-module-candidates-in-one-request` (fewer requests for a module, declined at 0.9 s of a start),
 `no-coi-child-watch-reads-tree-per-file` (a watched tree).
 
 Declined before: a child-side cache of the project's files or a way past the owner (`docs/adr/README.md` §Declined
-concepts), an OPFS mailbox and a snapshot (ADR-0539). They were judged without a program that fails by time.
+concepts: a file could be stale), an OPFS mailbox (ADR-0539: needs storage, has to poll) and a snapshot (ADR-0539: not
+the live files). They were judged without a program that fails by time.
 
 ## Question
 
-Is a program that fails by time reason enough to reopen one of these, and which: the user's decision, as it changes
-where the project's text passes.
+Is a program that fails by time reason enough to reopen one of these, and which? The user decides: some of them hand a
+child the project's files through the browser's storage.
