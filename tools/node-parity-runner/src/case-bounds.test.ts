@@ -1,5 +1,6 @@
 import { BroadcastChannel } from 'node:worker_threads';
 import { describe, expect, it, vi } from 'vitest';
+import { inFlightIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
 import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
@@ -354,6 +355,21 @@ describe('in-realm case', () => {
       } finally {
         Reflect.deleteProperty(g, '__riftyCaseBoundsTurns');
       }
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'after the drain cap a request it had not begun is dropped, not left for the next process end',
+    async () => {
+      await expect(
+        runInRifty({
+          code: `const fs = require('node:fs');
+            setInterval(() => { fs.writeFile('/left', 'x', () => {}); }, 1);
+            setInterval(() => {}, 1000);`,
+        }),
+      ).rejects.toThrow(/keepalive drain cap/);
+      expect(inFlightIo().size).toBe(0);
     },
     HANG_GUARD_MS,
   );
