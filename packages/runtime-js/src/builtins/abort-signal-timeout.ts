@@ -16,7 +16,6 @@ export function installAbortSignalTimeout(): void {
   const { AbortController, AbortSignal, DOMException } = globalThis;
   const { ReflectApply: apply, ObjectDefineProperty: define } = primordials;
   const SafeSet = primordials.SafeSet as SetConstructor;
-  const { any } = AbortSignal;
   const abort = AbortController.prototype.abort;
   const controllers = new primordials.SafeWeakMap<object, AbortController>();
   /** Node's `clearTimeoutRegistry`. */
@@ -38,7 +37,9 @@ export function installAbortSignalTimeout(): void {
       const source = new SafeSet<AbortSignal>();
       source.add(controller.signal);
       // The browser keeps a signal that follows another while someone listens to it, as Node a timeout.
-      const signal = apply(any, AbortSignal, [source]) as AbortSignal;
+      // Below Chromium 116 nothing follows: the timer keeps each signal until it is due.
+      const { any } = followedSignals;
+      const signal = any ? (apply(any, AbortSignal, [source]) as AbortSignal) : controller.signal;
       const timer = setTimeout(() => {
         dropped.unregister(controller);
         const reason = new DOMException('The operation was aborted due to timeout', 'TimeoutError');

@@ -214,8 +214,8 @@ function withSignal(args: unknown[]): unknown[] {
   return [args[0], args[1], view];
 }
 
-/** Hears each signal an `AbortSignal.any()` follows (`abort-signal-timeout.ts`). */
-export const followedSignals: { hear?: (signal: unknown) => void } = {};
+/** For `abort-signal-timeout.ts`: the browser's own `AbortSignal.any`, and who hears what one follows. */
+export const followedSignals: { any?: NativeMethod; hear?: (signal: unknown) => void } = {};
 
 /** The program's list for the browser, which takes it member by member: each as its own object. */
 const signalsOf = (list: object): object => ({
@@ -301,6 +301,7 @@ export function installTurnEvents(): void {
   // Chromium 116+.
   const any = Object.getOwnPropertyDescriptor(NativeSignal, 'any');
   if (any !== undefined) {
+    followedSignals.any = any.value;
     const value = runtimeProxy(any.value as NativeMethod, {
       apply(native, target, args) {
         return apply(native, target, isObject(args[0]) ? [signalsOf(args[0])] : args);
