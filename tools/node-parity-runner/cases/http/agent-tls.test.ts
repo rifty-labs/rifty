@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { TLSSocket, getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { npmTreeFiles } from '../../src/npm-tree-files.ts';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
@@ -173,6 +174,11 @@ it('rejects a certificate whose names miss the host', async () => {
   expect(await runInRifty(program)).toBe(node);
 });
 
+/**
+ * For the 101: a rifty program's worker counts an opening `WebSocket` (`installHostAsyncKeepalive`),
+ * this runner's realm has none of that and would end the program first.
+ */
+const WAITS = 'const waits = setTimeout(() => {}, 20_000);';
 /** What a program sees of the socket's life, `print`ed: rifty's log is Node's. */
 const life: [string, string][] = [
   [
@@ -222,13 +228,14 @@ const life: [string, string][] = [
   ),
   ...['claimed', 'unclaimed'].map((how): [string, string] => [
     `wss: ${how} upgrade`,
-    `const show = (s) => ['authorized', 'authorizationError', 'secureConnecting', 'encrypted'].map((k) => s[k]);
+    `${WAITS}
+    const show = (s) => ['authorized', 'authorizationError', 'secureConnecting', 'encrypted'].map((k) => s[k]);
     const req = https.get({ ...to, agent: false, headers: {
       Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',
       'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
     } });
     req.on('error', (e) => print('error', e.code));
-    req.on('close', () => print('close', show(req.socket)));
+    req.on('close', () => { print('close', show(req.socket)); clearTimeout(waits); });
     ${
       how === 'claimed'
         ? "req.on('upgrade', (res, s) => { print(show(s), typeof s.getPeerCertificate, typeof s.getCipher); s.destroy(); });"
@@ -273,12 +280,34 @@ it.each(life)("the socket's life: %s", async (_name, body) => {
   expect(await runInRifty(program)).toBe(node);
 });
 
+it("npm's agent-base 7.1.4 whose connect() resolves in tls.connect's listener is answered", async () => {
+  const program: ParityCase = {
+    ...lives(`const { Agent } = require('agent-base');
+    class Waits extends Agent {
+      connect(req, options) {
+        return new Promise((resolve, reject) => {
+          const s = tls.connect(options, () => { print('callback'); resolve(s); });
+          s.once('error', reject);
+        });
+      }
+    }
+    https.get({ ...to, agent: new Waits() }, answered);`),
+    setup: {
+      files: npmTreeFiles(new URL('../../fixtures/npm/npm-agents/', import.meta.url), 'tree'),
+    },
+  };
+  const node = await runInNode(program);
+  expect(node).toBe('callback\nresponse 200\n');
+  expect(await runInRifty(program)).toBe(node);
+});
+
 it("every method tls.TLSSocket adds is refused by name on a request's socket, an upgraded one and tls.connect's", async () => {
   const names = Object.getOwnPropertyNames(TLSSocket.prototype).filter(
     (name) => name !== 'constructor' && !name.startsWith('_'),
   );
   const told = await runInRifty(
-    lives(`const names = ${JSON.stringify(names)};
+    lives(`${WAITS}
+    const names = ${JSON.stringify(names)};
     const tell = (s) => print(names.filter((name) => {
       try { s[name](); } catch (e) { return e.feature !== 'tls.TLSSocket.' + name; }
       return true;
@@ -287,7 +316,7 @@ it("every method tls.TLSSocket adds is refused by name on a request's socket, an
     https.get({ ...to, agent: false, headers: {
       Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13',
       'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
-    } }).on('upgrade', (res, s) => { tell(s); s.destroy(); });
+    } }).on('upgrade', (res, s) => { tell(s); s.destroy(); clearTimeout(waits); });
     const own = tls.connect(to, () => { tell(own); own.destroy(); });`),
   );
   expect(names.length).toBeGreaterThan(15);

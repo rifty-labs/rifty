@@ -211,12 +211,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     });
     await serveSteps(page, () => new Map([['npm', { files }]]));
     const actual = read(await run(`${publicOrigin} ${dead} ${direct} ${untrusted}`));
-    console.log(
-      'EXTRA',
-      Object.keys(actual.authorized as object).filter(
-        (k) => !(k in (expected.authorized as object)),
-      ),
-    );
     expect(expected.reuse).toEqual([
       [200, false],
       [200, true],
@@ -235,6 +229,12 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       /^(?!npm).*: (createConnection|socket)$/.test(cell);
     expect(Object.keys(node).length).toBeGreaterThan(50);
     expect(Object.keys(here)).toEqual(expect.arrayContaining(Object.keys(node)));
+    // Seen here and not in Node: the event ahead of an untrusted certificate's error, a kept
+    // request's own socket. Nothing else, and no event twice.
+    const more =
+      /, untrusted: (secureConnect|sent)$|^npm, untrusted: |^kept again, trusted: secureConnect$/;
+    expect(Object.keys(here).filter((cell) => !(cell in node || more.test(cell)))).toEqual([]);
+    expect(Object.keys(here).join()).not.toContain('twice');
     const yes = [true, true, true];
     const unanswered = [
       'tls.TLSSocket.authorized',
