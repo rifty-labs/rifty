@@ -1,5 +1,5 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
-import { browserGlobals, primordials, setPollEnd } from '@riftydev/io';
+import { browserGlobals, setPollEnd } from '@riftydev/io';
 import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -44,9 +44,10 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
   };
 }
 
-interface ArmedTimer {
-  _idleStart: number | null;
-  _idleTimeout: number;
+/** A timer's due time by Node's clock (ms, whole), and its place among all that were armed. */
+export interface Arming {
+  readonly due: number;
+  readonly nth: number;
 }
 interface TimerScope<T> {
   readonly armed: ReadonlySet<T>;
@@ -73,20 +74,25 @@ function runAhead(run: () => void): void {
  * So each in `waiting` gets a `user-blocking` task too, in their order; its message then finds nothing
  * to run. If the event was one of Node's timers phase, that phase ends first: here, by running its
  * timers, since Chromium may bring a long one some ms late, behind a shorter one due after it.
- * Returns what each timer that fires is told to, while it is armed.
+ * `arming`: what `arm` gave the timer; `fires` is told each that fires, while it is armed.
  */
-export function immediatesFirst<T extends ArmedTimer>(
+export function immediatesFirst<T>(
   waiting: ReadonlyMap<number, unknown>,
   runTurn: (id: number) => void,
   timers: () => TimerScope<T>,
+  arming: (timer: T) => Arming,
   now: () => number,
-): (timer: T) => void {
+) {
   let last = 0;
-  /** When the timers phase began: the timers due then are its own, one due while it runs is not. */
-  let phase = 0;
+  let armings = 0;
+  /** The timers phase that began last: those due then are its own, one armed or due while it runs is not. */
+  let phase: Arming = { due: 0, nth: 0 };
   /** Whose phase is being ended: once for all its events. */
   let ending: ReadonlySet<T> | undefined;
-  const due = (timer: T) => timer._idleStart! + primordials.MathTrunc(timer._idleTimeout);
+  const inPhase = (timer: T): boolean => {
+    const { due, nth } = arming(timer);
+    return due <= phase.due && nth <= phase.nth;
+  };
   const immediates = (): void => {
     for (const id of waiting.keys()) {
       if (id <= last) continue;
@@ -99,14 +105,13 @@ export function immediatesFirst<T extends ArmedTimer>(
     const { armed, dispatch } = timers();
     if (ending === armed) return; // Its immediates come behind the phase too.
     const left: T[] = [];
-    for (const timer of armed) if (due(timer) <= phase) left.push(timer);
-    left.sort((a, b) => due(a) - due(b));
+    for (const timer of armed) if (inPhase(timer)) left.push(timer);
+    left.sort((a, b) => arming(a).due - arming(b).due);
     let at = 0;
     const endPhase = (): void => {
-      if (turnMustWait(endPhase)) return;
       let timer = left[at++];
       // Cleared or refreshed meanwhile: not the phase's.
-      while (timer && !(armed.has(timer) && due(timer) <= phase)) timer = left[at++];
+      while (timer && !(armed.has(timer) && inPhase(timer))) timer = left[at++];
       if (timer) {
         runAhead(endPhase);
         dispatch(timer);
@@ -119,7 +124,11 @@ export function immediatesFirst<T extends ArmedTimer>(
     ending = armed;
     runAhead(endPhase);
   });
-  return (timer) => {
-    if (due(timer) > phase) phase = now();
+  return {
+    arm: (due: number): Arming => ({ due, nth: ++armings }),
+    fires(timer: T): void {
+      // The host may bring a delay of 0 ahead of its ms.
+      if (!inPhase(timer)) phase = { due: Math.max(now(), arming(timer).due), nth: armings };
+    },
   };
 }

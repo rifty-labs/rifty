@@ -12,13 +12,15 @@ const host = { setTimeout };
 let tasks: (() => void)[] = [];
 /** How far the clock the timers read is ahead of the machine's. */
 let ahead = 0;
+/** The clock stands still. */
+let stopped: number | undefined;
 
 beforeAll(async () => {
   vi.resetModules();
   vi.stubGlobal('setImmediate', undefined); // As in a browser: the queue is a MessageChannel.
   vi.stubGlobal('scheduler', { postTask: (run: () => void) => void tasks.push(run) });
   const now = performance.now.bind(performance);
-  vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
+  vi.spyOn(performance, 'now').mockImplementation(() => stopped ?? now() + ahead);
   realm = {
     io: await import('@riftydev/io'),
     process: await import('./process.ts'),
@@ -212,4 +214,53 @@ it('a due timer put off behind a tick runs once, though its phase was ended mean
   await new Promise((done) => host.setTimeout(done, 10)); // and so does T2, which the host brings.
   await settle();
   expect(out).toEqual(['tick', 'T2']);
+});
+
+it('delays of 0 and 1 are one ms: of one phase, but for a timer armed while it runs', async () => {
+  const out: string[] = [];
+  const { setTimeout, setImmediate } = realm.timers;
+  stopped = performance.now(); // Chromium runs a delay of 0 within the ms.
+  const first = new Promise<void>((done) => {
+    setTimeout(() => {
+      out.push('T1');
+      setImmediate(() => out.push('immediate'));
+      setTimeout(() => out.push('of T1'), 0);
+      realm.io.pollEnded();
+      done();
+    }, 0);
+  });
+  setTimeout(() => out.push('T2'), 0);
+  setTimeout(() => out.push('T3'), 1);
+  await first;
+  while (tasks.length > 0) tasks.shift()?.();
+  stopped = undefined;
+  expect(out).toEqual(['T1', 'T2', 'T3', 'immediate']);
+  await vi.waitUntil(() => out.includes('of T1'));
+});
+
+it('an error in a hurried immediate or timer is told as uncaught, and what is behind it runs', async () => {
+  const out: string[] = [];
+  const { setTimeout, setImmediate } = realm.timers;
+  vi.stubGlobal('reportError', (error: Error) => out.push(`uncaught ${error.message}`));
+  const first = new Promise<void>((done) => {
+    setTimeout(() => {
+      setImmediate(() => {
+        throw new Error('of an immediate');
+      });
+      setImmediate(() => out.push('immediate'));
+      realm.io.pollEnded();
+      done();
+    }, 1);
+  });
+  setTimeout(() => {
+    moved.refresh(); // Not of this phase any more.
+    throw new Error('of a timer');
+  }, 3);
+  const moved = setTimeout(() => out.push('moved'), 5);
+  setTimeout(() => out.push('T3'), 5);
+  ahead += 8; // All are due when the first runs.
+  await first;
+  while (tasks.length > 0) tasks.shift()?.();
+  expect(out).toEqual(['uncaught of a timer', 'T3', 'uncaught of an immediate', 'immediate']);
+  await vi.waitUntil(() => out.includes('moved'));
 });
