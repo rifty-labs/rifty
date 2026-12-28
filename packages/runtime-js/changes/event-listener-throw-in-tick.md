@@ -1,0 +1,1 @@
+- An error thrown by an `EventTarget` or `AbortSignal` listener no longer ends the program inside `dispatchEvent()` or `abort()`: as in Node, the code after it runs, its output arrives, and an `uncaughtException` listener added there hears the error (#1952). An `async` listener's rejection is an `uncaughtException`, not an `unhandledRejection`.

@@ -72,7 +72,7 @@ test('Cs AbortSignal.prototype patch: engine facts, parity rows, and declared di
       atTargetRegistrationOrder: true,
       stopFlagPersistsOnNonDom: true,
       stopPropagationDoesNotStopSameTarget: true,
-      reportErrorRoutesRescuedThrow: true,
+      rescuedThrowIsHeard: true,
     });
 
     // 2. Resisting & semantics parity rows match live Node v24.16.0.

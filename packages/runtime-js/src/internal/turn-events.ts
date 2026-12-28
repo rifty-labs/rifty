@@ -13,7 +13,7 @@ import {
   turnEvents,
   turnMustWait,
 } from '@riftydev/io/internal';
-import { letsOut } from './throw-place.ts';
+import { throwFromTick } from './realm-error-traps.ts';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
@@ -106,6 +106,16 @@ function through(native: NativeMethod, target: unknown, args: unknown[]): unknow
  */
 const isDelivered = (event: Event): boolean => event.isTrusted && event.type !== 'abort';
 
+/** What a listener threw, or its promise was rejected with (Node's `addCatch`). */
+function refused(error: unknown): void {
+  if (!throwFromTick(error)) throw error;
+}
+
+/** Node calls an object's method from an `async` function of its own. */
+export async function handled(listener: Partial<EventListenerObject>, event: Event): Promise<void> {
+  if (listener.handleEvent) await listener.handleEvent(event);
+}
+
 function asTurn(listener: object): Handler {
   const known = turns.get(listener);
   if (known !== undefined) return known;
@@ -115,14 +125,20 @@ function asTurn(listener: object): Handler {
     const turn = delivered && openTurn();
     let returned = false;
     try {
-      const result =
-        typeof listener === 'function'
-          ? apply(listener, this, [event])
-          : (listener as EventListenerObject).handleEvent(event);
+      let result: unknown;
+      try {
+        result =
+          typeof listener === 'function'
+            ? apply(listener, this, [event])
+            : handled(listener as EventListenerObject, event);
+        const then = isObject(result) && (result as { then?: unknown }).then;
+        if (typeof then === 'function') apply(then as NativeMethod, result, [undefined, refused]);
+      } catch (error) {
+        refused(error);
+      }
       returned = true;
       return result;
     } finally {
-      if (!returned) letsOut('listener');
       closeTurn(turn, returned);
     }
   };
@@ -290,6 +306,7 @@ export function installTurnEvents(): void {
   abortedOf = Object.getOwnPropertyDescriptor(NativeSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
+  turnEvents.refused = throwFromTick;
   wrapMethod(prototype, 'addEventListener', (native, target, args) => {
     if (isTrap(target, args[0])) traps?.push(args);
     return through(native, target, withSignal(withTurn(target, args, asTurn)));

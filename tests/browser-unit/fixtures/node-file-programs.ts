@@ -856,8 +856,7 @@ setTimeout(() => ee.emit('x', 'late'), 10);
     argv: ['main.js'],
   },
   {
-    // Node's `EventTarget` rethrows a listener's error on a later tick; a host one reports it
-    // during dispatch: pinned, same owner.
+    // Node's `EventTarget` rethrows a listener's error on a later tick.
     name: 'events-add-abort-listener-throw',
     files: {
       'main.js': `const { addAbortListener } = require('node:events');

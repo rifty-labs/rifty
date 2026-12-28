@@ -159,7 +159,6 @@ als.run('heard', () => signal.addEventListener('abort', () => {
 signal.addEventListener('abort', () => { console.log('second'); clearInterval(hold); });
 `,
   ),
-  // Before the signal's other listeners, as every one of the browser's `EventTarget`s: compat/process.md.
   row(
     '-listener-throws',
     `const hold = setInterval(() => {}, 1000);

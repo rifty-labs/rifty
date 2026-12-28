@@ -57,7 +57,7 @@ closed and verified under forced GC on Chromium 148, Chromium 108, and live Node
   1. Host `EventTarget` gaps outside Cs (browser hosts keep the host's `EventTarget`):
      `getEventListeners(t)`/`listenerCount(t)` throwing `TypeError`, `getMaxListeners(t)` before
      `setMaxListeners` throwing `ERR_INVALID_ARG_TYPE`, no EventTarget MaxListeners warning,
-     `events-add-abort-listener-throw` synchronous `uncaughtException` timing on Workbench/SDK, and
+     and
      plain-`EventTarget` / `AbortSignal` host differences (`event-target-listener-added-during-dispatch`,
      `event-target-dispatch-recursion`, `abort-signal-structured-clone`, Cs declared divergences).
      Reusing an unstopped Event for a second, stopped dispatch can skip a newly registered
@@ -637,7 +637,7 @@ and Node's lines in `epics/node-streams-as-in-node/reference/abort-listeners/res
 No test guards them now; the unit that implements the user's choice brings its own.
 
 Still pinned after Cs: `m9` `promises.pipeline` / `finished` and `m10` whole (`streams-scenario`
-specs, owner 8c-b), `events-add-abort-listener-throw` (`node-file-parity`). Moved to Node with Cs:
+specs, owner 8c-b). Moved to Node with Cs:
 `events-add-abort-listener-stop-propagation`, `events-once-signal-stop-propagation`,
 `util-aborted-stop-propagation`, `m9` `addAbortSignal` and `readable.map({signal})`.
 
@@ -670,7 +670,7 @@ same branch on both (false: rifty's throw is caught).
 - D's boundaries other than `fetch` re-run by the outside review (read only); the D bridges other than
   Df's;
 - consumer-bundle byte deltas (8c's product build);
-- (B) and (C) with Node's `compose` and the web adapters; `events-add-abort-listener-throw` under C/D.
+- (B) and (C) with Node's `compose` and the web adapters.
 
 ## In-process measurements (2026-11-25)
 
@@ -700,7 +700,6 @@ Measured status after each (2026-11-29, Chromium).
 ## Guest `events.addAbortListener` (PR #455)
 
 - rifty's `events.addAbortListener` cannot pass Node's `kResistStopPropagation`, so an earlier listener's `stopImmediatePropagation()` hides the abort on every host, in-process included; in the isolate it is gone since unit 7 (PR #472, ADR-0579 §4: the binding passes Node's symbol); browser hosts as before. Pinned: `packages/runtime-js/src/builtins/events-add-abort-listener.test.ts`, node-file row `events-add-abort-listener-stop-propagation`.
-- Workbench and SDK: a throw from its listener on a later abort reaches `uncaughtException` inside `abort()` (`uncaughtException: …` before the code after it); Node's `EventTarget` rethrows on a later tick (in-process = Node). Pinned: node-file row `events-add-abort-listener-throw`.
 
 ## Challenge
 

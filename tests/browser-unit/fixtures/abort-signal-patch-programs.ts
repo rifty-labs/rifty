@@ -63,10 +63,9 @@ const facts = {};
   facts.stopPropagationDoesNotStopSameTarget = seen.join(',') === 'L1,L2';
 }
 
-// Fact 4: the engine's reportError routes a rescued listener's throw to the worker's error channel
-// synchronously without swallowing it. A program of a process does not see it (compat "Global names").
+// Fact 4: a rescued listener's throw is not swallowed: the program hears it a tick later, as in Node.
+// The engine's own route, \`reportError\`: \`abort-signal-engine-facts.ts\`.
 {
-  const { reportError } = globalThis[Symbol.for('rifty.realm.v1')].browserGlobals ?? globalThis;
   const { addAbortListener } = require('node:events');
   const seen = [];
   const onErr = (err) => seen.push(err && err.message ? err.message : String(err));
@@ -77,11 +76,12 @@ const facts = {};
     throw new Error('rescued-boom');
   });
   ac.abort();
-  facts.reportErrorRoutesRescuedThrow =
-    typeof reportError === 'function' && seen.join(',') === 'rescued-boom';
+  const during = seen.length;
+  setTimeout(() => {
+    facts.rescuedThrowIsHeard = during === 0 && seen.join(',') === 'rescued-boom';
+    console.log(JSON.stringify(facts));
+  });
 }
-
-console.log(JSON.stringify(facts));
 `;
 
 /** Parity rows that must match live Node v24.16.0 verbatim under Cs. */
@@ -310,7 +310,7 @@ const out = {};
   };
 }
 
-// 5. Cs reports through the browser error channel. Node defers reports to nextTick.
+// 5. No divergence: what listeners throw and reject with is heard on a later tick.
 const log = [];
 process.on('uncaughtException', error => log.push('error:' + error.message));
 process.on('unhandledRejection', error => log.push('rejection:' + error.message));
@@ -357,22 +357,7 @@ export const ABORT_SIGNAL_DECLARED_NODE = {
 };
 
 export const ABORT_SIGNAL_DECLARED_CS = {
-  listenerResults: [
-    'get',
-    'error:regular:getter',
-    'then',
-    'error:regular:thenable',
-    'regular:last',
-    'regular:after',
-    'get',
-    'error:stopped:getter',
-    'then',
-    'error:stopped:thenable',
-    'stopped:last',
-    'stopped:after',
-    'error:regular:promise',
-    'error:stopped:promise',
-  ],
+  listenerResults: ABORT_SIGNAL_DECLARED_NODE.listenerResults,
   doubleRegistration: { abortCalls: 2, afterRemove: 1 },
   syncRescueOrder: ['before-stop', 'rescued', 'after-stop'],
   rescuedEventState: { phase: 2, currentIsSignal: true },
