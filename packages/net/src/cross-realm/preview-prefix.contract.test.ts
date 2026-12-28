@@ -41,6 +41,8 @@ interface BrowserSocket extends EventTarget {
 interface BrowserWindow {
   WebSocket: new (url: string, protocols?: string | string[]) => BrowserSocket;
   location: URL;
+  /** Every browser has it; this one is without service workers. */
+  Navigator: new () => object;
   addEventListener: EventTarget['addEventListener'];
   removeEventListener: EventTarget['removeEventListener'];
   dispatchEvent: EventTarget['dispatchEvent'];
@@ -73,6 +75,7 @@ function installBrowser(href: string, script: string) {
   const win: BrowserWindow = {
     WebSocket: NativeSocket,
     location: new URL(href),
+    Navigator: class {},
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
