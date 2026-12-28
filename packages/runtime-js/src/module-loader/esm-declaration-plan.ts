@@ -503,13 +503,8 @@ function handleExportDefault(
       ? (declaration.id?.name ?? anonymousName)
       : undefined;
   if (name !== undefined) {
-    exportAround(
-      node,
-      declaration,
-      edits,
-      '',
-      `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
-    );
+    // `instantiationBody` has defined the export as a read of `name`: a write would throw in strict code.
+    exportAround(node, declaration, edits, '', `; ${helpers.rebuildExports}();`);
     if (name !== anonymousName || declaration.type !== 'FunctionDeclaration') return;
     // The name after `async`, `function`, `*`.
     let end = declaration.start;
