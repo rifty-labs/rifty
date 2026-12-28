@@ -135,6 +135,16 @@ describe('preview-panel-core', () => {
     expect(host.fireWake).toHaveBeenCalled();
   });
 
+  it('a load of a frame whose run is over does not wake the next run', async () => {
+    let alive = true;
+    const { host, frames } = makeHost({ isAlive: () => alive });
+    await expect(runPreviewFrameWarmup('/preview/3000/', host)).resolves.toBe('live');
+    alive = false; // another port is chosen: the frame stays until that one answers
+    vi.mocked(host.fireWake).mockClear();
+    frames.at(-1)?.onLoad?.();
+    expect(host.fireWake).not.toHaveBeenCalled();
+  });
+
   it('a run cancelled during remount never writes src into the fresh frame', async () => {
     let alive = true;
     const { host, frames } = makeHost({ isAlive: () => alive });
@@ -276,7 +286,7 @@ describe('preview-panel-core', () => {
         commitIntervalMs: 15,
       }),
     ).resolves.toBe('live');
-    expect(host.late).toHaveBeenCalledExactlyOnceWith('unreachable');
+    expect(vi.mocked(host.late).mock.calls).toEqual([['unreachable'], ['error']]);
     expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
   });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPreviewWarmup } from './preview-warmup.ts';
 
 const CFG = {
@@ -97,12 +97,57 @@ describe('runPreviewWarmup', () => {
       probe: vi.fn(async () => late.mock.calls.length > 0 && ++probesSince === 3),
     });
     await expect(runPreviewWarmup(hooks, CFG, () => true)).resolves.toBe('live');
-    expect(late.mock.calls).toEqual([['unreachable']]);
+    // Answered: from here on only the page is late.
+    expect(late.mock.calls).toEqual([['unreachable'], ['error']]);
     expect(probesSince).toBe(3);
     expect(hooks.navigate).toHaveBeenCalledTimes(1);
   });
 
-  it('a run that is over before the limit says nothing: the next one owns the phase', async () => {
+  describe('past the first-answer limit', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** A server that takes `ms` for an answer; a probe given up is no answer. */
+    function slowServer(ms: number) {
+      vi.useFakeTimers();
+      return makeWorld({
+        now: Date.now,
+        sleep: vi.fn((given: number) => new Promise<void>((done) => setTimeout(done, given))),
+        probe: vi.fn(
+          (signal: AbortSignal) =>
+            new Promise<boolean>((resolve) => {
+              const answer = setTimeout(() => resolve(true), ms);
+              signal.addEventListener('abort', () => {
+                clearTimeout(answer);
+                resolve(false);
+              });
+            }),
+        ),
+      }).hooks;
+    }
+
+    it('a server that needs longer than one probe gets the time', async () => {
+      const result = runPreviewWarmup(slowServer(5_000), CFG, () => true);
+      await vi.advanceTimersByTimeAsync(110_000);
+      await expect(result).resolves.toBe('live');
+    });
+
+    it('a silent one gets ever fewer probes', async () => {
+      const hooks = slowServer(2 ** 31 - 1);
+      let alive = true;
+      const result = runPreviewWarmup(hooks, CFG, () => alive);
+      await vi.advanceTimersByTimeAsync(CFG.warmupTimeoutMs + CFG.probeTimeoutMs);
+      const before = hooks.probe.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(hooks.probe.mock.calls.length - before).toBeLessThanOrEqual(10);
+      alive = false;
+      await vi.advanceTimersByTimeAsync(4 * 3_600_000);
+      await expect(result).resolves.toBe('cancelled');
+    });
+  });
+
+  it('a run that is over before the document limit says nothing: the next one owns the phase', async () => {
     let alive = true;
     const { hooks } = makeWorld({
       committed: vi.fn(() => false),
@@ -112,6 +157,38 @@ describe('runPreviewWarmup', () => {
     });
     await expect(runPreviewWarmup(hooks, CFG, () => alive)).resolves.toBe('cancelled');
     expect(hooks.late).not.toHaveBeenCalled();
+  });
+
+  it('nor does one that is over in the last interval before the first-answer limit', async () => {
+    let clock = 0;
+    let alive = true;
+    const { hooks } = makeWorld({
+      now: () => clock,
+      probe: vi.fn(async () => false),
+      sleep: vi.fn(async () => {
+        clock = CFG.warmupTimeoutMs;
+        alive = false;
+      }),
+    });
+    await expect(runPreviewWarmup(hooks, CFG, () => alive)).resolves.toBe('cancelled');
+    expect(hooks.late).not.toHaveBeenCalled();
+    expect(hooks.probe).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run that is over while it probes aborts the probe', async () => {
+    let alive = true;
+    let signal: AbortSignal | undefined;
+    const { hooks, fireWake } = makeWorld({
+      probe: vi.fn((given: AbortSignal) => {
+        signal = given;
+        return new Promise<boolean>(() => {});
+      }),
+    });
+    const result = runPreviewWarmup(hooks, CFG, () => alive);
+    alive = false;
+    fireWake();
+    await expect(result).resolves.toBe('cancelled');
+    expect(signal?.aborted).toBe(true);
   });
 
   /** The commit wait has run out; only the frame's `load` is left to tell of the document. */

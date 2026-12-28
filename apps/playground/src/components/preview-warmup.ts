@@ -27,7 +27,7 @@ export interface PreviewWarmupHooks {
   readonly navigate: () => Promise<void>;
   /** Did the iframe commit a document at the preview URL? */
   readonly committed: () => boolean;
-  /** The wait is over its limit and goes on: each phase is told once. */
+  /** The wait is over its limit and goes on; `error` also follows a late answer at once. */
   readonly late: (phase: PreviewLatePhase) => void;
   /** Arm a one-shot external readiness signal; a fresh promise per call. */
   readonly wake: () => Promise<void>;
@@ -56,18 +56,21 @@ export async function runPreviewWarmup(
   const probeDeadline = hooks.now() + cfg.warmupTimeoutMs;
   const WAKE = Symbol('wake');
   let late = false;
-  for (;;) {
+  let capMs = cfg.probeTimeoutMs;
+  while (isAlive()) {
     if (!late && hooks.now() >= probeDeadline) {
       late = true;
       hooks.late('unreachable');
     }
-    if (!isAlive()) return 'cancelled';
+    // An abort does not reach the server: it answers a probe given up too. So one that takes longer
+    // than the cap gets its time, and one that is silent does not gather probes without end.
+    if (late) capMs *= 2;
     // ONE wake arm per iteration, shared by the probe race AND the interval
     // sleep below — two arms would leave a gap (probe settled, sleep not yet
     // awaited) where an announce resolves an abandoned promise and is lost.
     const wake = hooks.wake().then(() => WAKE);
     const ac = new AbortController();
-    const cap = setTimeout(() => ac.abort(), cfg.probeTimeoutMs);
+    const cap = setTimeout(() => ac.abort(), capMs);
     let raced: boolean | symbol;
     try {
       // A probe hung in the SW ready-wait must not make the announce wait out
@@ -76,14 +79,15 @@ export async function runPreviewWarmup(
     } finally {
       clearTimeout(cap);
     }
+    if (raced === WAKE) ac.abort();
     if (!isAlive()) return 'cancelled';
     if (raced === true) break;
-    if (raced === WAKE) {
-      ac.abort();
-      continue;
-    }
+    if (raced === WAKE) continue;
     await Promise.race([hooks.sleep(cfg.warmupIntervalMs), wake]);
   }
+  if (!isAlive()) return 'cancelled';
+  // It has answered at last: only its page is late now.
+  if (late) hooks.late('error');
   await hooks.navigate();
   const commitDeadline = hooks.now() + cfg.commitTimeoutMs;
   while (isAlive()) {

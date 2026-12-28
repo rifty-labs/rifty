@@ -14,19 +14,19 @@ import {
 
 /**
  * `/send` answers the document held last on its port, `/drop` closes its connection. 4302 answers its
- * page to no one, the panel's probe included, until `/wake`.
+ * page to no one, the panel's probe included, until `/wake`: then to all who asked.
  */
 const SERVER = `
 const http = require('http');
 const page = '<!doctype html><title>late</title><button onclick="this.textContent = 1">0</button>';
 for (const port of [4300, 4301, 4302]) {
-  let held, awake = port !== 4302;
+  let held, asleep = port === 4302 && [];
   http.createServer((req, res) => {
     const html = () => res.writeHead(200, { 'content-type': 'text/html' }).end(page);
     if (req.url === '/send') held.writeHead(200, { 'content-type': 'text/html' }).end(page);
     if (req.url === '/drop') held.destroy();
-    if (req.url === '/wake') awake = true;
-    if (req.url === '/' && !awake) return;
+    if (req.url === '/wake') asleep = asleep.forEach((answer) => answer());
+    if (req.url === '/' && asleep) return asleep.push(html);
     if (req.url === '/' && port === 4302) return html();
     if (req.url === '/' && req.headers.accept.includes('text/html')) held = res;
     else res.end(String(!!held));

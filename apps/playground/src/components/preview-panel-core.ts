@@ -132,14 +132,17 @@ export function runPreviewFrameWarmup(
       // Route reachable — remount so the SW controls the document, then load.
       // The fresh frame's load event wakes the commit check (cross-browser:
       // fast where the nav commits, `late` where it aborts or the server is slow).
-      // Every load: the first may be the blank page's own.
+      // Every load: the first may be the blank page's own. Of this run only: the frame stays
+      // while the next run probes, and a wake there aborts the probe.
       navigate: async () => {
         if (!host.currentFrame()) return;
         host.remountFrame();
         await new Promise((r) => setTimeout(r, 0));
         const nextFrame = host.currentFrame();
         if (!host.isAlive() || !nextFrame) return;
-        nextFrame.addEventListener('load', () => host.fireWake());
+        nextFrame.addEventListener('load', () => {
+          if (host.isAlive()) host.fireWake();
+        });
         nextFrame.src = url;
       },
       committed: host.committed,
