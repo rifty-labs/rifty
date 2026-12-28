@@ -93,8 +93,9 @@ Find the candidate's run (`gh run list --event merge_group`, branch
 
 - **From the diff**: `gh pr ready --undo <N>`, the run id to the review thread; the fix is a
   review round, then ready and enqueue as before.
-- **Not the diff's**: enqueue again at once, same head.
-- **No verdict** (the 6 h timeout or a cancel, no `CI gate` concluded): a red test job in the
+- **Not the diff's**: enqueue again at once, same head (a browser test stably red on `main`:
+  `flake-incidents.md` §A red on `main`).
+- **No verdict** (the 90 min timeout or a cancel, no `CI gate` concluded): a red test job in the
   run → the cases above; none → enqueue again and tell the user, runners are short.
 
 A red or cancelled candidate is an ejection only when the PR left the queue — read it, not

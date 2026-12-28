@@ -314,7 +314,7 @@ export async function fileOccurrences(occurrences, store, o) {
     }
     if (fresh.length) {
       const text = [
-        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on main (a push or the nightly) created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
+        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? " Reopened: red on main (a push or the nightly) created after this closed, or up to 60 s before (fix incomplete, or that run's tree lacks it)." : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
         '',
         ...fresh
           .slice(-SHOWN)
