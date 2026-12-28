@@ -13,6 +13,7 @@ export const INTERNALS = {
     'codes',
     'genericNodeError',
     'hideStackFrames',
+    'isErrorStackTraceLimitWritable',
     'isStackOverflowError',
     'kEnhanceStackBeforeInspector',
   ],
@@ -43,11 +44,14 @@ export const INTERNALS = {
 };
 /** `internal/errors` codes thrown. */
 export const CODES = [
+  'ERR_AMBIGUOUS_ARGUMENT',
   'ERR_ARG_NOT_ITERABLE',
+  'ERR_ASSERTION',
   'ERR_ASYNC_CALLBACK',
   'ERR_ASYNC_TYPE',
   'ERR_BROTLI_INVALID_PARAM',
   'ERR_BUFFER_TOO_LARGE',
+  'ERR_CONSTRUCT_CALL_REQUIRED',
   'ERR_FS_EISDIR',
   'ERR_HTTP_BODY_NOT_ALLOWED',
   'ERR_HTTP_CONTENT_LENGTH_MISMATCH',
@@ -91,11 +95,15 @@ export const CODES = [
   'ERR_STREAM_WRITE_AFTER_END',
   'ERR_SYSTEM_ERROR',
   'ERR_TRAILING_JUNK_AFTER_STREAM_END',
+  'ERR_UNAVAILABLE_DURING_EXIT',
   'ERR_UNHANDLED_ERROR',
   'ERR_UNKNOWN_ENCODING',
   'ERR_USE_AFTER_CLOSE',
   'ERR_ZSTD_INVALID_PARAM',
 ];
+
+/** Read, never made: a prefix the web streams' adapter compares with, the client's mark of a proxy's error. */
+const COMPARED = ['ERR__ERROR_', 'ERR_PROXY_TUNNEL'];
 
 /**
  * Of a set's module ids, its bound ids → members read, and the `ERR_*` names of its text: throws where
@@ -112,8 +120,8 @@ export function checkInternals(label, { ids, bindings, codes, own: allowed = [] 
       ? []
       : (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
   );
-  // `ERR__ERROR_`: a prefix the web streams' adapter compares with, no code.
-  for (const code of codes) if (!CODES.includes(code) && code !== 'ERR__ERROR_') missing.push(code);
+  for (const code of codes)
+    if (!CODES.includes(code) && !COMPARED.includes(code)) missing.push(code);
   if (missing.length)
     throw new Error(
       `${label}: not in tools/publishing/node-internals.mjs: ${missing.sort().join(', ')}; add and run pnpm node-internals:generate`,

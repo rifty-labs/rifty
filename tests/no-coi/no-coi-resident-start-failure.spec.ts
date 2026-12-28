@@ -38,6 +38,7 @@ async function startBin(
     readonly files: Readonly<Record<string, string>>;
     readonly bin: string;
     readonly args?: readonly string[];
+    readonly startupTimeoutMs?: number;
     readonly install?: boolean;
     readonly evalBefore?: string;
     /** Runs while the start is asked for, not awaited: its output is not the bin's. */
@@ -76,6 +77,7 @@ async function startBin(
             binPath: `${root}/node_modules/.bin/${input.bin}`,
             args: input.args ?? [],
             port,
+            ...(input.startupTimeoutMs && { startupTimeoutMs: input.startupTimeoutMs }),
           })
           .then(
             async ({ previewUrl }) => ({ started: await (await fetch(previewUrl)).text() }),
@@ -350,15 +352,15 @@ test('the error carries the output of the bin alone', async ({ page }) => {
 test('startBin of a bin that lives on without the port rejects at the limit, naming what it listens on', async ({
   page,
 }) => {
-  const outcome = await startBin(
-    page,
-    asBin(
+  const outcome = await startBin(page, {
+    ...asBin(
       'cli.cjs',
       "require('node:http').createServer(() => {}).listen(5197, () => console.log('on 5197'));",
     ),
-  );
+    startupTimeoutMs: 5_000,
+  });
   expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
-    message: `resident bin did not listen on port ${PORT} within 10000ms (it listens on 5197)`,
+    message: `resident bin did not listen on port ${PORT} within 5000ms (it listens on 5197); startBin's startupTimeoutMs gives it longer`,
     stdout: 'on 5197\n',
   });
 });
@@ -391,6 +393,11 @@ for (const { name, source } of [
     name: 'WebAssembly and a MessageChannel',
     source:
       "(async () => { await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])); const { port1, port2 } = new MessageChannel(); await new Promise((r) => { port1.onmessage = r; port2.postMessage(1); }); require('node:http').createServer((q, r) => r.end('ready\\n')).listen(PORT, () => port1.close()); })();",
+  },
+  {
+    name: 'a message an unref’d timer sends',
+    source:
+      "const { port1, port2 } = new MessageChannel(); port1.onmessage = () => require('node:http').createServer((q, r) => r.end('ready\\n')).listen(PORT, () => port1.close()); setTimeout(() => port2.postMessage(1), 300).unref();",
   },
 ]) {
   test(`startBin still waits for a bin that listens after ${name}`, async ({ page }) => {
@@ -435,6 +442,31 @@ console.log('ready for input');`,
     expect(outcome.started, JSON.stringify(outcome)).toBe('yes');
   });
 }
+
+test('a process of the bin that listens after the bin ended is not its server', async ({
+  page,
+}) => {
+  const outcome = await startBin(page, {
+    ...asBin(
+      'cli.cjs',
+      `if (process.argv[2] === 'child') {
+  process.send('up');
+  setTimeout(() => require('node:http').createServer((_, res) => res.end('orphan')).listen(${PORT}), 300);
+} else require('node:child_process').fork(__filename, ['child']).on('message', () => {
+  require('node:fs').writeFileSync('debug.log', 'why');
+  process.exit(8);
+});`,
+    ),
+    // Until its write is saved, or 10 s, its end is not told.
+    evalBefore: `${nativeReplicaProbeSource}
+      observeNativeReplicaWrites((records) =>
+        records.some((record) => record.path.endsWith('/debug.log')) ? new Promise(() => {}) : undefined); void 0`,
+  });
+  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+    name: 'SandboxResidentExitError',
+    exitCode: 8,
+  });
+});
 
 test('storage that never answers does not hide the exit', async ({ page }) => {
   const outcome = await startBin(page, {

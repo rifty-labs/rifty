@@ -216,10 +216,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.redirect).toBe('/followed');
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
-      tlsPort: 'tls.connect',
-      tlsFresh: 'tls.connect',
-      tcpPort: 'net.connect',
-      tcpFresh: 'net.connect',
       legacy: ['http.registry.credentials', refusal('PUT /-/user/org.couchdb.user:fixture')],
       web: ['http.registry.credentials', refusal('POST /-/v1/login')],
       publish: ['http.registry.credentials', refusal('PUT /ms')],
@@ -233,10 +229,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       ...((await page.evaluate(() => crossOriginIsolated))
         ? {}
         : { worker: 'worker_threads.Worker' }),
-      http: 'net.connect',
-      https: 'tls.connect',
-      socks5h: 'net.Socket.connect',
-      raw: 'tls.connect',
+      https: 'node:https.loopback',
+      raw: 'node:https.loopback',
       host: 'http.Agent.host',
       port: 'http.Agent.port',
       write: 'http.socket.write',

@@ -17,6 +17,7 @@ import {
   rootStreamTick,
 } from '@riftydev/io';
 import { runTurn } from '@riftydev/io/internal';
+import { AbortController, Response } from '@riftydev/io/internal/web-classes';
 import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
   Server as NetServer,
@@ -27,9 +28,15 @@ import {
   portChanged,
   serveRequest,
 } from '../net.ts';
-import { connectionClosed } from '../registry.ts';
+import {
+  type PortRegistration,
+  connectionClosed,
+  keptConnections,
+  registrations,
+  servedRequests,
+} from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import { invalidArgType, outOfRange } from './client-headers.ts';
+import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
 import {
   IncomingMessage,
@@ -71,21 +78,11 @@ const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: s
     ['rejectNonStandardBodyWrites', assertBoolean],
   ];
 
-function assertCount(value: unknown, name: string): void {
-  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
-  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
-  if (value < 0 || value > Number.MAX_SAFE_INTEGER)
-    throw outOfRange(name, `>= 0 && <= ${Number.MAX_SAFE_INTEGER}`, value);
-}
-
-function assertBoolean(value: unknown, name: string): void {
-  if (typeof value !== 'boolean') throw invalidArgType(`options.${name}`, 'of type boolean', value);
-}
-
 const kMessages = Symbol('messages');
 const kConnections = Symbol('connections');
 const kChecker = Symbol('connectionsChecker');
 const kStopUpgrades = Symbol('stopUpgrades');
+const kRegistration = Symbol('registration');
 
 /** Node's `http.Server`. What each timeout and option does here: `docs/public/compat/http.md`. */
 export interface HttpServer extends NetServer {
@@ -114,6 +111,8 @@ export interface HttpServer extends NetServer {
   [kConnections]: Set<ServerSocket>;
   [kChecker]?: ReturnType<typeof setInterval> | undefined;
   [kStopUpgrades]?: () => void;
+  /** Of its last `listen()`. */
+  [kRegistration]?: PortRegistration | undefined;
 }
 
 export interface HttpServerConstructor {
@@ -218,19 +217,25 @@ function defineHttpServer(): HttpServerConstructor {
 
   proto.closeAllConnections = function closeAllConnections() {
     for (const socket of this[kConnections]) socket.destroy();
+    endKept(this, true);
   };
 
-  // A connection ends with its exchange: none is ever idle.
-  proto.closeIdleConnections = function closeIdleConnections() {};
+  proto.closeIdleConnections = function closeIdleConnections() {
+    endKept(this, false);
+  };
 
   proto.close = function close(cb) {
+    this.closeIdleConnections();
     clearInterval(this[kChecker]);
     return NetServer.prototype.close.call(this, cb) as HttpServer;
   };
 
   proto[portChanged] = function portOpened(open) {
-    if (open) this[kStopUpgrades] = serveUpgrades(this, (this._handle as { port: number }).port);
-    else this[kStopUpgrades]?.();
+    if (open) {
+      const { port } = this._handle as { port: number };
+      this[kRegistration] = registrations.get(port);
+      this[kStopUpgrades] = serveUpgrades(this, port);
+    } else this[kStopUpgrades]?.();
   };
 
   proto[serveRequest] = function serveHttp(request) {
@@ -251,6 +256,16 @@ function defineHttpServer(): HttpServerConstructor {
       }),
     );
     const socket = new ServerSocket(port, request, connection.answered, this.highWaterMark);
+    const answered = (): boolean => socket._httpMessage?.finished !== false;
+    servedRequests.set(request, {
+      ended: answered,
+      // `socketOnEnd`: its socket ends too, with the response cut where it is.
+      clientEnded: () => {
+        if (!answered() && !(this as { httpAllowHalfOpen?: unknown }).httpAllowHalfOpen)
+          socket.destroy();
+      },
+      keepMs: () => this.keepAliveTimeout && this.keepAliveTimeout + this.keepAliveTimeoutBuffer,
+    });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
     // `_http_server.js` `connectionListenerInternal`: these hear the socket before the program.
@@ -328,6 +343,12 @@ function defineHttpServer(): HttpServerConstructor {
   };
 
   return Server as unknown as HttpServerConstructor;
+}
+
+/** A connection ends with its exchange here: idle ones are a client socket's. */
+function endKept(server: HttpServer, all: boolean): void {
+  const own = server[kRegistration];
+  for (const { server, end } of [...keptConnections]) if (server === own) end(all);
 }
 
 /** `socketOnDrain` */

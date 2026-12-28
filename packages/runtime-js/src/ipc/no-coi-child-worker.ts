@@ -85,6 +85,8 @@ export interface NoCoiChildComposition {
   readonly installRegistry: ((config: string) => void) | undefined;
   readonly fetch: NodeFetch;
   readonly portsHoldLoop: (() => boolean) | undefined;
+  /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
+  readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
   /** Each launch's twin substitution: twin preparation's or its absence; `undefined`: none. */
   readonly prepareTwins:
     | ((call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>)
@@ -103,6 +105,7 @@ export function installNoCoiChildWorker({
   installRegistry,
   fetch,
   portsHoldLoop,
+  watchPorts,
   prepareTwins,
   enterProgram,
 }: NoCoiChildComposition): void {
@@ -116,6 +119,7 @@ export function installNoCoiChildWorker({
     if (!control || !stdin || !host)
       throw new Error('no-COI child requires control, stdin and host ports');
     setNoCoiChildHostPort(host);
+    watchPorts?.((ports) => host.postMessage({ ports }));
     const init = event.data;
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });

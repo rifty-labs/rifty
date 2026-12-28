@@ -1,0 +1,1 @@
+- The owner counts the writes of its store, with and without cross-origin isolation, so watchers of an idle project rest (ADR-0701).

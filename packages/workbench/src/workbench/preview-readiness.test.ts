@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type PreviewAdvertisement,
+  type PreviewProbe,
   PreviewReadinessClosedError,
   createPreviewReadiness,
 } from './preview-readiness.ts';
@@ -53,9 +54,7 @@ function harness() {
   const events: string[] = [];
   let listener: ((entries: readonly PreviewAdvertisement[]) => void) | null = null;
   const swProofs: ReturnType<typeof deferred<void>>[] = [];
-  const httpProofs: ReturnType<
-    typeof deferred<{ readonly ok: boolean; readonly status: number }>
-  >[] = [];
+  const httpProofs: ReturnType<typeof deferred<PreviewProbe>>[] = [];
   const teardowns: ReturnType<typeof vi.fn>[] = [];
   const readiness = createPreviewReadiness({
     timeoutMs: 1_000,
@@ -83,7 +82,7 @@ function harness() {
     },
     probe(url, signal) {
       events.push(`http:${url}`);
-      const proof = deferred<{ readonly ok: boolean; readonly status: number }>();
+      const proof = deferred<PreviewProbe>();
       signal.addEventListener('abort', () => proof.reject(signal.reason), { once: true });
       httpProofs.push(proof);
       return proof.promise;
@@ -436,6 +435,79 @@ describe('preview readiness', () => {
 
     await expect(ready).rejects.toThrow('HTTP 503');
     expect(h.teardowns[0]).toHaveBeenCalledTimes(1);
+  });
+
+  describe('nothing serves the advertised port yet (HTTP 502 of the bridge)', () => {
+    const refused = {
+      ok: false,
+      status: 502,
+      reason: 'nothing listens on port 5173',
+    } as const;
+
+    async function refusedOnce() {
+      const h = harness();
+      const ready = h.readiness.waitFor({
+        ownerToken: 'owner-a',
+        ptySid: TARGET_PTY_SID,
+        ptyRid: TARGET_PTY_RID,
+        matches: () => true,
+      });
+      h.publish([advertisement()]);
+      h.swProofs[0]?.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      h.httpProofs[0]?.resolve(refused);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(await settledOr(ready, 'pending')).toBe('pending');
+      expect(h.httpProofs).toHaveLength(1);
+      return { h, ready };
+    }
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('asks again until the server answers, and then no more', async () => {
+      const { h, ready } = await refusedOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      h.httpProofs[1]?.resolve({ ok: true, status: 500 });
+      await expect(ready).resolves.toEqual({ port: 5173, url: '/preview/5173/' });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.httpProofs).toHaveLength(2);
+    });
+
+    it('[fault: unbounded-read] rejects at the bound of the proof, with what the bridge said last', async () => {
+      const { h, ready } = await refusedOnce();
+      for (let ask = 1; ask < 10; ask++) {
+        await vi.advanceTimersByTimeAsync(1);
+        expect(h.httpProofs).toHaveLength(ask + 1);
+        h.httpProofs[ask]?.resolve({ ...refused, reason: `refusal ${ask}` });
+        await vi.advanceTimersByTimeAsync(99);
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(ready).rejects.toThrow(
+        'Preview readiness timed out after 1000ms: HTTP 502, refusal 9',
+      );
+      const asks = h.httpProofs.length;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.httpProofs).toHaveLength(asks);
+    });
+
+    it('asks no more for a revoked advertisement', async () => {
+      const { h, ready } = await refusedOnce();
+      h.publish([]);
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(h.httpProofs).toHaveLength(1);
+      expect(await settledOr(ready, 'pending')).toBe('pending');
+    });
+
+    it('asks no more once closed, as the end of the program closes it', async () => {
+      const { h, ready } = await refusedOnce();
+      const closing = h.readiness.close();
+      await expect(ready).rejects.toBeInstanceOf(PreviewReadinessClosedError);
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(h.httpProofs).toHaveLength(1);
+      h.swProofs.at(-1)?.resolve();
+      await closing;
+    });
   });
 
   it('close aborts pending proof, tears down the route, and is idempotent', async () => {

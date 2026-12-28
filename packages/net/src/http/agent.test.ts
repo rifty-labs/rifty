@@ -4,9 +4,10 @@
  * `http/agent-matrix`). Its methods run by dispatch, a subclass's too; the base
  * `createConnection` decides, on the options Node would connect with.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import https from '../https.ts';
 import { createNetBuiltinOverrides } from '../register-builtins.ts';
+import type { ClientRequest } from './client-request.ts';
 import http from './index.ts';
 
 const notImplemented = (feature: string) =>
@@ -36,6 +37,33 @@ describe('node:http.Agent', () => {
     req.on('error', () => {});
     req.destroy();
     expect(taken).toBe(1);
+  });
+
+  // Node renders before the agent, and http-cookie-agent 8 then sends its head twice.
+  it('a head with `Expect` goes out before the body, with what the agent adds to it', async () => {
+    class Cookies extends http.Agent {
+      override addRequest(...args: Parameters<InstanceType<typeof http.Agent>['addRequest']>) {
+        const req = args[0] as unknown as ClientRequest;
+        const render = req._implicitHeader.bind(req);
+        req._implicitHeader = () => {
+          req.setHeader('Cookie', 'sid=1');
+          render();
+        };
+        return super.addRequest(...args);
+      }
+    }
+    const fetched = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+    const headers = { Expect: '100-continue' };
+    const agent = new Cookies();
+    const req = http.request({ hostname: 'example.com', method: 'POST', headers, agent });
+    req.on('error', () => {});
+    try {
+      await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
+      expect(new Headers(fetched.mock.calls[0]?.[1]?.headers).get('cookie')).toBe('sid=1');
+    } finally {
+      req.destroy();
+      fetched.mockRestore();
+    }
   });
 
   it('an override of createConnection runs, and super.createConnection carries the request', () => {
@@ -81,13 +109,10 @@ describe('node:http.Agent', () => {
     }
   });
 
-  it('the base connection creation called outside a request is loud', () => {
-    expect(() => new http.Agent().createConnection({})).toThrow(
-      notImplemented('http.Agent.createConnection'),
-    );
-    expect(() => new https.Agent().createConnection({})).toThrow(
-      notImplemented('https.Agent.createConnection'),
-    );
+  it('the base connection creation called outside a request is a connect of its own', () => {
+    const missing = expect.objectContaining({ code: 'ERR_MISSING_ARGS' });
+    expect(() => new http.Agent().createConnection({})).toThrow(missing);
+    expect(() => new https.Agent().createConnection({})).toThrow(missing);
   });
 
   it('the loader-local node:http carries the same Agent', () => {

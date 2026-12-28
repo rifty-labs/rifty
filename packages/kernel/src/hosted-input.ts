@@ -12,16 +12,21 @@ import {
   type WorkerInputSource,
   copyOf,
   inputError,
+  isFile,
 } from './worker-stdin.ts';
 
 export type InputToHost =
   | { readonly type: 'write'; readonly bytes: Uint8Array }
   | { readonly type: 'end' }
-  | { readonly type: 'source'; readonly attached: boolean; readonly file?: true }
+  | { readonly type: 'source'; readonly attached: boolean; readonly file?: boolean }
   /** The answer to one `poll`; `undefined`: the source failed. */
   | { readonly type: 'polled'; readonly state: StdinState | undefined }
   /** The answer to one `want`; `undefined`: the source failed. */
-  | { readonly type: 'sourced'; readonly bytes: Uint8Array | null | undefined };
+  | {
+      readonly type: 'sourced';
+      readonly bytes: Uint8Array | null | undefined;
+      readonly file?: boolean;
+    };
 
 export type InputToCreator =
   | { readonly type: 'room'; readonly bytes: number }
@@ -47,7 +52,7 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
   #room = 2 * WORKER_INPUT_CAPACITY;
   #over = false;
   #write: { bytes: Uint8Array; readonly done: (error?: Error | null) => void } | null = null;
-  #source: { from: WorkerInputSource; fail(error: unknown): void } | null = null;
+  #source: { from: WorkerInputSource; fail(error: unknown): void; file?: boolean } | null = null;
   #pull: AbortController | null = null;
 
   constructor(tell: (frame: InputToHost) => void) {
@@ -138,7 +143,9 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
     this.#pull = pull;
     try {
       const bytes = (await source?.from.read(pull.signal, length)) ?? null;
-      this.#tell({ type: 'sourced', bytes: bytes && copyOf(bytes, 0, bytes.length) });
+      if (bytes && source) source.file ??= isFile(source.from);
+      const file = source?.file;
+      this.#tell({ type: 'sourced', bytes: bytes && copyOf(bytes, 0, bytes.length), file });
     } catch (error) {
       this.#tell({ type: 'sourced', bytes: undefined });
       if (pull.signal.aborted || this.#source !== source) return;
@@ -185,6 +192,7 @@ export function hostInput(
   };
   let sourced: ((bytes: Uint8Array | null | undefined) => void) | undefined;
   let detach: (() => void) | undefined;
+  let attached: { file?: boolean } = {};
   const source: WorkerInputSource = {
     read: (signal, length) =>
       new Promise((resolve, reject) => {
@@ -210,15 +218,17 @@ export function hostInput(
     dispose,
     accept(frame) {
       if (closed) return;
-      if (frame.type === 'sourced') sourced?.(frame.bytes);
-      else if (frame.type === 'polled') polled?.(frame.state);
+      if (frame.type === 'sourced') {
+        attached.file = frame.file;
+        sourced?.(frame.bytes);
+      } else if (frame.type === 'polled') polled?.(frame.state);
       else if (frame.type === 'source') {
         detach?.();
         // What the pipe itself holds is the answer now.
         polled?.('none');
-        detach = frame.attached
-          ? input.attach({ ...source, file: frame.file }, () => {})
-          : undefined;
+        const from = { ...source, file: frame.file };
+        attached = from;
+        detach = frame.attached ? input.attach(from, () => {}) : undefined;
       } else {
         queue.push(frame.type === 'end' ? null : frame.bytes);
         fill();

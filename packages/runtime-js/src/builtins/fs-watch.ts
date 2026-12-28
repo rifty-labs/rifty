@@ -12,7 +12,9 @@
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
-import { basename, joinPath } from '@riftydev/vfs/internal';
+import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
+import { name } from '../internal/event-loop-keepalive.ts';
+import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';
@@ -22,7 +24,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { pollCallbackQueue } from './timers-poll.ts';
-import { onTimerScopeDispose, timerOwner } from './timers.ts';
+import { nameTimer, onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -114,6 +116,45 @@ interface Watched {
   changed?(entry: ReadEntry): boolean;
 }
 
+/**
+ * What `look` read; `undefined`: the owner gave no answer to a read (without isolation: busy for
+ * 30 s). That is no "gone": nothing is reported, and the next tick looks again.
+ */
+function answered<T>(look: () => T): T | undefined {
+  try {
+    return look();
+  } catch (error) {
+    if (noCoiOwnerUnanswered(error)) return undefined;
+    throw error;
+  }
+}
+
+/** Every other error is an answer, one that may repeat for ever: a list too large for the ring. */
+function absent(error: unknown): void {
+  if (noCoiOwnerUnanswered(error)) throw error;
+}
+
+/**
+ * For one poll: `null` = nothing in the store changed since the last look that ended in the returned
+ * call, so there is nothing to read (ADR-0701). The count is taken before the look: what is written
+ * during it shows at the next. No answer to the count: the poll looks.
+ */
+function writesSince(): () => (() => void) | null {
+  let seen: number | null = null;
+  return () => {
+    let count: number | null = null;
+    try {
+      count = writeCount();
+    } catch {
+      // Look, as where nobody counts.
+    }
+    if (count !== null && count === seen) return null;
+    return () => {
+      seen = count;
+    };
+  };
+}
+
 type ProcessTimers = Pick<SameRealmCallbacks['timers'], 'setInterval' | 'clearInterval'>;
 
 /**
@@ -132,6 +173,8 @@ class WatchPoll {
     const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
+    // The newcomer's first reads may have had no answer: a poll at rest looks once more.
+    poll.unwritten = writesSince();
     poll.updateRef();
     return poll;
   }
@@ -143,30 +186,40 @@ class WatchPoll {
   private readonly watchers = new Set<FSWatcher>();
   private readonly queue = pollCallbackQueue();
   private halfway = false;
+  private unwritten = writesSince();
 
   private constructor(
     private readonly polls: Map<number, WatchPoll>,
     private readonly interval: number,
   ) {
     this.timer = this.timers.setInterval(() => this.run(), interval / 2);
+    nameTimer(this.timer, undefined); // each watcher has its own name
   }
 
   private run(): void {
     this.halfway = !this.halfway;
+    const looked = this.unwritten();
+    if (looked === null) return;
     const read = new Map<string, FileSnapshot>();
     const entry: ReadEntry = (path) => {
       const snapshot = read.get(path) ?? snapshotFile(path, false);
       read.set(path, snapshot);
       return snapshot;
     };
-    if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
+    const changed = (w: FSWatcher) => answered(() => w._watched?.changed?.(entry));
+    if (this.halfway && ![...this.watchers].some(changed)) return;
+    let whole = true;
     // A directory hears of a write before the file itself does (inotify).
     for (const files of [false, true]) {
       for (const watcher of this.watchers) {
         const watched = watcher._watched;
-        if (watched && files === !!watched.changed) this.deliver(watcher, watched.take(entry));
+        if (!watched || files !== !!watched.changed) continue;
+        const reports = answered(() => watched.take(entry));
+        if (reports) this.deliver(watcher, reports);
+        else whole = false;
       }
     }
+    if (whole) looked();
   }
 
   /**
@@ -208,6 +261,7 @@ export class FSWatcher extends EventEmitter {
   private poll: WatchPoll | null = null;
   private closed = false;
   private detach: (() => void)[] = [];
+  private listed = false;
   /** @internal */
   _refed = true;
   /** @internal */
@@ -219,6 +273,7 @@ export class FSWatcher extends EventEmitter {
   _start(watched: Watched, interval: number, signal?: AbortSignal): void {
     this._watched = watched;
     this.poll = WatchPoll.join(this, interval);
+    this.list();
     this.detach.push(
       onTimerScopeDispose(this.poll.timer, () => {
         this.stop();
@@ -240,7 +295,16 @@ export class FSWatcher extends EventEmitter {
     for (const detach of this.detach.splice(0)) detach();
     this.poll?.leave(this);
     this.poll = null;
+    this.list();
     this._watched = undefined;
+  }
+
+  /** `process.getActiveResourcesInfo()` has one for each watcher; a same-realm child's timers count for it. */
+  private list(): void {
+    const on = this.poll !== null && this._refed && !sameRealmCallbacks();
+    if (on === this.listed) return;
+    this.listed = on;
+    name('FSEventWrap', on ? 1 : -1);
   }
 
   close(): void {
@@ -252,11 +316,13 @@ export class FSWatcher extends EventEmitter {
   ref(): this {
     this._refed = true;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
   unref(): this {
     this._refed = false;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
 }
@@ -274,19 +340,21 @@ interface FileSnapshot {
   isDirectory: boolean;
 }
 
+const snapshotOf = (s: ReturnType<ReturnType<typeof syncMirror>['statSync']>): FileSnapshot => ({
+  ...s,
+  exists: true,
+  size: s.size ?? 0,
+  mtime: s.mtime ?? 0,
+  isFile: s.isFile,
+  isDirectory: s.isDirectory,
+});
+
 /** A directory's entry is its own (a link not followed: inotify watches the directory, not the targets). */
 function snapshotFile(p: string, follow = true): FileSnapshot {
   try {
-    const s = follow ? syncMirror().statSync(p) : syncMirror().lstatSync(p);
-    return {
-      ...s,
-      exists: true,
-      size: s.size ?? 0,
-      mtime: s.mtime ?? 0,
-      isFile: s.isFile,
-      isDirectory: s.isDirectory,
-    };
-  } catch {
+    return snapshotOf(follow ? syncMirror().statSync(p) : syncMirror().lstatSync(p));
+  } catch (error) {
+    absent(error);
     return { exists: false, size: 0, mtime: 0, isFile: false, isDirectory: false };
   }
 }
@@ -336,7 +404,8 @@ function snapshotDir(
     let entries: readonly { name: string; isDirectory: boolean }[];
     try {
       entries = syncMirror().readdirSync(abs);
-    } catch {
+    } catch (error) {
+      absent(error);
       return;
     }
     for (const { name, isDirectory } of entries) {
@@ -386,11 +455,10 @@ export function watch(
   if (cb) watcher.on('change', cb as (...args: unknown[]) => void);
 
   // …then a missing target is ENOENT/watch (valid-encoding requests included)…
-  let isDir = false;
+  let own: FileSnapshot;
   try {
     target = followedPath(path);
-    const s = syncMirror().statSync(target);
-    isDir = s.isDirectory;
+    own = snapshotOf(syncMirror().statSync(target));
   } catch (err) {
     // Node's `uvException`: an empty path is no `path` property (an empty Buffer's message still
     // quotes it, a string's does not).
@@ -413,31 +481,32 @@ export function watch(
   assertInterval(interval);
 
   let watched: Watched;
-  if (isDir) {
+  if (own.isDirectory) {
     const recursive = opts.recursive ?? false;
-    let prev = snapshotDir(target, recursive);
+    let prev = answered(() => snapshotDir(target, recursive));
     watched = {
       take(entry) {
         const next = snapshotDir(target, recursive, entry);
+        const old = prev ?? next;
         const reports: WatchReport[] = [];
         // additions / deletions
         for (const name of next.keys()) {
-          if (!prev.has(name)) {
+          if (!old.has(name)) {
             reports.push(['rename', name]);
           }
         }
-        for (const name of prev.keys()) {
+        for (const name of old.keys()) {
           if (!next.has(name)) {
             reports.push(['rename', name]);
           }
         }
         // modifications; a file↔dir swap under the same name is a 'rename'
         for (const [name, snap] of next) {
-          const old = prev.get(name);
-          if (!old) continue;
-          if (kindChanged(old, snap)) {
+          const was = old.get(name);
+          if (!was) continue;
+          if (kindChanged(was, snap)) {
             reports.push(['rename', name]);
-          } else if (contentOrModeChanged(old, snap)) {
+          } else if (contentOrModeChanged(was, snap)) {
             reports.push(['change', name]);
           }
         }
@@ -446,11 +515,11 @@ export function watch(
       },
     };
   } else {
-    let prev = snapshotFile(target);
+    let prev = own;
     const filename = basename(target);
     const read = (entry: ReadEntry): FileSnapshot => {
-      const own = entry(target);
-      return own.isSymbolicLink ? snapshotFile(target) : own;
+      const link = entry(target);
+      return link.isSymbolicLink ? snapshotFile(target) : link;
     };
     watched = {
       changed(entry) {
@@ -506,7 +575,7 @@ function assertWatchFileOptions(opts: WatchFileOptions): void {
 interface PollEntry {
   timer: ReturnType<typeof setInterval>;
   listeners: PollListener[];
-  last: FileSnapshot;
+  last: FileSnapshot | undefined;
   /** Node ENOENT contract: a missing-at-start target gets ONE zeroed listener call. */
   notifyMissingOnce: boolean;
   bigint: boolean;
@@ -587,35 +656,34 @@ export function watchFile(
     addPollListener(target, existing, cb);
     return;
   }
-  const initial = snapshotFile(target);
+  const initial = answered(() => snapshotFile(target));
+  const unwritten = writesSince();
   const entry: PollEntry = {
     timer: setInterval(() => {
-      const next = snapshotFile(target);
-      if (entry.notifyMissingOnce && !next.exists) {
-        // Missing at watchFile() time and still missing: Node invokes the
-        // listener ONCE with all fields zeroed (curr === prev === zeros).
-        entry.notifyMissingOnce = false;
-        for (const { callback } of entry.listeners.slice())
-          callback(toStats(next, entry.bigint), toStats(entry.last, entry.bigint));
-        entry.last = next;
-        return;
-      }
+      const looked = unwritten();
+      if (looked === null) return;
+      const next = answered(() => snapshotFile(target));
+      if (!next) return;
+      looked();
+      const prev = entry.last ?? next;
+      // Missing at watchFile() time and still missing: Node invokes the
+      // listener ONCE with all fields zeroed (curr === prev === zeros).
+      const missing = entry.notifyMissingOnce && !next.exists;
       entry.notifyMissingOnce = false;
-      if (snapshotChanged(entry.last, next)) {
-        const prev = entry.last;
-        entry.last = next;
-        for (const { callback } of entry.listeners.slice())
-          callback(toStats(next, entry.bigint), toStats(prev, entry.bigint));
-      }
+      entry.last = next;
+      if (!missing && !snapshotChanged(prev, next)) return;
+      for (const { callback } of entry.listeners.slice())
+        callback(toStats(next, entry.bigint), toStats(prev, entry.bigint));
     }, interval),
     listeners: [],
     last: initial,
-    notifyMissingOnce: !initial.exists,
+    notifyMissingOnce: !initial?.exists,
     bigint: opts.bigint === true,
   };
   if (opts.persistent === false) {
     (entry.timer as { unref?: () => unknown }).unref?.();
   }
+  nameTimer(entry.timer, 'StatWatcher');
   pollers.set(target, entry);
   addPollListener(target, entry, cb);
 }

@@ -15,7 +15,7 @@ import { getProcessCwd } from '../builtins/process.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
 import { ModuleLoadError } from './errors.ts';
-import type { CjsModule } from './registry.ts';
+import { type Requirer, cannotFind, requireStackOf } from './not-found-errors.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 
@@ -118,6 +118,9 @@ export function createCjsResolution(
       paths = [...all];
     }
     const from = packagePathOf(parent);
+    // Node reads the asking package for every request.
+    const asking = from === undefined ? null : resolver.scopeOf(from);
+    if (asking?.broken) throw asking.broken;
     if (from !== undefined && !/^(?:\/|\.\.?(?:\/|$))/.test(request)) {
       const imports = request[0] === '#';
       const name = !imports || (parent?.id !== 'internal/preload' && hasImports(from));
@@ -130,16 +133,8 @@ export function createCjsResolution(
     }
     const filename = Module._findPath(request, paths, isMain, conditions);
     if (filename) return filename;
-    const stack: string[] = [];
-    for (let cursor = parent; cursor; cursor = (cursor as Partial<CjsModule>).parent)
-      stack.push((cursor.filename || cursor.id) as string);
-    throw new ModuleLoadError(
-      'MODULE_NOT_FOUND',
-      request,
-      `Cannot find module '${request}'${stack.length > 0 ? '\nRequire stack:\n- ' : ''}${stack.join('\n- ')}`,
-      from,
-      stack,
-    );
+    const stack = requireStackOf(parent as Requirer | null | undefined);
+    throw new ModuleLoadError('MODULE_NOT_FOUND', request, cannotFind(request, stack), from, stack);
   };
   const hasImports = (file: string): boolean => {
     const scope = resolver.scopeOf(file);

@@ -40,6 +40,12 @@ What Next needs of them, taking one out at a time:
   cross-origin isolation, where nothing measures them and the user has not decided (ADR-0639 §4); with it both answer.
 - `next.config.ts` that imports a neighbour `./cfg.ts`: rifty runs no `.ts` file yet.
 
+## Without COI
+
+2026-12-27: `startBin` serves the page of 16.5.3 (ADR-0693); `npm run dev` has its preview by the `ports` event, an edit is
+a hot update (ADR-0706).
+On a site of any name, without `allowedDevOrigins` (ADR-0702).
+
 ## Acceptance
 
 `npx next dev --webpack` in the Workbench terminal: the page, an edit without a reload, and a log with no

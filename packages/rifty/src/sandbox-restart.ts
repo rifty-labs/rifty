@@ -1,3 +1,4 @@
+import type { RuntimeFs } from '@riftydev/runtime-js';
 import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
 export function restartBusyError(): Error {
@@ -6,9 +7,9 @@ export function restartBusyError(): Error {
   return error;
 }
 
-/** `restart()` waits at most this long, from its call, for the old Worker to answer at all. */
+/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer. */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
-/** Total bound on `restart()`'s storage flush, from its call (= vfs report timeout, ADR-0358). */
+/** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
 const crashed = new WeakSet<ToolchainRuntimeController>();
@@ -18,32 +19,35 @@ export function markCrashed(target: ToolchainRuntimeController): void {
 }
 
 /**
- * Before public `restart()` disposes the old Worker (stop/replace paths do not wait: backlog
- * `restart-loses-unbarriered-opfs-guest-writes`). true = what it holds is on disk, or nothing to
+ * Before public `restart()`, a stop (`stopResident()`, runBin retirement) or `dispose()` lets the
+ * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
  * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
- * Busy (an owned op refuses fs) or any rejection = unflushed.
+ * Busy (a resident's launch refuses fs) or any rejection = unflushed.
  */
-export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
+export function flushBeforeRestart(
+  target: ToolchainRuntimeController,
+  fs: Pick<RuntimeFs, 'stat' | 'flush'> = target.fs,
+): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  return flushOpfs(target);
+  return flushOpfs(fs);
 }
 
-async function flushOpfs(target: ToolchainRuntimeController): Promise<boolean> {
+async function flushOpfs(fs: Pick<RuntimeFs, 'stat' | 'flush'>): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    // Cheapest answer that proves the message loop runs; an owned op refuses it as busy.
-    const probe = target.fs.stat('/').then(
+    // Cheapest answer that proves the message loop runs; a resident's launch refuses it as busy.
+    const probe = fs.stat('/').then(
       () => true,
       () => false,
     );
     if (!(await Promise.race([probe, after(RESTART_LIVENESS_TIMEOUT_MS)]))) return false;
-    const flush = target.fs.flush().then(
+    const flush = fs.flush().then(
       (receipt) => receipt.persistence === 'flushed',
       () => false,
     );

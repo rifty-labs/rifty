@@ -61,8 +61,73 @@ describe('an ES module is one per URL under hooks', () => {
   });
 });
 
+/** Each program and what Node v24.16.0 prints for it, `edit` writing the file. */
+describe('the text of a re-export read ahead', () => {
+  const run = async (setup: string, body: string, leaf = 'exports.old = 1;'): Promise<unknown> => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/leaf.cjs': leaf,
+      '/maybe.cjs': "if (globalThis.taken) module.exports = require('./leaf.cjs');",
+      '/by.cjs': "module.exports = require('./leaf.cjs');",
+      '/main.mjs': `import { createRequire } from 'node:module';\n${HOOKS}
+const require = createRequire(import.meta.url);
+const evict = (...files) => { for (const file of files) delete require.cache[require.resolve(file)]; };
+${setup}
+${body}`,
+    });
+    vi.stubGlobal('edit', (text: string) => vfs.loadFixture({ '/leaf.cjs': text }));
+    const loader = createModuleLoader(vfs, { cwd: '/entry.js' });
+    vi.stubGlobal('invalidate', (id: string) => loader.invalidate(id));
+    return (await loader.import('./main.mjs')).result;
+  };
+
+  it('is not run again once the file has run and thrown', async () => {
+    const result = await run(
+      PASS,
+      `await import('./maybe.cjs');
+await import('./leaf.cjs').catch(() => {});
+edit('exports.fresh = 2;');
+export const result = require('./leaf.cjs').fresh;`,
+      "throw new Error('broken');",
+    );
+    expect(result).toBe(2);
+  });
+
+  it('names the module that ran it, with no `load` hook', async () => {
+    const result = await run(
+      PASS,
+      `await import('./maybe.cjs');
+invalidate('/by.cjs');
+require('./leaf.cjs');
+edit('exports.fresh = 2;');
+evict('./maybe.cjs');
+globalThis.taken = true;
+export const result = Object.keys(await import('./maybe.cjs?2').finally(() => delete globalThis.taken)).sort();`,
+    );
+    expect(result).toEqual(['default', 'module.exports', 'old']);
+  });
+
+  it('is the hook’s that took itself off as it answered', async () => {
+    const result = await run(
+      `let count = 0;
+const hook = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('/leaf.cjs')) return next(url, context);
+    if (++count === 2) hook.deregister();
+    return { format: 'commonjs', source: 'exports.given = 42;', shortCircuit: true };
+  },
+});`,
+      `await import('./by.cjs');
+evict('./by.cjs', './leaf.cjs');
+require('./leaf.cjs');
+export const result = (await import('./by.cjs?2')).given;`,
+    );
+    expect(result).toBe(42);
+  });
+});
+
 describe('named gaps under hooks', () => {
-  it('a second URL of a CommonJS file gives its one instance, as Node; a file out of `require.cache` is refused', async () => {
+  it('a second URL of a CommonJS file gives its one instance; out of `require.cache` it runs again', async () => {
     const loader = load({
       '/c.cjs': 'module.exports = {};',
       '/main.mjs': `import { createRequire } from 'node:module';\n${HOOKS}${PASS}
@@ -70,10 +135,10 @@ const require = createRequire(import.meta.url);
 const one = (await import('./c.cjs?1')).default;
 export const same = [one === (await import('./c.cjs?2')).default, one === require('./c.cjs')];
 delete require.cache[require.resolve('./c.cjs')];
-export const gone = await import('./c.cjs?3').catch((e) => e.feature);`,
+export const anew = one !== (await import('./c.cjs?3')).default;`,
     });
-    const { same, gone } = await loader.import('./main.mjs');
+    const { same, anew } = await loader.import('./main.mjs');
     expect(same).toEqual([true, true]);
-    expect(gone).toBe('module-loader.url-instance');
+    expect(anew).toBe(true);
   });
 });

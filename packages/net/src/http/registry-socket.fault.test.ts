@@ -3,9 +3,8 @@ import { connectHttpTls } from '@riftydev/io';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import '../register-builtins.ts';
 import https from '../https.ts';
-import net from '../net.ts';
 import { installHttpRegistry } from './registry-route.ts';
-import { RegistrySocket } from './registry-socket.ts';
+import { Socket } from './socket.ts';
 
 const host = 'registry.test';
 const hits: string[] = [];
@@ -35,16 +34,13 @@ afterAll(() => {
 });
 function open(options: object = {}) {
   const socket = connectHttpTls!({ host, port: 443, ...options });
-  if (!(socket instanceof RegistrySocket)) throw Error('expected registry socket');
+  if (!(socket instanceof Socket)) throw Error('expected registry socket');
   return socket;
 }
 const start = 'GET / HTTP/1.1\r\nHost: registry.test\r\n';
 const post = 'POST /-/npm/v1/security/audit HTTP/1.1\r\nHost: registry.test\r\n';
 const end = '\r\n\r\n';
 it('never changes target, trust settings or protocol', () => {
-  expect(() => net.connect({ host, port: 443 })).toThrow(/net.connect/);
-  expect(() => open({ host: 'other.test' })).toThrow(/tls.connect/);
-  expect(() => open({ port: 80 })).toThrow(/tls.connect/);
   expect(() => open({ servername: 'other.test' })).toThrow(/servername/);
   expect(() => open({ ALPNProtocols: ['http/1.1', 'h2'] })).toThrow(/ALPNProtocols/);
   expect(() => open({ rejectUnauthorized: false })).toThrow(/rejectUnauthorized/);
@@ -166,13 +162,13 @@ it('the end of an incomplete request cannot dispatch', async () => {
   expect(hits).toHaveLength(before);
 });
 
-it('a ClientRequest cannot adopt a standalone socket', async () => {
+it('a ClientRequest over a standalone socket needs the parser file', async () => {
   const before = hits.length;
   const socket = open();
   const closed = new Promise((resolve) => socket.once('close', resolve));
   const request = https.get({ host, port: 443, createConnection: () => socket });
   const refused = new Promise((resolve) => request.once('error', resolve));
-  expect(await refused).toMatchObject({ feature: 'tls.connect' });
+  expect(await refused).toMatchObject({ feature: 'http.HTTPParser' });
   expect(await closed).toBe(false);
   expect(hits).toHaveLength(before);
 });

@@ -1,11 +1,12 @@
+import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
 /**
  * Fault rows: a preview request that meets a closing or closed server always settles.
  * Real interceptor + real page bridge; only the two browser message queues are supplied,
  * so a row holds one frame and closes the port between two steps.
  */
-import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 type Listener = (event: unknown) => void;
 
@@ -53,15 +54,20 @@ function loadPackage(): Promise<typeof import('../src/preview-bridge.ts')> {
   return import('../src/preview-bridge.ts');
 }
 
-async function harness() {
+/** `again`: not the first run of the Service Worker, which the browser stops after 30 s idle. */
+async function harness({ again = false } = {}) {
   const { createPreviewInterceptor, setupPreviewBridge } = await loadPackage();
   const page = listeners();
   const worker = listeners();
   const toPage = hop((data, ports) => page.emit('message', { data, ports }));
   const client = { id: 'page', type: 'window', postMessage: toPage.postMessage };
-  const toWorker = hop((data, ports) => worker.emit('message', { data, ports, source: client }));
+  const toWorker = hop((data, ports) =>
+    worker.emit('message', { data, ports, source: client, waitUntil: () => {} }),
+  );
   const scope = {
     location: { origin: 'http://x' },
+    caches: memoryCaches(),
+    registration: { scope: 'http://x/', active: again ? {} : null },
     clients: { get: async () => client, matchAll: async () => [client] },
     addEventListener: worker.add,
     removeEventListener: worker.remove,
@@ -101,6 +107,7 @@ async function harness() {
         request: new Request(`http://x/preview/${String(port)}/`, init),
         clientId: 'page',
         resultingClientId: '',
+        waitUntil: () => {},
         respondWith: (value: Promise<Response>) => {
           response = value;
         },
@@ -279,6 +286,26 @@ describe('[fault: observable-order] preview request against a closing server', (
 
     expect(await Promise.all(responses.map(outcome))).toEqual(['200 five', '200 three']);
   });
+
+  it.each([
+    [true, '200 three'],
+    [false, '503 No client to serve preview port 3000'],
+  ])(
+    'a port its page has not named yet is waited for when the Service Worker runs again (%s): %s',
+    async (again, seen) => {
+      const h = await harness({ again });
+      h.mount(answers('five'), { ports: [5173] });
+      h.toWorker.hold();
+      h.mount(answers('three'), { ports: [3000] });
+      const waits = vi.spyOn(globalThis, 'setTimeout');
+      onTestFinished(() => waits.mockRestore());
+      const response = outcome(h.fetch(3000));
+      const waited = vi.waitFor(() => expect(waits).toHaveBeenCalledWith(expect.any(Function), 50));
+      await Promise.race([response, waited]);
+      h.toWorker.release();
+      expect(await response).toBe(seen);
+    },
+  );
 
   it('answers a request that waited for readiness and got another port', async () => {
     const h = await harness();

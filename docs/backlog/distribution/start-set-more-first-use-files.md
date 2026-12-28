@@ -3,9 +3,9 @@ area: distribution
 status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
-why: the start set + runner bundle nears its gzip cap (569 000 B, 612 000 since 2026-12-25); this is what can leave it, measured, so the next need does not measure again
-sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md]
-code: [packages/runtime-js/src/builtins/groups]
+why: the start set + runner bundle nears its gzip cap (569 000 B, 608 000 since 2026-12-27); this is what can leave it, measured, so the next need does not measure again
+sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-js-text-that-answers-as-node-s-own.md]
+code: [packages/runtime-js/src/builtins/groups, packages/runtime-js/src/builtins/fetch, packages/net/src/http]
 ---
 
 ## Context
@@ -38,11 +38,11 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | `vm` | 6.6 | webpack |
 | `url.parse` | 6.6 | |
 | `lib/zlib.js` | 6.0 | |
-| deep equality | 5.1 | |
+| deep equality | gone 2026-12-27 | |
 | `wasi` | 4.8 | |
-| WebSocket preview script | 4.3 | |
-| `http2` | 2.8 | |
-| `fs.cp` | 2.7 | |
+| WebSocket preview script | 4.3 (minified 2026-12-26) | |
+| `http2` | 2.8 (2.2 since 2026-12-27) | |
+| `fs.cp` | gone 2026-12-27 | |
 
 Together (upper bound): `readline`+`vm` 23.5; `readline`+`vm`+`wasi`+`http2`+deep equality+`fs.cp`+the preview
 script 43.1. Before ADR-0661: `net`+`http` 41.7, acorn 34.7, web streams 22.7, `child_process` 18.6
@@ -59,7 +59,32 @@ What each file brings:
 - the no-COI SDK needs the file only where the entry lists the group; the isolate keeps it inline;
 - jsdom 26 as a host: `file:` assets first (branch `t3/zlib-wasm-under-jsdom`).
 
-`fetch` stays in: `Headers`/`Response` are data properties of Node's `globalThis`, a lazy one would be an accessor.
+### Measured again 2026-12-26, on main `448283f79` + PR #1711 (gzip 612 596 of the cap's 619 000)
+
+Taken: a JS CommonJS lexer instead of the wasm one (−4.5 KB) and the WebSocket bridge's text minified (−1.8)
+(ADR-0687); 2026-12-27 `fs.cp`, zlib's and Brotli's JS inside their wasm, HTTP/2 names by rule (ADR-0640). Built and taken out: the `v8`
+serializer (−4.6): its classes stay behind, and a wrapper's frame costs the program's own in a stack (ADR-0640).
+
+2026-12-27, who loads what, 23 programs on Node 24.16.0 (Express, Koa, Fastify, Hono, Nest, socket.io, axios, commander,
+inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, tsc, tsx, webpack, rollup, Sass, Astro
+`--version`, a Next `build` that failed). KB gzip, upper bound, on `a15f96105` + PR #1802:
+
+| part | KB | who |
+|---|---|---|
+| Node's `fetch` classes and web streams | 52.4 | `start-set-fetch-classes.md` |
+| the shell of `child_process` | 14.6 | any `exec` |
+| `readline` | 13.6 | Vite, Vitest, Prettier, inquirer, Sass, Next |
+| `perf_hooks` | 8.9 | all: the global `performance` |
+| `wasi` | 7.2 | none here; Vite 8 in rifty, in each rolldown thread: not taken (ADR-0640) |
+| `url.parse`/`format`/`resolve` | 6.6 | `url.format`: axios; the class `Url` needs wrappers, a frame each |
+| `lib/zlib.js` | 6.1 | Express and most tools at `require` |
+| deep equality | 5.6 | taken 2026-12-27 |
+| `v8` serializer | 5.5 | wrappers, a frame each (ADR-0640) |
+| `worker_threads` 4.1, `vm` 3.5, `http2`+`tls`+`dgram` 3.1 | | |
+
+Taken with PR #1729: the table of `http2.constants`, into `node-members.js`. So `import 'http2'` (axios, got) costs one
+synchronous request: 3–7 ms on localhost, the server's answer on a network. Nearly all of it is the request, so a file of
+its own gains nothing; back in the bundle the table is +2112 B gzip. To be looked at again when there is room.
 
 ## Question
 

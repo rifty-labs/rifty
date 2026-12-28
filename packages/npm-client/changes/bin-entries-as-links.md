@@ -1,0 +1,1 @@
+- Breaking change. Installed `node_modules/.bin` entries are relative symlinks. Raw VFS stores expose their targets through `readlink`. Per-file OPFS keeps executable import launchers. As with npm, a linked command loses the CR at the end of its `#!` line.

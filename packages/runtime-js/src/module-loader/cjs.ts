@@ -1,8 +1,6 @@
 import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
-import { keepModuleText } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
-import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { callNoting, rethrow } from '../internal/throw-place.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import {
@@ -14,11 +12,11 @@ import {
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type CjsAnalysis, analyzedCjsSource, cjsHelperNames } from './cjs-source-rewrite.ts';
+import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
-import { dynamicImportAttributes } from './import-attributes.ts';
 import type { MainClaim } from './main-routing.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
@@ -76,7 +74,6 @@ export interface CjsLoaderDeps {
    * a synthetic default facade, or the exact `"module.exports"` binding.
    */
   loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
-  loadAsync(id: string): Promise<import('./namespace-box.ts').NamespaceBox>;
   loadAsyncResolved(resolved: ResolvedModule): Promise<import('./namespace-box.ts').NamespaceBox>;
   resolve(
     specifier: string,
@@ -87,6 +84,8 @@ export interface CjsLoaderDeps {
   ): ResolvedModule;
   /** Node's `Module._cache`: the one `require.cache` object, keyed by filename. */
   readonly cjsCache: Record<string, CjsModule>;
+  /** `cjsCache` got this module. True: `import` read its names before, and in Node made it then. */
+  published(resolved: ResolvedModule, module: CjsModule): boolean;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): MainClaim | undefined;
   /** `Module._nodeModulePaths`; undefined where `prototype.load` asks it. */
@@ -189,22 +188,6 @@ export function analyzeCjsSource(sourceText: string, filename: string): CjsAnaly
   return { helpers, edits: edits.length === 0 ? undefined : edits };
 }
 
-/** `import()` of the CommonJS code in `filename`. */
-export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
-    importStarted();
-    try {
-      const name = toDynamicImportSpecifier(specifier);
-      const dep = deps.resolve(name, filename, true, undefined, dynamicImportAttributes(options));
-      const box = dep.hooked === undefined ? deps.loadAsync(dep.id) : deps.loadAsyncResolved(dep);
-      return (await box).namespace;
-    } finally {
-      importSettled();
-    }
-  };
-}
-
 // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
 type CjsFactory = (
   exports: Record<string, unknown>,
@@ -228,7 +211,7 @@ export function compiledCjs(
   const known = deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename);
   const { helpers } = analysis;
-  const { source, shifts } = analyzedCjsSource(sourceText, analysis);
+  const { source, shifts, undo } = analyzedCjsSource(sourceText, analysis);
   installMark(sourceText, analysis.edits);
   let fn: CjsFactory;
   try {
@@ -239,6 +222,7 @@ export function compiledCjs(
       deps.childGlobal,
       shifts,
       known !== undefined,
+      undo,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),
@@ -256,7 +240,6 @@ export function compiledCjs(
   }
 
   keepSourceMap(filename, sourceText, moduleObject);
-  keepModuleText(filename, sourceText);
   const { exports } = moduleObject;
   return [fn, exports, exports, require, moduleObject, filename, dirname(filename)];
 }
@@ -403,6 +386,8 @@ export function executeCjs(
   const asMain = deps.claimMain?.(resolved.id);
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
+  // Node: a module `import` made has no parent, whoever runs it.
+  if (deps.published(resolved, moduleObject)) record.parent = undefined;
   asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
@@ -432,6 +417,7 @@ export function executeCjs(
   } catch (error) {
     // Node: also a newer record, loaded after a guest deleted this one.
     delete cache[resolved.id];
+    detachFailedCjsChild(parent, moduleObject);
     failCjsRecord(registry, record, error, resolved.id, asMain?.onThrow);
   }
 
@@ -455,15 +441,7 @@ function failCjsRecord(
     enumerable: false,
     configurable: true,
   });
-  detachFailedCjsChild(record.parent ?? undefined, record as CjsModule);
   if (registry.get(key) === record) registry.invalidate(key);
   onThrow?.(error);
   return rethrow(error);
-}
-
-function toDynamicImportSpecifier(specifier: unknown): string {
-  if (typeof specifier === 'symbol') {
-    throw new TypeError('Cannot convert a Symbol value to a string');
-  }
-  return String(specifier);
 }

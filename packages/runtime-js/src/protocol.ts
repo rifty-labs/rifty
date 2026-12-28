@@ -90,8 +90,8 @@ export type FsResult =
         | RuntimeFsStat
         | readonly RuntimeFsDirent[]
         | RuntimeEffects;
-      /** After a change, where the host keeps a recovery image: what it named, each directory on the way. */
-      readonly times?: ToolchainRecoveryTimes;
+      /** After a change, where the host keeps a recovery image. */
+      readonly changed?: FsChange;
     }
   | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
 
@@ -126,6 +126,8 @@ export interface ToolchainRunBinRequest {
 
 export interface ToolchainStartBinRequest extends ToolchainRunBinRequest {
   readonly port: number;
+  /** How long the bin has to listen on `port`; default 30000. */
+  readonly startupTimeoutMs?: number;
 }
 
 export interface ToolchainRuntimeBinding {
@@ -142,6 +144,12 @@ export interface ToolchainRecoveryFile {
 export interface ToolchainRecoveryLink {
   readonly path: string;
   readonly target: string;
+}
+
+/** What a change named, links before it followed, and the times there and of each directory on the way. */
+export interface FsChange {
+  readonly at: readonly string[];
+  readonly times: ToolchainRecoveryTimes;
 }
 
 export type ToolchainRecoveryTimes = Readonly<Record<string, readonly [number, number]>>;
@@ -238,6 +246,9 @@ export type ToolchainResult =
 
 export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
 
+/** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
+export const PROGRAM_DIRS: readonly string[] = ['/workspace', '/tmp'];
+
 /** `node:vm` sandbox engine (ADR-0674): the page's own engine (default, ADR-0654) or the
  * real-realm QuickJS engine (ADR-0142). */
 export type VmEngineName = 'quickjs' | 'host';
@@ -306,7 +317,11 @@ export type ToolchainWorkerMessage =
       readonly type: 'toolchain-terminal';
       readonly reason: 'closed';
       readonly error?: SerializedRuntimeError;
+      /** Its resident program ended by itself. */
+      readonly exitCode?: number;
     }
+  /** All its programs have open, on each change. */
+  | { readonly type: 'toolchain-ports'; readonly ports: readonly number[] }
   | { readonly type: 'toolchain-command-started'; readonly id: number }
   /** Answers a stop at once: this Worker's thread is not stuck. */
   | { readonly type: 'toolchain-command-stopping'; readonly id: number }

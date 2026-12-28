@@ -495,6 +495,7 @@ test('resident start rejects pre-bound and wrong-port ownership without false re
           binPath: '/port-proof/node_modules/.bin/plain-dev',
           args: [],
           port: 5191,
+          startupTimeoutMs: 5_000,
         });
       } catch (error) {
         failure = { name: (error as Error).name, message: (error as Error).message };
@@ -843,6 +844,7 @@ poll.unref();`);
   }
 });
 
+// Node: nothing is left, exit 0. The port was the bin's own, not a foreign one (ADR-0693).
 test('resident readiness rejects HTTP and net bind-close before settlement', async ({ page }) => {
   const schedulers = [
     'server.close()',
@@ -892,8 +894,8 @@ server.listen(${targetPort}, '127.0.0.1', () => ${scheduler});`;
         }, targetPort);
         expect(outcome).toMatchObject({
           failure: {
-            name: 'SandboxResidentPortOwnershipError',
-            message: expect.stringContaining('live'),
+            name: 'SandboxResidentExitError',
+            message: expect.stringContaining('exited with code 0'),
           },
           events: [{ type: 'exit', reason: 'error' }],
         });
@@ -1346,7 +1348,9 @@ test('actual Worker close emits one runtime exit event and settles pending work'
         if (event.type === 'exit') events.push(event);
       });
       const pending = sandbox.runtime.eval('await new Promise(() => {})');
-      void sandbox.runtime.eval('self.close()').catch(() => {});
+      void sandbox.runtime
+        .eval("globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.close()")
+        .catch(() => {});
       let failure: unknown;
       try {
         await pending;

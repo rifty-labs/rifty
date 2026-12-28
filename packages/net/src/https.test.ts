@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import https from './https.ts';
 
 const decoder = new TextDecoder();
@@ -161,6 +161,61 @@ describe('node:https client request/get over the page fetch (ADR-0181)', () => {
     expect(statusCode).toBe(200);
     expect(received).toBe(`a${'b'.repeat(64 * 1024)}`);
     expect(drains).toEqual(['drain']);
+  });
+
+  describe('in a browser', () => {
+    // What tells one: a Node host's fetch streams, Chromium's does not over HTTP/1.1.
+    beforeEach(() => void vi.stubGlobal('location', new URL('http://page.test/')));
+
+    it('sends a POST body whole, once ended; drain and write callbacks come meanwhile', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+      const req = https.request('https://api.example.com/', { method: 'POST' });
+      const answered = new Promise((resolve) => req.on('response', resolve));
+      req.flushHeaders();
+      await new Promise<void>((resolve) => {
+        req.once('drain', () => resolve());
+        expect(req.write('a'.repeat(64 * 1024))).toBe(false);
+      });
+      await new Promise<void>((resolve) => req.write('b', () => resolve()));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      req.end();
+      await answered;
+      const body = fetchSpy.mock.calls[0]?.[1]?.body;
+      expect(body).toBeInstanceOf(ArrayBuffer);
+      expect(await new Response(body).text()).toBe(`${'a'.repeat(64 * 1024)}b`);
+    });
+
+    it('sends nothing when its Content-Length is not the length of the body', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+      for (const [length, body] of [
+        [4, 'hello'],
+        [6, 'hello'],
+        [5, ''],
+      ] as const) {
+        const req = https.request('https://api.example.com/', {
+          method: 'POST',
+          headers: { 'content-length': length },
+        });
+        const failed = errorOf(req);
+        req.end(body);
+        expect(await failed).toMatchObject({ feature: 'http.request.content-length' });
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when destroyed before its end, however much it wrote', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+      const req = https.request('https://api.example.com/', { method: 'POST' });
+      const failed = errorOf(req);
+      const closed = new Promise<void>((resolve) => req.once('close', () => resolve()));
+      for (let written = 0; written < 4; written++)
+        if (!req.write('a'.repeat(64 * 1024)))
+          await new Promise<void>((resolve) => req.once('drain', () => resolve()));
+      req.destroy();
+      expect(await failed).toMatchObject({ code: 'ECONNRESET' });
+      await closed;
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('delivers a 204 null-body response without emitting invalid data', async () => {

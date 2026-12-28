@@ -77,7 +77,10 @@ beforeAll(async () => {
         ...Object.fromEntries(
           commands
             .filter(() => name !== NO_TARGET)
-            .map((command) => [`package/${command}.js`, `// ${name}`]),
+            .map((command) => [
+              `package/${command}.js`,
+              command === 'jest' ? '// identical' : `// ${name}`,
+            ]),
         ),
       });
       const path = `/${name}/-/${version}.tgz`;
@@ -180,10 +183,7 @@ async function rifty(vfs: Vfs = new MemoryVfs(), signal?: AbortSignal): Promise<
       const commands = (await vfs.exists(bin)) ? await vfs.readdir(bin) : [];
       return Object.fromEntries(
         await Promise.all(
-          commands.map(async ({ name }) => [
-            name,
-            ownerIn(await vfs.readFileText(`${bin}/${name}`)),
-          ]),
+          commands.map(async ({ name }) => [name, ownerIn(await vfs.readlink(`${bin}/${name}`))]),
         ),
       );
     },
@@ -374,16 +374,25 @@ it('a tree npm wrote: its link names the holder', ROW, async () => {
   const ours = await rifty(new SyncMirrorVfs());
   expect(await real.run(both)).toEqual({ jest: 'jest-cli' });
   expect(await ours.run(both)).toEqual({ jest: 'jest-cli' });
-  expect(await ours.read('node_modules/jest-cli/jest.js')).toBe('// jest-cli');
+  expect(await ours.read('node_modules/jest-cli/jest.js')).toBe('// identical');
+  expect(await ours.read('node_modules/jest/jest.js')).toBe('// identical');
+  // A previous npm-client launcher names the same holder even when the programs match.
+  await ours.remove('node_modules/.bin/jest');
+  await ours.write(
+    'node_modules/.bin/jest',
+    "#!/usr/bin/env node\nimport('../jest-cli/jest.js');\n",
+  );
+  expect(await ours.run(both)).toEqual({ jest: 'jest-cli' });
+  expect(await ours.read('node_modules/jest-cli/jest.js')).toBe('// identical');
 });
 
 it('[fault: torn-state] an install that fails keeps the launchers it would delete', async () => {
   class FullVfs extends MemoryVfs {
     isFull = false;
-    override async writeFile(path: string, data: string | Uint8Array) {
+    override async symlink(target: string, path: string) {
       if (this.isFull && path.endsWith('/.bin/jest'))
         throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
-      await super.writeFile(path, data);
+      await super.symlink(target, path);
     }
   }
   const vfs = new FullVfs();
@@ -392,7 +401,7 @@ it('[fault: torn-state] an install that fails keeps the launchers it would delet
   vfs.isFull = true;
   await expect(client.run(jest('1.0.0'))).rejects.toMatchObject({ code: 'ENOSPC' });
   vfs.isFull = false;
-  expect(await client.read('node_modules/.bin/single')).toContain('../single/single.js');
+  expect(await vfs.readlink('/project/node_modules/.bin/single')).toContain('../single/single.js');
   expect(await client.run({ single: '1.0.0' })).toEqual(before);
 });
 

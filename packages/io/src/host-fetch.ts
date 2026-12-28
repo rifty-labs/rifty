@@ -1,3 +1,5 @@
+import { browserGlobals } from './browser-globals.ts';
+import { NotImplementedError } from './errors.ts';
 import { realmRecord } from './realm-record.ts';
 
 // Resource codecs must keep working between guest invocations, even when
@@ -101,9 +103,12 @@ export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
 export interface NodeNetworkFetch {
   (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  /** Tells the program which headers of its WebSocket upgrade stay behind. */
+  readonly upgradeHeaders?: (url: string, headers: Readonly<Record<string, string>>) => void;
   readonly loop?: {
-    ref(): void;
-    unref(): void;
+    /** `kind`: as `process.getActiveResourcesInfo()` names it. */
+    ref(kind: string): void;
+    unref(kind: string): void;
     /** Capture at socket creation in a reused command realm. */
     readonly processEnd?: AbortSignal;
   };
@@ -131,19 +136,56 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
   return Reflect.apply(native, globalThis, args) as Promise<Response>;
 }
 
+/**
+ * The realm's `fetch` as `node:http`'s transport. Chromium streams no upload over HTTP/1.1: in a browser
+ * a streamed body goes once it ended, with the length it has, and no request takes the cookies of the page's
+ * user along or leaves one: `fetch` does both on the page's own origin unless told.
+ */
+export function uploadingFetch(native: typeof fetch): typeof fetch {
+  // Read once, before a program can define one.
+  if (browserGlobals().location === undefined) return native;
+  return async (url, { duplex, ...asked }: RequestInit & { duplex?: string } = {}) => {
+    const init: RequestInit = { ...asked, credentials: 'omit' };
+    const { body, headers, method = 'GET', signal } = init;
+    const whole = duplex && body ? await wholeBody(body, signal) : undefined;
+    const header = (name: string): string | undefined =>
+      Array.isArray(headers)
+        ? headers.find(([key]) => key?.toLowerCase() === name)?.[1]
+        : undefined;
+    const told = header('transfer-encoding') ? undefined : header('content-length');
+    const written = whole?.byteLength ?? 0;
+    const upload = whole || (!body && ['POST', 'PUT', 'PATCH'].includes(method));
+    if (upload && told !== undefined && Number(told) !== written)
+      throw new NotImplementedError(
+        'http.request.content-length',
+        `fetch sends the body's own length: ${written} bytes were written, the header says ${told}`,
+      );
+    return native(url, whole ? { ...init, body: whole } : init);
+  };
+}
+
+/** An abort does not wait for the rest of it. */
+export async function wholeBody(body: BodyInit, signal?: AbortSignal | null): Promise<ArrayBuffer> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    createHostResponse(body).arrayBuffer().then(resolve, reject);
+  });
+}
+
 /** Native-compatible node:http transport; guest Fetch admission does not narrow it. */
 export function fetchNodeNetwork(
   url: string,
   init: RequestInit,
   lifetime?: 'socket',
 ): Promise<Response> {
-  const transport = (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[
-    NODE_NETWORK_FETCH
-  ];
-  return transport === undefined ? globalThis.fetch(url, init) : transport(url, init, lifetime);
+  const transport = nodeNetwork();
+  return transport === undefined
+    ? uploadingFetch(globalThis.fetch)(url, init)
+    : transport(url, init, lifetime);
 }
 
-/** A socket can hold the guest loop between requests, or unref even during fetch. */
-export function nodeNetworkLoop() {
-  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
+/** The realm's own; its `loop`: a socket can hold the guest loop between requests, or unref even during fetch. */
+export function nodeNetwork(): NodeNetworkFetch | undefined {
+  return (realmRecord as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH];
 }

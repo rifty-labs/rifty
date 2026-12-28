@@ -1,6 +1,7 @@
 // `node main.mjs own`: the servers live in this process. `node main.mjs other`: in a child.
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import Anthropic from '@anthropic-ai/sdk';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -8,7 +9,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createTRPCClient, httpBatchLink, httpBatchStreamLink, splitLink } from '@trpc/client';
 import { streamText } from 'ai';
 import axios from 'axios';
+import { wrapper } from 'axios-cookiejar-support';
+import FormData from 'form-data';
 import OpenAI from 'openai';
+import { CookieJar } from 'tough-cookie';
 
 const other = process.argv[2] === 'other';
 let child;
@@ -106,6 +110,39 @@ await show('axios', async () => {
     [missing.name, missing.code, missing.response.status],
     String(first),
   ];
+});
+await show('axios with a cookie jar', async () => {
+  const server = createServer((req, res) =>
+    res.setHeader('set-cookie', 'sid=1; Path=/').end(req.headers.cookie),
+  );
+  await once(server.listen(0), 'listening');
+  const url = `http://localhost:${server.address().port}`;
+  const client = wrapper(axios.create({ jar: new CookieJar() }));
+  const seen = [];
+  for (const path of ['/login', '/me', '/me']) seen.push((await client.get(url + path)).data);
+  server.close();
+  return seen;
+});
+// axios asks the form's length by `util.promisify(form.getLength).call(form)` and forgives its failure.
+await show('axios with form-data', async () => {
+  const server = createServer((req, res) => {
+    let got = 0;
+    req.on('data', (chunk) => {
+      got += chunk.length;
+    });
+    req.on('end', () =>
+      res.end(
+        `${Number(req.headers['content-length']) === got} ${req.headers['transfer-encoding']}`,
+      ),
+    );
+  });
+  await once(server.listen(0), 'listening');
+  const form = new FormData();
+  form.append('text', 'value');
+  form.append('file', Buffer.from('two'), 'b.txt');
+  const { data } = await axios.post(`http://localhost:${server.address().port}`, form);
+  server.close();
+  return data;
 });
 if (other) {
   // The server's process dies with an answer half sent.

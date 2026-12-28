@@ -29,6 +29,7 @@ import {
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -160,6 +161,7 @@ export class Worker extends EventEmitter {
       this.kernelThread?.takeWorkerData(
         this.workerData,
         opts.transferList,
+        environment(),
         entry.kind === 'eval' ? entry.source : undefined,
       );
     } catch (error) {
@@ -601,32 +603,57 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
+/** By program: without COI a realm runs one after another, in one process object. */
+const environments = new WeakMap<object, Map<unknown, unknown>>();
+/** `setEnvironmentData`'s entries: a thread starts with its creator's. */
+function environment(): Map<unknown, unknown> {
+  const program = nodeStartupOptions();
+  let data = environments.get(program);
+  if (data === undefined) {
+    const launch = readNodeEntryBootstrapIfPresent()?.launch;
+    data = (launch?.kind === 'worker-thread' && launch.environmentData) || new Map();
+    environments.set(program, data);
+  }
+  return data;
+}
+
+/** Its `constructor` is the realm's wrapper once there is one, whatever the program puts on the global. */
+const BroadcastChannelPrototype = globalThis.BroadcastChannel?.prototype;
+
 export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown> {
   const worker_threads: Record<string, unknown> = {
     Worker: ctor,
+    MessagePort: globalThis.MessagePort,
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    setEnvironmentData(key: unknown, value: unknown): void {
+      if (value === undefined) environment().delete(key);
+      else environment().set(key, value);
+    },
+    getEnvironmentData: (key: unknown) => environment().get(key),
     receiveMessageOnPort: (port: unknown) =>
       kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
-  Object.defineProperties(worker_threads, {
-    // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
-    // Assignment still works as on Node's writable data property.
-    MessageChannel: {
-      enumerable: true,
-      configurable: true,
-      get: nodeMessageChannel,
-      set(value: unknown) {
-        Object.defineProperty(worker_threads, 'MessageChannel', {
-          value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        });
-      },
+  // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
+  // Assignment still works as on Node's writable data property.
+  const late = (name: string, get: () => unknown): PropertyDescriptor => ({
+    enumerable: true,
+    configurable: true,
+    get,
+    set(value: unknown) {
+      Object.defineProperty(worker_threads, name, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     },
+  });
+  Object.defineProperties(worker_threads, {
+    MessageChannel: late('MessageChannel', nodeMessageChannel),
+    BroadcastChannel: late('BroadcastChannel', () => BroadcastChannelPrototype?.constructor),
     isMainThread: {
       enumerable: true,
       get: () => activeWorkerContext() === null,

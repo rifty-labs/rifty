@@ -14,12 +14,14 @@ import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
+import type { StatCache } from './stat-cache.ts';
 
 const { ReflectApply } = primordials;
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
   readonly registry: ModuleRegistry;
+  readonly stats: StatCache;
   readonly cache: Record<string, CjsModule>;
   readonly extensions: CjsExtensions;
   detachedRequire(from: string): CjsRequire;
@@ -39,11 +41,13 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
+  const { stats } = seams;
   const nodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
     loading: seams.loading,
+    stats,
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
       if (!(this instanceof nodeModule.Module)) {
         throw new ERR_INVALID_ARG_TYPE('mod', 'Module', this);
@@ -86,7 +90,10 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       }
       const script = text.replace(/^#!.*/, '');
       const [run, self, ...args] = compiledCjs(this as CjsModule, script, filename, seams.deps());
-      return callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);
+      stats.begin();
+      const result = callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);
+      stats.end();
+      return result;
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

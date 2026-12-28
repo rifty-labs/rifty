@@ -175,3 +175,11 @@ See the two npm-registry browser suites and the registry socket fault tests.
 - The base connection validates synchronously and reports refusals as the request's `'error'`.
   Direct `net.connect` refusals throw. An async agent can relay them as request errors.
 - npm 11.21.3's direct HTTP agent reaches an IP-literal local registry. Proxy sockets and raw connections remain outside this route (`net/http-agent-connect-intent`).
+
+## Decisions
+
+- 2026-12-27 — ADR-0705: a foreign socket handed in (§3's `http.ClientRequest.onSocket`) carries the request as bytes; the
+  refusal stays for a second socket and for one another request used. The base `createConnection` with no request opens a
+  `net.Socket`/`tls` socket (ADR-0689) and refuses only a proxy and what that socket refuses.
+- 2026-12-27 — §4: sockets of the program's own are pooled as Node pools them (`freeSockets`, `reusedSocket`, `keepSocketAlive`,
+  `reuseSocket`, `maxFreeSockets`, `scheduling`). Exchanges still are not: there is no connection to keep.

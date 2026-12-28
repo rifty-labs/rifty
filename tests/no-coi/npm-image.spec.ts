@@ -1,7 +1,9 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import * as broken from '../browser-unit/fixtures/npm-broken-package.ts';
 import { npmRecordings } from '../browser-unit/fixtures/npm-express/scenario.ts';
+import * as between from '../browser-unit/fixtures/npm-install-between.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { expect, test } from './fixtures/test.ts';
 
@@ -513,4 +515,109 @@ http.get(url.origin + '/next', res => res.on('data', b => process.stdout.write(b
     stderr: '',
   });
   expect(result.files).not.toContainEqual(expect.objectContaining({ name: 'late' }));
+});
+
+test('a package.json saved half-way: npm answers for itself, node refuses, both run once it is whole', async ({
+  page,
+}) => {
+  const node = broken.brokenPackageOracle();
+  const input = await serveImage(page);
+  await page
+    .context()
+    .route('**/npm-registry/npm', (route) =>
+      route.fulfill({ body: npmRecordings().get('GET /npm'), contentType: 'application/json' }),
+    );
+  const ran = await page.evaluate(
+    async ({ root, origin, saves, files, commands }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const s = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { namespace: 'npm-broken-package', persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          npmImageUrl: '/npm.bin',
+          registryUrl: '/npm-registry',
+          registryOrigin: origin,
+        },
+      });
+      try {
+        const p = s.project({ root: '/app' });
+        for (const [path, text] of Object.entries(files)) await p.fs.writeFile(path, text);
+        const results: { exitCode: number | null; output: string }[] = [];
+        for (const text of saves) {
+          await p.fs.writeFile('package.json', text);
+          for (const line of commands) {
+            const { exitCode, stdout, stderr } = await p.run(line).completion;
+            results.push({ exitCode, output: stdout + stderr });
+          }
+        }
+        return results;
+      } finally {
+        s.dispose();
+      }
+    },
+    { ...input, saves: broken.saves, files: broken.files, commands: broken.commands },
+  );
+  expect(ran.map(({ exitCode, output }) => broken.said(exitCode, output, '/app'))).toEqual(node);
+});
+
+test('a package installed between and inside programs of one realm is found where Node finds it', async ({
+  page,
+}) => {
+  const node = between.installBetweenOracle();
+  const input = await serveImage(page);
+  await page
+    .context()
+    .route('**/npm-registry/npm', (route) =>
+      route.fulfill({ body: npmRecordings().get('GET /npm'), contentType: 'application/json' }),
+    );
+  const ran = await page.evaluate(
+    async ({ root, origin, files, commands }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const s = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { namespace: 'npm-install-between', persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          npmImageUrl: '/npm.bin',
+          registryUrl: '/npm-registry',
+          registryOrigin: origin,
+        },
+      });
+      try {
+        const p = s.project({ root: '/app' });
+        for (const [path, text] of Object.entries(files)) await p.fs.writeFile(path, text);
+        const results: { exit: number | null; output: string; served?: string }[] = [];
+        for (const line of commands) {
+          const { exitCode, stdout, stderr } = await p.run(line).completion;
+          const result: (typeof results)[number] = { exit: exitCode, output: stdout + stderr };
+          results.push(result);
+          if (line !== 'node a.js') continue;
+          const server = p.run('node serve.js');
+          const listening = new Promise<void>((done) => {
+            let text = '';
+            server.onOutput(({ chunk }: { chunk: string }) => {
+              text += chunk;
+              if (text.includes('listening')) done();
+            });
+          });
+          await Promise.race([listening, server.completion]);
+          result.served = (await server.stop()).stdout;
+        }
+        return results;
+      } finally {
+        s.dispose();
+      }
+    },
+    { ...input, files: between.files, commands: between.commands },
+  );
+  expect(ran.map(({ exit, output }) => ({ exit, said: between.said(output) }))).toEqual(node);
+  const servers = ran.filter(({ served }) => served !== undefined);
+  expect(servers).toHaveLength(3);
+  for (const { output, served = '' } of servers) {
+    expect(served).toContain('listening');
+    expect(between.said(served)).toEqual(between.said(output));
+  }
 });

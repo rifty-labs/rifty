@@ -11,7 +11,7 @@
  * (`ENOENT`, `EACCES`, `EDQUOT`, `EISDIR`, `ENOTDIR`, `EIO`) — ADR-0013.
  */
 
-import { VfsError, assertReadWindow } from './errors.ts';
+import { NotImplementedError, VfsError, assertReadWindow } from './errors.ts';
 import { blobBytes } from './host-bytes.ts';
 import {
   type OpfsErrorContext,
@@ -254,6 +254,16 @@ export class OpfsVfs implements Vfs {
       table.delete(np);
       for (const key of [...table.keys()]) if (key.startsWith(`${np}/`)) table.delete(key);
     }
+  }
+
+  async symlink(_target: string, path: string): Promise<void> {
+    normalizeAbsolute(path);
+    throw new NotImplementedError('opfs.files.symlink');
+  }
+
+  async readlink(path: string): Promise<string> {
+    await this.stat(path);
+    throw new VfsError('EINVAL', path);
   }
 
   async stat(path: string): Promise<VfsStat> {

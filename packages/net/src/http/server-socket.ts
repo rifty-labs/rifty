@@ -98,8 +98,9 @@ export class ServerSocket extends Duplex implements MessageSocket {
       // It has all it wanted. Node hears of it later than of an `end()` that is on its way.
       if (reply.bodyWhole && socket._httpMessage?.finished === false)
         afterLeaving(() => socket.destroy());
-      // A parked upload observes the reset at its next read or reply.
-      else if (socket[demand] && !reply.started) req.once('close', () => socket.destroy());
+      // A parked upload observes the reset at its next read or reply; past the reply, behind what came.
+      else if (socket[demand] && (!reply.started || socket.#released))
+        req.once('close', () => socket.destroy());
       else socket.destroy();
     };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
@@ -234,21 +235,25 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   setTimeout(msecs: unknown, callback?: () => void): this {
     this.timeout = timerDuration(msecs, 'msecs');
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.timeout !== 0 && !this.destroyed) {
+      this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+      this.#timer.unref?.();
+    }
     if (callback) {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    ServerSocket.activity(this);
     return this;
   }
 
-  /** Body bytes moved in either direction: the idle timer starts over. `false`: nobody gets them. */
+  /**
+   * Body bytes moved in either direction: the idle timer starts over, in the
+   * async context of its `setTimeout()` (as Node). `false`: nobody gets them.
+   */
   static activity(socket: ServerSocket): boolean {
-    clearTimeout(socket.#timer);
-    if (socket.timeout && !socket.destroyed) {
-      socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
-      socket.#timer.unref?.();
-    }
+    socket.#timer?.refresh?.(); // a fake of the program may have none
     return !socket.destroyed;
   }
 
@@ -301,7 +306,11 @@ export function socketOnError(this: ServerSocket, err: unknown): void {
 }
 
 function canceled(): Error {
-  return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
+  return Object.assign(new Error('write ECANCELED'), {
+    errno: -125,
+    code: 'ECANCELED',
+    syscall: 'write',
+  });
 }
 
 /** A connection event with a socket the program made itself: Node parses HTTP off it. */

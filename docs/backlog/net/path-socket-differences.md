@@ -5,7 +5,7 @@ title: "Path sockets: where they still differ from Node"
 created: 2026-12-25
 why: a program that copies a directory with a socket, ends a Worker that listens, or probes a name right after `process.exit()` sees another answer than in Node
 sources: ["PR #1565 review, 2026-12-25", docs/adr/net/0660-a-path-socket-is-a-link-in-the-project-file-system-and-a-channel-per-connection.md]
-code: [packages/net/src/path-socket.ts, packages/net/src/net.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs-cp.ts]
+code: [packages/net/src/path-socket.ts, packages/net/src/net.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs-cp/copy-paths.ts]
 ---
 
 ## Context
@@ -24,9 +24,12 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | 180 writes of 1,024 bytes to such a peer | the last waits: Linux counts each packet's overhead | all are taken |
 | `write` of 1 MB, then `process.exit()` | the peer gets 219,264 to 255,808 bytes | 212,992 |
 | a `'data'` listener that throws, the program goes on | its ticks run after the next event | before it |
+| `setTimeout` replaced (fake timers), then `socket.setTimeout(ms)` | `'timeout'` by the real clock | by the fake one; one without `refresh()` (Jest's legacy) is not restarted by a write |
 | `resume()` while `timers.setImmediate` is replaced (fake timers) | the bytes that waited, the end | they wait for the real one, as every `'close'` of `net` does |
+| `connect({ path, signal })`, the signal aborted before | `connect`, `ready`, then `error` `ABORT_ERR`, `close`; the server gets a connection | `error`, `close` |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
+| `write(3 MB, cb)` to a peer that does not read, `destroy()`, `cb` throws on its `ECANCELED` (PR #1783, 2026-12-27) | `'close'` comes | never: in `path-socket.ts` `over` it is scheduled behind the callback, with no `finally` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |
 | `fs.cp` of one | `ERR_FS_CP_SOCKET` | `ENXIO` |
 | `fs.cp` of a file onto a path that holds a socket | replaces the socket | `ENXIO` |
@@ -36,4 +39,4 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 
 ## Next
 
-`new net.Socket()` first: `pg` and other clients connect so. It waits for `net/net-socket-not-a-duplex`.
+`new net.Socket().connect(path)` first: `pg`, `pm2` and other clients connect so. It throws `net.Socket.connect.path`.

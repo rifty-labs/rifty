@@ -1,16 +1,25 @@
-import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
+import { isBuiltinSpecifier, isNodeBuiltinSpecifier, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
+import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
-import { fileUrlToVfsPath } from './import-url.ts';
+import { importUrl, isMarkedPath } from './import-url.ts';
 import {
   ERR_MODULE_NOT_FOUND,
   ERR_PACKAGE_NOT_FOUND,
   ERR_UNSUPPORTED_DIR_IMPORT,
+  type Requirer,
   requireNotFound,
 } from './not-found-errors.ts';
+import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
+import {
+  type PkgCache,
+  createPkgCache,
+  findPackageScope,
+  readPackageJson,
+} from './package-scope.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -28,14 +37,15 @@ import {
   conditionsImposed,
   requireResolutionOrder,
 } from './resolver-profile.ts';
+import { type ModuleTree, type StatCache, createStatCache } from './stat-cache.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
+const { SafeMap, StringPrototypeIncludes } = primordials;
 const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
-const utf8 = new TextDecoder('utf-8');
 
 function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -49,15 +59,18 @@ export interface ResolveOptions {
   /** ESM (true) or CJS (false) mode — selects conditions and legacy suffix fallback. */
   readonly esm: boolean;
   /**
-   * `require.resolve(id, { paths })`: the directories to search instead of `fromFile`'s — base
-   * directories for a relative request, `node_modules` directories for a bare one. An absolute or
-   * `#` request ignores them, as Node.
+   * `require.resolve(id, { paths })`, in place of `fromFile`'s own: base directories for a relative
+   * request, `node_modules` ones for a bare one; an absolute or `#` request ignores them, as Node.
    */
   readonly lookup?: Iterable<string> | undefined;
   /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
   readonly main?: boolean;
   /** The file a `file:` URL names and no other, as Node's `import`: the main module's. */
   readonly exact?: boolean;
+  /** The module that asks: a miss names it and its parents. */
+  readonly requiredBy?: Requirer | undefined;
+  /** A module's own `require`, as Node gave it: `fromFile` is its file. */
+  readonly byModule?: boolean;
 }
 
 /**
@@ -90,9 +103,13 @@ export interface ResolverOptions {
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
-export type ResolvedPath =
+export type ResolvedPath = (
   | { readonly kind: 'builtin'; readonly id: string }
-  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean };
+  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean }
+) & {
+  /** Query and hash an `import` gave it. */
+  readonly suffix?: string;
+};
 
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
@@ -109,10 +126,12 @@ export interface Resolver {
   clearCaches(): void;
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
+  /** The next program of a loader that outlives one looks for its files anew. */
+  forgetProgram(): void;
+  readonly stats: StatCache;
+  /** The real path of a file `require` found; from then on it is `canonical`, as Node's `realpathCache` has it. */
+  realFile(path: string): string;
 }
-
-/** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
-type PkgCache = Map<string, PackageJson>;
 
 export function createResolver(
   store: FsSync,
@@ -129,15 +148,26 @@ export function createResolver(
   // Cleared whole in `loader.invalidate()` (both arms) — `load-fixture` reload
   // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
   // would silently flip ESM/CJS classification.
-  const pkgCache: PkgCache = new Map();
+  // Node's own maps: a guest's `Map.prototype.get` run mid-lookup could move the file about to be read.
+  const pkgCache = createPkgCache();
+  const stats = createStatCache(vfs);
   // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
   // file-id. NEVER caches not-found (guest writes / npm install create files
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
   // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
-  const resolveCache = new Map<string, string>();
+  const resolveCache = new SafeMap<string, string>();
+  // Directories `require` asked from whose package.json is whole: kept as the parse is.
+  const askedFrom = new SafeMap<string, true>();
+  // Files read as modules: one asks from its directory without a look whether it is one.
+  const modules = new SafeMap<string, true>();
+  const forgetProgram = () => {
+    stats.clear();
+    pkgCache.absent.clear();
+    askedFrom.clear();
+  };
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
-  const nearestTsconfigCache = new Map<string, string | null>();
-  const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
+  const nearestTsconfigCache = new SafeMap<string, string | null>();
+  const tsconfigResolutionCache = new SafeMap<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
@@ -146,6 +176,7 @@ export function createResolver(
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
+    modules.set(resolved.id, true);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
@@ -155,7 +186,9 @@ export function createResolver(
     const id = esm ? undefined : canonicalPathCache[p];
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
-  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+  const dirOf = (file: string): string =>
+    vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
+  const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
       const name = prefixed ? specifier.slice(5) : specifier;
@@ -171,11 +204,10 @@ export function createResolver(
       return { kind: 'builtin', id: `node:${name}` };
     }
 
-    const fromFileStat =
-      specifier === opts.fromFile && isAbsolute(specifier)
-        ? null
-        : vfs.statSyncOrNull(opts.fromFile);
-    const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
+    const tree = opts.esm ? vfs : stats.tree;
+    const itself = specifier === opts.fromFile && isAbsolute(specifier);
+    const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
+    const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
     // URL dispatch is ESM-only. CJS sends every string through its ordinary
     // alias/path/package pipeline; URL-looking names may resolve as filenames.
     if (opts.esm && hasURLScheme(specifier, 'data')) {
@@ -186,22 +218,14 @@ export function createResolver(
         opts.fromFile,
       );
     }
-    if (opts.esm && hasURLScheme(specifier, 'file')) {
-      const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-      const resolved = !opts.exact
-        ? resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION)
-        : vfs.statSyncOrNull(filePath)?.isFile
-          ? filePath
-          : null;
-      if (resolved === null) {
-        throw importNotFound(vfs, pkgCache, filePath, opts.fromFile, fromDir);
-      }
-      return fileTarget(resolved, opts.esm);
+    if (opts.exact && isAbsolute(specifier)) {
+      if (vfs.statSyncOrNull(specifier)?.isFile) return fileTarget(specifier, opts.esm);
+      throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
     if (specifier.startsWith('#')) {
       const order = orderFor(opts.esm);
-      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm, order);
+      const filePath = resolveImportsSpecifier(tree, pkgCache, specifier, fromDir, opts.esm, order);
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
@@ -241,18 +265,25 @@ export function createResolver(
       }
     }
 
-    // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-    // the full node_modules walk; cached CJS requires can then hit `require.cache`
-    // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
-    // a miss leaves the memo untouched so a later-created file resolves, and
-    // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
+    // Resolution memo (perf #15): a HIT skips the node_modules walk, and a cached CJS require hits
+    // `require.cache` without re-reading source bytes. Only successes: a later-created file resolves.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-    const memo = !opts.lookup && !conditionsImposed();
+    // A new URL of a deleted file is not found: a memo would answer for it.
+    const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
+    // Node's `require` reads the asking package first.
+    if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
+      const keep = opts.byModule && fromDir !== opts.fromFile;
+      const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
+      if (asking?.broken) throw asking.broken;
+      void asking?.pkg.exports;
+      askedFrom.set(fromDir, true);
+    }
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
+    const answer = { exported: false };
     const filePath = resolveSpecifierToFile(
-      vfs,
+      tree,
       pkgCache,
       specifier,
       fromDir,
@@ -260,21 +291,50 @@ export function createResolver(
       opts.esm,
       orderFor(opts.esm),
       opts.lookup,
+      answer,
     );
     if (filePath === null) {
       const entry =
         isAbsolute(specifier) && normalizePath(specifier) === normalizePath(opts.fromFile);
       throw opts.esm && !entry
         ? importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir)
-        : requireNotFound(specifier, opts.fromFile, entry);
+        : requireNotFound(specifier, opts.fromFile, entry, opts.requiredBy);
     }
-    if (memo) resolveCache.set(resolveKey, filePath);
+    // Node keeps no request a package's `exports` answered: a file found earlier may be gone by the next.
+    const gone = answer.exported && !opts.esm && stats.kept && !vfs.statSyncOrNull(filePath);
+    if (memo && !gone) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
   };
+  /** The path an `import` names is a URL's; the entry's, and a file's own given back, is as written. */
+  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+    const { fromFile } = opts;
+    if (!opts.esm || opts.main || specifier === fromFile) return resolveFile(specifier, opts);
+    const marked = isMarkedPath(specifier);
+    if (!marked && !hasURLScheme(specifier, 'file')) return resolveFile(specifier, opts);
+    const url = importUrl(specifier, fromFile, marked ? dirOf(fromFile) : undefined);
+    const suffix = url.search + url.hash;
+    try {
+      const found = resolveFile(fileURLToPathPosix(url), opts, true);
+      return suffix === '' ? found : { ...found, suffix };
+    } catch (error) {
+      const missing = error as { url?: string };
+      if (missing.url) missing.url += suffix;
+      throw error;
+    }
+  };
   return {
+    forgetProgram,
+    stats,
+    realFile(path) {
+      const real = vfs.realpathSync(path);
+      canonicalPathCache[path] = real;
+      return real;
+    },
     clearCaches() {
-      pkgCache.clear();
+      forgetProgram();
+      pkgCache.parsed.clear();
       resolveCache.clear();
+      modules.clear();
       canonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
@@ -292,7 +352,9 @@ export function createResolver(
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      return finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const found = finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
+      const { suffix } = target;
+      return suffix === undefined ? found : { ...found, suffix };
     },
   };
 
@@ -360,7 +422,7 @@ export function isRelativeSpecifier(specifier: string): boolean {
 }
 
 function resolveSpecifierToFile(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
@@ -368,6 +430,7 @@ function resolveSpecifierToFile(
   esm: boolean,
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
+  answer?: { exported: boolean },
 ): string | null {
   // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (base: string) =>
@@ -384,7 +447,17 @@ function resolveSpecifierToFile(
     return null;
   }
   if (isAbsolute(specifier)) return find(normalizePath(specifier));
-  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, fromFile, esm, order, lookup);
+  return resolveBareSpecifier(
+    vfs,
+    pkgCache,
+    specifier,
+    fromDir,
+    fromFile,
+    esm,
+    order,
+    lookup,
+    answer,
+  );
 }
 
 /**
@@ -401,7 +474,7 @@ type PathAliasResolution =
   | { readonly status: 'no-match' };
 
 function resolvePathAlias(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   paths: PathAliases,
@@ -479,7 +552,7 @@ function matchAliasPattern(paths: PathAliases, specifier: string): AliasMatch | 
 }
 
 export function resolveAsFileOrDir(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   base: string,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
@@ -492,7 +565,7 @@ export function resolveAsFileOrDir(
 }
 
 function resolveAsFile(
-  vfs: FsSync,
+  vfs: ModuleTree,
   base: string,
   baseIsFile: boolean,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
@@ -506,7 +579,7 @@ function resolveAsFile(
 }
 
 function resolveIndex(
-  vfs: FsSync,
+  vfs: ModuleTree,
   dir: string,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
 ): string | null {
@@ -518,7 +591,7 @@ function resolveIndex(
 }
 
 function resolveAsDirectory(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   dir: string,
   order: FileDirResolutionOrder = IMPORT_RESOLUTION,
@@ -526,6 +599,7 @@ function resolveAsDirectory(
   const pkgPath = joinPath(dir, 'package.json');
   if (vfs.existsSync(pkgPath)) {
     const pkg = readPackageJson(vfs, pkgCache, pkgPath);
+    readWhole(pkg);
     const main = pickMainEntry(pkg, order.useModuleField);
     if (main) {
       const mainBase = joinPath(dir, main);
@@ -540,7 +614,7 @@ function resolveAsDirectory(
 }
 
 function resolveBareSpecifier(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
@@ -548,14 +622,20 @@ function resolveBareSpecifier(
   esm: boolean,
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
+  answer?: { exported: boolean },
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
   const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
+  const climbs = StringPrototypeIncludes(specifier, '/..');
   for (const nodeModulesDir of lookup ?? nodeModulesPaths(fromDir)) {
+    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) continue;
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
-    if (exported !== null) return exported;
+    if (exported !== null) {
+      if (answer) answer.exported = true;
+      return exported;
+    }
 
     const candidate = joinPath(nodeModulesDir, specifier);
     const candidateStat = vfs.statSyncOrNull(candidate);
@@ -610,7 +690,7 @@ function parsePackageRequest(specifier: string): ParsedPackageRequest | null {
 
 /** A package asked for by its own name from inside it: its `exports`, before any `node_modules` (Node `trySelf`). */
 function resolveOwnName(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
@@ -618,6 +698,8 @@ function resolveOwnName(
   esm: boolean,
 ): string | null {
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  if (scope?.broken) throw scope.broken;
+  if (scope && esm) readWhole(scope.pkg);
   const { name, exports } = scope?.pkg ?? {};
   if (!scope || typeof name !== 'string' || exports === undefined || exports === null) return null;
   // `require` compares the text; `import` reads a package name (`a/b` is none) first.
@@ -628,7 +710,7 @@ function resolveOwnName(
 }
 
 function resolvePackageExports(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   nodeModulesDir: string,
   specifier: string,
@@ -640,7 +722,9 @@ function resolvePackageExports(
   const pkgDir = joinPath(nodeModulesDir, parsed.name);
   const pkgJsonPath = joinPath(pkgDir, 'package.json');
   if (vfs.statSyncOrNull(pkgJsonPath)?.isFile !== true) return null;
-  const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath);
+  const importing = esm ? ` while importing "${specifier}" from ${fromFile}` : undefined;
+  const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath, importing);
+  readWhole(pkg);
   if (pkg.exports === undefined || pkg.exports === null) return null;
 
   const importedFrom = esm ? fromFile : null;
@@ -648,7 +732,7 @@ function resolvePackageExports(
 }
 
 function resolveExported(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgDir: string,
   exports: ExportsField,
   specifier: string,
@@ -673,24 +757,8 @@ function resolveExported(
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
-function resolveExactPackageTarget(vfs: FsSync, targetPath: string): string | null {
+function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
   return vfs.statSyncOrNull(targetPath)?.isFile === true ? targetPath : null;
-}
-
-type ExportsField =
-  | string
-  | { [key: string]: ExportsField | null }
-  | readonly ExportsField[]
-  | null;
-
-interface PackageJson {
-  name?: string;
-  version?: string;
-  type?: string;
-  main?: string;
-  module?: string;
-  exports?: ExportsField;
-  imports?: ExportsField;
 }
 
 /**
@@ -700,7 +768,7 @@ interface PackageJson {
  * @returns absolute resolved path, or `null` if no match.
  */
 function resolveImportsSpecifier(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
@@ -709,9 +777,12 @@ function resolveImportsSpecifier(
 ): string | null {
   const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
-  const { dir } = scope;
-  // Not `scope.pkg`: a malformed manifest throws here.
-  const { imports } = readPackageJson(vfs, pkgCache, joinPath(dir, 'package.json'));
+  if (scope.broken) throw scope.broken;
+  readWhole(scope.pkg);
+  const {
+    dir,
+    pkg: { imports },
+  } = scope;
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
@@ -850,62 +921,8 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
   return out;
 }
 
-/**
- * Decode+parse `path`'s package.json, consulting/populating `pkgCache` (perf
- * #5). Returns `null` on a decode/parse failure WITHOUT caching it — callers
- * apply their own error behaviour (throw vs `{}` fallback), so a failure from
- * one caller never poisons the other. Only a successful parse is memoized
- * (keyed by absolute path), shared across all parse sites.
- */
-function cachedParse(vfs: FsSync, pkgCache: PkgCache, path: string): PackageJson | null {
-  const hit = pkgCache.get(path);
-  if (hit !== undefined) return hit;
-  let parsed: PackageJson;
-  try {
-    parsed = JSON.parse(utf8.decode(vfs.readFileBytesSync(path))) as PackageJson;
-  } catch {
-    return null;
-  }
-  pkgCache.set(path, parsed);
-  return parsed;
-}
-
-function readPackageJson(vfs: FsSync, pkgCache: PkgCache, path: string): PackageJson {
-  const hit = pkgCache.get(path);
-  if (hit !== undefined) return hit;
-  try {
-    const parsed = JSON.parse(utf8.decode(vfs.readFileBytesSync(path))) as PackageJson;
-    pkgCache.set(path, parsed);
-    return parsed;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new ModuleLoadError('SYNTAX_ERROR', path, `Failed to parse ${path}: ${message}`);
-  }
-}
-
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
   if (pkg.main) return pkg.main;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
-}
-
-// Nearest manifest up to node_modules. Malformed JSON is an uncached CJS boundary.
-export function findPackageScope(
-  vfs: FsSync,
-  pkgCache: PkgCache,
-  filePath: string,
-): { dir: string; pkg: PackageJson } | null {
-  let dir = dirname(filePath);
-  while (true) {
-    if (basename(dir) === 'node_modules') return null;
-    const candidate = joinPath(dir, 'package.json');
-    if (vfs.statSyncOrNull(candidate)?.isFile) {
-      const pkg = cachedParse(vfs, pkgCache, candidate);
-      return { dir, pkg: pkg ?? {} };
-    }
-    if (dir === '/') return null;
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
 }

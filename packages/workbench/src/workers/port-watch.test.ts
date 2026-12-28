@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { watchServedPorts } from './port-watch.ts';
+import { describe, expect, it } from 'vitest';
+import { watchPorts } from './port-watch.ts';
 
 function fakeRegistry(initial: number[] = []) {
   const ports = new Set<number>(initial);
@@ -21,65 +21,52 @@ function fakeRegistry(initial: number[] = []) {
   };
 }
 
-describe('watchServedPorts', () => {
-  it('serves a new port, tears a closed one, posts the full set each change', () => {
-    const reg = fakeRegistry([3000]);
-    const teardowns = new Map<number, ReturnType<typeof vi.fn>>();
-    const posts: number[][] = [];
-    watchServedPorts({
-      listPorts: reg.listPorts,
-      subscribe: reg.subscribe,
-      servePreview: (port) => {
-        const tear = vi.fn();
-        teardowns.set(port, tear);
-        return tear;
-      },
-      post: (ports) => posts.push(ports),
-      served: new Map([[3000, () => {}]]), // initial bridge owned elsewhere
-    });
-    reg.listen(3001);
-    expect(teardowns.has(3001)).toBe(true);
-    expect(posts.at(-1)).toEqual([3000, 3001]);
-    reg.close(3001);
-    expect(teardowns.get(3001)).toHaveBeenCalledOnce();
-    expect(posts.at(-1)).toEqual([3000]);
-    reg.close(3000); // pre-served port: no local teardown to run, still reposted
-    expect(posts.at(-1)).toEqual([]);
+const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function watched(initial: number[] = []) {
+  const registry = fakeRegistry(initial);
+  const posts: (readonly number[])[] = [];
+  const stop = watchPorts({ ...registry, post: (ports) => posts.push(ports) });
+  return { ...registry, posts, stop };
+}
+
+describe('watchPorts', () => {
+  it('tells the ports open before the watch began', async () => {
+    const { posts } = watched([3000]);
+    await turn();
+    expect(posts).toEqual([[3000]]);
   });
 
-  it('reconciles ONCE at start: a port already listening when the watch begins is served without waiting for a change', () => {
-    // Multi-port entries can open a second port BEFORE the ready handshake
-    // finishes; the watch begins after ready with only the boot port seeded —
-    // a subscribe-only watch would miss it until some unrelated change.
-    const reg = fakeRegistry([3000, 3100]);
-    const teardowns = new Map<number, ReturnType<typeof vi.fn>>();
-    const posts: number[][] = [];
-    watchServedPorts({
-      listPorts: reg.listPorts,
-      subscribe: reg.subscribe,
-      servePreview: (port) => {
-        const tear = vi.fn();
-        teardowns.set(port, tear);
-        return tear;
-      },
-      post: (ports) => posts.push(ports),
-      served: new Map([[3000, () => {}]]),
-    });
-    expect(teardowns.has(3100)).toBe(true);
-    expect(posts.at(-1)).toEqual([3000, 3100]);
+  it('tells that a port open before the watch is closed as it begins', async () => {
+    const { close, posts } = watched([3000]);
+    close(3000);
+    await turn();
+    expect(posts).toEqual([[]]);
   });
 
-  it('unsubscribe stops reconciliation (only the initial reconcile posted)', () => {
-    const reg = fakeRegistry();
-    const posts: number[][] = [];
-    const unsubscribe = watchServedPorts({
-      listPorts: reg.listPorts,
-      subscribe: reg.subscribe,
-      servePreview: () => () => {},
-      post: (ports) => posts.push(ports),
-    });
-    unsubscribe();
-    reg.listen(4000);
+  it('tells a changed set once per turn, a port closed as it opened never', async () => {
+    const { listen, close, posts } = watched([5173]);
+    await turn();
+    listen(3000);
+    close(3000);
+    await turn();
+    expect(posts).toEqual([[5173]]);
+    listen(3000);
+    listen(3001);
+    await turn();
+    close(3000);
+    close(3001);
+    await turn();
+    expect(posts).toEqual([[5173], [3000, 3001, 5173], [5173]]);
+  });
+
+  it('tells nothing once stopped, a change of the same turn neither', async () => {
+    const { listen, posts, stop } = watched();
+    await turn();
+    listen(3000);
+    stop();
+    listen(3001);
+    await turn();
     expect(posts).toEqual([[]]);
   });
 });

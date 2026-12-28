@@ -19,6 +19,7 @@ const P = primordials as unknown as {
   BooleanPrototypeValueOf(value: object): boolean;
   NumberPrototypeValueOf(value: object): number;
   BigIntPrototypeValueOf(value: object): bigint;
+  StringPrototypeCharCodeAt(value: string, index: number): number;
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
   ObjectPrototypeToString(value: object): string;
@@ -68,6 +69,9 @@ function refusal(value: unknown): string | undefined {
     return (error as Error).message.replace(/^Failed to execute '[^']*' on '[^']*': /u, '');
   }
 }
+
+const NOT_LATIN1 = /[^\0-\xff]/;
+const charCodeAt = P.StringPrototypeCharCodeAt;
 
 export class Serializer {
   #bytes = new Uint8Array(64);
@@ -134,17 +138,24 @@ export class Serializer {
   }
 
   #string(value: string): void {
-    const oneByte = !/[^\0-\xff]/.test(value);
-    const bytes = Buffer.from(value, oneByte ? 'latin1' : 'utf16le');
-    if (!oneByte) {
-      let varint = 1;
-      for (let rest = bytes.length; rest > 0x7f; rest >>>= 7) varint++;
-      // The characters start at an even offset.
-      if ((this.#size + 1 + varint) & 1) this.#byte(TAG.padding);
+    const { length } = value;
+    if (!NOT_LATIN1.test(value)) {
+      this.#byte(TAG.oneByteString);
+      this.#varint(length);
+      const at = this.#reserve(length);
+      const bytes = this.#bytes;
+      for (let i = 0; i < length; i++) bytes[at + i] = charCodeAt(value, i);
+      return;
     }
-    this.#byte(oneByte ? TAG.oneByteString : TAG.twoByteString);
-    this.#varint(bytes.length);
-    this.#raw(bytes);
+    let varint = 1;
+    for (let rest = length * 2; rest > 0x7f; rest >>>= 7) varint++;
+    // The characters start at an even offset.
+    if ((this.#size + 1 + varint) & 1) this.#byte(TAG.padding);
+    this.#byte(TAG.twoByteString);
+    this.#varint(length * 2);
+    const at = this.#reserve(length * 2);
+    const units = new Uint16Array(this.#bytes.buffer, at, length);
+    for (let i = 0; i < length; i++) units[i] = charCodeAt(value, i);
   }
 
   #refuse(message: string): never {

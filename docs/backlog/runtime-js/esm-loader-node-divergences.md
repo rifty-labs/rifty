@@ -30,28 +30,61 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
   `loader.ts` `importNodeEvalModule`, its comment says otherwise).
-- `import(new URL('./m.mjs?a', import.meta.url))` and `?b`: one shared instance, the query dropped
-  (Node: two). The registry is keyed by file path (`ResolvedModule.id`), not by URL. A gap in the
-  resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
-  `import.meta.resolve` (round 2): reverted.
-  Per-URL identity: `runtime-js/esm-per-url-module-identity`.
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
   loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
-- `c.js` loaded as CommonJS, rewritten as an ES module, `delete require.cache[c]`: a second `require`
-  answers the first exports, Node the new module (PR #1059 review r3).
 - `require` inside a CommonJS `.ts` that `import` loaded asks a registered `.ts` hook (so ts-node lowers an
   `enum` there); in Node that file has no `require.extensions` and its `.ts` are stripped (PR #1208 review).
 - a CommonJS `.js` or `.cjs` file rewritten between `import`'s link and its evaluation runs the new text; Node the text it
   linked (PR #1208 review).
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
+- `import()` of a loaded URL looks for its file again: deleted, `ENOENT` or `ERR_MODULE_NOT_FOUND`; its symlink led elsewhere,
+  the new file's module; Node the first instance, it keeps what a specifier resolved to in a file (2026-12-26, live
+  Node v24.16.0, as the next ones; PR #1720 review).
+- `x.js` imported by three URLs as CommonJS, then an ES module, then CommonJS again: the third gives the second's exports;
+  Node the first's (`require.cache` still has it).
+- `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
+- a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
+- `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
+  the entry's path does; Node reads a URL.
+- a `resolve` hook's URL that ends in a bare `?` or `#` is the one without it; Node: another instance.
+- a CommonJS file that threw under a static `import` runs again on `import()` of the same URL; Node keeps the failure.
 - `import.meta.main` of a main with top-level `await` that a `-r` preload `require`d (`ERR_REQUIRE_ASYNC_MODULE`,
   caught) or is still importing: `true`; Node keeps the preload's job, `false` (2026-12-26, live Node v24.16.0).
-- `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
+- a CommonJS `.ts`/`.cts` that `import` loaded, and every file below it, `require`s through Node's ES module loader: no
+  `require.cache`, `.extensions` or `.main`, `module.parent` undefined, `module.children` empty, `Require stack` of one
+  file. Here it is the ordinary `require`: `a.cts` that requires `b.cjs` that misses gives `[b.cjs, a.cts]`, Node `[b.cjs]`
+  (2026-12-27, live Node v24.16.0; review of PR #1820).
 - a `.cts` file that `import` loaded names its frames by path; Node by `file://` URL (a `.cjs` one: path, both).
 - a nameless function inside an `export default` expression (`[() => {}]`, `(0, () => {})`) reads `__slots.default` in
   its frames, Node no name; in `{ plugins: [() => {}] }` `__slots.default.plugins`, Node `Array.plugins`.
+- a CommonJS file whose names were read but which never ran (`import { nope } from './b.cjs'` failed; `if (prod)
+  module.exports = require('./b.cjs')`) keeps those names until its own text changes. Node keeps them in `require.cache`, so
+  `delete require.cache[…]` drops them: the link failed, a file `./b.cjs` re-exports is edited, both entries are deleted,
+  `import('./b.cjs?2')` has the old names here and the new ones in Node; under a hook also when `./b.cjs` itself is
+  edited. The reverse with `require.extensions['.x']` registered between two imports. Under a hook, after an error or in a
+  `require` cycle, a re-export may ask `load` once more or once less.
+  Nor is `delete require.cache[…]` of such a file seen: the `require` after it makes a module with a parent in Node, here
+  `module.parent` stays undefined and `Require stack` ends at the file (review of PR #1820).
+  Root: Node puts a module in `require.cache` as it reads the names, before it runs, and keeps names and text on it; here
+  such a file is not in `require.cache` and its names live beside it (`namesAhead`, `cjs-interop-authority.ts`; under
+  hooks its text in `readAhead`, `hooked-loading.ts`). Until the module itself is there, more cases of this kind will turn
+  up; `pnpm test:cjs-graphs` finds them (PR #1718 against main before it: about 1 graph in 1 500 without hooks and 6 with
+  them lost, 580 and 560 gained).
+- a CommonJS `.ts`/`.cts` with `export type` read ahead by a re-export not taken, `string` changed to `number` while `require`
+  runs it, then back: `import { old }` works; Node `SyntaxError` (review of PR #1718).
+- a guest's getter on `require.cache[id]` while an `import` reads a file that re-exports `id`, under a hook; then the getter is
+  gone, the file edited, evicted and loaded: the names of the old text; Node the new ones (review of PR #1718).
+- `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
+  require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
+  (2026-12-27, live Node v24.16.0; `main` too).
+- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
+  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+  `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
+- `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
+- a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
+- under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -60,8 +93,6 @@ Loud (throws where Node loads, or Node's error under another text):
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).
-- a second `import()` of a `.ts` rewritten meanwhile to a text the stripper refuses: its `SyntaxError`; Node the
-  module it has (PR #1208 review).
 - an `import` miss a registered hook's extension would find has no `Did you mean to import "./x.ts"?` line
   (PR #1208 review).
 - a `.mts` that `import`s a `.cts` that `require`s it back: `ERR_REQUIRE_CYCLE_MODULE`, as Node
@@ -69,30 +100,25 @@ Loud (throws where Node loads, or Node's error under another text):
 - a hook that leaves types in the text of an ES module main: other error text than Node's (PR #1208 review).
 - an `import` specifier Node refuses as malformed (`ERR_INVALID_MODULE_SPECIFIER`) or a file URL with a trailing
   slash (`ERR_UNSUPPORTED_DIR_IMPORT`): `ERR_MODULE_NOT_FOUND` (PR #1208 review).
-- a CommonJS file's re-export names behind a suffix with a registered hook: linked; Node does not look there
-  (PR #1208 review).
-- a replaced `Module.prototype._compile` is not called for an ES module that `require` loads
-  (PR #1208 review), nor for an ES module main without a `require.extensions` hook; a replaced `Module._load` for no main.
+- a replaced `Module.prototype._compile` is not called for a main with ES module syntax and no `"type"` without a
+  `require.extensions` hook; a replaced `Module._load` for no main.
 - `node esm.txt` (`.md`, `.sql`, `.prompt`), ES module syntax, no hook: exit 0, nothing runs; Node
   `ERR_UNKNOWN_FILE_EXTENSION` (2026-12-26).
 - a `-r` preload importing `commonjs/esm` (`"type": "commonjs"`, no extension), then a `.js` hook, then that file as
   the main: the cycle error comes before the hook; Node calls it, `ERR_REQUIRE_ESM_RACE_CONDITION`.
 - `import()` evaluates on the fifth turn of the promise jobs, as Node for a module without static imports; Node adds two
   turns per level of them, so a `require` of such a module in turns 3 and 4 runs it, Node
-  `ERR_REQUIRE_ESM_RACE_CONDITION`. Settling comes a turn or two early (2026-12-26, live Node v24.16.0).
+  `ERR_REQUIRE_ESM_RACE_CONDITION`. An `import()` of a loaded
+  module settles a turn early, of a CommonJS or builtin one not loaded yet four; from an ES module each three more
+  (2026-12-27, live Node v24.16.0).
 - `import(x)`, then `import()` of a module over `x`, `x` failing after its top-level `await`: the second is told first; Node
   in the order of the calls (same measurement).
 - a CommonJS main imported by its own hook and by itself: the two `import()`s settle in the reverse order (PR #1708 review).
-- `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
-  `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a stale module: after `delete require.cache[es]` a `.ts` hook
-  registered since is not called and `require` gives the old module (`.mjs` alike). Fix the class, not a path:
-  one record store.
 - a replaced `Module.prototype._compile` gets no text the stripper refuses (an `enum`) for a CommonJS `.ts`/`.cts` main or a
   typeless `.ts`: the refusal comes first; Node calls it with the file as written. A `require.extensions` hook does
   get it (PR #1208 review).
-- `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM; Node keeps it (PR #1208 review).
-- a CommonJS `.ts` with `export type` evicted from `require.cache` but not changed keeps the export names of its first
-  read; Node reads them anew (PR #1208 review).
+- `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM and any text without its `#!` line; Node keeps both (PR #1208,
+  #1720 reviews).
 - `import(f)` in the tick of `Module.runMain(f)`, `f` a typeless `.ts` with ES module syntax: an empty namespace; Node the
   module's (`.js` as Node) (PR #1208 review).
 - `require` of an ES module `.ts` that imports a name from a CommonJS `.ts` with an `import type`: works; Node `SyntaxError`, the
@@ -100,10 +126,17 @@ Loud (throws where Node loads, or Node's error under another text):
 - `import` of a dotfile named exactly `.ts`/`.mts`: stripped; Node: no extension, JavaScript (PR #1208 review).
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
-- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `ERR_MODULE_NOT_FOUND`;
-  Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
-  named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
-  `runtime-js/esm-per-url-module-identity`.
+- a query, hash or `%` behind a package's name (`pkg/m.mjs?q`, `pkg/%6d.mjs`, `#own/m.mjs?q`) or in a target of `exports` or
+  `imports` (`"#x": "./m.mjs?q"`): not found; Node loads it, one instance per URL (2026-12-26; left out of ADR-0686 for the
+  loader's size, 500 bytes gzip).
+- an ES module that `require` refused in a cycle, then `import`ed: `ERR_REQUIRE_CYCLE_MODULE`; Node loads it.
+- an ES module with a top-level `await` that `require` refused, `import()`ed, then `require`d in the same turn:
+  `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
+- `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
+  hooks; Node runs the text it has read (same review; `main` too).
+- `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
+- `import.meta.resolve` of a file that is not there: `ERR_MODULE_NOT_FOUND`; Node its URL.
+- `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
@@ -115,8 +148,24 @@ Loud (throws where Node loads, or Node's error under another text):
   A request is not checked either: `pkg/./x.js` and `pkg/x.js/` through `"./*": "./*"` load, and
   `#x/` through `"#*"` (Node `ERR_INVALID_MODULE_SPECIFIER`, for `pkg/x.js/` a miss, by `import` `ERR_UNSUPPORTED_DIR_IMPORT`); `pkg/a%20b.js` is not decoded; `$&` or `$$`
   in the text `*` stands for is rewritten by `String.replace` (`substituteStar`): a miss. `resolver.ts` `resolveExported`, `resolver-profile.ts`.
-- a `package.json` created during the run in a directory a load already looked in: read at once, so the
-  package's own name changes from the installed copy to its `exports`; Node keeps the first lookup.
+- a `package.json` that is not JSON and Node reads its own way (2026-12-27), read plainly here. A fault inside a nested
+  block other than a trailing comma or a hole (`{oops}`, a comment, `"a" "b"`, `"a":}`) costs Node the later members, a
+  `"type"` among them, or the whole file; `{"scripts":"a":"b"},"type":"module"}` and `{}{}` it takes; a key written with an
+  escape (`"\u0074ype"`) is not that key; of a key given twice each reading counts (`{"name":null,"name":"app"}` is
+  refused, the first `main` stands); `"\ud800"` in `name` is refused; `"exports":"{x"` is a `SyntaxError`.
+- under hooks, `import { transform }` through a CommonJS file that re-exports a native package without a WASM twin:
+  `SyntaxError` of a missing export, not the gap's name. Idea: keep the gap, name it only where an absent name is asked for.
+- `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
+  `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
+- an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
+- a `package.json` the program itself writes, changes or removes after a load looked there: `package-json-kept-as-node`.
+- a module that has called `require` keeps that it had no `package.json` where Node does not (reviews, 2026-12-27): it asked for a
+  builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
+  Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
+  `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
+- `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
 - the `imported from …` end of `ERR_PACKAGE_PATH_NOT_EXPORTED` (PR #1393 review, 2026-12-24): absent for a
@@ -128,16 +177,22 @@ Loud (throws where Node loads, or Node's error under another text):
 - texts: missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
-  Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) is `MODULE_NOT_FOUND`,
-  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`) is `ERR_MODULE_NOT_FOUND: Cannot find package …`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
+  Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`, `'node:fs?x'`) is `MODULE_NOT_FOUND`,
+  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
+  `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
+- `import('http://…')` that the browser runs, not the loader (2026-12-27, #1776, no-COI toolchain, Chromium 148): in an indirect
+  `eval`, in `vm.runInThisContext`'s text and in `runtime.eval`'s own text it loads the module. The request leaves for the
+  network, and to the page's origin it carries the page's cookies, `HttpOnly` ones too. Node v24.16.0 requests nothing:
+  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`eval`, `node -e`), `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` (`vm` without
+  `importModuleDynamically`). In a module and in `new Function` the loader has it: the line above, or a loud refusal.
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later
   `require` loads it; Node runs nothing, both fail
   `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
 - a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
-  loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
+  loads (the main's CommonJS import job answers first);
   Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
 - a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
   file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is

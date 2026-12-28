@@ -1,11 +1,14 @@
+import { primordials } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
+import { type ExportsField, readWhole } from './package-config.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 import { tscTwinSource } from './typescript-twin.ts';
 
+const { RegExpPrototypeExec: exec } = primordials;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
@@ -61,7 +64,7 @@ export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
-  /** Query and hash of an ES module `import`ed under hooks: its URL has them, its path does not. */
+  /** Query and hash of an `import`'s specifier: the module's URL has them, its path does not. */
   readonly suffix?: string;
   /**
    * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`, a query); equal
@@ -79,6 +82,8 @@ export interface ResolvedModule {
   readonly besideImport?: boolean;
   /** The nearest package's `type`. */
   readonly packageType?: string | undefined;
+  /** What `require`'s own `.js` handler throws: the package.json it reads there is broken. */
+  readonly refused?: unknown;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
   readonly typescript?: boolean;
   /** A stripped TypeScript file's text as written. */
@@ -139,7 +144,32 @@ export interface PackageScopeRecord {
   readonly pkg: {
     readonly name?: string;
     readonly type?: string;
+    readonly exports?: ExportsField;
+    readonly imports?: ExportsField;
   };
+  /** Its package.json is broken: what Node throws where it reads it. */
+  readonly broken?: unknown;
+}
+
+/** Node reads the nearest package.json for the format of a file at `path`. */
+export function readsPackageType(path: string, route: ModuleRoute): boolean {
+  const typescript = isTypeScriptFile(path);
+  if (route === 'main') return !exec(typescript ? /\.[cm]ts$/ : /\.(?:[cm]js|wasm)$/, path);
+  if (typescript || exec(/\.js$/, path)) return !exec(/\.[cm]ts$/, path);
+  return route === 'import' && nodeExtname(path) === '';
+}
+
+/** The nearest package's `type`; a broken package.json is refused where Node reads it. */
+export function packageTypeOf(
+  scope: PackageScopeRecord | null,
+  path: string,
+  route: ModuleRoute,
+): string | undefined {
+  if (scope && readsPackageType(path, route)) {
+    if (scope.broken) throw scope.broken;
+    if (route === 'import' && exec(/\.[jt]s$/, path)) readWhole(scope.pkg);
+  }
+  return scope?.pkg.type;
 }
 
 /**
@@ -162,6 +192,7 @@ export function readResolvedModule(
   // Before any other read: no code runs between the read and its lookup.
   const known = precomputed?.(bytes, filePath);
   const scope = findScope(filePath);
+  const type = route === 'require' ? scope?.pkg.type : packageTypeOf(scope, filePath, route);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
   let twinCandidate = redirected;
@@ -183,7 +214,9 @@ export function readResolvedModule(
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
-  const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);
+  const kind = detectKind(filePath, type, compiled, bytes, route, known?.syntax);
+  // An ES module main is loaded as `import` loads one.
+  if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
   const typescript = isTypeScriptFile(filePath);
   const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
   const source = scope
@@ -198,9 +231,10 @@ export function readResolvedModule(
     ...(kind === 'cjs' && source === cjs && known?.cjs !== undefined && { analysis: known.cjs }),
     ...(kind === 'cjs' &&
       route === 'require' &&
-      scope?.pkg.type === 'module' &&
+      type === 'module' &&
       hasUnmappedExtension(filePath) && { besideImport: true }),
-    packageType: scope?.pkg.type,
+    packageType: type,
+    refused: route === 'require' && readsPackageType(filePath, route) ? scope?.broken : undefined,
     ...(typescript && { typescript }),
   };
 }

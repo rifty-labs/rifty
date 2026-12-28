@@ -128,3 +128,36 @@ export function parsePreviewPath(
   const rest = m[2] ?? '/';
   return { port, rest };
 }
+
+// SW ↔ preview page (ADR-0690). Each type names its version: a peer of another version neither asks
+// nor answers.
+
+/**
+ * SW → page, a `Server-Timing` name on a frame's document: the only answer header a page reads
+ * synchronously. Absent (an older SW, a scope narrower than the origin): the page keeps its prefix.
+ */
+export const PREVIEW_ADDRESS_TIMING = 'rifty-preview-address-v1';
+/** SW → page, with a token and a {@link PreviewOpenerQuestion}; answered `boolean` on the transferred port. */
+export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
+/** An `about:` child of the asked page → SW: I belong to `token`'s page. */
+export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
+/** Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries`, `url` and `key` of its history. */
+export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
+/** A frame's page that goes → SW, with the same `entries`. */
+export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
+/**
+ * Page → SW: the fragment of a request whose answer is saved, not shown. Behind it is the path to
+ * ask for, and the request's own path ends in the link's name: the browser names the file by it. A
+ * link without a name: nothing behind it.
+ */
+export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
+
+export interface PreviewOpenerQuestion {
+  /** A navigation of a browsing context without an address of its own: did you start it? */
+  readonly navigation: {
+    readonly url: string;
+    readonly newWindow: boolean;
+  } | null;
+  /** The `about:` address of the document the request came from: have yours there claim themselves first. */
+  readonly nameless: string | null;
+}

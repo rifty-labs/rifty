@@ -6,6 +6,7 @@ export const sealedWorkbenchFixtureUrl = `/@fs${workspacePath}/tests/browser-uni
 
 export interface BootOwnerOptions {
   readonly workspaceId: string;
+  readonly initialTerminalState?: { cwd: string; env: Record<string, string> };
   readonly template?: 'hidden-empty' | 'typescript' | 'vite' | 'vite8';
   readonly root?: string;
   readonly slug?: string;
@@ -104,13 +105,14 @@ export function execLine(page: Page, line: string): Promise<OwnerExecResult> {
   );
 }
 
-/** `line` on the Workbench terminal; each step (a key, a resize) once the output since the last one shows its `after`. */
+/** `line` on the Workbench terminal; each step (a key, a resize, a file the page writes or removes) once the output since the last one shows its `after`. */
 export function execLineKeys(
   page: Page,
   line: string,
   steps: readonly (
     | { readonly after: string; readonly key: string }
     | { readonly after: string; readonly resize: readonly [cols: number, rows: number] }
+    | { readonly after: string; readonly file: string; readonly text: string | null }
   )[],
 ): Promise<{
   readonly exit: { readonly code: number | null; readonly signal: string | null };

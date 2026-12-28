@@ -45,6 +45,8 @@ export const FS_METHODS = {
   fdRead: 'fs.fdRead',
   fdWrite: 'fs.fdWrite',
   fd: 'fs.fd',
+  /** How often the store was written (ADR-0701). */
+  writes: 'fs.writes',
 } as const;
 
 /** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). */

@@ -126,6 +126,8 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
 
 /** `target` is asked once more, with an event the program may cancel without the browser's report. */
 function askListeners(target: ErrorTarget, error: unknown): boolean {
+  const { ErrorEvent } = browserGlobals();
+  if (typeof ErrorEvent !== 'function') return false;
   const event = new ErrorEvent('error', { cancelable: true, error, ...thrownAt(error) });
   asked = event;
   try {
@@ -168,7 +170,7 @@ export function installUnhandledErrorTrap(
       }
     }
   });
-  ownErrors((error) => typeof ErrorEvent === 'function' && askListeners(target, error));
+  ownErrors((error) => askListeners(target, error));
   hearThrows(true);
 }
 

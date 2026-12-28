@@ -59,6 +59,7 @@ export async function buildInstallArtifactRecipe() {
   return {
     schema: 4,
     npmTarballLayout: 'strip-one-component-v1',
+    npmBinLayout: 'relative-link-v1',
     internalsShims,
     builtinShadowSubstitutionCatalog: {
       id: builtinShadowSubstitutionCatalog.id,

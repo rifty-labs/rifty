@@ -9,7 +9,8 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
+import { hasPortTable, isLoopbackHost, nodeNetwork, portOwner } from '@riftydev/io';
+import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
 import { getHandler } from '../registry.ts';
@@ -17,8 +18,9 @@ import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
-import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
-import { DirectSocket, socketRefusal } from './client-socket.ts';
+import { ClientRequest } from './client-request.ts';
+import { socketRefusal } from './client-socket.ts';
+import type { ClientTransport, TransportResult } from './client-transport.ts';
 import {
   connRefusedError,
   isWebSocketUpgradeHeaders,
@@ -29,6 +31,7 @@ import { transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS, exchangeWithPort, loopbackAddress } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
+import { Socket } from './socket.ts';
 
 export { ClientRequest, transportDecodedHeaders };
 
@@ -120,14 +123,14 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  let route = out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
+  let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
   if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);
   const headers = headerRecord(out.headers);
-  if (out.socket instanceof DirectSocket && headers.upgrade) {
+  if (out.socket instanceof Socket && headers.upgrade) {
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
@@ -142,6 +145,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
         : connRefusedError(route.address, route.port);
     }
     out.signal.throwIfAborted();
+    if (route.kind === 'fetch') nodeNetwork()?.upgradeHeaders?.(out.url, headers);
     const opts = {
       url: out.url,
       headers,
@@ -172,7 +176,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
     return { response: await exchangeWithPort(route.port, address, out) };
   }
-  const init: RequestInit & { duplex?: 'half' } = {
+  const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
     signal: out.signal,
@@ -187,14 +191,10 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
-function unbracket(host: string): string {
-  return host.replace(/^\[(.*)\]$/, '$1');
-}
-
 /**
  * `http.request(url | opts[, opts][, cb])`. Options override URL parts (Node's
- * 3-arg form). Outgoing bodies stream, so `req.write()` chunk boundaries reach
- * a local server's `IncomingMessage`.
+ * 3-arg form). A body streams, so `req.write()` chunk boundaries reach a local
+ * server's `IncomingMessage`; a browser sends it outside once the program ended it.
  */
 export function request(
   urlOrOpts: RequestUrlInput | RequestOptions,
@@ -212,11 +212,12 @@ export function requestWithAgent(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const url = typeof urlOrOpts === 'string' ? new URL(urlOrOpts) : urlOrOpts;
+  const fromUrl = isNodeUrl(url);
   const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
-    ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
-    : { ...urlOrOpts };
+    ? { ...urlHttpOptions(url), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
+    : { ...(url as RequestOptions) };
   if (httpsAgent) opts._defaultAgent = httpsAgent();
   const create = httpsAgent ? secure['node:https:request'] : createRequest;
   return create(opts, globalAgent, readEnv, cb);
@@ -327,27 +328,6 @@ function resolveAgent(opts: RequestOptions, globalAgent: () => unknown) {
 function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
   const { signal: _signal, ...rest } = opts;
   return { __proto__: null, ...rest, host, port };
-}
-
-/** Node urlToHttpOptions: own properties, then URL fields, then request overrides. */
-export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
-  const parsed = typeof url === 'string' ? new URL(url) : url;
-  const { hostname, pathname, port, username, password, search } = parsed;
-  const options = {
-    ...parsed,
-    protocol: parsed.protocol,
-    hostname: unbracket(hostname),
-    hash: parsed.hash,
-    search,
-    pathname,
-    path: pathname + search,
-    href: parsed.href,
-    ...(port === '' ? {} : { port: Number(port) }),
-    ...(username || password
-      ? { auth: `${decodeURIComponent(username)}:${decodeURIComponent(password)}` }
-      : {}),
-  };
-  return options as RequestOptions;
 }
 
 export function get(

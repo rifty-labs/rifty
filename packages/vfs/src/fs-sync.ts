@@ -1,6 +1,15 @@
 import type { FsStat } from './stat-metadata.ts';
 import type { VfsDirent } from './types.ts';
 
+/** The owner can retry refused replica saves without waiting for a flush. */
+export const retryReplicaFailures = Symbol('retryReplicaFailures');
+export type ReplicaRetry = (matches: (path: string) => boolean) => void;
+export function replicaRetry(store: FsSync): ReplicaRetry | undefined {
+  return (store as FsSync & { readonly [retryReplicaFailures]?: ReplicaRetry })[
+    retryReplicaFailures
+  ];
+}
+
 /**
  * Sync-side counterpart of {@link Vfs}. Implementations:
  *   - {@link MemoryFsSync} — in-memory, backed by a shared `MemoryBackend`
@@ -126,6 +135,11 @@ export interface FsSync {
    * for its link-free paths (a link met is `ELINK`).
    */
   realpathSync(path: string): string;
+  /**
+   * `link(2)` of two canonical names, once the walks hold and `newPath` is free (vfs `hardLink`): a
+   * namespace of several mounts throws its refusal there (two mounts `EXDEV`); returning, or absent, leaves the filesystem's (no hard links: `EPERM`).
+   */
+  assertLinkable?(existing: string, newPath: string): void;
 }
 
 /**

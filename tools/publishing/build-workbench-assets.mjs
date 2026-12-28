@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildSupportAssets, supportAssets } from './build-support-assets.mjs';
+import { minifyPageScript } from './minify-page-script.mjs';
 import { buildNpmImage, npmAsset, npmSource } from './npm-image.mjs';
 import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.mjs';
 import { hostBuiltinAliases } from './workbench-asset-builtins.mjs';
@@ -44,12 +45,19 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
   'amaro.wasm': requireRuntime.resolve('@riftydev/runtime-js/amaro.wasm'),
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
+  'http-parser.wasm': requireRuntime.resolve('@riftydev/runtime-js/http-parser.wasm'),
   'node-source-map.js': requireRuntime.resolve('@riftydev/runtime-js/node-source-map.js'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
+  'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
+  'node-assert.js': requireRuntime.resolve('@riftydev/runtime-js/node-assert.js'),
+  'node-comparisons.js': requireRuntime.resolve('@riftydev/runtime-js/node-comparisons.js'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
+  'node-members.js': requireRuntime.resolve('@riftydev/runtime-js/node-members.js'),
+  'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
+  'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
@@ -128,7 +136,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
-    plugins,
+    plugins: [minifyPageScript, ...plugins],
     metafile: true,
     write: false,
   });

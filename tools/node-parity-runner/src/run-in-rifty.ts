@@ -1087,11 +1087,8 @@ async function assertNodeCliEvalPreview(
     };
   }).finally(() => cleanupControl());
 
-  const { bridgeCrossRealmPreview } = await import('@riftydev/net');
-  const previewBridge = bridgeCrossRealmPreview(expectation.port, {
-    scope: previewScope,
-    timeoutMs: NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS,
-  });
+  const { bridgeCrossRealmPreview } = await import('@riftydev/net/page');
+  const previewBridge = bridgeCrossRealmPreview(expectation.port);
   try {
     const response = await previewBridge(
       new Request(`http://preview.local:${String(expectation.port)}/`),
@@ -1312,6 +1309,14 @@ function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): v
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
     }
   }
+  // The namespace is the case realm's store: a physical child has its own, an OPFS case another;
+  // setup is rooted at `/`, above every mount.
+  const plain = testCase.kind === undefined || testCase.kind === 'cjs' || testCase.kind === 'esm';
+  if (options.guestMounts && (options.opfsStore || !plain || testCase.setup)) {
+    throw new TypeError(
+      'RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore, no setup',
+    );
+  }
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(
       'RunInRiftyOptions.physicalStdioDeliveryFault requires a physical Worker case',
@@ -1370,7 +1375,7 @@ export async function runInRiftyInCurrentRealm(
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
-  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore);
+  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore, options.guestMounts);
   fsMirror.loadFixture(fsFiles);
   writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
@@ -1653,6 +1658,7 @@ async function runInDisposableWorker(
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
   opfsStore?: true,
+  guestMounts?: true,
 ): Promise<string> {
   const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
     ? (await workerBundle('kernel')).href
@@ -1671,6 +1677,7 @@ async function runInDisposableWorker(
         nodeCliEvalPreEntryFault,
         physicalStdioDeliveryFault,
         opfsStore,
+        guestMounts,
       },
     });
     let settling = false;
@@ -1765,6 +1772,7 @@ export async function runInRifty(
       options.nodeCliEvalPreEntryFault,
       options.physicalStdioDeliveryFault,
       options.opfsStore,
+      options.guestMounts,
     );
   }
   return runInRiftyInCurrentRealm(testCase, options);

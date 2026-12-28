@@ -90,7 +90,8 @@ function nativeCli(root: string, packageName: string, mode: 'pipe' | 'tty' | 'fi
       cwd: root,
       stdio: ['ignore', fd ?? 'pipe', 'pipe'],
       encoding: 'utf8',
-      timeout: 30000,
+      // Into a file its own `writeSync` shim takes 10-12 s of CPU on Node 24.16.0; a pipe, 0.4 s.
+      timeout: fd === undefined ? 30_000 : 120_000,
     });
     if (result.error) throw result.error;
     return {

@@ -6,7 +6,7 @@ import {
   globalProcessManager,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
-import { isIgnoredByDefault } from '@riftydev/kernel/internal';
+import { isIgnoredByDefault, setProcessTitle } from '@riftydev/kernel/internal';
 import type { CommandProcess, ShellProcesses } from '@riftydev/shell';
 
 /** A Node program ignores them; the shell itself and its own commands (`sleep`) die of them. */
@@ -62,6 +62,37 @@ export function signalNpm(pid: number, signal: SignalName): boolean {
   return Boolean(listener);
 }
 
+const mayHoldKey = (word: string): boolean =>
+  /:_|_auth|_password/i.test(word) || word.indexOf('@', word.indexOf('://') + 1 || word.length) > 0;
+
+/**
+ * npm names its process by the words that are no options: they may hold a key. A value given as the
+ * next word stays here; npm has the table that tells it from an operand. A longer line with an npm
+ * in it, which `ps` has as its shell's, ends before the first word that may hold one.
+ */
+export function npmTitle(command: string): string {
+  const npm = /^(?:npm|node \S*\/np([mx])-cli\.js)(?= |$)/.exec(command);
+  if (npm === null) {
+    if (!/\bnp[mx]\b/.test(command)) return command;
+    const words = command.split(/(?<=\s)/);
+    const key = words.findIndex(mayHoldKey);
+    return key < 0 ? command : `${words.slice(0, key).join('')}***`;
+  }
+  const words = command.slice(npm[0].length + 1).split(' ');
+  const key = words.findIndex((word) => /:_|_auth|_password/i.test(word) && !/^-.*=/.test(word));
+  const shown = words
+    .slice(0, key < 0 ? undefined : key)
+    .filter((word) => word !== '' && !word.startsWith('-'))
+    .map((word) =>
+      word
+        .replace(/:\/\/([^/:@]*:)(?:[^/]*|(?!\d+\/).*)@/, '://$1***@')
+        .replace(/:\/\/[^/:]*@/, '://***@')
+        .replace(/(npms?_)\w{36,}/gi, '$1***'),
+    );
+  return ['npm', ...(npm[1] === 'x' ? ['exec'] : []), ...shown].join(' ');
+}
+setProcessTitle(npmTitle);
+
 /** What any realm of the project sees of the table. */
 export const processTable: Pick<ShellProcesses, 'list' | 'signal'> = {
   list: readRootProcessSnapshot,
@@ -71,6 +102,7 @@ export const processTable: Pick<ShellProcesses, 'list' | 'signal'> = {
 export const shellProcesses: ShellProcesses = {
   ...processTable,
   start(command, parent, end) {
+    let interrupt: (() => void) | undefined;
     let settle = (): void => {};
     const handle = globalProcessManager.spawn(
       command,
@@ -79,6 +111,10 @@ export const shellProcesses: ShellProcesses = {
         // Its programs get the signal, as npm passes it on and as a terminal's job gets it whole;
         // the job ends of it once they have.
         io.onSignal?.((signal) => {
+          if (signal === 'SIGINT' && interrupt) {
+            interrupt();
+            return true;
+          }
           const programs = childrenOf(handle.pid);
           const ends = !isIgnoredByDefault(signal);
           const npm = ends ? catchOnce(handle.pid) : undefined;
@@ -104,6 +140,9 @@ export const shellProcesses: ShellProcesses = {
     });
     return {
       pid: handle.pid,
+      listenInt: (listener) => {
+        interrupt = listener;
+      },
       runs: (command) => {
         if (handle.kind === 'same-realm') handle.command = command;
       },

@@ -23,8 +23,8 @@ export interface DevSnapshotMessage {
   readonly type: 'rifty:dev-snapshot';
 }
 /**
- * Child→owner: the FULL current listening-port set, posted on every net-registry
- * change AFTER `rifty:dev-ready` (the entry called `server.close()` /
+ * Child→owner: the FULL current listening-port set, posted when a turn changed it
+ * AFTER `rifty:dev-ready` (the entry called `server.close()` /
  * re-listened). `ports: []` = nothing listening → the pill leaves 'running'.
  */
 export interface DevPortsMessage {

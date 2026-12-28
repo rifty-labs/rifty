@@ -26,7 +26,7 @@ const viteCommandMatrix = {
   title: 'Compatibility matrix — installed Vite command',
   intro:
     'COI runs the installed Vite CLI without a version gate (ADR-0543). Verified: Vite 7.3.6 and 8.4.1 (the product default since 2026-12-09); 8.0.16 (the default before) is not built in the gate since 2026-12-09; its Vite-helper install and rolldown load run nightly. Every other Vite version: ⚠️ not verified; Vite 6.4.4 npm install/npx build is tested only for reaching its own CLI. No-COI behavior and exact 0.28.0 esbuild admission remain unchanged. ' +
-    'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed. ≥ 8.2 (`lightningcss ^1.33.0`) installs in COI through the lightningcss range twin (`lightningcss.md`); 8.4.1 builds real CSS (row below). 8.4.1 `vite --version` returns `vite/8.4.1` in ≈3.1–3.7 s (3 of 3 runs; Node v24.16.0 on the same tree ≈0.2 s, native or WASI binding) and `vite build` of a one-file project builds (≈4 s, 1 run), measured 2026-12-08 with lightningcss overridden to 1.32.0: its rolldown WASI binding (1.3.4) creates its threads, passing SharedArrayBuffer `workerData` that the kernel Worker now carries shared. Until then the kernel Worker refused that `workerData` and `vite --version` did not return within ≈5 min (vite 8.2+ inferred). No-COI: `require` of that binding exits 1 at load (`ReferenceError: SharedArrayBuffer is not defined`) and `vite --version` exits 1 (`Cannot find native binding`), before and after.',
+    'Vite 8.0.16 needs the `@napi-rs/wasm-runtime@1.1.6` override that the Vite project definition adds (a hand-written manifest must declare it); other 8.x run unclaimed. ≥ 8.2 (`lightningcss ^1.33.0`) installs in COI through the lightningcss range twin (`lightningcss.md`); 8.4.1 builds real CSS (row below). 8.4.1 `vite --version` returns `vite/8.4.1` in ≈3.1–3.7 s (3 of 3 runs; Node v24.16.0 on the same tree ≈0.2 s, native or WASI binding) and `vite build` of a one-file project builds (≈4 s, 1 run), measured 2026-12-08 with lightningcss overridden to 1.32.0: its rolldown WASI binding (1.3.4) creates its threads, passing SharedArrayBuffer `workerData` that the kernel Worker now carries shared. Until then the kernel Worker refused that `workerData` and `vite --version` did not return within ≈5 min (vite 8.2+ inferred). No-COI has no threads (ADR-0470): `vite` and `vite build` print `Not implemented: worker_threads.Worker` and exit 1 (8.0.16, 8.1.7), a program that only requires that binding prints it and has to be stopped (ADR-0694).',
   rows: [
     [
       'Installed `.bin/vite` dispatch',
@@ -81,7 +81,7 @@ const viteCommandMatrix = {
     [
       "Project without a Vite config (`projects.vite()`, default Vite 8.4.1; the playground's Vite 7, Vite 8 and TypeScript starters)",
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. An edit of an HTML page reloads it, a nested one too (`tests/browser-unit/preview-page-address.spec.ts`). A scratch made from one of the three starters while they still carried a config cannot be saved: `ProjectDefinitionMismatchError`; its edits stay and can be exported.',
     ],
     [
       'Vite 8.4.1 esbuild isolation',
@@ -136,7 +136,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation reads `zlib.wasm` (Node's `deps/zlib`, 63 KB, a file beside the worker's own, ADR-0640) and compiles it once per realm; a host that does not serve it gets an error naming the file. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation reads `zlib.wasm` (Node's `deps/zlib` and the JS that drives it, 75 KB, a file beside the worker's own, ADR-0640) and compiles it once per realm; a host that does not serve it gets an error naming the file. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
@@ -175,9 +175,14 @@ const matrices = [
         'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
-        'Brotli and zstd',
+        'Brotli',
+        '⚠️',
+        'Node’s bytes and errors on every host, from `brotli.wasm`, a file the first stream reads (ADR-0692). Open compressing streams at the default quality and window share one 4 GiB memory (Node: no limit): 97 fit when each wrote 100 KB twice, 68 at 9 MB, 125 at one small portion. The next one’s write fails with `ERR_BROTLI_COMPRESSION_FAILED`, where Node out of memory ends the process, and the others go on. A window of 2^30 bytes at quality 3 to 9 takes over 2 GiB of it: one such stream at a time. Quality 10 or 11 with a window of 2^28 bytes or more is a `NotImplementedError` where the stream is made; it decompresses. `brotliCompress` and `brotliDecompress` calls end in the order they were made, where Node’s pool lets small ones overtake. Parity `zlib/brotli`.',
+      ],
+      [
+        'zstd',
         '❌',
-        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`.',
+        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-zstd`.',
       ],
       [
         'A worker entry without zlib (ADR-0616, ADR-0621)',
@@ -190,6 +195,7 @@ const matrices = [
       '`tests/no-coi/zlib-scenario.spec.ts`',
       '`tests/no-coi/no-coi-uncomposed-zlib.spec.ts`',
       '`tests/browser-unit/zlib-engine.spec.ts`',
+      '`packages/runtime-js/tests/zlib-engine/brotli.test.ts`',
       '`tests/conformance/builtins/zlib.test.ts`',
       '`tests/conformance/builtins/zlib-ceiling-reasons.test.ts`',
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',
@@ -397,7 +403,7 @@ const matrices = [
       [
         '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
         '⚠️',
-        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was; one that is made and fails after that says so. Hooks do not run, a skipped one is named; `-n` skips `pre-commit` and `commit-msg` as in git. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished merge or cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
+        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 and 2.56 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused or failed commit leaves the index as it was, but for what a hook staged; one that is made and fails after that says so. Hooks run as below. `-n` / `--no-verify` skip only `pre-commit` and `commit-msg`. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named. A submodule at another commit is not seen. `--dry-run`, `-s`, `-e`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic, messages, file names and an `i18n.commitEncoding` that are not UTF-8, `commit.cleanup` `strip`/`verbatim` and an unfinished merge or cherry-pick are refused by name (backlog `shell/git-commit-other-forms`).",
       ],
       [
         'Author identity from config',
@@ -512,13 +518,18 @@ const matrices = [
       [
         '`corsProxy`',
         '✅',
-        'Env-config `RIFTY_GIT_CORS_PROXY` (D-004) — never hardcoded; unset → cross-origin clone throws',
+        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the command, not the realm’s, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
+      ],
+      [
+        'Logins in both proxy and repository URLs',
+        '❌',
+        "`NotImplementedError('git.cors.logins')` before the first request. Both use `Authorization`. Remove the login from one URL. A login from `onAuth` is refused the same way once the server asks for it.",
       ],
       ['`onAuth` (HTTPS Basic / PAT)', '✅', 'Injected token provider for private repos + push'],
       [
         'Login in the address (`https://name:password@host/…`)',
         '⚠️',
-        "Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed, but a `\\` as `%5C` and a `%` that encodes nothing as `%25`. It goes to the server after a 401, as from git: once per command, then with every request of it. To the page's own origin (a proxy or a server there) it goes at once: a browser answers a 401 from there with its own login window and the command waits, so there an outdated login still stops the reading of a public repository, and a refused one opens that window. A 401 of the proxy itself looks like the server's and gets it too; a 407 does not. A login refused at the POST alone reads `HTTP Error: 401 Unauthorized` with status 128, in git `RPC failed; HTTP 401 …`, of `pull` and `push` with 1. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round",
+        "Decoded and sent as git does, straight or through `corsProxy`, whose address never holds it; `.git/config` keeps the address as typed, but a `\\` as `%5C` and a `%` that encodes nothing as `%25`. It goes to the server after a 401, as from git: once per command, then with every request of it. Cookies of the page's user do not go along, to a `corsProxy` on the page's own origin either (ADR-0704): one behind the site's login does not serve git there: its 401 git takes for the server's and gives the proxy the login of the address, a login page or a redirect ends the command. So the proxy has to stand outside the page's login. A token in the path of its address (`https://site/proxy/<token>`) reaches it, but a clone writes that address into `.git/config`, where the program reads it. `Origin` tells such a proxy nothing: a `GET` to the page's own origin has none. A 401 of the proxy itself looks like the server's and gets it too; a 407 does not. A login refused at the POST alone reads `HTTP Error: 401 Unauthorized` with status 128, in git `RPC failed; HTTP 401 …`, of `pull` and `push` with 1. A half with encoded bytes that are no UTF-8 goes undecoded, and `%00` decoded; in git the other way round",
       ],
       [
         '`git --version`, `-C <dir>`, `--no-pager`; `mv -v`, `mv -n`, `clone -q`; a verb from a subdirectory of the repo',
@@ -542,9 +553,9 @@ const matrices = [
         "`NotImplementedError('git.transport.git')` — smart-HTTP is the only in-browser transport",
       ],
       [
-        'Cross-origin smart-HTTP without a proxy',
+        'Cross-origin clone, ls-remote or explicit fetch/pull/push URL without a proxy',
         '❌',
-        "`NotImplementedError('git.cors')` in the browser (same-origin ceiling) — set `RIFTY_GIT_CORS_PROXY`; GitHub/GitLab/Bitbucket send no CORS headers",
+        "`NotImplementedError('git.cors')` in the browser. Set `RIFTY_GIT_CORS_PROXY` in the terminal or command environment. Use a trusted proxy. It receives the repository login when the server asks for it.",
       ],
       [
         'Executable bit (`100755`) & symlinks',
@@ -594,8 +605,8 @@ const matrices = [
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
-        '❌',
-        'Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. A push names `pre-push` only, not `reference-transaction`, which git also runs when a remote-tracking ref moves. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).',
+        '⚠️',
+        "`git commit` of what is staged (`-m`, `-F`, `--amend`, `--allow-empty`) runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). A hook's `git add` goes to the index of the repository and stays there when the commit is refused. ❌ With `-a`, `-i`, `-o` (`--amend --only` too) or paths no hook runs: the commit is made and names each one skipped, `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. As in git, another commit can be made while a hook runs, and one refused after it wrote its message can leave it in `COMMIT_EDITMSG` to the first; one with `-a`, `-i`, `-o` or paths does not write that file. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`. Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend, `pre-push` on push. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
       ],
     ],
     tests: [
@@ -605,6 +616,7 @@ const matrices = [
       '`packages/git/tests/checkout.test.ts`',
       '`packages/git/tests/diff.test.ts`',
       '`packages/git/tests/cors-proxy.test.ts`',
+      '`tests/no-coi/git-cors-proxy.spec.ts`',
       '`packages/git/tests/http-plugin.test.ts`',
       '`packages/git/tests/loud-throws.test.ts`',
       '`packages/git/tests/network.integration.test.ts`',
@@ -614,7 +626,7 @@ const matrices = [
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       '`push [-u] [-f] [-n] [-d] [-q] [-v] [--tags] [--porcelain] [<remote> [<refspec>…]]`: rows, verdicts, advice, codes and both repositories compared with git 2.53 on `git http-backend`. Follows `remote.<name>.push` and `push.default` (`simple` when unset). One request for each ref, git sends one for all: `pre-receive` runs for each. Each request names the commit the ref was seen at: one that arrived in between is not overwritten, with `-f` too. A failure on the way ends with 128 after the rows of what arrived. The name and password of an address are left out of all it says, also where git shows them: in its advice and in what the server says. Refused by name: `--all`, `--mirror`, `--follow-tags` and `push.followTags`, `--force-with-lease`, `--atomic`, `--prune`, wildcard refspecs (in `remote.<name>.push` too), `push.default=matching`, `remote.<name>.mirror`, a remote with several addresses. Not read: `insteadOf`, a `remote.<name>.fetch` of its own for the tracking refs (backlog `shell/git-push-other-forms`).',
-      'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
+      'Without a proxy, `fetch`, `pull` and `push` to a configured remote try it directly. Browser CORS still applies. For GitHub, GitLab or Bitbucket use a trusted smart-HTTP proxy, e.g. `export RIFTY_GIT_CORS_PROXY=https://proxy.example` in the terminal.',
       'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`, and `git rm` does not refuse it.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],

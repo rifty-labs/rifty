@@ -1,4 +1,3 @@
-/** I5/ADR-0160: configured addressing reaches the unchanged real owner bindings. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SW_FRAME_VERSION,
@@ -6,12 +5,15 @@ import {
   SW_ROUTING_VERSION,
   createPreviewInterceptor,
 } from '../src/index.ts';
+/** I5/ADR-0160: configured addressing reaches the unchanged real owner bindings. */
+import { memoryCaches } from './memory-caches.ts';
 
 const prefix = '/sandbox/preview-a/';
 const origin = 'https://host.test';
 type Listener = (event: unknown) => void;
 
-function browserClient(id: string, type: ClientTypes = 'window') {
+function browserClient(id: string) {
+  const type: ClientTypes = 'window';
   return { id, type, postMessage: vi.fn<(message: unknown, transfer: Transferable[]) => void>() };
 }
 type BrowserClient = ReturnType<typeof browserClient>;
@@ -20,6 +22,7 @@ function browserBoundary(clients: BrowserClient[]) {
   const listeners = new Map<string, Set<Listener>>();
   const scope = {
     location: new URL(`${origin}/sandbox/sw.js`),
+    caches: memoryCaches(),
     clients: {
       async matchAll(options: { type?: ClientTypes }) {
         return clients.filter(
@@ -50,6 +53,7 @@ function browserBoundary(clients: BrowserClient[]) {
       versions = { frame: SW_FRAME_VERSION, routing: SW_ROUTING_VERSION },
     ) {
       const event = {
+        waitUntil: () => {},
         source: client,
         data: {
           type: SW_PREVIEW_READY,
@@ -75,6 +79,7 @@ function browserBoundary(clients: BrowserClient[]) {
         request,
         clientId,
         resultingClientId,
+        waitUntil: () => {},
         respondWith(result: Promise<Response>) {
           response = result;
         },
@@ -89,8 +94,8 @@ function browserBoundary(clients: BrowserClient[]) {
 afterEach(() => vi.useRealTimers());
 
 describe('configured preview retains owner refusal', () => {
-  it.each(['window', 'worker'] as const)('refuses ambiguous %s owners', async (type) => {
-    const clients = [browserClient('owner-a', type), browserClient('owner-b', type)];
+  it('refuses ambiguous window owners', async () => {
+    const clients = [browserClient('owner-a'), browserClient('owner-b')];
     const browser = browserBoundary(clients);
     try {
       for (const client of clients) browser.ready(client);

@@ -1,5 +1,5 @@
-import { DEFAULT_PREVIEW_PREFIX, previewPrefixPattern } from '@riftydev/io';
-import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
+import { buildPreviewPath } from '@riftydev/io/internal/primitives';
+import { LAST_FRAMES_MS, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 
 export interface WebSocketBridgeInstrumentation {
   readonly eventPrefix?: string;
@@ -10,15 +10,13 @@ export interface WebSocketBridgeInstrumentation {
 export interface WebSocketBridgeClientScriptOptions {
   readonly bridgeHosts?: readonly string[];
   /**
-   * ADR-0189 preview remap: derive the GUEST port from the page's
-   * configured preview pathname prefix and key the bridge discovery channel by
-   * IT for any `ws:`/`wss:` URL whose hostname is loopback (`localhost`,
-   * `127.0.0.1`) or the page's own hostname — regardless of the URL's port (a
-   * stock dev client aims at `location.host`, the host page origin). The
-   * original URL still travels in the `open` frame; the guest server validates
-   * path/protocols. Non-matching hosts keep the native WebSocket.
+   * The port of the program whose page this is: the page is on `http://localhost:<previewPort>`
+   * (ADR-0702). A URL with the site's own host (`location.host`) is that address; one with a loopback
+   * name or the site's hostname and another port is that port's server. The server is told `Host` and
+   * `Origin` as there. Other hosts keep the native WebSocket. Given, not read from the page's address:
+   * a preview page takes the prefix off it (ADR-0690).
    */
-  readonly previewPortFromPath?: boolean;
+  readonly previewPort?: number;
   /** HTTP preview pathname prefix; defaults to `/preview/` (ADR-0409). */
   readonly previewPrefix?: string;
   readonly instrumentation?: WebSocketBridgeInstrumentation;
@@ -33,19 +31,30 @@ export interface WebSocketBridgeClientScriptOptions {
  */
 export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOptions = {}): string {
   const bridgeHosts = [...new Set(opts.bridgeHosts ?? [])];
-  const previewPortFromPath = opts.previewPortFromPath === true;
-  const previewPathPattern = previewPrefixPattern(
-    opts.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : opts.previewPrefix,
-  );
+  const previewPort = opts.previewPort ?? null;
+  const previewPath =
+    previewPort === null ? '' : buildPreviewPath(previewPort, opts.previewPrefix).slice(0, -1);
   const eventPrefix = opts.instrumentation?.eventPrefix ?? '';
   const openFlag = opts.instrumentation?.openFlag ?? '';
   const lastMessageFlag = opts.instrumentation?.lastMessageFlag ?? '';
-  return `(function () {
-  if (typeof window === 'undefined') return;
+  // The build renames the script's local names: a `${…}` puts in a value, never code that names one.
+  return `(function install() {
   if (typeof BroadcastChannel === 'undefined') return;
-  if (window.__riftyWebSocketBridgeInstalled) return;
-  window.__riftyWebSocketBridgeInstalled = true;
-  var NativeWebSocket = window.WebSocket;
+  // By property: a Worker's program may have a 'const self' or 'const window' of its own.
+  var scope = globalThis.window || globalThis;
+  // What a relative address is resolved against. Read at each use: pushState changes it.
+  function baseUrl() {
+    return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
+  }
+  // No site: a sandboxed page. It has neither locks nor a channel to the project.
+  var opaque = scope.origin === 'null';
+  // By origin: a 'srcdoc' or 'blob:' frame and a Worker have the site's, and no address of it.
+  function page() {
+    return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
+  }
+  if (scope.__riftyWebSocketBridgeInstalled) return;
+  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: true });
+  var NativeWebSocket = scope.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
   var realm = Math.random().toString(36).slice(2);
@@ -59,15 +68,22 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     });
     return held;
   }
+  function listens(name) {
+    return navigator.locks.request(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
+  }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
-  var previewPortFromPath = ${JSON.stringify(previewPortFromPath)};
-  var previewPathPattern = ${previewPathPattern};
+  var previewPort = ${previewPort};
+  var previewPath = ${JSON.stringify(previewPath)};
   var eventPrefix = ${JSON.stringify(eventPrefix)};
   var openFlag = ${JSON.stringify(openFlag)};
   var lastMessageFlag = ${JSON.stringify(lastMessageFlag)};
   function toWsUrl(raw) {
-    var base = window.location && window.location.href ? window.location.href : 'http://localhost/';
-    var url = new URL(String(raw), base);
+    var url;
+    try {
+      url = new URL(String(raw), baseUrl());
+    } catch (_) {
+      throw makeDomException("Failed to construct 'WebSocket': The URL '" + raw + "' is invalid.", 'SyntaxError');
+    }
     if (url.protocol === 'http:') url.protocol = 'ws:';
     if (url.protocol === 'https:') url.protocol = 'wss:';
     return url;
@@ -81,12 +97,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   function portChannelNameFor(url) {
     var port = url.port || (url.protocol === 'wss:' ? '443' : '80');
     return portChannelNameForPort(port);
-  }
-  function previewPathPort() {
-    if (!previewPortFromPath) return null;
-    var pathname = (window.location && window.location.pathname) || '';
-    var m = previewPathPattern.exec(pathname);
-    return m ? m[1] : null;
   }
   function isLoopbackHostname(hostname) {
     // Mirrors the http server's isLoopbackHost (packages/net/src/http/server.ts):
@@ -108,14 +118,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     }
     return /^127(\\.\\d{1,3}){3}$/.test(lower);
   }
+  // The page lives on http://localhost:<its port>, whatever site shows it (ADR-0702).
   function remapPort(url) {
-    var guestPort = previewPathPort();
-    if (guestPort === null) return null;
-    var hostname = url.hostname;
-    if (!isLoopbackHostname(hostname)) {
-      if (!window.location || window.location.hostname !== hostname) return null;
-    }
-    return guestPort;
+    if (previewPort === null) return null;
+    if (url.host === page().host) return previewPort;
+    if (!isLoopbackHostname(url.hostname) && page().hostname !== url.hostname) return null;
+    return url.port === '' ? (url.protocol === 'wss:' ? 443 : 80) : Number(url.port);
   }
   function shouldBridge(url) {
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return false;
@@ -123,25 +131,21 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     return remapPort(url) !== null;
   }
   function guestFrameUrl(url) {
-    // A page-origin URL (document-relative 'ws' resolved against the iframe's
-    // configured preview base, or an explicit page-host URL) carries the HOST
-    // page's routing prefix — a path the guest never serves. Strip it, exactly
-    // as the SW does for HTTP. Loopback URLs address the guest directly; their
-    // path is literal.
-    var guestPort = previewPathPort();
-    if (guestPort === null) return url.href;
-    var pageHost;
-    try {
-      pageHost = new URL(window.location.href).host;
-    } catch (_) {
-      return url.href;
-    }
-    if (url.host !== pageHost) return url.href;
-    var match = previewPathPattern.exec(url.pathname);
-    if (!match || match[1] !== guestPort) return url.href;
+    var port = remapPort(url);
+    if (port === null) return url.href;
     var clone = new URL(url.href);
-    clone.pathname = match[2] || '/';
+    clone.protocol = 'ws:';
+    clone.port = String(port);
+    if (url.hostname === page().hostname) clone.hostname = 'localhost';
+    // A page that keeps the prefix resolves a document-relative 'ws' against it — a path the guest
+    // never serves. Strip it, exactly as the SW does for HTTP. Loopback URLs address the guest
+    // directly; their path is literal.
+    if (url.host === page().host && (url.pathname + '/').startsWith(previewPath + '/'))
+      clone.pathname = url.pathname.slice(previewPath.length) || '/';
     return clone.href;
+  }
+  function pageOrigin() {
+    return previewPort === null ? page().origin : new URL('http://localhost:' + previewPort).origin;
   }
   function makeCloseEvent(code, reason, wasClean) {
     try {
@@ -193,7 +197,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   }
   function validateCloseParams(code, reason) {
     if (code !== 1000 && (code < 3000 || code > 4999)) {
-      throw makeDomException("Failed to execute 'close' on 'WebSocket': The code must be either 1000, or between 3000 and 4999.", 'InvalidAccessError');
+      throw makeDomException("Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. " + code + ' is neither.', 'InvalidAccessError');
     }
     if (new TextEncoder().encode(reason).byteLength > 123) {
       throw makeDomException("Failed to execute 'close' on 'WebSocket': The message must not be greater than 123 bytes.", 'SyntaxError');
@@ -272,13 +276,13 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   }
   function publish(kind, payload) {
     if (kind === 'open' && openFlag) {
-      try { window[openFlag] = true; } catch (_) {}
+      try { scope[openFlag] = true; } catch (_) {}
     }
     if (kind === 'message' && lastMessageFlag) {
       try {
-        window[lastMessageFlag] = typeof payload === 'string' ? JSON.parse(payload) : payload;
+        scope[lastMessageFlag] = typeof payload === 'string' ? JSON.parse(payload) : payload;
       } catch (_) {
-        try { window[lastMessageFlag] = payload; } catch (_) {}
+        try { scope[lastMessageFlag] = payload; } catch (_) {}
       }
     }
     if (!eventPrefix) return;
@@ -288,7 +292,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       if (kind === 'message' && typeof payload === 'string') {
         try { detail = JSON.parse(payload); } catch (_) {}
       }
-      window.dispatchEvent(new CustomEvent(eventName, { detail: detail }));
+      scope.dispatchEvent(new CustomEvent(eventName, { detail: detail }));
     } catch (_) {}
   }
   class RiftyBridgeWebSocket extends EventTarget {
@@ -301,9 +305,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       this.url = target.href;
       // .url reports the browser-resolved URL (native parity); the OPEN frame
-      // carries the guest-visible one (configured preview prefix stripped).
+      // carries the one the page has on localhost.
       this.__frameUrl = guestFrameUrl(target);
-      this.__frameOrigin = window.location.origin;
+      this.__frameOrigin = pageOrigin();
       this.protocol = '';
       this.extensions = '';
       this.binaryType = 'blob';
@@ -325,9 +329,17 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__sendQueue = [];
       this.__sendPumping = false;
       this.__onMessage = (e) => this.__handleMessage(e);
+      this.__over = new AbortController();
+      this.__opening = true;
+      if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
+      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the page, which
+      // a program copies.
+      if (opaque || (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:')) {
+        setTimeout(() => this.__lost());
+        return;
+      }
       // Explicit bridgeHosts keep the legacy host+path / URL-port discovery
-      // pair; the ADR-0189 preview remap keys discovery by the GUEST port from
-      // the preview prefix (the URL port is the host page's origin).
+      // pair; a preview page's sockets go by the port they have on localhost.
       var names;
       if (bridgeHosts.indexOf(target.hostname) !== -1) {
         names = [channelNameFor(target), portChannelNameFor(target)];
@@ -352,13 +364,25 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
           });
         }
       });
-      this.__connectTimer = setTimeout(() => {
-        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING) return;
-        this.readyState = RiftyBridgeWebSocket.CLOSED;
-        emit(this, new Event('error'));
-        emit(this, makeCloseEvent(1006, 'connection refused', false));
-        this.__cleanup();
+      this.__ask(names[names.length - 1]);
+    }
+    // The lock tells whether a server is there, not the clock: one that computes is waited for.
+    __ask(name) {
+      this.__connectTimer = setTimeout(async () => {
+        var there = await listens(name);
+        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING || this.__accepted) return;
+        if (!there) return this.__lost();
+        for (var i = 0; i < this.__channels.length; i++)
+          this.__channels[i].postMessage({ type: 'probe', cid: this.__cid });
+        this.__ask(name);
       }, 1000);
+    }
+    __lost() {
+      if (this.readyState === RiftyBridgeWebSocket.CLOSED) return;
+      this.readyState = RiftyBridgeWebSocket.CLOSED;
+      if (this.__opening) emit(this, new Event('error'));
+      emit(this, makeCloseEvent(1006, '', false));
+      this.__cleanup();
     }
     __channelFromEvent(e) {
       for (var i = 0; i < this.__channels.length; i++) {
@@ -378,12 +402,22 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     __handleMessage(e) {
       var f = e.data;
       if (!f || f.cid !== this.__cid) return;
+      if (f.type === 'accept' && !this.__accepted) {
+        this.__accepted = true;
+        clearTimeout(this.__connectTimer);
+        // Its process died: the lock goes with it.
+        navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + f.realm, { signal: this.__over.signal }, () => {
+          setTimeout(() => this.__lost(), ${LAST_FRAMES_MS});
+        }).catch(() => {});
+        return;
+      }
       if (f.type === 'open-ack' && this.readyState === RiftyBridgeWebSocket.CONNECTING) {
         clearTimeout(this.__connectTimer);
         this.__activeChannel = this.__channelFromEvent(e);
         this.__closeInactiveChannels();
         this.protocol = f.protocol || '';
         this.readyState = RiftyBridgeWebSocket.OPEN;
+        this.__opening = false;
         publish('open');
         emit(this, new Event('open'));
         return;
@@ -401,11 +435,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       if (f.type === 'close' && f.from === 'server') {
         if (this.readyState === RiftyBridgeWebSocket.CLOSED) return;
-        if (this.readyState === RiftyBridgeWebSocket.CONNECTING) emit(this, new Event('error'));
         var closeCode = f.code === undefined ? 1000 : f.code;
-        var wasClean = closeCode !== 1006 && this.readyState !== RiftyBridgeWebSocket.CONNECTING;
+        if (closeCode === 1006 || this.__opening) return this.__lost();
         this.readyState = RiftyBridgeWebSocket.CLOSED;
-        emit(this, makeCloseEvent(closeCode, f.reason || '', wasClean));
+        emit(this, makeCloseEvent(closeCode, f.reason || '', true));
         this.__cleanup();
       }
     }
@@ -417,14 +450,18 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       postOutgoingData(this, data);
     }
     close(code, reason) {
+      if (code === undefined && reason === undefined) {
+        code = 1005;
+        reason = '';
+      } else {
+        code = Math.trunc(code) || 0;
+        reason = reason === undefined ? '' : String(reason);
+        validateCloseParams(code, reason);
+      }
       if (
         this.readyState === RiftyBridgeWebSocket.CLOSED ||
         this.readyState === RiftyBridgeWebSocket.CLOSING
       ) return;
-      code = code === undefined ? 1000 : code;
-      reason = reason === undefined ? '' : String(reason);
-      validateCloseParams(code, reason);
-      var wasConnecting = this.readyState === RiftyBridgeWebSocket.CONNECTING;
       this.readyState = RiftyBridgeWebSocket.CLOSING;
       var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
       for (var i = 0; i < targets.length; i++) {
@@ -436,26 +473,17 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
           from: 'client'
         });
       }
-      if (wasConnecting) {
-        this.readyState = RiftyBridgeWebSocket.CLOSED;
-        emit(this, makeCloseEvent(code, reason, true));
-        this.__cleanup();
-        return;
-      }
-      // OPEN → CLOSING: a real WebSocket always finishes the closing handshake —
-      // the server echoes the close, or the UA gives up and fires 1006. Mirror
-      // the connect timeout so a vanished peer realm can't strand us in CLOSING
-      // forever (which would never fire 'close' and leak the BroadcastChannels).
+      // Its cleanup tells a server that ponders the upgrade.
+      if (this.__opening) return void setTimeout(() => this.__lost());
+      // As long as Chromium waits. A peer that named no realm may be gone: 'close' has to come.
       this.__closeTimer = setTimeout(() => {
-        if (this.readyState !== RiftyBridgeWebSocket.CLOSING) return;
-        this.readyState = RiftyBridgeWebSocket.CLOSED;
-        emit(this, makeCloseEvent(1006, 'close handshake timeout', false));
-        this.__cleanup();
-      }, 1000);
+        if (this.readyState === RiftyBridgeWebSocket.CLOSING) this.__lost();
+      }, this.__accepted ? 60000 : 1000);
     }
     __cleanup() {
       clearTimeout(this.__connectTimer);
       clearTimeout(this.__closeTimer);
+      this.__over.abort();
       for (var i = 0; i < this.__channels.length; i++) {
         this.__channels[i].removeEventListener('message', this.__onMessage);
         // Given up before an answer: a server that still ponders the upgrade learns it.
@@ -474,6 +502,101 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   RiftyBridgeWebSocket.OPEN = NativeWebSocket ? NativeWebSocket.OPEN : 1;
   RiftyBridgeWebSocket.CLOSING = NativeWebSocket ? NativeWebSocket.CLOSING : 2;
   RiftyBridgeWebSocket.CLOSED = NativeWebSocket ? NativeWebSocket.CLOSED : 3;
-  window.WebSocket = RiftyBridgeWebSocket;
+  scope.WebSocket = RiftyBridgeWebSocket;
+
+  // A Worker made from a blob whose text names WebSocket runs this first (Vite waits for its server in
+  // one): a load before the program's text, so it stays one script with its lines. Any other Worker is
+  // not touched, nor is one whose text cannot be read; where a policy forbids the load, there is no bridge.
+  // As they are now: a page may patch them, to wait or to report.
+  var Request = scope.XMLHttpRequest;
+  var openRequest = Request && Request.prototype.open;
+  var sendRequest = Request && Request.prototype.send;
+  var bridgeUrl;
+  var makeUrl = URL.createObjectURL;
+  var dropUrl = URL.revokeObjectURL;
+  // By kind and the program's address: ours, dropped with it. Kept after that: a SharedWorker still
+  // answers at it.
+  var made = new Map();
+  URL.revokeObjectURL = function revokeObjectURL(url) {
+    dropUrl.apply(URL, arguments);
+    url = String(url);
+    // A Worker that drops its own address (Vite's '?worker&inline') means the program's.
+    if (scope.__riftyBlobUrl && url === scope.location.href && !scope.location.hash) dropUrl.call(URL, scope.__riftyBlobUrl);
+    blobWorkers.drop(url);
+  };
+  function isStrict(text) {
+    var at = 0;
+    var line;
+    function take(part) {
+      part.lastIndex = at;
+      var m = part.exec(text);
+      if (m) at = part.lastIndex;
+      return m && m[0];
+    }
+    function skip() {
+      line = false;
+      for (var m; (m = take(/\\s+|\\/\\/.*|\\/\\*[^]*?\\*\\//y)); ) line = line || /[\\r\\n]/.test(m);
+    }
+    for (;;) {
+      skip();
+      var directive = take(/'(?:[^'\\\\\\n]|\\\\[^])*'|"(?:[^"\\\\\\n]|\\\\[^])*"/y);
+      if (!directive) return false;
+      skip();
+      // It ends at ';', '}', the end, or a line break no operator follows.
+      if (!take(/;/y) && at < text.length && text[at] !== '}' && (!line || /[-+*\\/%&|^<>=?:.,([\`]/.test(text[at]))) return false;
+      if (directive.slice(1, -1) === 'use strict') return true;
+    }
+  }
+  function withBridge(url, kind) {
+    var at = url.split('#');
+    var ours = made.get(kind + at[0]);
+    if (!ours) {
+      var program = new Request();
+      try {
+        openRequest.call(program, 'GET', at[0], false);
+        sendRequest.call(program);
+      } catch (_) {
+        return url;
+      }
+      var text = program.responseText.replace(/^#!.*/, '');
+      if (!/WebSocket/.test(text)) return url;
+      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')();'], { type: 'text/javascript' }));
+      var bridge = JSON.stringify(bridgeUrl);
+      ours = makeUrl.call(URL, new Blob([
+        kind === 'module' ? 'import ' + bridge + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{importScripts(' + bridge + ')}catch(_){}',
+        'Object.defineProperty(globalThis,"__riftyBlobUrl",{configurable:true,value:' + JSON.stringify(at[0]) + '});',
+        text
+      ], { type: (program.getResponseHeader('content-type') || '').split(';')[0] }));
+      made.set(kind + at[0], ours);
+    }
+    at[0] = ours;
+    return at.join('#');
+  }
+  // A frame of the same server asks its parent: a SharedWorker is one for all, by its address.
+  var blobWorkers;
+  try { blobWorkers = scope.parent !== scope && scope.parent.__riftyBlobWorkers; } catch (_) {}
+  if (!blobWorkers || blobWorkers.port !== previewPort) blobWorkers = {
+    port: previewPort,
+    withBridge: withBridge,
+    drop: function (url) {
+      ['classic', 'module'].forEach(function (kind) {
+        if (made.has(kind + url)) dropUrl.call(URL, made.get(kind + url));
+      });
+    }
+  };
+  Object.defineProperty(scope, '__riftyBlobWorkers', { value: blobWorkers });
+  ['Worker', 'SharedWorker'].forEach(function (name) {
+    var Native = scope[name];
+    if (!Native) return;
+    scope[name] = Native.prototype.constructor = new Proxy(Native, {
+      construct: function (target, args, newTarget) {
+        // Not a TrustedScriptURL: a string of ours is none.
+        var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
+        if (/^blob:/i.test(url))
+          args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
+        return Reflect.construct(target, args, newTarget);
+      }
+    });
+  });
 })();`;
 }

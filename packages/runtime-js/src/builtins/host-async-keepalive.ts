@@ -3,6 +3,7 @@
  */
 
 import { HOST_BROADCAST_CHANNEL, realmRecord } from '@riftydev/io';
+import { captureHostWebSocket } from '@riftydev/io/internal';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import {
@@ -169,12 +170,13 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
       if (!event.isTrusted) return; // a synthetic `close` does not end the socket
       reflectApply(removeEventListener, socket, ['close', release]);
       closed();
-      keepaliveUnref();
+      keepaliveUnref('TCPSocketWrap');
     };
     reflectApply(addEventListener, socket, ['close', release]);
-    keepaliveRef();
+    keepaliveRef('TCPSocketWrap');
     return socket;
   });
+  if ((target as object) === globalThis) captureHostWebSocket();
 }
 
 /**
@@ -199,7 +201,7 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
     const channel = reflectConstruct(original, args, newTarget) as BroadcastChannel;
     held.set(channel, true);
     closed.set(channel, closeAtDeath(channel));
-    keepaliveRef();
+    keepaliveRef('MessagePort');
     return channel;
   });
   if (prototype === undefined) return;
@@ -216,14 +218,14 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
     const state = held.get(self);
     if (state !== undefined && state !== hold) {
       held.set(self, hold);
-      if (hold) keepaliveRef();
-      else keepaliveUnref();
+      if (hold) keepaliveRef('MessagePort');
+      else keepaliveUnref('MessagePort');
     }
     return self;
   };
   wrapMethod(prototype, 'close', (original, self, args) => {
     const result = reflectApply(original, self, args);
-    if (isObject(self) && held.get(self) === true) keepaliveUnref();
+    if (isObject(self) && held.get(self) === true) keepaliveUnref('MessagePort');
     if (isObject(self)) {
       held.delete(self);
       closed.get(self)?.();

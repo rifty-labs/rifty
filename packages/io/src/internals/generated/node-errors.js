@@ -635,7 +635,9 @@ function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) 
         }
       }
       __name(formatList, "formatList");
+      E("ERR_AMBIGUOUS_ARGUMENT", 'The "%s" argument is ambiguous. %s', TypeError2);
       E("ERR_ARG_NOT_ITERABLE", "%s must be iterable", TypeError2);
+      E("ERR_ASSERTION", "%s", Error2);
       E("ERR_ASYNC_CALLBACK", "%s must be a function", TypeError2);
       E("ERR_ASYNC_TYPE", 'Invalid name for async "type": %s', TypeError2);
       E("ERR_BROTLI_INVALID_PARAM", "%s is not a valid Brotli parameter", RangeError);
@@ -644,6 +646,7 @@ function createNodeErrors(setPrimordials, setInternalBinding, bind, setProcess) 
         "Cannot create a Buffer larger than %s bytes",
         RangeError
       );
+      E("ERR_CONSTRUCT_CALL_REQUIRED", "Class constructor %s cannot be invoked without `new`", TypeError2);
       E("ERR_FS_EISDIR", "Path is a directory", SystemError, HideStackFramesError);
       E(
         "ERR_HTTP_BODY_NOT_ALLOWED",
@@ -878,6 +881,7 @@ ${suffix}`;
       E("ERR_STREAM_WRITE_AFTER_END", "write after end", Error2);
       E("ERR_SYSTEM_ERROR", "A system error occurred", SystemError, HideStackFramesError);
       E("ERR_TRAILING_JUNK_AFTER_STREAM_END", "Trailing junk found after the end of the compressed stream", TypeError2);
+      E("ERR_UNAVAILABLE_DURING_EXIT", "Cannot call function in process exit handler", Error2);
       E(
         "ERR_UNHANDLED_ERROR",
         // Using a default argument here is important so the argument is not counted
@@ -893,7 +897,7 @@ ${suffix}`;
       E("ERR_UNKNOWN_SIGNAL", "Unknown signal: %s", TypeError2, HideStackFramesError);
       E("ERR_USE_AFTER_CLOSE", "%s was closed", Error2);
       E("ERR_ZSTD_INVALID_PARAM", "%s is not a valid zstd parameter", RangeError);
-      module.exports = { AbortError, ConnResetException, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, isStackOverflowError, kEnhanceStackBeforeInspector };
+      module.exports = { AbortError, ConnResetException, ErrnoException, UVException, aggregateTwoErrors, codes, genericNodeError, hideStackFrames, isErrorStackTraceLimitWritable, isStackOverflowError, kEnhanceStackBeforeInspector };
     }, "internal/errors"),
     "internal/validators": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";

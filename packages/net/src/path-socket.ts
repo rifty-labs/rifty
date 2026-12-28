@@ -16,7 +16,8 @@ import {
   socketFiles,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, REALM_LOCKS, holdRealm, onRealmDeath } from './cross-realm/realm-life.ts';
 import {
   handleCompletion,
@@ -158,6 +159,8 @@ export class PathSocket extends Duplex {
   /** Gone with bytes of ours unread. */
   #reset = false;
   #hear = (frame: Frame): void => this.#receive(frame);
+  /** Its handle's async context, where it closes: of the `connect()`, none for a server's end. */
+  #frame = asyncContext.c;
 
   constructor(name: string, options: PathSocketOptions = {}, closed?: () => void) {
     const { allowHalfOpen = false, highWaterMark } = options;
@@ -176,6 +179,7 @@ export class PathSocket extends Duplex {
         this.connecting ||
         this.#blocked !== undefined ||
         (this.#ref && this.#wants && !this._readableState.ended),
+      'PipeWrap',
     );
     const channel = openHostBroadcastChannel(this.#name);
     this.#channel = channel;
@@ -190,6 +194,7 @@ export class PathSocket extends Duplex {
   /** The server's end. */
   accept(realm: string): this {
     // As Node's handle: in no async context, whoever resumes it.
+    this.#frame = null;
     this.#next = runInFrame(null, bindFrame, undefined, [this.#next]) as () => void;
     this.#open();
     this.connecting = false;
@@ -350,11 +355,12 @@ export class PathSocket extends Duplex {
       cb();
       return;
     }
-    this.#blocked = (error) => {
+    // In the writer's async context, whoever makes the room.
+    this.#blocked = bindFrame((error?: Error) => {
       this.#blocked = undefined;
       if (error) cb(error);
       else this.#send(bytes, cb, sent);
-    };
+    });
   }
 
   override _final(cb: (error?: Error) => void): void {
@@ -382,11 +388,15 @@ export class PathSocket extends Duplex {
     this.#closed?.();
     if (this.#programOver) return;
     const closed = (): void => responseTick(() => this.emit('close', !!err));
-    handleCompletion(() => {
-      if (!this.#blocked) return closed();
+    const over = (): void => {
+      if (!this.#blocked) {
+        closed();
+        return;
+      }
       this.#blocked(systemError('write', 'ECANCELED'));
       handleCompletion(closed);
-    });
+    };
+    runInFrame(this.#frame, handleCompletion, undefined, [over]);
   }
 
   get pending(): boolean {
@@ -406,19 +416,22 @@ export class PathSocket extends Duplex {
 
   setTimeout(msecs: unknown, callback?: () => void): this {
     this.timeout = timerDuration(msecs, 'msecs');
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.timeout !== 0 && !this.destroyed) {
+      this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+      this.#timer.unref?.();
+    }
     if (callback) {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    this.#activity();
     return this;
   }
 
+  /** As Node: the timer keeps the async context of `setTimeout()`, whoever moves the bytes. */
   #activity(): void {
-    clearTimeout(this.#timer);
-    if (this.timeout === 0 || this.destroyed) return;
-    this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
-    this.#timer.unref?.();
+    this.#timer?.refresh?.(); // a fake of the program may have none
   }
 
   /** As in Node, TCP's options do nothing to a pipe. */
@@ -541,7 +554,7 @@ export function listenPath(
     // libuv's: a missing directory is no permission.
     throw listenError(code === 'EEXIST' ? 'EADDRINUSE' : code === 'ENOENT' ? 'EACCES' : code, path);
   }
-  const release = holdLoop(holding);
+  const release = holdLoop(holding, 'PipeServerWrap');
   listeners.set(id, { onConnection, release });
   return () => {
     release();

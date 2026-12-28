@@ -1,0 +1,38 @@
+<!doctype html>
+<style>
+  .themed {
+    --rifty-preview-border: 5px solid navy;
+    --rifty-preview-background: green;
+    --accent: 7px dotted red;
+  }
+  .themed .plain {
+    border: 5px solid navy;
+    background: green;
+  }
+</style>
+<div id="root"></div>
+<script type="module">
+  import { RiftyPreview, RiftyProvider } from '@riftydev/react';
+  import { projects } from '@riftydev/workbench';
+  import { createElement as h } from 'react';
+  import { flushSync } from 'react-dom';
+  import { createRoot } from 'react-dom/client';
+  import { options } from './src/options.ts';
+
+  const project = projects.vite({
+    id: 'preview-style',
+    viteVersion: '7.3.6',
+    files: { '/index.html': '<h1>Live</h1>' },
+  });
+  const host = document.getElementById('root');
+  const root = createRoot(host);
+  window.paint = (style, themed = true) => {
+    host.classList.toggle('themed', themed);
+    flushSync(() => root.render(h(RiftyProvider, { options, project },
+      h('iframe', { className: 'plain', style }),
+      h(RiftyPreview, { title: 'Live preview', style }),
+    )));
+  };
+  window.closeProject = () => root.unmount();
+  window.paint(undefined, false);
+</script>

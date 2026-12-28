@@ -32,3 +32,7 @@ TS module is the single source of truth; generate `sw.js` at build time.
 - [ ] Deleting it and re-running `pnpm dev` regenerates it.
 - [ ] `apps/playground/public/sw.js` is in `.gitignore`.
 - [ ] Changes to `sw.ts` propagate to the generated file on next dev-server start or build.
+
+## Corrections
+
+- 2026-12-27: the acceptance criteria are met; `sw.js` is out of git only since this date. The plugin writes it when Vite has resolved its config, not at `buildStart`: a dev server lists `public/` between the two, and on a fresh checkout it served the file only once its watcher had seen it.

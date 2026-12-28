@@ -1,29 +1,48 @@
 /**
  * Port of Node.js v24.16.0 src/node_zlib.cc — Copyright Node.js contributors, MIT
- * (generated/LICENSE): ZlibContext (one z_stream in wasm memory) and the checks shared with the
- * handle (`handle.ts`), over zlib.wasm (ADR-0573). Node's `CHECK`s and `UNREACHABLE`s abort the
- * process; here they throw.
+ * (generated/LICENSE): ZlibContext, one z_stream in wasm memory, over zlib.wasm (ADR-0573). Node's
+ * `CHECK`s and `UNREACHABLE`s abort the process; here they throw.
  */
-import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
-import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
+import { byteLengthOf } from '@riftydev/io/internal';
+import { CallerMemory, type CompressionContext } from './caller-memory';
+import {
+  type CompressionError,
+  DEFLATE,
+  DEFLATERAW,
+  GUNZIP,
+  GZIP,
+  INFLATE,
+  INFLATERAW,
+  NONE,
+  type OutputMemory,
+  UNZIP,
+  Z_FINISH,
+  check,
+} from './checks';
+import { realm } from './realm';
+import type { ZlibEngine } from './zlib';
 
-const { Error, Uint8Array, WeakRef } = globalThis;
-const { apply } = Reflect;
-const deref = WeakRef.prototype.deref;
-const { max, min } = Math;
-const { set, fill } = Uint8Array.prototype;
+const { Uint8Array, WeakRef, apply, deref, fill, max } = realm;
 
+/** wasm32 z_stream: 14 × 4 bytes. */
+const Z_STREAM_SIZE = 56;
+/** z_stream field offsets (zlib.h order). */
+const ZS = {
+  nextIn: 0,
+  availIn: 4,
+  nextOut: 12,
+  availOut: 16,
+  msg: 24,
+} as const;
 const Z_NO_FLUSH = 0;
-export const Z_FINISH = 4;
-export const Z_BLOCK = 5;
-const [Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_DATA_ERROR, Z_BUF_ERROR] = [0, 1, 2, -3, -5];
+const Z_OK = 0;
+const Z_STREAM_END = 1;
+const Z_NEED_DICT = 2;
+const Z_DATA_ERROR = -3;
+const Z_BUF_ERROR = -5;
 const Z_DEFLATED = 8;
-const [GZIP_HEADER_ID1, GZIP_HEADER_ID2] = [0x1f, 0x8b];
-/** node_zlib_mode */
-export const [NONE, DEFLATE, INFLATE, GZIP, GUNZIP, DEFLATERAW, INFLATERAW, UNZIP] = [
-  0, 1, 2, 3, 4, 5, 6, 7,
-];
-
+const GZIP_HEADER_ID1 = 0x1f;
+const GZIP_HEADER_ID2 = 0x8b;
 const ZLIB_ERROR_CODES: Record<number, string> = {
   0: 'Z_OK',
   1: 'Z_STREAM_END',
@@ -36,16 +55,6 @@ const ZLIB_ERROR_CODES: Record<number, string> = {
   [-6]: 'Z_VERSION_ERROR',
 };
 
-export function check(ok: boolean, what: string): asserts ok {
-  if (!ok) throw new Error(`zlib handle: ${what}`);
-}
-
-export interface CompressionError {
-  message: string;
-  code: string;
-  err: number;
-}
-
 /** A port allocation that failed reaches the caller as zlib's own: Node's `Z_MEM_ERROR` path. */
 const MEMORY_ERROR: CompressionError = {
   message: 'insufficient memory',
@@ -53,96 +62,16 @@ const MEMORY_ERROR: CompressionError = {
   err: -4,
 };
 
-/**
- * A buffer whose ArrayBuffer was transferred away reads, as in Node, as length 0 and a null pointer.
- * Where Node's bounds CHECK then fails (`off + len > 0`) it aborts the process; the port reports
- * zlib's `Z_STREAM_ERROR` through the error channel instead (declared, memory model).
- */
-export const DETACHED_ERROR: CompressionError = {
-  message: 'stream error',
-  code: 'Z_STREAM_ERROR',
-  err: -2,
-};
-
-/** Run `fn`; a WasmMemoryError becomes MEMORY_ERROR, anything else propagates. */
-export function guarded<T>(fn: () => T): T | CompressionError {
-  try {
-    return fn();
-  } catch (e) {
-    if (e instanceof WasmMemoryError) return MEMORY_ERROR;
-    throw e;
-  }
-}
-export const isError = (v: unknown): v is CompressionError =>
-  v === MEMORY_ERROR || v === DETACHED_ERROR;
-
-/** V8's Uint32Value / Int32Value: ToNumber (a BigInt or Symbol throws TypeError), then wrap. */
-export const u32 = (v: unknown): number => +(v as number) >>> 0;
-export const i32 = (v: unknown): number => +(v as number) | 0;
-
-/**
- * The one entry for a caller's buffer (input, output, dictionary, crc32 data, writeResult): its
- * bytes as Node's Buffer::Data/Length see them — never its elements; a transferred-away
- * (detached) ArrayBuffer is length 0 and a null pointer.
- */
-export function nodeBytes(view: ArrayBufferView): { bytes: Uint8Array; detached: boolean } {
-  try {
-    return {
-      bytes: nativeViewBytes(view),
-      detached: false,
-    };
-  } catch {
-    return { bytes: new Uint8Array(0), detached: true };
-  }
-}
-
-/** Buffer::Data is NULL for an empty fixed-length (or detached) buffer, not a resizable/growable one. */
-function isNullData(buffer: ArrayBufferLike): boolean {
-  const b = buffer as ArrayBufferLike & { resizable?: boolean; growable?: boolean };
-  return byteLengthOf(new Uint8Array(b)) === 0 && !b.resizable && !b.growable;
-}
-
-/**
- * [off, off + len) of a caller's buffer under Node's bounds CHECK; null where that CHECK fails on a
- * detached buffer (Node aborts; the port reports DETACHED_ERROR). A live buffer out of bounds
- * fails `check`, as Node's CHECK does.
- */
-export function windowOf(view: ArrayBufferView, off: number, len: number, what: string) {
-  const { bytes, detached } = nodeBytes(view);
-  if (detached && off + len > 0) return null;
-  check(off + len <= byteLengthOf(bytes), `${what} out of bounds`);
-  return new Uint8Array(bufferOf(bytes), byteOffsetOf(bytes) + off, len);
-}
-
-/** What C holds of `out` from the call on. A view's own offset and length follow a later resize. */
-export interface OutputMemory {
-  buffer: ArrayBufferLike;
-  offset: number;
-  length: number;
-  isNull: boolean;
-}
-
-export function outputMemory(bytes: Uint8Array): OutputMemory {
-  const buffer = bufferOf(bytes);
-  return {
-    buffer,
-    offset: byteOffsetOf(bytes),
-    length: byteLengthOf(bytes),
-    isNull: isNullData(buffer),
-  };
-}
-
 // A finalizer holds only wasm state. No process closure or caller-owned buffer.
-export class Allocation {
-  engine?: ZlibEngine;
+class Allocation {
   strm = 0;
   input = 0;
   dict = 0;
   mode = NONE;
+  constructor(private readonly engine: ZlibEngine) {}
 
   release(): void {
     const e = this.engine;
-    if (!e) return;
     if (this.mode !== NONE) {
       const deflate = this.mode === DEFLATE || this.mode === GZIP || this.mode === DEFLATERAW;
       const status = deflate ? e.x.deflateEnd(this.strm) : e.x.inflateEnd(this.strm);
@@ -158,8 +87,8 @@ export class Allocation {
   }
 }
 
-export class ZlibContext {
-  readonly memory = new Allocation();
+export class ZlibContext extends CallerMemory implements CompressionContext {
+  readonly memory: Allocation;
   private err = 0;
   private flush = 0;
   private level = 0;
@@ -168,15 +97,26 @@ export class ZlibContext {
   private windowBits = 0;
   private gzipIdBytesRead = 0;
   private dictionary: Uint8Array = new Uint8Array(0);
-  // ADR-0573 §1. Only continuation writes reuse the unconsumed input snapshot.
-  private input = { buffer: null as ArrayBufferLike | null, start: 0, end: 0, next: -1 };
-  /** The caller's `out` of the last write and how much of it zlib filled (next_out, in JS). */
+  /** The caller's `out` of the last write. */
   private out?: WeakRef<ArrayBufferLike>;
-  private cursor = 0;
   constructor(
-    private readonly engineOf: () => ZlibEngine,
+    readonly engine: ZlibEngine,
     private mode: number,
-  ) {}
+  ) {
+    super();
+    this.memory = new Allocation(engine);
+  }
+
+  protected memoryError(): CompressionError {
+    return MEMORY_ERROR;
+  }
+
+  protected override inputFreed(): void {
+    if (this.memory.strm === 0) return;
+    // zlib must never see a pointer into a freed snapshot (params' deflate(Z_BLOCK) reads it).
+    this.engine.setU32(this.memory.strm + ZS.nextIn, 0);
+    this.engine.setU32(this.memory.strm + ZS.availIn, 0);
+  }
 
   init(
     level: number,
@@ -185,13 +125,6 @@ export class ZlibContext {
     strategy: number,
     dictionary: Uint8Array,
   ): void {
-    if (
-      !(windowBits === 0 && (this.mode === INFLATE || this.mode === GUNZIP || this.mode === UNZIP))
-    )
-      check(windowBits >= 8 && windowBits <= 15, 'invalid windowBits');
-    check(level >= -1 && level <= 9, 'invalid compression level');
-    check(memLevel >= 1 && memLevel <= 9, 'invalid memlevel');
-    check(strategy <= 4, 'invalid strategy');
     this.level = level;
     this.windowBits = windowBits;
     this.memLevel = memLevel;
@@ -212,30 +145,12 @@ export class ZlibContext {
     return this.memory.dict;
   }
 
-  private dropInput(): void {
-    if (this.memory.input === 0) return;
-    this.engine.free(this.memory.input);
-    this.memory.input = 0;
-    this.input.buffer = null;
-    if (this.memory.strm !== 0) {
-      // zlib must never see a pointer into a freed snapshot (params' deflate(Z_BLOCK) reads it).
-      this.engine.setU32(this.memory.strm + ZS.nextIn, 0);
-      this.engine.setU32(this.memory.strm + ZS.availIn, 0);
-    }
-  }
-
   close(): void {
     this.memory.release();
     this.mode = NONE;
     this.dictionary = new Uint8Array(0);
-    this.input.buffer = null;
+    this.forgetInput();
     this.out = undefined;
-  }
-
-  /** Like Node, Init touches no zlib: the engine loads at the first write, params or reset. */
-  get engine(): ZlibEngine {
-    this.memory.engine ??= this.engineOf();
-    return this.memory.engine;
   }
 
   /** Port-only: the z_stream's own 56 bytes in wasm memory (C keeps it inside the object). */
@@ -245,42 +160,6 @@ export class ZlibContext {
       apply(fill, this.engine.heap(), [0, this.memory.strm, this.memory.strm + Z_STREAM_SIZE]);
     }
     return this.memory.strm;
-  }
-
-  /** Input address, or zero for a null pointer. May throw WasmMemoryError. */
-  snapshot(bytes: Uint8Array | null): number {
-    if (bytes === null || byteLengthOf(bytes) === 0) {
-      this.dropInput();
-      return 0;
-    }
-    const c = this.input;
-    const buffer = bufferOf(bytes);
-    const start = byteOffsetOf(bytes);
-    const end = start + byteLengthOf(bytes);
-    if (this.memory.input !== 0 && c.buffer === buffer && start === c.next && end === c.end)
-      return this.memory.input + (start - c.start);
-    const ptr = this.engine.copyIn(bytes);
-    this.dropInput();
-    this.memory.input = ptr;
-    this.input = { buffer, start, end, next: -1 };
-    return ptr;
-  }
-
-  /** zlib's bytes in [from, next_out) of a temporary out → the caller's `out` at its cursor. */
-  private copyOut(from: number, buffer?: ArrayBufferLike): void {
-    const to = this.engine.u32(this.memory.strm + ZS.nextOut);
-    if (!buffer || to <= from) return;
-    let view: Uint8Array;
-    try {
-      view = new Uint8Array(buffer);
-    } catch {
-      return; // transferred
-    }
-    // Shrunk since: C writes on past the new end, seen only if the buffer grows again (declared).
-    const visible = min(to - from, byteLengthOf(view) - this.cursor);
-    if (visible > 0)
-      apply(set, view, [this.engine.heap().subarray(from, from + visible), this.cursor]);
-    this.cursor += to - from;
   }
 
   /** SetBuffers + SetFlush + DoThreadPoolWork. Free the temporary output before returning. */
@@ -297,7 +176,7 @@ export class ZlibContext {
       e.setU32(this.memory.strm + ZS.availOut, out.length);
       this.flush = flush;
       this.doThreadPoolWork();
-      this.copyOut(outPtr, out.buffer);
+      this.copyOut(outPtr, e.u32(this.memory.strm + ZS.nextOut), out.buffer);
       // Only a future deflateParams can write here. WeakRef pins its target
       // through the turn, so never create one for a finished stream.
       this.out =
@@ -310,10 +189,7 @@ export class ZlibContext {
       if (outPtr !== 0) e.free(outPtr);
       e.setU32(this.memory.strm + ZS.nextOut, 0); // the next zlib call that writes gets its own buffer
     }
-    const availIn = e.u32(this.memory.strm + ZS.availIn);
-    if (availIn === 0) this.dropInput();
-    else if (this.memory.input !== 0)
-      this.input.next = this.input.start + (inPtr - this.memory.input) + inLen - availIn;
+    this.keepRest(inPtr + inLen, e.u32(this.memory.strm + ZS.availIn));
     return this.getErrorInfo();
   }
 
@@ -452,7 +328,8 @@ export class ZlibContext {
       try {
         e.setU32(this.memory.strm + ZS.nextOut, room);
         this.err = e.x.deflateParams(this.memory.strm, level, strategy);
-        if (this.out) this.copyOut(room, apply(deref, this.out, []));
+        if (this.out)
+          this.copyOut(room, e.u32(this.memory.strm + ZS.nextOut), apply(deref, this.out, []));
       } finally {
         if (room !== 0) e.free(room);
         e.setU32(this.memory.strm + ZS.nextOut, 0);

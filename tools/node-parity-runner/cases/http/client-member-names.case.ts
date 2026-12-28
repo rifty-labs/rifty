@@ -9,11 +9,8 @@ import type { ParityCase } from '../../src/types.ts';
 /** Names Node has that rifty does not deliver yet, or rifty's own that show; owner per group. */
 const DECLARED = {
   req: [
-    // net/http-objects-stream-lifecycle: the Writable/Stream members.
-    ...['closed', 'cork', 'errored', 'uncork', 'writableCorked'],
-    ...['writableHighWaterMark', 'writableLength', 'writableNeedDrain', 'writableObjectMode'],
     // net/http-client-members: the http members.
-    ...['addTrailers', 'agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],
+    ...['agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],
     ...['maxHeaderSize', 'maxHeadersCount', 'maxRequestsOnConnectionReached', 'onSocket'],
     ...['outputSize', 'parser', 'sendDate', 'socketPath', 'strictContentLength'],
     ...['upgradeOrConnect', 'useChunkedEncodingByDefault'],

@@ -41,12 +41,19 @@ await build({
 const files = new URL('./', import.meta.resolve('@riftydev/runtime-js'));
 for (const name of [
   'zlib.wasm',
+  'brotli.wasm',
   'node-crypto.wasm',
+  'http-parser.wasm',
   'amaro.wasm',
+  'node-assert.js',
+  'node-comparisons.js',
   'node-domain.js',
+  'node-members.js',
+  'node-sockets.js',
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',
+  'fs-cp.js',
   'node-source-map.js',
 ])
   copyFileSync(new URL(name, files), `dist/${name}`);

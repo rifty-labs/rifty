@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { currentJob, rebuildExports } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
@@ -7,7 +6,7 @@ import {
   type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
-import { moduleKey } from './resolved-module-read.ts';
+import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
   const linked = job.prepared?.transformed.linkedExports;
@@ -40,27 +39,23 @@ function preparedDependency(job: EsmJob, specifier: string): PreparedDependency 
   return job.prepared?.dependencies.find((candidate) => candidate.specifier === specifier);
 }
 
-function staticNamesCeiling(importer: EsmJob, dependency: PreparedDependency): NotImplementedError {
-  return new NotImplementedError(
-    'module-loader.cjs-static-named-exports',
-    `Cannot determine the static named exports of ${dependency.resolved.id} imported by ${importer.resolved.id}`,
-  );
-}
-
+/** The graph in source order; `onCjs` gets each CommonJS file as the walk meets it. */
 export function collectLinkedJobs(
   job: EsmJob,
   deps: EsmLoaderDeps,
   seen: Set<EsmJob>,
   out: EsmJob[],
+  onCjs?: (file: ResolvedModule) => void,
 ): void {
   if (seen.has(job)) return;
   seen.add(job);
   out.push(job);
   for (const dependency of job.prepared?.dependencies ?? []) {
+    if (dependency.resolved.kind === 'cjs') onCjs?.(dependency.resolved);
     if (dependency.resolved.kind !== 'esm') continue;
     const record = deps.registry.get(moduleKey(dependency.resolved));
     const child = record ? currentJob(record, deps) : undefined;
-    if (child) collectLinkedJobs(child, deps, seen, out);
+    if (child) collectLinkedJobs(child, deps, seen, out, onCjs);
   }
 }
 
@@ -74,11 +69,11 @@ function resolveNonEsmExport(
 ): LinkedExportResolution {
   const dependency = preparedDependency(job, specifier);
   if (!dependency || dependency.resolved.kind === 'esm') return null;
-  if (name === '*') return `namespace:${dependency.resolved.id}`;
-  if (name === 'default') return `non-esm:${dependency.resolved.id}:default`;
+  const key = moduleKey(dependency.resolved);
+  if (name === '*') return `namespace:${key}`;
+  if (name === 'default') return `non-esm:${key}:default`;
   const names = deps.staticImportNames(dependency.resolved);
-  if (names === null) throw staticNamesCeiling(job, dependency);
-  return names.has(name) ? `non-esm:${dependency.resolved.id}:${name}` : null;
+  return names.has(name) ? `non-esm:${key}:${name}` : null;
 }
 
 function primeNonEsmNamespace(
@@ -173,11 +168,8 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
         if (!childNames) {
           const dependency = preparedDependency(job, specifier);
           if (!dependency || dependency.resolved.kind === 'esm') continue;
-          const names = deps.staticImportNames(dependency.resolved);
-          if (names === null) throw staticNamesCeiling(job, dependency);
-          childNames = names;
+          childNames = deps.staticImportNames(dependency.resolved);
         }
-        if (!childNames) continue;
         for (const name of childNames) {
           if (name === 'default' || own.has(name)) continue;
           own.add(name);
@@ -192,7 +184,14 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
 /** Resolve and publish the complete export-name graph before any body executes. */
 export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   const jobs: EsmJob[] = [];
-  collectLinkedJobs(root, deps, new Set(), jobs);
+  // As Node's link: names in a cycle of re-exports depend on the file read first.
+  const read = new Set<string>();
+  collectLinkedJobs(root, deps, new Set(), jobs, (file) => {
+    const key = moduleKey(file);
+    if (read.has(key)) return;
+    read.add(key);
+    deps.staticImportNames(file);
+  });
   const candidates = linkedExportCandidates(jobs, deps);
 
   for (const job of jobs) predeclareLinkedExports(job);

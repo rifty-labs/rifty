@@ -8,6 +8,12 @@ Date: 2026-06-12
 > for the same port. This extends the routing contract carried by
 > `SW_ROUTING_VERSION`.
 
+> Refined by ADR-0690 (2026-12-27): a page has no prefix, so an unknown client is looked up by its
+> creation URL (point 4 forbade it) and a navigation without a client is put to the pages.
+
+> Correction 2026-12-27 (ADR-0123 note): no Worker owns a port, so a copied top-level URL goes to
+> the window that named it, 503 for two.
+
 ## Context
 
 ADR-0077 fixed the first Real Vite render by routing requests that originate
@@ -95,9 +101,8 @@ iframe `clientId`, non-`/preview` URLs fall through normally.
   port under different owner tokens.
 - The preview-frame context is SW-local and memory-only. A reload reconstructs
   it from the next `/preview/<port>/` iframe navigation, or from a following
-  root-relative request's same-origin `/preview/<port>/` referrer. The current
-  map is bounded by fixed-cap eviction; `docs/backlog/service-worker/preview-frame-context-lifecycle.md`
-  tracks more precise lifetime cleanup.
+  root-relative request's same-origin `/preview/<port>/` referrer. Since
+  ADR-0690 the map drops only clients that are gone.
 
 ## Cited ADRs and references
 

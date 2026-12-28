@@ -13,8 +13,7 @@
  *
  * Window now routes by `port` for falsy-clientId preview traffic (ADR-0160): a
  * unique ready window that advertised the port wins; multiple ready windows for
- * the same port -> 503 isolation (symmetric with the worker `(ownerToken, port)`
- * scoping). A window advertising NO ports keeps the legacy ready-window fallback
+ * the same port -> 503 isolation. A window advertising NO ports keeps the legacy ready-window fallback
  * — for no-clientId preview traffic (`''`/`null` sentinels) the binding prefers
  * an already-ready window over an unready first match (ADR-0031, ADR-0040,
  * ADR-0125).
@@ -22,7 +21,7 @@
  * Anti-hijack (ADR-0160): a previewed app's window is a SW-served preview
  * document; its `rifty:preview:ready`/`goodbye` frames are rejected (via
  * `isUntrustedSource`) so it cannot claim the bridge. Keyed on the SW-served-nav
- * fact, not `client.url`, so `history.pushState` cannot defeat it.
+ * fact and the client's creation URL, so `history.pushState` cannot defeat it.
  *
  * - ADR-0031 — prefer `event.resultingClientId`/`event.clientId`.
  * - ADR-0040 — owner-fallback rules pinned by `SW_ROUTING_VERSION`.
@@ -53,13 +52,21 @@ import {
 export interface FirstWindowOwnerBindingOptions {
   readonly resolver?: PreviewOwnerResolver;
   readonly logger?: ReadyClientsLogger;
-  readonly isUntrustedSource?: (id: string) => boolean;
+  readonly isUntrustedSource?: (id: string, url?: string) => boolean | Promise<boolean>;
+  /**
+   * The SW has just restarted. A window has a bridge per port and each names its own once a second:
+   * a port not named yet is not one nobody serves.
+   */
+  readonly isSettling?: () => boolean;
 }
 
 export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
   readonly #resolver: PreviewOwnerResolver;
   readonly #logger: ReadyClientsLogger | undefined;
-  readonly #isUntrustedSource: ((id: string) => boolean) | undefined;
+  readonly #isUntrustedSource:
+    | ((id: string, url?: string) => boolean | Promise<boolean>)
+    | undefined;
+  readonly #isSettling: (() => boolean) | undefined;
   readonly #readiness = new WeakMap<ServiceWorkerGlobalScope, ReadinessSignal>();
   readonly #registries = new WeakMap<ServiceWorkerGlobalScope, ReadyClientsRegistry>();
 
@@ -67,6 +74,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     this.#resolver = opts.resolver ?? new FirstWindowOwnerResolver();
     this.#logger = opts.logger;
     this.#isUntrustedSource = opts.isUntrustedSource;
+    this.#isSettling = opts.isSettling;
   }
 
   async resolveOwner(
@@ -75,7 +83,41 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     clientId: string | null,
     port: number,
   ): Promise<Client | null> {
-    const owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    for (;;) {
+      const owner = await this.#resolveNow(scope, request, clientId, port);
+      // A Worker of the host asks for itself: it serves no port (ADR-0123).
+      if (owner && 'type' in owner && owner.type !== 'window') return null;
+      if (owner || !this.#isSettling?.()) return owner;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async ownsTogether(
+    scope: ServiceWorkerGlobalScope,
+    ownerId: string,
+    port: number,
+    other: number,
+  ): Promise<boolean> {
+    for (;;) {
+      const owns = this.#registries.get(scope)?.clientOwnsTogether(ownerId, port, other) ?? false;
+      if (owns || !this.#isSettling?.()) return owns;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async #resolveNow(
+    scope: ServiceWorkerGlobalScope,
+    request: Request,
+    clientId: string | null,
+    port: number,
+  ): Promise<Client | null> {
+    let owner = await this.#resolver.resolveOwner(scope, request, clientId);
+    // The first window may be the program's page: it is listed first when it has the focus.
+    if (!clientId && owner && (await this.#isUntrusted(owner))) {
+      const host = await this.#hostWindow(scope);
+      if (!host) return owner; // never ready: no window of the host is left to wait for
+      owner = host;
+    }
     const registry = this.#registries.get(scope);
     if (clientId || !owner) {
       if (
@@ -111,8 +153,18 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
           (!('type' in candidate) || candidate.type === 'window') &&
           readiness.isReady(candidate.id) &&
           !registry?.clientAdvertisedPorts(candidate.id),
-      ) as Client | undefined) ?? owner
+      ) as Client | undefined) ?? (this.#isSettling?.() ? null : owner)
     );
+  }
+
+  #isUntrusted(client: Client): boolean | Promise<boolean> {
+    return this.#isUntrustedSource?.(client.id, client.url) ?? false;
+  }
+
+  async #hostWindow(scope: ServiceWorkerGlobalScope): Promise<Client | null> {
+    for (const client of await scope.clients.matchAll({ type: 'window' }))
+      if (!(await this.#isUntrusted(client))) return client;
+    return null;
   }
 
   // ADR-0160: which ready windows advertised `port`. 'unique' carries the only
@@ -167,16 +219,20 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       if (!sourceId) return;
       // ADR-0160 anti-hijack: reject ready AND goodbye from SW-served
       // preview-document clients — a previewed app must not claim the bridge.
-      if (this.#isUntrustedSource?.(sourceId)) {
-        if (!authWarned.has(sourceId)) {
-          authWarned.add(sourceId);
-          logger?.warn(
-            `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`,
-          );
+      const settle = (untrusted: boolean | undefined): void => {
+        if (!untrusted) {
+          registry.handleMessage(sourceId, data);
+          return;
         }
-        return;
-      }
-      registry.handleMessage(sourceId, data);
+        if (authWarned.has(sourceId)) return;
+        authWarned.add(sourceId);
+        logger?.warn(
+          `[rifty/service-worker] rejected preview handshake from preview-document client ${sourceId} (anti-hijack)`,
+        );
+      };
+      const untrusted = this.#isUntrustedSource?.(sourceId, source?.url);
+      if (untrusted instanceof Promise) ev.waitUntil(untrusted.then(settle));
+      else settle(untrusted);
     };
 
     scope.addEventListener('message', messageHandler);
@@ -184,7 +240,6 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     const readiness: ReadinessSignal = {
       isReady: (id): boolean => registry.isReady(id),
       isMismatched: (id): boolean => registry.isMismatched(id),
-      ownerToken: (id): string | undefined => registry.ownerToken(id),
       // Returns the registry promise directly — simplest form. The old
       // fixed-microtask-turn invariant is dropped (ADR-0125): handshake tests
       // flush a turn budget, not an exact count, so wrapper unwrap ticks are
@@ -194,7 +249,7 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
       // arrives as a goodbye, which {@link createReadyClientsRegistry}
       // surfaces as `'timeout'` for backward compat. The contract reserves
       // `'gone'` for explicit owner-departed signals, which the window binding
-      // can never distinguish from a plain timeout. Worker bindings do emit it.
+      // can never distinguish from a plain timeout.
       waitForReady: (id, timeoutMs): Promise<'ready' | 'timeout' | 'mismatch' | 'gone'> =>
         registry.waitForReady(id, timeoutMs),
       nextRequestId: (): number => registry.nextRequestId(),

@@ -1,6 +1,7 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
-import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
+import type { RuntimeEvent } from './runtime-event.ts';
+export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
 import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
 import {
@@ -26,11 +27,10 @@ import {
 import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
+  FsChange,
   FsOperation,
   FsRequest,
   FsResult,
-  SerializedRuntimeError,
-  TelemetrySnapshot,
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
   ToolchainCommandInput,
@@ -39,7 +39,6 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
-  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -68,18 +67,8 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly httpRegistry?: string;
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
+    readonly onPorts?: (ports: readonly number[]) => void;
   };
-
-export type RuntimeEvent =
-  | RuntimeProgressEvent
-  | { readonly type: 'ready' }
-  | { readonly type: 'stdout'; readonly chunk: string }
-  | { readonly type: 'stderr'; readonly chunk: string }
-  | { readonly type: 'result'; readonly result: EvalResult }
-  | { readonly type: 'exit'; readonly reason: 'reset' | 'error' }
-  /** Divergence / NotImplemented telemetry snapshot from the worker (T15) — the
-   * playground divergence panel (T16) subscribes via {@link RuntimeController.on}. */
-  | { readonly type: 'diagnostic'; readonly payload: TelemetrySnapshot };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
  * process.cwd() (initially `/workspace`). */
@@ -141,6 +130,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
+  /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned fs only. */
+  close(): RuntimeFs;
 }
 
 interface PendingEval {
@@ -194,6 +185,7 @@ function createRuntimeController(
   const startupTimeoutMs = startup.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;
+  let closed = false; // close(): every caller sees the Worker gone
   let pageMemory: PageMemory | undefined;
   let childWorkerUrl = opts.workerUrl;
   let nextId = 1;
@@ -216,9 +208,9 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
+  const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, times);
+    activationState = applyRecoveryFsOperation(known, operation, changed);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -260,8 +252,8 @@ function createRuntimeController(
     }
   }
 
-  function send(message: ToolchainHostMessage): void {
-    if (!worker) throw new Error('Runtime is not running');
+  function send(message: ToolchainHostMessage, through = false): void {
+    if (!worker || (closed && !through)) throw new Error('Runtime is not running');
     // An eval queued before ready must carry its own snapshot.
     if (!ready && message.type === 'eval' && pageMemory !== undefined) {
       worker.postMessage({ ...message, pageMemory });
@@ -277,8 +269,11 @@ function createRuntimeController(
     return err;
   }
 
-  function deserializeError(error: SerializedRuntimeError): RuntimeError {
-    return deserializeRuntimeError(error);
+  // Typed like the crash/reset rejections (the bare send() throw is name 'Error').
+  function notRunning(): Promise<never> {
+    const err = workerTerminatedError('Runtime is not running');
+    err.code = 'RUNTIME_NOT_RUNNING';
+    return Promise.reject(err);
   }
 
   function rejectPendingRequests(err: unknown): void {
@@ -296,19 +291,13 @@ function createRuntimeController(
     rejectPendingRequests(err);
   }
 
-  function requestFs(request: FsRequest): Promise<FsResult> {
-    // Typed like the crash/reset rejections so consumers can branch on
-    // err.name/err.code uniformly (the bare send() throw is name 'Error').
-    if (!worker) {
-      const err = workerTerminatedError('Runtime is not running');
-      err.code = 'RUNTIME_NOT_RUNNING';
-      return Promise.reject(err);
-    }
+  function requestFs(request: FsRequest, through = false): Promise<FsResult> {
+    if (!worker || (closed && !through)) return notRunning();
     const promise = new Promise<FsResult>((resolve, reject) => {
       pendingRequests.set(request.id, { kind: 'fs', resolve, reject });
     });
     try {
-      send({ type: 'fs', request });
+      send({ type: 'fs', request }, through);
     } catch (err) {
       pendingRequests.delete(request.id);
       return Promise.reject(err);
@@ -320,11 +309,7 @@ function createRuntimeController(
     request: ToolchainRequest,
     observer?: RuntimeCommandObserver,
   ): Promise<ToolchainResult> {
-    if (!worker) {
-      const err = workerTerminatedError('Runtime is not running');
-      err.code = 'RUNTIME_NOT_RUNNING';
-      return Promise.reject(err);
-    }
+    if (!worker || closed) return notRunning();
     const promise = new Promise<ToolchainResult>((resolve, reject) => {
       pendingRequests.set(request.id, {
         kind: 'toolchain',
@@ -345,7 +330,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) recordFsOperation(operation, result.times);
+    if (result.ok) recordFsOperation(operation, result.changed);
     return result;
   });
 
@@ -422,9 +407,13 @@ function createRuntimeController(
           terminateToolchainPeer(
             msg.error === undefined
               ? workerTerminatedError('Toolchain Worker closed')
-              : deserializeError(msg.error),
+              : deserializeRuntimeError(msg.error),
           );
-          emit({ type: 'exit', reason: 'error' });
+          emit(
+            msg.exitCode === undefined
+              ? { type: 'exit', reason: 'error' }
+              : { type: 'exit', reason: 'exited', exitCode: msg.exitCode },
+          );
           break;
         }
         case 'stdout':
@@ -450,6 +439,9 @@ function createRuntimeController(
           }
           break;
         }
+        case 'toolchain-ports':
+          if (!closed) opts.onPorts?.(msg.ports);
+          break;
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
@@ -490,9 +482,7 @@ function createRuntimeController(
       if (worker !== peer) return;
       // This controller owns the crash; do not rethrow it into the creator.
       event.preventDefault();
-      // Reject every in-flight eval so callers see the failure instead of
-      // hanging forever. Match Node's pattern: synthesise an Error with a
-      // stable `code` so callers can branch on it.
+      // Every in-flight call rejects, with a stable `code` to branch on.
       const crash = Object.assign(new Error(`Worker crashed: ${event.message}`), {
         code: 'WORKER_CRASHED',
       });
@@ -605,7 +595,7 @@ function createRuntimeController(
             };
     await toolchainReady;
     const result = await requestToolchain(request);
-    if (!result.ok) throw deserializeError(result.error);
+    if (!result.ok) throw deserializeRuntimeError(result.error);
     const value = exactInput(result.value, ['activationState'], `toolchain ${op} response`);
     activationState = validateActivationState(
       value.activationState,
@@ -629,7 +619,7 @@ function createRuntimeController(
       };
       if (!result.ok) {
         if (result.requiresTermination === true) discard();
-        throw deserializeError(result.error);
+        throw deserializeRuntimeError(result.error);
       }
       const label = 'toolchain run-bin response';
       let exitCode: number;
@@ -656,7 +646,7 @@ function createRuntimeController(
       const validated = validateStartBinRequest(input);
       await toolchainReady;
       const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
-      if (!result.ok) throw deserializeError(result.error);
+      if (!result.ok) throw deserializeRuntimeError(result.error);
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
       if (value.port !== validated.port) {
         throw new Error('Invalid toolchain start-bin response');
@@ -668,7 +658,7 @@ function createRuntimeController(
   return {
     ...controller,
     connectChildProcesses(endpoint, port) {
-      if (worker === null) throw new Error('toolchain Worker is unavailable');
+      if (worker === null || closed) throw new Error('toolchain Worker is unavailable');
       worker.postMessage({ type: 'no-coi-child-fs-connect', endpoint, workerUrl: childWorkerUrl }, [
         port,
       ]);
@@ -676,7 +666,7 @@ function createRuntimeController(
     installProgram() {
       // The deadline counts from the Worker's start, as the handshake's does.
       const withinMs = Math.max(0, startupTimeoutMs - (performance.now() - startedAt));
-      worker?.postMessage({ type: 'toolchain-program', withinMs } satisfies ToolchainHostMessage);
+      if (worker !== null && !closed) send({ type: 'toolchain-program', withinMs });
     },
     async reset() {
       throw new NotImplementedError(
@@ -700,10 +690,10 @@ function createRuntimeController(
           op: 'project-fs',
           input: { project, request: { ...scoped, id } },
         });
-        if (!result.ok) throw deserializeError(result.error);
+        if (!result.ok) throw deserializeRuntimeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.changed);
         return result.value.fsResult;
       });
     },
@@ -712,7 +702,7 @@ function createRuntimeController(
       const id = nextId++;
       const result = requestToolchain({ id, op: 'command', input: validated }, observer).then(
         (reply) => {
-          if (!reply.ok) throw deserializeError(reply.error);
+          if (!reply.ok) throw deserializeRuntimeError(reply.error);
           if (reply.value === undefined || !('command' in reply.value))
             throw new Error('Invalid command response');
           if (reply.value.activationState !== undefined)
@@ -752,6 +742,12 @@ function createRuntimeController(
     snapshotResidentRequest() {
       return residentRequest;
     },
+    close() {
+      rejectPendingCalls(workerTerminatedError('Worker was disposed'));
+      closed = true;
+      handlers.clear();
+      return createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
+    },
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
       const backend = await toolchainReady;
@@ -760,7 +756,7 @@ function createRuntimeController(
           ? { ...validated, files: [] }
           : validated;
       const result = await requestToolchain({ id: nextId++, op: 'restore', input });
-      if (!result.ok) throw deserializeError(result.error);
+      if (!result.ok) throw deserializeRuntimeError(result.error);
       activationState = Object.freeze({ ...validated, vfsBackend: backend });
     },
   };

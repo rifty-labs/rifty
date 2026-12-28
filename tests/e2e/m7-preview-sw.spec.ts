@@ -94,6 +94,16 @@ test.describe('M7 — HTTP through the Service Worker preview bridge', () => {
     });
     await expect(frame.locator('.file-list li').first()).toBeVisible();
 
+    // The page sees its own address (ADR-0690); Reload finds the server again from wherever it went.
+    const root = frame.locator(':root');
+    expect(await root.evaluate(() => location.pathname)).toBe('/');
+    await root.evaluate(() => history.pushState(null, '', '/elsewhere'));
+    await page.getByRole('button', { name: 'Reload preview' }).click();
+    // Reload makes the frame anew: this assertion asks again when the document it reads goes away (#1806).
+    await expect(root).toHaveJSProperty('ownerDocument.location.pathname', '/');
+    await expect(frame.locator('.workspace-shell h1')).toHaveText('Workspace anatomy');
+    await expect(page.getByTestId('preview')).toContainText('LIVE');
+
     // A raw-JSON-as-ESM regression surfaces as a SyntaxError inside the iframe.
     expect(pageErrors.join('\n')).not.toMatch(/Unexpected token|SyntaxError/);
   });

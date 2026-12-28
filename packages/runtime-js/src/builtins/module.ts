@@ -56,6 +56,8 @@ export interface ModuleBinding {
   createRequire(from: string): RequireFn;
   /** Node's loading members, from their file (`hooked-loading.ts`): a call reads it. */
   loading(): LoadingMembers;
+  /** Holds Node's `requireDepth`. */
+  readonly stats?: { depth: number };
   /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
   importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
@@ -246,7 +248,13 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   const requireDefault = function (this: ModuleInstance, id: string): unknown {
     validators.validateString(id, 'id');
     if (id === '') throw invalidArgValue('id', id, 'must be a non-empty string');
-    return M._load(id, this, false, undefined);
+    const { stats } = binding;
+    if (stats) stats.depth++;
+    try {
+      return M._load(id, this, false, undefined);
+    } finally {
+      if (stats) stats.depth--;
+    }
   };
   /** Node's own, `length` included. */
   const late = <K extends keyof LoadingMembers>(name: K, length: number): LoadingMembers[K] =>

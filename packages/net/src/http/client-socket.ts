@@ -17,9 +17,9 @@ import {
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
-import { type PortRegistration, registrations } from '../port-registrations.ts';
+import { AbortController } from '@riftydev/io/internal/web-classes';
+import { clientConnections, loopTurn } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
@@ -97,7 +97,7 @@ export function peerEOF(socket: Duplex): void {
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  setTimeout(() => deferTask(run), 0);
+  loopTurn(() => deferTask(run));
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
@@ -113,11 +113,11 @@ export function handleCompletion(run: () => void): void {
 export class HttpSocketStream extends Duplex {
   override _read(): void {}
 
-  override write(..._args: unknown[]): never {
+  override write(..._args: unknown[]): boolean {
     throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
   }
 
-  override end(..._args: unknown[]): never {
+  override end(..._args: unknown[]): this {
     throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
   }
 }
@@ -131,9 +131,8 @@ interface Target {
 export class ClientSocket extends HttpSocketStream {
   readonly #target: Target | undefined;
 
-  constructor(target?: Target) {
-    const options = { allowHalfOpen: true, emitClose: false };
-    super(options);
+  constructor(target?: Target, options: object = { allowHalfOpen: true }) {
+    super({ ...options, emitClose: false } as object);
     this.#target = target;
   }
 
@@ -149,10 +148,10 @@ export class ClientSocket extends HttpSocketStream {
       return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
-  readonly remoteAddress: string | undefined = undefined;
-  readonly remotePort: number | undefined = undefined;
-  readonly localAddress: string | undefined = undefined;
-  readonly localPort: number | undefined = undefined;
+  declare readonly remoteAddress?: string;
+  declare readonly remotePort?: number;
+  declare readonly localAddress?: string;
+  declare readonly localPort?: number;
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
@@ -163,6 +162,7 @@ export class ClientSocket extends HttpSocketStream {
   timeout = 0;
   readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
+  readonly #open = { timed: false };
   #expire = (): void => {};
   /** Its handle calls back in the store of the request it carries, not of who destroys it. */
   #frame = asyncContext.c;
@@ -188,6 +188,7 @@ export class ClientSocket extends HttpSocketStream {
     }
     this.#expire = bindFrame(() => {
       this.#timer = undefined;
+      this.#open.timed = false;
       this.emit('timeout');
     });
     this.activity();
@@ -210,16 +211,23 @@ export class ClientSocket extends HttpSocketStream {
    */
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     this.connecting = false;
+    clientConnections.delete(this.#open);
     this.#clear();
     this.#exchange.abort();
     this.#error = err;
     cb(err);
-    const closed = () => responseTick(() => this.emit('close', !!err));
+    if (this.retired) return;
+    const closed = () => responseTick(() => this.retired || this.emit('close', !!err));
     runInFrame(this.#frame, handleCompletion, undefined, [closed]);
   }
 
+  /** Its process is over: it closes, and tells nobody. */
+  get retired(): boolean {
+    return false;
+  }
+
   // The socket shutdown completes after the response's close tick.
-  override _final(cb: () => void): void {
+  override _final(cb: (err?: Error) => void): void {
     runInFrame(this.#frame, handleCompletion, undefined, [cb]);
   }
 
@@ -227,8 +235,9 @@ export class ClientSocket extends HttpSocketStream {
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      (Duplex.prototype.end as () => void).call(this);
+      // First: what the request holds still goes out.
       this.#onWritableEnd?.();
+      (Duplex.prototype.end as () => void).call(this);
     }
     if (this.writableFinished) this.destroy();
     else this.once('finish', () => this.destroy());
@@ -243,6 +252,12 @@ export class ClientSocket extends HttpSocketStream {
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
     this.#timer?.ref?.();
+    clientConnections.add(this.#open);
+  }
+
+  /** Its request is over: Node's goes to the next request, to the pool, where it holds nothing, or to an upgrade. */
+  idle(): void {
+    clientConnections.delete(this.#open);
   }
 
   /**
@@ -271,13 +286,15 @@ export class ClientSocket extends HttpSocketStream {
     this.#clear();
     if (this.timeout === 0 || this.destroyed) return;
     this.#timer = setTimeout(this.#expire, this.timeout);
-    // A factory can throw or decline the socket before assignment.
-    if (this.#target && !this.used) this.#timer.unref?.();
+    // Node's timer never holds the process; a request's does here, for its transport.
+    if (!this.used) this.#timer.unref?.();
+    this.#open.timed = true;
   }
 
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#open.timed = false;
   }
 }
 
@@ -296,55 +313,3 @@ export class TlsExchange extends ClientSocket {
 }
 
 export { responseTick };
-
-/** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
-export class DirectSocket extends ClientSocket {
-  readonly #registration: PortRegistration;
-  readonly #port: number;
-
-  constructor(port: number, registration: PortRegistration) {
-    super();
-    this.#port = port;
-    this.#registration = registration;
-    this.connecting = true;
-  }
-
-  route() {
-    if (registrations.get(this.#port) !== this.#registration) return;
-    return { kind: 'local' as const, port: this.#port };
-  }
-
-  // No TCP or fetch on a same-realm connection. Only Node's delay coercion is observable.
-  override setNoDelay(_enable?: unknown): this {
-    return this;
-  }
-
-  override setKeepAlive(_enable?: unknown, initialDelay?: unknown): this {
-    void ((initialDelay as number) / 1000);
-    return this;
-  }
-
-  #raw(member: string): never {
-    if (!this.used) this.destroy();
-    throw new ConnectRefusal(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes');
-  }
-
-  override read(size?: number): null {
-    // Node has no buffered input before the connection opens.
-    if (this.connecting) return null;
-    // peerEOF calls read(0). Generated flow() also calls read() while draining the FIN.
-    if (size === 0 || (size === undefined && this._readableState.flowing)) {
-      super.read(size);
-      return null;
-    }
-    return this.#raw('read');
-  }
-
-  override write(..._args: unknown[]): never {
-    return this.#raw('write');
-  }
-
-  override end(..._args: unknown[]): never {
-    return this.#raw('end');
-  }
-}

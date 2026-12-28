@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, base, both, load, native, root, save } from './_host-git.ts';
 
 beforeAll(() => {
@@ -194,6 +195,18 @@ it('the host is asked for no write to the repository around', async () => {
   for (const line of ['git branch -d merged', 'git add .', 'git reset --hard', 'git pull'])
     expect(await shell.run(line)).toMatchObject({ exitCode: 128, stdout: '' });
   expect(asked).toEqual([]);
+});
+
+it.runIf(gitHttpBackendAvailable())('ls-remote with an address needs no repository', async () => {
+  const { server, port } = await startGitServer(root);
+  try {
+    const { out } = native(base, ['ls-remote', join(root, 'lib-origin/.git')]);
+    const line = `git ls-remote http://localhost:${port}/lib-origin/.git`;
+    for (const cwd of ['lib', 'wt/deep'])
+      expect(await inside(cwd, line)).toMatchObject({ exitCode: 0, stdout: out, stderr: '' });
+  } finally {
+    server.close();
+  }
 });
 
 describe('a .git that names no repository is as git has it', () => {

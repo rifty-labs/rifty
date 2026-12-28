@@ -65,7 +65,12 @@ export function createRequireResolve(
       return seams.hooks.loading.requireResolve(request, parent, options);
     if (isLoaderBuiltin(request)) return request;
     const { resolver } = seams;
-    const target = resolver.resolvePath(request, { fromFile: from, esm: false });
+    const target = resolver.resolvePath(request, {
+      fromFile: from,
+      esm: false,
+      byModule: true,
+      requiredBy: parent,
+    });
     if (target.kind === 'builtin') return target.id;
     // A file already loaded under it is not read again (Node's cache wins).
     return target.canonical ? target.path : resolver.readResolved(target.path).id;

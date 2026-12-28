@@ -23,7 +23,13 @@ import {
 } from './internal/sandbox-toolchain-realm.ts';
 import { composeRuntimeWorkerFs } from './internal/worker-fs-composition.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
-import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
+import {
+  type EvalRequest,
+  type EvalResult,
+  type HostMessage,
+  PROGRAM_DIRS,
+  type ToolchainWorkerMessage,
+} from './protocol.ts';
 import type { RuntimeProgram } from './runtime-program.ts';
 import {
   checkedRuntimeFsFlush,
@@ -51,7 +57,7 @@ export {
   invalidateRuntimeWorkerModules,
   setRuntimeWorkerFsComposition,
 } from './internal/worker-fs-composition.ts';
-export { SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
+export { PROGRAM_DIRS, SANDBOX_TOOLCHAIN_PROTOCOL } from './protocol.ts';
 export { checkedRuntimeFsFlush, handleWorkerFsRequest, serializeRuntimeError };
 
 type RuntimeHostMessage = (HostMessage | { type: 'page-memory' }) & {
@@ -79,6 +85,8 @@ export type RuntimeProgramSource =
 export function bootRuntimeWorker(
   source: RuntimeProgramSource,
   opfs: OpfsStorage | undefined,
+  /** What root fs works on beside a project command; `undefined` when none runs. */
+  besideCommand: () => ReturnType<typeof syncMirror> | undefined = () => undefined,
 ): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
@@ -121,9 +129,8 @@ export function bootRuntimeWorker(
     return loading;
   };
 
-  function post(msg: ToolchainWorkerMessage): void {
-    self.postMessage(msg);
-  }
+  // Taken now: a program's realm has no `postMessage` (ADR-0675).
+  const post: (msg: ToolchainWorkerMessage) => void = self.postMessage.bind(self);
 
   // Post a `diagnostic` telemetry snapshot only when it CHANGED since the last
   // post (T15) — keeps the cadence non-spammy. JSON identity is the cheap
@@ -178,6 +185,7 @@ export function bootRuntimeWorker(
         opfs,
         startup.storage ?? (isSandboxToolchainRealm() ? { persistence: 'preferred' } : undefined),
         (event) => post({ type: 'progress', operation: 'boot', ...event }),
+        PROGRAM_DIRS,
       );
       backend = initialized.backend;
       reason = initialized.reason;
@@ -205,6 +213,15 @@ export function bootRuntimeWorker(
 
     if (backend === 'memory')
       post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
+
+    for (const dir of PROGRAM_DIRS) {
+      try {
+        if (!syncMirror().statSyncOrNull(dir)?.isDirectory) syncMirror().mkdirSync(dir, {});
+      } catch {
+        // Saved bytes in its place stay the user's: the sandbox opens, so they can be moved.
+        post({ type: 'stderr', chunk: `[rifty] ${dir} is not a directory\n` });
+      }
+    }
 
     // Preload the QuickJS WASM engine into the boot promise (ADR-0142) so a
     // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready
@@ -258,9 +275,15 @@ export function bootRuntimeWorker(
     // Owned when it arrived: a later op that claims the realm while this waits does not refuse it.
     const owned = isSandboxToolchainResidentTransitionActive();
     await evalTurn();
+    const beside = besideCommand();
+    const fs = beside ?? syncMirror();
+    // The command's `require` keeps what it loaded, as in Node; its end drops the cache.
+    const invalidate = () => {
+      if (beside === undefined) program?.invalidate();
+    };
     switch (msg.type) {
       case 'load-fixture': {
-        if (owned) {
+        if (owned && beside === undefined) {
           post({
             type: 'stderr',
             chunk:
@@ -272,12 +295,14 @@ export function bootRuntimeWorker(
         // Route writes through the active mirror (ADR-0072) so saves land on the
         // wired backend, not a dead memory instance (`loadFixture` is optional on
         // FsSync; memory + OPFS both provide it).
-        const mirror = syncMirror();
-        if (typeof mirror.loadFixture === 'function') {
-          mirror.loadFixture(msg.files);
+        try {
+          fs.loadFixture?.(msg.files);
+        } catch (error) {
+          // Its own answer (the call has none): thrown here, it would end the program that runs.
+          post({ type: 'stderr', chunk: `runtime.writeFile: ${String(error)}\n` });
         }
         // No program yet: no module cache to drop.
-        program?.invalidate();
+        invalidate();
         break;
       }
       case 'eval': {
@@ -316,7 +341,7 @@ export function bootRuntimeWorker(
         break;
       }
       case 'fs': {
-        if (owned) {
+        if (owned && beside === undefined) {
           post({
             type: 'fs-result',
             result: {
@@ -331,10 +356,10 @@ export function bootRuntimeWorker(
           break;
         }
         const result = await handleWorkerFsRequest(msg.request, {
-          fs: syncMirror(),
-          invalidate: () => program?.invalidate(),
+          fs,
+          invalidate,
           flush: flushWorkerFs,
-          times: isSandboxToolchainRealm(),
+          changes: isSandboxToolchainRealm(),
         });
         post({ type: 'fs-result', result });
         break;

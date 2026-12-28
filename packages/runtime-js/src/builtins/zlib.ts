@@ -5,24 +5,33 @@ import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/from-file.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
+import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts';
 
 const { add, delete: remove } = Set.prototype;
 const { apply } = Reflect;
 
-const classes = ['Deflate', 'Inflate', 'DeflateRaw', 'InflateRaw', 'Gzip', 'Gunzip', 'Unzip'];
-const gaps: [string, string][] = [];
-for (const codec of ['brotli', 'zstd']) {
-  for (const direction of ['Compress', 'Decompress']) {
-    const method = codec + direction;
-    const stream = method[0]!.toUpperCase() + method.slice(1);
-    for (const name of [method, `${method}Sync`, stream, `create${stream}`])
-      gaps.push([name, codec]);
-  }
-}
+const classes = [
+  'Deflate',
+  'Inflate',
+  'DeflateRaw',
+  'InflateRaw',
+  'Gzip',
+  'Gunzip',
+  'Unzip',
+  'BrotliCompress',
+  'BrotliDecompress',
+];
+const gaps: string[] = [];
+for (const direction of ['Compress', 'Decompress'])
+  gaps.push(
+    `zstd${direction}`,
+    `zstd${direction}Sync`,
+    `Zstd${direction}`,
+    `createZstd${direction}`,
+  );
 
 function work(run: () => void) {
-  const id = setImmediate(run);
+  const id = queueRequestTurn(run);
   return () => clearImmediate(id);
 }
 
@@ -57,22 +66,27 @@ function deliver(complete: () => void) {
   }
 }
 
-function ceiling(name: string, codec: string) {
+function ceiling(name: string) {
   // biome-ignore lint/complexity/useArrowFunction: constructed classes must throw the named gap too.
   return function () {
     throw new NotImplementedError(
       `zlib.${name}`,
-      `${codec} not implemented yet; node:zlib has no working alternative`,
+      'zstd not implemented yet; node:zlib has no working alternative',
     );
   };
 }
 
-/** `node:zlib` of a process: Node's lib/zlib.js on its stream core (`core`) and the wasm engine. */
+/** `node:zlib` of a process: Node's lib/zlib.js on its stream core (`core`) and the wasm engines. */
 export default function zlibModule(core: NodeZlibCore, owner?: SameRealmCallbacks) {
   const completion = turn(owner, queueIoCompletion);
+  const { symbols } = core.load('internal/async_hooks') as { symbols: { owner_symbol: symbol } };
   const zlib = createNodeZlib(
     core,
-    createNodeZlibBinding(turn(owner, work), (cb) => completion(() => deliver(cb))),
+    createNodeZlibBinding(
+      turn(owner, work),
+      (cb) => completion(() => deliver(cb)),
+      symbols.owner_symbol,
+    ),
     primordials,
   );
   for (let i = 0; i < classes.length; i++) {
@@ -84,9 +98,9 @@ export default function zlibModule(core: NodeZlibCore, owner?: SameRealmCallback
   }
   for (let i = 0; i < gaps.length; i++) {
     const gap = gaps[i]!;
-    primordials.ObjectDefineProperty(zlib, gap[0], {
+    primordials.ObjectDefineProperty(zlib, gap, {
       __proto__: null,
-      value: ceiling(gap[0], gap[1]),
+      value: ceiling(gap),
     } as PropertyDescriptor);
   }
   return zlib;

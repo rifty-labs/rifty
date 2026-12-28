@@ -1,3 +1,11 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
+import {
+  SW_FRAME_VERSION,
+  SW_PREVIEW_GOODBYE,
+  SW_PREVIEW_READY,
+  SW_ROUTING_VERSION,
+} from '../src/protocol.ts';
 /**
  * Tests for the SW-side state machine of the preview-bridge handshake
  * (`rifty:preview:ready`). Covers: pre-handshake queuing, post-handshake
@@ -7,14 +15,7 @@
  * that owns the fetch + message handlers and an internal ready-clients
  * registry.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type MessageHandlerHooks, createPreviewInterceptor } from '../src/preview-bridge.ts';
-import {
-  SW_FRAME_VERSION,
-  SW_PREVIEW_GOODBYE,
-  SW_PREVIEW_READY,
-  SW_ROUTING_VERSION,
-} from '../src/protocol.ts';
+import { memoryCaches } from './memory-caches.ts';
 
 interface MockClient {
   id: string;
@@ -81,6 +82,7 @@ function dispatchFetchEvent(
     request,
     clientId: clientId ?? '',
     resultingClientId: resultingClientId ?? '',
+    waitUntil: () => {},
     respondWith(p: Promise<Response>): void {
       response = p;
     },
@@ -92,6 +94,7 @@ function dispatchFetchEvent(
 function makeMockScope(clients: MockClient[]): MockScope {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   return {
+    caches: memoryCaches(),
     clients: {
       matchAll: vi.fn(async () => clients),
       get: vi.fn(async (id: string) => clients.find((c) => c.id === id)),
@@ -116,14 +119,14 @@ function makeMockScope(clients: MockClient[]): MockScope {
     },
     postMessage(data, source): void {
       const messageListeners = listeners.message ?? [];
-      const event = { data, source };
+      const event = { data, source, waitUntil: () => {} };
       for (const fn of messageListeners) fn(event);
     },
   };
 }
 
 async function flushPreviewDispatch(): Promise<void> {
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     await Promise.resolve();
   }
 }
@@ -300,45 +303,6 @@ describe('SW-side handshake state machine', () => {
     replyPort.postMessage({ status: 200, statusText: 'OK', headers: {}, body: null });
     const response = await responsePromise;
     expect(response.status).toBe(200);
-    interceptor.teardown();
-  });
-
-  it('routes worker-owned ports directly to the Worker even when a window bridge is ready', async () => {
-    const windowClient = makeMockClient('window-A');
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([windowClient, workerClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ownerToken: 'owner-A',
-      },
-      windowClient,
-    );
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ports: [3000],
-        ownerToken: 'owner-A',
-      },
-      workerClient,
-    );
-    const responsePromise = scope.fetch('http://x/preview/3000/path', {
-      clientId: 'window-A',
-    });
-    await flushPreviewDispatch();
-    expect(windowClient.postMessage).not.toHaveBeenCalled();
-    expect(workerClient.postMessage).toHaveBeenCalledTimes(1);
-    const [, transfer] = workerClient.postMessage.mock.calls[0]!;
-    const replyPort = (transfer as MessagePort[])[0]!;
-    replyPort.postMessage({ status: 200, statusText: 'OK', headers: {}, body: null });
-    expect((await responsePromise).status).toBe(200);
     interceptor.teardown();
   });
 
@@ -612,163 +576,36 @@ describe('SW-side handshake state machine', () => {
     interceptor.teardown();
   });
 
-  it('does not let a Worker claim the same port for another window owner', async () => {
-    const windowA = makeMockClient('window-A');
-    const windowB = makeMockClient('window-B');
-    const workerB = makeMockClient('worker-B', 'worker');
-    const scope = makeMockScope([windowA, windowB, workerB]);
+  it('a Worker of the host serves no port: its own request gets 503 though it names the port', async () => {
+    const worker = makeMockClient('worker-A', 'worker');
+    const page = makeMockClient('page-A');
+    const scope = makeMockScope([worker, page]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ownerToken: 'owner-A',
-      },
-      windowA,
-    );
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ownerToken: 'owner-B',
-      },
-      windowB,
-    );
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ports: [3000],
-        ownerToken: 'owner-B',
-      },
-      workerB,
-    );
-
-    const responsePromise = scope.fetch('http://x/preview/3000/path', {
-      clientId: 'window-A',
-    });
-    await flushPreviewDispatch();
-
-    expect(workerB.postMessage).not.toHaveBeenCalled();
-    expect(windowA.postMessage).toHaveBeenCalledTimes(1);
-    const [, transfer] = windowA.postMessage.mock.calls[0]!;
-    const replyPort = (transfer as MessagePort[])[0]!;
-    replyPort.postMessage({ status: 200, statusText: 'OK', headers: {}, body: null });
-    expect((await responsePromise).status).toBe(200);
+    for (const client of [worker, page])
+      scope.postMessage(
+        {
+          type: SW_PREVIEW_READY,
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          ports: [3000],
+          ownerToken: 'owner-A',
+        },
+        client,
+      );
+    const response = await scope.fetch('http://x/preview/3000/path', { clientId: 'worker-A' });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe('No client to serve preview port 3000');
+    expect(worker.postMessage).not.toHaveBeenCalled();
+    expect(page.postMessage).not.toHaveBeenCalled();
     interceptor.teardown();
   });
 
-  it('falls back to the window bridge when no Worker owns the requested port', async () => {
-    const windowClient = makeMockClient('window-A');
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([windowClient, workerClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      windowClient,
-    );
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ports: [5173],
-        ownerToken: 'owner-A',
-      },
-      workerClient,
-    );
-    const responsePromise = scope.fetch('http://x/preview/3000/path', {
-      clientId: 'window-A',
-    });
-    await flushPreviewDispatch();
-    expect(workerClient.postMessage).not.toHaveBeenCalled();
-    expect(windowClient.postMessage).toHaveBeenCalledTimes(1);
-    const [, transfer] = windowClient.postMessage.mock.calls[0]!;
-    const replyPort = (transfer as MessagePort[])[0]!;
-    replyPort.postMessage({ status: 200, statusText: 'OK', headers: {}, body: null });
-    expect((await responsePromise).status).toBe(200);
-    interceptor.teardown();
-  });
-
-  it('does not treat an unclaimed Worker clientId as the window fallback owner', async () => {
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([workerClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ports: [5173],
-        ownerToken: 'owner-A',
-      },
-      workerClient,
-    );
-    const responsePromise = scope.fetch('http://x/preview/3000/path', {
-      clientId: 'worker-A',
-    });
-    await flushPreviewDispatch();
-    expect(workerClient.postMessage).not.toHaveBeenCalled();
-    expect((await responsePromise).status).toBe(503);
-    interceptor.teardown();
-  });
-
-  it('routes a copied top-level preview URL to the only Worker claiming that port', async () => {
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([workerClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-        ports: [5174],
-        ownerToken: 'owner-A',
-      },
-      workerClient,
-    );
-
-    const responsePromise = scope.fetch('http://x/preview/5174/', {
-      requestMode: 'navigate',
-      destination: 'document',
-      resultingClientId: 'preview-tab',
-    });
-    await flushPreviewDispatch();
-    expect(workerClient.postMessage).toHaveBeenCalledTimes(1);
-    const call = workerClient.postMessage.mock.calls[0]!;
-    const message = call[0] as { request?: { port: number; url: string } };
-    expect(message.request?.port).toBe(5174);
-    expect(message.request?.url).toBe('http://localhost:5174/');
-    const replyPort = (call[1] as MessagePort[])[0]!;
-    replyPort.postMessage({
-      status: 200,
-      statusText: 'OK',
-      headers: { 'content-type': 'text/html' },
-      body: new TextEncoder().encode('<div id="app">direct preview</div>'),
-    });
-    expect(await (await responsePromise).text()).toContain('direct preview');
-    interceptor.teardown();
-  });
-
-  it('routes copied top-level preview subresources to the only Worker claiming that port', async () => {
+  it('routes copied top-level preview subresources to the window that named that port', async () => {
     const previewTab = makeMockClient('preview-tab');
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([previewTab, workerClient]);
+    const page = makeMockClient('page-A');
+    const scope = makeMockScope([previewTab, page]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
@@ -780,7 +617,7 @@ describe('SW-side handshake state machine', () => {
         ports: [5174],
         ownerToken: 'owner-A',
       },
-      workerClient,
+      page,
     );
 
     const responsePromise = scope.fetch('http://x/preview/5174/src/main.js', {
@@ -790,8 +627,8 @@ describe('SW-side handshake state machine', () => {
     });
     await flushPreviewDispatch();
     expect(previewTab.postMessage).not.toHaveBeenCalled();
-    expect(workerClient.postMessage).toHaveBeenCalledTimes(1);
-    const call = workerClient.postMessage.mock.calls[0]!;
+    expect(page.postMessage).toHaveBeenCalledTimes(1);
+    const call = page.postMessage.mock.calls[0]!;
     const message = call[0] as { request?: { port: number; url: string } };
     expect(message.request?.port).toBe(5174);
     expect(message.request?.url).toBe('http://localhost:5174/src/main.js');
@@ -808,8 +645,8 @@ describe('SW-side handshake state machine', () => {
 
   it('routes preview-prefixed requests from a known top-level preview client even without destination', async () => {
     const previewTab = makeMockClient('preview-tab');
-    const workerClient = makeMockClient('worker-A', 'worker');
-    const scope = makeMockScope([previewTab, workerClient]);
+    const page = makeMockClient('page-A');
+    const scope = makeMockScope([previewTab, page]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
@@ -821,7 +658,7 @@ describe('SW-side handshake state machine', () => {
         ports: [5174],
         ownerToken: 'owner-A',
       },
-      workerClient,
+      page,
     );
 
     const documentResponse = scope.fetch('http://x/preview/5174/', {
@@ -830,7 +667,7 @@ describe('SW-side handshake state machine', () => {
       resultingClientId: 'preview-tab',
     });
     await flushPreviewDispatch();
-    let call = workerClient.postMessage.mock.calls[0]!;
+    let call = page.postMessage.mock.calls[0]!;
     let replyPort = (call[1] as MessagePort[])[0]!;
     replyPort.postMessage({
       status: 200,
@@ -847,8 +684,8 @@ describe('SW-side handshake state machine', () => {
     });
     await flushPreviewDispatch();
     expect(previewTab.postMessage).not.toHaveBeenCalled();
-    expect(workerClient.postMessage).toHaveBeenCalledTimes(2);
-    call = workerClient.postMessage.mock.calls[1]!;
+    expect(page.postMessage).toHaveBeenCalledTimes(2);
+    call = page.postMessage.mock.calls[1]!;
     const message = call[0] as { request?: { port: number; url: string } };
     expect(message.request?.port).toBe(5174);
     expect(message.request?.url).toBe('http://localhost:5174/src/main.js');
@@ -900,134 +737,6 @@ describe('SW-side handshake state machine', () => {
       body: new TextEncoder().encode('<div id="app">page proxy</div>'),
     });
     expect(await (await responsePromise).text()).toContain('page proxy');
-    interceptor.teardown();
-  });
-
-  it('does not route a copied top-level preview URL when multiple Workers claim the same port', async () => {
-    const workerA = makeMockClient('worker-A', 'worker');
-    const workerB = makeMockClient('worker-B', 'worker');
-    const scope = makeMockScope([workerA, workerB]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    for (const [worker, ownerToken] of [
-      [workerA, 'owner-A'],
-      [workerB, 'owner-B'],
-    ] as const) {
-      scope.postMessage(
-        {
-          type: SW_PREVIEW_READY,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          ports: [5174],
-          ownerToken,
-        },
-        worker,
-      );
-    }
-
-    const response = await scope.fetch('http://x/preview/5174/', {
-      requestMode: 'navigate',
-      destination: 'document',
-      resultingClientId: 'preview-tab',
-    });
-    expect(response.status).toBe(503);
-    expect(workerA.postMessage).not.toHaveBeenCalled();
-    expect(workerB.postMessage).not.toHaveBeenCalled();
-    interceptor.teardown();
-  });
-
-  it('does not route a copied top-level preview URL through an arbitrary ready window when multiple Workers claim the same port', async () => {
-    const previewTab = makeMockClient('preview-tab');
-    const pageA = makeMockClient('page-A');
-    const pageB = makeMockClient('page-B');
-    const workerA = makeMockClient('worker-A', 'worker');
-    const workerB = makeMockClient('worker-B', 'worker');
-    const scope = makeMockScope([previewTab, pageA, pageB, workerA, workerB]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    for (const [client, ownerToken, ports] of [
-      [pageA, 'owner-A', undefined],
-      [pageB, 'owner-B', undefined],
-      [workerA, 'owner-A', [5174]],
-      [workerB, 'owner-B', [5174]],
-    ] as const) {
-      scope.postMessage(
-        {
-          type: SW_PREVIEW_READY,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          ownerToken,
-          ...(ports ? { ports } : {}),
-        },
-        client,
-      );
-    }
-
-    const response = await scope.fetch('http://x/preview/5174/', {
-      requestMode: 'navigate',
-      destination: 'document',
-      resultingClientId: 'preview-tab',
-    });
-    expect(response.status).toBe(503);
-    expect(pageA.postMessage).not.toHaveBeenCalled();
-    expect(pageB.postMessage).not.toHaveBeenCalled();
-    expect(workerA.postMessage).not.toHaveBeenCalled();
-    expect(workerB.postMessage).not.toHaveBeenCalled();
-    interceptor.teardown();
-  });
-
-  it('keeps embedded iframe preview routing owner-scoped when multiple Workers claim the same port', async () => {
-    const pageA = makeMockClient('page-A');
-    const pageB = makeMockClient('page-B');
-    const workerA = makeMockClient('worker-A', 'worker');
-    const workerB = makeMockClient('worker-B', 'worker');
-    const iframe = makeMockClient('iframe-A');
-    const scope = makeMockScope([pageA, pageB, workerA, workerB, iframe]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    for (const [client, ownerToken, ports] of [
-      [pageA, 'owner-A', undefined],
-      [pageB, 'owner-B', undefined],
-      [workerA, 'owner-A', [5174]],
-      [workerB, 'owner-B', [5174]],
-    ] as const) {
-      scope.postMessage(
-        {
-          type: SW_PREVIEW_READY,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          ownerToken,
-          ...(ports ? { ports } : {}),
-        },
-        client,
-      );
-    }
-
-    const responsePromise = scope.fetch('http://x/preview/5174/', {
-      requestMode: 'navigate',
-      destination: 'iframe',
-      resultingClientId: 'iframe-A',
-    });
-    await flushPreviewDispatch();
-    expect(pageA.postMessage).not.toHaveBeenCalled();
-    expect(pageB.postMessage).not.toHaveBeenCalled();
-    expect(workerB.postMessage).not.toHaveBeenCalled();
-    expect(workerA.postMessage).toHaveBeenCalledTimes(1);
-    const call = workerA.postMessage.mock.calls[0]!;
-    const message = call[0] as { request?: { port: number; url: string } };
-    expect(message.request?.port).toBe(5174);
-    expect(message.request?.url).toBe('http://localhost:5174/');
-    const replyPort = (call[1] as MessagePort[])[0]!;
-    replyPort.postMessage({
-      status: 200,
-      statusText: 'OK',
-      headers: { 'content-type': 'text/html' },
-      body: new TextEncoder().encode('<div id="app">embedded</div>'),
-    });
-    expect(await (await responsePromise).text()).toContain('embedded');
     interceptor.teardown();
   });
 
@@ -1175,22 +884,26 @@ describe('SW-side handshake state machine', () => {
     interceptor.teardown();
   });
 
-  it('lets same-origin non-preview page assets fall through without respondWith', () => {
+  it('passes a host page to the network: its first request as it is, the next past the SW', async () => {
     const pageClient = makeMockClient('page-client');
     const scope = makeMockScope([pageClient]);
     const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
       timeoutMs: 3_000,
     });
 
-    const dispatch = dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'page-client',
-    });
+    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('asset'));
+    const asset = (): MockFetchDispatch =>
+      dispatchFetchEvent(scope, 'http://x/assets/editor.worker.js', {
+        requestMode: 'cors',
+        destination: 'script',
+        clientId: 'page-client',
+      });
 
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
+    expect(await (await asset().response)?.text()).toBe('asset');
+    expect(asset().responded).toBe(false);
+    expect(network).toHaveBeenCalledTimes(1);
     expect(pageClient.postMessage).not.toHaveBeenCalled();
+    network.mockRestore();
     interceptor.teardown();
   });
 
@@ -1467,62 +1180,6 @@ describe('SW-side handshake state machine', () => {
       body: new TextEncoder().encode('console.log("after reload")'),
     });
     expect(await (await scriptResponse).text()).toBe('console.log("after reload")');
-    interceptor.teardown();
-  });
-
-  it('does not recover preview port context from client url without referrer or known context', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/src/main.js', {
-      requestMode: 'cors',
-      destination: 'script',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
-    interceptor.teardown();
-  });
-
-  it('lets root-relative fetches with only a preview client url fall through', () => {
-    const pageClient = makeMockClient('page-client');
-    const frameClient = makeMockClient('preview-frame-2', 'window', 'http://x/preview/5174/');
-    const scope = makeMockScope([pageClient, frameClient]);
-    const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
-      timeoutMs: 3_000,
-    });
-    scope.postMessage(
-      {
-        type: SW_PREVIEW_READY,
-        frameVersion: SW_FRAME_VERSION,
-        routingVersion: SW_ROUTING_VERSION,
-      },
-      pageClient,
-    );
-
-    const dispatch = dispatchFetchEvent(scope, 'http://x/api/config', {
-      requestMode: 'cors',
-      destination: '',
-      clientId: 'preview-frame-2',
-    });
-
-    expect(dispatch.responded).toBe(false);
-    expect(scope.clients.get).not.toHaveBeenCalled();
-    expect(pageClient.postMessage).not.toHaveBeenCalled();
     interceptor.teardown();
   });
 });

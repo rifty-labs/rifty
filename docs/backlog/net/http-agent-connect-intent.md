@@ -35,15 +35,21 @@ Match live Node in `tools/node-parity-runner/cases/http/agent-lookup.test.ts`:
 - Exercise all four owners across cancellation, timeout, address, failure
   and delayed delegation. Verify the chosen peer and address filtering.
 
+## A PAC list falls to `DIRECT`
+
+`pac-proxy-agent` tries the proxies of a list in turn. With `PROXY p; DIRECT` rifty refuses
+`http-proxy-agent` by name, the agent takes that for a proxy that failed, and the target gets the
+request, `200`; Node sends it to `p` (its `connect` loop over real `http-proxy-agent` 7, loopback
+target). Only a working proxy closes this: a refusal of any kind is the next entry's turn.
+
 ## Connection limits
 
 Direct agents that carry their request options through connect can use fetch
 (Chromium npm registry table). A spread or Object.assign preserves the
 request symbol. Positional and rebuilt options lose it. They can reach
-registered local HTTP servers. External calls without it throw `net.connect`
-or `tls.connect`. A request-bound change of port refuses (`http.Agent.port`).
-Standalone sockets, custom lookup addresses, proxy connections, TLS peer facts
-and raw bytes remain outside this HTTP transport.
+registered local HTTP servers. An external call without it opens a socket the
+request goes into as bytes (ADR-0705). A request-bound change of port refuses (`http.Agent.port`). Custom lookup addresses, proxy connections and TLS peer facts
+remain outside this HTTP transport.
 
 ## Question
 

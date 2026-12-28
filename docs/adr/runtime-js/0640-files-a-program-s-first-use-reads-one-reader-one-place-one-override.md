@@ -76,3 +76,38 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   first `module.registerHooks()`. The registration stays synchronous and throws the failure text; the loader then has no
   hooks. What programs without hooks use (`module-url.ts`, the `active` question) stays in the bundle. It and
   `vm-engine.js` are built by one script, `generate-host-script.mjs`.
+- 2026-12-27 — `node-assert.js` (47 KB, 12 KB gzipped): `lib/assert.js`, `lib/internal/assert/*`, the reader of the call's
+  line and the colours, whole and unedited, in place of the hand-written `assert`, which passed tests that must fail and
+  printed values as JSON. Read by the first `require('assert')`; `inspect`, the comparison and the error classes are the
+  realm's. `assert(x)` quotes the line that ran, which V8 gives Node and no browser API gives: the realm's record of a
+  script (ADR-0683, Corrections) has its text too.
+- 2026-12-27 — `http-parser.wasm` (77 KB, 25 KB gzipped): llhttp with Node's `_http_common.js` and the socket half of its
+  `_http_client.js` in the module's `rifty:lib` section, as `node-crypto.wasm` has them (ADR-0705). Read by the first
+  `http.request` over a socket of the program's own or `require('_http_common')`.
+- 2026-12-27 — `node-members.js` (40 KB, 14 KB gzipped): functions of `util`, `dns`, `tls`, `cluster`, `perf_hooks` and
+  `process` few programs call, with Node's `internal/mime`, `internal/util/diff` and `checkServerIdentity`. The module holds
+  a stand-in for each (`node-members/index.ts` `lateMembers`) that opens the file at the first use of any kind, so `name`,
+  `length` and what a class has read as Node's; constants stay in the bundle but
+  `http2.constants` (2.6 KB gzipped), read as `node:http2` is made. Rejected: getters on the module, which a namespace import
+  or a `{ ...util }` opens all at once.
+- 2026-12-27 — `node-sockets.js` (14 KB, 5 KB gzipped): `lib/internal/blocklist.js`, `lib/internal/socketaddress.js` and a
+  port of their native address code, read by the first `net.BlockList` or `net.SocketAddress`. These are values, not
+  calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
+  instead. Its value never changes, so a program cannot tell; one it put in its place is read as before.
+- 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
+  zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
+  file more, and the first operation reads that one anyway; its arguments are checked before the read, as before.
+  `brotli.wasm` has its own, `rifty:brotli` (ADR-0692); the handle both share, its checks and the turns of
+  one-shot calls stay in the bundle.
+  Rejected: `zlib-engine.js` beside the wasm, two requests for one use.
+  Rejected: V8's value format behind `v8.Serializer` (−4.6 KB gzipped of the start set). The classes must be there
+  before the file, so each method is a wrapper: one frame more, and an error thrown in a program's getter loses the
+  program's own frame to the limit of ten where it kept it before. A file holds what is called without a wrapper.
+  A file's script runs after the program may have replaced built-ins: running it calls none of theirs (no esbuild
+  export helper, no array destructuring); parity `modules/first-use-after-replaced-builtins`.
+- 2026-12-27 — `node-comparisons.js` (27 KB, 6 KB gzipped): Node's deep comparison (ADR-0593), read by the first
+  `assert.deep*`, `util.isDeepStrictEqual` or `assert.throws` with an object. Its bindings stay in the bundle: they are
+  taken before a program's globals. Of 23 ordinary programs on Node 24.16.0 only Mocha's test compares so.
+  Rejected: `node:wasi` (−7.2 KB gzipped): Vite 8, the Playground's default, would read it in each of rolldown's threads.
+- 2026-12-27 — a file's URL beside the bundle is built as the bundle loads (`atLoad`): a program that stubs `URL`
+  (`{ createObjectURL }`, usual in tests) failed the first compression, copy or comparison.

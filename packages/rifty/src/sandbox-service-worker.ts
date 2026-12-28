@@ -2,10 +2,12 @@ import { NotImplementedError } from '@riftydev/io';
 import {
   bridgeCrossRealmPreview,
   getPreviewTransportError,
-  registerPort,
-  unregisterPort,
-} from '@riftydev/net';
+  registerPreview,
+} from '@riftydev/net/page';
 import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_ROUTING_VERSION,
   type SerializedRequest,
   type SerializedResponse,
   type ServiceWorkerRegistrationResult,
@@ -155,10 +157,46 @@ export function previewCapability<T extends { readonly feature: string }>(
   };
 }
 
+/** A Service Worker replaced meanwhile answers nothing; the bridge names its port to the next one. */
+const ROUTED_WAIT_MS = 5_000;
+
+/**
+ * Until the Service Worker has read what this page posted before: a request goes to it past the
+ * page's messages, so a port just named may still be unknown there (503). No wait where none
+ * controls the page. `stop` ends the wait.
+ */
+function messagesRead(): { readonly read: Promise<void>; stop(): void } {
+  const controller = globalThis.navigator?.serviceWorker?.controller;
+  if (!controller) return { read: Promise.resolve(), stop() {} };
+  const { port1, port2 } = new MessageChannel();
+  let stop = (): void => {};
+  const read = new Promise<void>((resolve) => {
+    stop = () => {
+      clearTimeout(timer);
+      port1.close();
+      resolve();
+    };
+    const timer = setTimeout(stop, ROUTED_WAIT_MS);
+    port1.onmessage = stop;
+  });
+  controller.postMessage(
+    { type: SW_PING, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION },
+    [port2],
+  );
+  return { read, stop };
+}
+
+export interface ToolchainPreview {
+  /** Its URL works, or it is torn. */
+  readonly routed: Promise<void>;
+  tear(): void;
+}
+
 /** Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. */
-export function mountToolchainPreview(port: number, ownerToken: string): () => void {
-  const bridge = bridgeCrossRealmPreview(port);
-  registerPort(port, bridge);
+export function mountToolchainPreview(port: number, ownerToken: string): ToolchainPreview {
+  // Its Worker has no table of ports; the page may have one, of a Workbench.
+  const bridge = bridgeCrossRealmPreview(port, { table: false });
+  const unregister = registerPreview(port, bridge);
   const tearSw = setupPreviewBridge(
     async (request: SerializedRequest): Promise<SerializedResponse> => {
       const response = await bridge.dispatchStruct({
@@ -166,6 +204,7 @@ export function mountToolchainPreview(port: number, ownerToken: string): () => v
         method: request.method,
         headers: request.headers,
         body: request.body ?? null,
+        browser: request.browser,
       });
       const transportError = getPreviewTransportError(response);
       return {
@@ -178,9 +217,14 @@ export function mountToolchainPreview(port: number, ownerToken: string): () => v
     },
     { ownerToken, ports: [port] },
   );
-  return (): void => {
-    tearSw();
-    unregisterPort(port);
-    bridge.dispose();
+  const { read, stop } = messagesRead();
+  return {
+    routed: read,
+    tear() {
+      stop();
+      tearSw();
+      unregister();
+      bridge.dispose();
+    },
   };
 }

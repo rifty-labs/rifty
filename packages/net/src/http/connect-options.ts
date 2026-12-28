@@ -10,8 +10,10 @@ import {
   NotImplementedError,
   loadBuiltin,
   normalizeEncoding,
+  tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
+import { checkBlockList } from '../address-classes.ts';
 import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
@@ -19,6 +21,8 @@ import { invalidArgType, nodeError, outOfRange, received } from './client-header
 export class ConnectRefusal extends NotImplementedError {}
 
 type Options = Record<string, unknown>;
+/** Who is at the other end of a program's own socket. */
+export type SocketPeer = 'loopback' | 'outside' | 'registry';
 type Target = { readonly host: string; readonly port: number };
 /** Read by: `net` the http socket only; `tls` an https agent's `tls.connect`; `ctx` its `createSecureContext` (skipped for a `secureContext`); `both`. */
 export type ConnectSite = 'net' | 'both' | 'tls' | 'ctx';
@@ -113,7 +117,8 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row(
     'checkServerIdentity',
     'tls',
-    (_, o) => 'checkServerIdentity' in o,
+    // Node's own is the default: the page fetch checks the name so.
+    (v, o) => 'checkServerIdentity' in o && v !== tlsDefaults.checkServerIdentity,
     (v, o) => 'checkServerIdentity' in o && fn(v, 'options.checkServerIdentity'),
   ),
   // internal/tls/wrap.js:1729 default 1024, :1739 validateNumber(min 1)
@@ -144,19 +149,35 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     },
   ),
   // internal/tls/common.js:87 toV
-  row('minVersion', 'ctx', given, (v) => version(v, 'minimum')),
-  row('maxVersion', 'ctx', given, (v) => version(v, 'maximum')),
+  // The defaults (`tls.DEFAULT_*`) ask for nothing the page fetch does not do.
+  row(
+    'minVersion',
+    'ctx',
+    (v) => given(v) && v !== 'TLSv1.2',
+    (v) => version(v, 'minimum'),
+  ),
+  row(
+    'maxVersion',
+    'ctx',
+    (v) => given(v) && v !== 'TLSv1.3',
+    (v) => version(v, 'maximum'),
+  ),
   // internal/tls/common.js:90 validateInteger (:107 ORs a bit in first)
   row('secureOptions', 'ctx', truthy, (v, o) => {
     if (v && !o.honorCipherOrder) int(v, 'secureOptions', -(2 ** 53 - 1), 2 ** 53 - 1);
   }),
   // internal/tls/secure-context.js:156 validateString, :165 processCiphers (list: OpenSSL's)
-  row('ciphers', 'ctx', truthy, (v) => {
-    if (v == null) return;
-    str(v, 'options.ciphers');
-    const list = ((v as string) || 'x').split(':');
-    if (list.every((c) => c === '')) argValue('options.ciphers', list);
-  }),
+  row(
+    'ciphers',
+    'ctx',
+    (v) => truthy(v) && v !== tlsDefaults.ciphers,
+    (v) => {
+      if (v == null) return;
+      str(v, 'options.ciphers');
+      const list = ((v as string) || 'x').split(':');
+      if (list.every((c) => c === '')) argValue('options.ciphers', list);
+    },
+  ),
   // internal/tls/secure-context.js:180, :186, :190 (PEM: OpenSSL's)
   row('ca', 'ctx', truthy, (v) => v && each(v, 'options.ca')),
   row('allowPartialTrustChain', 'ctx', truthy),
@@ -195,7 +216,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row(
     'ecdhCurve',
     'ctx',
-    (v) => v !== undefined,
+    (v) => v !== undefined && v !== 'auto',
     (v) => v !== undefined && str(v, 'options.ecdhCurve'),
   ),
   // internal/tls/secure-context.js:254, :261 (PEM: OpenSSL's)
@@ -359,8 +380,8 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   // net.js:494, :499: read only with a handle
   row('pauseOnCreate', 'net'),
   row('manualStart', 'net'),
-  // net.js:515: rifty has no net.BlockList, so no value is one
-  row('blockList', 'net', truthy, (v) => v && type('options.blockList', 'an net.BlockList', v)),
+  // net.js:515: no address is known here to check
+  row('blockList', 'net', truthy, (v) => v && checkBlockList(v)),
   // internal/tls/wrap.js:937, :892, :1121 (TLSSocket `_init`; session: OpenSSL's)
   row('pskCallback', 'tls', truthy, (v) => v && fn(v, 'pskCallback')),
   row('session', 'tls', truthy, (v) => {
@@ -430,11 +451,12 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     (v, o) => v != null && named(o),
     (v, o) => v != null && named(o) && fn(v, 'options.lookup'),
   ),
-  // net.js:1430 `hints || 0` → dns.js lookup validateNumber, validateHints (flags: the OS's)
+  // net.js:1430 `hints || 0` → dns.js lookup validateNumber, validateHints (flags: the OS's).
+  // ADDRCONFIG (32): the browser's own resolver asks so.
   row(
     'hints',
     'both',
-    (v, o) => !!v && named(o),
+    (v, o) => !!((v as number) & ~32) && named(o),
     (v, o) => {
       if (!v || !named(o) || o.lookup) return;
       num(v, 'options.hints');
@@ -472,13 +494,15 @@ export function classifiedConnectKeys(): ReadonlySet<string> {
  * Node's validation of the connect `options` (throws Node's error), then why the
  * transport cannot carry the connect, or `undefined` when it can: `target` is the
  * request's own host/port; `agentOptions` names whose option it is
- * (`http.Agent.x` / `http.request.x`).
+ * (`http.Agent.x` / `http.request.x`). `socket`: the connect is no request's, but a
+ * socket's of the program (`net.connect.x` / `tls.connect.x`), which applies some itself.
  */
 export function connectRefusal(
   options: Options,
   target: Target,
   tls: boolean,
-  agentOptions?: Options | 'registry',
+  agentOptions?: Options,
+  socket?: SocketPeer,
 ): NotImplementedError | undefined {
   const rows = CONNECT_OPTIONS.filter((r) =>
     r.on === 'both'
@@ -498,13 +522,14 @@ export function connectRefusal(
   }
   const r = rows.find((r) => {
     if (pipe) return r.key === 'path';
-    if (agentOptions === 'registry') {
-      // The standalone Duplex applies these after the same validation as an Agent.
-      if (r.key === 'highWaterMark' || r.key === 'signal') return false;
-      if (r.key === 'ALPNProtocols') {
-        const list = options.ALPNProtocols;
-        if (Array.isArray(list) && list.length === 1 && list[0] === 'http/1.1') return false;
-      }
+    if (socket && ['highWaterMark', 'signal', 'allowHalfOpen'].includes(r.key)) return false;
+    // Loopback is one address here, whichever family is asked for.
+    if (socket === 'loopback' && /^(family|autoSelectFamily)/.test(r.key)) return false;
+    if (socket && r.key === 'ALPNProtocols') {
+      // The server may choose: the socket speaks HTTP/1.1, and says so by naming none.
+      const list = options.ALPNProtocols;
+      const exact = socket !== 'registry' || (list as unknown[] | undefined)?.length === 1;
+      if (Array.isArray(list) && list.includes('http/1.1') && exact) return false;
     }
     return r.set?.(options[r.key], options, target);
   });
@@ -512,11 +537,13 @@ export function connectRefusal(
   const key = r.key === 'path' && options.socketPath != null ? 'socketPath' : r.key;
   // A route the agent changed is its own; any other key is whoever set it.
   const agent =
-    key === 'host' || key === 'port' || (typeof agentOptions === 'object' && key in agentOptions);
+    key === 'host' || key === 'port' || (agentOptions !== undefined && key in agentOptions);
   const fetchTls = r.on === 'tls' || r.on === 'ctx';
-  const name = fetchTls
-    ? `node:https.${agent ? 'Agent.' : ''}${key}`
-    : `http.${agent ? 'Agent' : 'request'}.${key}`;
+  const name = socket
+    ? `${tls ? 'tls' : 'net'}.connect.${key}`
+    : fetchTls
+      ? `node:https.${agent ? 'Agent.' : ''}${key}`
+      : `http.${agent ? 'Agent' : 'request'}.${key}`;
   const hint =
     key === 'host' || key === 'port'
       ? `the agent connects to ${String(options[key])}, not the request's ${String(target[key])}`

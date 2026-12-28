@@ -11,30 +11,33 @@ import { Console } from '@riftydev/runtime-js/builtins/console';
 import { createModuleLoader, installGuestRealm } from '@riftydev/runtime-js/internal';
 import { dirname, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
+import { watchPorts } from './port-watch.ts';
 
 const enc = new TextEncoder();
 
 type Loader = ReturnType<typeof createModuleLoader>;
 
 async function waitForListeningPort(port: number, timeoutMs: number): Promise<void> {
-  if (listPorts().includes(port)) return;
   let unsubscribe: () => void = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
-      unsubscribe = onRegistryChange((changed, action) => {
-        if (action === 'register' && changed === port) resolve();
+      unsubscribe = watchPorts({
+        listPorts,
+        subscribe: onRegistryChange,
+        post: (ports) => {
+          if (ports.includes(port)) resolve();
+        },
       });
       timer = setTimeout(
         () =>
           reject(
             new Error(
-              `[workbench/worker] entry never started listening on port ${port} — a node-server template entry must call listen(process.env.PORT)`,
+              `[workbench/worker] entry never started listening on port ${port}, or closed it — a node-server template entry must call listen(process.env.PORT) and stay on it`,
             ),
           ),
         timeoutMs,
       );
-      if (listPorts().includes(port)) resolve();
     });
   } finally {
     unsubscribe();
@@ -59,7 +62,8 @@ async function bootNodeServer(
 
   // `cfg` carries guest paths (ADR-0531): the entry as `pwd`/diagnostics name it.
   log(`[workbench/worker] starting server ${cfg.entryPath} on port ${cfg.port}…\n`, 'stdout');
-  await loader.import(cfg.entryPath, `${cfg.root}/__entry__.mjs`);
+  // From itself: the process's entry is a path, not a URL.
+  await loader.import(cfg.entryPath, cfg.entryPath);
   await waitForListeningPort(cfg.port, 10_000);
   log(`[workbench/worker] server is listening on internal port ${cfg.port}\n`, 'stdout');
 }

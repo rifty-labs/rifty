@@ -13,6 +13,7 @@ import {
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';
@@ -98,7 +99,7 @@ class Exchange {
     const close = (): void => this.#connection.abort();
     this.#processEnd?.addEventListener('abort', close, { once: true });
     // As a socket: the loop is held while the server's answer is awaited, not its reader.
-    const release = holdHostIo(this.#owner);
+    const release = holdHostIo(this.#owner, 'TCPSocketWrap');
     inFlight.add(this);
     try {
       request.onConnect((error) => this.#fail(error ?? new this.#errors.RequestAbortedError()));
@@ -242,7 +243,7 @@ class Exchange {
       request.onHeaders(answer.status, headers, resumed, answer.statusText),
     );
     while (reader && !signal.aborted) {
-      const release = holdHostIo(this.#owner);
+      const release = holdHostIo(this.#owner, 'TCPSocketWrap');
       this.#limit(this.#errors.BodyTimeoutError);
       const { done, value } = await reader
         .read()

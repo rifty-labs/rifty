@@ -496,4 +496,39 @@ als.run('fatal', () => setTimeout(() => { throw new Error('x'); }, 1));
   ),
   // Of a rejection, Node: the store its promise was rejected in.
   thrown('rejection', "Promise.reject(new Error('x'));"),
+  // The answer begins before the socket's timeout is heard: its listener's throw is of its own store.
+  row(
+    'of-http-timeout-written',
+    `process.on('uncaughtException', (e) => at(e.message));
+const s = require('http').createServer((req, res) => {
+  als.run('A', () => req.socket.setTimeout(50, () => { at('listener'); res.end(); s.close(); throw new Error('timeout'); }));
+  als.run('B', () => setImmediate(() => res.write('hi')));
+});
+s.listen(0, () => require('http').get({ port: s.address().port, agent: false }, (r) => r.resume()));
+`,
+  ),
+  {
+    ...row('of-stdin', ''),
+    files: {
+      'main.js':
+        "const c = require('child_process').spawn(process.execPath, ['child.js']);\nc.stdout.pipe(process.stdout);\nc.stdin.end('a');\n",
+      // Read in no store, whoever asks for what waits.
+      'child.js': `${HEAD}${HEARD}process.stdin.on('data', () => { throw new Error('x'); }).pause();
+als.run('resumed', () => setTimeout(() => process.stdin.resume(), 20));
+`,
+    },
+  },
+  row(
+    'of-a-port',
+    `${HEARD}const { MessageChannel } = require('worker_threads');
+als.run('made', () => {
+  const { port1, port2 } = new MessageChannel();
+  als.run('listens', () => {
+    port1.on('message', () => { at('message'); port2.close(); throw new Error('of a message'); });
+    port1.on('close', () => { at('close'); throw new Error('of a close'); });
+  });
+  als.run('posts', () => port2.postMessage(1));
+});
+`,
+  ),
 ];

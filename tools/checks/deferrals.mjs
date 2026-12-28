@@ -46,8 +46,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    7,
-    'The guest’s own `queueMicrotask`, wrapped to keep its frame; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, and of the frame a caught throw left (no guest callback)',
+    8,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame, and its slot’s name; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, and of the frame a caught throw left (no guest callback)',
   ],
   [
     'packages/io/src/events/bindings.ts',
@@ -127,7 +127,6 @@ export const ALLOWED = [
     3,
     'the tick queue’s drain; a tick’s throw, reported to a realm with no process; `nextTick` refuses before it',
   ],
-  ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
   [
     'packages/workbench/src/workers/maybe-sync.ts',
     1,
@@ -153,7 +152,6 @@ export const UNCLASSIFIED = {
   'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
   'packages/workbench/src/workers/playground-project-authority.ts': 1,
   'packages/workbench/src/workers/pty-server.ts': 1,
-  'packages/workbench/src/workers/resident-node-entry.ts': 1,
   'packages/workbench/src/workers/workbench-project-runtime.ts': 1,
 };
 

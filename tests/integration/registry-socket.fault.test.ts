@@ -4,6 +4,7 @@ import tls from 'node:tls';
 import { Client } from 'undici-pnpm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NODE_NETWORK_FETCH, connectHttpTls, realmRecord } from '../../packages/io/src/index.ts';
+import https from '../../packages/net/src/https.ts';
 import { installHttpRegistry } from '../../packages/net/src/index.ts';
 import '../../packages/net/src/register-builtins.ts';
 import { createNodeNetworkTransport } from '../../packages/runtime-js/src/builtins/fetch/install.ts';
@@ -14,6 +15,7 @@ const host = 'registry.test';
 const local = '127.0.0.1';
 let port: number;
 const signals: AbortSignal[] = [];
+let handed: RequestInit['headers'];
 const server = createServer((req, res) => {
   if (req.url === '/held') return;
   if (req.url === '/reset-content') return res.writeHead(205).end();
@@ -33,6 +35,7 @@ beforeAll(async () => {
     configurable: true,
     value: createNodeNetworkTransport((url, init) => {
       signals.push(init!.signal!);
+      handed = init!.headers;
       return fetch(url, init);
     }),
   });
@@ -85,9 +88,12 @@ it.each(['options', 'override'])('TLS uses the effective host and port (%s)', as
   expect(await trace(registry(...args(host, 443, b.signal)), b, 'connect')).toEqual(expected);
 });
 it.each([{ host: 'other.test' }, { port: 8443 }])(
-  'a TLS override cannot select a different target %j',
-  (options) => {
-    expect(() => registry(443, host, options).destroy()).toThrow(/tls.connect/);
+  'a TLS override selects its own target, never the mapped registry %j',
+  async (options) => {
+    const socket = registry(443, host, options);
+    const failed = new Promise((resolve) => socket.once('error', resolve));
+    socket.end(get('/one', `${options.host ?? host}:${options.port ?? 443}`));
+    expect(await failed).toMatchObject({ code: 'ENOTFOUND', hostname: options.host ?? host });
   },
 );
 it.each([{ highWaterMark: -1 }, { signal: false }, { ALPNProtocols: 123 }])(
@@ -322,4 +328,20 @@ it.each([
   const before = signals.length;
   expect(await run(registry(443, host))).toEqual(expected);
   expect(signals).toHaveLength(before + 1);
+});
+
+it('the mapped route leaves the Host of a request behind, in any case and twice, and all else as written', async () => {
+  const headers = ['HOST', host, 'X-Twice', '1', 'host', host, 'x-twice', '2'];
+  await new Promise<void>((resolve, reject) => {
+    const request = https.get({ host, port: 443, path: '/mapped', headers }, (res) => {
+      res.resume();
+      resolve();
+    });
+    request.once('error', reject);
+  });
+  expect(handed).toEqual([
+    ['X-Twice', '1'],
+    ['x-twice', '2'],
+    ['Connection', 'keep-alive'],
+  ]);
 });

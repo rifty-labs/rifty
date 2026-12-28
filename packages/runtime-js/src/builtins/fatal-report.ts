@@ -26,7 +26,7 @@ const FRAME = /^\s+at /u;
 /** The top level of `-e`: `eval`'s own frame, which Node gives no name. */
 const EVAL_TOP = /^(\s+at )eval \((\[(?:eval|stdin)\]:\d+:\d+)\)$/u;
 const RUNTIME_LOCATION =
-  /^(?:[a-z][a-z0-9+.-]*:\/\/|node:|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/u;
+  /^(?:[a-z][a-z0-9+.-]*:\/\/|node:internal\/|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/u;
 const decorated = new WeakSet<object>();
 const leftScript = new WeakSet<object>();
 const MathMax = Math.max;

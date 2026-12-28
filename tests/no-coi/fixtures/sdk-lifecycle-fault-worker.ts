@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 declare const self: DedicatedWorkerGlobalScope;
+// Taken before the program's names are set (ADR-0703).
+const post = self.postMessage.bind(self);
 const fault = new URL(import.meta.url).searchParams.get('fault');
 const nativeAcquire = FileSystemFileHandle.prototype.createSyncAccessHandle;
 FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...args) {
@@ -12,14 +14,14 @@ FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...args)
     return await Reflect.apply(nativeAcquire, this, args);
   } catch (error) {
     if ((error as DOMException).name === 'NoModificationAllowedError')
-      self.postMessage({ type: 'native-contention-observed' });
+      post({ type: 'native-contention-observed' });
     throw error;
   }
 };
 const nativeRead = FileSystemFileHandle.prototype.getFile;
 FileSystemFileHandle.prototype.getFile = async function (...args) {
   if (this.name === 'HEAD' && fault === 'wait-hydrate') {
-    self.postMessage({ type: 'native-hydrate-held' });
+    post({ type: 'native-hydrate-held' });
     await new Promise<void>(() => {});
   }
   return Reflect.apply(nativeRead, this, args);

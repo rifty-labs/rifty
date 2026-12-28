@@ -15,13 +15,13 @@ import {
   shellCommandExitCode,
   signalName,
 } from '@riftydev/io/internal/primitives';
+import type { LineReader } from '../fds.ts';
 import type {
   CommandContext,
   ForegroundSignals,
   ProcessExit,
   ShellCommand,
   StdinReader,
-  Writer,
 } from '../types.ts';
 import type { OptionTable } from './_getopt.ts';
 import type { EnvPrograms } from './env.ts';
@@ -194,18 +194,14 @@ class Programs implements ForegroundSignals {
 function mortal(
   command: ShellCommand,
   cut: AbortSignal,
-  { eitherSignal, interruptible }: TimeoutParts,
+  { eitherSignal, interruptible, untilClosed }: TimeoutParts,
 ): ShellCommand {
-  const until = (writer: Writer): Writer => ({
-    write: (chunk) => {
-      if (!cut.aborted) writer.write(chunk);
-    },
-  });
+  const until = untilClosed(() => cut.aborted);
   return (args, ctx) =>
     new Promise((resolve, reject) => {
       const end = (): void => resolve(0);
       cut.addEventListener('abort', end, { once: true });
-      const { stdin } = ctx;
+      const stdin: (StdinReader & Partial<LineReader>) | undefined = ctx.stdin;
       const read: StdinReader['read'] = async (signal, length) => {
         const either = eitherSignal(signal!, cut);
         try {
@@ -221,7 +217,11 @@ function mortal(
         stderr: until(ctx.stderr),
         ...(stdin && {
           stdin: interruptible(
-            { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
+            {
+              read,
+              ...(stdin.ready && { ready: () => stdin.ready!() }),
+              ...(stdin.giveBack && { giveBack: stdin.giveBack }),
+            },
             ctx.signal!,
           ),
         }),
@@ -240,8 +240,6 @@ export function timeout(programs: EnvPrograms, parts: TimeoutParts): ShellComman
       ctx.stderr.write(`${request}\n`);
       return 125;
     }
-    // Cancelled while this module was on its way.
-    if (ctx.signal?.aborted) return 130;
     const { command, seconds, killAfter, preserve, verbose } = request;
     const [name, ...operands] = command as [string, ...string[]];
     const under = new Programs(ctx.foreground, IGNORED);

@@ -21,12 +21,14 @@ import { type TransportExchange, transportExchange } from './client-connection.t
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
+import { carriesBytes, httpParser } from './own-socket.ts';
 import {
   type ProxyConfig,
   checkShouldUseProxy,
   kProxyConfig,
   parseProxyConfigFromEnv,
 } from './proxy-config.ts';
+import { Socket, connectOptions } from './socket.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -37,8 +39,11 @@ type Sockets = Record<string, AgentSocket[]>;
 /** The socket side the agent touches (`client-socket.ts`, or a guest's passed in). */
 export interface AgentSocket extends EventEmitter {
   writable: boolean;
+  readonly destroyed: boolean;
   timeout: number;
   _httpMessage: AgentRequest | null;
+  /** Bytes of the program's own went in (`socket.ts`). */
+  readonly raw?: boolean;
   destroy(err?: Error): unknown;
   setTimeout(ms: number): unknown;
   setKeepAlive(enable: boolean, delay: number): unknown;
@@ -143,8 +148,7 @@ function hasCapacity(agent: AgentInstance, name: string): boolean {
  */
 function startNext(agent: AgentInstance, name: string, options: Options): void {
   const key = agent.requests[name]?.length ? name : Object.keys(agent.requests)[0];
-  if (key === undefined || !hasCapacity(agent, key) || (key !== name && agent.sockets[key]?.length))
-    return;
+  if (key === undefined || (key !== name && agent.sockets[key]?.length)) return;
   const queue = agent.requests[key];
   if (!queue) return;
   const req = queue.shift();
@@ -164,7 +168,9 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
     if (!(err instanceof ConnectRefusal)) throw err;
     // A refused direct connect produced no socket to release the slot.
     inScope(req, () => req.onSocket(undefined, err));
-    deferTick(() => startNext(agent, name, options));
+    deferTick(() => {
+      if (hasCapacity(agent, name)) startNext(agent, name, options);
+    });
   }
 }
 
@@ -233,6 +239,12 @@ function validateScheduling(value: unknown): void {
   );
 }
 
+const proxied = (): Error =>
+  new NotImplementedError(
+    'http.Agent.proxyEnv',
+    'the agent connects to its proxy; rifty has no socket to it',
+  );
+
 /** The request whose `createSocket` is running (`connectExchange`). */
 let connecting: { exchange: TransportExchange; oncreate: Callback; created(): boolean } | undefined;
 
@@ -244,10 +256,11 @@ let connecting: { exchange: TransportExchange; oncreate: Callback; created(): bo
 export function connectExchange(agent: AgentInstance, args: unknown[], tls: boolean): object {
   const current = connecting;
   if (current === undefined) {
-    throw new NotImplementedError(
-      `${tls ? 'https' : 'http'}.Agent.createConnection`,
-      'rifty has no socket layer: the base createConnection connects only the http.request whose createSocket runs it',
-    );
+    // No request waits for it here: a socket like any other.
+    const options: Options & { [kRequest]?: unknown } = { ...connectOptions(args, tls) };
+    delete options[kRequest];
+    if (checkShouldUseProxy(agent[kProxyConfig], options)) throw proxied();
+    return Socket.open(options, tls, tls ? undefined : args.at(-1));
   }
   const { exchange, oncreate } = current;
   let options = connectionOptions(args, tls);
@@ -258,10 +271,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   const unsupported =
     (!tls || (options.protocol || agent.protocol) === 'https:') &&
     checkShouldUseProxy(agent[kProxyConfig], options)
-      ? new NotImplementedError(
-          'http.Agent.proxyEnv',
-          'the agent connects to its proxy; rifty has no socket to it',
-        )
+      ? proxied()
       : connectRefusal(
           options,
           exchange,
@@ -366,7 +376,7 @@ function defineAgent(): AgentConstructor {
       const requests = this.requests[name];
       if (requests?.length) {
         // Finished exchanges cannot be reused. removeSocket starts the next waiter.
-        if (socket._httpMessage) {
+        if (socket._httpMessage && !carriesBytes(socket)) {
           socket.emit('agentRemove');
           return;
         }
@@ -380,9 +390,13 @@ function defineAgent(): AgentConstructor {
         socket.destroy();
         return;
       }
-      // rifty: no pool to keep it in (`keepSocketAlive` not asked): it leaves the books;
+      // rifty: no pool to keep an exchange in (`keepSocketAlive` not asked): it leaves the books;
       // the transport keeps its own connection.
-      socket.emit('agentRemove');
+      if (!carriesBytes(socket)) {
+        socket.emit('agentRemove');
+        return;
+      }
+      httpParser().keep(this, socket, name, options, freeSocketErrorListener);
     }) as never);
     this.on('newListener', maybeEnableKeylog);
     return undefined;
@@ -409,7 +423,7 @@ function defineAgent(): AgentConstructor {
     return name;
   };
 
-  /** `_http_agent.js:292`. rifty: `freeSockets` is never filled, so no reuse branch. */
+  /** `_http_agent.js:292`. rifty: `freeSockets` holds the program's own sockets alone. */
   proto.addRequest = function addRequest(req, opts, port, localAddress): void {
     let options: Options =
       typeof opts === 'string' ? { __proto__: null, host: opts, port, localAddress } : opts;
@@ -419,7 +433,13 @@ function defineAgent(): AgentConstructor {
     normalizeServerName(options, req);
     const name = this.getName(options);
     this.sockets[name] ||= [];
-    if (hasCapacity(this, name)) {
+    const socket =
+      this.freeSockets[name] && (httpParser().take(this, name) as AgentSocket | undefined);
+    if (socket) {
+      this.reuseSocket(socket, req);
+      setRequestSocket(this, req, socket);
+      this.sockets[name].push(socket);
+    } else if (hasCapacity(this, name)) {
       this.createSocket(req, options, (err, s) => {
         if (err) req.onSocket(s, err);
         else setRequestSocket(this, req, s as AgentSocket);
@@ -452,7 +472,8 @@ function defineAgent(): AgentConstructor {
         cb(err);
         return;
       }
-      const refusal = exchange?.socketError(s);
+      // One that carried bytes takes its slot, as in Node, and gives it back as it closes: refused there.
+      const refusal = s?.raw ? undefined : exchange?.socketError(s);
       if (refusal) {
         cb(refusal);
         return;
@@ -503,7 +524,7 @@ function defineAgent(): AgentConstructor {
     startNext(this, name, opts);
   };
 
-  /** `_http_agent.js:552`. rifty: no request asks it (no pool); direct calls only. */
+  /** `_http_agent.js:552` */
   proto.keepSocketAlive = function keepSocketAlive(socket): boolean {
     socket.setKeepAlive(true, this.keepAliveMsecs);
     (socket as Required<AgentSocket>).unref();
@@ -525,7 +546,7 @@ function defineAgent(): AgentConstructor {
     return canKeepSocketAlive;
   };
 
-  /** `_http_agent.js:588`. rifty: no request asks it (no pool); direct calls only. */
+  /** `_http_agent.js:588` */
   proto.reuseSocket = function reuseSocket(socket, req): void {
     socket.removeListener('error', freeSocketErrorListener as never);
     req.reusedSocket = true;

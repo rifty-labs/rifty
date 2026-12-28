@@ -11,7 +11,14 @@
 import { browserGlobals } from '../browser-globals.ts';
 import { realmRecord } from '../realm-record.ts';
 import { enqueueMicrotask } from './async-context.ts';
-import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
+import {
+  type CpuReading,
+  type LoopReading,
+  cpuAsked,
+  cpuStretch,
+  readCpuTime,
+  readLoopTime,
+} from './cpu-time.ts';
 
 type Run = () => void;
 type PostTask = (run: Run, options: { priority: 'user-blocking' }) => unknown;
@@ -36,7 +43,12 @@ interface Turns {
   readonly deferred: Run[];
   readonly postTask: PostTask | undefined;
   /** The browser events' one way in: put in once, however many bundles ask. */
-  readonly events: { installed: boolean; readonly opensOwnTurn: WeakSet<object> };
+  readonly events: {
+    installed: boolean;
+    readonly opensOwnTurn: WeakSet<object>;
+    /** The browser's own object that `target`, a `Proxy` or an heir, stands for. */
+    behind(target: unknown): unknown;
+  };
 }
 
 // Realm-wide: a production realm loads several bundles, each with a copy of this module.
@@ -53,7 +65,7 @@ const turns: Turns = realm[KEY] ?? {
   // None on a page, also where it runs programs (`createModuleLoader`): it keeps its listeners and microtasks.
   // Once per realm: a program may define a `document` later.
   postTask: 'document' in host ? undefined : host.scheduler?.postTask?.bind(host.scheduler),
-  events: { installed: false, opensOwnTurn: new WeakSet() },
+  events: { installed: false, opensOwnTurn: new WeakSet(), behind: (target) => target },
 };
 if (realm[KEY] === undefined) Object.defineProperty(realm, KEY, { value: turns });
 /** `opensOwnTurn`: a port of rifty's whose handler does, where a guest can read its stack; or a listener. */
@@ -118,6 +130,11 @@ export function cpuResumes(): void {
 /** Undefined: this realm has no hop, so no turns to sum. */
 export function cpuTime(): CpuReading | undefined {
   return installed() ? readCpuTime(afterJobs) : undefined;
+}
+
+/** `null`: no turns to sum, as `cpuTime`. */
+export function loopTime(): LoopReading | null | undefined {
+  return installed() ? readLoopTime(afterJobs) : null;
 }
 
 function drain(): void {

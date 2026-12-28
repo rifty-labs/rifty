@@ -22,7 +22,8 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
 | upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
-| class chain | `ClientRequest` is an `OutgoingMessage`, a client's response an `IncomingMessage` | the server's as Node (its own code, `t3/http-classes-callable`); the client's `instanceof http.OutgoingMessage`/`IncomingMessage` is `false` |
+| `res.write(big, () => res.destroy())`; the client reads nothing and destroys the response 50 ms later (PR #1782, 2026-12-27) | client: `'aborted'`, `'close'`; at 100 KB `'error'` `ECONNRESET` between them, from 1 MB none. Server's callback: no error up to 3 MB, `ECANCELED` at 8 MB | client: that `'error'` at every size; callback: never an error |
+| class chain | a client's response is an `IncomingMessage` | the server's and `ClientRequest` as Node; a client's response `instanceof http.IncomingMessage` is `false` |
 
 Other hosts: the rows' pins in unit 8b (isolate: `http` is loud, ADR-0557).
 
@@ -31,8 +32,21 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 `net/http-module-export-list` (missing exports), `net/net-framed-socket-*` (the `net` socket),
 `net/preview-websocket-bridge` (preview WS proofs) — none covers these lifecycle rows.
 
-The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `uncork`,
-`writableCorked`, `writableHighWaterMark`, `writableLength`, `writableNeedDrain`, `writableObjectMode`) are declared under this item in parity `http/client-member-names` (PR #726).
+A client request's `writableLength` counts its body only: fetch writes the head and the framing (Node counts them).
+After an `uncork()` without its `cork()`, the next `cork()` reads `writableCorked` 0 on both; Node's socket then holds the writes until `end()`, rifty sends them.
+
+`cork()` on a client request, what still differs (review of PR #1839, 2026-12-28; the ordinary pair with `end()` is
+parity `http/client-request-cork`):
+- `cork(); flushHeaders()`: Node holds the head until `uncork()`, rifty sends it at once; `write('0'); cork()` before the socket is assigned: Node holds `0` too;
+- held writes and `req.socket.destroy(err)`: the callbacks get another error; `req.destroy(err)` inside `'socket'`: they are not called as in Node;
+- the server is gone with writes held: Node `'error'`, then the callbacks; rifty the reverse;
+- `writableLength` reads 0 right after a plain write on a connected socket, and after `uncork()` of a destroyed request; the second corked write in chunks before the socket answers otherwise;
+- in chunks, the callback of an empty corked write comes in another order.
+- the socket died with writes held: `writableLength` keeps counting them in chunks, and `writableNeedDrain` reads `true` after `end()`;
+- a full corked write in chunks behind a head already sent: Node 24 gives no `'drain'` after `uncork()`, so a `pipe` stops there; rifty gives it.
+
+A request that has sent nothing yet (`http.request()` alone, or `cork()` and a write) to a port nobody listens on: Node
+emits `ECONNREFUSED` and `'close'`, rifty stays silent until the request sends (2026-12-28).
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
@@ -43,9 +57,8 @@ The `socket-edges.cjs` table (Node v24.16.0) covers two additional gaps:
 - A framed server destroying before a response causes socket `error ECONNRESET`,
   `close` instead of socket `end`, `close` (Node reports the error on the request).
 
-A write callback of a response that throws after `end()`, with an `uncaughtException` handler that
-closes the connections (2026-12-24, PR #1027 review): Node emits the response's `'close'`, rifty does
-not (`'finish'` never comes, and `'close'` waits for it); the handler reads no store, Node's the callback's.
+An `uncaughtException` handler of what a write callback of a response throws reads no store, Node's the
+callback's (2026-12-24, PR #1027 review).
 
 Write callbacks of a response, same review (Node v24.16.0):
 - `res.write(300000 bytes, a); res.destroy(); res.write('x', b)` in one turn: Node calls `a`, then `b`,
@@ -127,38 +140,8 @@ After `res.destroy(); res.write('x', cb)`, an unread request emits
 
 A client request publishes nothing on `diagnostics_channel`: Node's `http.client.request.created`,
 `.start`, `.error` and `http.client.response.finish` (2026-12-25), so Sentry opens no span for an
-outgoing `http.request`. The server's three are Node's (parity `http/server-diagnostics-channels`).
-
-Registry client listener exceptions (2026-12-17, #847, 852ac6b).
-A caller parsing HTTP bytes in a flowing `data` listener throws. The registry
-socket's Fetch rejection handler catches that guest exception and destroys the
-socket with it. Revisit with net's stream delivery or a client relying on
-`uncaughtException`. Node 24.16.0 prints `native uncaught`, then `rifty socket error`.
-
-```sh
-node --import tsx --input-type=module <<'JS'
-import {createServer} from 'node:http';
-import native from 'node:net';
-import {net,installHttpRegistry} from './packages/net/src/index.ts';
-const server=createServer((req,res)=>res.end('ok'));
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const port=server.address().port;
-installHttpRegistry(JSON.stringify({origin:'http://registry.test',base:'http://127.0.0.1:'+port}));
-for(const name of ['native','rifty']){
-  const s=name==='native'?native.connect(port,'127.0.0.1'):net.connect(80,'registry.test');
-  const boom=Error('data listener');
-  const thrown=e=>{if(e!==boom)throw e;console.log(name,'uncaught');s.destroy()};
-  process.once('uncaughtException',thrown);
-  s.on('error',e=>{if(e!==boom)throw e;console.log(name,'socket error')});
-  s.once('data',()=>{throw boom});
-  s.write('GET / HTTP/1.1\r\nHost: registry.test\r\n\r\n');
-  await new Promise(r=>s.once('close',r));
-  process.removeListener('uncaughtException',thrown);
-}
-server.closeAllConnections();
-server.close();
-JS
-```
+outgoing `http.request`. Over a socket of the program's own (ADR-0705) `.error` and
+`http.client.response.finish` come, the other two do not. The server's three are Node's (parity `http/server-diagnostics-channels`).
 
 ## Next
 

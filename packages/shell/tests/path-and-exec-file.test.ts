@@ -136,7 +136,7 @@ describe('Shell runs a file by its #! line', () => {
   // ADR-0618: the whole file is checked before sh starts; a refusal starts no sh process.
   it('a typed sh file is preflighted before sh starts', async () => {
     const fileSystem = new MemoryFsSync();
-    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then trap x 0; fi\n' });
+    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then umask 022; fi\n' });
     const sh = recording();
     const shell = new Shell({
       cwd: '/p',
@@ -146,7 +146,7 @@ describe('Shell runs a file by its #! line', () => {
     });
     expect(await shell.run('./bad')).toMatchObject({
       exitCode: 1,
-      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `trap`'),
+      stderr: expect.stringContaining('shell.builtin (/p/bad: line 2: `umask`'),
     });
     expect(sh.calls).toEqual([]);
   });
@@ -299,7 +299,7 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
     });
     expect((await shell.run('env -i FOO=1 env')).stdout).toBe('FOO=1\n');
     await shell.run('env -u HOME BAR=2 tool');
-    expect(seen).toEqual([{ PATH: '/bin', BAR: '2' }]);
+    expect(seen).toEqual([{ PWD: '/', PATH: '/bin', BAR: '2' }]);
     expect(await shell.run('env no-such-tool')).toMatchObject({
       exitCode: 127,
       stderr: "env: 'no-such-tool': No such file or directory\n",
@@ -333,7 +333,7 @@ describe('env and an unset PATH (GNU env, dash; parity child_process/sh-env-comm
       '[/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin]\n',
     );
     await binSh.run('node x');
-    expect(seen).toEqual([{}]);
+    expect(seen).toEqual([{ PWD: '/' }]);
     expect((await new Shell({ cwd: '/', env: {} }).run('echo "[$PATH]"')).stdout).toBe('[]\n');
   });
 

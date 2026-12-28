@@ -7,7 +7,7 @@
  * rifty's resolver and records (ADR-0652). In `module-hooks.js`, the file the first of these calls
  * reads (`hooked-loading-file.ts`).
  */
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { isAbsolute } from '@riftydev/vfs/internal';
 import {
@@ -21,7 +21,8 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { CJS_CACHE_MISS } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
+import type { Reexport } from './cjs-interop-authority.ts';
 import { createCjsResolution } from './cjs-resolution.ts';
 import {
   type CjsExtensionHook,
@@ -33,6 +34,7 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
+import { parseJsonModule } from './json-module.ts';
 import {
   type HookLoadContext,
   type HookLoadResult,
@@ -49,6 +51,7 @@ import {
   isTextFile,
   isTypeScriptFile,
   nodeExtname,
+  packageTypeOf,
 } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
@@ -89,6 +92,8 @@ interface CjsLoadState {
   url?: string | undefined;
   format?: string | null | undefined;
   source?: string | undefined;
+  /** Node keeps the source with the module: `load` hooks gave it, or it was read ahead. */
+  kept?: boolean;
 }
 
 export interface HookedLoadingSeams {
@@ -113,12 +118,8 @@ export interface HookedLoadingSeams {
   ): unknown;
   /** The text the process's main runs instead of its file's (`twin-substitution.ts`). */
   mainSource(filename: string): string | undefined;
-  /** Whether `import` has loaded this module, by a URL without a query or hash. */
-  imported(id: string): boolean;
-  /** Whether what `import` gave of this file is `require`'s record, still in `require.cache`. */
-  sharedWithRequire(id: string): boolean;
-  /** A file `import` has loaded, past the hooks. */
-  readImported(path: string): ResolvedModule;
+  /** A module `import` has loaded, past the hooks. */
+  readImported(place: ResolvedModule): ResolvedModule | undefined;
   /** Puts a JSON file's value in `require.cache`. */
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
@@ -155,7 +156,7 @@ export interface HookedLoading extends LoadingMembers {
   /** What the `_load` that runs this CommonJS file of an `import` gets: the hooks have answered for it. */
   importedOptions(resolved: ResolvedModule): object;
   /** The module a CommonJS module loaded under hooks re-exports; null where Node reads no names. */
-  reexport(specifier: string, from: ResolvedModule): ResolvedModule | null;
+  reexport(specifier: string, from: ResolvedModule): Reexport | null;
   invalidate(id?: string): void;
 }
 
@@ -203,7 +204,7 @@ const ERR_INTERNAL_ASSERTION = nodeError(
 const plain = (filename: string): string => (filename as { toString(): string }).toString();
 const isPathLike = (specifier: string): boolean => /^(?:\/|\.\.?(?:\/|$))/.test(specifier);
 
-const urlToPath = (url: string): string => fileUrlToVfsPath(url, url);
+const urlToPath = (url: string): string => fileUrlToVfsPath(url);
 
 /** Node `convertURLToCJSFilename`. */
 function urlToFilename(url: string): string {
@@ -274,14 +275,13 @@ export function createHookedLoading(
   const required = new Map<string, string>();
   /** The modules hooks have loaded for `import`, by URL (Node `loadCache`). */
   const loaded = new Map<string, ResolvedModule>();
-  /** The URL each file `import` loaded under hooks has, ES modules apart: those are one per URL. */
-  const urls = new Map<string, string>();
   /** CommonJS files read for `import` or for a re-exporting importer's names, not run yet. */
   const readAhead = new Map<string, CjsLoadState>();
-  const reexports = new Map<string, ResolvedModule | null>();
 
-  const typeOf = (path: string): string | undefined =>
-    isAbsolute(path) ? resolver.scopeOf(path)?.pkg.type : undefined;
+  const typeOf = (path: string, route?: 'import' | 'require'): string | undefined => {
+    const scope = isAbsolute(path) ? resolver.scopeOf(path) : null;
+    return route ? packageTypeOf(scope, path, route) : scope?.pkg.type;
+  };
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */
   const realPath = (path: string): string =>
     resolver.hasTwins ? resolver.readResolved(path).id : vfs.realpathSync(path);
@@ -301,7 +301,8 @@ export function createHookedLoading(
   const { _resolveFilename, _findPath, _resolveLookupPaths } = createCjsResolution(
     Module,
     resolver,
-    realPath,
+    // As `require`: a file found keeps its real path.
+    (path) => (resolver.hasTwins ? realPath(path) : resolver.realFile(path)),
     defaults,
   );
 
@@ -382,6 +383,7 @@ export function createHookedLoading(
   function readState(state: CjsLoadState, filename: string): CjsLoadState {
     if (state.source !== undefined) return state;
     state.url ??= filenameToUrl(filename);
+    state.kept = hooks.loads;
     const result = loadCjs(state.url, filename, state.format);
     if (result.format !== undefined) state.format = result.format;
     state.source = result.source as string;
@@ -468,7 +470,7 @@ export function createHookedLoading(
     if (!isAbsolute(filename)) {
       // Of a replaced `_resolveFilename`: Node reads it from the cwd and keeps the name.
       const source = withoutBom(readText(filename));
-      if (extension === '.json') module.exports = JSON.parse(source);
+      if (extension === '.json') module.exports = parseJsonModule(source, filename);
       else (module as unknown as CjsModule)._compile(source, filename);
       return true;
     }
@@ -513,25 +515,15 @@ export function createHookedLoading(
     // Without a parent: the process's main, by its URL.
     const exact = parentURL === undefined;
     const fromFile = parent?.protocol === 'file:' ? urlToPath(parent.href) : mainImporter();
-    // The query and hash stay in the module's URL; the resolver takes the path.
-    const url =
-      isPathLike(specifier) || specifier.startsWith('file:')
-        ? parseUrl(specifier, parentURL)
-        : undefined;
-    const suffix = url === undefined ? '' : url.search + url.hash;
-    const named =
-      url && /[?#%]/.test(specifier)
-        ? url.href.slice(0, url.href.length - suffix.length)
-        : specifier;
     const target = underConditions(context.conditions, 'import', () =>
-      resolver.resolvePath(named, { fromFile, esm: true, exact }),
+      resolver.resolvePath(specifier, { fromFile, esm: true, exact }),
     );
     if (target.kind === 'builtin') return { __proto__: null, url: target.id, format: 'builtin' };
     const path = realPath(target.path);
     return {
       __proto__: null,
-      url: fileURLFromResolvedPath(path).href + suffix,
-      format: importFormatByName(path, typeOf(path)),
+      url: fileURLFromResolvedPath(path).href + (target.suffix ?? ''),
+      format: importFormatByName(path, typeOf(path, 'import')),
     };
   };
 
@@ -561,19 +553,10 @@ export function createHookedLoading(
     const parsed = parseUrl(url);
     if (parsed === undefined) throw new ERR_INVALID_URL(url);
     const place = placeOf(url, parsed);
-    const imported = seams.imported(place.id);
-    if (imported && place.kind === 'builtin') return place;
-    const held = urls.get(place.id) ?? (imported ? filenameToUrl(place.id) : url);
-    if (imported && held === url) return seams.readImported(place.id);
+    const earlier = seams.readImported(place);
+    if (earlier !== undefined) return earlier;
     const resolved = loadImport(url, place, format, importAttributes ?? attributes);
-    const esm = resolved.kind === 'esm';
-    if (!esm && held !== url && !seams.sharedWithRequire(place.id))
-      throw new NotImplementedError(
-        'module-loader.url-instance',
-        `${url}: the file is loaded already as ${held}, and rifty keeps one instance of a file that is no ES module; restart the program (\`npm run dev\`) to load it anew`,
-      );
     loaded.set(url, resolved);
-    if (!esm) urls.set(place.id, held);
     if (resolved.kind === 'cjs') seams.staticNames(resolved);
     // Node's JSON translator: a file's value is in `require.cache` before anything runs.
     if (resolved.kind === 'json') seams.loadJson(resolved);
@@ -620,7 +603,7 @@ export function createHookedLoading(
       });
       if (at.protocol === 'node:') return result(context.format ?? 'builtin', null);
       const path = urlToPath(from);
-      const read = resolver.readResolved(path, 'import');
+      const read = resolver.readResolved(path, context.format == null ? 'import' : 'require');
       let { format } = context;
       if (format == null) {
         refuseImportFormat({ ...read, kind: read.kind === 'wasm' ? 'esm' : read.kind });
@@ -684,8 +667,10 @@ export function createHookedLoading(
     loadSource(module, filename, json) {
       const state = states.get(module) ?? {};
       states.set(module, state);
+      // Node's `.js` handler reads the package.json of a file a hook named the format of too.
+      const type = json ? undefined : typeOf(filename, 'require');
       if (state.format === undefined) {
-        state.format = json ? 'json' : requireFormatByName(filename, typeOf(filename));
+        state.format = json ? 'json' : requireFormatByName(filename, type);
       }
       const { source, format } = readState(state, filename);
       const text = source as string;
@@ -694,8 +679,9 @@ export function createHookedLoading(
     importedExtensions(resolved) {
       const { source, kind } = resolved;
       const run: CjsExtensionHook = (module, filename) => {
+        readAhead.delete(filename);
         const deps = seams.deps();
-        if (kind === 'json') module.exports = JSON.parse(source);
+        if (kind === 'json') module.exports = parseJsonModule(source, filename) as never;
         else if (kind === 'text') module.exports = source as never;
         else if (resolved.hooked) {
           const script = source.replace(/^\uFEFF?#!.*/, '');
@@ -713,43 +699,41 @@ export function createHookedLoading(
       return { __proto__: null, shouldSkipModuleHooks: true };
     },
     reexport(specifier, from) {
-      const key = `${from.id}\0${specifier}`;
-      const known = reexports.get(key);
-      if (known !== undefined) return known;
-      let found: ResolvedModule | null = null;
+      let target: Resolved;
       try {
         const parent = new Module(from.id);
         parent.filename = from.id;
         parent.paths = Module._nodeModulePaths(dirname(from.id));
-        const { url, format, filename } = resolveCjs(specifier, parent, false);
-        const named = format ?? requireFormatByName(filename, typeOf(filename));
-        const script = registeredExtension(filename, seams.deps()) === '.js';
-        if (named === 'commonjs' || (!isLoaderBuiltin(filename) && script)) {
-          const state = readState({ url, format }, filename);
-          readAhead.set(filename, state);
-          const kind = state.format === 'module' ? 'esm' : 'cjs';
-          const source = state.source as string;
-          found = { id: filename, kind, source, packageRoot: null, hooked: false };
-        }
+        target = resolveCjs(specifier, parent, false);
       } catch {
-        // Node skips a re-export it cannot resolve or read.
+        // Node skips a re-export it cannot resolve; a failed load is the import's error. A native
+        // package without a WASM twin is skipped too: Node loads the file, and its `require`, where
+        // reached, names the gap.
+        return null;
       }
-      reexports.set(key, found);
-      return found;
+      const { url, format, filename: id } = target;
+      const script = registeredExtension(id, seams.deps()) === '.js';
+      if (format !== 'commonjs' && (isLoaderBuiltin(id) || !script)) return null;
+      const read = (): ResolvedModule => {
+        const shown = visibleModule(seams.deps().cjsCache, id);
+        const ran = shown && states.get(shown);
+        const state = ran?.kept ? ran : readState({ url, format }, id);
+        if (!shown) readAhead.set(id, { ...state, kept: true });
+        const kind = state.format === 'module' ? 'esm' : 'cjs';
+        return { id, kind, source: state.source as string, packageRoot: null, hooked: false };
+      };
+      return { id, read };
     },
     invalidate(id) {
       // As the resolver's caches: not told apart by module.
       for (const key of Object.keys(Module._pathCache)) delete Module._pathCache[key];
       if (id === undefined) {
-        for (const map of [required, loaded, urls, readAhead, reexports]) map.clear();
+        for (const map of [required, loaded, readAhead]) map.clear();
         return;
       }
       for (const [url, module] of loaded) if (module.id === id) loaded.delete(url);
       for (const [key, filename] of required) if (filename === id) required.delete(key);
-      urls.delete(id);
       readAhead.delete(id);
-      for (const [key, module] of reexports)
-        if (module?.id === id || key.startsWith(`${id}\0`)) reexports.delete(key);
     },
   };
 }

@@ -309,3 +309,8 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
     creation place Node prints (its raw call site). Rewriting every `throw` to
     record it was declined (columns shift, every program pays):
     `backlog/runtime-js/isolate-fatal-report-header`.
+- 2026-12-27 — a fatal ends a kernel process as `exit()` does: report, frame, seal, park (above). Was:
+  it unwound, and what the program had queued raced the parent's `terminate()`: a microtask printed or
+  not from run to run, always under a busy parent. Not parked: an error out of a listener the program
+  itself may have dispatched to (in Node the code after `dispatchEvent` runs on), and a thread, whose
+  parent hears `'error'` once the thread ended. Hosts that cannot park unwind as before.

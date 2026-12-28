@@ -27,9 +27,11 @@ console.log((await import('./m.js')).n);
 `load` step of `import` (`loadImport`, `step`) reads the file and never `context.source`. `require`
 is not probed.
 
-Two more differences of the same hooks, loud or a repeated call, not a wrong text:
+Three more differences of the same hooks, loud or a repeated call, not a wrong text:
 
 - A `resolve` hook gives `format: 'commonjs'`, no `load` hook, `require('./m.js')`: Node goes by the
   file's name and prints `2`, rifty throws `ModuleLoadError SYNTAX_ERROR`.
 - `require` of a text with top-level `await` a `load` hook gave, then `import` of it: both throw
   `ERR_REQUIRE_ASYNC_MODULE` first; Node keeps the job (the hook ran once), rifty asks the hook again.
+- `import './a.cjs'; import './b.cjs'` where `a.cjs` requires `./b.cjs`: `import` has loaded `b.cjs`, `a.cjs`
+  runs first, and its `require` asks the `load` hook for `b.cjs` again (Node: once, the text `import` got).

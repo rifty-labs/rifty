@@ -117,10 +117,10 @@ describe('Shell — builtins', () => {
   it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
-      ['A=1 trap - EXIT', 'trap'],
+      ['A=1 umask 022', 'umask'],
       ['echo first; times && echo yes || echo no', 'times'],
       ['echo x > out.txt && f() { times; }', 'times'],
-      ['"trap" 3>f', 'trap'],
+      ['"umask" 3>f', 'umask'],
       ['for i in 1; do command -- type f; done', 'type'],
       ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
@@ -150,7 +150,7 @@ describe('Shell — builtins', () => {
     await expect(sh.run('C=type; $C ls || echo wrong')).rejects.toMatchObject({
       feature: 'shell.builtin',
     });
-    await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+    await expect(sh.run('echo $-')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.
     expect((await sh.run('echo exit test')).stdout).toBe('exit test\n');
@@ -515,6 +515,25 @@ describe('Shell — env expansion in run()', () => {
     expect(snapshot).toEqual({ GREETING: 'hello', NEXT: 'one' });
     snapshot.NEXT = 'mutated';
     expect(sh.envSnapshot().NEXT).toBe('one');
+  });
+
+  it.each([
+    ['cd /prev', '/project'],
+    ['export NEXT=one; cd /prev', '/project'],
+    ['cd /prev; cd -; export OLDPWD', '/prev'],
+    ['export OLDPWD=/prev', '/prev'],
+  ])('a terminal opened again after `%s`: `cd -` goes to %s', async (line, previous) => {
+    const fileSystem = new MemoryFsSync();
+    for (const dir of ['/prev', '/project']) fileSystem.mkdirSync(dir, { recursive: true });
+    const before = new Shell({ fileSystem, cwd: '/project' });
+    await before.run(line);
+    const again = new Shell({ fileSystem, cwd: before.cwd, env: before.envSnapshot() });
+    expect(await again.run('cd -')).toMatchObject({ stdout: `${previous}\n`, exitCode: 0 });
+  });
+
+  it('a terminal opened with a state saved without OLDPWD: `cd -` says so', async () => {
+    const again = new Shell({ cwd: '/', env: { NEXT: 'one' }, fileSystem: new MemoryFsSync() });
+    expect(await again.run('cd -')).toMatchObject({ stderr: 'cd: OLDPWD not set\n', exitCode: 1 });
   });
 
   it('$VAR in arguments expands from the shell env', async () => {

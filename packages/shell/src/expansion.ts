@@ -341,13 +341,13 @@ export class Expansion {
     const { state } = from;
     const [, place] = (this.bash && PLACE.exec(name)) || [];
     if (place) return this.host.place(place, from);
+    if (name === '$') return String(state.owner.pid());
     if (name === '?') return String(state.status);
     if (name === '!') return state.jobs.last?.toString();
     if (name === '#') return String(state.params.length);
     if (/^0+$/u.test(name)) return this.host.name;
     if (/^\d+$/u.test(name)) return state.params[Number(name) - 1];
-    // A shell always has its cwd in PWD.
-    return state.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
+    return state.get(name);
   }
 
   /** `set -u`: the line ends; an interactive shell goes on. */
