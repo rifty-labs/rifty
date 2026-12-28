@@ -776,7 +776,22 @@ export async function askSiblingRealm(
   });
 }
 
-/** `askSiblingRealm` for a client that has fetch's classes. */
-export const requestSiblingRealm = async (
-  ...asked: Parameters<typeof askSiblingRealm>
-): Promise<Response> => responseOf(await askSiblingRealm(...asked));
+type Asked = Parameters<typeof askSiblingRealm>;
+
+/**
+ * `askSiblingRealm` for a client that has fetch's classes. `onHead`: the answer's headers as sent, before
+ * it resolves: a page's `Response` drops `Set-Cookie`.
+ */
+export async function requestSiblingRealm(
+  port: Asked[0],
+  request: Asked[1],
+  probeMs: Asked[2],
+  refused: Asked[3],
+  table?: Asked[4],
+  refed?: Asked[5],
+  onHead?: (headers: HeaderPairs) => void,
+): Promise<Response> {
+  const answer = await askSiblingRealm(port, request, probeMs, refused, table, refed);
+  onHead?.([...answer.headers]);
+  return responseOf(answer);
+}

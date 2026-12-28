@@ -88,12 +88,15 @@ export const SITES = [
   {
     file: 'packages/runtime-js/src/builtins/fs-watch.ts',
     site: "FSWatcher 'close'",
-    node: 'process.nextTick(emitCloseNT)',
-    gates: 1,
+    node: 'process.nextTick(emitCloseNT); recursive: inside close(), or a tick after a call with an aborted signal',
+    gates: 2,
     cells: {
       watchClose: `${FS}.watch('.').on('close', cb).close()`,
       watchCloseTwice: `{ const w = ${FS}.watch('.').on('close', cb); w.close(); w.close(); }`,
       watchMissing: `attempt(() => ${FS}.watch('/nope').close())`,
+      watchCloseRecursive: `${FS}.watch('.', { recursive: true }).on('close', cb).close()`,
+      watchAborted: `${FS}.watch('.', { signal: AbortSignal.abort() }).on('close', cb)`,
+      watchAbortedRecursive: `${FS}.watch('.', { recursive: true, signal: AbortSignal.abort() }).on('close', cb)`,
       watchOptionsGetter: `attempt(() => ${FS}.watch('.', { get persistent() { console.log('get'); return false } }).close())`,
     },
   },

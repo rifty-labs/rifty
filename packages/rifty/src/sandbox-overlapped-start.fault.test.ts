@@ -37,6 +37,7 @@ class BoundaryWorker {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: ['child-process'],
     });
   }
   crash(message: string): void {
