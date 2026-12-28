@@ -26,6 +26,8 @@ const INSERTED = new RegExp(
     `${RECOVER};`,
     '\\(ªe\\/\\*ª\\*\\/\\)',
     'ªc\\.d\\([^)]*\\);',
+    'const ªq=ªc\\.u;',
+    ';ªc\\.z\\(ªq\\);',
     `;using ${GUARD};`,
     `\\{(?:${STATE}|${THROWS})return\\/\\*ª\\*\\/\\(`,
     `\\)\\/\\*ª\\*\\/${LEAVE}\\}`,

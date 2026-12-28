@@ -30,15 +30,15 @@ const marker = (node: Tree | undefined): string | undefined => {
     ? String(field(member, 'property').name)
     : undefined;
 };
-/** `ªc.d(e);` */
-const caught = (node: Tree): boolean => {
+/** `ªc.d(e);`, `ªc.z(ªq);` */
+const caught = (node: Tree, name = 'd'): boolean => {
   const call = node.type === 'ExpressionStatement' ? field(node, 'expression') : undefined;
   if (call?.type !== 'CallExpression') return false;
   const { object, property } = field(call, 'callee') as unknown as {
     object?: Tree;
     property?: Tree;
   };
-  return /^ª+c$/.test(String(object?.name)) && property?.name === 'd';
+  return /^ª+c$/.test(String(object?.name)) && property?.name === name;
 };
 const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
@@ -81,7 +81,8 @@ function statements(list: readonly Tree[]): Tree[] {
       marker(node) !== 'r' &&
       marker(node) !== 'b' &&
       !caught(node) &&
-      !declares(node, /^ª+g\d+$/),
+      !caught(node, 'z') &&
+      !declares(node, /^ª+(?:g\d+|q)$/),
   );
   const state = kept.findIndex((node) => declares(node, /^ª+c$/));
   // The state, then the guard to the end of the body, or it is no insertion.

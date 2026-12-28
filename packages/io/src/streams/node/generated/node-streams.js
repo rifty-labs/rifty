@@ -3019,7 +3019,7 @@ async function every(fn, options = undefined) {const \u00AAc=new \u00AA.s;try{/*
 
 async function find(fn, options) {const \u00AAc=new \u00AA.s;try{/*\u00AA*/
   {/*\u00AA*/try{/*\u00AA*/for await (const result of  \u00AA.i(filter.call(this, fn, options),"filter.call(...) is not a function or its return value is not async iterable",\u00AAc)) {/*\u00AA*/\u00AAc.b;try{{
-    return new(\u00AA.q)( result).\u00AA;
+    return new(\u00AA.q)( result,\u00AAc).\u00AA;
   }}catch(\u00AAe){throw \u00AAc.t(\u00AAe)}finally{\u00AAc.p}}\u00AAc.b}/*\u00AA*/finally{\u00AAc.r}}
   return new(\u00AA.q)( undefined,\u00AAc).\u00AA;
 }catch(\u00AAe){throw \u00AAc.o(\u00AAe)}finally{\u00AAc.x}}

@@ -14,6 +14,8 @@ const FORMS: Record<string, string> = {
     'async()=>{f();try{await 1}catch(e){}finally{}f();try{await 1}catch({a}){}f();try{await using a=b}finally{}f();try{for await(a of b);}catch({a}){}finally{}};async function f(){try{}catch{}}',
   'returns a finally may overrule':
     'async function f(p, q) { try { await 0; return p } finally { if (q) return } } async (p) => { while (1) try { await 0; return p } finally { try { return p } finally { p() } break } }',
+  'returns an iterator or a disposer may overrule':
+    'async (p) => { await 0; try { for (const x of p) return x } catch {} try { using y = p; return y } catch ({ a }) { a } finally { p() // a\n} try { return p } catch (e) {} finally { } }; async(p)=>{try{return p}catch{f()}finally{f()}await 1}',
   'returns, minified':
     'async function f(){return(1)}async function g(){await 1;return(a)}async()=>(await 1,a);async()=>{return(await 1)};async()=>(1);x={async m(){return[1]},async n(){return`1`},async o(){return/1/},async*p(){return(1)}};async()=>{return/*a*/(1);}',
   'catch without a name, empty but for a comment':

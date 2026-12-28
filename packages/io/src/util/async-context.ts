@@ -113,7 +113,7 @@ class State {
   f: object | null | 0 | undefined = undefined;
   /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
-  /** The promise it returns: nothing of the program runs between that and its end. */
+  /** The promise it returns, while nothing overruled that. */
   q: object | undefined = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
@@ -138,6 +138,18 @@ class State {
     recover(this);
     if (cell.active && this.v) handled(reason, this.v);
     this.v = undefined;
+    this.q = undefined;
+  }
+  /** A `finally` begins: it may overrule a `return`. */
+  get u(): object | undefined {
+    recover(this);
+    const { q } = this;
+    this.q = undefined;
+    return q;
+  }
+  /** It ended by itself: the `return` stands. */
+  z(q: object | undefined): void {
+    this.q = q;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
   t(reason: unknown): unknown {
@@ -241,8 +253,8 @@ class Operand {
 
 /**
  * What an async function returns: a native promise too, the engine calls its `then` in a job. With
- * `state` it has suspended and ends right here: this may be its own promise, which the engine tells,
- * so it gets it as it is. A class apart: one for both and V8 inlines neither.
+ * `state` it has suspended: this may be its own promise, which the engine tells, so it gets it as it
+ * is. A class apart: one for both and V8 inlines neither.
  */
 class Given {
   ª: unknown;

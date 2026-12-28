@@ -68,6 +68,29 @@ both('generator', (stop) => { try { stop(); } catch (e) { return (async function
 both('new Promise', (stop) => new Promise(stop));
 `;
 
+const ITSELF = `const forms = {
+  plain: (own) => async () => { await 0; return own(); },
+  finally: (own) => async () => { try { await 0; return own(); } finally {} },
+  'finally runs': (own) => async () => { try { await 0; return own(); } finally { log.push('over'); } },
+  'finally waits': (own) => async () => { try { await 0; return own(); } finally { await 0; } },
+  'finally jumps': (own) => async () => { while (true) try { await 0; return own(); } finally { break; } },
+  loop: (own) => async () => { for (const x of [1]) { await 0; return own(); } },
+  'loop waits': (own) => async () => { for await (const x of [1]) return own(); },
+  using: (own) => async () => { using x = null; await 0; return own(); },
+  'await using': (own) => async () => { await using x = null; await 0; return own(); },
+};
+const log = [], names = Object.keys(forms);
+setImmediate(function next() {
+  const name = names.shift();
+  if (name === undefined) return;
+  log.length = 0;
+  const own = T(name, forms[name](() => own));
+  own.then(() => log.push('ok'), (e) => log.push(e.message));
+  T('after', async () => { for (let i = 0; i < 9; i++) { await 0; log.push(i); } });
+  setImmediate(() => { console.log(name + ': ' + log.join(' ')); next(); });
+});
+`;
+
 export const rejectionContextPrograms: readonly NodeFileProgram[] = [
   store(
     'then',
@@ -431,17 +454,9 @@ T('jobs', async () => {
 });
 `,
   ),
-  // rifty hands the engine what a `finally`, a loop or a `using` may still overrule by a `then` of its own.
-  store(
-    'of-itself-overruled',
-    `const forms = {
-  finally: (own) => async () => { try { await 0; return own(); } finally {} },
-  loop: (own) => async () => { for (const x of [1]) { await 0; return own(); } },
-  using: (own) => async () => { using x = null; await 0; return own(); },
-};
-for (const name in forms) { const own = T(name, forms[name](() => own)); own.catch((e) => console.log(name, e.message)); }
-`,
-  ),
+  // A function that returns its own promise, wherever the `return` is, and the job it fails in.
+  store('of-itself-overruled', ITSELF),
+  file('rejection-itself-without-a-store', `const T = (_, fn) => fn();\n${ITSELF}`),
   // The jobs around a returned promise, with a store: as many as the engine's.
   file(
     'rejection-return-in-order',

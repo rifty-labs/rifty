@@ -979,11 +979,8 @@
       "exitCode": 0
     },
     "rejection-store-of-a-returned-promise": "node",
-    "rejection-store-of-itself-overruled": {
-      "stdout": "\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "rejection-store-of-itself-overruled": "node",
+    "rejection-itself-without-a-store": "node",
     "rejection-return-in-order": "node",
     "rejection-store-of-one-error-late": {
       "stdout": "job: request\nlate A: A\nlate B: undefined\nlate C: undefined\npassed on: A\nready: start\nresolved with: A\nwaits for it: request\n",
@@ -2101,11 +2098,8 @@
       "exitCode": 0
     },
     "rejection-store-of-a-returned-promise": "node",
-    "rejection-store-of-itself-overruled": {
-      "stdout": "\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "rejection-store-of-itself-overruled": "node",
+    "rejection-itself-without-a-store": "node",
     "rejection-return-in-order": "node",
     "rejection-store-of-one-error-late": {
       "stdout": "job: request\nlate A: A\nlate B: undefined\nlate C: undefined\npassed on: A\nready: start\nresolved with: A\nwaits for it: request\n",
@@ -3238,11 +3232,8 @@
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-itself-overruled": {
-      "stdout": "\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "rejection-store-of-itself-overruled": "node",
+    "rejection-itself-without-a-store": "node",
     "rejection-return-in-order": "node",
     "rejection-store-of-one-error-late": {
       "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
