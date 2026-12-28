@@ -229,9 +229,10 @@ export class ClientSocket extends HttpSocketStream {
     return false;
   }
 
-  // The socket shutdown completes after the response's close tick.
+  // The shutdown completes behind the response's 'close', in this turn of the loop: with a turn
+  // of its own, a due timer runs before the socket's 'close' (#1735).
   override _final(cb: (err?: Error) => void): void {
-    runInFrame(this.#frame, handleCompletion, undefined, [cb]);
+    runInFrame(this.#frame, responseTick, undefined, [() => deferTask(cb)]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */

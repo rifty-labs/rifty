@@ -1,0 +1,1 @@
+- `node:http`: when the connection of a client's request ends, the `'close'` of its socket and of the request come ahead of a due timer, as in Node. In a busy program the timer could run first, and `req.end(chunk)` in it failed with `ERR_STREAM_WRITE_AFTER_END` (#1735).

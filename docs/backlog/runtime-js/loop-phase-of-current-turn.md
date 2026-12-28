@@ -168,6 +168,34 @@ function queues both so that the order matters (a scan of direct calls in one fu
 - Not checked: Workbench over #1400, timers of same-realm children (the prototype reads the root
   scope's only), the isolate, the node-file carrier on Workbench.
 
+### No closing phase: `'close'` beside an immediate
+
+2026-12-28 (#1735). libuv closes handles behind every immediate of the turn and ahead of the next
+timers. rifty's `'close'` of a client's connection is an immediate of its own, so it is behind
+the immediates queued before it only. `socket.destroy()` of an open request, then at once
+`setTimeout(…, 10)`, `setImmediate`, 20 ms busy; Node v24.16.0 and the parity runner, 10 runs each, no
+row varied:
+
+| `destroy()` called in | Node | rifty |
+|---|---|---|
+| an immediate | close, timer, immediate | timer, close, immediate |
+| a timer, a promise job | immediate, close, timer | close, immediate, timer |
+
+A client's connection that ends by itself has Node's order (parity `http/connection-close-order`).
+
+On the server the reply reaches a client of the same program in the turn that ended it, where Node
+needs the next poll. `res.end('ok', () => setImmediate(…))`, 10 runs each, no row varied, the same with
+`req.socket.destroy()` in that callback:
+
+| | order |
+|---|---|
+| Node | immediate, server socket close, client response, client end |
+| rifty | server socket close, client response, client end, immediate |
+
+Tried and dropped: `'close'` as an immediate of its own. It is behind the program's then, and behind the
+client's response too, which Node never gives (parity `http/server-connection-owner` red, 4 rows). The
+reply has to wait for the next turn first; its cost for each request is not measured.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and
