@@ -1,2 +1,0 @@
-- The no-COI toolchain Worker tells the page the ports its programs have open, as `toolchain-ports` (ADR-0706).
-- The no-COI toolchain Worker answers the page's file calls while a project command runs (ADR-0418).

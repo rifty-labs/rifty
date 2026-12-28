@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- A child's own channels are made by the browser's `MessageChannel`, taken as the module loads: a program's replacement of the global is not asked, and rifty's ports are not counted as the program's.
+- `ProcessIO.onSignal(undefined)` takes the listener back, and a second argument names the one signal it takes: Ctrl-C no longer waits for a process that listens to nothing.
+- `KernelStdioInputReader.file()`: whether what a process read from fd 0 is a file's, answered while its holder, a parent busy in synchronous code, is not. A child's handled `process.stdin` listener exception does not wait for that parent.
+- `ps` and `pgrep` list a process by the title its program sets; workbench sets npm's.
+- A program no longer sees the kernel's channels (`__riftyKernelSyncCall`, `__riftyProcessSpec__`, …) on `globalThis` (ADR-0675).
+- **Behaviour change:** a process's `command` in the table is its whole command line (`node server.js --port 3000`), 128 KiB of it at most, as procps reads it, and `ps` prints Linux's name of it: `MainThread` for Node 24, npm's title, 15 characters at most.
+- `ps --ppid <pid>` and `--no-headers` list a process's children, status 1 when there are none (`tree-kill`). `formatProcessSnapshot(args, () => rows)` resolves `{stdout, code}`; its first call loads it. `SpawnOptions.childrenOutlive`: a signal ends such a process alone.
+- The time a synchronous file call waits is `system` in `process.cpuUsage()`; any other call's wait is in neither field (ADR-0681).
+- `ProcessManager.signal(pid, signal, true)`: the signal goes to each descendant too, from any realm.
 - A realm notes when it last `terminate()`d a Worker it made (`noteWorkerEnd`, `lastWorkerEnd` in `@riftydev/kernel/internal`): Chromium drops the termination notice of a Worker terminated just before its creator ends, and keeps the creator thread until reload (ADR-0548).
 - A callback the event loop delivers is Node's turn where the realm has `scheduler.postTask`: its `process.nextTick` callbacks run when it returns, before its promise jobs.
 - Child stdin: `KernelStdioInputReader.ready()` says what a read would find and moves nothing, asked through `WorkerInputSource.ready?()` of a shared source; one without it is a loud `NotImplementedError`. `SyncRpcClient.ask` waits a bounded time for a busy realm.

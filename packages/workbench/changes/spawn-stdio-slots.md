@@ -1,1 +1,0 @@
-- In a cross-origin isolated Workbench with the npm image, `npx --yes tsx src/a.ts` and `npx --yes tsx -e '…'` now finish. The esbuild Worker can load its own library from the mounted esbuild-wasm package.

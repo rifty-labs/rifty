@@ -1,1 +1,0 @@
-- A node server's entry path may hold `?`, `#` or `%`: it names a file, not a URL (ADR-0686).

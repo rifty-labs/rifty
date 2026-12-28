@@ -1,1 +1,0 @@
-- New asset `fs-cp.js` (4 KB gzipped) beside the worker chunks: serve it with them, as `zlib.wasm` and `brotli.wasm`, which now carry their JS. A program's first `fs.cp` reads it; without it only that call fails, by name.

@@ -1,1 +1,0 @@
-- No-COI: Stop during an `npm install` started by a program keeps the Worker (`worker: 'retained'`). It was replaced when Stop met one of rifty's own disk reads or hashes.

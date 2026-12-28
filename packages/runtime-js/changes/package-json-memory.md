@@ -1,1 +1,0 @@
-- A module that has called `require` and has no `package.json` is not looked for one again until the program ends, as in Node, and a `node_modules` that is not there is not looked into: loading `jsdom` makes about 4 900 file lookups instead of 13 000.

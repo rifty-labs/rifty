@@ -1,1 +1,0 @@
-- Internal: `takePort(port, use)` tells what for: to answer requests, to read bytes, to connect from. `portBind` tells one `listen` on a port from the next (ADR-0707).
