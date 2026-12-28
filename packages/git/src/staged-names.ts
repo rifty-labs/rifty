@@ -169,10 +169,14 @@ export async function stagedNames(
   return finish(0);
 }
 
-/** Where --follow takes an added file from: measured, git does not choose as it does for a rename. */
+/**
+ * Where --follow takes an added file from, as measured: any file of the parent (`kept`: unchanged),
+ * of the four most similar one that went. Past the limit only the changed are compared.
+ */
 async function sourceOf(
   dst: BlobRef,
   gone: BlobRef[],
+  edited: BlobRef[],
   kept: BlobRef[],
   read: (oid: string) => Promise<Uint8Array>,
   limit: number,
@@ -182,29 +186,36 @@ async function sourceOf(
     oldPath: src.filepath,
     status: `${gone.includes(src) ? 'R' : 'C'}${String(Math.floor(score)).padStart(3, '0')}`,
   });
-  const all = [...gone, ...kept].sort((a, b) => byBytes(a.filepath, b.filepath));
-  const rank = (src: BlobRef) => Number(sameName(src, dst)) + Number(gone.includes(src));
+  const fits = (count: number) => limit === 0 || count <= limit * limit;
+  const byPath = (files: BlobRef[]) => files.sort((a, b) => byBytes(a.filepath, b.filepath));
+  const changed = byPath([...gone, ...edited]);
+  const all = byPath([...changed, ...kept]);
+  const went = (src: BlobRef) => Number(gone.includes(src));
+  const rank = (src: BlobRef) => Number(sameName(src, dst)) + went(src);
   const [exact] = all.filter((src) => sameContent(src, dst)).sort((a, b) => rank(b) - rank(a));
   if (exact) return from(exact, 100);
   if (!regular(dst)) return { filepath: dst.filepath, status: 'A' };
+  const sources = fits(all.length) ? all : fits(changed.length) ? changed : [];
+  const best: Match[] = [];
   const target = spans(await read(dst.oid));
-  for (const [sources, compared] of [
-    [gone, gone.length],
-    [kept, all.length],
-  ] as const) {
-    if (limit > 0 && compared > limit * limit) break;
-    const matches: Match[] = [];
-    for (const src of sources) {
-      if (!regular(src)) continue;
-      const bytes = await read(src.oid);
-      // Every file of the repository comes by: tables of all at once would not fit in memory.
-      const score = farInSize(bytes.length, target.size) ? 0 : similarity(spans(bytes), target);
-      if (score >= 50) matches.push({ src, dst, score, name: Number(sameName(src, dst)) });
+  for (const src of sources) {
+    if (!regular(src)) continue;
+    const bytes = await read(src.oid);
+    // Every file of the repository comes by: tables of all at once would not fit in memory.
+    const score = farInSize(bytes.length, target.size) ? 0 : similarity(spans(bytes), target);
+    const match = { src, dst, score, name: Number(sameName(src, dst)) };
+    if (best.length < 4) {
+      best.push(match);
+      continue;
     }
-    const [best] = matches.sort(better);
-    if (best) return from(best.src, best.score);
+    // The first of the least similar makes room.
+    const least = best.reduce((a, b) => (better(a, b) < 0 ? b : a));
+    if (better(match, least) < 0) best[best.indexOf(least)] = match;
   }
-  return { filepath: dst.filepath, status: 'A' };
+  const [first] = best
+    .filter(({ score }) => score >= 50)
+    .sort((a, b) => went(b.src) - went(a.src) || better(a, b));
+  return first ? from(first.src, first.score) : { filepath: dst.filepath, status: 'A' };
 }
 
 /** `look`: what a commit has at a path, of a file its mode and id. */
@@ -226,32 +237,39 @@ export function logChanges(
   ) => {
     const hidden = parents.length > 1 && !mergeDiff;
     if (hidden && !follow) return [];
-    const path = follow ? (at.get(oid) ?? last) : '';
-    last = path;
-    const now = await look(oid, path);
-    for (const parent of hidden ? parents : [parents[0]]) {
+    const own = follow ? (at.get(oid) ?? last) : '';
+    last = own;
+    let shown: ChangedName[] = [];
+    for (const [n, parent] of (parents.length ? parents : [undefined]).entries()) {
+      const isShown = n === 0 && !hidden;
+      if (!isShown && !follow) break;
+      // As measured: past a merge that is listed the second side goes on from the name on the first.
+      const path = hidden ? own : last;
+      const now = await look(oid, path);
       const before = parent && (await look(parent, path));
       if (parent) at.set(parent, path);
       if (follow && parent && before === undefined && now?.includes(' ')) {
         const [mode, id] = now.split(' ') as [string, string];
         const pairs = await changedPairs(repo, parent, oid, []);
         const gone = pairs.flatMap((p) => (p.before && !p.after ? [p.before] : []));
-        const lost = new Set(gone.map((f) => f.filepath));
+        const edited = pairs.flatMap((p) => (p.before && p.after ? [p.before] : []));
+        const changed = new Set(pairs.map((p) => p.filepath));
         const kept = (await changedPairs(repo, undefined, parent, []))
           .map((f) => f.after!)
-          .filter((f) => !lost.has(f.filepath));
+          .filter((f) => !changed.has(f.filepath));
         const added = { filepath: path, oid: id, mode: Number.parseInt(mode, 8) };
-        const match = await sourceOf(added, gone, kept, read, renames === false ? 1000 : renames);
-        last = match.oldPath ?? path;
-        at.set(parent, last);
-        if (!hidden) return select([match], 0);
+        const limit = renames === false ? 1000 : renames;
+        const match = await sourceOf(added, gone, edited, kept, read, limit);
+        const source = match.oldPath ?? path;
+        at.set(parent, source);
+        if (isShown || hidden) last = source;
+        if (isShown) shown = select([match], 0);
+      } else if (isShown && before !== now) {
+        const pairs = await changedPairs(repo, parent, oid, follow ? [path] : specs);
+        const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);
+        shown = select(files, skipped);
       }
-      if (hidden) continue;
-      if (before === now) return [];
-      const pairs = await changedPairs(repo, parent, oid, follow ? [path] : specs);
-      const { files, skipped } = await stagedNames(pairs, read, renames, renameEmpty);
-      return select(files, skipped);
     }
-    return [];
+    return shown;
   };
 }

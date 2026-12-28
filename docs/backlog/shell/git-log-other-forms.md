@@ -14,6 +14,9 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
   `--pretty=email`, `--date=format:…`, `--date=human`, `%ah`, `%ch`, pathspecs with globs or magic, `--branches=<pattern>` and its like.
 - Renames: git finds them in every list of files (` a => b | 0`, `R100`), also of similar files; here only staged name lists do, and `log` with `--diff-filter` or `--follow`.
   Ties may differ. `diff.renames=copies` is refused there if a copy could show. A score can be a few percent off git's. Share the search with the other lists of `log`, `status` and the summary of `commit`.
+- `--follow --skip=<n>` over sides that merge each other crosswise can go on from the name on the other side.
+- `--follow -- sub/` of a submodule prints `sub/`, git `sub`; `--diff-filter=D --numstat -- sub/` of one that became a file
+  counts the file's lines too.
 - `git log main...<a file>`: git's line `error: object … is a blob, not a commit` and `Invalid symmetric difference
   expression`, rifty one `fatal:` line with the first text.
 - `git stash list` takes the options of `git log`, but no path and no name of a stash.

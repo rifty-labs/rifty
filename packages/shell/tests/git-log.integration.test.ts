@@ -213,6 +213,28 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
     ]),
   ],
+  'follow looks among the four files most like it, past the limit among the changed': [
+    (r) => {
+      const like = (count: number, name: string) =>
+        Array.from({ length: 20 }, (_, n) => `line ${n} of ${n < count ? 'all' : name}\n`).join('');
+      commit(r.write('went', like(12, 'went')).write('p', like(19, 'p')), 'two');
+      commit(r.write('q', like(18, 'q')).write('r', like(17, 'r')), 'four');
+      commit(r.rm('went').write('three', like(20, '')), 'one of four went');
+      commit(r.write('went', like(12, 'went')).write('t', like(16, 't')).rm('three'), 'five');
+      commit(r.rm('went').write('four', like(20, '')), 'one of five went');
+      commit(r.write('went', like(12, 'went')).rm('four'), 'again');
+      commit(r.rm('went').write('a', 'edited\n').write('limited', like(20, '')), 'an edit counts');
+    },
+    ['three', 'four']
+      .flatMap((path) => [
+        s('--follow', '--name-status', '--', path),
+        s('--follow', '--diff-filter=AC', '--max-count=1', '--', path),
+      ])
+      .concat([
+        ['-c', 'diff.renameLimit=1', ...s('--follow', '--name-status', '--', 'limited')],
+        ['-c', 'diff.renameLimit=2', ...s('--follow', '--name-status', '--', 'limited')],
+      ]),
+  ],
   'a filter by class counts the lines of the files it lists': [
     (r) => {
       commit(r.rm('a').write('a/b', 'y\n'), 'a file, now a directory');
@@ -1033,6 +1055,22 @@ describe('git log beside git', () => {
       'create\n',
     ];
     expect(rifty.said).toMatchObject(out.map((out) => ({ code: 0, out, err: '' })));
+    if (!older) expect(rifty.said).toEqual(git.said);
+  });
+
+  it('follow with --first-parent goes on along a side that is a tip too', async () => {
+    const lines = [s('--follow', '--name-status', '--all', '--first-parent', '--', 'new')];
+    const { git, rifty } = await session((r) => {
+      commit(r.write('kept', 'all of it\n'), 'create');
+      r.git('checkout', '-qb', 'topic');
+      commit(r.move('kept', 'right'), 'topic renames');
+      r.git('checkout', '-q', 'main');
+      commit(r.move('kept', 'new'), 'main renames');
+      dated(r, 'merge', '-qs', 'ours', '-m', 'merge', 'topic');
+    }, lines);
+    const out =
+      'main renames\n\nR100\tkept\tnew\ntopic renames\n\nR100\tkept\tright\ncreate\n\nA\tkept\n';
+    expect(rifty.said).toMatchObject([{ code: 0, out, err: '' }]);
     if (!older) expect(rifty.said).toEqual(git.said);
   });
 

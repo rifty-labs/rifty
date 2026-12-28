@@ -71,6 +71,11 @@ it.runIf(gitHttpBackendAvailable())('fetch --deepen takes away an empty shallow 
       `cd r && touch .git/shallow && ${asked} && git fetch --deepen=1 && ${asked}`,
     );
     expect([res.exitCode, res.stdout]).toEqual([0, 'true\nfalse\n']);
+    const bad = await shell.run('echo bad >.git/shallow && git fetch --deepen=1');
+    expect(bad).toMatchObject({
+      exitCode: 128,
+      stderr: expect.stringContaining('bad shallow line: bad\n'),
+    });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
