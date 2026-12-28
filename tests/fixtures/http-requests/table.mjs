@@ -141,6 +141,8 @@ const FRAMES = {
   'length long': ['Content-Length', '9'],
   'length and chunked': ['Content-Length', '4', 'Transfer-Encoding', 'chunked'],
   'length and a wide space': ['Content-Length', '4\u00a0'],
+  'coding empty': ['Transfer-Encoding', '', 'Content-Length', '4'],
+  'coding empty alone': ['Transfer-Encoding', ''],
   gzip: ['Transfer-Encoding', 'gzip'],
   'gzip, chunked': ['Transfer-Encoding', 'gzip, chunked'],
   'x-chunked, chunked': ['Transfer-Encoding', 'x-chunked, chunked'],
@@ -150,6 +152,9 @@ const FRAMES = {
 };
 for (const [name, headers] of Object.entries(FRAMES))
   await ask(`frame ${name}`, { method: 'POST', headers: ['Host', 'h', ...headers], body: 'body' });
+// Good, and its body never whole.
+const huge = { 'Content-Length': '9007199254740993' };
+await ask('frame length huge', { method: 'POST', headers: huge, body: 'body', limit: 500 });
 const short = { method: 'POST', headers: { 'Content-Length': 2 } };
 await ask('frame length short in parts', { ...short, parts: ['bo', 'dy'], act: { late: true } });
 const none = { method: 'POST', headers: { 'Content-Length': 0 } };

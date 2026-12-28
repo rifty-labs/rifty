@@ -351,7 +351,7 @@ export function receive(
   const connection = msg.socket as MessageSocket & Parked;
   msg._addHeaderLines(raw, raw.length);
   const length = headerIn(headers, 'content-length');
-  const framed = written && headerIn(headers, 'transfer-encoding') === null;
+  const framed = written && !headerIn(headers, 'transfer-encoding');
   // Bytes a head promised and nobody sends.
   if (framed && !request.body && Number(length)) return;
   void pipeBodyStream(request.body ?? null, msg, {

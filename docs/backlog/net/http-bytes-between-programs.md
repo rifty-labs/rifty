@@ -29,6 +29,8 @@ Differs from Node now, and would not then (review of ADR-0736):
 - a request without `Content-Length` or chunks that has begun a body (`write('')`; flushed with `setDefaultHeaders: false` and a method that has one) reaches `'end'` at its server only with the client's `end()`: until then a byte may come, which is a `400`. A turn's wait instead of `end()` makes that `400` a race between processes;
 - `destroy()` in an `'information'` listener drops the heads that came with that one;
 - `writeContinue(cb)`: in one process the client's `'continue'` comes before `cb`;
+- the first request that needs `strict.ts` waits for the file to load: one sent after it on another connection may reach the server before it;
+- a request whose only coding is not `chunked` is a `'clientError'` alone: Node tells its `'request'` first;
 - of a raw answer: bytes past its end, lines ended by LF alone, what follows a `100` of HTTP/1.0 are not refused; a `101` of HTTP/1.0 is no `'upgrade'`;
 - rows `net.connect` refuses by name for its framing are `400` or served.
 

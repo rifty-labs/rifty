@@ -53,7 +53,7 @@ import {
 import { connectionReset } from './reply.ts';
 import { receive, responseAbortedError } from './request.ts';
 import { ServerSocket, refuseForeignSocket, socketOnError } from './server-socket.ts';
-import { strict } from './strict-tools.ts';
+import { judged, strict } from './strict-tools.ts';
 import type { EmitRequest } from './strict.ts';
 import {
   type WebSocketBridgeFrame,
@@ -296,7 +296,7 @@ function defineHttpServer(): HttpServerConstructor {
     const exchange = async (malformed?: Error, emit?: EmitRequest): Promise<PortAnswer> => {
       let reply: Promise<PortAnswer> | undefined;
       try {
-        if (malformed) {
+        if (malformed && !socket.destroyed) {
           reply = ServerSocket.carry(socket);
           socketOnError.call(socket, malformed);
         } else if (!socket.destroyed) {
@@ -308,11 +308,11 @@ function defineHttpServer(): HttpServerConstructor {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
             excess: () =>
-              void strict().then(
-                ({ excessError }) => {
-                  if (!socket.destroyed) socketOnError.call(socket, excessError(request.headers));
+              judged(
+                ({ excessError }) => excessError(request.headers),
+                (error) => {
+                  if (error && !socket.destroyed) socketOnError.call(socket, error);
                 },
-                (error) => socket.destroy(error),
               ),
           });
           const res = new ServerResponse(req, {
@@ -367,7 +367,10 @@ function defineHttpServer(): HttpServerConstructor {
     const serve = async (): Promise<PortAnswer> => {
       if (target === undefined || !isRareHead(request.method, target, request.headers))
         return runTurn(exchange);
-      const { headError, emitRequest } = await strict();
+      const { headError, emitRequest } = await strict().catch((error) => {
+        socket.destroy();
+        throw error;
+      });
       const malformed = headError(request.method, target, request.headers);
       return runTurn(() => exchange(malformed, emitRequest));
     };
@@ -548,11 +551,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     emitConnection(server, socket, () => {
       const method = frame.method ?? 'GET';
       if (!frame.target || !isRareHead(method, target, [['host', '']])) upgrade();
-      else
-        void strict().then(
-          ({ headError }) => upgrade(headError(method, target, [])),
-          (error) => socket.destroy(error),
-        );
+      else judged(({ headError }) => headError(method, target, []), upgrade);
     });
   };
 

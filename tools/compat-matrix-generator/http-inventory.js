@@ -52,7 +52,7 @@ export const httpMatrix = {
     [
       'Raw writes on an HTTP message’s socket',
       '⚠️',
-      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head reaches a program, not the preview or `fetch`; a second reply on the connection is not delivered. A bad `Content-Length`, or one beside `Transfer-Encoding`, is read as a browser reads it, `HTTP/1.1 200OK` as `200`, any other bad status line is `HPE_INVALID_CONSTANT`; Node’s client refuses all of them by its own codes (`HPE_INVALID_*`). On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
+      'On the server’s `req.socket` the bytes are the reply, also in `clientError` (parity `http/server-socket-reply`); an interim (1xx) head reaches a program, not the preview or `fetch`; a second reply on the connection is not delivered. A bad `Content-Length`, or one beside `Transfer-Encoding`, is read as a browser reads it, `HTTP/1.1 200OK` as `200`, a control character in a value as it is; any other bad status line, line ends before it included, is `HPE_INVALID_CONSTANT`, a head never ended `ECONNRESET`. Node’s client passes line ends before a head, and refuses the rest by its own codes (`HPE_INVALID_*`). On the client’s `http.socket.write` and `http.socket.end` throw `NotImplementedError`: write to the request. See `net/http-objects-stream-lifecycle`.',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [

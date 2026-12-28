@@ -582,7 +582,6 @@ function defineServer(): ServerConstructor {
       connection.answered();
       bridgeHold.get(request)?.();
     };
-    this[kFramed].add(unhold);
     // Resolve from a 'response' event, else read the answer from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
@@ -600,6 +599,8 @@ function defineServer(): ServerConstructor {
       // A program's client reads the answer as Node's parser does.
       if (request.target !== undefined)
         raw = (await strict()).rawExchange(request, () => socket.destroy());
+      // From here `close()` waits for it no more: before, the server has not had it.
+      this[kFramed].add(unhold);
       await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
       // Feed raw request bytes through the socket for the HTTP server to parse.
       const headers: string[] = [];

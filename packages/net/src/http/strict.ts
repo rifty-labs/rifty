@@ -71,16 +71,15 @@ export function strictOver(tools: StrictTools) {
       if (/^content-length$/i.test(name)) {
         if (length !== undefined)
           return parseError('Duplicate Content-Length', 'HPE_UNEXPECTED_CONTENT_LENGTH');
-        if (coding !== undefined)
-          return bad("Content-Length can't be present with Transfer-Encoding");
+        if (coding) return bad("Content-Length can't be present with Transfer-Encoding");
         length = trimmed(value);
         if (!length) return bad('Empty Content-Length');
         if (!/^\d+$/.test(length)) return bad('Invalid character in Content-Length');
-        if (Number(length) > Number.MAX_SAFE_INTEGER) return bad('Content-Length overflow');
+        if (BigInt(length) >= 2n ** 64n) return bad('Content-Length overflow');
       } else if (/^transfer-encoding$/i.test(name)) {
         if (length !== undefined)
           return bad("Transfer-Encoding can't be present with Content-Length", 'TRANSFER_ENCODING');
-        coding = [coding, value].filter(Boolean).join();
+        coding = [coding, trimmed(value) && value].filter(Boolean).join();
       }
     }
     // `chunked` once, and last.
@@ -88,7 +87,7 @@ export function strictOver(tools: StrictTools) {
       ?.toLowerCase()
       .split(',')
       .map((name) => name.replace(/^[\t ]+| +$/g, ''));
-    return response || !codings || codings.indexOf('chunked') === codings.length - 1
+    return response || !coding || !codings || codings.indexOf('chunked') === codings.length - 1
       ? undefined
       : bad('Request has invalid `Transfer-Encoding`', 'TRANSFER_ENCODING');
   }

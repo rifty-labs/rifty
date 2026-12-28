@@ -191,7 +191,7 @@ export class Reply {
       return false;
     }
     const [statusLine = '', ...lines] = head.split('\r\n');
-    const [, code, statusText = ''] = /^HTTP\/\d\.\d (\d{3}) ?(.*)$/.exec(statusLine) ?? [];
+    const [, code, statusText = ''] = /^HTTP\/[012]\.\d (\d{3}) ?(.*)$/.exec(statusLine) ?? [];
     if (!code) {
       this.#refuse(parseError('Expected HTTP/, RTSP/ or ICE/', 'HPE_INVALID_CONSTANT'));
       return false;
