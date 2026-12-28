@@ -21,5 +21,5 @@ refuse it by name with 128.
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`
 bumps the version, commits nothing and warns `the git command was not found` (Workbench, 2026-12-23).
 
-`jest -o` (jest-changed-files 30.5.2) runs in Workbench. `git ls-files --other --modified --exclude-standard -- .`
-also serves `--watch`. `npx jest --watch` itself stops before it asks git: `Failed to start watch mode` (`runtime-js/parcel-watcher-wasm-ceiling`).
+`jest -o` (jest-changed-files 30.5.2) runs in Workbench. `jest --watch` does not start, and not because of git
+(`runtime-js/parcel-watcher-wasm-ceiling`).
