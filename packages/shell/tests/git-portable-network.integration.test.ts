@@ -368,7 +368,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     }
   });
 
-  it('a push that sent something names the pre-push hook it skipped', async () => {
+  it('pre-push reads the object the server receives, reference-transaction stays separate', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const host = (...args: string[]) =>
       execFileSync('git', args, { cwd: hostRoot, env: HOST_ENV }).toString();
@@ -386,14 +386,18 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       await shell.run(`git remote add origin http://localhost:${port}/sink.git`);
       fs.mkdirSync('/repo/.git/hooks', { recursive: true });
       for (const hook of ['pre-push', 'reference-transaction']) {
-        fs.writeFileSync(`/repo/.git/hooks/${hook}`, new TextEncoder().encode('#!/bin/sh\n'));
+        const body =
+          hook === 'pre-push' ? 'read src oid dst old && echo "$oid"' : 'echo unexpected';
+        fs.writeFileSync(
+          `/repo/.git/hooks/${hook}`,
+          new TextEncoder().encode(`#!/bin/sh\n${body}\n`),
+        );
         fs.chmodSync(`/repo/.git/hooks/${hook}`, 0o755);
       }
       const pushed = await shell.run('git push origin main');
       expect(pushed.exitCode, pushed.stderr).toBe(0);
-      expect(pushed.stderr).toContain(
-        'git hooks do not run in rifty: skipped pre-push (.git/hooks)',
-      );
+      expect(pushed.stdout).toBe(host('-C', 'sink.git', 'rev-parse', 'main'));
+      expect(pushed.stderr).not.toContain('skipped pre-push');
       expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
       expect(stdin.faults).toEqual([]);
     } finally {

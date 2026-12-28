@@ -1,0 +1,1 @@
+- Edit the Vite guest in the React example and verify live HMR and durable reopening in Chromium.

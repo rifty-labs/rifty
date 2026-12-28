@@ -71,6 +71,9 @@ const LINES: readonly (readonly [cwd: string, line: string])[] = [
   ['', '@s/back'],
   ['', '@s/clash'],
   ['bare/in', '@s/inner'],
+  // A link to it: npm starts from the directory itself.
+  ['shortcut', '@s/inner'],
+  ['shortcut', 'inner'],
   ['', 'plain z'],
   ['', 'both'],
   ['deep/er', '@s/one up'],
@@ -138,6 +141,9 @@ for (const [link, target] of Object.entries(links)) {
     new TextEncoder().encode(files[join(dirname(link), target)]),
   );
 }
+
+symlinkSync('bare/in', join(root, 'shortcut'));
+fsSync.symlinkSync('bare/in', '/project/shortcut');
 
 const native = (cwd: string, line: string) =>
   new Promise<string>((resolve) =>

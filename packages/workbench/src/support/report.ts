@@ -81,7 +81,10 @@ export function modes(checks: readonly SandboxSupportCheck[], options: SandboxSu
     'service-worker-registration',
   ];
   const nonCoi: SandboxSupportCheckId[] = [...basic];
-  if (options.nonCoiVmEngine === 'quickjs' || options.wasm) nonCoi.push('wasm');
+  // QuickJS is `vm`'s engine: a composition without it never runs one.
+  const quickjs =
+    options.nonCoiVmEngine === 'quickjs' && (options.capabilities?.includes('vm') ?? true);
+  if (quickjs || options.wasm) nonCoi.push('wasm');
   const summarize = (
     composition: SandboxSupportMode['composition'],
     required: SandboxSupportCheckId[],

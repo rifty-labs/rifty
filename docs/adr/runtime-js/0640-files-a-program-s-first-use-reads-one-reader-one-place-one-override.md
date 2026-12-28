@@ -112,3 +112,7 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   Rejected: `node:wasi` (−7.2 KB gzipped): Vite 8, the Playground's default, would read it in each of rolldown's threads.
 - 2026-12-27 — a file's URL beside the bundle is built as the bundle loads (`atLoad`): a program that stubs `URL`
   (`{ createObjectURL }`, usual in tests) failed the first compression, copy or comparison.
+- 2026-12-28 — "once per HTTP cache" held only under `immutable`: the Playground's workers asked for fixed names, which a
+  host revalidates, so every start of Vite made a request for each file it opens. Its build names them by content now
+  (`workbench-workers-plugin.ts`), in the chunk that asks too. The published packages keep fixed names (`__RIFTY_ASSETS_URL`
+  is a directory of them): a host serves a release's directory `immutable` under the release's own path.
