@@ -7,14 +7,13 @@ import {
 } from '../../browser-unit/fixtures/native-replica-observer.ts';
 
 // Runtime console evaluation cannot import the browser fixture through its guest VFS.
+// A program has no browser names (ADR-0703): a fault takes the storage classes where rifty keeps them.
 export const nativeReplicaProbeSource = [
-  nativeWriteBytes,
-  nativeSegmentRecords,
-  nativeReplicaEntries,
-  observeNativeReplicaWrites,
-]
-  .map((fn) => fn.toString())
-  .join('\n');
+  "var { FileSystemFileHandle, FileSystemDirectoryHandle } = globalThis[Symbol.for('rifty.realm.v1')].browserGlobals;",
+  ...[nativeWriteBytes, nativeSegmentRecords, nativeReplicaEntries, observeNativeReplicaWrites].map(
+    (fn) => fn.toString(),
+  ),
+].join('\n');
 
 /** Independent native HEAD/segment custody; never read the owner's live mirror. */
 export function nativeReplicaTree(page: Page, namespace?: string, prefix = '') {

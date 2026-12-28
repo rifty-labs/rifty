@@ -3,6 +3,7 @@
  * owner of the `node:http` module object.
  */
 import { Agent } from './agent.ts';
+import { clientRequestClass } from './client-request-class.ts';
 import { get, httpGlobalAgent, request } from './client.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import {
@@ -32,6 +33,7 @@ const http = {
   request,
   get,
   Server: HttpServer,
+  ClientRequest: /* @__PURE__ */ clientRequestClass(httpGlobalAgent.get, undefined),
   IncomingMessage,
   OutgoingMessage,
   ServerResponse,

@@ -1,0 +1,2 @@
+- `toolchain` sandboxes: `runtime.eval` and later code of your own Worker file no longer see the browser's global names (`self`, `postMessage`, `XMLHttpRequest`); see README, "The global names in the Worker".
+- Without cross-origin isolation a program run by the toolchain, `runtime.eval`, `new Function` and `vm` text included, finds no `XMLHttpRequest` and no `EventSource`: a request by them to the page's origin carried the user's cookies, `HttpOnly` ones too.

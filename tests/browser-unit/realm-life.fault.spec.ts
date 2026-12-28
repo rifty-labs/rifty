@@ -93,7 +93,7 @@ test('a client stops watching a server that dropped it, its data unread', async 
     const { createServer, request } = await import(
       /* @vite-ignore */ url.replace('cross-realm/realm-life.ts', 'http/index.ts')
     );
-    const { createWebSocketAccept } = await import(
+    const { switchingHead } = await import(
       /* @vite-ignore */ url.replace('cross-realm/realm-life.ts', 'http/upgrade-socket.ts')
     );
     const headers = {
@@ -103,11 +103,8 @@ test('a client stops watching a server that dropped it, its data unread', async 
     };
     const server = createServer();
     server.on('upgrade', (_req: unknown, socket: import('node:net').Socket) => {
-      const accept = createWebSocketAccept(headers['sec-websocket-key']);
       socket.on('error', () => {}).resume();
-      socket.write(
-        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-      );
+      socket.write(`${switchingHead(headers['sec-websocket-key'])}\r\n\r\n`);
       socket.write(Uint8Array.of(0x81, 2, 104, 105));
       socket.destroy();
     });

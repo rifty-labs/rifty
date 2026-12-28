@@ -120,11 +120,10 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /^member\/https?\/(createConnection\/call\/direct|createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
+      /^member\/https\/(createConnection\/call\/direct|createSocket\/call\/direct|addRequest\/call\/fake-req)$/,
     verdict: 'refused',
-    why: 'the base createConnection connects only the http.request whose createSocket runs it; any other connection needs a socket layer rifty does not have',
-    feature: (id) =>
-      id.includes('/https/') ? 'https.Agent.createConnection' : 'http.Agent.createConnection',
+    why: 'a TLS connection to a loopback host has no in-browser TLS server',
+    feature: () => 'node:https.loopback',
   },
   {
     match: /^member\/https\/_(get|cache|evict)Session\//,
@@ -138,9 +137,10 @@ const RULES: readonly Rule[] = [
   {
     // Equal to Node (no row-specific rule): `passphrase`/`privateKeyEngine` Node does not read
     // without a key, `secureOptions: 0` is falsy, `privateKeyIdentifier: 'x'` throws Node's own
-    // error, `servername: ''` on an IP host sends no SNI in Node either (connect-options.ts).
+    // error, `servername: ''` on an IP host sends no SNI in Node either (connect-options.ts),
+    // `minVersion`/`maxVersion` here are Node's defaults.
     match:
-      /^(?!.*\/https-agent-option\/(passphrase|privateKeyEngine|privateKeyIdentifier|secureOptions|servername=empty)$).*\/(https-agent-option|http-with-https-agent-option)\//,
+      /^(?!.*\/https-agent-option\/(passphrase|privateKeyEngine|privateKeyIdentifier|secureOptions|servername=empty|minVersion|maxVersion)$).*\/(https-agent-option|http-with-https-agent-option)\//,
     verdict: 'refused',
     why: "Node applies the agent's TLS options to its own TLS connection; the page fetch performs its own validated TLS, so the option is refused as on the request (ADR-0181 D3)",
     feature: (id) => `node:https.Agent.${last(id)}`,
@@ -212,12 +212,12 @@ const RULES: readonly Rule[] = [
   {
     match: /\/package\/http-proxy-agent\/(end-later|write-later|write,end-later)$/,
     verdict: 'refused',
-    why: "http-proxy-agent's connect renders the head of a request that has none yet, for the proxy: outside the page its socket carries no request, in it fetch cannot send the proxy's absolute request target; one already rendered is refused as above",
+    why: "http-proxy-agent's connect renders the head of a request that has none yet, for the proxy: fetch cannot send the proxy's absolute request target; one already rendered is refused as above",
     feature: (id) =>
       id.endsWith('/write,end-later')
         ? 'http.ClientRequest._implicitHeader'
         : id.startsWith('request/egress/')
-          ? 'http.ClientRequest.onSocket'
+          ? 'net.Socket.write.target'
           : 'http.request.path',
   },
   {
@@ -232,18 +232,6 @@ const RULES: readonly Rule[] = [
     why: 'The local proxy connection cannot carry CONNECT. Neither endpoint receives bytes.',
     rifty: () =>
       'error NotImplementedError:Not implemented: net.Socket.write.CONNECT (a browser socket carries HTTP/1.1 only, as the page fetch can send it) || proxy=none',
-  },
-  {
-    match: /^request\/egress\/override\/addRequest\+onSocket\(net\.connect\)$/,
-    verdict: 'refused',
-    why: 'an agent handing the request its own socket needs a socket layer (net.connect itself is the refusal)',
-    feature: () => 'net.connect',
-  },
-  {
-    match: /\/override\/addRequest\+onSocket\(Duplex\)$/,
-    verdict: 'refused',
-    why: 'a request rides its own transport exchange, never a socket the agent supplies',
-    feature: () => 'http.ClientRequest.onSocket',
   },
   {
     match: /^request\/egress\/agent\.destroy\(\)\/at-response$/,

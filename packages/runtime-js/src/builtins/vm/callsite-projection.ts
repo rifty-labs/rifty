@@ -36,7 +36,7 @@ interface ScriptIdentity {
   /** Enclosing getters; V8 keeps them under an own `sourceURL`. */
   readonly enclosingLineOffset: number;
   readonly enclosingColumnOffset: number;
-  /** A context script, run through `eval` by rifty and as itself by Node. */
+  /** A context script: its global is a proxy, its text has names of rifty's. */
   readonly context: boolean;
 }
 
@@ -44,8 +44,8 @@ export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE =
   /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?(?:~\d+)?(?:#(\d+))?$/;
 
-/** The identity of a context script, or of a second script of a name, inside an eval origin. */
-const CONTEXT_URL_RE = /rifty-vm:\/\/[^\s,)]*[#~]\d+/g;
+/** A script's identity inside an eval origin. */
+const IDENTITY_IN_ORIGIN_RE = /rifty-vm:\/\/[^\s,)]*/g;
 
 /** `Object.eval [as name] (`, `new eval (`. */
 const EVAL_HEAD_RE = /^(.*(?:\.|new ))eval(?: \[as (.+)\])? \($/;
@@ -92,10 +92,6 @@ const MapPrototypeGet = Map.prototype.get;
 const OWN_SCRIPT = /^(?:https?:|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/;
 /** What a stack names them, as Node's own source: its frame filters know it. */
 export const OWN_FILE = 'node:internal/rifty';
-
-const fileOf = (modules: ModuleFiles, url: string): string | undefined =>
-  (apply(MapPrototypeGet, modules, [url]) as string | undefined) ??
-  (apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null ? undefined : OWN_FILE);
 
 export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
   let low = 0;
@@ -155,23 +151,48 @@ function isNameless(site: CallSiteLike, name: string | null): boolean {
   return typeof fn !== 'function' || ReflectGetOwnPropertyDescriptor(fn, 'name')?.value !== 'eval';
 }
 
-/** V8's text of a frame at `url`, the script's `sourceURL`, with the file and the column of its source. */
+/** A script Node runs as itself: its file, and the name a stack gives it, its own `sourceURL` if it has one. */
+interface ScriptFile {
+  readonly file: string;
+  readonly name: string;
+}
+
+const OWN: ScriptFile = { file: OWN_FILE, name: OWN_FILE };
+
+/**
+ * Of a module, of a `vm` script without offsets, or of rifty's own; none: another's code, or a script to
+ * project by identity.
+ */
+function fileOf(modules: ModuleFiles, url: string): ScriptFile | undefined {
+  const file = apply(MapPrototypeGet, modules, [url]) as string | undefined;
+  if (file !== undefined) return { file, name: file };
+  const identity = parseIdentity(url);
+  if (identity === undefined)
+    return apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null ? undefined : OWN;
+  if (identity.context) return undefined;
+  if (identity.enclosingLineOffset !== 0 || identity.enclosingColumnOffset !== 0) return undefined;
+  return { file: identity.filename, name: identity.name };
+}
+
+/** V8's text of a frame at `url`, the script's `sourceURL`, with the name and the column of its source. */
 function frameText(
   site: CallSiteLike,
   text: string,
   url: string,
   columnOf: SourceColumn | undefined,
-  file: string | undefined,
+  script: ScriptFile | undefined,
 ): string {
   const line = site.getLineNumber();
   const column = site.getColumnNumber();
   const place = `${url}:${line}:${column}`;
   const at = apply(StringPrototypeLastIndexOf, text, [place]) as number;
   if (at < 0) return text;
-  const own = `${file ?? url}:${line}:${sourceOf(columnOf, line, column)}`;
+  const name = script === undefined ? url : script.name || '<anonymous>';
+  const own = `${name}:${line}:${sourceOf(columnOf, line, column)}`;
   const head = apply(StringPrototypeSlice, text, [0, at]) as string;
   const end = apply(StringPrototypeSlice, text, [at + place.length]);
-  if (file === undefined || !isNameless(site, site.getFunctionName())) return `${head}${own}${end}`;
+  if (script === undefined || !isNameless(site, site.getFunctionName()))
+    return `${head}${own}${end}`;
   const named = apply(RegExpPrototypeExec, EVAL_HEAD_RE, [head]) as RegExpExecArray | null;
   if (named) return `${named[1]}${named[2] ?? '<anonymous>'} (${own}${end}`;
   return `${apply(StringPrototypeStartsWith, head, ['async ']) ? 'async ' : ''}${own}`;
@@ -186,12 +207,12 @@ const sourceOf = (
     ? columnOf(line, column)
     : column;
 
-/** A rewritten script's frame with its source's columns; a module's (`file`) as Node's, not `eval` code. */
+/** A rewritten script's frame with its source's columns; one of `script` as Node's, not `eval` code. */
 function placeSite(
   site: CallSiteLike,
   url: string,
   columnOf: SourceColumn | undefined,
-  file: string | undefined,
+  script: ScriptFile | undefined,
 ): void {
   const { toString } = site;
   const column = sourceOf(columnOf, site.getLineNumber(), site.getColumnNumber());
@@ -200,17 +221,17 @@ function placeSite(
     site.getEnclosingLineNumber(),
     site.getEnclosingColumnNumber(),
   );
-  const text = frameText(site, StringCtor(apply(toString, site, [])), url, columnOf, file);
+  const text = frameText(site, StringCtor(apply(toString, site, [])), url, columnOf, script);
   const methods: Partial<CallSiteLike> = {
     getColumnNumber: () => column,
     getEnclosingColumnNumber: () => enclosing,
     toString: () => text,
   };
-  if (file !== undefined) {
+  if (script !== undefined) {
     const name = site.getFunctionName();
     const own = name === 'Object.<anonymous>' || isNameless(site, name) ? null : name;
-    methods.getFileName = () => file;
-    methods.getScriptNameOrSourceURL = () => file;
+    methods.getFileName = () => script.file;
+    methods.getScriptNameOrSourceURL = () => script.name;
     methods.isEval = () => false;
     methods.getEvalOrigin = () => undefined;
     methods.getFunctionName = () => own;
@@ -250,23 +271,23 @@ export function traceText(
   for (let index = 0; index < length; index++) {
     const site = trace[index];
     const url = nativeURL(site);
-    const file = typeof url === 'string' ? fileOf(modules, url) : undefined;
+    const script = typeof url === 'string' ? fileOf(modules, url) : undefined;
     let line: string;
     // As `join` writes a trace a program made up.
     if (site === undefined || site === null) line = '';
-    else if (file === undefined) line = `${projectCallSite(site, shifted, modules)}`;
-    else if (isExportRead(site as CallSiteLike, file)) continue;
+    else if (script === undefined) line = `${projectCallSite(site, shifted, modules)}`;
+    else if (isExportRead(site as CallSiteLike, script)) continue;
     else {
       const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;
-      line = frameText(site as CallSiteLike, StringCtor(site), url as string, columnOf, file);
+      line = frameText(site as CallSiteLike, StringCtor(site), url as string, columnOf, script);
     }
     text += `\n    at ${line}`;
   }
   return text;
 }
 
-const isExportRead = (site: CallSiteLike, file: string | undefined): boolean =>
-  file !== undefined && site.getFunctionName() === EXPORT_READ;
+const isExportRead = (site: CallSiteLike, script: ScriptFile | undefined): boolean =>
+  script !== undefined && site.getFunctionName() === EXPORT_READ;
 
 // Defined, not assigned: no guest `Array.prototype` setter.
 function append(list: unknown[], value: unknown): void {
@@ -310,16 +331,20 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
   const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  const file = url === undefined ? undefined : fileOf(modules, url);
-  if (!identity && !columnOf && !evaluated && file === undefined) return site;
-  if (isExportRead(callSite, file)) return undefined;
+  const script = url === undefined ? undefined : fileOf(modules, url);
+  if (!identity && !columnOf && !evaluated && script === undefined) return site;
+  if (isExportRead(callSite, script)) return undefined;
   apply(WeakSetPrototypeAdd, projectedSites, [callSite]);
-  if (columnOf !== undefined || file !== undefined)
-    placeSite(callSite, url as string, columnOf, file);
+  if (columnOf !== undefined || script !== undefined)
+    placeSite(callSite, url as string, columnOf, script);
   let projected = callSite;
-  if (evaluated) projected = runtimeProxy(callSite, evaluatedHandler);
-  // A module's identity has no offsets, only a name `sourceURL` could not hold.
-  if (identity !== undefined && file === undefined)
+  if (evaluated) {
+    const place = evaluatedText(origin as string);
+    const text = evaluatedText(StringCtor(callSite));
+    defineMethods(callSite, { getEvalOrigin: () => place, toString: () => text });
+  }
+  // An identity without offsets has only a name `sourceURL` could not hold.
+  if (identity !== undefined && script === undefined)
     projected = runtimeProxy(callSite, projectionHandler(identity));
   apply(WeakSetPrototypeAdd, projectedSites, [projected]);
   return projected;
@@ -332,18 +357,11 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
 function evaluatedText(text: string): string {
   const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
   const named = apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
-    CONTEXT_URL_RE,
-    (url: string) => parseIdentity(url)?.name ?? url,
+    IDENTITY_IN_ORIGIN_RE,
+    (url: string) => parseIdentity(url)?.filename ?? url,
   ]) as string;
   return withoutOwnNames(named);
 }
-
-const evaluatedHandler: ProxyHandler<CallSiteLike> = {
-  get(target, key) {
-    if (key !== 'toString' && key !== 'getEvalOrigin') return targetMember(target, key);
-    return () => evaluatedText(StringCtor(target[key]()));
-  },
-};
 
 function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike> {
   return {
@@ -368,13 +386,11 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'getScriptNameOrSourceURL':
           return () => identity.name;
         case 'getFileName':
-          if (identity.context) return () => identity.filename;
-          break;
+          return () => identity.filename;
         case 'getEvalOrigin':
-          return () => (identity.context ? undefined : identity.filename);
+          return () => undefined;
         case 'isEval':
-          if (identity.context) return () => false;
-          break;
+          return () => false;
         case 'getTypeName':
           return () => (isBareFrame(identity, target) ? null : typeName(identity, target));
         case 'isToplevel':
@@ -387,11 +403,11 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
   };
 }
 
-/** V8 names every nameless function of `eval`'d code `eval`; a context script is not that in Node. */
+/** Node's name: V8 calls a nameless function of `eval`'d code, as rifty runs a script, `eval`. */
 function functionName(identity: ScriptIdentity, target: CallSiteLike): string | null {
   const name = target.getFunctionName();
-  if (!identity.context || name === null) return name;
-  return name === 'eval' ? null : withoutOwnNames(name);
+  if (name === null || isNameless(target, name)) return null;
+  return identity.context ? withoutOwnNames(name) : name;
 }
 
 /** `$rvmf_`: a script's top-level function; `$rvm.T.`: a function put on `this` (`context-source.ts`). */
@@ -412,10 +428,9 @@ function typeName(identity: ScriptIdentity, target: CallSiteLike): string | null
 
 /** A script's own top level, or a nameless function called on nothing: a bare location in Node. */
 function isBareFrame(identity: ScriptIdentity, target: CallSiteLike): boolean {
-  if (!identity.context || functionName(identity, target) !== null || target.isConstructor())
-    return false;
+  if (functionName(identity, target) !== null || target.isConstructor()) return false;
   // The global of a context is a proxy.
-  return target.isToplevel() || target.getTypeName() === 'Proxy';
+  return target.isToplevel() || (identity.context && target.getTypeName() === 'Proxy');
 }
 
 // Node: line + lineOffset; column + columnOffset on physical line 1 only;

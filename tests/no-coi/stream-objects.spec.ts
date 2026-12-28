@@ -94,8 +94,6 @@ const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web CompressionStream': 'measured here (Node WHATWG CompressionStream)',
   'stream/web DecompressionStream': 'measured here (Node WHATWG DecompressionStream)',
-  'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
-  'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
 };
 
 const [OPS_LIST] = JSON.parse(

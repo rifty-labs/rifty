@@ -167,6 +167,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
+| 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 
 ### runtime-wasi
 
@@ -192,7 +193,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0154 | HTTP stream interop and drain contract |
 | 0180 | Cross-realm http.request loopback via the preview broker |
 | 0181 | Client node:https request and get over browser fetch |
-| 0186 | Cross-realm EADDRINUSE via per-port bind-claim broadcast |
 | 0189 | Preview loopback WebSocket bridge |
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
@@ -206,7 +206,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 | 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 | 0702 | A preview page lives on localhost, at its program's port |
+| 0703 | A main program without isolation has Node's global names only |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
+| 0705 | A request over a socket of the program's own is written and read by Node's client |
+| 0731 | Without a table of ports a listening process holds its port's Web Lock |
 
 ### service-worker
 
@@ -595,6 +598,7 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
+| 0186 | 0731 | explicit ports only, `listen(0)` unclaimed: kept; broadcast claim, 100 ms window and tie-break by id replaced by the port's Web Lock |
 
 ## Corrections (active)
 
@@ -609,6 +613,7 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0387 (unwritten: install scripts) | note 2026-12-28 (§Corrections) | they do not run and refuse nothing, as `npm ci --ignore-scripts` (ADR-0649 has no script host there) |
 | 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
@@ -627,6 +632,7 @@ superseded.
 | 0568 §7 guest-realm capture using replaceable intrinsics | 0626 / note 2026-12-21 (§Corrections) | end-state capture runs solely through load-time primordials over private closure state with sealed errors (`primordials-only.mjs`), closing I1's guest-capture gap |
 | 0572 §9 capture outside the guest realm open | 0626 / note 2026-12-21 (§Corrections) | template-layer capture runs solely through load-time primordials over private closure state (`primordials-only.mjs`) |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
+| 0588 §Decision 1 «`merge_group`: every lane on the candidate», push skips node + browser | note 2026-12-28 (§Corrections) | a green probe of the PR head stands for the candidate's browser lanes; `main` runs them after the merge, one run at a time; packed stays in the queue as `packed-consumer` (user) |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
@@ -751,6 +757,7 @@ superseded.
 | 0017 cross-realm HTTP response streaming deferral | 0688 | the preview streams over ADR-0676's exchange |
 | 0043 D2 preview frames; 0048; 0183 | 0688 | one exchange for the processes and the page; `ownsPort` in place of the scope |
 | 0123 Worker owners; 0125 port-aware default, `null` → the only Worker; 0097 copied top-level → Worker; 0043 A-023 | 0123 note 2026-12-27 | no Worker owns a preview port; windows only |
+| 0671 §6 «ADR-0186's claim»; 0676 no-COI «one from another realm inside that 100 ms window is refused» | 0731 | the claim is the port's Web Lock; that request waits |
 | 0671 §1 the owner Worker makes the table | 0688 | the page makes it, before it starts the owner |
 | 0017 A-024 raw TCP clause | 0017 note 2026-06-18 | raw OS TCP is a final browser ceiling; connect APIs throw directed `NotImplementedError`s |
 | 0015 preview1 redirect / `esbuildShimFiles` consolidation clauses | 0316 / note 2026-07-24 | registry remains the substitution owner; catalog-owned esbuild-wasm recipe replaces the legacy esbuild carriers |

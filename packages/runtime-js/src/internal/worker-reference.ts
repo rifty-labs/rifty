@@ -11,17 +11,23 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepa
 export class WorkerReference {
   #referenced = false;
   #disposed = false;
+  readonly #kind: string | undefined;
+
+  /** `kind`: `ref()`'s. */
+  constructor(kind?: string) {
+    this.#kind = kind;
+  }
 
   ref(): void {
     if (this.#referenced || this.#disposed) return;
     this.#referenced = true;
-    keepaliveRef();
+    keepaliveRef(this.#kind);
   }
 
   unref(): void {
     if (!this.#referenced) return;
     this.#referenced = false;
-    keepaliveUnref();
+    keepaliveUnref(this.#kind);
   }
 
   hasRef(): boolean {
@@ -33,7 +39,7 @@ export class WorkerReference {
     reference.#disposed = true;
     if (!reference.#referenced) return;
     reference.#referenced = false;
-    keepaliveUnref();
+    keepaliveUnref(reference.#kind);
   }
 }
 
@@ -58,7 +64,7 @@ export interface WorkerReferences {
  */
 export function attachWorkerReferences(worker: EventEmitter): WorkerReferences {
   const handle = new WorkerReference();
-  const publicPort = new WorkerReference();
+  const publicPort = new WorkerReference('MessagePort');
   handle.ref();
   const slots = worker as unknown as ReferenceSlots;
   slots[kHandle] = handle;
@@ -109,7 +115,7 @@ const REMOVERS = ['removeListener', 'off'] as const;
  * NodeEventTarget) leaves it as is; `close()` releases it for good. `heard`: it has a first listener.
  */
 export function referenceParentPort(port: ParentPort, heard: () => void): void {
-  const reference = new WorkerReference();
+  const reference = new WorkerReference('MessagePort');
   let handler: unknown = null;
   const listens = (): void => {
     reference.ref();

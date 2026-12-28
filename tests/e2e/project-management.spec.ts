@@ -188,8 +188,10 @@ test.describe('starter git baseline', () => {
 
     await bootScratch(page);
     await newShell(page);
-    const packageLock = await readActiveProjectText(page, 'package-lock.json', OWNER_TIMEOUT);
-    expect(packageLock.exists).toBe(true);
+    // Not `readActiveProjectText`: the lock has more lines than the terminal keeps.
+    const lockProbe = 'test -f package-lock.json';
+    await runTerminalLineSettled(page, lockProbe, OWNER_TIMEOUT);
+    expect(await terminalHistoryExitCode(page, lockProbe)).toBe(0);
     await runTerminalLineSettled(page, 'git status --porcelain && echo STATUS_DONE', 60_000);
     const output = await terminalBuffer(page);
     const statusBlock = output.slice(output.lastIndexOf('git status --porcelain'));

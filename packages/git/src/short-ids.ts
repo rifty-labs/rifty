@@ -1,6 +1,7 @@
 /** How many digits git shows of an object's name. */
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
+import { configNumber } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { getSetting, gitdirOf } from './repo-config.ts';
@@ -15,13 +16,9 @@ const SHORTEST = 4;
 export function abbrevOf(value: string | undefined): number | undefined {
   if (value === undefined || value.toLowerCase() === 'auto') return undefined;
   if (/^(no|off|false|)$/i.test(value)) return LONGEST;
-  const [, number, unit] = /^\s*([-+]?\d+)([kmg]?)$/i.exec(value) ?? [];
-  if (number === undefined)
-    throw new Error(
-      `bad numeric config value '${value}' for 'core.abbrev' in file .git/config: invalid unit`,
-    );
-  if (!unit && Number(number) < SHORTEST) throw new Error(`abbrev length out of range: ${number}`);
-  return unit ? LONGEST : Math.min(LONGEST, Number(number));
+  const digits = configNumber(value, 'core.abbrev', ' in file .git/config');
+  if (digits < SHORTEST) throw new Error(`abbrev length out of range: ${digits}`);
+  return Math.min(LONGEST, digits);
 }
 
 /** The names in a pack index (gitformat-pack, version 2), sorted: 20 bytes each, after how many begin with each byte or a lower one. */

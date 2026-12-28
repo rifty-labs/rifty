@@ -18,6 +18,17 @@ const upstreamFiles = [
   'esbuild.wasm',
 ];
 
+/** esbuild's synchronous calls; the package is named on argv: `esbuild` in rifty is its substitute. */
+const syncProgram = `
+const esbuild = require(process.argv[2]);
+const input = 'enum E { A } export const f = (x: E): string => E[x] ?? "none";';
+const options = { loader: 'ts', format: 'cjs', minify: true, sourcemap: 'external' };
+console.log(JSON.stringify(esbuild.transformSync(input, options)));
+try { esbuild.transformSync('let = ;', { logLevel: 'silent' }); } catch (e) {
+  console.log(esbuild.formatMessagesSync(e.errors, { kind: 'error' }).join(''));
+}
+`;
+
 /** Public packed SDK/Worker/SW, same programs and untouched archive as native Node. */
 export async function provePackedNoCoiChildren(root, report, repoRoot) {
   const oracleRoot = await mkdtemp(join(tmpdir(), 'rifty-packed-child-oracle-'));
@@ -44,11 +55,24 @@ export async function provePackedNoCoiChildren(root, report, repoRoot) {
       files[`node_modules/esbuild-wasm/${path}`] = (await readFile(join(target, path))).toString(
         'base64',
       );
-    const entries = ['parent.cjs', 'esbuild.cjs', 'esbuild.cjs'];
+    await writeFile(join(oracleRoot, 'sync.cjs'), syncProgram);
+    files['sync.cjs'] = Buffer.from(syncProgram).toString('base64');
+    const catalog = JSON.parse(
+      await readFile(
+        join(repoRoot, 'tools/shadow-registry/generated/shadow-substitution-catalog.json'),
+        'utf8',
+      ),
+    );
+    const substitute = catalog.recipes.find(
+      ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
+    );
+    for (const { path, content } of substitute.materialization.files)
+      files[`node_modules/esbuild/${path}`] = Buffer.from(content).toString('base64');
+    const entries = ['parent.cjs', 'esbuild.cjs', 'esbuild.cjs', 'sync.cjs esbuild'];
     const oracle = [];
     for (const entry of entries)
       oracle.push(
-        await exec(process.execPath, [entry], {
+        await exec(process.execPath, entry.replace(/ esbuild$/u, ' esbuild-wasm').split(' '), {
           cwd: oracleRoot,
           env: { NO_COLOR: '1', PATH: dirname(process.execPath) },
           timeout: 20_000,

@@ -11,6 +11,13 @@ Date: 2026-06-17
 > transport no longer auto-pongs, so one server `ping()` yields exactly one
 > `'pong'` and keepalive can still detect a vanished peer.
 
+> Correction 2026-12-27: the frames carry the handshake itself. `open` has the client's
+> `rawHeaders` (a page: its `Origin`, the server adds the rest of a browser's request);
+> `open-ack` the head of a 101 a browser would take, `reply` any other answer: a 101 the client
+> is to judge, or the bytes of a refusal, read as an HTTP answer is. The socket no longer
+> validates for the client. `plain`: no `'upgrade'` listener, so the client repeats the request
+> as ordinary HTTP and `'request'` serves it, as in Node.
+
 ## Context
 
 ADR-0147 made browser `new WebSocket()` reach `@riftydev/net.WebSocketServer`
