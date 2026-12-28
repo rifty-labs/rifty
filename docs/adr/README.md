@@ -169,6 +169,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0701 | A poll of fs.watch asks how often the store was written |
 | 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0738 | V8's coverage is counters in the module's text and V8's own rules for ranges |
 
 ### runtime-wasi
 
