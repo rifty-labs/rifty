@@ -16,7 +16,8 @@
 # @riftydev/eddy service (services/eddy). The isolate packages are a manual
 # draft channel until their goal is release-ready (docs/public/publishing.md
 # §Isolate packages). apps/playground + test fixtures stay private and are
-# never matched by the filter.
+# never matched by the filter. @riftydev/react is held out of it until bootstrapped
+# with --only (§React is held).
 #
 # Usage:
 #   NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh
@@ -81,7 +82,7 @@ if [ -n "$ONLY" ]; then
   FILTERS=(--filter "$ONLY")
   echo "▶ publishing ONLY $ONLY (access public)…"
 else
-  FILTERS=(--filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
+  FILTERS=(--filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@riftydev/react' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
   echo "▶ publishing @riftydev/* (incl. the @riftydev/sdk umbrella + eddy, access public)…"
 fi
 NPM_CONFIG_USERCONFIG="$NPMRC" \

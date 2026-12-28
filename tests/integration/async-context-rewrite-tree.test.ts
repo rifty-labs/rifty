@@ -16,6 +16,10 @@ describe('the tree of a rewritten text', () => {
     'async (a) => ({ a: await a })',
     '(async function* () { return 0, yield })()',
     'async () => (0, await 1)',
+    '(async () => { "use strict"; f(); })()',
+    'async () => f()',
+    '(async () => { try { await 1; } catch (e) { f(e); } })()',
+    '(async () => { try { await 1; } catch { f(); } try { await 1; } catch {} })()',
   ])('is that of its source: %s', (source) => {
     expect(rewritten(source)).not.toBe(source);
     expect(treeDifference(source, rewritten(source), options)).toBeUndefined();
@@ -23,7 +27,8 @@ describe('the tree of a rewritten text', () => {
 
   it.each([
     ['a statement after the guard', '}finally{ªc.x}', '}finally{ªc.x}return 2'],
-    ['a catch', '}finally{ªc.x}', '}catch{return 2}finally{ªc.x}'],
+    ['a catch', 'throw ªc.o(ªe)', 'return 2'],
+    ['a catch that throws another', 'throw ªc.o(ªe)', 'throw ªc.o(f)'],
     ['another operand', 'return new', 'return 0,2,new'],
     ['a statement in a loop', 'f(x);}', 'f(x);}return 2'],
     ['a statement beside a loop', '}/*ª*/finally{ªc.r}', '}/*ª*/finally{ªc.r;f()}'],

@@ -15,6 +15,7 @@ import {
   previewPrefixFromUrl,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
+import type { PreviewWarmupConfig } from './preview-warmup.ts';
 
 class FakeFrame implements PreviewFrameLike {
   onLoad: (() => void) | null = null;
@@ -32,6 +33,23 @@ class FakeFrame implements PreviewFrameLike {
   }
 }
 
+/** Runs until the first late phase, as a panel closed at that moment: the phase, or how it ended. */
+async function phaseOf(url: string, host: PreviewFrameHost, cfg: PreviewWarmupConfig) {
+  let told: string | undefined;
+  const ended = await runPreviewFrameWarmup(
+    url,
+    {
+      ...host,
+      isAlive: () => told === undefined,
+      late: (phase) => {
+        told = phase;
+      },
+    },
+    cfg,
+  );
+  return told ?? ended;
+}
+
 /** One-frame world: remount swaps in a fresh frame (what the keyed epoch bump
  * does client-side) and logs ordering. */
 function makeHost(overrides: Partial<PreviewFrameHost> = {}) {
@@ -46,6 +64,7 @@ function makeHost(overrides: Partial<PreviewFrameHost> = {}) {
       frames.push(new FakeFrame(log));
     },
     committed: vi.fn(() => true),
+    late: vi.fn(),
     armWake: () =>
       new Promise<void>((resolve) => {
         wake = resolve;
@@ -114,6 +133,16 @@ describe('preview-panel-core', () => {
     expect(fresh?.onLoad).toBeTypeOf('function');
     fresh?.onLoad?.();
     expect(host.fireWake).toHaveBeenCalled();
+  });
+
+  it('a load of a frame whose run is over does not wake the next run', async () => {
+    let alive = true;
+    const { host, frames } = makeHost({ isAlive: () => alive });
+    await expect(runPreviewFrameWarmup('/preview/3000/', host)).resolves.toBe('live');
+    alive = false; // another port is chosen: the frame stays until that one answers
+    vi.mocked(host.fireWake).mockClear();
+    frames.at(-1)?.onLoad?.();
+    expect(host.fireWake).not.toHaveBeenCalled();
   });
 
   it('a run cancelled during remount never writes src into the fresh frame', async () => {
@@ -226,7 +255,7 @@ describe('preview-panel-core', () => {
         },
       });
       await expect(
-        runPreviewFrameWarmup('/preview/5174/', host, {
+        phaseOf('/preview/5174/', host, {
           warmupTimeoutMs: 80,
           warmupIntervalMs: 15,
           probeTimeoutMs: 50,
@@ -237,6 +266,28 @@ describe('preview-panel-core', () => {
       expect(probes).toBeGreaterThan(1);
       expect(frames.at(-1)?.srcWrites).toEqual([]);
     }
+  });
+
+  it('a server that first answers after the limit is shown, on real timers', async () => {
+    let answers = false;
+    const { host, frames } = makeHost({
+      fetchImpl: async () => (answers ? new Response('ok') : Response.error()),
+      late: vi.fn(() => {
+        expect(frames.at(-1)?.srcWrites).toEqual([]);
+        answers = true;
+      }),
+    });
+    await expect(
+      runPreviewFrameWarmup('/preview/5174/', host, {
+        warmupTimeoutMs: 80,
+        warmupIntervalMs: 15,
+        probeTimeoutMs: 50,
+        commitTimeoutMs: 50,
+        commitIntervalMs: 15,
+      }),
+    ).resolves.toBe('live');
+    expect(vi.mocked(host.late).mock.calls).toEqual([['unreachable'], ['error']]);
+    expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
   });
 
   it('[fault: provenance-lie] rejects controllers advertising a wrong previewPrefix (both cached and refreshed)', async () => {
@@ -285,7 +336,7 @@ describe('preview-panel-core', () => {
         },
       });
       await expect(
-        runPreviewFrameWarmup('/preview/5173/', host, {
+        phaseOf('/preview/5173/', host, {
           warmupTimeoutMs: 80,
           warmupIntervalMs: 15,
           probeTimeoutMs: 50,
