@@ -15,7 +15,7 @@ import {
   setDefaultProcessOutputSink,
 } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { watchOpenPorts } from './port-watch.ts';
+import { watchPorts } from './port-watch.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 export const noCoiNet = {
@@ -31,7 +31,7 @@ export type NoCoiNet = typeof noCoiNet;
 /** The page shows what any program here serves, a process of one too (ADR-0706). */
 function tellPorts(post: (ports: readonly number[]) => void): void {
   const children = noCoiChildPorts();
-  watchOpenPorts({
+  watchPorts({
     listPorts: () => [...new Set([...listPorts(), ...children.list()])].sort((a, b) => a - b),
     subscribe(changed) {
       const own = onRegistryChange(changed);
