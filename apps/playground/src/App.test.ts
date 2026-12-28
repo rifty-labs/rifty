@@ -147,9 +147,12 @@ describe('http compat docs', () => {
     expect(httpCompatSrc).toContain('raw casing/order/duplicates are not claimed');
   });
 
-  it('tells Origin-validating servers to allow-list the exact Playground page hostname', () => {
-    expect(httpCompatSrc).toContain('exact Playground page hostname');
-    expect(httpCompatSrc).toContain('does not rewrite Host or Origin');
+  it('tells a dev server that checks Origin that its page is on localhost', () => {
+    expect(httpCompatSrc).toContain('`Host` and `Origin` of a page on `http://localhost:<port>`');
+    expect(httpCompatSrc).toContain(
+      'on a deployed site without `allowedDevOrigins` or `allowedHosts`',
+    );
+    expect(httpCompatSrc).not.toContain('allow-list the exact');
   });
 });
 

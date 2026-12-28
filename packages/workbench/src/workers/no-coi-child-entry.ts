@@ -18,7 +18,7 @@ import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { NPM_INSTALL, NPM_MOUNT, isNpmEntry } from '../glue/npm-entry.ts';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
-import { watchOpenPorts } from './port-watch.ts';
+import { watchPorts } from './port-watch.ts';
 
 /**
  * The stock child's composition, every part (ADR-0622): the owner's realm loads this module too, to
@@ -40,7 +40,7 @@ export const composition: NoCoiChildComposition = {
   installRegistry: installHttpRegistry,
   fetch: nodeFetch,
   portsHoldLoop,
-  watchPorts: (tell) => watchOpenPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
+  watchPorts: (tell) => watchPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
   prepareTwins: async (call, cwd, entry) => {
     const [{ invocationTwins }] = await Promise.all([
       import('./no-coi-twin-rules.ts'),
