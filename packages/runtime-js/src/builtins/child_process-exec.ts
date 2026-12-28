@@ -37,7 +37,7 @@ import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
-import { sameRealmChild } from './child_process-child.ts';
+import { holdsOwner, sameRealmChild } from './child_process-child.ts';
 import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
@@ -346,7 +346,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
-        ownedChildren.size > 0 ||
+        [...ownedChildren].some(holdsOwner) ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
         (childProcess.connected === true && ipcHeld));
@@ -557,10 +557,15 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       for (const name of forms) {
         const value = builtin[name];
         if (typeof value !== 'function') continue;
-        bound[name] = (...args: unknown[]) => {
+        // biome-ignore lint/complexity/useArrowFunction: Node's have a `prototype` and `new`.
+        const form = function (...args: unknown[]) {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
           return name.endsWith('Sync') ? result : trackOwnedChild(result, 'close');
         };
+        bound[name] = Object.defineProperties(form, {
+          name: { value: name },
+          length: { value: value.length },
+        });
         if (name === 'exec' || name === 'execFile') definePromisified(name, bound[name]);
       }
       return bound;

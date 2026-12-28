@@ -17,6 +17,7 @@ import {
   stackHookPrograms,
   stackHookRealmPrograms,
 } from '../../../../tests/browser-unit/fixtures/stack-hook-programs.ts';
+import { noCoiNeverEnding } from '../../../../tests/browser-unit/fixtures/unsettled-tla-programs.ts';
 
 const program = (name: string) => {
   const found = [...builtinPrograms, ...coiBuiltinPrograms].find((p) => p.name === name);
@@ -158,7 +159,7 @@ const everyHost = [
   ...stackHookRealmPrograms,
 ];
 it.each([
-  ['no-COI', [...everyHost, ...builtinPrograms]],
+  ['no-COI', [...everyHost.filter(({ name }) => !noCoiNeverEnding.has(name)), ...builtinPrograms]],
   ['COI', [...everyHost, ...builtinPrograms, ...coiBuiltinPrograms]],
   ['isolate', everyHost],
 ] as const)('%s: each pin names a program', (host, programs) => {

@@ -24,6 +24,11 @@ const CHILD = `
       await null;
       console.log(found());
     },
+    shape: () => {
+      for (const name of ['spawn', 'exec', 'execFile', 'execSync', 'execFileSync', 'spawnSync'])
+        console.log(name, cp[name].name, cp[name].length, Object.hasOwn(cp[name], 'prototype'));
+      new execFile('node', ['exec-file-late.js', 'new'], (e, out) => console.log('got', out));
+    },
     // Unread, as in Node, it still holds the child.
     dropped: () => { execFile('node', ['exec-file-late.js', 'six']); process.on('exit', () => console.log('exit after', require('node:fs').existsSync('six'))); },
   };
@@ -59,7 +64,7 @@ const c: ParityCase = {
       child.on('close', (code) => { console.log(how, code, JSON.stringify(out)); done(); });
     });
     (async () => {
-      for (const how of ['callback', 'promise', 'its child', 'after an await', 'one after another', 'refused', 'missing', 'parent', 'dropped'])
+      for (const how of ['callback', 'promise', 'its child', 'after an await', 'one after another', 'refused', 'missing', 'parent', 'shape', 'dropped'])
         await run(how);
       await run('sync forms', 'exec-file-sub');
     })();
