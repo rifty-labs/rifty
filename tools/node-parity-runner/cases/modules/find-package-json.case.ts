@@ -23,6 +23,7 @@ const c: ParityCase = {
       'lib/dist/package.json': '{}',
       'lib/dist/index.js': '1;',
     },
+    links: { 'linked.js': 'lib/index.js', linked: 'lib' },
   },
   code: `
     import module, { findPackageJSON } from 'node:module';
@@ -52,6 +53,8 @@ const c: ParityCase = {
       ask(specifier, at('./own/sub/a.js'));
     for (const specifier of ['./lib', './lib/', './lib/index', './lib/index.js?q#h', at('./lib/')]) ask(specifier, base);
     ask('./index.js', at('./lib/missing/'));
+    for (const specifier of ['./linked.js', './linked/index.js', './linked/', './missing/', './lib/index.js/']) ask(specifier, base);
+    for (const path of ['./missing.js', './missing/', './linked.js']) ask(new URL(path, base));
     ask('./index.js', at('./lib/'));
     ask('p', at('./own/'));
     ask('none', at('./own/'));

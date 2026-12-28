@@ -12,16 +12,6 @@ function call(target: Refable, name: 'ref' | 'unref'): void {
 }
 
 export const processMembers = {
-  /** No listener hears it. */
-  abort(): void {
-    if (!(loadBuiltin('worker_threads') as { isMainThread: boolean }).isMainThread)
-      throw Object.assign(new TypeError('process.abort() is not supported in workers'), {
-        code: 'ERR_WORKER_UNSUPPORTED_OPERATION',
-      });
-    const process = loadBuiltin('process') as unknown as NodeJS.Process;
-    process.removeAllListeners('SIGABRT');
-    process.kill(process.pid, 'SIGABRT');
-  },
   ref(maybeRefable: Refable): void {
     call(maybeRefable, 'ref');
   },

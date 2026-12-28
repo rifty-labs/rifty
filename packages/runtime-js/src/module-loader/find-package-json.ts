@@ -78,8 +78,11 @@ export function createFindPackageJSON(
     const url = parseUrl(specifier, parent.href);
     if (url?.protocol !== 'file:') return nearest(pathOf(defaultResolve(specifier, parent.href)));
     const path = pathOf(url.href);
-    if (vfs.statSyncOrNull(path) === null)
-      throw new ERR_MODULE_NOT_FOUND(path, pathOf(parent.href), true);
-    return nearest(path);
+    const stat = path.endsWith('/') ? undefined : vfs.statSyncOrNull(path);
+    if (stat === null) {
+      const from = parent.protocol === 'file:' ? pathOf(parent.href) : parent.href;
+      throw new ERR_MODULE_NOT_FOUND(path, from, true);
+    }
+    return nearest(stat?.isFile ? vfs.realpathSync(path) : path);
   };
 }

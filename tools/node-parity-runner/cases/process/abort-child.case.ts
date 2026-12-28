@@ -8,6 +8,8 @@ const children: Readonly<Record<string, string>> = {
   'plain.js': `process.stdout.write('before\\n');
 process.on('exit', () => process.stdout.write('exit\\n'));
 process.on('SIGABRT', () => process.stdout.write('caught\\n'));
+process.on('SIGIOT', () => process.stdout.write('caught as signal-exit\\n'));
+process.on('removeListener', () => process.stdout.write('removed\\n'));
 try { process.abort(); } finally { process.stdout.write('finally\\n'); }
 process.stdout.write('after\\n');`,
   'later.mjs': `import { abort } from 'node:process';
