@@ -1,0 +1,1 @@
+- CI: no-COI tests run the toolchain Worker as published, built from the sources when the lane's server starts, as browser-unit tests do (#1904).

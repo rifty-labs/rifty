@@ -51,7 +51,8 @@ test('installed no-COI esbuild uses upstream children without loading the legacy
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
           toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            // From sources: there the legacy client would be a request of its own.
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
           },
         });
         try {

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   DECLARED,
   NOT_RUN,
+  PUBLISHED,
   ROW_PROGRAMS,
   RUN,
   STACK_HEADER_PROGRAM,
@@ -36,12 +37,6 @@ child.on('close', (exitCode) => {
   process.stdout.write('@@EV' + JSON.stringify({ stdout, stderr, exitCode }) + 'EV@@\\n');
 });
 `;
-
-/** What the published Workers print otherwise than Node: [row, Node's, rifty's]. */
-const PUBLISHED = [
-  // `minifyWhitespace` of the published build.
-  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
-] as const;
 
 test("node:events: Node's own tests and the unit's programs (COI Workbench)", async ({ page }) => {
   test.setTimeout(900_000);

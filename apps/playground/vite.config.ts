@@ -125,7 +125,7 @@ export default defineConfig({
   plugins: [
     solid(),
     typescriptCjsNames(),
-    // playwright.browser-unit.config.ts sets it.
+    // playwright.browser-unit.config.ts and playwright.no-coi.config.ts set it.
     ...(process.env.RIFTY_PUBLISHED_WORKERS === '1' ? [publishedDevWorkersPlugin()] : []),
     workbenchWorkersPlugin(hashedWorkerFiles),
     immutableAssetsPlugin(hashedWorkerFiles),

@@ -1,6 +1,8 @@
 /** Paths that git may read as patterns. */
 import type { BracketPath, makeGit } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import type { CommandContext } from '../types.ts';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
@@ -81,4 +83,15 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
   const { level, name } = bracketsOf(typed, mapPathspec, 'log');
   const source = patternSource(name, { path: true, git: true });
   return { path, level, pattern: new RegExp(`^${source}$`, 'u') };
+}
+
+/** Publish one complete repo-relative path set as deterministic absolutes. */
+export async function assertRepoPaths(
+  assertion: CommandContext['assertPortablePaths'],
+  root: string,
+  paths: Iterable<string>,
+): Promise<void> {
+  if (assertion === undefined) return;
+  const absolute = [...new Set(paths)].map((path) => normalizePath(joinPath(root, path))).sort();
+  await assertion(absolute);
 }

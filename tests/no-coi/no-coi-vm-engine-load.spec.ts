@@ -9,6 +9,7 @@ const root = process.cwd().replaceAll('\\', '/');
 const wasm = createRequire(`${root}/packages/runtime-js/package.json`).resolve(
   '@jitl/quickjs-wasmfile-release-sync/wasm',
 );
+// `?source`: the Worker from sources, where the engine's code is a file of this name.
 const engineCode = '**/builtins/vm/quickjs-engine.ts*';
 /** Chromium, WebKit. */
 const importFailure =
@@ -60,7 +61,7 @@ async function openSandbox(page: Page, vmEngine?: 'quickjs' | 'host'): Promise<v
         serviceWorkerUrl: '/sw.js',
         storage: { persistence: 'ephemeral' },
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         },
         ...(vmEngine === undefined ? {} : { vmEngine }),
       });
@@ -283,7 +284,7 @@ for (const { route, select } of [
     await page.goto('/no-coi-harness.html');
     await page.evaluate(async (root) => {
       const worker = new Worker(
-        `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
         { type: 'module' },
       );
       Reflect.set(globalThis, 'vmWorker', worker);

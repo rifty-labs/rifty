@@ -1,0 +1,1 @@
+- `node:net`: a write that went out past the peer's reset, or past its close with bytes unread, before word of it came, brings `'error'` and `'close'`, as in Node. A socket that did not read heard nothing until its next write, and the program could wait for ever.

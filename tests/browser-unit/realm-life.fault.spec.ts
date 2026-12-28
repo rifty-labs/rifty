@@ -86,6 +86,30 @@ test('a peer hears a realm end however it ends, and not while its tab is frozen'
   expect(await heard(stopped)).toBe(false);
 });
 
+// Playwright holds each new window at its start, and the page with it: Chromium refuses the locks it grants then.
+test('a lock refused while a debugger pauses the page is asked for again', async ({ page }) => {
+  await gotoHarness(page);
+  const refused = await page.evaluate(async (url) => {
+    const { channelHeld } = await import(/* @vite-ignore */ url);
+    const bare = () => navigator.locks.request('bare', { ifAvailable: true }, () => {});
+    let over = false;
+    const count = async (ask: () => Promise<unknown>) => {
+      const errors: string[] = [];
+      while (!over) await ask().catch(({ message }) => errors.push(message));
+      return errors;
+    };
+    const counts = Promise.all([count(bare), count(() => channelHeld('fault:paused'))]);
+    for (let i = 0; i < 40; i++) {
+      window.open('')?.close();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    over = true;
+    const [byBrowser, byRifty] = await counts;
+    return { byBrowser: byBrowser.length > 0, byRifty };
+  }, realmLifeUrl);
+  expect(refused).toEqual({ byBrowser: true, byRifty: [] });
+});
+
 // Here, not in vitest: Node 24.16 still lists a request that was aborted.
 test('a client stops watching a server that dropped it, its data unread', async ({ page }) => {
   await gotoHarness(page);
