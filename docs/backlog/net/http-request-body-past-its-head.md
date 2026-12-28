@@ -31,6 +31,14 @@ response's `'end'`. Client `http.request`, `CL`: `Content-Length`.
 - `clientError`'s message for `Transfer-Encoding: chunked, gzip`: Node ``Invalid `Transfer-Encoding` header value``, rifty ``Request has invalid `Transfer-Encoding` ``.
 - `write('', a)`, then in `'response'` `write('', b); end('', cb)` with CL 0: Node `'finish'`, `cb`, `b`, rifty `b` first.
 - Line ends alone behind a body: Node passes them over, rifty answers 400.
+- CL 10 MB, `end(body, cb)` by a keep-alive agent, the server answers 413 without reading and its connection ends. rifty in every row:
+  `finish`, `cb`, 413, `close`, the agent's next request 200; the unsent rest is no error. Node (6 runs; the next request is 200 too):
+  - `Connection: close` in the answer: 413, `finish`, `cb`, `'error'` `EPIPE`, `close`; between two processes at times no 413 at all;
+  - `req.socket.destroy()` on the answer's `'finish'`: 413, `finish`, `cb`, `close`, then `write ECONNRESET` on the freed socket, which has
+    no listener: an uncaught exception; between two processes at times on the request, before the answer or behind it;
+  - the same 40 ms later: 413, `finish`, `cb`, `close`.
+  With 100 kB all rows are as Node, but a GET that waited for the only socket (`maxSockets: 1`, destroyed on `'finish'`): Node gives it that
+  socket, `ECONNRESET`; rifty one of its own (`net/http-client-socket-reuse`), 200.
 
 A rework of all of it is on branch `t3/http-request-leftovers`, `0357c6f0007b14a83a0c40e6e29ad6005a1ac6fd`, with the parity cases
 `http/request-body-framing` and `http/request-implicit-length`. Not merged: three reviews in a row found regressions in it. Two are
