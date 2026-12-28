@@ -17,6 +17,12 @@ export function markCrashed(target: ToolchainRuntimeController): void {
   crashed.add(target);
 }
 
+const accounted = new WeakSet<ToolchainRuntimeController>();
+/** A replacement let it go, its loss, if any, already in the sandbox's marker: the next report adds none. */
+export function markAccounted(target: ToolchainRuntimeController): void {
+  accounted.add(target);
+}
+
 /**
  * Before public `restart()`, a stop (`stopResident()`, runBin retirement) or `dispose()` lets the
  * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
@@ -26,7 +32,7 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * Busy (a resident's launch refuses fs) or any rejection = unflushed.
  */
 export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
-  if (backend(target) !== 'opfs') return true;
+  if (backend(target) !== 'opfs' || accounted.has(target)) return true;
   if (!target.isReady() || crashed.has(target)) return false;
   return flushOpfs(target.ending);
 }

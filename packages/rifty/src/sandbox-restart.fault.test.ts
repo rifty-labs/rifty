@@ -1015,6 +1015,25 @@ describe.each(replacements)(
       },
     );
 
+    it('both flushes on their way: the first answer is the last, and the disposal has it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { sandbox, replacing } = await asked();
+      const disposing = dispose(sandbox);
+      await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+      const first = worker(0).sent.findLast((m) => m.type === 'fs' && m.request.op === 'flush');
+      if (first?.type !== 'fs') throw new Error('no flush request');
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      expect(worker(0).fsOps()).toEqual(['stat', 'flush', 'stat', 'flush']);
+      worker(0).emit({
+        type: 'fs-result',
+        result: { id: first.request.id, ...FLUSHED } as never,
+        ended: true,
+      });
+      await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+      expect(worker(0).terminated).toBe(true);
+    });
+
     it('dispose() from the exit listener has its answer already', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { sandbox, replacing } = await asked();
@@ -1041,6 +1060,27 @@ describe.each(replacements)(
       worker(0).answer('flush', { ok: false, error: { name: 'Error', message: 'EIO' } });
       await expect(disposing).resolves.toEqual({ unflushedWrites: true });
     });
+
+    it.each([
+      ['landed', FLUSHED, false],
+      ['failed', { ok: false, error: { name: 'Error', message: 'EIO' } } as const, true],
+    ])(
+      'a preview that cannot be torn, the flush %s: dispose() reports just that',
+      async (_, answer, unflushedWrites) => {
+        const sandbox = await withResident(5198);
+        const replacing = replace(sandbox);
+        await idle();
+        worker(0).answer('stat', { ok: true, value: DIR });
+        await idle();
+        const close = vi.spyOn(BroadcastChannel.prototype, 'close').mockImplementationOnce(() => {
+          throw new DOMException('redundant', 'InvalidStateError');
+        });
+        worker(0).answerLast(answer);
+        await expect(replacing).rejects.toMatchObject({ name: 'InvalidStateError' });
+        close.mockRestore();
+        await expect(dispose(sandbox)).resolves.toEqual({ unflushedWrites });
+      },
+    );
 
     it('a preview that cannot be torn: the ended Worker answers nobody, the next restart opens', async () => {
       const sandbox = await withResident(5198);

@@ -33,7 +33,12 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
-import { flushBeforeRestart, markCrashed, restartBusyError } from './sandbox-restart.ts';
+import {
+  flushBeforeRestart,
+  markAccounted,
+  markCrashed,
+  restartBusyError,
+} from './sandbox-restart.ts';
 import {
   bootServiceWorker,
   connectChildBridge,
@@ -627,6 +632,7 @@ async function bootToolchainSandbox(
         live(); // an exit listener may have disposed
       } finally {
         letGo(current); // the Worker may have ended with its flush: nothing answers any more
+        markAccounted(current);
       }
       closeChildBridge();
 
