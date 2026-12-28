@@ -853,3 +853,72 @@ it('git apply below a directory refuses what git cannot name outside of it', asy
   expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.path') }]);
   expect(rifty.files).toEqual(git.files);
 });
+
+/** One patch with the same text in each file it could be taken for. */
+const applied = async (patch: string, cwd: string) => {
+  const names = ['f', 'pkg/f', 'a/f', 'pkg/a/f', 'x/f', 'pkg/pkg/f', 'pkg/src/f'];
+  const { git, rifty } = await session(
+    (r) => {
+      for (const name of names) r.write(name, 'x\n');
+      r.write('p', patch);
+    },
+    [['apply', cwd ? '../p' : 'p']],
+    cwd,
+  );
+  const [ours, theirs] = [rifty, git].map(({ said, files }) => ({
+    code: (said[0] as { code: number }).code,
+    changed: files.filter((file) => /z\n$|\bn\b/.test(file) && !file.startsWith('p ')),
+    files,
+  })) as [Taken, Taken];
+  return { ours, theirs };
+};
+type Taken = { code: number; changed: string[]; files: string[] };
+const edit = (one: string, two = one) => `--- ${one}\n+++ ${two}\n@@ -1 +1 @@\n-x\n+z\n`;
+const withHead = (one: string, two: string) => `diff --git ${one} ${two}\n`;
+const inGit = (name: string) =>
+  `${withHead(`a/${name}`, `b/${name}`)}${edit(`a/${name}`, `b/${name}`)}`;
+const made = (name: string) => `--- /dev/null\n+++ ${name}\n@@ -0,0 +1 @@\n+n\n`;
+
+it.each([
+  ['diff -u names files from the directory', edit('a/src/f', 'b/src/f'), 'pkg'],
+  ['two files of diff -u', edit('a/f', 'b/f') + edit('a/a/f', 'b/a/f'), ''],
+  ['two files of diff -u below', edit('a/f', 'b/f') + edit('a/a/f', 'b/a/f'), 'pkg'],
+  ['diff -u after diff --git', inGit('pkg/f') + edit('a/a/f', 'b/a/f'), ''],
+  ['diff -u after a file outside', inGit('f') + edit('a/a/f', 'b/a/f'), 'pkg'],
+  ['a name without a directory', edit('f'), ''],
+  ['a new name without a directory', made('n'), ''],
+  ['another file outside', inGit('f') + inGit('pkg/f'), 'pkg'],
+])('git apply takes the files git takes: %s', async (_, patch, cwd) => {
+  const { ours, theirs } = await applied(patch, cwd);
+  expect(theirs.code).toBe(0);
+  expect(theirs.changed).not.toEqual([]);
+  expect(ours).toEqual(theirs);
+});
+
+it.each([
+  ['`.` in a name', `${withHead('a/./n', 'b/./n')}new file mode 100644\n`, ''],
+  ['`..` in a name', `${withHead('a/../n', 'b/../n')}new file mode 100644\n`, ''],
+  ['the repository of git', made('b/.git/hooks/n'), ''],
+  ['no directory under diff --git', withHead('f', 'f') + edit('f'), ''],
+  ['the same outside', withHead('f', 'f') + edit('f') + inGit('pkg/f'), 'pkg'],
+  [
+    'no patch in a file outside',
+    `${withHead('a/f', 'b/f')}--- a/f\n+++ b/f\n${inGit('pkg/f')}`,
+    'pkg',
+  ],
+  ['a deletion without a directory', '--- f\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n', ''],
+])('git apply leaves a patch git refuses: %s', async (_, patch, cwd) => {
+  const { ours, theirs } = await applied(patch, cwd);
+  expect(theirs).toMatchObject({ code: 128, changed: [] });
+  expect(ours).toEqual(theirs);
+});
+
+it.each([
+  ['a name without a directory after one with it', edit('a/f', 'b/f') + made('n'), ''],
+  ['diff --git after a name without a directory', made('n') + inGit('f'), ''],
+  ['a name that begins with the directory', edit('a/pkg/f', 'b/pkg/f'), 'pkg'],
+  ['another name than that of diff --git', withHead('a/f', 'b/f') + edit('a/a/f', 'b/a/f'), ''],
+])('git apply refuses what git guesses: %s', async (_, patch, cwd) => {
+  const { ours } = await applied(patch, cwd);
+  expect(ours).toMatchObject({ code: 128, changed: [] });
+});

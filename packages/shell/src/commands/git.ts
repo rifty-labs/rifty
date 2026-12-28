@@ -90,7 +90,7 @@ import { gitFs, syncVfs } from './_sync-vfs.ts';
 import type { EnvPrograms } from './env.ts';
 
 import { GitUsageError } from './_git-options.ts';
-import { diffGitPaths, patchPath, pathNamedTwice } from './_git-patch-names.ts';
+import { type PatchFile, type PatchHunk, readPatch } from './_git-patch.ts';
 import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -961,28 +961,6 @@ function parseApply(args: string[]): ApplySource {
   return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
 }
 
-interface PatchLine {
-  op: ' ' | '-' | '+';
-  text: string;
-}
-
-interface PatchHunk {
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
-  lines: PatchLine[];
-}
-
-interface PatchFile {
-  oldPath: string | null;
-  newPath: string | null;
-  hunks: PatchHunk[];
-  /** Added or deleted. */
-  sole?: boolean;
-  exec?: boolean;
-}
-
 class ApplyPatchFailure extends Error {
   constructor(
     readonly filepath: string,
@@ -998,130 +976,6 @@ class ApplyPathFailure extends Error {
     super(detail);
     this.name = 'ApplyPathFailure';
   }
-}
-
-function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
-  const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-  if (!match) throw new NotImplementedError('git.apply.format');
-  return {
-    oldStart: Number(match[1]),
-    oldLines: match[2] === undefined ? 1 : Number(match[2]),
-    newStart: Number(match[3]),
-    newLines: match[4] === undefined ? 1 : Number(match[4]),
-  };
-}
-
-function parseUnifiedPatch(text: string): PatchFile[] {
-  // CR is data inside a hunk. Strip it only when reading a header.
-  const lines = text.split('\n');
-  const files: PatchFile[] = [];
-  let current: PatchFile | null = null;
-  let head = '';
-  let i = 0;
-
-  const ensureFile = (): PatchFile => {
-    if (current === null) {
-      current = { oldPath: null, newPath: null, hunks: [] };
-      files.push(current);
-    }
-    return current;
-  };
-
-  while (i < lines.length) {
-    const line = lines[i] as string;
-    if (line === '') {
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('diff --git ')) {
-      current = { oldPath: null, newPath: null, hunks: [] };
-      files.push(current);
-      head = line;
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('Binary files ') || line.startsWith('GIT binary patch')) {
-      throw new NotImplementedError('git.apply.binary');
-    }
-    if (line.startsWith('\\')) throw new NotImplementedError('git.apply.no-newline');
-    if (line.startsWith('rename from ') || line.startsWith('rename to ')) {
-      throw new NotImplementedError('git.apply.rename');
-    }
-    if (line.startsWith('copy from ') || line.startsWith('copy to ')) {
-      throw new NotImplementedError('git.apply.copy');
-    }
-    if (line.startsWith('old mode ') || line.startsWith('new mode ')) {
-      throw new NotImplementedError('git.apply.mode');
-    }
-    const sole = /^(new|deleted) file mode (\d+)\r?$/.exec(line);
-    if (sole) {
-      // An empty file has no more than this: its name is in the first line, twice.
-      const f = ensureFile();
-      f.sole = true;
-      const path = pathNamedTwice(head);
-      if (sole[1] === 'new') f.newPath = path;
-      else f.oldPath = path;
-      if (sole[1] === 'new' && sole[2] === '100755') f.exec = true;
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('--- ')) {
-      const f = ensureFile();
-      f.oldPath = patchPath(line.slice(4));
-      i += 1;
-      const next = lines[i];
-      if (next === undefined || !next.startsWith('+++ ')) {
-        throw new NotImplementedError('git.apply.format');
-      }
-      f.newPath = patchPath(next.slice(4));
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('@@ ')) {
-      const f = ensureFile();
-      const header = parseHunkHeader(line);
-      const hunk: PatchHunk = { ...header, lines: [] };
-      let oldSeen = 0;
-      let newSeen = 0;
-      i += 1;
-      while (oldSeen < header.oldLines || newSeen < header.newLines) {
-        if (i >= lines.length) throw new NotImplementedError('git.apply.format');
-        const hline = lines[i] as string;
-        if (hline === '') {
-          throw new NotImplementedError('git.apply.format');
-        }
-        if (hline.startsWith('\\')) throw new NotImplementedError('git.apply.no-newline');
-        const op = hline[0];
-        if (op !== ' ' && op !== '-' && op !== '+') {
-          throw new NotImplementedError('git.apply.format');
-        }
-        if (op === ' ' || op === '-') oldSeen += 1;
-        if (op === ' ' || op === '+') newSeen += 1;
-        if (oldSeen > header.oldLines || newSeen > header.newLines) {
-          throw new NotImplementedError('git.apply.format');
-        }
-        hunk.lines.push({ op, text: hline.slice(1) });
-        i += 1;
-      }
-      f.hunks.push(hunk);
-      continue;
-    }
-    if (
-      line.startsWith('index ') ||
-      line.startsWith('similarity index ') ||
-      line.startsWith('dissimilarity index ')
-    ) {
-      i += 1;
-      continue;
-    }
-    throw new NotImplementedError('git.apply.format');
-  }
-
-  const named = files.filter((f) => f.oldPath !== null || f.newPath !== null || f.hunks.length > 0);
-  // Nor does git find the name of an empty file in a line that ends with CR.
-  if (files.some((f) => f.sole && !named.includes(f)))
-    throw new NotImplementedError('git.apply.path');
-  return named;
 }
 
 function assertTextFile(bytes: Uint8Array): void {
@@ -1222,49 +1076,6 @@ function repoRelativeCwd(root: string, cwd: string): string {
     : '';
 }
 
-function filterPatchFilesForCwd(files: PatchFile[], root: string, cwd: string): PatchFile[] {
-  const prefix = repoRelativeCwd(root, cwd);
-  if (prefix === '') return files;
-  return files.filter((file) => {
-    const path = file.newPath ?? file.oldPath;
-    return path !== null && pathspecMatch(path, prefix);
-  });
-}
-
-function filterPatchTextForCwd(text: string, root: string, cwd: string): string {
-  const prefix = repoRelativeCwd(root, cwd);
-  if (prefix === '') return text;
-
-  const lines = text.split('\n');
-  const kept: string[] = [];
-  let current: string[] | null = null;
-  let keepCurrent = true;
-
-  const flush = (): void => {
-    if (current === null) return;
-    // git stops at a file it finds no name for, wherever it is.
-    const nameless =
-      current[0]?.endsWith('\r') &&
-      current.some((line) => /^(new|deleted) file mode /.test(line)) &&
-      !current.some((line) => line.startsWith('--- '));
-    if (keepCurrent || nameless) kept.push(...current);
-  };
-
-  for (const line of lines) {
-    if (line.startsWith('diff --git ')) {
-      flush();
-      current = [line];
-      const paths = diffGitPaths(line);
-      keepCurrent = paths === null || paths.some((path) => pathspecMatch(path, prefix));
-      continue;
-    }
-    if (current === null) kept.push(line);
-    else current.push(line);
-  }
-  flush();
-  return kept.join('\n');
-}
-
 async function readApplySource(
   vfs: Vfs,
   ctx: CommandContext,
@@ -1297,8 +1108,7 @@ async function doApply(
   try {
     source = parseApply(args);
     const patch = await readApplySource(vfs, ctx, source);
-    const scopedPatch = filterPatchTextForCwd(patch, root, ctx.cwd);
-    const files = filterPatchFilesForCwd(parseUnifiedPatch(scopedPatch), root, ctx.cwd);
+    const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
     const actions = await planApply(vfs, root, files);
     if (ctx.assertPortablePaths) {
       const fs = commandFileSystem(ctx);

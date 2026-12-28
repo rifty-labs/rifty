@@ -418,7 +418,7 @@ const matrices = [
       [
         'Pathspecs in `diff`, `ls-files` and `status`',
         '⚠️',
-        'An ordinary `*` or `?` crosses directories. `:(glob)` matches components and `**/` takes zero or more directories. `:(top)` and `:/` start at the root. `:(exclude)`, `:!` and `:^` remove matches. A bracketed path takes both its literal spelling and matching names. Other magic, including `:(icase)` and `:(attr:…)`, is refused by name.',
+        'An ordinary `*` or `?` crosses directories. `:(glob)` matches components and `**/` takes zero or more directories. `:(top)` and `:/` start at the root. `:(exclude)`, `:!` and `:^` remove matches. A bracketed path takes both its literal spelling and matching names. Beside the index `:!app/[slug]/*` does not leave out what is staged in the directory of that name, as in git, which then also lists files there that did not change; `:!app/[slug]` leaves out the directory. Other magic, including `:(icase)` and `:(attr:…)`, is refused by name.',
       ],
       [
         '`status` / `-s` / `--porcelain` / `-b` / `-z` / `-u[no|normal|all]` / `<path…>`',
@@ -513,7 +513,7 @@ const matrices = [
       [
         '`apply <patch-file>` / `apply -`',
         '⚠️',
-        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. CR in patch lines is file content, including in a patch saved with CRLF throughout. No warnings about added whitespace. Use the patch starting at `diff --git` from `git show`, whose leading commit text is refused (`git.apply.format`). From repo subdirectories, patch entries outside cwd scope are ignored before unsupported metadata is interpreted. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary patches, renames/copies, a change of mode even beside an edit (`git.apply.mode`), quoted/unsafe paths, and no-final-newline hunks are directed ceilings',
+        'Clean text unified-diff applier over the VFS worktree (not the index): add/modify/delete hunks, file path or stdin, all-or-nothing preflight. CR in patch lines is file content, including in a patch saved with CRLF throughout. No warnings about added whitespace. Use the patch starting at `diff --git` from `git show`, whose leading commit text is refused (`git.apply.format`). Below a subdirectory files of `diff --git` outside of it are left out, whatever they change; one with a name git refuses stops the whole patch. A patch of `diff -u` names files from the subdirectory; refused where git guesses (`git.apply.path`): a name that begins with that subdirectory, names with and without a directory in one patch. Context mismatch leaves every file untouched and exits 1 with git-style `patch failed` / `patch does not apply` text. `--3way`, `--index`/`--cached`, `--check`, reverse/reject/stat modes, binary patches, renames/copies, a change of mode even beside an edit (`git.apply.mode`), quoted/unsafe paths, and no-final-newline hunks are directed ceilings',
       ],
       [
         '`rm` / `mv`',
