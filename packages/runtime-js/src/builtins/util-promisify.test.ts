@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { promisify } from './util.ts';
 
 const custom = Symbol.for('nodejs.util.promisify.custom');
@@ -21,6 +22,16 @@ describe('util.promisify custom contract', () => {
 
     expect(Reflect.get(wrapped, custom)).toBe(wrapped);
     await expect(wrapped('ok')).resolves.toBe('ok');
+  });
+
+  it('names the values of a callback only when it gives more than one', async () => {
+    const original = (n: number, callback: (...args: unknown[]) => void): void =>
+      callback(null, ...['a', 'b'].slice(0, n));
+    Object.defineProperty(original, kCustomPromisifyArgs, { value: ['first', 'second'] });
+    const wrapped = promisify(original as never);
+
+    await expect(wrapped(2)).resolves.toEqual({ first: 'a', second: 'b' });
+    await expect(wrapped(1)).resolves.toBe('a');
   });
 
   it('rejects a non-function custom projection synchronously', () => {

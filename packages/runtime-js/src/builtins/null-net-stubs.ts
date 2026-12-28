@@ -17,6 +17,7 @@ import {
 } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { invalidCallback } from '../internal/node-received.ts';
+import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
 import { http2Constants, lateMembers } from './node-members/index.ts';
 import { queueRequestTurn } from './timers.ts';
@@ -104,6 +105,8 @@ export const dns = {
     ...failures,
   },
 };
+
+Object.defineProperty(dns.lookup, kCustomPromisifyArgs, { value: ['address', 'family'] });
 
 // `https` compares with it, whether `node:tls` is loaded or not: `crypto.constants` has it too.
 tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
