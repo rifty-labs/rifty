@@ -39,10 +39,14 @@ export function bridgeCrossRealmPreview(
     readonly previewPrefix?: string;
     /** Whether the server's realm shares this page's table of ports (ADR-0671), if the page has one. */
     readonly table?: boolean;
+    /** Its identity: the bridges of one project share its cookies, in this page's memory (ADR-0732). */
+    readonly project?: object;
   } = {},
 ): CrossRealmPortHandler {
   const prefix = normalizePreviewPrefix(opts.previewPrefix ?? DEFAULT_PREVIEW_PREFIX);
+  const { project = {} } = opts;
   let torn = false;
+  let stopSockets = (): void => {};
   // A page starts without them (`../page.ts`). Not with the first request: Chromium keeps an `import()`
   // that failed until the page is loaded again.
   const loaded = Promise.all([
@@ -50,8 +54,15 @@ export function bridgeCrossRealmPreview(
     import('./preview-coding.ts'),
     import('./preview-html.ts'),
     import('./preview-request-headers.ts'),
+    import('./preview-cookies.ts'),
+    import('./preview-socket-cookies.ts'),
   ]);
-  loaded.catch(() => {});
+  loaded.then(
+    ([, , , , { cookiesOf }, { passSockets }]) => {
+      if (!torn) stopSockets = passSockets(port, cookiesOf(project));
+    },
+    () => {},
+  );
 
   const send = async (
     { url, method, body, browser }: Omit<PreviewDispatchStruct, 'headers'>,
@@ -59,17 +70,37 @@ export function bridgeCrossRealmPreview(
     toWorker: boolean,
     signal = new AbortController().signal,
   ): Promise<Response> => {
-    const bytes = method === 'GET' || method === 'HEAD' ? null : body;
+    const reads = method === 'GET' || method === 'HEAD';
+    const bytes = reads ? null : body;
     let response: Response | undefined;
     try {
-      const [{ requestSiblingRealm }, { withoutCoding }, { withPageScript }, { browserHeaders }] =
-        await loaded;
+      const [
+        { requestSiblingRealm },
+        { withoutCoding },
+        { withPageScript },
+        { browserHeaders },
+        { cookiesOf },
+      ] = await loaded;
       // The port can be another server's by now.
       if (torn) throw new Error('preview-port bridge disposed');
       const sent = new Map(headers);
+      let onHead: ((headers: readonly (readonly [string, string])[]) => void) | undefined;
       if (browser) {
         const added = browserHeaders(port, method, sent.get('origin'), browser, prefix);
         for (const [name, value] of Object.entries(added)) sent.set(name, value);
+        const { credentials, from } = browser;
+        if (credentials === 'include' || (credentials === 'same-origin' && from === port)) {
+          const cookies = cookiesOf(project);
+          const { pathname } = new URL(url);
+          // Only a page of another site is named without a port. One that hides itself may be the program's.
+          const outside = from === undefined && added.referer !== undefined;
+          const cookie = cookies.get(
+            pathname,
+            outside ? (reads ? 'cross' : 'cross-write') : 'http',
+          );
+          if (cookie) sent.set('cookie', cookie);
+          onHead = (answered) => cookies.take(answered, pathname);
+        }
       }
       // Chromium decodes no answer of a service worker: `withoutCoding` does what comes coded all the same.
       sent.delete('accept-encoding');
@@ -85,6 +116,8 @@ export function bridgeCrossRealmPreview(
         PROBE_MS,
         new Error(`nothing listens on port ${port}`),
         opts.table,
+        undefined,
+        onHead,
       );
       const type = mediaType(response.headers);
       // The page's own `httpGet` decodes for itself, as in Node.
@@ -108,6 +141,7 @@ export function bridgeCrossRealmPreview(
   handler.dispatchStruct = (req) => send(req, Object.entries(req.headers), true);
   handler.dispose = (): void => {
     torn = true;
+    stopSockets();
   };
   return handler;
 }

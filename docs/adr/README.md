@@ -212,6 +212,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
+| 0732 | The preview keeps its project's cookies in the host page |
 
 ### service-worker
 
@@ -539,6 +540,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
 | 0706 | The page hears every port its no-COI programs have open |
+| 0720 | The no-COI sandbox's public composition entry |
 
 ## Superseded (removed)
 

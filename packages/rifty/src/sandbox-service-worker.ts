@@ -192,10 +192,17 @@ export interface ToolchainPreview {
   tear(): void;
 }
 
-/** Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. */
-export function mountToolchainPreview(port: number, ownerToken: string): ToolchainPreview {
+/**
+ * Mount the no-COI toolchain preview bridge, preserving out-of-band transport-error provenance. Mounts of
+ * one `project` share its cookies.
+ */
+export function mountToolchainPreview(
+  port: number,
+  ownerToken: string,
+  project: object,
+): ToolchainPreview {
   // Its Worker has no table of ports; the page may have one, of a Workbench.
-  const bridge = bridgeCrossRealmPreview(port, { table: false });
+  const bridge = bridgeCrossRealmPreview(port, { table: false, project });
   const unregister = registerPreview(port, bridge);
   const tearSw = setupPreviewBridge(
     async (request: SerializedRequest): Promise<SerializedResponse> => {

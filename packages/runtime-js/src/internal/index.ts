@@ -84,6 +84,7 @@ export type {
 } from '../host.ts';
 export { SANDBOX_TOOLCHAIN_PROTOCOL } from '../protocol.ts';
 export type {
+  NoCoiCapability,
   ToolchainHostMessage,
   ToolchainActivationState,
   ToolchainInstallRequest,

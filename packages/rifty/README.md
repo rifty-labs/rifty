@@ -57,6 +57,11 @@ too, to that origin, to its other ports and to the rest of its domain; in a sand
 `node:net` send none. As a second defence the site's server checks the `Origin` of
 each `WebSocket` handshake.
 
+A program's own cookies in the preview are kept by your page, in its memory: a login holds until your page
+is reloaded. The program is sent none of your site's cookies by a preview request. `HttpOnly` there hides a
+cookie from `document.cookie` only: scripts of your origin can reach what the preview can, so treat it as
+one origin with your page.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
@@ -889,3 +894,37 @@ engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
 The generic runtime has the same default (ADR-0674).
+
+### Capability report on a no-COI composition
+
+The owner's ready message carries its composition (`capabilities`, ADR-0622); `capabilityReport`
+follows it (while a restart opens the next Worker, the last opened one's list). Stock lists all 14 capabilities: its report is unchanged. Each absent capability makes a
+row `throwing`, its `error` the call's (`name`, `feature`: the call's, or for a module what each of
+its members' starts with) plus `capability`, the one that error names:
+
+| Capability absent | Row | `error.feature` | Call it matches |
+|---|---|---|---|
+| `child-process` | `child_process.spawn`, `child_process.spawn.stdio` | `child_process.spawn` | `spawn()` |
+| `child-process` | `child_process.execSync` (stock refuses it too, no `capability`) | `child_process.execSync` | `execSync()` |
+| `worker-threads` | `worker_threads.Worker`, `toolchain.threaded-wasm` (stock refuses them too, no `capability`) | `worker_threads.Worker` | `new Worker()` |
+| `worker-threads` | `node:worker_threads` (new) | `worker_threads` | `new MessageChannel()` |
+| `npm-install` | `npm.install` | `sandbox.toolchain.install` | `toolchain.install()` |
+| `net` | `toolchain.dev-hmr` | `sandbox.toolchain.startBin` | `toolchain.startBin()` |
+| `net` | `node:net` (new) | `net` | `net.createServer()` |
+| `vm` | `node:vm` (whatever `vmEngine`) | `vm` | `vm.runInNewContext()` |
+| `fetch` | `fetch` (new) | `fetch` | `fetch()` |
+| `readline` | `node:readline` (new) | `readline` | `readline.createInterface()` |
+| `web-streams` | `node:stream/web` (new) | `stream/web` | `new ReadableStream()` |
+| `wasi` | `node:wasi` (new) | `wasi` | `new WASI()` |
+| `zlib` | `node:zlib` (new) | `zlib` | `zlib.gzipSync()` |
+| `shell` | `project.run` (new) | `sandbox.project.run` | `project().run()`: its outcome's `error`, the feature in its text |
+| `shell` | `sh` (new; `child_process.spawn` of a file stays `working`) | `sh` | `spawn('sh')`, `exec()` |
+| `shell` | `child_process.execSync` (as above; its command line is sh's) | `sh` | `execSync()` |
+| `git` | `git` (new; names `shell`: `git` is a command of sh) | `child_process.spawn.shell-command` | `spawn('git')` |
+| `native-twins` | `npm.native-twins` (new) | `twin-catalogue` | a package that needs a twin |
+| `opfs` | `storage.opfs` (new) | `StorageCapabilityError` (no feature) | `storage: { persistence: 'required' }` |
+
+Without `child-process` too, the `sh` and `git` rows are `spawn()`'s: `child_process.spawn`, naming `child-process`.
+
+A Worker file of another protocol version than the page (an older one: no list) is refused at
+the handshake, `NotImplementedError('sandbox.toolchain.worker')`: the list is never assumed.

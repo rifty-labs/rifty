@@ -767,6 +767,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend,
       ...(reason === undefined ? {} : { vfsReason: reason }),
+      capabilities: composition.capabilities,
     });
   });
 }

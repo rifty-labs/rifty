@@ -30,6 +30,8 @@ export default {
       const by = (side) => out.filter((line) => line.startsWith(side)).join(', ');
       console.log([name, by('c'), by('s')].join('\\n  '));
     };
+    /** The peer has closed, and this side's loop has been round: two timers may fire in one turn. */
+    const left = async (out) => { while (!out.some((line) => line.startsWith('s.close'))) await soon(5); await soon(20); };
     const cb = (out, name) => (e) => out.push('c.' + name + ' ' + (e ? e.syscall + ' ' + e.code : 'ok'));
     const data = (side, socket, out) => socket.on('data', (d) => out.push(side + '.data ' + d));
     (async () => {
@@ -44,7 +46,7 @@ export default {
       await row('the peer resets', (s) => setTimeout(() => s.resetAndDestroy(), 20), async (c) => c.resume());
       await row('the peer resets, a paused client writes', (s) => { s.resume(); setTimeout(() => s.resetAndDestroy(), 20); }, async (c, out) => {
         c.pause();
-        await soon(60);
+        await left(out);
         c.write('x', cb(out, 'write'));
       });
       await row('the peer leaves a blocked write unread', (s) => { s.pause(); setTimeout(() => s.destroy(), 100); }, async (c, out) => {
@@ -82,19 +84,19 @@ export default {
       const halfOpen = { server: { allowHalfOpen: true }, client: { allowHalfOpen: true } };
       await row('the peer ends, then resets: a write', endAndReset, async (c, out) => {
         data('c', c, out);
-        await soon(60);
+        await left(out);
         c.write('x', cb(out, 'write'));
       }, halfOpen);
       await row('the same, the client paused', endAndReset, async (c, out) => {
         await once(c, 'connect');
         c.pause();
-        await soon(60);
+        await left(out);
         c.write('x', cb(out, 'write'));
       }, halfOpen);
       await row('the same, then it reads', endAndReset, async (c, out) => {
         await once(c, 'connect');
         c.pause();
-        await soon(60);
+        await left(out);
         data('c', c, out).resume();
         await once(c, 'end');
         c.destroy();
@@ -135,6 +137,20 @@ export default {
           for (const what of order) what === 'write' ? c.write('x', cb(out, 'write')) : peer.destroy();
         });
       }
+      // Of a socket that does not read: it has enough unread, or the peer has ended. A write that went
+      // out whole says ok here: net/path-socket-differences.
+      for (const deaf of [true, false])
+        for (const [name, how, size] of [['reset', 'resetAndDestroy', 1], ['reset, a big one', 'resetAndDestroy', 3e7], ['closed with bytes unread', 'destroy', 1]]) {
+          let peer;
+          await row('in one turn: ' + name + ', a write ' + deaf, (s) => (peer = s.pause()), async (c, out) => {
+            await once(c, 'connect');
+            c.write(Buffer.alloc(300_000));
+            if (deaf) { c.pause(); peer.write(Buffer.alloc(300_000)); } else { c.resume(); peer.end(); await once(c, 'end'); }
+            await soon(30);
+            peer[how]();
+            c.write(Buffer.alloc(size), size > 1 ? cb(out, 'write') : () => {});
+          }, halfOpen);
+        }
       for (const greeting of ['', 'hello'])
         await row('reset by the listener ' + greeting, (s) => { if (greeting) s.write(greeting); s.resetAndDestroy(); }, async (c, out) => {
           for (const event of ['connect', 'ready']) c.on(event, () => out.push('c.' + event));

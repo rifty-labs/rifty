@@ -7,6 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHmrBridgeToken, hmrBridgeUrl } from '../../apps/playground/src/glue/hmr-bridge.ts';
 import { PREVIEW_LOCAL_HOST } from '../../packages/io/src/index.ts';
+import { PreviewCookies } from '../../packages/net/src/cross-realm/preview-cookies.ts';
+import { passSockets } from '../../packages/net/src/cross-realm/preview-socket-cookies.ts';
 import { createServer as createHttpServer } from '../../packages/net/src/http/server.ts';
 import { BridgedWebSocket } from '../../packages/net/src/ws/bridge.ts';
 import { webSocketBridgeClientScript } from '../../packages/net/src/ws/browser-client-script.ts';
@@ -174,6 +176,8 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
     const seen: HmrPayload[] = [];
     let server: ViteDevServer | null = null;
     const restoreWindow = installPreviewWindow(port);
+    // The host's part of a page's socket (ADR-0732).
+    const stopHost = passSockets(port, new PreviewCookies());
     let client: PreviewWindowWebSocket | null = null;
 
     try {
@@ -246,6 +250,7 @@ describe('real Vite HMR over rifty HTTP WebSocket upgrade', () => {
       client?.close();
       await server?.close();
       hmrHttpServer.close();
+      stopHost();
       restoreWindow();
     }
   });
