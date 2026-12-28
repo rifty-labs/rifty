@@ -64,7 +64,9 @@ inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not
 A launch that fails, in-process against Node 24.16.0 (2026-12-28, PR #1871): after the parent's own
 `disconnect()` the child still emits `close` (Node: none); a `stdin.write` callback gets `EPIPE` after `close`
 (Node: right after `error`); `for await` over `stdout` ends after `stderr`'s `end` (Node: before it); an order
-of its own when the program destroys a pipe itself.
+of its own when the program destroys a pipe itself; `connected` is already false in a pending `send`'s callback
+(Node: true); after `stdin.end()` without data stdin closes at once (Node: last); of two failed launches in a row
+the second's `close` comes later than Node's. The last two are main's too.
 
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 

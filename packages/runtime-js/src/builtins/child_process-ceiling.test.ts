@@ -213,6 +213,13 @@ describe('no-COI toolchain without a Service Worker', () => {
     expect(events.at(-1)).toBe('ERR_IPC_DISCONNECTED');
     expect(child.send?.({ a: 1 }, () => {})).toBe(false);
   });
+  it.each(['error', 'end'])('a pipe destroyed at %s does not hold the close', async (at) => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = spawn('node', ['child.cjs']);
+    child.on('error', () => at === 'error' && child.stdout.destroy());
+    child.stdout.on('end', () => child.stdout.destroy());
+    expect(await new Promise((resolve) => child.once('close', resolve))).toBe(-38);
+  });
   it('disconnect() on a refused fork closes its channel once', async () => {
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
     const child = fork('child.cjs');
