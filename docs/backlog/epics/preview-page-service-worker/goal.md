@@ -15,7 +15,7 @@ is the user's.
 
 | Without it, 2026-12-28 | |
 |---|---|
-| MSW 1, 2, 3 | mocks `fetch` and `XMLHttpRequest` in the page (its own fallback); not what the browser asks for itself: `<img>`, CSS, a form |
+| MSW 2, 3 | mocks `fetch` and `XMLHttpRequest` in the page (its own fallback); not what the browser asks for itself: `<img>`, CSS, a form |
 | `vite-plugin-pwa`, Workbox | the page works, no cache, nothing offline |
 | code that does not look first | `TypeError` on `undefined` |
 

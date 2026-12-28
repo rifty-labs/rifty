@@ -45,7 +45,8 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `hide`: the page has no `navigator.serviceWorker`, as in a browser without service workers. There is one per scope,
  * the preview's: `register()` would fail or hand the page that one, `unregister()` take the preview away. First of all,
- * without the Navigation API too. A child's is asked for by our getter, and is back for the page that gets its window.
+ * without the Navigation API too. A blank child has none either, and is asked by our getter. Not one opened at an
+ * address: of all blank windows Chromium 148 keeps that one for the page that comes, whose script needs the getter.
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -186,7 +187,7 @@ return;
 e.stopImmediatePropagation();
 for (const [name, value] of sending.formData) e.formData.append(name, name === '_charset_' && value === 'UTF-8' ? sending.charset : value);
 });
-on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }, doc);
+on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); hide(child); } }, doc);
 if (win !== window) on('beforeunload', () => { if (isBlank(win)) left.push(win); });
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
@@ -232,20 +233,21 @@ const was = Object.getOwnPropertyDescriptor(owner, name), native = owner[name];
 const ours = { [name](...args) {
 here(() => before?.(this, args[0]));
 const made = native.apply(this, args);
-here(() => after?.(made));
+here(() => after?.(made, args[0]));
 return made;
 } }[name];
 attempt(() => { owner[name] = ours; });
 if (win !== window) on('pagehide', (e) => { if (!e.persisted && owner[name] === ours) Object.defineProperty(owner, name, was); });
 };
-wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) watch(made); });
+wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made, url) => {
+if (!isBlank(made)) return;
+const known = watched.has(made.document);
+watch(made);
+if (!known && (!url || resolve(url, doc) === 'about:blank')) hide(made);
+});
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
-if (win !== window) {
-const was = hide(win);
-if (was) on('pagehide', (e) => { if (!e.persisted) Object.defineProperty(win.Navigator.prototype, 'serviceWorker', was); });
-}
 listenAll();
 };
 const mine = ({ url, newWindow }) => {

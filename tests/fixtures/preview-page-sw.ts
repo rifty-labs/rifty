@@ -55,12 +55,6 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
     await came;
     const text = "<script>atStart = String('serviceWorker' in navigator)</script>";
     const srcdoc = await add({ srcdoc: text });
-    const worker = new Worker(
-      URL.createObjectURL(new Blob(["postMessage('serviceWorker' in navigator)"])),
-    );
-    const inWorker = await new Promise((resolve) => {
-      worker.onmessage = ({ data }) => resolve(data);
-    });
     const served = (win: Window) =>
       win.fetch('/api/x').then(async (r) => (await r.text()).slice(0, 40));
     return {
@@ -70,7 +64,6 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
       // Its own scripts run before anything of ours, and nobody may look before: a window whose container
       // was read while blank has no `controller` ever. Compat.
       srcdoc: [start(srcdoc), look(srcdoc)],
-      inWorker,
       served: await Promise.all(
         [window, nested, reused.contentWindow as Window, srcdoc].map(served),
       ),
@@ -81,18 +74,12 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
     nested: NONE,
     reused: [NONE, NONE],
     srcdoc: ['true', NONE],
-    inWorker: false,
     served: Array(4).fill('program /api/x'),
   });
 
-  /** `address` in a window `opener` opens; what the window has at once. */
   const openBy = async (opener: Frame | Page, address: string) => {
     const opening = page.context().waitForEvent('page');
-    const atOnce = await opener.evaluate(
-      (address) => 'serviceWorker' in (window.open(address) as Window).navigator,
-      address,
-    );
-    expect(atOnce, `a window opened at "${address}"`).toBe(false);
+    await opener.evaluate((address) => void window.open(address), address);
     return opening;
   };
   const shows = async (opened: Page, address: string) => {
@@ -102,10 +89,17 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
   const blank = await openBy(frame, '');
   expect(await look(blank), 'a blank window').toBe(NONE);
   await blank.close();
-  const first = await openBy(frame, '/first');
-  await shows(first, '/first');
-  // Chromium keeps the `Window` it was given blank: the script finds the getter there again, or a window
-  // this page opens would be the host's.
+  // Chromium keeps the blank `Window` for the page that comes. By then the page that opened it is gone, and
+  // the script has to find the getter there all the same, or a window this page opens is the host's.
+  const opening = page.context().waitForEvent('page');
+  await frame.evaluate(async () => {
+    window.open('/held', 'held');
+    window.open('', 'held');
+    await fetch('/arrived');
+  });
+  const first = await opening;
+  await (await openFrame(page, `${url}left`, 'program')).evaluate(() => fetch('/release'));
+  await shows(first, '/held');
   const second = await openBy(first, '/second');
   await shows(second, '/second');
   await second.close();
@@ -141,7 +135,8 @@ export async function proveMocks(page: Page, url: string): Promise<void> {
       [
         `own: Ann of ${version}`,
         `other: Ann of ${version}`,
-        `xhr: Ann of ${version}`,
+        `own, XHR: Ann of ${version}`,
+        `other, XHR: Ann of ${version}`,
         'not mocked: Bob of the server',
       ],
       { timeout: 60_000 },

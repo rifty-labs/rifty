@@ -105,7 +105,9 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   there the property lied: `register('/sw.js')` gave the page rifty's own registration and `vite-plugin-pwa` said
   "registered"; `ready.then((r) => r.unregister())`, a habit of Create React App, took the preview away; MSW's
   documented page stayed blank. So the script takes the property off `Navigator.prototype` before the page's first, off
-  a blank child's too, and keeps the getter. That is a state browsers have, which tools look for: MSW then mocks in the
+  a blank child's it hears of too (compat has the rest), and keeps the getter. Not off a window opened at an address:
+  Chromium 148 keeps it for the page that comes, alone of 93 ways into a blank window or frame, and that page's script
+  needs the getter. Putting it back at `pagehide` failed where the opener had left by then. That is a state browsers have, which tools look for: MSW then mocks in the
   page. No warning in the console: such a browser gives none. No boundary: the host's window still has it. Rejected: a
   container of ours whose `register()` refuses, as MSW and a PWA find it and stop there. An emulated one:
   `docs/backlog/epics/preview-page-service-worker`.

@@ -29,7 +29,8 @@ const asks = {
     fetch('https://api.example.com/user')
       .then((r) => r.json())
       .then(name),
-  xhr: () => byXhr('/api/user'),
+  'own, XHR': () => byXhr('/api/user'),
+  'other, XHR': () => byXhr('https://api.example.com/user'),
   'not mocked': () =>
     fetch('/user.json')
       .then((r) => r.json())

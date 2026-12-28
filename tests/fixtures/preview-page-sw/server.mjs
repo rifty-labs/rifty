@@ -15,7 +15,9 @@ const pages = {
     navigator.serviceWorker.register('/sw.js').then((r) => say('registered ' + r.scope), (e) => say(e.message));
   else say('no service workers');`,
 };
-const answer = (request, response) => {
+/** What answers `/held`, once that is asked for. */
+const held = Promise.withResolvers();
+const answer = async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
   const send = (type, text, headers) =>
     response.writeHead(200, { 'content-type': type, ...headers }).end(text);
@@ -23,6 +25,9 @@ const answer = (request, response) => {
   if (pathname.startsWith('/api/')) return send('text/plain', `program ${pathname}`);
   if (pathname === '/blocked')
     return send('text/html', page(pathname), { 'content-security-policy': "script-src 'none'" });
+  if (pathname === '/held') return held.resolve(() => send('text/html', page(pathname)));
+  if (pathname === '/arrived') await held.promise;
+  if (pathname === '/release') (await held.promise)();
   send('text/html', page(pathname, pages[pathname]));
 };
 createServer(answer).listen(Number(process.argv[2]), () => console.log('up'));
