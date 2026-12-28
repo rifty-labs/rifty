@@ -1,0 +1,1 @@
+- `require.resolve` and `Module._resolveFilename` deduplicate overlapping `options.paths` in first-seen order without rescanning the search list for every directory.
