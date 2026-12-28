@@ -421,18 +421,24 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
     ["wrote(frame(), '<a href=/pay>p</a>').document.links[0].click()", 'GET /pay'],
     ['wrote(frame(), paid).document.forms[0].submit()', 'POST /pay'],
     ['wrote(frame(), paid).document.forms[0].requestSubmit()', 'POST /pay'],
+    [
+      'wrote(frame(), \'<script>setTimeout(() => open("/pay", "_self"), 100)</script>\')',
+      'GET /pay',
+    ],
   ];
   for (const [source, server] of frames) {
-    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${source}`);
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `${WRITTEN} ${source}`);
+    // The page stays where it is.
     await soft
       .poll(
-        async () =>
-          (await Promise.all(page.frames().map((frame) => seen(frame).catch(() => null)))).some(
-            (one) => one?.seen === at(server).seen && one.at === at(server).at,
+        () =>
+          Promise.all(
+            [program, ...program.childFrames()].map((one) => seen(one).catch(() => null)),
           ),
         { message: source },
       )
-      .toBe(true);
+      .toEqual([at('GET /a'), at(server)]);
   }
 }
 
