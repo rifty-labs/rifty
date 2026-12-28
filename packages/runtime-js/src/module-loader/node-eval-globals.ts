@@ -1,18 +1,5 @@
 /** What a `node -e`/`-p` source has beyond a program's globals (Node `internal/main/eval_string`). */
-import { joinPath } from '@riftydev/vfs/internal';
 import { NODE_EVAL_BUILTIN_GLOBALS } from '../internal/node-process-globals.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import type { ResolvedModule } from './resolved-module-read.ts';
-
-/** An ES module's source as `<cwd>/[eval1]`. Not the process's main: `import.meta.main` is false. */
-export const nodeEvalModule = (source: string, cwd: string): ResolvedModule => ({
-  id: joinPath(cwd, '[eval1]'),
-  // Node resolves the name against the directory's URL: its brackets stay.
-  url: `${fileURLFromResolvedPath(joinPath(cwd, '-')).href.slice(0, -1)}[eval1]`,
-  kind: 'esm',
-  source: source.replace(/^#!.*/, ''),
-  packageRoot: null,
-});
 
 /**
  * `node -e 'console.log(os.EOL, path.sep)'`: every public builtin as a lazy global a script may
