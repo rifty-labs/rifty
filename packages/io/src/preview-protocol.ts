@@ -160,4 +160,6 @@ export interface PreviewOpenerQuestion {
   } | null;
   /** The `about:` or `blob:` address of who asks: have your children there claim themselves first. */
   readonly nameless: string | null;
+  /** Is this your address? Then the navigation it refers from is taken for yours; nothing else is asked. */
+  readonly at?: string;
 }

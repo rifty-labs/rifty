@@ -275,7 +275,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
   });
 
   it.each(['Request', 'dispatchStruct'] as const)(
-    'carries prefix metadata via %s without changing guest URL or headers',
+    'carries prefix metadata via %s without changing the guest URL or its own headers',
     async (entrypoint) => {
       const port = entrypoint === 'Request' ? 19310 : 19311;
       const previewPrefix = '/sandbox/p/';
@@ -317,11 +317,21 @@ describe('configured preview prefix — HTML injection and real preview transpor
               body: payload,
               browser: { mode: 'navigate', destination: 'iframe' },
             });
-      expect(requests).toEqual([{ url, headers, body: 'guest-body' }]);
+      // The browser's own, of a request it made (ADR-0702).
+      const told =
+        entrypoint === 'Request'
+          ? headers
+          : {
+              ...headers,
+              'sec-fetch-site': 'none',
+              'sec-fetch-mode': 'navigate',
+              'sec-fetch-dest': 'iframe',
+            };
+      expect(requests).toEqual([{ url, headers: told, body: 'guest-body' }]);
       expect(response.status).toBe(201);
       expect(response.headers.get('x-guest-response')).toBe('preserved');
       await vi.waitFor(() => expect(frames).toHaveLength(1));
-      expect(frames[0]).toMatchObject({ url, headers: Object.entries(headers) });
+      expect(frames[0]).toMatchObject({ url, headers: Object.entries(told) });
       if (entrypoint === 'Request') {
         // The page's own `httpGet`: the answer as the server sent it.
         expect(response.headers.get('content-encoding')).toBe('gzip');

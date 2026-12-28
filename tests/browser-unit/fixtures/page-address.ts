@@ -913,6 +913,7 @@ export async function proveForms(
         })`,
       );
     }
-    await expect(program.locator('h1')).toHaveText(`said ${send}`, { timeout: 30_000 });
+    // The first: Next streams a page's content beside its shell and puts it in a moment later.
+    await expect(program.locator('h1').first()).toHaveText(`said ${send}`, { timeout: 30_000 });
   }
 }

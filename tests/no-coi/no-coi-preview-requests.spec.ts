@@ -1,11 +1,13 @@
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { openFrame } from '../browser-unit/fixtures/page-address.ts';
 import {
+  fromHost,
   fromOutside,
+  openSite,
   previewRequestFiles,
   previewRequestsInNode,
   previewRequestsInPreview,
+  throughSite,
+  throughSiteInPreview,
 } from '../fixtures/preview-streams.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -17,14 +19,20 @@ test("no-COI: a server is told of a page's requests what Node's is, and of anoth
   browser,
 }) => {
   test.setTimeout(90_000);
-  const site = createServer((_, res) => {
-    res.setHeader('content-type', 'text/html');
-    res.end('<!doctype html>');
-  }).listen(0, '127.0.0.1');
-  await once(site, 'listening');
-  const outside = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  const site = await openSite();
+  const outside = site.url;
   const node = (await previewRequestsInNode(browser, outside)) as Record<string, unknown>;
-  await page.goto('/no-coi-harness.html');
+  // The host is at `/`, as the playground.
+  await page.route(
+    (url) => url.pathname === '/',
+    async (route) =>
+      route.fulfill({
+        response: await route.fetch({
+          url: `${new URL(route.request().url()).origin}/no-coi-harness.html`,
+        }),
+      }),
+  );
+  await page.goto('/');
   const previewUrl = await page.evaluate(
     async ({ root, files, port }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
@@ -59,6 +67,17 @@ test("no-COI: a server is told of a page's requests what Node's is, and of anoth
   }, `${previewUrl}start`);
   const view = (name: string) => page.frame('program')?.evaluate(`globalThis.${name}`);
   await expect.poll(() => view('missing'), { timeout: 15_000 }).toEqual([]);
-  expect(await view('result')).toEqual(previewRequestsInPreview(node.page));
+  expect(await view('result')).toEqual(previewRequestsInPreview(node, new URL(previewUrl).origin));
+  const through = await throughSite(
+    () => openFrame(page, previewUrl, 'through'),
+    outside,
+    previewUrl,
+  );
+  expect(through).toEqual(throughSiteInPreview(node.through as Record<string, string>));
+  const host = await fromHost(page, previewUrl);
+  expect(await fromOutside(tab, outside, previewUrl)).toEqual({
+    ...(node.outside as object),
+    ...host,
+  });
   site.close();
 });

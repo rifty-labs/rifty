@@ -1,9 +1,8 @@
 <!doctype html>
 <meta name="referrer" content="no-referrer" />
-<iframe name="target"></iframe>
 <form method="post" action="/a?k=quiet-form" target="target"></form>
+<iframe name="target" src="/a" onload="this.onload = null; document.forms[0].submit()"></iframe>
 <script type="module" src="/js?k=quiet-module"></script>
 <script>
   fetch('/a?k=quiet-post', { method: 'POST', body: 'x' });
-  document.forms[0].submit();
 </script>

@@ -63,6 +63,19 @@ describe('browserHeaders', () => {
       'http://localhost:3000',
     );
     expect(told({ from: 3000, mode: 'navigate' }, 'POST', 'null').origin).toBe('null');
+    // To the browser the ports are one site, so it does not hide this one itself.
+    const form = { mode: 'navigate', policy: 'same-origin' };
+    expect(told({ ...form, from: 4000 }, 'POST', SITE).origin).toBe('null');
+    expect(told({ ...form, from: 3000 }, 'POST', SITE).origin).toBe('http://localhost:3000');
+  });
+
+  it('nobody’s request is not the program’s own: no referrer, no answer of a page, or late', () => {
+    const facts = { mode: 'navigate' };
+    expect(told({ ...facts, referrer: '' })).toEqual({ site: 'none' });
+    expect(told({ ...facts, referrer: `${SITE}/a` })).toEqual({ site: 'none' });
+    // `null`: from a page with `no-referrer`; it stays as the browser sent it.
+    for (const sent of ['null', SITE])
+      expect(told({ ...facts, referrer: '' }, 'POST', sent)).toEqual({ site: 'cross-site' });
   });
 
   it('nobody’s request says no address of ours: typed, or another site’s', () => {

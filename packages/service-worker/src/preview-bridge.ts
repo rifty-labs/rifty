@@ -57,6 +57,7 @@ import type { PreviewOwnerResolver } from './owner-resolver.ts';
 import { asDownload, downloadUrl } from './preview-download.ts';
 import { type PreviewFrame, PreviewFrames } from './preview-frames.ts';
 import type { PreviewOwnerBinding } from './preview-owner-binding.ts';
+import { REDIRECTS } from './preview-redirect.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
   SW_FRAME_VERSION,
@@ -228,6 +229,8 @@ export function createPreviewInterceptor(
       isSettling: () => Date.now() < settledAt,
     });
   const subscription = binding.subscribeReadiness(scope);
+  /** Who asked for a navigation that was redirected, by the client it will result in. */
+  const redirected = new Map<string, number | undefined>();
 
   const fetchHandler = (event: FetchEvent): void => {
     const { clientId, request } = event;
@@ -243,17 +246,12 @@ export function createPreviewInterceptor(
     const route = (
       match: { port: number; path: string },
       ownerClientId: () => string | null,
-      from: number | undefined,
     ): Promise<Response> => {
       const answer = async (): Promise<Response> => {
-        // Of whom the SW knows nothing yet: a page of another port, its Worker.
-        const asks =
-          direct &&
-          known === undefined &&
-          (!navigates || request.referrer.startsWith(`${scopeOrigin}/`)) &&
-          !frames.none;
-        const author = from ?? (asks ? (await frames.identify(event))?.port : undefined);
-        return routePreview(
+        const author = redirected.has(resultingClientId)
+          ? redirected.get(resultingClientId)
+          : await authorOf(match.port);
+        const response = await routePreview(
           scope,
           request,
           match,
@@ -274,9 +272,13 @@ export function createPreviewInterceptor(
             return scopeOrigin + (bare ? '' : buildPreviewPath(port, previewPrefix).slice(0, -1));
           },
           author,
-        ).then((response) =>
-          asDownload(request, forEventSource(request, response, transportErrorToken)),
         );
+        // One that goes to another site comes back as another client (Chromium): it leaves an entry, an id and
+        // a number, until the browser stops this idle worker.
+        if (resultingClientId !== '' && REDIRECTS.has(response.status))
+          redirected.set(resultingClientId, author);
+        else redirected.delete(resultingClientId);
+        return asDownload(request, forEventSource(request, response, transportErrorToken));
       };
       // An owner's `ready` may be waiting for the same: the request does not overtake it.
       return frames.restoring?.then(answer) ?? answer();
@@ -284,8 +286,29 @@ export function createPreviewInterceptor(
     // A redirected navigation keeps the client it will result in.
     const known = frames.get(clientId) ?? frames.get(resultingClientId);
     const knownFrame = known === 'host' ? undefined : known;
-    const author =
-      knownFrame?.port ?? matchPreviewReferrer(request, scopeOrigin, previewPrefix)?.port;
+    const referrerPort = matchPreviewReferrer(request, scopeOrigin, previewPrefix)?.port;
+    const authorOf = async (port: number): Promise<number | undefined> => {
+      const asking = frames.get(clientId);
+      const askingPort = typeof asking === 'object' ? asking.port : undefined;
+      if (navigates) {
+        // Its `clientId` is the page it replaces (Chromium): no author, but the likelier of two.
+        const ours = request.referrer.startsWith(`${scopeOrigin}/`);
+        // Back through another site (a login), it is not the page's own. A form says `null` then; a link is
+        // left with no more than the origin, and looks like one of the page at `/`, as all do under two policies.
+        const unnamed =
+          request.method === 'GET'
+            ? request.referrer === `${scopeOrigin}/`
+            : request.headers.get('origin') === 'null' ||
+              /^(strict-)?origin$/.test(request.referrerPolicy);
+        if (unnamed) return undefined;
+        if (referrerPort !== undefined || !ours || frames.none) return referrerPort;
+        return (await frames.author(request, askingPort ?? port))?.port;
+      }
+      if (asking) return askingPort;
+      // Any page may name another in the `referrer` of its `fetch`.
+      if (clientId === '') return referrerPort;
+      return frames.none ? undefined : (await frames.identify(event))?.port;
+    };
 
     if (direct) {
       const frameClientId = resultingClientId || clientId;
@@ -294,18 +317,14 @@ export function createPreviewInterceptor(
         frames.set(frameClientId, { port: direct.port, copiedTopLevel }, false);
         event.waitUntil(frames.save());
       }
-      const answer = route(
-        direct,
-        () => {
-          // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
-          // browsers do not expose `request.destination` for later module requests, so a known
-          // preview client id also keeps preview-prefixed subresources on this path.
-          const frame = frames.get(navigates ? frameClientId : clientId);
-          if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
-          return isPreviewFrameRequest(request) ? null : frameClientId || null;
-        },
-        author,
-      );
+      const answer = route(direct, () => {
+        // ADR-0097 extends ADR-0074: a frame's request goes to the window that owns the port. Some
+        // browsers do not expose `request.destination` for later module requests, so a known
+        // preview client id also keeps preview-prefixed subresources on this path.
+        const frame = frames.get(navigates ? frameClientId : clientId);
+        if (typeof frame === 'object') return frame.copiedTopLevel ? null : '';
+        return isPreviewFrameRequest(request) ? null : frameClientId || null;
+      });
       const takesOff = navigates && request.destination !== 'document' && wholeOrigin;
       event.respondWith(takesOff ? answer.then(markPreviewAddress) : answer);
       return;
@@ -320,17 +339,14 @@ export function createPreviewInterceptor(
         frames.set(resultingClientId, frame, false);
         event.waitUntil(frames.save());
       }
-      return route(
-        { port: frame.port, path: url.pathname },
-        () => (frame.copiedTopLevel ? null : ''),
-        frame.port,
+      return route({ port: frame.port, path: url.pathname }, () =>
+        frame.copiedTopLevel ? null : '',
       );
     };
     if (known === 'host') {
       frames.set(resultingClientId, 'host');
       return;
     }
-    const referrerPort = author;
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);

@@ -11,12 +11,15 @@ const answer = (req, res) => {
   res.setHeader('access-control-allow-origin', '*');
   if (url.pathname === '/seen') return res.end(JSON.stringify(seen));
   if (url.pathname === '/outside') {
-    res.end(JSON.stringify([seen['outside-form'], seen['outside-link']]));
+    const outside = Object.entries(seen).filter(([kind]) => kind.startsWith('outside-'));
     seen = {};
-    return;
+    return res.end(JSON.stringify(Object.fromEntries(outside)));
   }
   if (url.pathname === '/ports') return res.end(JSON.stringify([page, other]));
   const kind = url.searchParams.get('k');
+  if (url.pathname === '/moved') return res.writeHead(307, { location: `/a?k=${kind}` }).end();
+  if (url.pathname === '/leave')
+    return res.writeHead(307, { location: url.searchParams.get('to') }).end();
   const { host, origin, referer, ...rest } = req.headers;
   if (kind)
     seen[kind] = [
@@ -32,6 +35,7 @@ const answer = (req, res) => {
   res.setHeader('content-type', type ?? 'text/html');
   if (url.pathname === '/start') return res.end(readFileSync('page.html'));
   if (url.pathname === '/quiet') return res.end(readFileSync('quiet.html'));
+  if (url.pathname === '/policy') return res.end(readFileSync('policy.html'));
   res.end(url.pathname === '/img' ? '<svg xmlns="http://www.w3.org/2000/svg"/>' : '');
 };
 const second = http.createServer(answer).listen(0, () => {

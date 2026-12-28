@@ -48,8 +48,10 @@ export function browserHeaders(
   }
   // `sent`: a form, a module, whatever an element asks for by CORS says it itself, `null` where its page
   // shows no referrer. A `fetch` has it from the network, below the Service Worker.
+  // The policy `same-origin` hides a form's from another port, one site to this browser.
+  const hidden = sent === 'null' || (across && mode === 'navigate' && policy === 'same-origin');
   const writes = method !== 'GET' && method !== 'HEAD';
   if (sent !== undefined || writes || (across && mode === 'cors'))
-    headers.origin = sent === 'null' ? sent : own;
+    headers.origin = hidden ? 'null' : own;
   return headers;
 }

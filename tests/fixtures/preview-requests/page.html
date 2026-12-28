@@ -17,7 +17,8 @@
     const [port, other] = await (await fetch('/ports')).json();
     const there = location.port === port ? `http://localhost:${other}` : `${location.origin}/preview/${other}`;
     const kinds = [];
-    const at = (base, kind, path = '/a') => {
+    // Each to a path of its own: forms sent to one at once are taken for each other (issue 1852).
+    const at = (base, kind, path = `/a/${kind}`) => {
       kinds.push(kind);
       return `${base}${path}?k=${kind}`;
     };
@@ -46,9 +47,25 @@
       return document.body.appendChild(node);
     };
     const frame = () => add('iframe', (node) => { node.name = `f${frames.length}`; }).name;
+    // Of a page that is there the port is known. A blank one's is guessed by what the pages did: with many at once
+    // a form gets lost (issue 1852).
+    const shown = async (src = '/a') => {
+      const name = frame();
+      const node = document.getElementsByName(name)[0];
+      node.src = src;
+      await new Promise((resolve) => { node.onload = resolve; });
+      node.onload = null;
+      return name;
+    };
     for (const [base, x] of [['', ''], [there, 'x-']]) {
+      // Over a page that is there: the browser names that one as the client.
+      const over = await shown(`${base}/a`);
+      add('form', (form) => Object.assign(form, { method: 'post', action: at(base, `${x}form-over`), target: over })).submit();
       if (x) add('img', (node) => { node.src = at(base, 'x-img', '/img'); });
       add('iframe', (node) => { node.src = at(base, `${x}frame`); });
+      await fetch(at(base, `${x}moved-post`, '/moved'), post);
+      add('a', (node) => Object.assign(node, { href: at(base, `${x}moved-link`, '/moved'), target: frame() })).click();
+      add('form', (node) => Object.assign(node, { method: 'post', action: at(base, `${x}moved-form`, '/moved'), target: frame() })).submit();
       for (const rel of ['', 'noreferrer']) {
         const target = frame();
         add('a', (node) => Object.assign(node, { href: at(base, `${x}link${rel}`), rel, target })).click();
@@ -68,6 +85,21 @@
     // A page that shows no referrer.
     kinds.push('quiet-post', 'quiet-form', 'quiet-module');
     add('iframe', (node) => { node.src = '/quiet'; });
+    // Pages that show it to their own server alone, or no more than their origin: not the page at `/`, open too.
+    await shown('/');
+    for (const [policy, to] of [['same-origin', at('', 'same-form')], ['same-origin', at(there, 'x-same-form')], ['strict-origin', at('', 'strict-form')]])
+      add('iframe', (node) => { node.src = `/policy?policy=${policy}&to=${encodeURIComponent(to)}`; });
+    // The address set as it is sent, a form of a web component, a frame its parent sends on.
+    const lateFrame = await shown();
+    const late = add('form', (node) => Object.assign(node, { method: 'post', target: lateFrame }));
+    late.onsubmit = () => { late.action = at('', 'late-form'); };
+    late.requestSubmit();
+    const root = add('div', () => {}).attachShadow({ mode: 'open' });
+    root.innerHTML = `<form method="post" action="${at('', 'shadow-form')}" target="${await shown()}">`;
+    root.firstChild.requestSubmit();
+    kinds.push('moved-frame');
+    const moved = add('iframe', (node) => { node.src = '/a'; });
+    moved.onload = () => { moved.onload = null; moved.contentWindow.location.href = '/a?k=moved-frame'; };
     for (;;) {
       const seen = await (await fetch('/seen')).json();
       globalThis.missing = [...kinds, 'font', 'video', 'preload', 'modulepreload'].filter((kind) => !seen[kind]);
