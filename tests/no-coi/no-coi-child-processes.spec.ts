@@ -70,7 +70,8 @@ const cases: {
     // Six children at once: from source each asks for some 550 modules, and Chromium refuses a
     // page's requests past some 1350 outstanding (#1546). A host serves the published Worker. Not in
     // the title: the row keeps its id, so a red again is #1546's.
-    published: entry === 'channel-ref.cjs',
+    // `exec-file.cjs`: some twenty processes one after another, 1 s each from source (25 s of the 30 in CI).
+    published: entry === 'channel-ref.cjs' || entry === 'exec-file.cjs',
   })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
