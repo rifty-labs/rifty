@@ -45,6 +45,7 @@ ADR-0671 rejected the lock for COI, where the table has every answer inside `lis
 ## Consequences
 
 - `listen` on a free port takes 1 ms, not 100.
-- `EADDRINUSE` beside an owner that computes comes as that one answers: after 30 s at the latest. The port of a process killed as it computed is had after 2 s, not 100 ms, later if its killer computes; `EADDRINUSE` if that one computes for more than 30 s. An owner that computes and calls `close()` in one turn leaves the port to the one that waits (Node: `EADDRINUSE`).
+- `EADDRINUSE` beside an owner that computes comes as that one answers: after 30 s at the latest. The port of a process killed as it computed is had after 2 s, not 100 ms, later if its killer computes; `EADDRINUSE` if that one computes for more than 30 s. An owner that computes and calls `close()` in one turn leaves the port, and the requests that wait, to the one that waits (Node: `EADDRINUSE`, `ECONNRESET`). A client that gives a request up and asks again just as it is run there may have it run twice, in Node once.
+- The claim's timers are the host's, taken as the module loads: a program's fake clock (sinon, jest) does not move them.
 - `getDefaultClaimWindowMs`, `setDefaultClaimWindowMs` and the `claim`/`claim-deny` channel are gone.
 - Proof: `tests/no-coi/no-coi-port-owner.spec.ts`, one program in live Node and in rifty.

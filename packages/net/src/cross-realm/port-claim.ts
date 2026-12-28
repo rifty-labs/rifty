@@ -11,6 +11,9 @@ import { type PortHandler, holdLoop } from '../port-registrations.ts';
 import { dropBacklog, openBacklog } from './loopback.ts';
 import { leavePortLock, takePortLock } from './realm-life.ts';
 
+// Now: a program may put a clock of its own in their place (a test's fake timers).
+const { setTimeout, setInterval, clearInterval } = globalThis;
+
 /** Of two that listen at one time the one that waits asks the other before it serves. */
 const ASK_MS = 50;
 /** An owner silent for so long is taken for a living one: it may wait, its thread blocked, for the claimant. */

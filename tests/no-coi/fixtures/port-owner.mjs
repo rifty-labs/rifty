@@ -15,6 +15,40 @@ const listenOn = (port) =>
     server.listen(port, () => server.close(() => resolve('listening')));
   });
 
+/** `run` under a clock of a test's own, as sinon and jest set one: its timers run as `tick` moves it. */
+const withFakeClock = async (run) => {
+  const { setTimeout, setInterval, clearTimeout, clearInterval } = globalThis;
+  const timers = new Set();
+  let now = 0;
+  const set =
+    (again) =>
+    (fn, ms = 0, ...args) => {
+      const timer = { at: now + Math.max(1, ms), ms: again && Math.max(1, ms), fn, args };
+      timer.ref = () => timer;
+      timer.unref = timer.ref;
+      timers.add(timer);
+      return timer;
+    };
+  const clear = (timer) => timers.delete(timer);
+  const tick = (ms) => {
+    for (const end = now + ms; ; ) {
+      const [next] = [...timers].filter(({ at }) => at <= end).sort((x, y) => x.at - y.at);
+      now = next?.at ?? end;
+      if (!next) return;
+      if (next.ms) next.at += next.ms;
+      else timers.delete(next);
+      next.fn(...next.args);
+    }
+  };
+  const fakes = { setTimeout: set(false), setInterval: set(true) };
+  Object.assign(globalThis, fakes, { clearTimeout: clear, clearInterval: clear });
+  try {
+    await run(tick, (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  } finally {
+    Object.assign(globalThis, { setTimeout, setInterval, clearTimeout, clearInterval });
+  }
+};
+
 if (role === 'server') {
   const port = Number(own);
   let server;
@@ -218,6 +252,29 @@ if (role === 'server') {
   console.log('then another process:', await tell(b, 'try'));
   first.close();
   await once(first, 'close');
+
+  for (const ms of [60_000, 0]) {
+    await withFakeClock(async (tick, realPause) => {
+      const outcome = [];
+      const server = http.createServer();
+      server.on('listening', () => outcome.push('listening'));
+      server.on('error', (err) => outcome.push(err.code));
+      server.listen(port);
+      tick(ms);
+      await realPause(300);
+      console.log(`a fake clock moved ${ms} ms in the turn of listen:`, ...outcome);
+      server.close();
+    });
+  }
+  await withFakeClock(async (_, realPause) => {
+    await tell(a, 'listen, tell and compute briefly');
+    const up = said(a);
+    const nothing = realPause(3000).then(() => 'nothing');
+    const text = fetch(`http://127.0.0.1:${port}`).then((res) => res.text());
+    console.log('fetch under a fake clock:', await Promise.race([text, nothing]));
+    await up;
+  });
+  await tell(a, 'close');
 
   const both = new Set();
   for (let i = 0; i < 10; i++) {

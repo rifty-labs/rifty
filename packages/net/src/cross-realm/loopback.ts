@@ -82,6 +82,9 @@ const MAX_CHUNK_BYTES = 64 * 1024;
  */
 const WINDOW_BYTES = 2.5 * 1024 * 1024;
 
+// Now: a program may put a clock of its own in their place (a test's fake timers).
+const { setTimeout: hostTimeout, clearTimeout: clearHostTimeout } = globalThis;
+
 export const portName = (port: number): string =>
   channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
 export const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
@@ -550,7 +553,7 @@ export async function requestSiblingRealm(
     let broken = false;
     let owner: string | undefined;
     let sent = 0;
-    let again: ReturnType<typeof setTimeout> | undefined;
+    let again: ReturnType<typeof hostTimeout> | undefined;
     const send = (): void => {
       sent++;
       const open: OpenFrame = {
@@ -611,9 +614,9 @@ export async function requestSiblingRealm(
       else letGo();
     };
     exchange.onAgain = () => {
-      clearTimeout(again);
+      clearHostTimeout(again);
       // For the delivery of an `accept` alone: it was sent before the port was let go.
-      again = setTimeout(() => {
+      again = hostTimeout(() => {
         again = undefined;
         if (owner !== undefined || exchange.over.aborted) return;
         if (signal.aborted) exchange.reset(signal.reason);

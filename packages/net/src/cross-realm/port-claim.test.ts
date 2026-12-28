@@ -13,19 +13,32 @@ import { LAST_FRAMES_MS, holdPort, portHolder } from './realm-life.ts';
 const PORT = 7301;
 afterEach(() => releasePort(PORT));
 
-/** The claim's clock stands still until a test moves it. */
-const stopClock = (): void => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+type Timer = 'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval';
+/** A realm of its own, whose modules load where these timers stand still until a test moves them. */
+const realmWith = async (...toFake: Timer[]) => {
+  vi.useFakeTimers({ toFake });
   onTestFinished(() => void vi.useRealTimers());
+  vi.resetModules();
+  const loaded = {
+    ...(await import('./loopback.ts')),
+    ...(await import('./port-claim.ts')),
+  };
+  onTestFinished(() => loaded.releasePort(PORT));
+  return loaded;
 };
+/** The claim's clock stands still until a test moves it. */
+const stopClock = () => realmWith('setInterval', 'clearInterval');
 
 const tell = (exchange: string, ...frames: object[]): void => {
   const channel = new BroadcastChannel(exchangeName(exchange));
   for (const frame of frames) channel.postMessage(frame);
   channel.close();
 };
-const post = (signal = new AbortController().signal): Promise<Response> =>
-  requestSiblingRealm(
+const post = (
+  signal = new AbortController().signal,
+  request = requestSiblingRealm,
+): Promise<Response> =>
+  request(
     PORT,
     {
       url: `http://localhost:${PORT}/`,
@@ -53,30 +66,30 @@ const listener = () => {
 };
 
 it('a free port is had without a wait, and again once it is given up', async () => {
-  stopClock();
+  const realm = await stopClock();
   for (let i = 0; i < 3; i++) {
-    expect(await claimPort(PORT)).toBe(true);
-    releasePort(PORT);
+    expect(await realm.claimPort(PORT)).toBe(true);
+    realm.releasePort(PORT);
   }
 });
 
 it('a port of an owner that answers is refused without the wait for a dead one', async () => {
-  stopClock();
+  const realm = await stopClock();
   onTestFinished(serveSiblingRealms(PORT, () => new Response()));
-  expect(await claimPort(PORT)).toBe(false);
+  expect(await realm.claimPort(PORT)).toBe(false);
 });
 
 it('a port of an owner that computes is waited for: had as that one lets go, refused as it answers', async () => {
-  stopClock();
+  const realm = await stopClock();
   const letGo = holdPort(PORT);
-  const had = claimPort(PORT);
+  const had = realm.claimPort(PORT);
   vi.advanceTimersByTime(SILENT_OWNER_MS - 50);
   letGo();
   expect(await had).toBe(true);
-  releasePort(PORT);
+  realm.releasePort(PORT);
 
   onTestFinished(holdPort(PORT));
-  const refused = claimPort(PORT);
+  const refused = realm.claimPort(PORT);
   vi.advanceTimersByTime(SILENT_OWNER_MS - 100);
   const owner = new BroadcastChannel(portName(PORT));
   onTestFinished(() => owner.close());
@@ -86,10 +99,10 @@ it('a port of an owner that computes is waited for: had as that one lets go, ref
 });
 
 it('an owner silent for 30 s is a living one: the claimant may be what it waits for', async () => {
-  stopClock();
+  const realm = await stopClock();
   onTestFinished(holdPort(PORT));
   const outcome: boolean[] = [];
-  const claim = claimPort(PORT, undefined, (won) => outcome.push(won));
+  const claim = realm.claimPort(PORT, undefined, (won) => outcome.push(won));
   const turn = () => new Promise((resolve) => setImmediate(resolve));
   vi.advanceTimersByTime(29_950);
   await turn();
@@ -100,20 +113,18 @@ it('an owner silent for 30 s is a living one: the claimant may be what it waits 
 });
 
 it('a claim refused as its lock is granted is lost, and lets the lock go', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearInterval'] });
-  onTestFinished(() => void vi.useRealTimers());
+  const realm = await realmWith('setTimeout', 'setInterval', 'clearInterval');
   const owner = new BroadcastChannel(portName(PORT));
   onTestFinished(() => owner.close());
   const probed = new Promise<string>((resolve) => {
     owner.onmessage = ({ data }) => resolve(data.probe);
   });
-  const claim = claimPort(PORT);
+  const claim = realm.claimPort(PORT);
   const answers = new BroadcastChannel(exchangeName(await probed));
   onTestFinished(() => answers.close());
   expect(await portHolder(PORT, false)).toBe(1);
   answers.postMessage({ type: 'unseen', sent: 1 });
   expect(await claim).toBe(false);
-  vi.useRealTimers();
   expect(await claimPort(PORT)).toBe(true);
 });
 
@@ -141,10 +152,11 @@ it.each([
   ['first', ['accept', 'again']],
   ['last', ['again', 'accept']],
 ])('a request its last owner accepted is not run again: `accept` heard %s', async (_, order) => {
+  const client = await realmWith('setTimeout', 'clearTimeout');
   const letGo = holdPort(PORT);
   const claim = claimPort(PORT);
   const { heard, first } = listener();
-  const answer = post();
+  const answer = post(undefined, client.requestSiblingRealm);
   const id = await first;
   const exchange = new BroadcastChannel(exchangeName(id));
   onTestFinished(() => exchange.close());
@@ -155,8 +167,6 @@ it.each([
   let ran = 0;
   letGo();
   expect(await claim).toBe(true);
-  vi.useFakeTimers({ toFake: ['setTimeout'] });
-  onTestFinished(() => void vi.useRealTimers());
   for (const step of order) {
     // The client sends the body once it is accepted.
     const done = said(step === 'accept' ? 'chunk' : 'again');
@@ -178,17 +188,16 @@ it.each([
   ['given up by its client meanwhile is not sent again', true, 1],
   ['asked for twice is sent again once', false, 2],
 ])('a request %s', async (_, aborts, times) => {
+  const client = await realmWith('setTimeout', 'clearTimeout');
   const { heard, first } = listener();
-  const client = new AbortController();
+  const gaveUp = new AbortController();
   onTestFinished(holdPort(PORT));
-  const answer = post(client.signal).then(
+  const answer = post(gaveUp.signal, client.requestSiblingRealm).then(
     ({ status }) => status,
     (err) => err.message,
   );
   const id = await first;
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => void vi.useRealTimers());
-  if (aborts) client.abort(new Error('timeout'));
+  if (aborts) gaveUp.abort(new Error('timeout'));
   const turn = () => new Promise((resolve) => setImmediate(resolve));
   tell(id, { type: 'again' }, { type: 'again' });
   while (vi.getTimerCount() === 0) await turn();
