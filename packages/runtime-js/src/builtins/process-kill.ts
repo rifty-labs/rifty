@@ -152,6 +152,7 @@ export class ProcessSignals {
   readonly kill: ReturnType<typeof createKill>;
   /** Node's `process.abort`: no listener hears it, `SIGIOT`'s neither. */
   readonly abort = (): void => {
+    assertGuestAlive();
     if (this.#host.isThread())
       throw Object.assign(new TypeError('process.abort() is not supported in workers'), {
         code: 'ERR_WORKER_UNSUPPORTED_OPERATION',
