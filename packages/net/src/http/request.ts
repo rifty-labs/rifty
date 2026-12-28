@@ -132,6 +132,8 @@ interface BodyHooks {
   readonly reader?: Parked;
   /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
   readonly arrived?: (() => boolean) | undefined;
+  /** The connection's end, `true`: before it had the whole upload. The message can be closed long before. */
+  readonly gone?: Promise<boolean> | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -216,6 +218,12 @@ async function pipeBodyStream(
     void reader.cancel().catch(() => {});
   };
   target.once('close', onClose);
+  void hooks.gone?.then((cut) => {
+    if (!cut) return;
+    terminal ??= 'cancelled';
+    parked[demand]?.();
+    void reader.cancel().catch(() => {});
+  });
   // closed can precede delivery of the final read. Wake a parked push, but
   // leave publication of EOF to the pump after it has processed those bytes.
   void reader.closed.then(
@@ -316,6 +324,7 @@ async function pipeBodyStream(
 export interface UploadConnection {
   /** Bytes or the end came. `false`: the connection is gone. */
   readonly arrived: () => boolean;
+  readonly gone: Promise<boolean>;
   /** The end came. */
   readonly complete: () => void;
   readonly excess?: () => void;
@@ -365,6 +374,7 @@ export function receive(
       upload?.complete();
     },
     arrived: upload?.arrived,
+    gone: upload?.gone,
     // The client is gone: the connection's close ends the message (`abortIncoming`).
     failure: () => {
       connection.destroy();

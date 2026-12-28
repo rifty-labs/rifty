@@ -259,13 +259,12 @@ function defineHttpServer(): HttpServerConstructor {
     }
     const port = this._handle?.port ?? 0;
     const connection = openConnection(this, port);
-    let ended = (): void => {};
-    connectionClosed.set(
-      request,
-      new Promise((resolve) => {
-        ended = resolve;
-      }),
-    );
+    let whole = false;
+    let ended = (_cut: boolean): void => {};
+    const gone = new Promise<boolean>((resolve) => {
+      ended = resolve;
+    });
+    connectionClosed.set(request, gone);
     const socket = new ServerSocket(port, request, connection.answered, this.highWaterMark);
     const answered = (): boolean => socket._httpMessage?.finished !== false;
     servedRequests.set(request, {
@@ -288,7 +287,7 @@ function defineHttpServer(): HttpServerConstructor {
     socket.on('close', () => {
       this[kConnections].delete(socket);
       connection.close();
-      ended();
+      ended(!whole);
       incoming?.destroy(responseAbortedError());
     });
     socket.on('drain', () => drained(socket._httpMessage));
@@ -305,8 +304,12 @@ function defineHttpServer(): HttpServerConstructor {
           incoming = req;
           req.joinDuplicateHeaders = this.joinDuplicateHeaders ?? false;
           receive(req, request, {
+            gone,
             arrived: () => ServerSocket.activity(socket),
-            complete: () => ServerSocket.arrived(socket),
+            complete: () => {
+              whole = true;
+              ServerSocket.arrived(socket);
+            },
             excess: () =>
               judged(
                 ({ excessError }) => excessError(request.headers),

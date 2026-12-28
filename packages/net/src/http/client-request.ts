@@ -151,6 +151,7 @@ export class ClientRequest extends EventEmitter {
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
+  #cut = false;
   #written = 0;
   #needDrain = false;
   /** Written while corked. */
@@ -671,8 +672,10 @@ export class ClientRequest extends EventEmitter {
             this.emit('drain');
           });
         },
+        // The server ended its connection before it had the body.
         cancel: () => {
-          this.#bodyClosed = true;
+          this.#bodyClosed = this.#cut = true;
+          if (this.res?.complete) this.socket?.peerEnded();
         },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: HIGH_WATER_MARK }),
@@ -788,7 +791,7 @@ export class ClientRequest extends EventEmitter {
       headers: result.headers,
       joinDuplicateHeaders: this.#options.joinDuplicateHeaders as boolean,
       activity: () => socket.activity(),
-      complete: () => responseComplete(socket),
+      complete: () => responseComplete(socket, this.#cut),
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();

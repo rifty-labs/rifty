@@ -665,10 +665,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   } finally {
     out();
     // The client may leave until then.
-    const closed = request && connectionClosed.get(request);
-    await closed;
     // A raw `net.Server`'s handler has none to wait for: it may read on.
-    exchange.served(closed !== undefined);
+    exchange.served((request && (await connectionClosed.get(request))) === true);
   }
 }
 

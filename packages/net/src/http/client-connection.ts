@@ -190,9 +190,9 @@ export function onInformation(
  * leaves the socket. A connection not kept alive is the server's to close: its
  * FIN is a later read than the body (`net.Socket` then ends and closes).
  */
-export function responseComplete(socket: ClientSocket): void {
+export function responseComplete(socket: ClientSocket, ended: boolean): void {
   socket.removeListener('end', socketOnEnd);
-  if (!requestOf(socket).shouldKeepAlive) loopTask(() => socket.peerEnded());
+  if (ended || !requestOf(socket).shouldKeepAlive) loopTask(() => socket.peerEnded());
 }
 
 /** `_http_client.js:813` */

@@ -1,0 +1,3 @@
+- An agent's next request goes out when a server answered before it had the whole upload (a 413): the connection ends with the server's `keepAliveTimeout`, as in Node. It waited for ever.
+- `writeProcessing` and `writeEarlyHints` work when `fetch` or a page asks: the heads pass by. They threw `NotImplementedError` in the server's handler.
+- A WebSocket upgrade a program makes to its own server no longer leaves a lock wait behind: on a Node host the processes it started after that slowed down until they stood still.
