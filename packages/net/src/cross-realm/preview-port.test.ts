@@ -4,7 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { deflateSync, gzipSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from '../net.ts';
@@ -90,6 +90,15 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     expect(response.headers.get('content-length')).toBeNull();
   });
 
+  /** As the service worker asks for a page of the preview: `handler(Request)` is the page's own `httpGet`. */
+  const asPage = (port: number) =>
+    bridgeCrossRealmPreview(port).dispatchStruct({
+      url: 'http://preview.local/',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+
   /** The page's answer to a server's bytes, without the script. */
   const shown = async (port: number, body: Uint8Array, headers: Record<string, string>) => {
     cleanup.add(
@@ -139,21 +148,21 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     await expect(reader.read()).rejects.toThrow('gone');
   });
 
-  it('refuses html with an undecodable content-encoding LOUD (no silent uninjected pass)', async () => {
+  it.each([
+    ['br', 'text/html'],
+    ['zstd', 'application/json'],
+    ['gzip, br', 'text/plain'],
+  ])('refuses %s of %s LOUD: nothing here decodes it', async (coding, type) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const headers = { 'content-type': type, 'content-encoding': coding };
     cleanup.add(
-      serveSiblingRealms(5115, async () => {
-        return new Response(new Uint8Array([1, 2, 3]), {
-          status: 200,
-          headers: { 'content-type': 'text/html', 'content-encoding': 'br' },
-        });
-      }),
+      serveSiblingRealms(5115, async () => new Response(new Uint8Array([1, 2, 3]), { headers })),
     );
-    const handler = bridgeCrossRealmPreview(5115);
-    cleanup.add(handler.dispose);
-
-    const response = await handler(new Request('http://preview.local/'));
+    const response = await asPage(5115);
     expect(response.status).toBe(502);
-    expect(await response.text()).toContain('content-encoding');
+    expect(await response.text()).toContain(`content-encoding "${coding.replace('gzip, ', '')}"`);
+    expect(errors).toHaveBeenCalledOnce();
+    errors.mockRestore();
   });
 
   // `привет` in windows-1251 between ASCII. The page reads each as it reads what Node sends (Chromium 148).
@@ -217,21 +226,58 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
     }
   });
 
-  it('leaves content-encoded non-HTML byte-identical', async () => {
-    const compressedish = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02]);
-    cleanup.add(
-      serveSiblingRealms(5116, async () => {
-        return new Response(compressedish, {
-          status: 200,
-          headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip' },
-        });
-      }),
-    );
-    const handler = bridgeCrossRealmPreview(5116);
-    cleanup.add(handler.dispose);
+  // All codings beside live Node: `tests/browser-unit/preview-coded.spec.ts`.
+  it('decodes what is no HTML too, and leaves its headers', async () => {
+    const coded = gzipSync(deflateRawSync('{"a":1}'));
+    const headers = {
+      'content-type': 'application/json',
+      'content-encoding': 'deflate, gzip',
+      'content-length': String(coded.byteLength),
+    };
+    cleanup.add(serveSiblingRealms(5116, async () => new Response(coded, { headers })));
+    const response = await asPage(5116);
+    expect(Object.fromEntries(response.headers)).toMatchObject(headers);
+    expect(await response.json()).toEqual({ a: 1 });
+  });
 
-    const response = await handler(new Request('http://preview.local/'));
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(compressedish);
+  it('a page that leaves a coded answer ends it at the server', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new Uint8Array(gzipSync('one'))),
+      cancel,
+    });
+    const headers = { 'content-type': 'text/plain', 'content-encoding': 'gzip' };
+    cleanup.add(serveSiblingRealms(5125, async () => new Response(body, { headers })));
+    const response = await asPage(5125);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('one');
+    await reader.cancel();
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it.each(['application/json', 'text/html'])(
+    'a coded %s that is damaged ends at the server, which goes on',
+    async (type) => {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(new TextEncoder().encode('no gzip, and no end')),
+        cancel,
+      });
+      const headers = { 'content-type': type, 'content-encoding': 'gzip' };
+      cleanup.add(serveSiblingRealms(5126, async () => new Response(body, { headers })));
+      await expect((await asPage(5126)).text()).rejects.toThrow();
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+    },
+  );
+
+  // A client decodes for itself what it asks for, as beside Node.
+  it.each(['gzip', 'br'])("leaves %s to the page's own httpGet", async (coding) => {
+    const coded = gzipSync('one');
+    const headers = { 'content-type': 'text/plain', 'content-encoding': coding };
+    cleanup.add(serveSiblingRealms(5127, async () => new Response(coded, { headers })));
+    const response = await bridgeCrossRealmPreview(5127)(new Request('http://preview.local/'));
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(coded);
   });
 
   it('does not double-inject an already-marked document', async () => {
@@ -556,6 +602,93 @@ describe('cross-realm preview port — errors are the transport’s own 502', ()
 });
 
 describe('dispatchStruct (ADR-0086)', () => {
+  it('puts no script into HTML the browser saves', async () => {
+    cleanup.add(
+      serveSiblingRealms(
+        5302,
+        async () => new Response('<p>', { headers: { 'content-type': 'text/html' } }),
+      ),
+    );
+    const ask = async (destination: string) => {
+      const browser = { mode: 'navigate', destination };
+      const request = { url: 'http://localhost/', method: 'GET', headers: {}, body: null, browser };
+      return (await bridgeCrossRealmPreview(5302).dispatchStruct(request)).text();
+    };
+    expect(await ask('')).toBe('<p>');
+    expect(await ask('iframe')).toContain('<script');
+  });
+
+  describe('an answer that names no type', () => {
+    const encoder = new TextEncoder();
+    /** What the browser gets of a server that writes `parts` and leaves the answer open. */
+    const open = async (port: number, mode: string, ...parts: string[]) => {
+      let tell = (_: 'silent' | 'left'): void => {};
+      const next = () =>
+        new Promise<string>((resolve) => {
+          tell = resolve;
+        });
+      const silent = next();
+      let cut = (): void => {};
+      const body = new ReadableStream<Uint8Array>(
+        {
+          start: (controller) => {
+            cut = () => void silent.then(() => controller.error(new Error('cut')));
+          },
+          pull: (controller) => {
+            const part = parts.shift();
+            if (part !== undefined) controller.enqueue(encoder.encode(part));
+            else tell('silent');
+          },
+          cancel: () => tell('left'),
+        },
+        { highWaterMark: 0 },
+      );
+      cleanup.add(serveSiblingRealms(port, async () => new Response(body)));
+      const browser = { mode, destination: mode === 'navigate' ? 'iframe' : '' };
+      const request = { url: 'http://localhost/', method: 'GET', headers: {}, body: null, browser };
+      const response = await bridgeCrossRealmPreview(port).dispatchStruct(request);
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      return { response, reader, silent, next, cut };
+    };
+    const text = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
+      new TextDecoder().decode((await reader.read()).value);
+
+    it.each([
+      ['navigate', 'text in a frame'],
+      ['cors', '<h1>of a fetch</h1>'],
+    ])('comes as it is written: %s, %s', async (mode, sent) => {
+      const { response, reader } = await open(5303, mode, sent);
+      expect(await text(reader)).toBe(sent);
+      expect(response.headers.has('content-type')).toBe(false);
+      await reader.cancel();
+    });
+
+    it.each(['Report', ' <!doc'])(
+      '[fault: cut] %s of a server that broke ends broken',
+      async (sent) => {
+        const { reader, cut } = await open(5305, 'navigate', sent);
+        let got = '';
+        const all = (async () => {
+          for (let it = await reader.read(); !it.done; it = await reader.read())
+            got += new TextDecoder().decode(it.value);
+        })();
+        cut();
+        await expect(all).rejects.toThrow();
+        expect(got).toBe(sent);
+      },
+    );
+
+    it('[fault: cancel] a page that goes while nothing is decided is told to the server', async () => {
+      const { reader, silent, next } = await open(5304, 'navigate', '  ', '<!doc');
+      const read = reader.read();
+      expect(await silent).toBe('silent');
+      const left = next();
+      await reader.cancel();
+      expect(await read).toMatchObject({ done: true });
+      expect(await left).toBe('left');
+    });
+  });
+
   it('sends what the Request does; a GET has no body', async () => {
     const seen: [string, string | null, number][] = [];
     cleanup.add(

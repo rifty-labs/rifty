@@ -10,10 +10,10 @@ import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import {
   NO_COI_CHILD_NAME,
   noCoiChildTransport,
-  noCoiOwnerUnanswered,
   noCoiRouteCaller,
 } from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';
+import { noCoiOwnerUnanswered } from './owner-unanswered.ts';
 
 /** `events`: the owner's lane to the parent (a Worker error); `transfer`: the child's own ports. */
 export interface NoCoiChildRequest {

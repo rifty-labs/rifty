@@ -227,7 +227,7 @@ fi
 `,
   'node_modules/npm/node_modules/node-gyp/bin/node-gyp.js':
     "console.log('gyp', process.argv.slice(2));\n",
-  'refused.sh': '#!/bin/sh\necho early\ntrap x 0\n',
+  'refused.sh': '#!/bin/sh\necho early\numask 022\n',
   // Programs of the script share its fd 0: each reads what it reads, the rest is the next one's.
   'left.sh': `#!/bin/sh
 node -e "const b = Buffer.alloc(4); console.log(require('fs').readSync(0, b), String(b))"

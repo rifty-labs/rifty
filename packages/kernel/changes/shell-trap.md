@@ -1,0 +1,1 @@
+- `ProcessIO.onSignal(undefined)` takes the listener back, and a second argument names the one signal it takes: Ctrl-C no longer waits for a process that listens to nothing.

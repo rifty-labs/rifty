@@ -7,6 +7,9 @@ Date: 2026-05-27
 
 > TL;DR: Real Vite + HMR + VFS move to a dedicated Worker realm; page is a thin SAB-gated forwarder and preview/VFS-write hops ride `BroadcastChannel`
 
+> Correction 2026-12-27 (ADR-0123 note): A-023 (SW→Worker direct routing) is dropped: no Worker owns a
+> preview port, the page answers.
+
 ## Context
 
 This ADR executes A-026 (Vite-in-Worker), which ADR-0011 and ADR-0017
