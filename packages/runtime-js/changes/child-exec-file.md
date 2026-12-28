@@ -1,1 +1,2 @@
 - A child in its parent's realm waits for the program it starts with `execFile` or `util.promisify(execFile)` and gets its answer; it exited with code 0 and lost it. `spawnSync` and `execFileSync` there refuse by name after an `await` too: they looked for the program in the parent's cwd and reported `ENOENT`.
+- On the browser hosts a `fs.Dir` read's callback runs before its handle is released, as in Node: a tick it queued runs before the answer of a read it made, and `dir.closeSync()` / `dir.readSync()` inside it is `ERR_DIR_CONCURRENT_OPERATION`; they succeeded.
