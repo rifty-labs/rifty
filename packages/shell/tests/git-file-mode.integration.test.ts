@@ -341,3 +341,36 @@ for (const form of [['--'], ['-o', '--'], ['--amend', '--'], ['-i', '--']])
       expect(codes(said)).toEqual(codes(asked));
     },
   );
+
+for (const form of [['--'], ['-o', '--'], ['--amend', '--'], ['-i', '--'], ['-a']])
+  it.each(['+x', '-x', '+x, then an edit', 'new +x'])(
+    `core.fileMode=false, the index a hook of commit ${form.join(' ')} sees beside a staged %s`,
+    async (name) => {
+      const [file, setup] = stagedModes[name] as (typeof stagedModes)[string];
+      // The second diff, against the disk, tells the mode of a new file.
+      const list = `git diff --cached --name-status
+git diff --cached | grep -E '^(old|new) mode'
+echo disk
+git -c core.fileMode=true diff | grep -E '^(old|new) mode'
+true`;
+      const { git, rifty } = await session(
+        (r) => {
+          r.git('config', 'core.fileMode', 'false');
+          setup(r);
+          // Something to commit besides, so that the hook runs.
+          r.write('run2', 'x')
+            .git('add', 'run2')
+            .git('commit', '-qm', 'two', 'run2')
+            .write('run2', 'y');
+          for (const hook of ['pre-commit', 'post-commit'])
+            r.write(`.git/hooks/${hook}`, `#!/bin/sh\n${list}\n`).chmod(
+              `.git/hooks/${hook}`,
+              0o755,
+            );
+        },
+        [['commit', '-qm', 'part', ...form, ...(form[0] === '-a' ? [] : [file, 'run2'])]],
+      );
+      expect((git.said[0] as { err: string }).err).toContain('disk');
+      expect(rifty).toEqual(git);
+    },
+  );
