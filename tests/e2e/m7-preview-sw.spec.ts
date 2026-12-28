@@ -61,9 +61,8 @@ test.describe('M7 — HTTP through the Service Worker preview bridge', () => {
     expect(probe.contentType).toContain('text/html');
     expect(probe.body).toContain('rifty + real Vite (worker)');
     expect(probe.body).toContain('src/main.js');
-    // ADR-0189: the generic preview WS bridge is injected into every text/html
-    // response at the cross-realm preview path (no per-tool plugin).
-    expect(probe.body).toContain('data-rifty-ws-bridge');
+    // ADR-0189 §7: a program gets the server's bytes, only a page has the WS bridge.
+    expect(probe.body).not.toContain('data-rifty-ws-bridge');
   });
 
   // Regression: the test above proves the dev server SERVES the shell HTML, but a
@@ -93,6 +92,7 @@ test.describe('M7 — HTTP through the Service Worker preview bridge', () => {
       timeout: 60_000,
     });
     await expect(frame.locator('.file-list li').first()).toBeVisible();
+    await expect(frame.locator('script[data-rifty-ws-bridge]')).toHaveCount(1);
 
     // The page sees its own address (ADR-0690); Reload finds the server again from wherever it went.
     const root = frame.locator(':root');

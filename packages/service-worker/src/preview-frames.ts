@@ -70,8 +70,6 @@ export class PreviewFrames {
   readonly #asked = new Map<string, PreviewFrame>();
   #pruning = false;
   #saved = Promise.resolve();
-  /** The SW's previous run served pages, or some live on, so the host's bridges are about to announce themselves. */
-  restarted = false;
   /** Until the pages of the SW's previous run are known again. */
   restoring: Promise<void> | undefined;
 
@@ -140,14 +138,12 @@ export class PreviewFrames {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
     this.#before = pages;
-    this.restarted ||= pages.size > 0;
     for (const [id, page] of pages) if (isBackable(page)) this.#known.set(id, page);
     const clients = await this.#scope.clients.matchAll({ type: 'all', includeUncontrolled: true });
     for (const client of clients) {
       const page = pages.get(client.id);
       const frame = page?.kind ?? this.#frameOf(client);
       if (frame && frame !== 'host') {
-        this.restarted = true;
         if (typeof this.get(client.id) !== 'object') this.set(client.id, frame, page?.listens);
       } else if (!isNameless(client)) this.set(client.id, 'host');
     }

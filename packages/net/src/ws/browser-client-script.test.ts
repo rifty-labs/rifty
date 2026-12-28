@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
+import type { IncomingMessageFromFetch } from '../http/request.ts';
+import { createServer } from '../http/server.ts';
+import { type WebSocketUpgradeSocket, createWebSocketAccept } from '../http/upgrade-socket.ts';
 import { webSocketBridgeClientScript } from './browser-client-script.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from './channel.ts';
 import { WebSocketServer } from './in-process.ts';
@@ -666,6 +670,138 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     } finally {
       own.close();
       other.close();
+      restore();
+    }
+  });
+
+  /** A page whose realm lock the browser grants when `grant` is called, and its server on `port`. */
+  async function pageWithoutLock(port: number) {
+    const { win, restore } = installWindow({
+      hostname: 'localhost',
+      pathname: `/preview/${port}/`,
+    });
+    const upgrades: (string | undefined)[] = [];
+    const server = createServer();
+    server.on('upgrade', (request, peer) => {
+      const { url, headers } = request as IncomingMessageFromFetch;
+      upgrades.push(url);
+      const accept = createWebSocketAccept(String(headers['sec-websocket-key']));
+      (peer as WebSocketUpgradeSocket).write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(port, resolve));
+    // The script names its realm by it: a name of its own for each page, which keeps the lock.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(port / 65_536);
+    const lock = REALM_LOCK_PREFIX + Math.random().toString(36).slice(2);
+    new Function(webSocketBridgeClientScript({ previewPort: port }))();
+    random.mockRestore();
+    let grant = (): void => {};
+    await new Promise<void>((held) => {
+      void navigator.locks.request(lock, () => {
+        held();
+        return new Promise<void>((resolve) => {
+          grant = resolve;
+        });
+      });
+    });
+    return {
+      BrowserWebSocket: win.WebSocket as BrowserWebSocketConstructor,
+      upgrades,
+      grant,
+      close(): void {
+        grant();
+        server.close();
+        restore();
+      },
+    };
+  }
+
+  it('asks a server of a socket only after it told of it, however late the lock comes', async () => {
+    const page = await pageWithoutLock(9046);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const came = openOrClose(new page.BrowserWebSocket('ws://localhost:9046/late'));
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Behind what the page may have asked of this lock.
+      const server = portChannelNameForPort(9046);
+      await navigator.locks.request(server, { mode: 'shared', ifAvailable: true }, () => {});
+      page.grant();
+      await expect(came).resolves.toBe('open');
+      expect(page.upgrades).toEqual(['/late']);
+    } finally {
+      vi.useRealTimers();
+      page.close();
+    }
+  });
+
+  it('tells no server of a socket closed before the lock came', async () => {
+    const page = await pageWithoutLock(9047);
+    try {
+      const told: string[] = [];
+      const given = new page.BrowserWebSocket('ws://localhost:9047/given-up');
+      const closed = new Promise<void>((resolve) => {
+        for (const type of ['open', 'error', 'close'])
+          given.addEventListener(type, (event) => {
+            told.push(`${type} ${(event as CloseEvent).code ?? ''}`.trim());
+            if (type === 'close') resolve();
+          });
+      });
+      given.close();
+      page.grant();
+      await closed;
+      const next = new page.BrowserWebSocket('ws://localhost:9047/next');
+      await expect(openOrClose(next)).resolves.toBe('open');
+      expect(told).toEqual(['error', 'close 1006']);
+      expect(page.upgrades).toEqual(['/next']);
+    } finally {
+      page.close();
+    }
+  });
+
+  // As Chromium does while a debugger pauses the page; the browser row is preview-paused.spec.ts.
+  it('asks again for each lock the browser refused as it granted it', async () => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9048/' });
+    const real = navigator.locks.request.bind(navigator.locks) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    const refused = new Set<string>();
+    const locks = vi.spyOn(navigator.locks, 'request').mockImplementation(((...args: unknown[]) => {
+      const name = String(args[0]);
+      const granted = args.pop() as (lock: Lock | null) => unknown;
+      return real(...args, (lock: Lock | null) => {
+        if (refused.has(name)) return granted(lock);
+        refused.add(name);
+        return Promise.reject(new Error('The provided callback is no longer runnable.'));
+      });
+    }) as typeof navigator.locks.request);
+    let die = (): void => {};
+    const life = new Promise<void>((resolve) => {
+      die = resolve;
+    });
+    const server = new BroadcastChannel(portChannelNameForPort(9048));
+    server.onmessage = ({ data }) => {
+      if (data.type !== 'open') return;
+      server.postMessage({ type: 'accept', cid: data.cid, realm: 'paused-9048' });
+      server.postMessage({ type: 'open-ack', cid: data.cid, protocol: '' });
+    };
+    void real('rifty:realm:paused-9048', () => life);
+    try {
+      new Function(webSocketBridgeClientScript({ previewPort: 9048 }))();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const live = new BrowserWebSocket('ws://localhost:9048/live');
+      await expect(openOrClose(live)).resolves.toBe('open');
+      const lost = new Promise<unknown>((resolve) => live.addEventListener('close', resolve));
+      die();
+      await expect(lost).resolves.toMatchObject({ code: 1006 });
+      // Nobody listens there.
+      await expect(openOrClose(new BrowserWebSocket('ws://localhost:9049/'))).resolves.toBe(
+        'close',
+      );
+      expect(refused.size).toBe(3);
+    } finally {
+      locks.mockRestore();
+      server.close();
       restore();
     }
   });

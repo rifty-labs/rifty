@@ -32,6 +32,10 @@ owns no preview port (ADR-0123).
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
 - SW-side wiring: `createPreviewInterceptor(self, …)` in `sw.ts` /
   `preview-bridge.ts`.
+- After a restart or an update (`registration.active` is set as the script starts) the SW waits up to
+  2 s for the page to name its ports again, one frame a bridge. So a port nobody serves gets its 503
+  up to 2 s later than after the first install, where it comes at once, or after 3 s from a page
+  without a bridge; a redirect to such a port waits too.
 - Main-side wiring: `setupPreviewBridge(handler)` posts the
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;
   teardown posts `rifty:preview:goodbye`. From the first bridge on the page answers

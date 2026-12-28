@@ -18,6 +18,8 @@ export const CORE_COMMAND_NAMES = [
   'help',
   'jobs',
   'tail',
+  'sort',
+  'uniq',
   'wc',
   'basename',
   'dirname',
