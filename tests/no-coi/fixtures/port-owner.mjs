@@ -33,7 +33,25 @@ if (role === 'server') {
   process.on('message', async (message) => {
     if (message === 'listen') listen();
     if (message === 'listen for one request') listen(undefined, true);
-    if (message === 'posts') process.send(posts);
+    if (message === 'posts') {
+      process.send(posts);
+      posts = 0;
+    }
+    if (message === 'compute and close') {
+      process.send('computing');
+      compute(1000);
+      server.close();
+    }
+    if (message === 'listen until it has it') {
+      server = http
+        .createServer((req, res) => {
+          posts++;
+          res.end('the child');
+        })
+        .on('listening', () => process.send('listening'))
+        .on('error', () => setTimeout(() => server.listen(port), 50))
+        .listen(port);
+    }
     if (message === 'listen and tell') {
       listen();
       process.send('told');
@@ -168,6 +186,38 @@ if (role === 'server') {
     console.log(`the owner answers one and closes, another does "${message}":`, ...got);
     console.log('each request run once:', posts.join(' and '));
   }
+
+  await tell(a, 'listen');
+  await tell(a, 'compute and close');
+  const had = tell(b, 'listen until it has it');
+  await pause(50);
+  const given = http.request({ port, method: 'POST', agent: false });
+  const failed = once(given, 'error');
+  given.end();
+  await pause(250);
+  given.destroy(new Error('given up'));
+  console.log('a client beside one that computes:', (await failed)[0].message);
+  console.log('that one closes, another one:', await had);
+  await pause(400);
+  const run = [await tell(a, 'posts'), await tell(b, 'posts')];
+  console.log('the request given up is run:', run.join(' and '));
+  await tell(b, 'close');
+
+  const first = http.createServer().listen(port);
+  const second = http.createServer();
+  const refused = [];
+  await new Promise((resolve) => {
+    second.on('error', (err) => {
+      if (refused.push(err.code) === 1) second.listen(port);
+      else resolve();
+    });
+    second.listen(port);
+  });
+  second.close();
+  console.log('two servers of one process, the second twice:', ...refused);
+  console.log('then another process:', await tell(b, 'try'));
+  first.close();
+  await once(first, 'close');
 
   const both = new Set();
   for (let i = 0; i < 10; i++) {

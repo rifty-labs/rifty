@@ -1,7 +1,13 @@
 /** `listen`'s claim of a port (ADR-0731). Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`. */
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { exchangeName, portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
-import { claimPort, dropClaims, isPortClaimed, releasePort } from './port-claim.ts';
+import {
+  SILENT_OWNER_MS,
+  claimPort,
+  dropClaims,
+  isPortClaimed,
+  releasePort,
+} from './port-claim.ts';
 import { LAST_FRAMES_MS, holdPort, portHolder } from './realm-life.ts';
 
 const PORT = 7301;
@@ -18,7 +24,7 @@ const tell = (exchange: string, ...frames: object[]): void => {
   for (const frame of frames) channel.postMessage(frame);
   channel.close();
 };
-const post = (): Promise<Response> =>
+const post = (signal = new AbortController().signal): Promise<Response> =>
   requestSiblingRealm(
     PORT,
     {
@@ -26,7 +32,7 @@ const post = (): Promise<Response> =>
       method: 'POST',
       headers: [],
       body: new Response('all of it').body,
-      signal: new AbortController().signal,
+      signal,
     },
     60_000, // It never asks again.
     new Error('refused'),
@@ -64,20 +70,33 @@ it('a port of an owner that computes is waited for: had as that one lets go, ref
   stopClock();
   const letGo = holdPort(PORT);
   const had = claimPort(PORT);
-  vi.advanceTimersByTime(60_000);
+  vi.advanceTimersByTime(SILENT_OWNER_MS - 50);
   letGo();
   expect(await had).toBe(true);
   releasePort(PORT);
 
   onTestFinished(holdPort(PORT));
   const refused = claimPort(PORT);
-  vi.advanceTimersByTime(60_000);
-  expect(isPortClaimed(PORT)).toBe(true);
+  vi.advanceTimersByTime(SILENT_OWNER_MS - 100);
   const owner = new BroadcastChannel(portName(PORT));
   onTestFinished(() => owner.close());
   owner.onmessage = ({ data }) => tell(data.probe, { type: 'unseen', sent: 0 });
   vi.advanceTimersByTime(50);
   expect(await refused).toBe(false);
+});
+
+it('an owner silent for 30 s is a living one: the claimant may be what it waits for', async () => {
+  stopClock();
+  onTestFinished(holdPort(PORT));
+  const outcome: boolean[] = [];
+  const claim = claimPort(PORT, undefined, (won) => outcome.push(won));
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  vi.advanceTimersByTime(29_950);
+  await turn();
+  expect(outcome).toEqual([]);
+  vi.advanceTimersByTime(50);
+  expect(await claim).toBe(false);
+  expect(outcome).toEqual([false]);
 });
 
 it('a claim refused as its lock is granted is lost, and lets the lock go', async () => {
@@ -153,6 +172,37 @@ it.each([
   expect((await answer).status).toBe(200);
   expect(heard).toHaveLength(1);
   expect(ran).toBe(0);
+});
+
+it.each([
+  ['given up by its client meanwhile is not sent again', true, 1],
+  ['asked for twice is sent again once', false, 2],
+])('a request %s', async (_, aborts, times) => {
+  const { heard, first } = listener();
+  const client = new AbortController();
+  onTestFinished(holdPort(PORT));
+  const answer = post(client.signal).then(
+    ({ status }) => status,
+    (err) => err.message,
+  );
+  const id = await first;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  if (aborts) client.abort(new Error('timeout'));
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  tell(id, { type: 'again' }, { type: 'again' });
+  while (vi.getTimerCount() === 0) await turn();
+  for (let i = 0; i < 5; i++) await turn();
+  vi.advanceTimersByTime(LAST_FRAMES_MS);
+  // Behind whatever the client sent.
+  const end = new BroadcastChannel(portName(PORT));
+  end.postMessage({ requestId: 'end' });
+  end.close();
+  while (!heard.includes('end')) await turn();
+  expect(heard).toHaveLength(times + 1);
+  tell(id, { type: 'accept', realm: 'last' });
+  tell(id, { type: 'head', status: 200, statusText: '', headers: [], body: false });
+  expect(await answer).toBe(aborts ? 'timeout' : 200);
 });
 
 it('a claim of an ended program lets the port go, granted or not', async () => {

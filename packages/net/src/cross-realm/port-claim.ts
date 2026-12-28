@@ -1,10 +1,11 @@
 /**
  * `listen(port)` where the processes share no memory (ADR-0731, no-COI): the port is the Web Lock
  * `rifty:port:<n>`, which answers for its owner while that one computes. The lock of a killed owner is
- * held on for a time without a bound (2 s of its killer's own thread, more for a nested one). So no clock
- * tells it from a living one: that says itself that it is there, once it is free to.
+ * held on for a time without a bound (2 s of its killer's own thread, more for a nested one), so a living
+ * one says itself that it is there, once it is free to.
  */
-import { leavePort } from '@riftydev/io';
+import { deferTick, leavePort } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 
 import { type PortHandler, holdLoop } from '../port-registrations.ts';
 import { dropBacklog, openBacklog } from './loopback.ts';
@@ -12,6 +13,8 @@ import { leavePortLock, takePortLock } from './realm-life.ts';
 
 /** Of two that listen at one time the one that waits asks the other before it serves. */
 const ASK_MS = 50;
+/** An owner silent for so long is taken for a living one: it may wait, its thread blocked, for the claimant. */
+export const SILENT_OWNER_MS = 30_000;
 
 const claiming = new Map<
   number,
@@ -71,15 +74,22 @@ export async function claimWon(port: number, onDrop?: () => void): Promise<boole
 /**
  * Takes `port` for this realm: `false` when another one has it (the caller emits `EADDRINUSE`). Only
  * for an explicit port. Holds its own program until the outcome, not one that runs beside it.
+ * `claimed` is told in a tick of the caller's, the one that ends the claim: until its server has the
+ * port no other `listen` of this realm finds it free.
  */
-export function claimPort(port: number, handler?: PortHandler): Promise<boolean> {
+export function claimPort(
+  port: number,
+  handler?: PortHandler,
+  claimed?: (won: boolean) => void,
+): Promise<boolean> {
   const over = new AbortController();
   const onDrop = new Set<() => void>();
   let settle!: (won: boolean) => void;
   const won = new Promise<boolean>((resolve) => {
     settle = resolve;
   });
-  const backlog = openBacklog(port, () => finish(false));
+  const outcome = bindFrame((won: boolean) => deferTick(() => finish(won)));
+  const backlog = openBacklog(port, () => outcome(false));
   let open = true;
   const stop = (): void => {
     open = false;
@@ -98,9 +108,15 @@ export function claimPort(port: number, handler?: PortHandler): Promise<boolean>
     stop();
     if (!won) giveUp();
     settle(won);
+    claimed?.(won);
   };
   const unhold = holdLoop();
-  const clock = setInterval(backlog.ask, ASK_MS);
+  let asked = 0;
+  const clock = setInterval(() => {
+    backlog.ask();
+    // Counted, not timed: a thread that computed hears of its grant before the next one.
+    if (++asked === SILENT_OWNER_MS / ASK_MS) outcome(false);
+  }, ASK_MS);
   (clock as { unref?(): void }).unref?.();
   claiming.set(port, {
     won,
@@ -115,7 +131,7 @@ export function claimPort(port: number, handler?: PortHandler): Promise<boolean>
     handler,
   });
   // An owner that let go may have refused before: its answer is here already.
-  takePortLock(port, over.signal, () => setTimeout(() => finish(true)));
+  takePortLock(port, over.signal, () => setTimeout(outcome, 0, true));
   backlog.ask();
   return won;
 }

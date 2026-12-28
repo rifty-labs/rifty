@@ -550,7 +550,7 @@ export async function requestSiblingRealm(
     let broken = false;
     let owner: string | undefined;
     let sent = 0;
-    let again = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const send = (): void => {
       sent++;
       const open: OpenFrame = {
@@ -590,7 +590,7 @@ export async function requestSiblingRealm(
     // The locks tell who is there, not the clock: that one only asks. No waiting request for a lock:
     // Node 24.16 grants none when the thread that holds it is terminated.
     ask = async () => {
-      if (again) return;
+      if (again !== undefined) return;
       if (owner !== undefined) {
         if (!(await realmAlive(owner))) gone(hangUp(), () => true);
       } else if (holder === 0) exchange.reset(refused);
@@ -605,17 +605,19 @@ export async function requestSiblingRealm(
     };
     exchange.onUnseen = (of) => {
       // It had heard the request, or this is to an earlier one.
-      if (owner !== undefined || again || of !== sent) return;
+      if (owner !== undefined || again !== undefined || of !== sent) return;
       // Its run has the port from `listen` on, but never heard it.
       if (table && portOwner(port) === holder) send();
       else letGo();
     };
     exchange.onAgain = () => {
-      again = true;
+      clearTimeout(again);
       // For the delivery of an `accept` alone: it was sent before the port was let go.
-      setTimeout(() => {
-        again = false;
-        if (owner === undefined && !exchange.over.aborted) send();
+      again = setTimeout(() => {
+        again = undefined;
+        if (owner !== undefined || exchange.over.aborted) return;
+        if (signal.aborted) exchange.reset(signal.reason);
+        else send();
       }, LAST_FRAMES_MS);
     };
     exchange.onHead = (head) => {

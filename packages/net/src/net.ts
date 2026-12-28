@@ -272,8 +272,7 @@ function bind(server: Server, requested: number): void {
       refuse();
     }
   };
-  // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested, serve).then((won) => deferTick(() => claimed(won)));
+  void claimPort(requested, serve, claimed);
 }
 
 /** `net.js` `server._listen2` of a pipe: bound inside `listen()`, its outcome a tick later. */

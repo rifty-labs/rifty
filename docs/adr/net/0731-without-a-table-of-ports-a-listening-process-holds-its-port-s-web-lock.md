@@ -3,7 +3,7 @@
 Status: Accepted (supersedes ADR-0186)
 Date: 2026-12
 
-> TL;DR: no-COI: `listen(port)` asks for the exclusive Web Lock `rifty:port:<n>` and has the port when it is granted. An owner that is not busy refuses at once (`EADDRINUSE`); one that computes is waited for until it answers or lets go.
+> TL;DR: no-COI: `listen(port)` asks for the exclusive Web Lock `rifty:port:<n>` and has the port when it is granted. An owner that is not busy refuses at once (`EADDRINUSE`); one that computes is waited for until it answers or lets go, 30 s at most.
 
 ## Context
 
@@ -26,9 +26,9 @@ Measured, Chromium 148, Workers, also nested ones:
 ## Decision
 
 1. `listen(port)` requests the lock, and waits in its queue. The grant is the port. `close()`, the end of the program and the end of the realm let it go. The HTTP server's own hold of that lock (ADR-0676) is this one.
-2. A held lock does not tell a living owner from one killed as it computed: Chromium lets that thread run on for 2 s of its killer's thread, so for any time. So no clock decides: the claimant asks on the port's channel, with the `probe` of ADR-0676, and an answer is `EADDRINUSE`. Silence is waited out: the lock of a killed owner comes, a living one answers when it is free to. It asks every 50 ms: of two that listen at one time the loser asks before the other serves. A refusal that is there when the lock is granted wins: Node's `listen` was refused at the call.
-3. The realm opens the port's channel in `listen` and keeps what comes until it serves. The request of a client that was told of the port is not lost while the server computes on. But the port's last owner may have run a kept request before it closed. So the new one runs none: it tells the client `again`, which sends anew unless it was accepted. An `accept` goes out in the turn that hears the request, so before the lock is let go; the client waits `LAST_FRAMES_MS` (100 ms) for its delivery only. A body is not read before the `accept`: it is sent whole.
-4. A claim holds its own program, not one that runs beside it in the realm.
+2. A held lock does not tell a living owner from one killed as it computed: Chromium lets that thread run on for 2 s of its killer's thread, so for any time. So a short clock does not decide: the claimant asks on the port's channel, with the `probe` of ADR-0676, and an answer is `EADDRINUSE`. Silence is waited out: the lock of a killed owner comes, a living one answers when it is free to. After 30 s (`SILENT_OWNER_MS`) it is `EADDRINUSE`: the owner may wait for the claimant with its thread blocked (`Atomics.wait`, a loop of `existsSync`). It asks every 50 ms: of two that listen at one time the loser asks before the other serves. A refusal that is there when the lock is granted wins: Node's `listen` was refused at the call.
+3. The realm opens the port's channel in `listen` and keeps what comes until it serves. The request of a client that was told of the port is not lost while the server computes on. But the port's last owner may have run a kept request before it closed. So the new one runs none: it tells the client `again`, which sends anew unless it was accepted, or given up meanwhile. An `accept` goes out in the turn that hears the request, so before the lock is let go; the client waits `LAST_FRAMES_MS` (100 ms) for its delivery only. A body is not read before the `accept`: it is sent whole.
+4. A claim holds its own program, not one that runs beside it in the realm. It ends in the tick that gives its server the port: a second `listen` of the realm never finds the port free in between.
 5. `listen(0)` claims nothing, as before (backlog `listen-zero-one-port-in-two-processes`).
 6. A page that is no secure context has no Web Locks, and no other realm that serves a port: the claim is won. An isolate has no servers at all (ADR-0557).
 
@@ -45,6 +45,6 @@ ADR-0671 rejected the lock for COI, where the table has every answer inside `lis
 ## Consequences
 
 - `listen` on a free port takes 1 ms, not 100.
-- `EADDRINUSE` beside an owner that computes comes as that one answers: one that never yields leaves `listen` without an answer (no process waits in `spawnSync` for another here: that is COI's). The port of a process killed as it computed is had after 2 s, not 100 ms, later if its killer computes. An owner that computes and calls `close()` in one turn leaves the port to the one that waits (Node: `EADDRINUSE`).
+- `EADDRINUSE` beside an owner that computes comes as that one answers: after 30 s at the latest. The port of a process killed as it computed is had after 2 s, not 100 ms, later if its killer computes; `EADDRINUSE` if that one computes for more than 30 s. An owner that computes and calls `close()` in one turn leaves the port to the one that waits (Node: `EADDRINUSE`).
 - `getDefaultClaimWindowMs`, `setDefaultClaimWindowMs` and the `claim`/`claim-deny` channel are gone.
 - Proof: `tests/no-coi/no-coi-port-owner.spec.ts`, one program in live Node and in rifty.
