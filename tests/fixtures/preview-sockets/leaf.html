@@ -1,0 +1,8 @@
+<!doctype html>
+<script>
+  // A page put into a frame as text: `srcdoc`, or a `blob:` address.
+  onmessage = async ({ data: [at, ask] }) => {
+    const run = (0, eval)(ask);
+    parent.postMessage(await Promise.all(at.map(run)), '*');
+  };
+</script>

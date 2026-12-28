@@ -1,0 +1,56 @@
+// ADR-0640: `import` of a builtin reads none of the files its members load at their first use, though it
+// takes the value of every name. Every module the full composition registers; the reads are recorded.
+import { listBuiltins, registerBuiltins } from '@riftydev/io';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
+import '@riftydev/runtime-js';
+import { createModuleLoader } from '@riftydev/runtime-js/loader';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { expect, it, vi } from 'vitest';
+
+const reads = vi.hoisted(() => {
+  const names: string[] = [];
+  const fs = process.getBuiltinModule('node:fs');
+  const { readFileSync } = fs;
+  fs.readFileSync = ((...args: Parameters<typeof readFileSync>) => {
+    const file = /generated\/([\w-]+\.(?:js|wasm))$/u.exec(String(args[0]));
+    if (file) names.push(file[1] as string);
+    return readFileSync(...args);
+  }) as typeof readFileSync;
+  return names;
+});
+
+registerBuiltins([netBuiltins, sqliteBuiltins]);
+
+/** The module itself is the file. */
+const WHOLE: Record<string, string> = {
+  assert: 'node-assert.js',
+  domain: 'node-domain.js',
+};
+
+it('an import of a builtin reads no file of its members; the use of the name does', async () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/work/use.mjs': `
+import * as all from 'node:net';
+import { BlockList } from 'node:net';
+import { syncBuiltinESMExports } from 'node:module';
+syncBuiltinESMExports();
+export const use = () => [new BlockList().rules, all.BlockList === BlockList];
+`,
+  });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const read: Record<string, string> = {};
+  for (const name of listBuiltins()) {
+    const before = reads.length;
+    await loader.import(`node:${name}`, '/work/entry.mjs');
+    if (reads.length > before) read[name] = reads.slice(before).join();
+  }
+  expect(read).toEqual(WHOLE);
+
+  const { use } = (await loader.import('./use.mjs', '/work/entry.mjs')) as { use(): unknown };
+  const before = reads.length;
+  expect(before).toBe(Object.keys(WHOLE).length);
+  expect(use()).toEqual([[], true]);
+  expect(reads.slice(before)).toEqual(['node-sockets.js']);
+});

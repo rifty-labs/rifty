@@ -2221,7 +2221,8 @@ throw decorateOuter(wrap(boundary, selected.depth), mode);
       ownCauseGap: {
         resolved: false,
         name: 'NotImplementedError',
-        message: 'package own-cause identity; cause reads 0',
+        // By the report, once, as Node's own does: the projection reads none.
+        message: 'package own-cause identity; cause reads 1',
         code: undefined,
         path: undefined,
         feature: 'package.own-cause',

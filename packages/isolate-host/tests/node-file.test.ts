@@ -4,8 +4,7 @@
  * `node -e` over the same files. The files are written by the code itself, so
  * both sides run the identical source; `<root>` is the oracle temp dir
  * (realpath) and the guest's `/workspace`. Comparison: `nodeFileExpected`
- * (tests/browser-unit/fixtures/node-file-programs.ts), plus Node's own
- * `[eval]-wrapper` frames under its projection (1). Each row's verdict is its pin (`node-file-pins.json`).
+ * (tests/browser-unit/fixtures/node-file-programs.ts). Each row's verdict is its pin (`node-file-pins.json`).
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,25 +66,13 @@ async function oracle(code: string): Promise<{
   }
 }
 
-/** Node's own `[eval]-wrapper` script frames: projection (1), Node source rifty lacks. */
-function withoutEvalWrapper(stderr: string): string {
-  return stderr
-    .split('\n')
-    .filter((line) => !/^\s+at (?:.* \()?\[eval\]-wrapper:\d+:\d+\)?$/u.test(line))
-    .join('\n');
-}
-
 describe('node -e require(file) fatal report matches Node (isolate guest)', () => {
   const rows: unknown[] = [];
   afterAll(() => nodeFileDump('isolate', rows));
   for (const program of programs) {
     it(program.name, async () => {
       const code = codeFor(program.files, program.argv[0] ?? '');
-      const raw = await oracle(code);
-      const expected = nodeFileExpected({
-        ...raw,
-        stderr: withoutEvalWrapper(raw.stderr),
-      });
+      const expected = nodeFileExpected(await oracle(code));
       const result = await runCode(code);
       expect(result.termination).toBeUndefined();
       const actual = nodeFileNormalized(result, GUEST_ROOT);

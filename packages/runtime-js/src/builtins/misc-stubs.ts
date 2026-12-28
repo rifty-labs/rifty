@@ -6,7 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import { getHeapSpaceStatistics } from './loud-members.ts';
+import { getHeapSpaceStatistics, setFlagsFromString } from './loud-members.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
 import { createSerdes } from './v8-serdes/index.ts';
 
@@ -28,7 +28,7 @@ function loudProxy(name: string): Record<string, unknown> {
 
 let v8: Record<string, unknown> | undefined;
 export function v8Module(): Record<string, unknown> {
-  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, ...createSerdes() };
+  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, setFlagsFromString, ...createSerdes() };
   return v8;
 }
 

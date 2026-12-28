@@ -91,8 +91,9 @@ const run = (args) => new Promise((resolve) => {
     const [code, out, err] = await run(args);
     console.log(args.join(' '), code);
     process.stdout.write(out);
-    // This realm prints no props and no \` [CODE]\`: the browser rows compare the whole report.
-    const lines = err.replaceAll(process.cwd(), '<cwd>').split('\\n').map((l) => l.replace(/ \\[ERR_\\w+\\]:/, ':'));
+    // This realm prints no \` [CODE]\`; a brace behind the message is Node's behind its last frame. The
+    // browser rows compare the whole report.
+    const lines = err.replaceAll(process.cwd(), '<cwd>').split('\\n').map((l) => l.replace(/ \\[ERR_\\w+\\]:/, ':').replace(/ \\{$/, ''));
     const at = lines.findIndex((l) => /^\\w*Error: /.test(l));
     if (at !== -1) console.log((/TYPESCRIPT_SYNTAX/.test(err) || / not supported| token/.test(lines[at]) ? lines.slice(Math.max(0, lines.findIndex((l) => /ts:\\d+$/.test(l))), at + 1).filter(Boolean) : [lines[at]]).join('\\n'));
   }

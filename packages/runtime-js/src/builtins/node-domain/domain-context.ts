@@ -119,7 +119,6 @@ export function carryDomains(
   const put = (frame: object | null): void => {
     current = frame as Frame | null;
   };
-  let ids = 0;
   const collected = new primordials.SafeFinalizationRegistry<number>(hook.destroy);
   asyncContext.domains = {
     run,
@@ -138,7 +137,6 @@ export function carryDomains(
     hook: {
       ...hook,
       on: () => true,
-      id: () => ++ids,
       register: (resource, id) => collected.register(resource, id),
     },
   };

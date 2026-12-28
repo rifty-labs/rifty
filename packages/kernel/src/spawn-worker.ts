@@ -40,7 +40,7 @@ import type {
   WorkerSpawnSpec,
   WorkerStdioPorts,
 } from './worker-entry.ts';
-import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
+import { HostChannel, type WorkerLike, makeKernelWorker } from './worker-like.ts';
 import { startWorkerProcess } from './worker-process.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import type { WorkerInput } from './worker-stdin.ts';
@@ -429,7 +429,7 @@ export function spawnWithWorkerInput(
     ring = createdRing.ring;
 
     const createTrackedChannel = (): MessageChannel => {
-      const channel = new MessageChannel();
+      const channel = new HostChannel();
       acquiredFixedPorts.push(channel.port1, channel.port2);
       return channel;
     };

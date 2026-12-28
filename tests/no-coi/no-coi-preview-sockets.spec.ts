@@ -1,4 +1,8 @@
-import { previewSocketFiles, previewSocketsInNode } from '../fixtures/preview-streams.ts';
+import {
+  previewSocketFiles,
+  previewSocketsInNode,
+  previewSocketsInPreview,
+} from '../fixtures/preview-streams.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const PORT = 5199;
@@ -51,5 +55,5 @@ test("no-COI: WebSockets of a page and of its Workers tell what Node's server gi
     },
     { root: process.cwd().replaceAll('\\', '/'), files: previewSocketFiles, port: PORT },
   );
-  expect(rifty).toEqual(node);
+  expect(rifty).toEqual(previewSocketsInPreview(node));
 });
