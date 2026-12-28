@@ -4,6 +4,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { DOMException } from '../internal/dom-exception.ts';
 import { messagePortSync } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
@@ -14,12 +15,11 @@ import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { readPostTransferList } from './worker_threads-transfer-list.ts';
 
 const MessagePortClass = globalThis.MessagePort;
-const DOMExceptionClass = globalThis.DOMException;
 
 class MessageSerializer extends Serializer {
   readonly _refusesPlatformObjects = true;
   _getDataCloneError(message: string): Error {
-    return new DOMExceptionClass(message, 'DataCloneError');
+    return new DOMException(message, 'DataCloneError');
   }
 }
 

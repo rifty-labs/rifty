@@ -11,6 +11,7 @@ import { cpuResumes } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
+import { DOMException } from '../../internal/dom-exception.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
@@ -21,7 +22,7 @@ import { outsideHeaders, upgradeHeaders, warnOnce } from './outside-headers.ts';
 import { installFetchPlatformBindings } from './platform.ts';
 
 // A program may replace the global ones (vitest's jsdom does).
-const { DOMException, Headers } = globalThis;
+const { Headers } = globalThis;
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
 const browserOwnHeaders = new Set([

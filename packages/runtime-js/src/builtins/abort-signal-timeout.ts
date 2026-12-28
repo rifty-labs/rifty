@@ -16,7 +16,6 @@ export function installAbortSignalTimeout(): void {
   const { AbortController, AbortSignal, DOMException } = globalThis;
   const { ReflectApply: apply, ObjectDefineProperty: define } = primordials;
   const SafeSet = primordials.SafeSet as SetConstructor;
-  const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
   const abort = AbortController.prototype.abort;
   const { validateUint32 } = nodeInternals('internal/validators') as {
     validateUint32(value: unknown, name: string): void;
@@ -43,8 +42,6 @@ export function installAbortSignalTimeout(): void {
       const signal = any ? (apply(any, AbortSignal, [source]) as AbortSignal) : controller.signal;
       const timer = (sameRealmCallbacks()?.timers.setTimeout ?? setTimeout)(() => {
         const reason = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-        // Chromium gives one made by `new` no `stack`, Node each.
-        captureStackTrace(reason);
         apply(abort, controller, [reason]);
       }, delay);
       timer.unref();

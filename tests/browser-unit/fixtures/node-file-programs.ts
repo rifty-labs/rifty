@@ -85,6 +85,7 @@ import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspec
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
 import { abortSignalTimeoutPrograms } from './abort-signal-timeout-programs.ts';
+import { domExceptionPrograms } from './dom-exception-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -936,6 +937,7 @@ export const fatalPrograms: readonly NodeFileProgram[] = [
   ...rejectionContextPrograms,
   ...sourceMapPrograms,
   ...abortSignalTimeoutPrograms,
+  ...domExceptionPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
     files: { 'main.js': code },

@@ -13,6 +13,7 @@ import {
   markGuestStream,
   registerStreamTransfer,
 } from './clone-marks.ts';
+import { DOMException } from './dom-exception.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
 import { messagePortOwner } from './message-port-ref.ts';
 
@@ -21,7 +22,6 @@ const kTransferList = Symbol('messaging_transfer_list_symbol');
 const kDeserialize = Symbol('messaging_deserialize_symbol');
 const Channel = globalThis.MessageChannel;
 // A program may replace the global one (vitest's jsdom does).
-const { DOMException } = globalThis;
 const { add, has, delete: remove } = Set.prototype;
 const clone = globalThis.structuredClone;
 const {

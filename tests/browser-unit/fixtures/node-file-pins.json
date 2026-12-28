@@ -44,6 +44,27 @@
     "abort-signal-timeout-replaced-clock": "node",
     "abort-signal-timeout-context": "node",
     "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-class": "node",
+    "dom-exception-of-a-message": {
+      "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-left": {
+      "stdout": "clone false\ncalled [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Please use the 'new' operator, this DOM object constructor cannot be called as a function.\"]\nsymbol message [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\nsymbol name [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\ninspect \"[Function: DOMException] {\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": "node",
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": "node",
     "abort-signal-by-prototype": "node",
     "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
@@ -493,11 +514,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-domexception-message": {
-      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-domexception-message": "node",
     "stack-hide-frames-limit-deleted": {
       "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
@@ -1099,6 +1116,27 @@
     "abort-signal-timeout-replaced-clock": "node",
     "abort-signal-timeout-context": "node",
     "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-class": "node",
+    "dom-exception-of-a-message": {
+      "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-left": {
+      "stdout": "clone false\ncalled [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Please use the 'new' operator, this DOM object constructor cannot be called as a function.\"]\nsymbol message [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\nsymbol name [\"threw\",\"TypeError\",\"Failed to construct 'DOMException': Cannot convert a Symbol value to a string\"]\ninspect \"[Function: DOMException] {\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": "node",
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": "node",
     "abort-signal-by-prototype": "node",
     "abort-signal-through-proxy": "node",
     "util-types-is-proxy": "node",
@@ -1528,11 +1566,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-domexception-message": {
-      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-domexception-message": "node",
     "stack-hide-frames-limit-deleted": {
       "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\tundefined\n",
       "stderr": "",
@@ -2257,6 +2291,35 @@
     "abort-signal-timeout-replaced-clock": "node",
     "abort-signal-timeout-context": "node",
     "abort-signal-timeout-listener-throws": "node",
+    "dom-exception-stack": "node",
+    "dom-exception-options": "node",
+    "dom-exception-class": {
+      "stdout": "new [\"X\",true,true,true,\"string\",\"[object DOMException]\"]\nstructuredClone [\"DataCloneError\",true,true,true,\"string\",\"[object DOMException]\"]\nabort [\"AbortError\",true,true,true,\"string\",\"[object DOMException]\"]\natob [\"InvalidCharacterError\",true,true,true,\"string\",\"[object DOMException]\"]\nmeasure [\"SyntaxError\",true,true,true,\"string\",\"[object DOMException]\"]\nclone [\"X\",true,true]\nclass [\"DOMException\",0,false,20,\"X: m\",\"function\"]\nDOMException [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nconstructor [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nprototype [true,{\"writable\":false,\"enumerable\":false,\"configurable\":false}]\nfetch [\"NotImplementedError\",false,false,true,\"string\",\"[object Error]\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-of-a-message": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:10:19)\n    at [eval]:1:992 {\n  feature: 'isolate-host.MessageChannel'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-left": "node",
+    "dom-exception-unhandled": "node",
+    "dom-exception-uncaught": {
+      "stdout": "unhandledRejection Error mine false\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "dom-exception-thrown": {
+      "stdout": "",
+      "stderr": "X: mine\n    at make (<root>/main.js:1:20)\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:237\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-at-once": {
+      "stdout": "",
+      "stderr": "X: mine\n    at Object.<anonymous> (<root>/main.js:1:7)\n    at [eval]:1:209\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "first-line-html-close": "node",
     "timeout-state-module-global": "node",
     "timeout-state-id-lazy": "node",

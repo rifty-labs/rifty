@@ -24,6 +24,7 @@
  */
 
 import { isMarkedAsUntransferable, markAsUntransferable, realmRecord } from '@riftydev/io';
+import { DOMException } from './dom-exception.ts';
 import { installedProxyIdentity } from './proxy-identity.ts';
 
 // The untransferable mark is io's (the Buffer pool slab carries it).
@@ -93,7 +94,6 @@ const weakAdd = WeakSet.prototype.add;
 const ownKeys = Reflect.ownKeys;
 const getDescriptor = Object.getOwnPropertyDescriptor;
 const hasOwn = Object.prototype.hasOwnProperty;
-const DOMExceptionCtor = DOMException;
 const isArray = Array.isArray;
 const isView = ArrayBuffer.isView;
 const isError: ((value: unknown) => boolean) | undefined = (
@@ -143,7 +143,7 @@ export function isMarkedAsUncloneable(object: unknown): boolean {
 }
 
 function dataCloneError(): DOMException {
-  return new DOMExceptionCtor(CLONE_MESSAGE, 'DataCloneError');
+  return new DOMException(CLONE_MESSAGE, 'DataCloneError');
 }
 
 function branded(method: NativeMethod, value: object): boolean {
@@ -179,7 +179,7 @@ function walk(value: unknown, visited: WeakSet<object>, transfer?: readonly unkn
   if (installedProxyIdentity()?.isProxy(value) === true) return;
   if (isGuestStream(value)) {
     if (transfer) for (let i = 0; i < transfer.length; i++) if (transfer[i] === value) return;
-    throw new DOMExceptionCtor(
+    throw new DOMException(
       'Object that needs transfer was found in message but not listed in transferList',
       'DataCloneError',
     );
