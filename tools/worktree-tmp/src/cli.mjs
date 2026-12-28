@@ -10,6 +10,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   readlinkSync,
   realpathSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** @param {string} cwd @param {string[]} args @param {Record<string, string>} [env] */
 const git = (cwd, args, env) =>
@@ -62,17 +63,39 @@ function open() {
   return folder;
 }
 
-const UNFINISHED =
-  'rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG'.split(' ');
+/** States of a copy a commit cannot carry, by the file git keeps for each. */
+const HOLDS =
+  'locked rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG'.split(' ');
 
 /**
- * What only this linked copy holds — commits, its index, its files — as a ref: a few KB. The copy
- * is not changed. A state a commit cannot carry throws.
+ * Copies of this repo in `folder`, by what is on the disk: git's list names where a copy was made,
+ * not where `mv` or `cp -a` took it.
  */
-function save(/** @type {string} */ copy, /** @type {string} */ folder) {
-  const admin = git(copy, ['rev-parse', '--absolute-git-dir']);
-  const unfinished = UNFINISHED.find((name) => existsSync(join(admin, name)));
-  if (unfinished !== undefined) throw new Error(`${copy}: unfinished ${unfinished}`);
+function copiesIn(/** @type {string} */ folder) {
+  const found = execFileSync('find', [folder, '-name', '.git', '-type', 'f', '-print0'], {
+    encoding: 'utf8',
+    maxBuffer: 2 ** 28,
+  });
+  return found
+    .split('\0')
+    .filter((file) => file !== '')
+    .map((file) => {
+      const copy = dirname(file);
+      const to = readFileSync(file, 'utf8')
+        .replace(/^gitdir: /, '')
+        .trimEnd();
+      return { copy, admin: resolve(copy, to) };
+    })
+    .filter(({ admin }) => admin.startsWith(join(repo, 'worktrees') + sep));
+}
+
+/**
+ * What only this copy holds — commits, its index, its files — as a ref: a few KB. The copy is not
+ * changed. A state a commit cannot carry throws.
+ */
+function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, folder = '') {
+  const held = HOLDS.find((name) => existsSync(join(admin, name)));
+  if (held !== undefined) throw new Error(`${copy}: ${held}`);
   const head = git(copy, ['rev-parse', '--verify', 'HEAD']);
   const date = git(copy, ['show', '-s', '--format=%cI', head]);
   const index = join(admin, `close-${process.pid}.index`);
@@ -87,6 +110,8 @@ function save(/** @type {string} */ copy, /** @type {string} */ folder) {
   try {
     copyFileSync(join(admin, 'index'), index);
     const staged = git(copy, ['write-tree'], env);
+    // A new index: the old one vouches for files by time and size, and may be told to skip some.
+    git(copy, ['read-tree', staged], env);
     git(copy, ['add', '-A'], env);
     const files = git(copy, ['write-tree'], env);
     if (/^160000 /m.test(git(copy, ['ls-tree', '-r', files]))) {
@@ -126,22 +151,30 @@ function drop(/** @type {string} */ folder) {
       ';',
     ];
     execFileSync('find', locked);
-    const copies = git(repo, ['worktree', 'list', '--porcelain', '-z'])
-      .split('\0')
-      .filter((line) => line.startsWith(`worktree ${folder}${sep}`))
-      .map((line) => line.slice('worktree '.length))
-      .filter((copy) => existsSync(copy));
+    const copies = copiesIn(folder);
     for (const copy of copies) save(copy, folder);
-    for (const copy of copies) git(repo, ['worktree', 'remove', '--force', copy]);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+    // Where git thinks they are; one copied from a living worktree is that worktree's record.
+    const places = copies
+      .map(({ admin }) => dirname(readFileSync(join(admin, 'gitdir'), 'utf8').trimEnd()))
+      .filter((place) => place.startsWith(folder + sep));
+    // The marks go last: without them the folder would be handed out while it is being deleted.
+    for (const name of readdirSync(folder)) {
+      if (name !== '.owner' && name !== '.closing') remove(join(folder, name));
+    }
+    for (const place of new Set(places)) git(repo, ['worktree', 'remove', '-f', '-f', place]);
+    remove(folder);
     console.log(`deleted ${folder}`);
   } catch (error) {
     const why = /** @type {Error} */ (error).message;
-    if (existsSync(folder)) writeFileSync(closing(folder), why);
     process.exitCode = 1;
     console.error(`kept ${folder}: ${why}`);
+    try {
+      writeFileSync(closing(folder), why);
+    } catch {} // a full disk: the next folders may still free it
   }
 }
+const remove = (/** @type {string} */ path) =>
+  rmSync(path, { recursive: true, force: true, maxRetries: 3 });
 
 function close() {
   for (const entry of readdirSync(root, { withFileTypes: true })) {

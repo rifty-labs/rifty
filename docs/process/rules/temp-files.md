@@ -20,8 +20,8 @@ The one test that wants it unset: `traps.md` isolate-host-local-reds.
   everything in it. A copy's uncommitted edits (index and files) and commits on no branch are saved first as
   `refs/closed-tmp/<folder>/<copy>/<commit>` (`git for-each-ref refs/closed-tmp`); files git ignores
   are not.
-- A copy a commit cannot carry (unfinished merge or rebase, a repository inside it, a locked one) keeps the
-  whole folder: `.closing` in it says why, every next close retries, the worktree gets a new folder.
+- A copy a commit cannot carry (unfinished merge, rebase, cherry-pick or bisect, a repository inside it,
+  `git worktree lock`) keeps the whole folder: `.closing` in it says why, every next close retries, the worktree gets a new folder.
   List them: `tail -n +1 ~/.cache/rifty/tmp/*/.closing`.
 
 Deletion = `node tools/worktree-tmp/src/cli.mjs close`, run by T3 as the project script with `runOnSettle`.

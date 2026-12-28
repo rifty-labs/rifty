@@ -1,11 +1,13 @@
 /** The temp folder lives as long as its worktree; what only a copy inside it holds outlives both. */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -144,12 +146,24 @@ it.each([['cache'], ['cache behind a link']])(
     const a = worktree('a');
     const folder = run(a);
     const at = (name: string) => worktree(name, join(folder, name));
-    const [clean, dirty, committed, staged] = [
+    const [, dirty, committed, staged, flagged, moving] = [
       at('clean'),
       at('x/dirty'),
       at('committed'),
       at('staged'),
+      at('flagged'),
+      at('moving'),
     ];
+    git(flagged, 'update-index', '--skip-worktree', 'package.json');
+    writeFileSync(join(flagged, 'package.json'), '[]');
+    writeFileSync(join(moving, 'm.txt'), 'm');
+    renameSync(moving, join(folder, 'moved'));
+    // A copy of the living worktree itself: git's record is that worktree's.
+    cpSync(a, join(folder, 'copied'), { recursive: true });
+    writeFileSync(join(folder, 'copied/k.txt'), 'k');
+    mkdirSync(join(dirty, 'unreadable'));
+    writeFileSync(join(dirty, 'unreadable/u.txt'), 'u');
+    chmodSync(join(dirty, 'unreadable'), 0);
     expect(run(dirty)).toBe(folder);
     git(dirty, 'config', 'status.showUntrackedFiles', 'no');
     writeFileSync(join(dirty, 'package.json'), '{"edited":true}');
@@ -165,15 +179,29 @@ it.each([['cache'], ['cache behind a link']])(
     const head = git(committed, 'rev-parse', 'HEAD');
     run(a, 'close');
     expect(existsSync(folder)).toBe(false);
-    expect(git(main, 'worktree', 'list')).not.toContain(clean);
+    const list = git(main, 'worktree', 'list');
+    expect(list).not.toContain(folder);
+    expect(list).toContain(a);
+    expect(git(a, 'status', '--porcelain')).toBe('');
     const refs = saved();
-    expect(Object.keys(refs)).toEqual(['committed', 'staged', 'x/dirty']);
+    expect(Object.keys(refs)).toEqual([
+      'committed',
+      'copied',
+      'flagged',
+      'moved',
+      'staged',
+      'x/dirty',
+    ]);
     expect(git(main, 'rev-parse', refs.committed!.ref)).toBe(head);
     expect(refs['x/dirty']!.files).toEqual({
       ...base,
       'package.json': '{"edited":true}',
       'new.txt': 'new',
+      'unreadable/u.txt': 'u',
     });
+    expect(refs.flagged!.files).toEqual({ ...base, 'package.json': '[]' });
+    expect(refs.moved!.files).toEqual({ ...base, 'm.txt': 'm' });
+    expect(refs.copied!.files).toEqual({ ...base, 'k.txt': 'k' });
     expect(git(main, 'rev-parse', `${refs['x/dirty']!.ref}~1`)).toBe(
       git(main, 'rev-parse', 'main'),
     );
@@ -195,7 +223,19 @@ it.each<[string, (copy: string) => void, RegExp]>([
       }
       expect(() => git(copy, 'rebase', '-q', '--onto', 'main', 'HEAD~1')).toThrow();
     },
-    /unfinished rebase/,
+    /rebase-merge/,
+  ],
+  [
+    'a merge not committed',
+    (copy) => {
+      writeFileSync(join(copy, 'side'), '');
+      git(copy, 'add', 'side');
+      git(copy, 'commit', '-qm', 'side');
+      git(copy, 'branch', 'side');
+      git(copy, 'reset', '-q', '--hard', 'HEAD~1');
+      git(copy, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+    },
+    /MERGE_HEAD/,
   ],
   [
     'a repository inside the copy',
@@ -212,6 +252,8 @@ it.each<[string, (copy: string) => void, RegExp]>([
   (_, make, why) => {
     const a = worktree('a');
     const folder = run(a);
+    const siblings = ['1', '2', '3', '4', '5'].map((name) => worktree(name, join(folder, name)));
+    for (const sibling of siblings) writeFileSync(join(sibling, 'new'), sibling);
     const copy = worktree('copy', join(folder, 'copy'));
     make(copy);
     writeFileSync(join(copy, 'edit'), 'mine');
@@ -222,9 +264,45 @@ it.each<[string, (copy: string) => void, RegExp]>([
     expect(git(copy, 'status', '--porcelain')).toBe(before);
     const next = run(a);
     expect(next).toBe(`${folder}-2`);
-    const count = Object.keys(saved()).length;
+    const refs = git(main, 'for-each-ref', 'refs/closed-tmp');
     expect(() => run(worktree('b'), 'close')).toThrow(/^kept /m);
-    expect(Object.keys(saved())).toHaveLength(count);
+    expect(git(main, 'for-each-ref', 'refs/closed-tmp')).toBe(refs);
+    for (const sibling of siblings) expect(existsSync(join(sibling, 'new'))).toBe(true);
     expect(existsSync(next)).toBe(true);
   },
 );
+
+it('a folder is marked before anything in it is read, and until nothing in it is left', async () => {
+  const a = worktree('a');
+  const folder = run(a);
+  const copy = worktree('copy', join(folder, 'copy'));
+  // A clean filter runs while the edit is being saved.
+  const log = join(dir, 'log');
+  git(main, 'config', 'filter.spy.clean', `ls -A '${folder}' >> '${log}'; cat`);
+  writeFileSync(join(main, '.git/info/attributes'), 'edit filter=spy\n');
+  writeFileSync(join(copy, 'edit'), 'mine');
+  const parts = Array.from({ length: 30 }, (_, n) => join(folder, `part-${n}`));
+  for (const part of parts) {
+    mkdirSync(part);
+    for (let n = 0; n < 200; n++) writeFileSync(join(part, `${n}`), '');
+  }
+  const child = spawn(process.execPath, ['--input-type=module', '-', 'close'], {
+    cwd: a,
+    env: { ...process.env, XDG_CACHE_HOME: join(dir, 'cache') },
+  });
+  const exit = new Promise((done) => child.on('exit', done));
+  child.stdin.end(cli);
+  let unmarked = 0;
+  let marked = false;
+  for (let open = true; open; await new Promise((turn) => setImmediate(turn))) {
+    const left = existsSync(folder) ? readdirSync(folder) : [];
+    marked ||= left.includes('.closing');
+    if (marked && !left.includes('.closing') && left.some((name) => name.startsWith('part-'))) {
+      unmarked++;
+    }
+    open = existsSync(folder);
+  }
+  expect(await exit).toBe(0);
+  expect([marked, unmarked]).toEqual([true, 0]);
+  expect(readFileSync(log, 'utf8')).toContain('.closing');
+});
