@@ -98,6 +98,14 @@ export function isHttpToken(value: string): boolean {
   return TOKEN.test(value);
 }
 
+/** `_http_client.js:281` */
+export function requestMethod(method: unknown): string {
+  if (method !== null && method !== undefined && typeof method !== 'string')
+    throw invalidArgType('options.method', 'of type string', method);
+  if (method && !isHttpToken(method)) throw invalidHttpToken('Method', method);
+  return method ? method.toUpperCase() : 'GET';
+}
+
 export function headersSent(verb: 'set' | 'remove' | 'append' | 'render'): Error {
   return nodeError(
     new Error(`Cannot ${verb} headers after they are sent to the client`),

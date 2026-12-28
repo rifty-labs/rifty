@@ -36,10 +36,8 @@ import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
   checkParserOptions,
-  invalidArgType,
-  invalidHttpToken,
-  isHttpToken,
   rawHeaderPairs,
+  requestMethod,
   snapshot,
   streamAlreadyFinishedError,
   streamDestroyedError,
@@ -163,14 +161,7 @@ export class ClientRequest extends EventEmitter {
   ) {
     super();
     this[kError] = undefined;
-    const method = init.method;
-    if (method !== null && method !== undefined && typeof method !== 'string') {
-      throw invalidArgType('options.method', 'of type string', method);
-    }
-    if (typeof method === 'string' && method && !isHttpToken(method)) {
-      throw invalidHttpToken('Method', method);
-    }
-    this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
+    this.method = requestMethod(init.method);
     this.path = init.path;
     this.#options = init.agent.options;
     checkParserOptions(this.#options);
