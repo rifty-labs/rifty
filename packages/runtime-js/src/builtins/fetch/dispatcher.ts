@@ -6,9 +6,11 @@
 import {
   type HttpExchange,
   type HttpExchangeAnswer,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   NotImplementedError,
   deferTask,
+  exchangeOver,
   httpExchange,
   isLoopbackUrl,
   primordials,
@@ -24,6 +26,8 @@ import type { FetchClasses } from './generated/classes.js';
 export interface FetchCaller {
   readonly owner: SameRealmCallbacks | undefined;
   readonly end: AbortSignal | undefined;
+  /** The program's own `connect` is in place. */
+  readonly over?: HttpExchangeOver | undefined;
 }
 
 export type FetchTransport = (caller: FetchCaller, request: Request) => Promise<Response>;
@@ -56,7 +60,10 @@ export function createTransport(
           handler.onError(error);
           return false;
         }
-        void new Exchange(algorithm.errors, request, caller).run(send, landed);
+        void new Exchange(algorithm.errors, request, caller).run((sent) => {
+          const over = caller.over ?? exchangeOver?.(new URL(sent.url));
+          return over ? over(sent, send) : send(sent);
+        }, landed);
         return true;
       },
     });

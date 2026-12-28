@@ -1,0 +1,1 @@
+- `node:dgram` works as on a machine with no one listening; it threw at `createSocket`. dd-trace and hot-shots run; what they send goes nowhere.

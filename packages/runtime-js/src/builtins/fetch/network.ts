@@ -1,8 +1,10 @@
 import {
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   type NodeNetworkFetch,
   NotImplementedError,
   browserGlobals,
+  exchangeOver,
   isLoopbackUrl,
   primordials,
   uploadingFetch,
@@ -117,8 +119,12 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
   let algorithm: FetchAlgorithm | undefined;
   let transport: FetchTransport | undefined;
   /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
-  return async (request: Request, given?: Dispatcher): Promise<Response> => {
-    const caller = fetchCaller();
+  return async (
+    request: Request,
+    given?: Dispatcher,
+    over?: HttpExchangeOver,
+  ): Promise<Response> => {
+    const caller = { ...fetchCaller(), over };
     let release = algorithm === undefined ? holdHostIo(caller.owner, 'TCPSocketWrap') : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
@@ -131,6 +137,7 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
       if (!caller.end?.aborted)
         return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
+      over?.drop();
       release?.();
     }
     return new Promise(() => {}); // Its process ended meanwhile.
@@ -289,7 +296,9 @@ export function createGuestFetch(
     if (chosen !== undefined && chosen !== hostDispatcher)
       return loopbackFetch(requestObject, chosen as Dispatcher);
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) return loopbackFetch(requestObject);
+    const over = exchangeOver?.(url);
+    if ((over && (await over.taken)) || isLoopbackUrl(url))
+      return loopbackFetch(requestObject, undefined, over);
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(request.headersList.entriesList);
     const referrer = transportReferrer(request);

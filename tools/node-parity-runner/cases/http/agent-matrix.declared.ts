@@ -147,10 +147,16 @@ const RULES: readonly Rule[] = [
   },
   {
     match:
-      /\/agent-option\/(host|port|socketPath|localAddress|lookup|family=6|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
+      /\/agent-option\/(host|port|socketPath|localAddress|lookup|noDelay|allowHalfOpen|typeOfService|autoSelectFamily|fd|onread|signal|highWaterMark)(=[^@]*)?$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,
     feature: (id) => `http.Agent.${last(id)}`,
+  },
+  {
+    match: /\/agent-option\/family=6$/,
+    verdict: 'declared',
+    why: 'Its server listens at 127.0.0.1 alone; here a server answers at every loopback address (backlog net/server-answers-at-every-loopback-address)',
+    rifty: () => 'status 200 body v4 reusedSocket false',
   },
   {
     match:
@@ -210,21 +216,10 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.ClientRequest._implicitHeader',
   },
   {
-    match: /\/package\/http-proxy-agent\/(end-later|write-later|write,end-later)$/,
+    match: /\/package\/http-proxy-agent\/write,end-later$/,
     verdict: 'refused',
-    why: "http-proxy-agent's connect renders the head of a request that has none yet, for the proxy: fetch cannot send the proxy's absolute request target; one already rendered is refused as above",
-    feature: (id) =>
-      id.endsWith('/write,end-later')
-        ? 'http.ClientRequest._implicitHeader'
-        : id.startsWith('request/egress/')
-          ? 'net.Socket.write.target'
-          : 'http.request.path',
-  },
-  {
-    match: /^request\/egress\/package\/socks-proxy-agent$/,
-    verdict: 'refused',
-    why: "socks-proxy-agent's own connect runs, as in Node, and resolves the target first; rifty's dns.lookup is refused (backlog net/http-agent-connect-intent)",
-    feature: () => "dns.lookup('HOST')",
+    why: "http-proxy-agent's connect renders the head of a request that has none yet, for the proxy; one already rendered is refused as above",
+    feature: () => 'http.ClientRequest._implicitHeader',
   },
   {
     match: /^request\/egress\/globalAgent\/https-proxy-agent$/,

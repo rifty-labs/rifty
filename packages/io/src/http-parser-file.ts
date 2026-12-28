@@ -1,12 +1,18 @@
 /**
  * `http-parser.wasm` of `@riftydev/runtime-js` as `@riftydev/net` asks it (ADR-0705): net cannot import runtime-js.
  */
+import type { HttpExchangeOver } from './loopback.ts';
+
 /** What Node's client takes from `node:http` of `@riftydev/net`. */
 export interface HttpParserHost {
   /** Of the modules `node:http`'s messages stand on. */
   readonly require: (id: string) => unknown;
   readonly client: object;
   readonly maxHeaderSize: number;
+  /** What `connect` stands on. */
+  readonly delegatesDns: (host: string, run: () => void) => boolean;
+  readonly isIP: (host: string) => number;
+  readonly loadBuiltin: (name: string) => unknown;
 }
 /** A `ClientRequest` as its exchange over a socket of the program's own takes it. */
 export interface CarriedRequest {
@@ -46,6 +52,23 @@ export interface HttpParserFile {
   readonly common: Record<string, unknown>;
   /** `calls`: in order. */
   carry(carried: CarriedRequest, socket: object, calls: readonly CarriedCall[]): OwnSocketExchange;
+  /**
+   * `net.Socket.connect` while the program's own stands in its place: `dial` runs when nobody took the
+   * handle's. `peerOf` throws Node's errors for the options, and what the platform cannot do for them.
+   */
+  connect<Peer>(
+    socket: object,
+    options: object,
+    /** The options of `tls.connect`. */
+    tls: object | undefined,
+    peerOf: (options: Record<string, unknown>, tls: boolean) => Peer,
+    dial: (peer: Peer) => void,
+  ): void;
+  /** `fetch` over the sockets the program takes: `theirs` asks it. */
+  over(
+    url: URL,
+    theirs: (options: Record<string, unknown>, tls: boolean) => object | undefined,
+  ): HttpExchangeOver;
   /** An agent's pool of such sockets, `freeSockets[name]`: one its request left, one for the next. */
   keep(agent: object, socket: object, name: string, options: object, onError: () => void): void;
   take(agent: object, name: string): object | undefined;

@@ -2,10 +2,16 @@ ioredis NotImplementedError Not implemented: net.Socket.write (a browser socket 
 pg NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 smtp NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 two at once NotImplementedError Not implemented: net.Socket.write.pipelining (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
+half NotImplementedError Not implemented: net.Socket.write.incomplete (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
+in one write told Not implemented: net.Socket.write.upgrade, error, close
+in the next told Not implemented: net.Socket.write.upgrade, error, close
+with the end told Not implemented: net.Socket.write.upgrade, error, close
+a request told Not implemented: net.Socket.write.upgrade, error, close
+after a refusal told Not implemented: net.Socket.write.upgrade, error, close
+asked 0
 no host NotImplementedError Not implemented: net.Socket.write.host (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 expect NotImplementedError Not implemented: net.Socket.write.expect (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 dot path NotImplementedError Not implemented: net.Socket.write.target (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
-half NotImplementedError Not implemented: net.Socket.write.incomplete (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 ca NotImplementedError Not implemented: tls.connect.ca (the page fetch performs its own validated TLS)
 cert NotImplementedError Not implemented: tls.connect.cert (the page fetch performs its own validated TLS)
 rejectUnauthorized NotImplementedError Not implemented: tls.connect.rejectUnauthorized (the page fetch performs its own validated TLS)
@@ -13,4 +19,7 @@ checkServerIdentity NotImplementedError Not implemented: tls.connect.checkServer
 servername NotImplementedError Not implemented: tls.connect.servername (the page fetch performs its own validated TLS)
 h2 NotImplementedError Not implemented: tls.connect.ALPNProtocols (the page fetch performs its own validated TLS)
 localAddress NotImplementedError Not implemented: net.connect.localAddress (the transport owns the connection and cannot apply it)
+family NotImplementedError Not implemented: net.connect.family (the transport owns the connection and cannot apply it)
+request family NotImplementedError Not implemented: http.request.family (the transport owns the connection and cannot apply it)
+its agent's NotImplementedError Not implemented: http.Agent.family (the transport owns the connection and cannot apply it)
 own tls NotImplementedError Not implemented: node:https.loopback (no in-browser TLS server)

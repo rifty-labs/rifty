@@ -13,15 +13,14 @@ import {
   isLoopbackHost,
   loadBuiltin,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
-import { isIP } from '../ip-address.ts';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { TlsExchange, connected, loopTask } from './client-socket.ts';
+import { TlsExchange, connected, kFamily, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
-import { carriesBytes, httpParser } from './own-socket.ts';
+import { httpParser } from './own-socket.ts';
 import {
   type ProxyConfig,
   checkShouldUseProxy,
@@ -29,7 +28,7 @@ import {
   parseProxyConfigFromEnv,
 } from './proxy-config.ts';
 import { connectOptions } from './socket-peer.ts';
-import { Socket } from './socket.ts';
+import { Socket, carriesBytes, theirSocket } from './socket.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -269,6 +268,9 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   // internal/tls/wrap.js:1725: defaults precede even an own undefined.
   if (tls && exchange.readEnv?.().NODE_TLS_REJECT_UNAUTHORIZED === '0')
     options = { rejectUnauthorized: false, ...options };
+  const listener = args.at(-1);
+  const theirs = theirSocket(options, tls, tls || listener === oncreate ? undefined : listener);
+  if (theirs) return theirs;
   // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
   const unsupported =
     (!tls || (options.protocol || agent.protocol) === 'https:') &&
@@ -285,7 +287,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
     unsupported,
     tls,
   );
-  const listener = args.at(-1);
+  socket[kFamily] = options.family;
   // net.connect's listener and socket observers hear the same event. Non-proxied
   // https.js:367 calls tls.connect(options) without the agent's callback.
   const callback = !tls && typeof listener === 'function' && listener !== oncreate;

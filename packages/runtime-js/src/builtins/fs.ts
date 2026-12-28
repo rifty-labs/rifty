@@ -7,6 +7,7 @@ import {
   registerSocketFiles,
   unpooledFromString,
 } from '@riftydev/io';
+import { rejectedHere } from '@riftydev/io/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedInteger, validatedPath } from './fs-arguments.ts';
@@ -480,9 +481,9 @@ function promised<A extends unknown[], R>(parse: (...args: A) => (() => R) | Pro
     try {
       run = apply(parse, undefined, args);
     } catch (error) {
-      return rejected(error);
+      return rejectedHere(rejected(error));
     }
-    return typeof run === 'function' ? ioTurn(run) : run;
+    return rejectedHere(typeof run === 'function' ? ioTurn(run) : run);
   };
 }
 

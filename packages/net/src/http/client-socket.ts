@@ -117,6 +117,8 @@ export function handleCompletion(run: () => void): void {
   else loopTask(run);
 }
 
+export const kFamily = Symbol('family');
+
 /** HTTP owns the wire. Only the message can write through fetch. */
 export class HttpSocketStream extends Duplex {
   override _read(): void {}
@@ -137,6 +139,7 @@ interface Target {
 }
 
 export class ClientSocket extends HttpSocketStream {
+  #family: unknown;
   readonly #target: Target | undefined;
 
   constructor(target?: Target, options: object = { allowHalfOpen: true }) {
@@ -156,12 +159,23 @@ export class ClientSocket extends HttpSocketStream {
       return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
+  /** The `family` it connects with; no own property, a program sees those. */
+  get [kFamily](): unknown {
+    return this.#family;
+  }
+
+  set [kFamily](family: unknown) {
+    this.#family = family;
+  }
+
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
   _httpMessage: EventEmitter | null = null;
+  /** While a request is given it in the tick it hears of its socket in: runs it there. */
+  declare tick?: (run: () => void) => void;
   /** `net.Socket.timeout`: the idle timeout armed, ms. */
   timeout = 0;
   readonly #exchange = new AbortController();
