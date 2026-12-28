@@ -185,7 +185,7 @@ export async function stashChanges(
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
     retire = async () => {
-      // drop takes a stash that cannot be read too: nothing in it is left to lose.
+      // drop is asked for: a stash that has lost objects goes too, only a disk failure stops it.
       await syncRestored(repo, abs, oid, commit.parent).catch((error) => {
         if (op !== 'drop' || isDiskFailure(error)) throw error;
       });
