@@ -36,6 +36,7 @@ interface Options {
   nonCoiVmEngine?: 'host' | 'quickjs';
   wasm?: boolean;
   timeoutMs?: number;
+  capabilities?: readonly string[];
 }
 let host: Awaited<ReturnType<typeof startSupportHost>>;
 let publishedAssets: string;
@@ -693,6 +694,101 @@ test('[fault: false-fallback] WASM denial follows selected engine and workload',
   expect(quickjs.modes.nonCoi.conclusion).toBe('unsupported');
   const workload = await check(page, { probeBaseUrl, wasm: true });
   expect(workload.modes.nonCoi.conclusion).toBe('unsupported');
+});
+
+/** The no-COI composition's capabilities (map item 7, user 2026-12-28): stock lists all 14, the frontend-build set four. */
+const STOCK_CAPABILITIES = [
+  'child-process',
+  'worker-threads',
+  'readline',
+  'web-streams',
+  'vm',
+  'wasi',
+  'zlib',
+  'net',
+  'fetch',
+  'shell',
+  'git',
+  'npm-install',
+  'native-twins',
+  'opfs',
+];
+const without = (left: string) => STOCK_CAPABILITIES.filter((id) => id !== left);
+const NO_OPFS = {
+  id: 'opfs',
+  status: 'not-applicable',
+  reason: "OPFS is not used: the composition has no 'opfs' capability",
+};
+
+test('the stated composition: without vm QuickJS asks for no WASM, a workload still does; without opfs OPFS is not used', async ({
+  page,
+}) => {
+  // A browser whose WASM fails: whether the no-COI mode needs it decides its conclusion.
+  const probeBaseUrl = await open(page, 'wasm-denied');
+  const set = ['child-process', 'worker-threads', 'zlib'];
+  const onSet = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs', capabilities: set });
+  expect(onSet.modes.nonCoi.required).not.toContain('wasm');
+  expect(onSet.modes.nonCoi.conclusion).toBe('supported');
+  expect(onSet.modes.nonCoi.limitations).toContain('wasm');
+  expect(row(onSet, 'opfs')).toEqual(NO_OPFS);
+  // esbuild-wasm's WASM: the host's `wasm` says the set's workload needs it.
+  const workload = await check(page, {
+    probeBaseUrl,
+    nonCoiVmEngine: 'quickjs',
+    wasm: true,
+    capabilities: set,
+  });
+  expect(workload.modes.nonCoi.required).toContain('wasm');
+  expect(workload.modes.nonCoi.conclusion).toBe('unsupported');
+  // Each single absence it reacts to.
+  const noVm = await check(page, {
+    probeBaseUrl,
+    nonCoiVmEngine: 'quickjs',
+    capabilities: without('vm'),
+  });
+  expect(noVm.modes.nonCoi.required).not.toContain('wasm');
+  expect(noVm.modes.nonCoi.conclusion).toBe('supported');
+  expect(row(noVm, 'opfs').status).toBe('passed');
+  const noOpfs = await check(page, {
+    probeBaseUrl,
+    nonCoiVmEngine: 'quickjs',
+    capabilities: without('opfs'),
+  });
+  expect(noOpfs.modes.nonCoi.required).toContain('wasm');
+  expect(noOpfs.modes.nonCoi.conclusion).toBe('unsupported');
+  expect(row(noOpfs, 'opfs')).toEqual(NO_OPFS);
+  // Stock's list and no list: today's answer.
+  for (const capabilities of [STOCK_CAPABILITIES, undefined]) {
+    const stock = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs', capabilities });
+    expect(stock.modes.nonCoi.required).toContain('wasm');
+    expect(stock.modes.nonCoi.conclusion).toBe('unsupported');
+    expect(row(stock, 'opfs').status).toBe('passed');
+  }
+});
+
+test('[fault: corrupt-input] required persistence on a composition without opfs throws before any probe starts', async ({
+  page,
+}) => {
+  const probeBaseUrl = await open(page);
+  const outcome = await page.evaluate(
+    async (options) => {
+      const api = (
+        globalThis as typeof globalThis & {
+          supportApi: { checkSandboxSupport(options: Options): Promise<unknown> };
+        }
+      ).supportApi;
+      return api.checkSandboxSupport(options).then(
+        () => 'resolved',
+        (error: Error) => ({ name: error.name, message: error.message }),
+      );
+    },
+    { probeBaseUrl, persistence: 'required' as const, capabilities: without('opfs') },
+  );
+  expect(outcome).toEqual({
+    name: 'TypeError',
+    message:
+      "persistence 'required' needs OPFS storage, which is not in this composition: add the 'opfs' capability",
+  });
 });
 
 test('[fault: provenance-lie] unavailable BroadcastChannel cannot prove preview prerequisites', async ({
