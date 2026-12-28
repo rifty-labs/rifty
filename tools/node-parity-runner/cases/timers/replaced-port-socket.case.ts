@@ -46,11 +46,13 @@ export default {
     const { spawn } = require('node:child_process');
     const server = spawn(process.execPath, ['server.cjs']);
     server.stderr.pipe(process.stderr);
-    server.on('exit', (code) => console.log('server', code));
+    const over = new Promise((resolve) => server.on('exit', resolve));
     server.stdout.once('data', (port) => {
       const client = spawn(process.execPath, ['client.cjs', String(parseInt(port))]);
       client.stdout.pipe(process.stdout);
       client.stderr.pipe(process.stderr);
+      // Two processes end in no order.
+      client.on('close', async () => console.log('server', await over));
     });
   `,
 } satisfies ParityCase;
