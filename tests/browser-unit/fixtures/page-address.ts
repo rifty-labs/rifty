@@ -340,6 +340,232 @@ export async function provePopups(page: Page, url: string): Promise<void> {
   }
 }
 
+const FORM = `const form = (html) => {
+  document.body.insertAdjacentHTML('beforeend', '<form method="post" action="/wrong" target="_blank">' + html + '</form>');
+  return document.body.lastElementChild;
+};`;
+const WRITTEN = `const wrote = (win, html) => { win.document.write(html); return win; };
+  const frame = () => document.body.appendChild(document.createElement('iframe')).contentWindow;
+  const paid = '<form method=post action=/pay><button>b</button></form>';`;
+
+/** An address the page gives while its handlers run, or in a blank window it writes into. */
+export async function proveLateAddresses(page: Page, url: string): Promise<void> {
+  const link = "const link = document.querySelector('#blank'); ";
+  const popups: readonly [act: string, seen: string][] = [
+    [`${link} link.onclick = () => { link.href = '/late'; }; link.click()`, 'GET /late'],
+    [
+      `${link} link.onclick = (e) => { e.stopPropagation(); link.href = '/late'; }; link.click()`,
+      'GET /late',
+    ],
+    // The next page's address, as a pager draws it.
+    [
+      `${link} link.onclick = () => queueMicrotask(() => { link.href = '/next'; }); link.click()`,
+      'GET /blank',
+    ],
+    // For the click alone.
+    [
+      `${link} link.onclick = () => { link.href = '/late'; setTimeout(() => { link.href = '/c'; }); }; link.click()`,
+      'GET /late',
+    ],
+    // Fake clocks (sinon, Cypress): one that never fires, one the program moves an hour on.
+    [
+      `const native = setTimeout; window.setTimeout = () => 0; ${link} link.onclick = () => { link.href = '/late'; native(() => { link.href = '/blank'; }); }; link.click()`,
+      'GET /late',
+    ],
+    [
+      `const now = Date.now() + 36e5; ${link} link.click(); window.Date = class extends Date { static now() { return now; } }`,
+      'GET /blank',
+    ],
+    [
+      "const link = Object.assign(document.createElement('a'), { href: '/wrong', target: '_blank' }); link.onclick = () => { link.href = '/late'; }; link.click()",
+      'GET /late',
+    ],
+    [
+      "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
+      'POST /late',
+    ],
+    ["wrote(open(''), '<a href=/pay>p</a>').document.links[0].click()", 'GET /pay'],
+    ["wrote(open(''), paid).document.forms[0].submit()", 'POST /pay'],
+    ["wrote(open(''), paid).document.forms[0].requestSubmit()", 'POST /pay'],
+    [
+      "const win = wrote(open(''), paid); win.document.close(); setTimeout(() => win.document.querySelector('button').click(), 300)",
+      'POST /pay',
+    ],
+    ["wrote(open(''), paid + '<script>document.forms[0].submit()</script>')", 'POST /pay'],
+    // The window's own `open`, not its opener's.
+    [
+      'wrote(open(\'\'), \'<script>setTimeout(() => open("/pay", "_self"), 100)</script>\')',
+      'GET /pay',
+    ],
+    [
+      "const { document } = open(''); document.body.append(Object.assign(document.createElement('script'), { text: 'open(\"/pay\", \"_self\")' }))",
+      'GET /pay',
+    ],
+    [
+      "const win = wrote(open(''), '<p>one'); win.document.close(); wrote(win, paid); win.document.forms[0].requestSubmit()",
+      'POST /pay',
+    ],
+  ];
+  const at = (server: string) => ({ seen: `5173 ${server}`, at: server.replace(/.* /, '') });
+  const soft = expect.configure({ soft: true });
+  for (const [source, server] of popups) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    const opened = page.context().waitForEvent('page');
+    await act(program, `${FORM} ${WRITTEN} ${source}`);
+    const popup = await opened;
+    await soft.poll(() => seen(popup).catch(() => null), { message: source }).toEqual(at(server));
+    await popup.close();
+  }
+
+  const frames: readonly [act: string, seen: string][] = [
+    ["wrote(frame(), '<a href=/pay>p</a>').document.links[0].click()", 'GET /pay'],
+    ['wrote(frame(), paid).document.forms[0].submit()', 'POST /pay'],
+    ['wrote(frame(), paid).document.forms[0].requestSubmit()', 'POST /pay'],
+    [
+      'wrote(frame(), \'<script>setTimeout(() => open("/pay", "_self"), 100)</script>\')',
+      'GET /pay',
+    ],
+  ];
+  for (const [source, server] of frames) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    await act(program, `${WRITTEN} ${source}`);
+    // The page stays where it is.
+    await soft
+      .poll(
+        () =>
+          Promise.all(
+            [program, ...program.childFrames()].map((one) => seen(one).catch(() => null)),
+          ),
+        { message: source },
+      )
+      .toEqual([at('GET /a'), at(server)]);
+  }
+}
+
+/** What the program did once is no evidence for the host's next page. */
+export async function proveEvidenceIsSpent(page: Page, url: string): Promise<void> {
+  const host = new URL(page.url()).pathname;
+  const isHost = (target: Frame | Page) =>
+    target.evaluate(() => document.querySelector('main') !== null).catch(() => null);
+  const soft = expect.configure({ soft: true });
+  const popupOf = async (source: string) => {
+    const opened = page.context().waitForEvent('page');
+    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${source}`);
+    return opened;
+  };
+
+  // The page of a window it opened: what is done there is that page's.
+  for (const [way, source] of [
+    ['open(url)', "open('/opened')"],
+    ['open(), then sent', "open('').location.href = '/opened'"],
+  ] as const) {
+    const popup = await popupOf(source);
+    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: '/opened' });
+    await act(
+      popup,
+      `document.body.append(Object.assign(document.createElement('a'), { id: 'away', href: '${host}?away' })); document.querySelector('#away').click()`,
+    );
+    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: `${host}?away` });
+    soft(await isHost(await openFrame(page, `${host}?away`, 'own')), way).toBe(true);
+    await popup.close();
+  }
+
+  // A page whose CSP refuses our script has none of its functions, though the program's page put them on
+  // the blank window before it. Chromium keeps that `Window` for a page asked for before the window was
+  // taken: in a frame always, in a popup only without COI.
+  const notNative = (target: Frame | Page) =>
+    target
+      .evaluate(() =>
+        location.pathname === '/csp'
+          ? [
+              window.open,
+              HTMLElement.prototype.click,
+              HTMLFormElement.prototype.submit,
+              Document.prototype.open,
+              Document.prototype.write,
+              Document.prototype.writeln,
+            ]
+              .filter((one) => !/native code/.test(String(one)))
+              .map(({ name }) => name)
+          : null,
+      )
+      .catch(() => null);
+  const refused = await popupOf("open('/csp')");
+  await soft.poll(() => notNative(refused), { message: 'a window of open(url)' }).toEqual([]);
+  await refused.close();
+  for (const [way, then, kept] of [
+    ["a frame taken by open('', name) before its page", '', []],
+    // What the program itself put there stays, as in the browser.
+    [
+      'the same with functions of the program',
+      'win.open = function ofProgram() {}; win.HTMLFormElement.prototype.submit = function ofProgramToo() {}',
+      ['ofProgram', 'ofProgramToo'],
+    ],
+  ] as const) {
+    await act(
+      await openFrame(page, `${url}a`, 'program'),
+      `const frame = document.createElement('iframe'); frame.name = 'taken'; frame.src = '/csp'; document.body.append(frame); const win = open('', 'taken'); ${then}`,
+    );
+    await soft
+      .poll(() => notNative(frameOf(page, 'program').childFrames()[0] as Frame), { message: way })
+      .toEqual(kept);
+  }
+
+  // While the window is blank they are there, as plain as the browser's, also when it is written again.
+  for (const source of [
+    "open('')",
+    "const win = wrote(open(''), '<p>one'); win.document.close(); win.document.open(); wrote(win, '<p>two')",
+  ]) {
+    const blank = await popupOf(source);
+    await soft
+      .poll(
+        () =>
+          blank
+            .evaluate(() =>
+              [
+                [HTMLElement.prototype, 'click'] as const,
+                [HTMLFormElement.prototype, 'submit'] as const,
+                ...['open', 'write', 'writeln'].map((name) => [Document.prototype, name] as const),
+              ].map(([owner, name]) => {
+                const { value, ...rest } = Object.getOwnPropertyDescriptor(owner, name) ?? {};
+                return [typeof value, /native code/.test(String(value)), rest];
+              }),
+            )
+            .catch(() => null),
+        { message: `the functions of a blank window: ${source}` },
+      )
+      .toEqual(
+        Array(5).fill([
+          'function',
+          false,
+          { writable: true, enumerable: true, configurable: true },
+        ]),
+      );
+    await blank.close();
+  }
+
+  // One form of a blank window, while its answer is awaited.
+  for (const [way, source] of [
+    ['a written form', "wrote(open(''), paid.replace('/pay', '/held')).document.forms[0].submit()"],
+    [
+      'a built form',
+      "const { document } = open(''), form = Object.assign(document.createElement('form'), { method: 'post', action: '/held' }); document.body.append(form); form.submit()",
+    ],
+  ] as const) {
+    const waiting = await popupOf(source);
+    const ask = (path: string) =>
+      frameOf(page, 'program').evaluate(async (path) => (await fetch(path)).text(), path);
+    await ask('/arrived');
+    const opened = page.context().waitForEvent('page');
+    await page.evaluate((url) => void window.open(url), `${host}?other`);
+    const own = await opened;
+    await soft.poll(() => isHost(own), { message: way }).toBe(true);
+    await own.close();
+    await ask('/release');
+    await waiting.close();
+  }
+}
+
 /**
  * `Location` with the server's own address, or that of another port of the project: the same answers
  * as on localhost. `otherUrl`: 3000 is served too.

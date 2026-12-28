@@ -24,7 +24,14 @@ import {
   settleJobFailure,
   settlePreparationSuccess,
 } from './esm-job-state.ts';
-import type { AsyncGraph, EsmJob, EsmLoaderDeps, PreparedEsm, SyncGraph } from './esm-job-types.ts';
+import type {
+  AsyncGraph,
+  EsmJob,
+  EsmLoaderDeps,
+  PreparedDependency,
+  PreparedEsm,
+  SyncGraph,
+} from './esm-job-types.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord } from './registry.ts';
 import { deleteInstances, moduleKey } from './resolved-module-read.ts';
@@ -131,6 +138,7 @@ type Failure = { readonly error: unknown } | undefined;
  */
 function firstPreparationFailure(
   job: EsmJob,
+  deps: EsmLoaderDeps,
   graph: AsyncGraph,
   seen: Set<EsmJob>,
 ): Failure | Promise<Failure> {
@@ -138,30 +146,39 @@ function firstPreparationFailure(
   seen.add(job);
   // `gatherClosure` reacted first: the job's dependencies are joined when this runs.
   if (!job.preparationSettled) {
-    const settled = (): Failure | Promise<Failure> => settledFailure(job, graph, seen);
+    const settled = (): Failure | Promise<Failure> => settledFailure(job, deps, graph, seen);
     return job.preparedPromise.then(settled, settled);
   }
-  return settledFailure(job, graph, seen);
+  return settledFailure(job, deps, graph, seen);
+}
+
+/** Node's JSON translator: a file's value is there before anything runs. */
+function jsonFailure(resolved: ResolvedModule, deps: EsmLoaderDeps): Failure {
+  try {
+    deps.loadSyncForImport(resolved);
+    return undefined;
+  } catch (error) {
+    return { error };
+  }
 }
 
 function settledFailure(
   job: EsmJob,
+  deps: EsmLoaderDeps,
   graph: AsyncGraph,
   seen: Set<EsmJob>,
 ): Failure | Promise<Failure> {
   // A module whose evaluation threw links fine (Node): its error comes at evaluation.
   if (job.phase === 'errored') return job.prepared ? undefined : { error: job.error };
-  const children: EsmJob[] = [];
-  for (const dependency of job.prepared?.dependencies ?? []) {
-    const child =
-      dependency.resolved.kind === 'esm'
-        ? graph.jobs.get(moduleKey(dependency.resolved))
-        : undefined;
-    if (child) children.push(child);
-  }
+  const dependencies = job.prepared?.dependencies ?? [];
+  const failureOf = (resolved: ResolvedModule): Failure | Promise<Failure> => {
+    if (resolved.kind === 'json') return jsonFailure(resolved, deps);
+    const child = resolved.kind === 'esm' ? graph.jobs.get(moduleKey(resolved)) : undefined;
+    return child && firstPreparationFailure(child, deps, graph, seen);
+  };
   const walk = (from: number): Failure | Promise<Failure> => {
-    for (let i = from; i < children.length; i++) {
-      const failure = firstPreparationFailure(children[i] as EsmJob, graph, seen);
+    for (let i = from; i < dependencies.length; i++) {
+      const failure = failureOf((dependencies[i] as PreparedDependency).resolved);
       if (failure instanceof Promise) return failure.then((found) => found ?? walk(i + 1));
       if (failure) return failure;
     }
@@ -176,6 +193,7 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
   if (graph.visiting.has(job)) return;
   graph.visiting.add(job);
   const prepareDependency = (dependency: ResolvedModule): undefined => {
+    if (dependency.kind === 'json') deps.loadSyncForImport(dependency);
     if (dependency.kind !== 'esm') return;
     const found = getOrCreateDependencyJob(dependency, deps, 'sync');
     if (found.job.phase === 'preparing' && found.job.mode === 'async') {
@@ -285,7 +303,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
   try {
     if (own) startPreparation(root, deps, graph);
     gatherClosure(root, deps, graph);
-    let failure = firstPreparationFailure(root, graph, new Set());
+    let failure = firstPreparationFailure(root, deps, graph, new Set());
     if (failure instanceof Promise) {
       crossedAsyncBoundary = true;
       failure = await failure;
@@ -294,6 +312,8 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     linkPreparedGraph(root, deps);
     instantiateAsyncGraph(root, deps);
   } catch (error) {
+    // A module of it that another graph keeps may stand without its getters.
+    deps.registry.linkedExports = new Map();
     rollbackAsyncGraph(graph, deps, error);
     endLink();
     // The import of `root` fails with its own graph's error, even when an observing graph keeps

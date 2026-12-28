@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: A non-IPC `process` exports `send`/`disconnect`/`connected`/`channel`/`_listenersMap`/`_warned` as `node:process` named imports
+title: A non-IPC `process` has `send`/`disconnect`/`connected`/`channel` as own keys
 created: 2026-09-23
-why: rifty's non-IPC `process` owns six enumerable members Node's lacks, so `import { send } from 'node:process'` links in rifty and is a link `SyntaxError` in Node
+why: rifty's non-IPC `process` owns four enumerable members Node's lacks, `undefined`: `'send' in process` is `true`, `Object.keys(process)` lists them
 sources: [docs/backlog/runtime-js/reference/builtin-static-names-prototype-methods-evidence.md, docs/backlog/runtime-js/reference/builtin-static-names-prototype-methods-final-green.json, docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/process.ts, packages/io/src/event-emitter.ts]
 ---
@@ -36,8 +36,11 @@ true }` (`node -e`, v24.16.0). Advisory: no known consumer.
 Node's `_events`/`_eventsCount`/`_maxListeners`, `_listenersMap`/`_warned` are gone — re-measure the
 named-import list.
 
+2026-12-28 (PR #1901): the named imports are Node's (`modules/missing-export-report`, `process/esm-named-members-off-surface`);
+the object's own keys remain.
+
 ## Next
 
-Owner runtime-js; trigger: a consumer that feature-detects IPC by a
-`node:process` named import or `Object.keys(process)`, or the next
+Owner runtime-js; trigger: a consumer that feature-detects IPC by `in` or
+`Object.keys(process)`, or the next
 `process` shape unit. Oracle on a forked IPC child first, then parity case.

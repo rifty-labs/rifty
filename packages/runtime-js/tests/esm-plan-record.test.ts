@@ -108,6 +108,8 @@ describe('ESM plan record (ADR-0631)', () => {
         functionHelper: 'f',
       }),
     ) as unknown[];
+    const lists = good[3] as unknown[];
+    const withLists = (changed: unknown[]) => [...good.slice(0, 3), changed, ...good.slice(4)];
     const variants: unknown[] = [
       'not json',
       '{}',
@@ -120,7 +122,10 @@ describe('ESM plan record (ADR-0631)', () => {
       [[[[0, 1, 'x', 'y', 2]], [], [], [], []], ...good.slice(1)],
       [...good.slice(0, 1), [1], ...good.slice(2)],
       [...good.slice(0, 2), 'yes', ...good.slice(3)],
-      [...good.slice(0, 3), [[], [], [], [], [], []], ...good.slice(4)],
+      // A record of another version: a list of the link's too few, one too many.
+      withLists(lists.slice(0, -1)),
+      withLists([...lists, []]),
+      ...lists.map((_, at) => withLists(lists.with(at, [1]))),
       [...good.slice(0, 6), ['a'], ...good.slice(7)],
       [...good.slice(0, 7), 3, ...good.slice(8)],
       [...good.slice(0, 8), ['a']],

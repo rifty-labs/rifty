@@ -350,7 +350,6 @@ function factoryArguments(
     importStatic,
     job.record.slots,
     importStatic,
-    () => rebuildExports(job.record),
     assetPath,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),
     (site: number, value?: unknown): unknown => {

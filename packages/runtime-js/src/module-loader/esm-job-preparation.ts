@@ -119,7 +119,6 @@ function compileEsmBody(
     helper.importStatic,
     helper.slots,
     '__resolveStatic',
-    helper.rebuildExports,
     helper.assetPath,
     functionHelper,
     helper.topLevelAwait,
@@ -130,7 +129,7 @@ function compileEsmBody(
   // The last argument: the caller may give one more than `globals` names.
   const names = scope ? 'with(arguments[arguments.length-1])' : '';
   const [holds, held] = HOLDS_COMPILATION;
-  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
+  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} `;
   const url = urlOf(resolved);
   const name = ownScriptURL(sourceURLOf(url));
   const compilation: Compilation = { text: resolved.source };

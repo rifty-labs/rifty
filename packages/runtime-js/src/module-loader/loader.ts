@@ -12,7 +12,6 @@ import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
@@ -32,6 +31,7 @@ import {
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
+import { finishLinkError } from './esm-job-linker.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
@@ -39,7 +39,7 @@ import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { createLoaderHooks } from './hooked-loading-file.ts';
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { parseJsonModule } from './json-module.ts';
+import { importedJsonDeps, parseJsonModule } from './json-module.ts';
 import type {
   ModuleLoader,
   ModuleLoaderCore,
@@ -64,6 +64,7 @@ import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
+import { nodeEvalModule } from './node-eval-globals.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveHooks, createRequireResolve, lookupOf } from './require-resolve.ts';
 import {
@@ -402,6 +403,7 @@ function createModuleLoaderCore(
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
     const own = { ...deps, registry: target };
+    if (resolved.hooked === undefined && resolved.kind === 'json') return importedJsonDeps(own);
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
@@ -514,7 +516,15 @@ function createModuleLoaderCore(
       }
       refuseImportFormat(resolved);
       if (resolved.kind === 'esm') {
-        return executeEsm(resolved, { ...deps });
+        const loading = executeEsm(resolved, { ...deps });
+        // The turns `return loading` takes.
+        await undefined;
+        try {
+          return await loading;
+        } catch (error) {
+          finishLinkError(error);
+          throw error;
+        }
       }
       return cjsInterop.importCjs(resolved, importedRun(resolved));
     },
@@ -542,7 +552,12 @@ function createModuleLoaderCore(
         // Node refuses another request before it looks for a package.
         const asks = typeof specifier === 'string' && specifier !== '';
         const byModule = asks && parent?.filename === from;
-        const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
+        const target = resolver.resolvePath(specifier, {
+          fromFile: from,
+          esm: false,
+          byModule,
+          requiredBy: parent,
+        });
         if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
         if (target.canonical && pendingMain?.id !== target.path) {
           const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
@@ -647,7 +662,14 @@ function createModuleLoaderCore(
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
-      const loaded = deps.loadAsyncResolved(resolved);
+      // `Module._load` runs it: no names are read ahead, so what it requires has it as its parent.
+      const required = resolved.kind === 'cjs' && requiredMain(pendingMain, resolved.id);
+      // Its throw rejects: `onThrow` has told it, and the turn's ticks run before its promise jobs.
+      const loaded = required
+        ? new Promise<NamespaceBox>((done) =>
+            done(boxNamespace({ default: importedRun(resolved)() })),
+          )
+        : deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);
@@ -722,16 +744,7 @@ function createModuleLoaderCore(
     },
     importNodeEvalModule(source) {
       importStarted();
-      const cwd = getProcessCwd();
-      // Not the process's main: `import.meta.main` is false, as Node's.
-      const resolved: ResolvedModule = {
-        id: joinPath(cwd, '[eval1]'),
-        // Node resolves the name against the directory's URL: its brackets stay.
-        url: `${fileURLFromResolvedPath(joinPath(cwd, '-')).href.slice(0, -1)}[eval1]`,
-        kind: 'esm',
-        source: source.replace(/^#!.*/, ''),
-        packageRoot: null,
-      };
+      const resolved = nodeEvalModule(source, getProcessCwd());
       // As a file's: the preloads' ticks are ahead of the module.
       const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
       const settled = trackEsmEntry(resolved);

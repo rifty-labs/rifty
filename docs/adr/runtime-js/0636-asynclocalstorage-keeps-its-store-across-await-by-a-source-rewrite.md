@@ -22,7 +22,8 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    current frame (`null`: none).
 2. **The rewrite.** The loader wraps each `await`, `for await`, `await using`, async generator
    `yield`, async `return` and the `catch`/`finally` after a suspension (forms:
-   `module-loader/async-context-rewrite.ts`). Insertions only: no line moves, no promise job is added.
+   `module-loader/async-context-rewrite.ts`). Insertions only: no line moves, no promise job is added (one is, for an `await using b = null`
+   after another in its block).
    It runs for every module, whether or not anything uses `node:async_hooks`: a module loaded before
    the first `AsyncLocalStorage` must keep its caller's store too.
    Between jobs the cell is empty: a function that has resumed runs in a job of its own and clears
@@ -77,13 +78,18 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | a server's `'close'` | the last exchange to end, or the caller of `close()` when no connection is open; nobody while one is: an answer being written or just given, an upgraded socket, one of a raw `net.Server` | none |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
 | a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
-| an uncaught error: `uncaughtException`, its monitor, a capture callback, the report, a fatal's `'exit'` | the innermost callback rifty called that the error left (`runInFrame`): its report runs in that frame (`runReport`), nothing else does. A callback run for a caller that may catch (Node's `runInAsyncScope`: a queued request given its socket) is that caller's throw. Forgotten when the error is caught, the next callback starts or the job ends (2026-12-27) | a program that made a domain: no store. An unhandled rejection: no store. A callback that called `enterWith` itself: what it entered, where Node takes that back first (`queueMicrotask`, an `http` response) |
+| an uncaught error: `uncaughtException`, its monitor, a capture callback, the report, a fatal's `'exit'` | the innermost callback rifty called that the error left (`runInFrame`): its report runs in that frame (`runReport`), nothing else does. A callback run for a caller that may catch (Node's `runInAsyncScope`: a queued request given its socket) is that caller's throw. Forgotten when the error is caught, the next callback starts or the job ends (2026-12-27) | a program that made a domain: no store. A callback that called `enterWith` itself: what it entered, where Node takes that back first (`queueMicrotask`, an `http` response) |
+| an unhandled rejection: `unhandledRejection`, and what follows it (2026-12-27) | the promise, for those of `then`, `reject`, `all`, `race`, `any`, `try`, `fs.promises`; an async function's own nothing can name before its caller, so its body is in a `catch` that notes the frame by the reason and throws on. A reason has one frame and a count of rejections nobody took. A rejection somebody took lowers the count, once over the job that made it: who resumes before waited for another promise. At 0 the note goes, so an error passed on starts anew; another frame before that, and the reason has none from then on. Told before the function goes on: in a `catch` around a `try` with a `finally` or a pattern, and around a `for await` body | a promise an async function returns after a suspension (§Alternatives), a `reject` the program holds (`new Promise`, `withResolvers`), a primitive an async function threw, a throw in its parameters, the isolate host (V8 there hands out a copy of the reason, no promise), a promise resolved with itself, a program that made a domain, any async function's once one left unrewritten ran: no store. One error object that several stores fail with: mostly no store, for that object from then on; it may be the other's (§Alternatives). A promise the engine waits for itself (`Array.fromAsync`, `disposeAsync()`, an async generator's `return()`): that promise's store |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
 
-A form of the source where no insertion fits (`await using a = x, b = y`: `y` may throw; a body no block
-can hold) leaves the whole function unrewritten: no store after its `await`, as before this ADR.
+A form of the source where no insertion fits (`for (await using a = x;;)`; a body no block can hold)
+leaves the whole function unrewritten: no store after its `await`, as before this ADR. What it catches
+or throws on is not seen either, so its call ends the notes by reason until the program ends: no store,
+never another's. None in 3 480 files with `async` of Next, Sentry, undici, OpenTelemetry, drizzle-kit,
+Vitest and others (2026-12-28). `await using a = x, b = y`, what esbuild 0.28 `--minify --target=esnext`
+makes of two, becomes a declaration each.
 
 ## Alternatives
 
@@ -95,6 +101,24 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   only a promise with one reaction, so the `at async` frames go.
 - Compile async functions to generators: moves lines, changes `toString`, stacks and job order.
 - Wait for native `AsyncContext`: no date, and a silent wrong answer until then.
+- For an unhandled rejection, never another's store (2026-12-27). Declared instead: where several stores
+  fail with one error object, the handler may read another of them (random programs that share one: 0.1–0.4 %
+  of the told rejections where the program calls `reject` itself, else 7 in 600 000 programs,
+  0.04 % where a function returns a promise after a suspension); with a new
+  error for each failure, none, but where the engine waits for another store's promise by itself.
+  rifty sees that a rejection was taken, not whose promise it was; and two stores
+  of one reason are also what a new error passed out of a nested `als.run` looks like. So both rules lose
+  the store of new errors, the common case:
+  - a second store for a reason, and it has none for good: read through, not built. Every error that leaves a
+    nested `run`, as under a tracer, would have none;
+  - only what is taken in the job right after counts as taken: built, dropped. New errors lost the store in
+    7 % of 30 000 random programs, and shared ones still read another's.
+- The store of a promise an async function returns after a suspension: built twice, dropped (2026-12-28).
+  Such a function may return its own promise, which Node rejects (`Chaining cycle detected`), so the engine
+  must get it as it is, not a `then` of rifty's. Known by the job in which the engine calls `then` of it, it
+  read right in 100 000 random programs; but for the function's own promise the engine makes no call, and
+  another run's `finally` or `Promise.all` in that job, whose functions look like the engine's, lost its store
+  or read this one's.
 
 ## Consequences
 
@@ -112,6 +136,13 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
   undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Gzip, over `main` with #1040:
   generic client 481 384 → 491 804 B, start set and runner 548 708 → 558 681 B.
+- (-) Noting an async function's rejection (2026-12-27; Node 24, best of 75 runs of 20 000): without a
+  store no difference for a call that returns, +0.1 µs for one that throws; with one `await` none,
+  `return promise` +30 ns, after an `await` none, a throw +0.45 µs. Text +0.6 %
+  (Next 16.5.3 `dist/server` + 24 KB, undici + 1.6 KB), its compilation no difference.
+- (-) DevTools set to pause on uncaught exceptions stops at the end of the async function that threw, not
+  at its `throw`: the note's `catch` throws on. A breakpoint, pause on caught exceptions, stacks and
+  source maps are as before it.
 - (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
   `return await f()`). It must reject only where the program awaits it, so the operand overflows before
   its helper can (`room`: V8 checks the stack for a function's whole frame at its entry), and the

@@ -46,7 +46,6 @@ export type EsmFactory = (
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,
-  rebuild: () => void,
   assetPath: (s: string) => string,
   routedFunction: FunctionConstructor,
   topLevelAwait: (site: number, value?: unknown) => unknown,

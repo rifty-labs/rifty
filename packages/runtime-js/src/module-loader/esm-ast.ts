@@ -30,7 +30,6 @@ import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 export type {
   LinkedExports,
   LinkedImportBinding,
-  LinkedImportRequirement,
   LinkedLocalExport,
   LinkedNamedReexport,
   LinkedNamespaceReexport,
@@ -74,7 +73,6 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
     dynamicImport: names.sourceWord('import'),
     importStatic: names.unique('__importStatic'),
     slots: names.unique('__slots'),
-    rebuildExports: names.unique('__rebuildExports'),
     assetPath: names.unique('__assetPath'),
     runtimeObject: names.unique(RUNTIME_OBJECT_BINDING),
     topLevelAwait: names.unique('__tla'),
@@ -120,6 +118,8 @@ export function renderEsmTransform(source: string, plan: EsmTransformPlan): Tran
   const applied = applyEdits(source, plan.producers);
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);
+  if (plan.asyncContext)
+    installMark(source, [{ start: 0, end: 0, open: plan.asyncContext[0], close: '' }]);
   return {
     body: applied.body,
     columnShifts: applied.columnShifts,

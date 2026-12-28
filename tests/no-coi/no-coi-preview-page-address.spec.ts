@@ -5,6 +5,7 @@ import {
   pageAddressFiles,
   proveBlankClaimsNothing,
   proveBlockedScript,
+  proveEvidenceIsSpent,
   proveFirstRequest,
   proveForgeryFails,
   proveForms,
@@ -12,6 +13,7 @@ import {
   proveFramesAtOnce,
   proveFramework,
   proveHostKeepsItsOwn,
+  proveLateAddresses,
   proveLinkMenu,
   proveLoadingFrames,
   proveNavigations,
@@ -121,6 +123,8 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url));
     await test.step('frames at once', () => proveFramesAtOnce(page, url));
     await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
+    await test.step('late addresses', () => proveLateAddresses(page, url));
+    await test.step('evidence is spent', () => proveEvidenceIsSpent(page, url));
     await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));

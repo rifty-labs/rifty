@@ -6,26 +6,34 @@ const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
 const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
-const LEAVE = '\\}finally\\{ªc\\.x\\}';
+const TELL = 'catch\\(ªe\\)\\{throw ªc\\.t\\(ªe\\)\\}';
+const LEAVE = '\\}catch\\(ªe\\)\\{throw ªc?\\.o\\(ªe\\)\\}(?:finally\\{ªc\\.x\\})?';
+const THROWS = 'try\\{\\/\\*ª\\*\\/';
 const STATE = 'const ªc=new ª\\.[sg];try\\{';
 const INSERTED = new RegExp(
   [
     ' new\\(ª\\.w\\)\\(void 0,ªc,1\\)\\.ª',
-    ' (?:new\\(ª\\.w\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
+    ' (?:new\\(ª\\.[wq]\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
     '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:\\/\\*ª\\*\\/\\()?',
     `\\)\\/\\*ª\\*\\/(?:${DONE}|${TEXT})`,
     `\\/\\*ª\\*\\/${DONE}`,
     TEXT,
     `${DONE}(?:\\/\\*ª\\*\\/\\))?`,
-    `\\{\\/\\*ª\\*\\/${RECOVER};try\\{`,
-    '\\}finally\\{ªc\\.p\\}\\}',
-    `(?:\\}\\/\\*ª\\*\\/)?finally\\{${RECOVER}\\}\\}`,
+    '\\{\\/\\*ª\\*\\/ªc\\.b;try\\{',
+    '\\{ \\/\\*ª\\*\\/try',
+    `\\}${TELL}finally\\{ªc\\.p\\}\\}`,
+    `(?:ªc\\.b\\}\\/\\*ª\\*\\/)?finally\\{${RECOVER}\\}\\}`,
     `${RECOVER};`,
-    `;using ${GUARD};`,
-    `\\{${STATE}return\\(`,
+    '\\(ªe\\/\\*ª\\*\\/\\)',
+    'ªc\\.d\\([^)]*\\);',
+    `;using ${GUARD};(?:\\/\\*ª(,)\\*\\/)?`,
+    'await using \\/\\*ª\\*\\/',
+    ';?ª\\.u;',
+    `\\{(?:${STATE}|${THROWS})return\\/\\*ª\\*\\/\\(`,
     `\\)\\/\\*ª\\*\\/${LEAVE}\\}`,
     LEAVE,
-    `;?${STATE}\\/\\*ª\\*\\/`,
+    `(?:\\}\\/\\*ª\\*\\/)?${TELL}\\}?`,
+    `;?(?:${STATE}\\/\\*ª\\*\\/|${THROWS})`,
     '\\{\\/\\*ª\\*\\/(?:try(?:\\{\\/\\*ª\\*\\/)?)?',
     'ª\\.t\\((PromisePrototypeThen)\\)',
   ]
@@ -54,7 +62,7 @@ const { apply } = Reflect;
 const { replace, includes } = String.prototype;
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
-  return apply(replace, text, [INSERTED, '$1']) as string;
+  return apply(replace, text, [INSERTED, '$1$2']) as string;
 }
 
 /** A function's own text back. */
