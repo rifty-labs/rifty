@@ -714,14 +714,18 @@ require('node:http').createServer((q, s) => {
       });
       // The child as the stop leaves it: read until it has heard the end, short of the dead
       // program's try.
-      let atStop: { heard: string[] };
+      // Its input's end and the IPC's come on two channels, in either order (Node's two fds too).
+      let atStop: { heard: string[]; inputEnded: boolean };
       do {
         const from = told.length;
         await client.runtime.eval(
           `console.log(await (await fetch('http://127.0.0.1:${side}/')).text())`,
         );
         atStop = JSON.parse(told.slice(from).join(''));
-      } while (!atStop.heard.includes('disconnect') && Date.now() < at + 1200);
+      } while (
+        !(atStop.heard.includes('disconnect') && atStop.inputEnded) &&
+        Date.now() < at + 1200
+      );
       kept.atStop = atStop;
       kept.readBeforeTry = Date.now() < at + 1500;
       Object.assign(globalThis, { kept });
