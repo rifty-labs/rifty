@@ -19,6 +19,9 @@ import { setTimes } from './fs-times.ts';
 import { newGlob } from './node-glob/index.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
+// A program may put a clock of its own over it later.
+const { now } = Date;
+
 const MODES = 'only path-based chown of the guest account is supported';
 const refuse = (name: string, why?: string) =>
   ({
@@ -138,7 +141,7 @@ export function globSync(pattern: unknown, options?: unknown): unknown[] {
 export function _toUnixTimestamp(time: unknown, name = 'time'): number {
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
   if (typeof time === 'string' && +time == (time as unknown as number)) return +time;
-  if (typeof time === 'number' && Number.isFinite(time)) return time < 0 ? Date.now() / 1000 : time;
+  if (typeof time === 'number' && Number.isFinite(time)) return time < 0 ? now() / 1000 : time;
   if (time instanceof Date) return time.getTime() / 1000;
   throw invalidArgType(`"${name}" argument`, 'an instance of Date or an Time in seconds', time);
 }

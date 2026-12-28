@@ -1,0 +1,1 @@
+- A command's abort is seen while the program has a fake clock in place of its timers.

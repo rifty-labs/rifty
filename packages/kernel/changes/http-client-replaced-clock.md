@@ -1,0 +1,1 @@
+- A child process reports its end while the program has a fake `queueMicrotask` in place.

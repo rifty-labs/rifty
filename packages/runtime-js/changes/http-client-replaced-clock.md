@@ -1,1 +1,2 @@
-- `installTimerGlobals` keeps the timers it installs for `node:http` and `node:net`: a program's fake clock no longer stops them.
+- `child_process` (`exec`, `timeout`, exit events), `fs.watch`, `fs.watchFile`, `fs` streams and `fs.utimes` work while a program has a fake clock (sinon, jest) in place of its timers, `queueMicrotask` or `Date`, as in Node: a callback never came, or a file got the fake time.
+- `installTimerGlobals` keeps the timers it installs for the built-in modules.

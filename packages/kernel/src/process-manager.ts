@@ -12,6 +12,7 @@
  */
 
 import { type SignalName, retireEventEmitterListeners } from '@riftydev/io';
+import { queueMicrotask } from '@riftydev/io/internal';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';

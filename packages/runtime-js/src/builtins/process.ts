@@ -8,7 +8,7 @@
  * WASI realms leave `then` native) are `next-tick.ts`'s.
  */
 import { type SignalName, browserGlobals, endSockets, unpooledFromString } from '@riftydev/io';
-import { runInFrame } from '@riftydev/io/internal';
+import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,

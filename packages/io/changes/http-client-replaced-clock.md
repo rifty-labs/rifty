@@ -1,1 +1,2 @@
+- `node:stream` keeps its own `queueMicrotask` when a program replaces the global one.
 - Internal: `keepTimers` and the program's timers as installed, for modules that Node gives timers of their own.

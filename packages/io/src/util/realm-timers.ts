@@ -1,9 +1,10 @@
+import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
 /**
  * The program's timers as `installTimerGlobals` put them: they hold its process and end with it.
  * Node's own modules keep theirs when a program (a test's fake clock) replaces those of the global or
  * of `node:timers`. Without a program's timers in the realm: the global's, whatever they are now.
  */
-import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
+import { asyncContext, bindFrame, enqueueMicrotask } from './async-context.ts';
 
 const KEY = Symbol.for('rifty.io.timers.v1');
 type Timers = Pick<
@@ -11,7 +12,8 @@ type Timers = Pick<
   'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval' | 'setImmediate'
 >;
 
-export function keepTimers(timers: Timers): void {
+/** `undefined`: as before the installation, for a test that ends its program. */
+export function keepTimers(timers: Timers | undefined): void {
   openRealmRecord()[KEY] = timers;
 }
 
@@ -28,3 +30,6 @@ export const clearInterval: typeof globalThis.clearInterval = (timer) =>
 /** None in a realm of the browser's own, which has no `setImmediate`. */
 export const keptSetImmediate = (): typeof globalThis.setImmediate | undefined =>
   kept()?.setImmediate;
+/** As the global's: the job runs in the async context of the call. */
+export const queueMicrotask = (run: () => void): void =>
+  enqueueMicrotask(asyncContext.active ? bindFrame(run) : run);

@@ -22,6 +22,7 @@ export {
   clearTimeout,
   keepTimers,
   keptSetImmediate,
+  queueMicrotask,
   setInterval,
   setTimeout,
 } from './realm-timers.ts';
