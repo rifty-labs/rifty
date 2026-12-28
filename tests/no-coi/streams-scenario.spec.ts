@@ -50,8 +50,6 @@ interface SdkPin extends Pin {
 
 /**
  * Today's outcome, measured on main d19d891b9: whole stderr under `browserMasks`. A guard has none.
- * A throw from an async task fails the run (exit code null; backlog
- * distribution/no-coi-command-unhandled-rejection-exit).
  */
 const PINS: Readonly<Record<string, SdkPin>> = {
   'm10-abort-order-leak': {

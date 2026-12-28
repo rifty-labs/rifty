@@ -357,7 +357,8 @@ describe('worker_threads Worker keepalive holds (ADR-0446)', () => {
 
           expect({ events, reported: report.reported.length }).toEqual({
             events: ['owner-exit:1'],
-            reported: 1,
+            // The process prints its report itself.
+            reported: 0,
           });
           await started.worker.terminate();
         });

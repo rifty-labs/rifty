@@ -15,6 +15,7 @@ import {
   shellCommandExitCode,
   signalName,
 } from '@riftydev/io/internal/primitives';
+import type { LineReader } from '../fds.ts';
 import type {
   CommandContext,
   ForegroundSignals,
@@ -200,7 +201,7 @@ function mortal(
     new Promise((resolve, reject) => {
       const end = (): void => resolve(0);
       cut.addEventListener('abort', end, { once: true });
-      const { stdin } = ctx;
+      const stdin: (StdinReader & Partial<LineReader>) | undefined = ctx.stdin;
       const read: StdinReader['read'] = async (signal, length) => {
         const either = eitherSignal(signal!, cut);
         try {
@@ -216,7 +217,11 @@ function mortal(
         stderr: until(ctx.stderr),
         ...(stdin && {
           stdin: interruptible(
-            { read, ...(stdin.ready && { ready: () => stdin.ready!() }) },
+            {
+              read,
+              ...(stdin.ready && { ready: () => stdin.ready!() }),
+              ...(stdin.giveBack && { giveBack: stdin.giveBack }),
+            },
             ctx.signal!,
           ),
         }),

@@ -17,7 +17,7 @@ import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/intern
 import { nodeFetch } from '../../../packages/runtime-js/src/worker-realm.ts';
 import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
-import { watchOpenPorts } from '../../../packages/workbench/src/workers/port-watch.ts';
+import { watchPorts } from '../../../packages/workbench/src/workers/port-watch.ts';
 
 installNoCoiChildWorker({
   builtins: [
@@ -34,7 +34,7 @@ installNoCoiChildWorker({
   installRegistry: installHttpRegistry,
   fetch: nodeFetch,
   portsHoldLoop,
-  watchPorts: (tell) => watchOpenPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
+  watchPorts: (tell) => watchPorts({ listPorts, subscribe: onRegistryChange, post: tell }),
   prepareTwins: async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'

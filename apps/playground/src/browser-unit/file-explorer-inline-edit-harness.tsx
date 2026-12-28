@@ -11,7 +11,7 @@ export function mountFileExplorerInlineEditHarness(
     readonly mutations?: Partial<FileExplorerMutations>;
     readonly onNotify?: (message: string, tone: 'error' | 'success') => void;
   } = {},
-): void {
+): FileExplorerMutations {
   const enc = new TextEncoder();
   const entries = new Map<string, Entry>([
     ['/workspace', { isDirectory: true }],
@@ -62,10 +62,16 @@ export function mountFileExplorerInlineEditHarness(
     },
   };
 
-  const mutations: FileExplorerMutations = {
-    createFile: async () => {},
-    createDir: async () => {},
-    deletePath: async () => {},
+  const own: FileExplorerMutations = {
+    createFile: async (path) => {
+      entries.set(path, { isDirectory: false, data: enc.encode('') });
+    },
+    createDir: async (path) => {
+      entries.set(path, { isDirectory: true });
+    },
+    deletePath: async (path) => {
+      entries.delete(path);
+    },
     renameMany: async () => {},
     copyTree: async () => {},
     writeFile: async () => {},
@@ -76,7 +82,6 @@ export function mountFileExplorerInlineEditHarness(
       entries.delete(from);
       entries.set(to, entry);
     },
-    ...options.mutations,
   };
 
   render(
@@ -85,11 +90,12 @@ export function mountFileExplorerInlineEditHarness(
         root: '/workspace',
         visible: true,
         vfs,
-        mutations,
+        mutations: { ...own, ...options.mutations },
         onOpenFile: () => {},
         onOpenLater: () => () => {},
         onNotify: options.onNotify,
       }),
     root,
   );
+  return own;
 }

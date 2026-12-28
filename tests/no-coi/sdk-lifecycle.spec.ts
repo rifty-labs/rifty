@@ -145,7 +145,7 @@ for (const startupTimeoutMs of [5000, 60000]) {
   });
 }
 
-test('root discriminator identifies real run/fs/install overlap and restart-busy', async ({
+test('root discriminator identifies real run/install overlap and restart-busy, files go on', async ({
   page,
 }) => {
   await page.goto('/no-coi-harness.html');
@@ -178,15 +178,12 @@ test('root discriminator identifies real run/fs/install overlap and restart-busy
         }),
       ]);
       const overlap = await project.run('echo forbidden-overlap').completion;
-      const file = await project.fs.writeFile('forbidden.txt', 'bad').then(() => 'written', kind);
+      const file = await project.fs.writeFile('beside.txt', 'kept').then(() => 'written', kind);
       const install = await sandbox.toolchain
         .install({ cwd: '/probe', registryUrl: '/not-fetched' })
         .then(() => 'installed', kind);
       await active.stop();
-      const notWritten = await project.fs.readFile('forbidden.txt', 'utf8').then(
-        () => false,
-        (error: { code?: string }) => error.code === 'ENOENT',
-      );
+      const beside = await project.fs.readFile('beside.txt', 'utf8');
       let opened!: () => void;
       let release!: () => void;
       const opening = new Promise<void>((resolve) => {
@@ -211,7 +208,7 @@ test('root discriminator identifies real run/fs/install overlap and restart-busy
         file,
         install,
         restart,
-        notWritten,
+        beside,
         unrelated: kind(new Error('ordinary')),
         prototype: kind({ name: 'toString' }),
       };
@@ -221,10 +218,10 @@ test('root discriminator identifies real run/fs/install overlap and restart-busy
   }, root);
   expect(value).toEqual({
     run: 'busy',
-    file: 'busy',
+    file: 'written',
     install: 'busy',
     restart: 'restart-busy',
-    notWritten: true,
+    beside: 'kept',
     unrelated: undefined,
     prototype: undefined,
   });

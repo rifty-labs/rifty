@@ -39,19 +39,24 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
   const observed = await page.evaluate(
     async ({ root, files, programs, run, suiteRoot }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
-        toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        },
-      });
+      const open = () =>
+        createSandbox({
+          storage: { persistence: 'ephemeral' }, // two sandboxes, and OPFS has one writer
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+      const sandbox = await open();
+      // Commands of a sandbox share a realm, and test-event-emitter-prepend.js deletes a method.
+      const own = await open();
       try {
         for (const [path, content] of files)
           await sandbox.fs.writeFile(`${suiteRoot}/${path}`, content);
-        for (const [name, code] of programs) await sandbox.fs.writeFile(`/rows/${name}.cjs`, code);
+        for (const [name, code] of programs) await own.fs.writeFile(`/rows/${name}.cjs`, code);
         const suite = sandbox.project({ root: suiteRoot });
-        const rows = sandbox.project({ root: '/rows' });
+        const rows = own.project({ root: '/rows' });
         const out: Record<string, { stdout: string; stderr: string; exitCode: number | null }> = {};
         for (const file of run) {
           const done = await suite.run(`node parallel/${file}`).completion;
@@ -72,6 +77,7 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
         return out;
       } finally {
         sandbox.dispose();
+        own.dispose();
       }
     },
     { root, files, programs: [...programs, ...extra], run: RUN, suiteRoot: SUITE_ROOT },

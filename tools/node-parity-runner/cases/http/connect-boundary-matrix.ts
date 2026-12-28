@@ -224,13 +224,6 @@ export const DECLARED: Readonly<Record<string, { why: string; rifty: string }>> 
           rifty: absent('require(...).createSecureContext'),
         },
       ],
-      [
-        `boundary/http/${p}/blockList=valid`,
-        {
-          why: "rifty's net has no BlockList",
-          rifty: 'THROW TypeError: ctx.net.BlockList is not a constructor',
-        },
-      ],
     ]),
   ),
 };

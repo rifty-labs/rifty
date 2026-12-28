@@ -304,6 +304,7 @@ export const STAGES = {
     'check:node-glob-drift',
     'check:node-assert-drift',
     'check:node-domain-drift',
+    'check:node-sockets-drift',
     'check:npm-arborist-drift',
     'check:npm-image-pin', // ADR-0684: the loader's analysis rides the image
     'check:zlib-wasm-drift',
@@ -392,6 +393,7 @@ export const PROCESS_BLIND = new Set([
   'check:node-glob-drift',
   'check:node-assert-drift',
   'check:node-domain-drift',
+  'check:node-sockets-drift',
   'check:npm-arborist-drift',
   'check:npm-image-pin',
   'check:zlib-wasm-drift',

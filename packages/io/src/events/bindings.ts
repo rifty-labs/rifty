@@ -120,8 +120,8 @@ const hostEventTarget = (host: Host): NodeEventTarget => ({
 
 /**
  * What `AsyncResource` reads of Node's `internal/async_hooks`: the one hook there can be is
- * `node:domain`'s (no `createHook`, backlog runtime-js/async-hooks-silent-stubs). Its ids print as 0;
- * `asyncId()`/`triggerAsyncId()` throw by name (`util/async-resource.ts`).
+ * `node:domain`'s (no `createHook`, backlog runtime-js/async-hooks-silent-stubs). `triggerAsyncId()`
+ * throws by name (`util/async-resource.ts`).
  */
 const asyncHooksBinding = (): Mod => {
   const call =
@@ -136,7 +136,7 @@ const asyncHooksBinding = (): Mod => {
       async_id_symbol: P().Symbol('async_id_symbol'),
       trigger_async_id_symbol: P().Symbol('trigger_async_id_symbol'),
     },
-    newAsyncId: call('id'),
+    newAsyncId: () => ++asyncContext.id,
     getDefaultTriggerAsyncId: (): number => 0,
     emitInit: call('init'),
     emitBefore: call('before'),
