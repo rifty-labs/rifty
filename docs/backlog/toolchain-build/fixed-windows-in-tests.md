@@ -25,7 +25,6 @@ P = `tools/node-parity-runner/cases`, B = `tests/browser-unit`, N = `tests/no-co
 
 | row | window | measured |
 |---|---|---|
-| P/`http/server-whole-reply-unended`, "a file" | the file's `end()` against the client that leaves | Node alone, 10 at once: `finish, close` 110, `close` 10 of 120; red once in a full run, 0 of 5 alone |
 | B/`fixtures/receive-message-programs`:290 | 60 ms turn | green at /10 (2 of 2), red at /40: the order "held, then timeout" |
 | P/`net/path-socket-flow`:64, P/`fetch/loopback-failures`:45 | | red only at /50, on Node |
 | P/`net/path-socket-edges`, "held write" | 160 ms over a 60 ms timer | green in every run with blocks, Node and rifty |
