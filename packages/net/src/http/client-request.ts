@@ -29,6 +29,7 @@ import {
   onSocket,
   parserOnIncomingClient,
   responseComplete,
+  socketErrorListener,
   transportExchange,
 } from './client-connection.ts';
 import {
@@ -65,10 +66,10 @@ import {
 } from './client-transport.ts';
 import { HeldWrites, type RequestOutput, type Told, hasBody, sendsChunks } from './held-writes.ts';
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
-import { carriesBytes, httpParser } from './own-socket.ts';
+import { httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { IncomingMessageFromFetch } from './request.ts';
-import { Socket } from './socket.ts';
+import { Socket, carriesBytes } from './socket.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
 const HIGH_WATER_MARK = 64 * 1024;
@@ -211,10 +212,7 @@ export class ClientRequest extends EventEmitter {
     });
     startRequest(this, agent, init.agent.options);
     // Node: a head with `Expect` goes out at once, its body when the answer has come. After the agent, which may add to it.
-    const expect = this.#wire
-      ? this.#wire.some(([name]) => name.toLowerCase() === 'expect')
-      : this.#headers.get('expect');
-    if (expect) {
+    if (this.#sends('expect')) {
       this.#renderHeaders();
       if (!this.#own) this.#sendHead();
     }
@@ -257,10 +255,19 @@ export class ClientRequest extends EventEmitter {
     return { socket, refusal };
   }
 
-  /** A connection to the server the request names, unused: its exchange goes there without bytes. */
+  #sends(header: string): boolean {
+    if (!this.#wire) return !!this.#headers.get(header);
+    return this.#wire.some(([name]) => name.toLowerCase() === header);
+  }
+
+  /**
+   * A connection to the server the request names, unused: its exchange goes there without bytes. An
+   * upgrade over the program's own needs them: it goes on with this very socket.
+   */
   #reaches(socket: unknown): boolean {
+    if (this.#minted || !(socket instanceof Socket && socket.free)) return false;
     const local = this.protocol === 'http:' && isLoopbackHost(this.host);
-    return local && !this.#minted && socket instanceof Socket && socket.free;
+    return socket.minted || (local && !this.#sends('upgrade'));
   }
 
   /** The program gave a socket the platform did not open for this request. */
@@ -281,12 +288,15 @@ export class ClientRequest extends EventEmitter {
   /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
-      if (socket instanceof Socket && socket === this.#minted) return;
+      if (socket instanceof Socket) {
+        if (socket === this.#minted) return;
+        if (socket.unasked) return void socket.unasked(this, socketErrorListener);
+      }
       if (this.#isOwn(socket)) return void this.#carry(socket);
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
       if (socket instanceof ClientSocket && !this.#minted) {
-        const given = this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
+        const given = this.#mint(undefined, undefined, 'secureConnecting' in socket, socket);
         return void onSocket(this, socket, given.refusal);
       }
       return void onSocket(this, socket as ClientSocket);

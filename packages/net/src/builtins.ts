@@ -19,7 +19,7 @@ import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
 import { connectOptions } from './http/socket-peer.ts';
-import { Socket } from './http/socket.ts';
+import { Socket, replaced, theirSocket } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { handleNames, registrations, startProgram } from './port-registrations.ts';
@@ -51,12 +51,14 @@ export const netBuiltins: BuiltinGroup = {
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
-    registerHttpExchange(exchangeHttp);
+    registerHttpExchange(exchangeHttp, (url) =>
+      replaced() ? httpParser().over(url, theirSocket) : undefined,
+    );
     registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
-        ? connectHttp(options, true)
+        ? (theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true))
         : Socket.open(options, true, args.at(-1));
     });
   },

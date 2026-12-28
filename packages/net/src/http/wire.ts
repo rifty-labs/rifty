@@ -7,6 +7,7 @@
 import type { Buffer, Duplex } from '@riftydev/io';
 import type { ServedRequest } from '../port-registrations.ts';
 import type { SocketPeer } from './connect-options.ts';
+import type { Handshake } from './open-upgrade.ts';
 
 type Pair = readonly [name: string, value: string];
 
@@ -26,6 +27,8 @@ export interface Line {
   /** Of the peer. */
   readonly authority: URL;
   readonly send: (request: WireRequest) => Promise<Response>;
+  /** A WebSocket handshake; `open-upgrade.ts` tells what it answers. */
+  readonly upgrade: (asked: Handshake) => Promise<Response | undefined>;
   /** The connection was lost: with its error, or as the server's FIN without one. */
   readonly lost: (error: unknown) => Error | undefined;
   readonly refusal: (feature: string) => Error;
@@ -74,6 +77,8 @@ interface Head {
   readonly headers: readonly Pair[];
   readonly close: boolean;
   readonly body: boolean;
+  /** What follows it is no request. */
+  readonly upgrade: boolean;
 }
 
 const tokens = (value: string): string[] =>
@@ -233,7 +238,12 @@ class Decoder {
         throw refusal('host');
     }
     const connection = tokens(all('connection').join());
-    if (all('upgrade').length || connection.includes('upgrade')) throw refusal('upgrade');
+    const to = all('upgrade').join().toLowerCase();
+    const upgrade = to !== '' && connection.includes('upgrade');
+    // Half of it is a plain request, and the browser would drop that half.
+    const half = !upgrade && (to !== '' || connection.includes('upgrade'));
+    if (upgrade ? method !== 'GET' || to !== 'websocket' : half && kind !== 'loopback')
+      throw refusal('upgrade');
     if (all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
@@ -261,6 +271,7 @@ class Decoder {
           : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
       close: connection.includes('close'),
       body,
+      upgrade,
     };
   }
 }
@@ -373,6 +384,8 @@ export class Wire {
   /** The stream asked for more since it was last given something. */
   #wanted = false;
   #resume: (() => void) | undefined;
+  /** The WebSocket the connection became: bytes go through as they are. */
+  #tunnel: Duplex | undefined;
 
   constructor(line: Line, tools: WireTools) {
     this.#line = line;
@@ -390,6 +403,12 @@ export class Wire {
   async write(chunk: Buffer): Promise<void> {
     const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
+    const tunnel = this.#tunnel;
+    if (tunnel)
+      return new Promise((resolve, reject) => {
+        activity();
+        tunnel.write(this.#tools.copy(chunk), (error) => (error ? reject(error) : resolve()));
+      });
     // What arrives starts the server's wait again.
     if (this.#due === 'next') this.#due = undefined;
     if (this.#due === 'fin') {
@@ -442,6 +461,7 @@ export class Wire {
   final(done: (error?: Error) => void): void {
     const { refusal, served } = this.#line;
     this.#ended = true;
+    if (this.#tunnel) return void this.#tunnel.end(done);
     this.#tools.turn(() => {
       // A server may answer before it has the whole of an upload.
       const answered = this.#shut || this.#uploading?.known;
@@ -459,6 +479,7 @@ export class Wire {
 
   read(): void {
     this.#wanted = true;
+    this.#tunnel?.resume();
     this.#resume?.();
     this.#settle();
   }
@@ -467,13 +488,14 @@ export class Wire {
     this.#unwatch();
     clearTimeout(this.#timer);
     this.#abort();
+    this.#tunnel?.destroy();
     this.#resume?.();
   }
 
   /** The one place that decides what comes next: the server's FIN, the end of a wait, or nothing. */
   #settle(inTurn = false): void {
     const { socket, refusal, http } = this.#line;
-    if (socket.destroyed || this.#due === 'fin') return;
+    if (socket.destroyed || this.#due === 'fin' || this.#tunnel) return;
     let due: Due | undefined;
     if (this.#exchange) due = undefined;
     else if (this.#shut || this.#ended) due = 'fin';
@@ -535,7 +557,9 @@ export class Wire {
     const { socket, send, lost } = this.#line;
     const body = exchange.body();
     try {
-      const response = await send({ method, path, headers, body, signal });
+      const refused = head.upgrade ? await this.#upgrade(head, signal) : undefined;
+      if (refused === null) return;
+      const response = refused ?? (await send({ method, path, headers, body, signal }));
       exchange.answered();
       if (socket.destroyed) await response.body?.cancel();
       else await this.#answer(exchange, response);
@@ -545,6 +569,48 @@ export class Wire {
       if (reason) await this.#turn(() => socket.destroy(reason));
       else await this.#broken(exchange);
     }
+  }
+
+  /** `client-upgrade.ts` speaks to a request; this socket's program reads the bytes. `null`: upgraded. */
+  #upgrade(head: Head, signal: AbortSignal): Promise<Response | undefined | null> {
+    const { method, path, headers } = head;
+    return new Promise((resolve, onFailure) => {
+      this.#line
+        .upgrade({
+          url: this.#line.authority.origin + path,
+          headers: Object.fromEntries(headers.map(([name, value]) => [name.toLowerCase(), value])),
+          method,
+          sent: headers,
+          signal,
+          onFailure,
+          onUpgrade: (response, tunnel) => {
+            const { statusMessage, rawHeaders } = response as {
+              statusMessage: string;
+              rawHeaders: string[];
+            };
+            let head = `HTTP/1.1 101 ${statusMessage}`;
+            for (const [i, part] of rawHeaders.entries()) head += (i % 2 ? ': ' : '\r\n') + part;
+            resolve(null);
+            if (this.#line.socket.destroyed) tunnel.destroy();
+            else void this.#turn(() => this.#become(`${head}\r\n\r\n`, tunnel));
+          },
+        })
+        .then(resolve, onFailure);
+    });
+  }
+
+  #become(head: string, tunnel: Duplex): void {
+    const { socket, activity } = this.#line;
+    this.#tunnel = tunnel;
+    this.#exchange = undefined;
+    socket.push(this.#tools.bytes(head));
+    tunnel.on('data', (chunk) => {
+      activity();
+      if (!socket.push(chunk)) tunnel.pause();
+    });
+    tunnel.on('end', () => this.#tools.peerEOF(socket));
+    tunnel.on('error', (error) => socket.destroy(error as Error));
+    tunnel.on('close', () => this.#tools.later(() => socket.destroy()));
   }
 
   async #answer(exchange: Exchange, response: Response): Promise<void> {

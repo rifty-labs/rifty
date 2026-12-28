@@ -48,6 +48,17 @@ export type HttpExchangeAnswer = Pick<Response, 'status' | 'statusText' | 'heade
 export type HttpExchange = (request: HttpExchangeRequest) => Promise<HttpExchangeAnswer>;
 
 export let httpExchange: HttpExchange | undefined;
-export function registerHttpExchange(exchange: HttpExchange): void {
+/** While a program's own `net.Socket.prototype.connect` is in place: over the sockets it takes, else by `untaken`. */
+export interface HttpExchangeOver {
+  (request: HttpExchangeRequest, untaken: HttpExchange): Promise<HttpExchangeAnswer>;
+  /** It took the first one. */
+  readonly taken: Promise<boolean>;
+  /** Closes the first one if no request came for it. */
+  drop(): void;
+}
+/** For a `fetch`. */
+export let exchangeOver: ((url: URL) => HttpExchangeOver | undefined) | undefined;
+export function registerHttpExchange(exchange: HttpExchange, over?: typeof exchangeOver): void {
   httpExchange = exchange;
+  exchangeOver = over;
 }

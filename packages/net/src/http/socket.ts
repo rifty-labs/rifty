@@ -15,12 +15,9 @@ import {
   nodeNetwork,
   portBind,
   unpooledConcat,
-  unpooledCopy,
-  unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
-import { AbortController } from '@riftydev/io/internal/web-classes';
 import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { isIPv4 } from '../ip-address.ts';
@@ -31,14 +28,13 @@ import {
   type ConnectionEnds,
   type PortRegistration,
   acceptOf,
-  keptConnections,
   localServer,
   registrations,
   servedRequests,
 } from '../port-registrations.ts';
 import { takeClientPort } from '../registry.ts';
-import { connResetException } from './client-connection.ts';
-import { invalidArgType, isHttpToken, nodeError } from './client-headers.ts';
+import { connResetException, type socketErrorListener } from './client-connection.ts';
+import { invalidArgType, nodeError } from './client-headers.ts';
 import {
   ClientSocket,
   loopTask,
@@ -49,17 +45,12 @@ import {
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
-import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
-import {
-  CROSS_REALM_PROBE_MS,
-  exchangeWithPort,
-  loopbackAddress,
-  portAnswers,
-  requestOf,
-} from './exchange.ts';
-import { METHODS, maxHeaderSize } from './methods.ts';
+import { exchangeWithPort, loopbackAddress, portAnswers, requestOf } from './exchange.ts';
+import { openUpgrade } from './open-upgrade.ts';
+import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
 import { type Peer, type Program, connectOptions, lost, peerOf, refusal } from './socket-peer.ts';
+import { onServerClose, wireTools } from './wire-line.ts';
 import type { Wire, WireRequest } from './wire.ts';
 
 type Options = Record<string, unknown>;
@@ -140,6 +131,16 @@ export class Socket extends ClientSocket {
   /** Behind the TLS handshake, as a write from a `'connect'` listener. */
   #secured: (() => void) | undefined;
   declare secureConnecting?: boolean;
+  /** Node's, while the program's own `connect` stands in the platform's place (ADR-0709). */
+  declare _handle?: { readonly owner: Socket } | null;
+  /** Until that handle's `connect` is called: gives the socket to `request` on the tick after. */
+  declare unasked?: (request: object, onError: typeof socketErrorListener) => void;
+  /** The program answers on it, or reads its bytes. */
+  taken = false;
+  /** Opened by the platform for a request, whomever it goes to. */
+  minted = false;
+  /** Of `tls.connect`. */
+  #tls: Options | undefined;
 
   constructor(options: SocketOptions = {}) {
     for (const key of NO_HANDLE)
@@ -162,7 +163,7 @@ export class Socket extends ClientSocket {
   }
 
   get pending(): boolean {
-    return !this.#peer || this.connecting || this.destroyed;
+    return !(this.#peer || this._handle) || this.connecting || this.destroyed;
   }
 
   get readyState(): string {
@@ -235,8 +236,8 @@ export class Socket extends ClientSocket {
   }
 
   resetAndDestroy(): this {
-    if (!this.#peer || this.destroyed) return this.destroy(socketClosedError());
-    if (this.#peer.kind === 'program' && !this.#ends)
+    if (!(this.#peer || this._handle) || this.destroyed) return this.destroy(socketClosedError());
+    if (this.#peer?.kind === 'program' && !this.#ends)
       throw nodeError(new TypeError('This handle type cannot be sent'), 'ERR_INVALID_HANDLE_TYPE');
     if (this.connecting && this.#readsBytes !== false)
       return this.once('connect', () => this.resetAndDestroy());
@@ -246,8 +247,9 @@ export class Socket extends ClientSocket {
 
   /** Whether a `ClientRequest` may take it. */
   get free(): boolean {
-    const { raw, used, writable } = this;
-    if (this.#peer?.kind !== 'loopback' || raw || used || !writable) return false;
+    const { minted, raw, taken, used, writable } = this;
+    if (!(minted || this.#peer?.kind === 'loopback') || taken || raw || used || !writable)
+      return false;
     return this.#pipe && !this.connecting ? false : !this.#readsBytes;
   }
 
@@ -262,15 +264,22 @@ export class Socket extends ClientSocket {
     return hasPortTable() ? bindReadsBytes(this.#holder || portBind(this.#peer.port)) : undefined;
   }
 
-  connect(...args: unknown[]): this {
+  connect(...given: unknown[]): this {
+    const args = Array.isArray(given[0]) ? given[0] : given;
     const options = connectOptions(args, false);
-    // Node asks `blockList` of the constructor alone.
-    return this.#dial(peerOf(options, false, 'blockList'), args.at(-1));
+    const listener = args.at(-1);
+    // Node asks `blockList` of the constructor alone; `open` has had it.
+    if (!replaced() || options.path)
+      return this.#dial(peerOf(options, false, 'blockList'), listener);
+    if (typeof listener === 'function')
+      this.once(this.#tls ? 'secureConnect' : 'connect', listener as never);
+    httpParser().connect(this, options, this.#tls, peerOf, (peer) => this.#dial(peer as Peer));
+    return this;
   }
 
   /** `net.connect` and `tls.connect`. */
   static open(options: Options, tls: boolean, listener: unknown): Socket {
-    const peer = peerOf(options, tls);
+    const peer = replaced() ? undefined : peerOf(options, tls);
     const { allowHalfOpen, highWaterMark, signal } = options as SocketOptions;
     if (signal && !('aborted' in Object(signal)))
       throw invalidArgType('signal', 'an instance of AbortSignal', signal);
@@ -278,7 +287,16 @@ export class Socket extends ClientSocket {
     if (options.timeout) socket.setTimeout(options.timeout);
     // At a path: it has no address, so Node keeps the list and never asks it.
     if (options.blockList) Object.assign(socket, { blockList: options.blockList });
-    socket.#dial(peer, listener);
+    if (peer) socket.#dial(peer, listener);
+    else {
+      if (tls) {
+        socket.#tls = options;
+        socket.secureConnecting = true;
+      }
+      socket.taken = true;
+      // `net.js` `connect`: through whatever stands on the prototype.
+      socket.connect([options, listener]);
+    }
     if (signal) socket.#listen(signal);
     return socket;
   }
@@ -370,7 +388,7 @@ export class Socket extends ClientSocket {
     return local !== 0;
   }
 
-  #dial(peer: Peer | Program, listener: unknown): this {
+  #dial(peer: Peer | Program, listener?: unknown): this {
     if (this.#peer || this.destroyed)
       throw new NotImplementedError('net.Socket.connect', 'a socket connects once; open another');
     this.#peer = peer;
@@ -464,7 +482,10 @@ export class Socket extends ClientSocket {
     if (this.#reads) this._read();
     if (!this.secureConnecting) return;
     this.secureConnecting = false;
-    if (!this.destroyed) this.emit('secureConnect');
+    if (!this.destroyed) {
+      this.emit('secure');
+      this.emit('secureConnect');
+    }
     if (this.#secured) responseTick(this.#secured);
     this.#secured = undefined;
   }
@@ -515,11 +536,12 @@ export class Socket extends ClientSocket {
 
   // Inside there is no TCP: only Node's coercion of the delay shows.
   override setNoDelay(noDelay?: unknown): this {
-    return this.outside ? super.setNoDelay(noDelay) : this;
+    // An interceptor hands over Node's defaults.
+    return !this._handle && this.outside ? super.setNoDelay(noDelay) : this;
   }
 
   override setKeepAlive(enable?: unknown, initialDelay?: unknown): this {
-    if (this.outside) return super.setKeepAlive(enable);
+    if (!this._handle && this.outside) return super.setKeepAlive(enable);
     void ((initialDelay as number) / 1000);
     return this;
   }
@@ -578,33 +600,55 @@ export class Socket extends ClientSocket {
   }
 
   override _write(chunk: Buffer, encoding: string, cb: (error?: Error) => void): void {
-    if (chunk.length === 0 || !this.#peer) {
+    this._writeGeneric(false, chunk, encoding, this.#counted(chunk, cb));
+  }
+
+  /** Whoever takes the bytes, or loses them; one that never connected has nobody. */
+  #counted(chunk: Buffer, cb: (error?: Error) => void): (error?: Error) => void {
+    if (!(this.#peer || this._handle)) return cb;
+    return (error) => {
+      this.#written += chunk.length;
+      cb(error);
+    };
+  }
+
+  _unrefTimer(): void {
+    this.activity();
+  }
+
+  /** `net.js`: where an interceptor takes the bytes. */
+  _writeGeneric(
+    writev: boolean,
+    chunk: Buffer,
+    encoding: string,
+    cb: (error?: Error) => void,
+  ): void {
+    const owner = this._handle?.owner;
+    if (owner && owner !== this) return void owner.write(chunk, encoding as never, cb as never);
+    const open = this.#peer || this.connecting;
+    if (chunk.length === 0 || !open) {
       this.activity();
-      cb(this.#peer ? undefined : socketClosedError());
+      cb(open ? undefined : socketClosedError());
       return;
     }
     this.#sent = true;
     // net.js _writeGeneric: Writable queues subsequent writes behind this one.
     // _construct would fail them all before the connection's close event.
     if (this.connecting) {
-      this.#whenConnected(() => this._write(chunk, encoding, cb), cb);
+      this.#whenConnected(() => this._writeGeneric(writev, chunk, encoding, cb), cb);
       return;
     }
     // A write accepted on TCP readiness still waits for TLS readiness.
     if (this.secureConnecting) {
       this.#secured = () => {
         if (this.destroyed) cb(systemError('write', 'ECANCELED', -125));
-        else this._write(chunk, encoding, cb);
+        else this._writeGeneric(writev, chunk, encoding, cb);
       };
       return;
     }
     this.activity();
-    const done = (error?: Error): void => {
-      this.#written += chunk.length;
-      cb(error);
-    };
-    if (this.#pipe) this.#pipe.write(chunk, done);
-    else this.#carry(chunk, done);
+    if (this.#pipe) this.#pipe.write(chunk, cb);
+    else this.#carry(chunk, cb);
   }
 
   /** As requests. */
@@ -616,7 +660,8 @@ export class Socket extends ClientSocket {
 
   /** What queued up behind a write goes as one, as Node's `writev`. */
   override _writev(parts: { chunk: unknown }[], cb: (error?: Error) => void): void {
-    this._write(unpooledConcat(parts.map(({ chunk }) => chunk as Buffer)), 'buffer', cb);
+    const chunk = unpooledConcat(parts.map(({ chunk }) => chunk as Buffer));
+    this._writeGeneric(true, chunk, 'buffer', this.#counted(chunk, cb));
   }
 
   override _read(): void {
@@ -624,7 +669,7 @@ export class Socket extends ClientSocket {
     this.#reads = true;
     if (this.#pipe) this.#pipe.read();
     else if (this.#wire) this.#wire.read();
-    else if (!this.pending) this.#load().then((wire) => wire.read(), this.#fail);
+    else if (this.#peer && !this.pending) this.#load().then((wire) => wire.read(), this.#fail);
   }
 
   readonly #fail = (error: Error): void => void this.destroy(error);
@@ -649,7 +694,7 @@ export class Socket extends ClientSocket {
     this.#wire?.destroy();
     this.#pipe?.destroy();
     this.#hold();
-    if (this.#peer) {
+    if (this.#peer || this._handle) {
       super._destroy(error, cb);
       this.#closed?.();
       // Node 24.16 closes both the unconnected stream and the opening handle in this case.
@@ -657,7 +702,7 @@ export class Socket extends ClientSocket {
       return;
     }
     this.stopIdle();
-    // Without a handle Node tells the close on the next tick.
+    // Without a handle Node tells the close on the next tick, and not whether it failed.
     cb(error);
     responseTick(() => this.emit('close'));
   }
@@ -680,38 +725,35 @@ export class Socket extends ClientSocket {
           kind,
           authority: url,
           send: (request) => this.#send(peer, request),
+          upgrade: async (asked) => {
+            if (kind !== 'loopback') return openUpgrade(undefined, asked);
+            await this.#still(peer.port);
+            return openUpgrade(peer.port, asked);
+          },
           lost: (error) => lost(kind, error),
           refusal: (feature) => refusal(peer, feature),
           activity: () => this.activity(),
           http: kind !== 'outside' || !url.port,
           onServerClose: (closed) => {
             if (kind !== 'loopback') return () => {};
-            return this.#server
-              ? onKeptEnd(this.#server, closed)
-              : onHolderGone(peer.port, this.#holder, closed);
+            return onServerClose(this.#server, peer.port, this.#holder, closed);
           },
           served: () => this.#asked && servedRequests.get(this.#asked),
         },
-        {
-          AbortController,
-          bytes: (text) => unpooledFromString(text, 'latin1'),
-          concat: unpooledConcat,
-          copy: unpooledCopy,
-          isToken: isHttpToken,
-          methods: METHODS,
-          maxHeaderSize,
-          systemError,
-          bodyless,
-          shownHeaders: transportDecodedHeaders,
-          peerEOF,
-          turn: deferTask,
-          later: loopTask,
-        },
+        wireTools(),
       );
       if (this.destroyed || this.used) this.#wire.destroy();
       return this.#wire;
     });
     return this.#loading;
+  }
+
+  /** Another server may have the port by now: this connection went with the one before. */
+  async #still(port: number): Promise<void> {
+    const same = this.#server
+      ? localServer(port) === this.#server
+      : (await portHolder(port, hasPortTable())) === this.#holder;
+    if (!same) throw connResetException('socket hang up');
   }
 
   async #send({ kind, url, port }: Peer, request: WireRequest): Promise<Response> {
@@ -724,9 +766,7 @@ export class Socket extends ClientSocket {
         this.#asked = requestOf(asked);
         return this.#server.handler(this.#asked);
       }
-      // Another process has the port by now: this connection went with the one before.
-      if ((await portHolder(port, hasPortTable())) !== this.#holder)
-        throw connResetException('socket hang up');
+      await this.#still(port);
       return exchangeWithPort(port, loopbackAddress(url.hostname), asked, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
@@ -734,17 +774,20 @@ export class Socket extends ClientSocket {
   }
 }
 
-function onKeptEnd(server: PortRegistration, end: (all: boolean) => void): () => void {
-  const kept = { server, end };
-  keptConnections.add(kept);
-  return () => void keptConnections.delete(kept);
+const { connect: ownConnect } = Socket.prototype;
+/** The program put its own `connect` in place of the platform's. */
+export const replaced = (): boolean => Socket.prototype.connect !== ownConnect;
+
+/** For a request or `fetch`, while the program's own `connect` is in place. */
+export function theirSocket(options: Options, tls: boolean, listener?: unknown) {
+  if (!replaced()) return;
+  const socket = Socket.open(options, tls, listener);
+  socket.minted = true;
+  return socket;
 }
 
-/** A server of another process: nothing tells of its end, so a connection that waits asks. */
-function onHolderGone(port: number, holder: number, closed: (gone: boolean) => void): () => void {
-  const timer = setInterval(async () => {
-    if ((await portHolder(port, hasPortTable())) !== holder) closed(true);
-  }, CROSS_REALM_PROBE_MS);
-  timer.unref?.();
-  return () => clearInterval(timer);
-}
+/** Not the platform's exchange of one request: bytes go in and come out. */
+export const carriesBytes = (socket: unknown): boolean =>
+  socket instanceof ClientSocket
+    ? socket instanceof Socket && !socket.used
+    : typeof (socket as { write?: unknown } | null | undefined)?.write === 'function';

@@ -54,11 +54,16 @@ export function connectionHasToken(value: string | null | undefined, token: stri
     : false;
 }
 
-interface UpgradeOptions {
+export interface UpgradeOptions {
   readonly url: string;
   readonly headers: Record<string, string>;
   readonly onUpgrade: (response: object, socket: WebSocketClientSocket, head: Uint8Array) => void;
   readonly onFailure: (error: Error) => void;
+}
+
+export interface ClientUpgrade {
+  readonly socket: WebSocketClientSocket;
+  readonly cleanup: () => void;
 }
 
 /** To a server of this process or of another one: only its owner answers on the port's channel. */
@@ -73,10 +78,7 @@ export function openWebSocketClientUpgrade(
     /** The server refused with a response; without one it serves the request as any other. */
     readonly onResponse: (response?: Response) => void;
   },
-): {
-  readonly socket: WebSocketClientSocket;
-  readonly cleanup: () => void;
-} {
+): ClientUpgrade {
   const wsUrl = toWebSocketUrl(opts.url);
   const cid = `http-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const key = headerValue(opts.headers, 'sec-websocket-key');
@@ -249,10 +251,7 @@ export function openWebSocketClientUpgrade(
   return { socket, cleanup };
 }
 
-export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
-  readonly socket: WebSocketClientSocket;
-  readonly cleanup: () => void;
-} {
+export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): ClientUpgrade {
   const WebSocket = hostWebSocket();
   if (WebSocket === undefined) {
     throw new NotImplementedError(

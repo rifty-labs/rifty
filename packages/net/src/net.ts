@@ -41,7 +41,7 @@ import {
   responseTick,
 } from './http/client-socket.ts';
 import { connectOptions } from './http/socket-peer.ts';
-import { Socket, type SocketEnds } from './http/socket.ts';
+import { Socket, type SocketEnds, theirSocket } from './http/socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
@@ -666,7 +666,7 @@ export function createServer(
 export function connect(...args: unknown[]): ClientSocket {
   const options = connectOptions(args, false);
   return hasIntent(options)
-    ? connectHttp(options, false)
+    ? (theirSocket(options, false, args.at(-1)) ?? connectHttp(options, false))
     : Socket.open(options, false, args.at(-1));
 }
 

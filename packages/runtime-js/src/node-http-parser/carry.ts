@@ -10,6 +10,8 @@ interface Socket {
   readonly writable: boolean;
   readonly destroyed: boolean;
   _httpMessage: object | null;
+  /** `ClientSocket.tick` of `@riftydev/net` */
+  readonly tick?: (run: () => void) => void;
   on(event: string, listener: Run): void;
   write(data: unknown, encoding: unknown, callback: unknown): boolean;
 }
@@ -139,7 +141,7 @@ export function createCarry(
     // `ClientRequest.prototype.onSocket`
     socket._httpMessage = req;
     socket.on('error', socketErrorListener as Run);
-    nextTick(onSocketNT as never, req, socket);
+    (socket.tick ?? nextTick)(() => (onSocketNT as Run)(req, socket));
     return out;
   };
 }

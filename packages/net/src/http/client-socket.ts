@@ -157,6 +157,8 @@ export class ClientSocket extends HttpSocketStream {
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
   _httpMessage: EventEmitter | null = null;
+  /** While a request is given it in the tick it hears of its socket in: runs it there. */
+  declare tick?: (run: () => void) => void;
   /** `net.Socket.timeout`: the idle timeout armed, ms. */
   timeout = 0;
   readonly #exchange = new AbortController();

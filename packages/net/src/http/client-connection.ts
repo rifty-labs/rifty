@@ -265,7 +265,7 @@ export function onSocket(req: ClientRequest, socket: ClientSocket, err?: Error):
     socket._httpMessage = req;
     socket.on('error', socketErrorListener);
   }
-  responseTick(() => onSocketNT(req, socket, err));
+  (socket.tick ?? responseTick)(() => onSocketNT(req, socket, err));
 }
 
 /** `_http_client.js:981` */

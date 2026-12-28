@@ -1,7 +1,7 @@
 ---
 area: net
 status: draft
-title: A request to the project's own server carries what Node's does - Expect, a body on GET, CONNECT, a dotted path, ws over the program's own net.connect
+title: A request to the project's own server carries what Node's does - Expect, a body on GET, CONNECT, a dotted path
 created: 2026-12-27
 why: "the other end is the program's own `http.Server`, no browser stands between; `Expect` never ends, a body on GET fails with the browser's `TypeError`, `/a/../b` arrives as `/b`"
 sources: ["PR 1 of msw/nock, comparison of 72 requests on main 90e2fe55bd and Node v24.16.0, 2026-12-27", docs/adr/net/0705-a-request-over-a-socket-of-the-program-s-own-is-written-and-read-by-node-s-client.md]
@@ -13,7 +13,7 @@ code: [packages/net/src/http/client.ts, packages/net/src/http/client-request.ts,
 One program: an `http.Server` and requests to it, each over nine ways to connect: no agent; an agent whose
 `createConnection` gives `net.connect(options)` (keep-alive too), `net.connect(port, host)`, a socket that has connected, or
 `super.createConnection()`; `http.request({ createConnection })` with `net.connect(options)`, `net.connect(port, host)`,
-`new net.Socket().connect()`. GET and POST are as in Node on all nine. The rest, 51 of 72 lines:
+`new net.Socket().connect()`. GET, POST and a `ws` handshake are as in Node on all nine. The rest, 45 of 72 lines:
 
 | Request | Node | rifty | Ways |
 |---|---|---|---|
@@ -22,9 +22,10 @@ One program: an `http.Server` and requests to it, each over nine ways to connect
 | POST with `Expect: 100-continue`, body on `'continue'` | `'continue'`, `200` | no `'continue'`, never ends | 9 |
 | path `/a/../b` | `/a/../b` | `/b` | 9 |
 | CONNECT `far:443` | `'connect'` `200` | `NotImplementedError` `http.request.path` | 9 |
-| `ws` handshake | `'upgrade'` `101` | `NotImplementedError` `http.ClientRequest.upgrade` | 6: not without an agent, over `super`, or with `createConnection: net.connect(options)` |
+
+A socket of the program's own closed in its `'connect'` listener: Node's request emits `'finish'` before `ECONNRESET`, rifty's does not.
 
 ## Next
 
-First step of the PR for msw 3 and nock 15: there an intercepted request of the platform's own socket takes the same route.
-Outside the project all six stay the browser's limits.
+`http.Server` lets a client in with bytes, as `net.Server` does (`acceptBytes`, ADR-0707). With a mock loaded (ADR-0709) the same five refuse by name
+(`net.Socket.write.<feature>`). Outside the project they stay the browser's limits.

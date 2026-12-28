@@ -25,11 +25,13 @@ export * from './primitives.ts';
 export { captureHostStreams } from './host-fetch.ts';
 export {
   httpExchange,
+  exchangeOver,
   isLoopbackHost,
   isLoopbackUrl,
   registerHttpExchange,
   type HttpExchange,
   type HttpExchangeAnswer,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
 } from './loopback.ts';
 export {
