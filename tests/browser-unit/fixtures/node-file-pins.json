@@ -12,9 +12,15 @@
     "require-cache-reload-while-loading": "node",
     "first-line-html-close": "node",
     "esm-entry-facts": "node",
+    "process-active-resources": "node",
+    "dns-result-order-option": "node",
+    "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
@@ -38,7 +44,7 @@
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -778,7 +784,137 @@
     "report-module-body-reported-later": "node",
     "report-built-beside-its-map": "node",
     "report-mapped-source-absent": "node",
-    "report-mapped-source-in-the-map": "node"
+    "report-mapped-source-in-the-map": "node",
+    "uncaught-store-timer": "node",
+    "uncaught-store-immediate": "node",
+    "uncaught-store-tick": "node",
+    "uncaught-store-microtask": "node",
+    "uncaught-store-fs": "node",
+    "uncaught-store-stream": "node",
+    "uncaught-store-nested": "node",
+    "uncaught-store-entered": "node",
+    "uncaught-store-entry": "node",
+    "uncaught-store-http-response": "node",
+    "uncaught-store-http-request-handler": "node",
+    "uncaught-store-none-of-a-caught-call": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-entry": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-listener": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-finalizer": "node",
+    "uncaught-store-none-in-a-microtask-older-than-stores": "node",
+    "uncaught-store-of-zlib-callback": "node",
+    "uncaught-store-of-http-listener": "node",
+    "uncaught-store-of-http-response-entered": {
+      "stdout": "monitor new\nx new\ntick new\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-response": "node",
+    "uncaught-store-of-http-write": "node",
+    "uncaught-store-of-path-socket": "node",
+    "uncaught-store-of-exec-file": {
+      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-before-exit": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-child-stdout": {
+      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-worker-message": {
+      "stdout": "monitor undefined\nNot implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-timeout": "node",
+    "uncaught-store-called-kill": {
+      "stdout": "Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-called-process-kill": "node",
+    "uncaught-store-then-in-an-older-reaction": "node",
+    "uncaught-store-then-in-a-pull": "node",
+    "uncaught-store-then-after-a-told-one": "node",
+    "uncaught-store-microtask-enters": {
+      "stdout": "monitor new\nx new\ntick new\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-worker": {
+      "stdout": "monitor undefined\nNot implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-child-exit": {
+      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-signal": "node",
+    "uncaught-store-second-watcher": "node",
+    "uncaught-store-message-to-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": null
+    },
+    "uncaught-store-none-in-a-job-after-a-caught-one": "node",
+    "uncaught-store-value-undefined": "node",
+    "uncaught-store-value-5": "node",
+    "uncaught-store-with-a-domain": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-listener-throws": {
+      "stdout": "stack listener\nstack listener\nstack listener\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 7
+    },
+    "uncaught-store-monitor-enters": "node",
+    "uncaught-store-listener-enters": "node",
+    "uncaught-store-read-by-the-report": {
+      "stdout": "stack fatal\nstack fatal\nstack fatal\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-read-by-the-report-of-an-eval": {
+      "stdout": "",
+      "stderr": "[S undefined]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-many": "node",
+    "uncaught-store-capture-callback": "node",
+    "uncaught-store-exit-of-a-fatal": "node",
+    "uncaught-store-rejection": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-a-freed-socket": "node",
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-data": "node",
+    "uncaught-store-of-http-data-destroyed": "node",
+    "uncaught-store-of-http-timeout-written": "node",
+    "uncaught-store-of-stdin": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:1:36) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": null
+    },
+    "uncaught-store-of-a-port": {
+      "stdout": "message undefined\nmonitor undefined\nof a message undefined\ntick undefined\nclose made\nmonitor made\nof a close made\ntick made\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "register-hooks": "node",
@@ -793,9 +929,19 @@
     "require-cache-reload-while-loading": "node",
     "first-line-html-close": "node",
     "esm-entry-facts": "node",
+    "process-active-resources": "node",
+    "http-upload-outlives-client": "node",
+    "process-active-child": "node",
+    "process-active-socket": "node",
+    "worker-environment-data": "node",
+    "dns-result-order-option": "node",
+    "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
@@ -816,7 +962,7 @@
     "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": "node",
     "fs-no-signal-stacks": {
-      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runImmediate rifty | runImmediateTurn rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
+      "stdout": "readFile ENOENT: \nreadFile fd EBADF: \nwriteFile ENOENT: \nwriteFile fd EBADF: \nappendFile ENOENT: \npromises.readFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | readFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty | channel.port1.onmessage rifty\npromises.writeFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty | runImmediateTurn rifty\npromises.appendFile ENOENT: fsError rifty | toNodeFsError rifty | withSyscall rifty | openPreflight rifty | writeFileImpl rifty | writeFileSync rifty | <anon> rifty | Immediate.<anonymous> rifty | runInFrame rifty | runImmediate rifty\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.readFile rifty | <anon> rifty | Object.readFile rifty | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType rifty | validatedPath rifty | Object.writeFile rifty | <anon> rifty | Object.writeFile rifty | new Promise <anonymous>\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1698,10 +1844,119 @@
     "report-module-body-reported-later": "node",
     "report-built-beside-its-map": "node",
     "report-mapped-source-absent": "node",
-    "report-mapped-source-in-the-map": "node"
+    "report-mapped-source-in-the-map": "node",
+    "uncaught-store-timer": "node",
+    "uncaught-store-immediate": "node",
+    "uncaught-store-tick": "node",
+    "uncaught-store-microtask": "node",
+    "uncaught-store-fs": "node",
+    "uncaught-store-stream": "node",
+    "uncaught-store-nested": "node",
+    "uncaught-store-entered": "node",
+    "uncaught-store-entry": "node",
+    "uncaught-store-http-response": "node",
+    "uncaught-store-http-request-handler": "node",
+    "uncaught-store-none-of-a-caught-call": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-entry": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-listener": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-finalizer": "node",
+    "uncaught-store-none-in-a-microtask-older-than-stores": "node",
+    "uncaught-store-of-zlib-callback": "node",
+    "uncaught-store-of-http-listener": "node",
+    "uncaught-store-of-http-response-entered": {
+      "stdout": "monitor new\nx new\ntick new\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-response": "node",
+    "uncaught-store-of-http-write": "node",
+    "uncaught-store-of-path-socket": "node",
+    "uncaught-store-of-exec-file": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-before-exit": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-child-stdout": "node",
+    "uncaught-store-of-worker-message": "node",
+    "uncaught-store-of-http-timeout": "node",
+    "uncaught-store-called-kill": "node",
+    "uncaught-store-called-process-kill": "node",
+    "uncaught-store-then-in-an-older-reaction": "node",
+    "uncaught-store-then-in-a-pull": "node",
+    "uncaught-store-then-after-a-told-one": "node",
+    "uncaught-store-microtask-enters": {
+      "stdout": "monitor new\nx new\ntick new\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-worker": "node",
+    "uncaught-store-child-exit": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-signal": "node",
+    "uncaught-store-second-watcher": "node",
+    "uncaught-store-message-to-a-worker": "node",
+    "uncaught-store-none-in-a-job-after-a-caught-one": "node",
+    "uncaught-store-value-undefined": "node",
+    "uncaught-store-value-5": "node",
+    "uncaught-store-with-a-domain": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-listener-throws": {
+      "stdout": "stack listener\nstack listener\nstack listener\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 7
+    },
+    "uncaught-store-monitor-enters": "node",
+    "uncaught-store-listener-enters": "node",
+    "uncaught-store-read-by-the-report": {
+      "stdout": "stack fatal\nstack fatal\nstack fatal\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-read-by-the-report-of-an-eval": {
+      "stdout": "",
+      "stderr": "[S undefined]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-many": "node",
+    "uncaught-store-capture-callback": "node",
+    "uncaught-store-exit-of-a-fatal": "node",
+    "uncaught-store-rejection": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-a-freed-socket": "node",
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "caught A\nx A\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-data": "node",
+    "uncaught-store-of-http-data-destroyed": "node",
+    "uncaught-store-of-http-timeout-written": "node",
+    "uncaught-store-of-stdin": "node",
+    "uncaught-store-of-a-port": {
+      "stdout": "message undefined\nmonitor undefined\nof a message undefined\ntick undefined\nclose made\nmonitor made\nof a close made\ntick made\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "timeout-state-module-global": "node",
     "timeout-state-id-lazy": "node",
     "timeout-state-id-inside": "node",
@@ -2460,6 +2715,200 @@
       "stdout": "",
       "stderr": "Error: built1\n    at Object.<anonymous> (<root>/main.js:1:20)\n    at [eval]:1:457\n\nNode.js v24.16.0\n",
       "exitCode": 1
+    },
+    "uncaught-store-timer": "node",
+    "uncaught-store-immediate": "node",
+    "uncaught-store-tick": "node",
+    "uncaught-store-microtask": "node",
+    "uncaught-store-fs": "node",
+    "uncaught-store-stream": "node",
+    "uncaught-store-nested": "node",
+    "uncaught-store-entered": "node",
+    "uncaught-store-entry": "node",
+    "uncaught-store-http-response": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-http-request-handler": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-none-of-a-caught-call": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-entry": "node",
+    "uncaught-store-none-after-a-caught-iterator-in-a-listener": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-none-after-a-caught-iterator-in-a-finalizer": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-none-in-a-microtask-older-than-stores": "node",
+    "uncaught-store-of-zlib-callback": "node",
+    "uncaught-store-of-http-listener": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-response-entered": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-response": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-write": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-path-socket": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.net.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-exec-file": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.child_process.execFile (no child processes in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-before-exit": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-child-stdout": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.child_process.spawn (no child processes in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-worker-message": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-timeout": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-called-kill": {
+      "stdout": "Not implemented: isolate-host.child_process.spawn (no child processes in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-called-process-kill": "node",
+    "uncaught-store-then-in-an-older-reaction": "node",
+    "uncaught-store-then-in-a-pull": {
+      "stdout": "Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-then-after-a-told-one": {
+      "stdout": "Not implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557) undefined\nimmediate undefined\n",
+      "stderr": "ReferenceError: Cannot access 'port2' before initialization\n    at Immediate.<anonymous> (<root>/main.js:6:41)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-microtask-enters": {
+      "stdout": "monitor new\nx new\ntick new\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-worker": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-child-exit": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.child_process.spawn (no child processes in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-signal": "node",
+    "uncaught-store-second-watcher": "node",
+    "uncaught-store-message-to-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:1:1)\n    at [eval]:1:665 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-none-in-a-job-after-a-caught-one": "node",
+    "uncaught-store-value-undefined": "node",
+    "uncaught-store-value-5": "node",
+    "uncaught-store-with-a-domain": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-listener-throws": {
+      "stdout": "stack listener\nstack listener\nstack listener\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 7
+    },
+    "uncaught-store-monitor-enters": {
+      "stdout": "monitor fatal\nexit entered\n",
+      "stderr": "Error: x\n    at Timeout._onTimeout (<root>/main.js:6:49)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-listener-enters": "node",
+    "uncaught-store-read-by-the-report": {
+      "stdout": "stack undefined\nstack undefined\nstack undefined\nstack undefined\n",
+      "stderr": "[S]\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-read-by-the-report-of-an-eval": "node",
+    "uncaught-store-many": "node",
+    "uncaught-store-capture-callback": "node",
+    "uncaught-store-exit-of-a-fatal": {
+      "stdout": "exit fatal\n",
+      "stderr": "Error: x\n    at Timeout._onTimeout (<root>/main.js:5:49)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-rejection": {
+      "stdout": "monitor undefined\nx undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-a-freed-socket": {
+      "stdout": "Not implemented: isolate-host.http.request (no network in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-a-worker-terminated": {
+      "stdout": "Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-data": {
+      "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557): undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-data-destroyed": {
+      "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557): undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-http-timeout-written": {
+      "stdout": "Not implemented: isolate-host.http.createServer (Node's HTTP message, server and socket objects are not in the rifty isolate host, ADR-0557) undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "uncaught-store-of-stdin": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.child_process.spawn (no child processes in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:1:36)\n    at [eval]:1:755 {\n  feature: 'isolate-host.child_process.spawn'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "uncaught-store-of-a-port": {
+      "stdout": "monitor undefined\nNot implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557) undefined\ntick undefined\n",
+      "stderr": "",
+      "exitCode": 0
     }
   }
 }

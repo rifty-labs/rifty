@@ -35,11 +35,26 @@ function sharedIntrinsics() {
   };
 }
 
+const fatal = ['uncaughtException', 'unhandledRejection'] as const;
+
+/** Takes off what a case put on the runner's own process: left there, it hides the errors after it. */
+function fatalListeners(): () => void {
+  const host = process;
+  const before = fatal.map((event) => host.rawListeners(event));
+  return () => {
+    for (const [index, event] of fatal.entries())
+      for (const listener of host.rawListeners(event))
+        if (!before[index]?.includes(listener)) host.off(event, listener as () => void);
+  };
+}
+
 export async function runCase(file: string, testCase: ParityCase): Promise<CaseRun> {
   // Node's Buffer and process setters change the value behind an unchanged descriptor.
   const identities = globals.map((key) => globalThis[key]);
   const before = sharedIntrinsics();
+  const dropListeners = fatalListeners();
   const result = await compare(file, testCase);
+  dropListeners();
   const changed = globals.find((key, index) => globalThis[key] !== identities[index]);
   if (changed || !isDeepStrictEqual(before, sharedIntrinsics())) {
     const detail = result.error ?? result.diff;

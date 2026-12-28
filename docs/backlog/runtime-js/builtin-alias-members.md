@@ -31,8 +31,8 @@ Node `"hi"`, rifty `"104,105"`; `typeof Buffer.from('hi').readUint8`
 | `http.ServerResponse#writeHeader = writeHead` (`@riftydev/net`) | `writeHeader` absent |
 
 Covered elsewhere: `path._makeLong` (`runtime-js/path-win32-namespace`),
-`util.MIMEType` (`runtime-js/util-surface-completions`); `cluster`/`sys`
-are loud stubs, `domain` a loud module miss. `@riftydev/net` rows: reviewer
+`sys`
+is a loud stub, `domain` a loud module miss. `@riftydev/net` rows: reviewer
 sweep in the `http` harness plus `git grep writeHeader packages/net/src`
 (empty).
 

@@ -20,35 +20,66 @@ export function browserGlobals(): typeof globalThis {
 
 /** A Worker's realm, before and after {@link hideBrowserGlobals}. */
 export function isWorker(): boolean {
-  return (browserGlobals() as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== undefined;
+  return 'WorkerGlobalScope' in browserGlobals();
+}
+
+/** A dedicated Worker's own members an assignment replaces: nothing tells it from a new name. */
+const REPLACED =
+  /^(?:name|postMessage|close|(?:request|cancel)AnimationFrame|webkitRequestFileSystem(?:Sync)?|webkitResolveLocalFileSystem(?:Sync)?URL)$/u;
+const sourceOf = Function.prototype.toString;
+
+/**
+ * Whether an own property of the global is somebody's assignment, not the browser's: that has its other
+ * names on the prototypes, not enumerable (an interface; so after an assignment too) or as native accessors.
+ */
+function isAssigned(realm: object, name: string, property: PropertyDescriptor): boolean {
+  if (REPLACED.test(name) || name in Object.getPrototypeOf(realm)) return false;
+  const accessor = property.get ?? property.set;
+  if (accessor === undefined) return !!property.enumerable;
+  const own = Object.getOwnPropertyDescriptor(accessor, 'name')?.value;
+  const native = /\{\s*\[native code\]\s*\}$/u.test(sourceOf.call(accessor));
+  return !(native && (own === `get ${name}` || own === `set ${name}`));
+}
+
+/** An operation or accessor of the global, to run on it whatever its `this`; a constructor stays itself. */
+export function boundToGlobal<T>(value: T): T {
+  return typeof value === 'function' && !Object.hasOwn(value, 'prototype')
+    ? Object.defineProperty(value.bind(globalThis), 'name', {
+        ...Object.getOwnPropertyDescriptor(value, 'name'),
+      })
+    : value;
 }
 
 /**
  * Once, in a Worker that runs programs, before the first: every name the global has and Node's lacks
- * moves to {@link browserGlobals}, so a name a later Chromium adds goes too, and one the embedder put there.
+ * moves to {@link browserGlobals}, so a name a later Chromium adds goes too. One the embedder put there
+ * goes as well, or stays with `keepAssigned`. Node's names a prototype has (`queueMicrotask`, `crypto`) become
+ * the global's own, as in Node: fake timers and jest's environments take own names only.
  */
-export function hideBrowserGlobals(nodeNames: ReadonlySet<string>): void {
+export function hideBrowserGlobals(nodeNames: ReadonlySet<string>, keepAssigned = false): void {
   const realm = globalThis;
   if (!isWorker() || realmRecord[KEY] !== undefined) return;
-  // An operation or accessor of the global runs on it; a constructor stays itself.
-  const bound = <T>(value: T): T =>
-    typeof value === 'function' && !Object.hasOwn(value, 'prototype') ? value.bind(realm) : value;
+  const onRealm = ({ value, get, set }: PropertyDescriptor): PropertyDescriptor => ({
+    ...(get === undefined
+      ? { value: boundToGlobal(value), writable: true }
+      : { get: boundToGlobal(get), set: boundToGlobal(set) }),
+    configurable: true,
+  });
   // Over the realm: what Node has too is read where it is.
   const hidden = Object.create(realm) as typeof globalThis;
   let owner: object = realm;
   while (owner !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(owner)) {
-      if (nodeNames.has(name)) continue;
       const descriptor = Object.getOwnPropertyDescriptor(owner, name) as PropertyDescriptor;
+      if (nodeNames.has(name)) {
+        if (!Object.hasOwn(realm, name))
+          Object.defineProperty(realm, name, { ...onRealm(descriptor), enumerable: true });
+        continue;
+      }
+      if (keepAssigned && owner === realm && isAssigned(realm, name, descriptor)) continue;
       const everyTargets = owner === EventTarget.prototype && NODE_EVENT_TARGET.has(name);
       if (!everyTargets && !Reflect.deleteProperty(owner, name)) continue;
-      const { value, get, set } = descriptor;
-      Object.defineProperty(hidden, name, {
-        ...(get === undefined
-          ? { value: bound(value), writable: true }
-          : { get: bound(get), set: bound(set) }),
-        configurable: true,
-      });
+      Object.defineProperty(hidden, name, onRealm(descriptor));
       if (everyTargets)
         Object.defineProperty(realm, name, {
           value: NODE_EVENT_TARGET.get(name),

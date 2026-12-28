@@ -2,8 +2,8 @@
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
- * `node-glob.js`, `node-assert.js` and `node-comparisons.js` (ADR-0640), `node-domain.js`
- * (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `node-source-map.js`
+ * `http-parser.wasm` (ADR-0705), `node-glob.js`, `node-members.js`, `node-assert.js` and `node-comparisons.js`
+ * (ADR-0640), `node-domain.js` (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `parcel-watcher.js` (ADR-0730), `node-source-map.js`
  * (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an anchor
  * it did not find exactly once fails the build.
  */
@@ -22,12 +22,15 @@ const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const SOURCE_MAP = `${ROOT}packages/runtime-js/src/source-maps/from-file.ts`;
 const SOURCE_MAP_TEXT = `${ROOT}packages/runtime-js/src/source-maps/generated/node-source-map.js`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
+const HTTP_PARSER = `${ROOT}packages/runtime-js/src/node-http-parser/load.ts`;
 const ASSERT = `${ROOT}packages/runtime-js/src/builtins/node-assert/from-file.ts`;
 const ASSERT_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-assert/generated/node-assert.js`;
 const COMPARISONS = `${ROOT}packages/runtime-js/src/builtins/deep-equal/from-file.ts`;
 const COMPARISONS_TEXT = `${ROOT}packages/runtime-js/src/builtins/deep-equal/generated/node-comparisons.js`;
 const DOMAIN = `${ROOT}packages/runtime-js/src/builtins/node-domain/from-file.ts`;
 const DOMAIN_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-domain/generated/node-domain.js`;
+const MEMBERS = `${ROOT}packages/runtime-js/src/builtins/node-members/from-file.ts`;
+const MEMBERS_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-members/generated/node-members.js`;
 const SOCKETS = `${ROOT}packages/runtime-js/src/builtins/node-sockets/from-file.ts`;
 const SOCKETS_TEXT = `${ROOT}packages/runtime-js/src/builtins/node-sockets/generated/node-sockets.js`;
 const GLOB = `${ROOT}packages/runtime-js/src/builtins/node-glob/from-file.ts`;
@@ -36,6 +39,8 @@ const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.t
 const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
 const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loading-from-file.ts`;
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
+const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/from-file.ts`;
+const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
@@ -91,6 +96,14 @@ const LOADS = {
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
     loader: 'ts',
   }),
+  // Nor `http-parser.wasm`: a request over a program's own socket is refused by name.
+  [HTTP_PARSER]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const loadHttpParser = () => {
+        throw new NotImplementedError('http.HTTPParser', 'this host has no http-parser.wasm');
+      };\n`,
+    loader: 'ts',
+  }),
   // Nor `amaro.wasm`: TypeScript is refused by name (ADR-0680).
   [AMARO]: () => ({
     contents: `import { NotImplementedError } from '@riftydev/io';
@@ -103,10 +116,12 @@ const LOADS = {
   [ASSERT]: heldScript('nodeAssertOver', ASSERT_TEXT),
   [COMPARISONS]: heldScript('nodeComparisonsOver', COMPARISONS_TEXT),
   [DOMAIN]: heldScript('nodeDomainOver', DOMAIN_TEXT),
+  [MEMBERS]: heldScript('nodeMembersOver', MEMBERS_TEXT),
   [SOCKETS]: heldScript('nodeSocketsOver', SOCKETS_TEXT),
   [GLOB]: heldScript('nodeGlobOver', GLOB_TEXT),
   [VM_ENGINE]: heldScript('vmEngineOver', VM_ENGINE_TEXT),
   [MODULE_HOOKS]: heldScript('hookedLoadingOver', MODULE_HOOKS_TEXT),
+  [PARCEL_WATCHER]: heldScript('parcelWatcherOver', PARCEL_WATCHER_TEXT),
   [FS_CP]: heldScript('copyPathsOver', FS_CP_TEXT),
   [SOURCE_MAP]: heldScript('nodeSourceMapOver', SOURCE_MAP_TEXT),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.

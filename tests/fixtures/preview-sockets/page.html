@@ -223,7 +223,7 @@
     };
     seen.srcdoc = await inFrame((frame) => { frame.srcdoc = leaf; });
     seen.blob = await inFrame((frame) => { frame.src = URL.createObjectURL(new Blob([leaf], { type: 'text/html' })); });
-    seen.opaque = await inFrame((frame) => { frame.sandbox = 'allow-scripts'; frame.srcdoc = leaf; });
+    seen.opaque = await inFrame((frame) => { frame.src = 'boxed'; });
     return seen;
   }
   const four = (target) => {

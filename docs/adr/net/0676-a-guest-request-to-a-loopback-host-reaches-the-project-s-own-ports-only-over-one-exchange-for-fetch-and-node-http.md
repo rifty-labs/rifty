@@ -1,6 +1,6 @@
 # ADR 0676: A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http
 
-Status: Accepted
+Status: Accepted (a no-COI request to a port being taken: ADR-0731)
 Date: 2026-12
 
 > TL;DR: guest `fetch` to an `http:` loopback URL runs undici's own fetch algorithm over a rifty dispatcher that hands the request to `node:http`'s port route: this realm's registry, else a sibling realm over a per-exchange channel, else `ECONNREFUSED`. It never reaches the machine's own localhost. Headers the browser owns (`user-agent`, …) are dropped outside with one warning per name.
