@@ -196,6 +196,11 @@ Tried and dropped: `'close'` as an immediate of its own. It is behind the progra
 client's response too, which Node never gives (parity `http/server-connection-owner` red, 4 rows). The
 reply has to wait for the next turn first; its cost for each request is not measured.
 
+Who notices: no ordinary program is known, and none was searched for. It takes a server and its client in
+one program (tests of a server in its own process) and an immediate queued where the reply ends, whose
+work the client's callback counts on. The server's own `'close'` ahead of its immediates shows with a
+client elsewhere too.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and
