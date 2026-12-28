@@ -1,3 +1,0 @@
-- Open sockets and servers are named for `process.getActiveResourcesInfo()`.
-- `http.Agent` and requests take `hints: dns.ADDRCONFIG`, and `https` ones the defaults spelled out (`tls.checkServerIdentity`, `tls.DEFAULT_*`): they ask for what the page's fetch does already. Other values are refused by name, as before; so is what the program put in place of `tls.checkServerIdentity` or `tls.DEFAULT_*`.
-- A server that has answered and still reads the upload keeps what its client had sent when the client's process ends. It lost up to 2.5 MB and heard no `'end'`.

@@ -30,10 +30,12 @@ import {
   otherOf,
   postedBy,
 } from './message-port-link.ts';
+import { createPortLog } from './message-port-log.ts';
 import {
   CLOSE_UNTOLD,
   type MessagePortSync,
   type PairEnd,
+  type PortMessageCodec,
   installMessagePortSync,
 } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
@@ -70,15 +72,19 @@ export interface KeptPeer {
 /** The pairs that `worker_threads` splits, in every thread the same way. */
 export interface PortLinks {
   /** Runs `send`, which moves the listed ports with their ends. */
-  move<T>(transfer: readonly unknown[], send: (ports: readonly MovedPort[]) => T): T;
+  move<T>(
+    transfer: readonly unknown[],
+    codec: PortMessageCodec,
+    send: (ports: readonly MovedPort[]) => T,
+  ): T;
   /** The ends went into the thread whose `ends` these are. */
   sent(ends: ThreadEnds, ports: readonly PortEnd[]): void;
   /** They came from it. */
   received(ends: ThreadEnds, ports: readonly PortEnd[]): void;
   /** Before the program gets the message they came in. */
-  adopt(ports: readonly MovedPort[]): void;
+  adopt(ports: readonly MovedPort[], codec: PortMessageCodec): void;
   /** Nobody takes that message: Node closes its ports. */
-  drop(ports: readonly PortEnd[]): void;
+  drop(ports: readonly MovedPort[]): void;
   /** This thread ends, and with it every end here: its creator, which would tell, may be blocked. */
   end(): void;
   /** The thread ended: so did its ends. `then`, once each other end here was told that has its messages coming. */
@@ -549,13 +555,14 @@ export function installMessagePortReference(
     record.moved = true;
     record.closed = true;
     if (end !== null) here.delete(keyOf(end));
-    if (linking.has(record)) {
+    const sent = linking.has(record);
+    if (sent) {
       if (stays) follow(peer);
     } else {
       if (end !== null) loseEnd(end);
       if (peer !== record && peer.heard) letGo(peer);
     }
-    sync.left(record.port);
+    sync.left(record.port, sent);
   };
 
   wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true));
@@ -576,14 +583,26 @@ export function installMessagePortReference(
     if (outbox === undefined || args.length === 0) return post(args);
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
     const list = outbox.transferList(args[1], receiver as object);
-    let sent: { value: unknown; transfer: unknown[] };
+    const postRecorded = (message: unknown[]): unknown => {
+      try {
+        return post(message);
+      } catch (error) {
+        outbox.undo();
+        throw outbox.refusal(error);
+      }
+    };
+    if (list.length === 0 && outbox.recordPlain(args[0])) return postRecorded([args[0]]);
+    let sent: { value: unknown; transfer: unknown[] } | null;
     try {
       sent = cloneLeaving({ value: args[0], transfer: list }, list) as typeof sent;
     } catch (error) {
       throw outbox.refusal(error);
     }
+    // Chromium's answer to a value nested too deep.
+    sent ??= { value: null, transfer: [] };
+    if (sync.outbox(receiver as object) !== outbox) return undefined; // a getter closed or moved it
     outbox.record(sent.value);
-    return post([sent.value, sent.transfer]);
+    return postRecorded([sent.value, sent.transfer]);
   });
   const WorkerCtor = browserGlobals().Worker;
   if (typeof WorkerCtor === 'function') {
@@ -607,25 +626,32 @@ export function installMessagePortReference(
     }
   }
 
+  /** What its ends share from now on; a way that carried messages before has no log (ADR-0653). */
+  const split = (record: PortRecord, codec: PortMessageCodec): void => {
+    const { peer } = record;
+    record.end = linkPair(record.posted, peer.posted);
+    peer.end = otherOf(record.end);
+    know(record.end);
+    if (peer.over) endOver(peer.end);
+    if (record.closed) return;
+    const writes = record.posted ? null : createPortLog();
+    const reads = peer.posted ? null : createPortLog();
+    sync.log(record.port, { writes, reads }, codec);
+    sync.log(peer.port, { writes: reads, reads: writes }, codec);
+  };
   const links: PortLinks = {
-    move(transfer, send) {
+    move(transfer, codec, send) {
       const ports: MovedPort[] = [];
-      const taken: PortRecord[] = [];
-      const added = new Set<PortRecord>();
+      const taken: { readonly record: PortRecord; readonly first: boolean }[] = [];
       for (let i = 0; i < transfer.length; i++) {
         const record = records.get(transfer[i] as object);
         if (record === undefined || detached(record.port)) continue;
-        if (record.end === null && wholePair(record)) {
-          record.end = linkPair(record.posted, record.peer.posted);
-          record.peer.end = otherOf(record.end);
-          know(record.end);
-          if (record.peer.over) endOver(record.peer.end);
-        }
+        if (record.end === null && wholePair(record)) split(record, codec);
         if (record.end === null || isLost(otherOf(record.end))) continue;
-        if (!linking.has(record)) added.add(record);
+        taken.push({ record, first: !linking.has(record) });
         linking.add(record);
-        taken.push(record);
-        ports.push({ ...record.end, port: record.port, arrived: sync.arrived(record.port) });
+        const { port } = record;
+        ports.push({ ...record.end, port, arrived: sync.arrived(port), ...sync.logs(port) });
       }
       let sent = false;
       try {
@@ -634,9 +660,11 @@ export function installMessagePortReference(
         return result;
       } finally {
         // A getter of the value may have moved it: by a `move` within this one, or out of sight.
-        for (const record of taken)
-          if ((sent || added.has(record)) && linking.delete(record) && !sent && record.moved)
-            loseEnd(record.end as PortEnd);
+        for (const [i, { record, first }] of taken.entries()) {
+          if (!((sent || first) && linking.delete(record)) || sent || !record.moved) continue;
+          loseEnd(record.end as PortEnd);
+          sync.dropLogs(ports[i] as MovedPort);
+        }
       }
     },
     sent(ends, ports) {
@@ -650,18 +678,22 @@ export function installMessagePortReference(
         know(end);
       }
     },
-    adopt(ports) {
-      for (const { port, arrived, id, side, cells } of ports) {
+    adopt(ports, codec) {
+      for (const { port, arrived, id, side, cells, writes, reads } of ports) {
         const record = { ...unheld, posted: 1, port, end: { id, side, cells } } as PortRecord;
         record.peer = record;
         know(record.end as PortEnd);
         records.set(port, record);
         sync.begin(port, arrived);
+        sync.log(port, { writes, reads }, codec);
         follow(record);
       }
     },
     drop(ports) {
-      for (const end of ports) endOver(end);
+      for (const end of ports) {
+        endOver(end);
+        sync.dropLogs({ reads: end.reads }); // what it posted can still be read
+      }
     },
     end() {
       for (const { end } of here.values()) endOver(end as PortEnd);

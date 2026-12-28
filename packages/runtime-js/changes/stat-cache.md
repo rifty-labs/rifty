@@ -1,1 +1,0 @@
-- A file `require` found is not looked for again while the main module, or a CommonJS one an `import` took, still runs, as in Node: a program that removes a file in the middle of loading sees what Node shows. Loading `jsdom` makes about 4 000 file lookups instead of 4 900.

@@ -1,1 +1,0 @@
-- `net.BlockList` and `net.SocketAddress` work in the guest; they threw. `process.config` is there.

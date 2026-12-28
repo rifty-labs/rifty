@@ -1,2 +1,0 @@
-- `createSandbox`: the preview of a program streams its answers, server-sent events too, and has no 30 s limit (ADR-0688).
-- A page that imports `@riftydev/sdk` loads less at its start: the exchange with a program's port comes once a program has a port. `@riftydev/sdk/net` no longer has `bridgeCrossRealmPreview` and `getPreviewTransportError`: the SDK mounts the preview itself.

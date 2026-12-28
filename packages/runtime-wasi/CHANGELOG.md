@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `path_link` across two mounts answers `E_XDEV` (75), as uvwasi across two preopens on different filesystems (was `EPERM`). `errToWasiErrno` maps `EXDEV`, so `path_rename` across two writable mounts answers `E_XDEV` too, as uvwasi (was `E_INVAL`, 28; a twin on either side still 28).
+- WASI `poll_oneoff` counts time spent checking stdin once: an absolute deadline no longer wakes early, and one that has passed no longer hides ready stdin or stdout, as in Node.
+- A WASI guest's row in the process table is its whole command line, `wasi-guest --port 1` (it was the first argument), so `pgrep -f` and `pkill -f` match all of it.
 - `poll_oneoff`: clocks, stdin, stdout and stderr, as Node 24's `node:wasi` answers (parity `wasi/poll-oneoff*`); absolute timeouts and unknown fds per preview1, where Node hangs. Was `E_NOSYS`.
 - `path_filestat_set_times` and `fd_filestat_set_times` (parity `wasi/filestat-set-times`). Were `E_NOSYS`.
 - `WasiStdio.wait(ms)`, optional: block until a stdin `read` would answer, taking nothing.

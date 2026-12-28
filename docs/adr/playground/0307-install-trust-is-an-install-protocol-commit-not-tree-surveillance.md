@@ -64,6 +64,11 @@ it is an infidelity, not extra safety.
   run time — neither demote, revoke, nor dirty the claim. The reserved claim
   path (`node_modules/.rifty-install-stamp.json`) keeps its full ADR-0261
   ingress protection; it is authority metadata, not tree bytes.
+
+  > Corrected (2026-12-28): one program write revokes: removing the claim
+  > itself, or a tree holding it (ADR-0261 correction 2026-12-28). `rm -rf
+  > node_modules/*` skips dot entries as on Node, the claim among them: trust
+  > stays, as for a deleted package.
 - Consequences match Node exactly: a user who deletes an installed package
   keeps trust, and the next `require` fails the same way it fails on Node; the
   next explicit install reconciles. Trust means "this tree was produced by a
@@ -103,3 +108,5 @@ it is an infidelity, not extra safety.
 ## Corrections (active)
 
 2026-09-10 — ADR-0415 supersedes only the reach/saved-open clauses named there; other decisions remain active.
+
+2026-12-28 — a program's removal of the claim revokes it (inline correction under Decision).

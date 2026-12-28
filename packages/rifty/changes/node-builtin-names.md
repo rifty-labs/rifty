@@ -1,1 +1,0 @@
-- New file `node-members.js` beside the Worker's own (README «Files read on first use»): the first call of a rare member of `util`, `dns`, `tls`, `cluster` or `process` reads it.

@@ -1,1 +1,0 @@
-- `chmod` changes file and directory permissions from the terminal, npm scripts and child processes. A build can run `tsc && chmod +x dist/cli.js`, and `chmod +x .husky/pre-commit` enables a Git hook.
