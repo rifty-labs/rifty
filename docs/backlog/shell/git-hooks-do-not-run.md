@@ -29,4 +29,6 @@ there is in the commit; the index of the repository changes only when the commit
 **The rest.** Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing. `post-index-change`,
 `reference-transaction` and `post-rewrite` on amend get a warning only. Silent: a commit from the Source
 Control panel (`playground-session-tools-owner.ts`), and a `core.hooksPath` set in `~/.gitconfig` or an
-`[include]`d file.
+`[include]`d file. And a `pre-push` that appears while a push without one reads the remote's refs: git 2.53
+runs it. In Workbench the owner's queue puts that write after the push; without a queue (`createSandbox`
+no-COI, a bare `Shell`) the push goes unchecked, if the program writes the hook beside its own push.

@@ -189,6 +189,26 @@ describe.skipIf(!gitHttpBackendAvailable())('pre-push over HTTP', () => {
     expect(push.exitCode, push.stderr).toBe(0);
     expect((await r.shell.run('git config branch.main.remote')).stdout).toBe('origin\n');
   });
+  it('a hook another terminal writes during discovery lands after the push [fault: concurrent-same-key]', async () => {
+    const guard = queue();
+    const r = await setup(undefined, guard);
+    const hook = '/r/.git/hooks/pre-push';
+    const other = new Shell({ cwd: '/r', env: ENV, mutationGuard: guard });
+    const seen: boolean[] = [];
+    let written: Promise<unknown> | undefined;
+    r.during.request = () => {
+      written ??= other.run(`echo 'exit 3' > ${hook}`);
+      seen.push(syncMirror().existsSync(hook));
+    };
+    const sent = await r.shell.run('git push origin main');
+    expect(sent.exitCode, sent.stderr).toBe(0);
+    await written;
+    expect([r.requests, seen]).toEqual([
+      ['GET', 'GET', 'POST'],
+      [false, false, false],
+    ]);
+    expect(syncMirror().existsSync(hook)).toBe(true);
+  });
   it('a moved tag is resolved again but an explicit object name stays fixed [fault: torn-state]', async () => {
     const r = await setup('git tag -f v1 third && git reset --soft third');
     expect((await r.shell.run('git tag v1')).exitCode).toBe(0);
