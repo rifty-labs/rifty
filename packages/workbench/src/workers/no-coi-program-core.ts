@@ -63,8 +63,8 @@ export interface NoCoiOwnerProgramList {
 
 export type NoCoiOwnerProgram = ReturnType<typeof install>;
 
-/** The capabilities with a part in every Node realm: the groups', then the lists' fields'. */
-const NODE_REALM = [
+/** The capabilities with a builtin group in every Node realm. */
+const GROUPS = [
   'child-process',
   'worker-threads',
   'readline',
@@ -73,55 +73,56 @@ const NODE_REALM = [
   'wasi',
   'zlib',
   'net',
-  'fetch',
-  'shell',
 ];
 
-/** A realm's capabilities, each its absence (1), its part (2) or both (3): a group's own, a field's. */
-function stated(groups: readonly BuiltinGroup[], fields: [string, unknown][]): Map<string, Lists> {
-  const lists = new Map<string, Lists>();
-  for (const [id, part] of [...groups.map((group) => [group.capability, group]), ...fields])
-    if (typeof id === 'string')
-      lists.set(id, ((lists.get(id) ?? 0) | (!part || (part as Absence).absent ? 1 : 2)) as Lists);
-  return lists;
+/** 0 nothing (`undefined` is no absence: nothing would refuse by name), 1 the absence, 2 the part. */
+const says = (part: { readonly absent?: true } | undefined) => (part ? (part.absent ? 1 : 2) : 0);
+
+type Mismatch = [capability: string, listed: boolean, realm: string, lists: Lists];
+
+/** One realm: each group and each field on its own, so a field never answers for a missing group. */
+function disagrees(
+  capabilities: readonly string[],
+  realm: string,
+  parts: Partial<NoCoiOwnerProgramList | NoCoiChildComposition>,
+  fields: [string, Lists][],
+): Mismatch | undefined {
+  const groups = new Map<string, Lists>(GROUPS.map((id) => [id, 0]));
+  for (const group of parts.builtins ?? [])
+    if (group.capability)
+      groups.set(group.capability, ((groups.get(group.capability) ?? 0) | says(group)) as Lists);
+  fields.push(['fetch', says(parts.fetch)], ['shell', says(parts.installShell)]);
+  for (const [id, lists] of [...groups, ...fields]) {
+    const listed = capabilities.includes(id);
+    if (lists !== (listed ? 2 : 1)) return [id, listed, realm, lists];
+  }
 }
-type Absence = { readonly absent?: true };
+
+/** Net's fields have no absence of their own: `undefined` is it, and net's group refuses by name. */
+const net = (part: unknown): [string, Lists] => ['net', part ? 2 : 1];
 
 /**
  * At landing, before anything installs (ADR-0622): the program's and the child's parts against the
- * owner's capabilities. Each capability a realm has a part for is its part where listed, its absence
- * where not. The first that disagrees, for the owner to name: capability, listed, realm, what it lists.
+ * owner's capabilities, the part where listed, the absence where not. The first that disagrees, for the
+ * owner to name. No `child`: its module did not load, which a child reports itself. What a JS host's
+ * module leaves out reads as nothing listed.
  */
 export function check(
-  capabilities: readonly string[],
-  list: NoCoiOwnerProgramList,
-  child: NoCoiChildComposition | undefined,
-): [string, boolean, string, Lists] | undefined {
-  const fields = (realm: NoCoiOwnerProgramList | NoCoiChildComposition): [string, unknown][] => [
-    ['fetch', realm.fetch],
-    ['shell', realm.installShell],
-  ];
-  const realms: [string, Map<string, Lists>, string[]][] = [
-    ['the program module', stated(list.builtins, [...fields(list), ['net', list.net]]), NODE_REALM],
-  ];
-  if (child)
-    realms.push([
-      'the child module',
-      stated(child.builtins, [
-        ...fields(child),
-        ['net', child.installRegistry],
-        ['net', child.portsHoldLoop],
-        ['net', child.watchPorts],
-        ['native-twins', child.prepareTwins],
-      ]),
-      [...NODE_REALM, 'native-twins'],
-    ]);
-  for (const [realm, lists, ids] of realms)
-    for (const id of new Set([...ids, ...lists.keys()])) {
-      const listed = capabilities.includes(id);
-      const says = lists.get(id) ?? 0;
-      if (says !== (listed ? 2 : 1)) return [id, listed, realm, says];
-    }
+  capabilities: readonly string[] | undefined,
+  list: NoCoiOwnerProgramList | undefined,
+  child: { readonly composition?: NoCoiChildComposition } | undefined,
+): Mismatch | undefined {
+  const ids = capabilities ?? [];
+  const program = list ?? ({} as Partial<NoCoiOwnerProgramList>);
+  const found = disagrees(ids, 'the program module', program, [net(program.net)]);
+  if (found || !child) return found;
+  const parts = child.composition ?? ({} as Partial<NoCoiChildComposition>);
+  return disagrees(ids, 'the child module', parts, [
+    net(parts.installRegistry),
+    net(parts.portsHoldLoop),
+    net(parts.watchPorts),
+    ['native-twins', says(parts.prepareTwins)],
+  ]);
 }
 
 /** The owner realm becomes a Node realm: in main's order, every module of it evaluated first. */

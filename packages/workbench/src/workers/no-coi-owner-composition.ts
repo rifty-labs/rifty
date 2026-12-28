@@ -56,7 +56,11 @@ export interface NoCoiOwnerComposition {
   readonly capabilities: readonly NoCoiCapability[];
   /** One `import()` of a module listing the builtin groups, the shell installer and net. */
   readonly program: () => Promise<NoCoiProgramModule>;
-  /** Fetched beside the program and cached: the first child does not wait for the network. */
+  /**
+   * Fetched beside the program and cached: the first child does not wait for the network. The module
+   * whose composition the owner checks: the Worker entry must start its child realm with the same one,
+   * which the owner cannot see. One that fails to load is not checked: the child that needs it reports it.
+   */
   readonly childEntry: () => Promise<{ readonly composition: NoCoiChildComposition }>;
   /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
   readonly install:

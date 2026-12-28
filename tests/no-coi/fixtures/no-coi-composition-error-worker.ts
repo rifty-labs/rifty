@@ -65,6 +65,10 @@ const CASES: Record<string, Partial<NoCoiOwnerComposition>> = {
     childEntry: async () => import('./no-coi-without-zlib-child.ts'),
   },
   'child-neither': { childEntry: child((groups) => groups.filter((g) => g.capability !== 'zlib')) },
+  // A JS host's child module that forgot its export: loaded, so not taken for one that did not load.
+  'child-no-composition': {
+    childEntry: async () => ({}) as { composition: NoCoiChildComposition },
+  },
   'child-unlisted': { capabilities: without('zlib'), program: program(zlibAbsent) },
   'child-without-net': { childEntry: () => import('./no-coi-without-net-child.ts') },
   'child-twins': {

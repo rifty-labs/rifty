@@ -93,7 +93,7 @@ export interface NoCoiChildComposition {
   readonly portsHoldLoop: (() => boolean) | undefined;
   /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
   readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
-  /** `native-twins`: each launch's twin substitution, twin preparation's or its absence; `undefined`: none. */
+  /** `native-twins`: each launch's twin substitution, twin preparation's or its absence; `undefined`: none, for a realm no owner checks. */
   readonly prepareTwins:
     | OrAbsence<
         (call: KernelSyncApi['call'], cwd: string, entry?: string) => Promise<TwinSubstitution>

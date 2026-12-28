@@ -112,6 +112,16 @@ for (const [name, message] of [
     mismatch('zlib', true, 'the child module', 'neither its part nor its absence', 'its part'),
   ],
   [
+    'child-no-composition',
+    mismatch(
+      'child-process',
+      true,
+      'the child module',
+      'neither its part nor its absence',
+      'its part',
+    ),
+  ],
+  [
     'child-unlisted',
     mismatch('zlib', false, 'the child module', 'its part', 'it to the composition'),
   ],

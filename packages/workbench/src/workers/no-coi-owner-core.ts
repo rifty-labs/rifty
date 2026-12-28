@@ -107,7 +107,7 @@ function fetchProgram(): void {
   ]).then(
     ([module, child]) => {
       // Both realms' parts against the list, before anything installs: a mismatch fails every program.
-      const found = module.check(composition.capabilities, module.list, child?.composition);
+      const found = module.check(composition.capabilities, module.list, child || undefined);
       if (found) throw mismatch(...found);
       return module;
     },
