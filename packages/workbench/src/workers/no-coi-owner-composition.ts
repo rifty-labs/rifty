@@ -107,6 +107,16 @@ export function refusal(op: keyof typeof REFUSALS): NotImplementedError {
   );
 }
 
+/** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
+export function programLoadError(cause: unknown): Error {
+  const error = new Error(
+    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
+    { cause },
+  );
+  error.name = 'SandboxProgramLoadError';
+  return error;
+}
+
 /**
  * Capability → what it cannot run without: net's http is built on Node's fetch classes, Node's
  * fetch's bodies on its web streams, git is a shell command. `shell` → `git` only until the shell
