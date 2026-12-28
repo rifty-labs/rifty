@@ -6,30 +6,46 @@ process.on('disconnect', () => console.log('kid disconnect', process.connected))
 console.log('kid main', process.connected);
 `;
 
+// Once it runs, a program from stdin reads the end behind what its listeners queue, as a file does.
+const running = `
+process.on('message', () => setImmediate(() => console.log('immediate', process.connected)));
+process.on('disconnect', () => console.log('disconnect', process.connected));
+console.log('up');
+`;
+
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 4,
+  expectedPhysicalWorkers: 6,
   cwd: '/project',
   setup: {
     files: {
       'project/start-ipc.cjs': kid,
       'project/start-ipc.mjs': kid,
+      'project/pre.cjs':
+        "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m));",
     },
   },
   code: `
 const { spawn } = require('node:child_process');
 const source = require('node:fs').readFileSync('start-ipc.cjs', 'utf8');
 (async () => {
-  for (const args of [['start-ipc.cjs'], ['start-ipc.mjs'], ['-e', source], ['-']]) {
+  for (const args of [['start-ipc.cjs'], ['start-ipc.mjs'], ['-e', source], ['-'], ['-r', './pre.cjs', '-']]) {
     const child = spawn(process.execPath, args, { stdio: ['pipe','pipe','pipe','ipc'] });
     let out = '';
     child.stdout.on('data', d => { out += d; });
-    child.stdin.end(args[0] === '-' ? source : '');
+    child.stdin.end(args.at(-1) === '-' ? source : '');
     child.send('a');
     child.disconnect();
     await new Promise(resolve => child.stdout.once('end', resolve));
-    console.log(args[0], JSON.stringify(out));
+    console.log(args.length, args[0], JSON.stringify(out));
   }
+  const child = spawn(process.execPath, ['-'], { stdio: ['pipe','pipe','pipe','ipc'] });
+  let out = '';
+  child.stdout.on('data', d => { out += d; });
+  child.stdout.once('data', () => { child.send('a'); child.disconnect(); });
+  child.stdin.end(${JSON.stringify(running)});
+  await new Promise(resolve => child.stdout.once('end', resolve));
+  console.log('running', JSON.stringify(out));
 })();
 `,
 } satisfies ParityCase;

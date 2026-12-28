@@ -26,7 +26,7 @@ import {
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
-import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import { hostSetTimeout, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { noteRejection } from '../internal/throw-place.ts';
@@ -249,7 +249,8 @@ function readStdinProgram(): Promise<string> {
     stdin.once('error', reject);
     stdin.on('end', () => {
       stdin.removeListener('error', reject);
-      resolve(source);
+      // IPC that came meanwhile is read before the program runs: a turn for messages, one for the end.
+      hostSetTimeout(() => hostSetTimeout(() => resolve(source)));
     });
   });
 }
