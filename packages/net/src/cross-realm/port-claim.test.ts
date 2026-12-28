@@ -280,9 +280,16 @@ it('a socket stays with the owner that let it in as the port goes to the next on
   const channel = new BroadcastChannel(portName(PORT));
   onTestFinished(() => channel.close());
   let knocked = 0;
+  let toldAgain!: () => void;
+  const again = new Promise<void>((resolve) => {
+    toldAgain = resolve;
+  });
   channel.onmessage = ({ data: { connection, realm, from } }) => {
     if (connection === undefined) return;
     knocked++;
+    const frames = new BroadcastChannel(exchangeName(connection));
+    onTestFinished(() => frames.close());
+    frames.onmessage = ({ data }) => data.type === 'again' && toldAgain();
     void acceptOf(localServer(PORT + 1)?.handler as never)?.(connection, realm, from, undefined);
   };
   const socket = (await another()).connect(PORT, '127.0.0.1');
@@ -292,8 +299,8 @@ it('a socket stays with the owner that let it in as the port goes to the next on
   await once(socket as never, 'data');
   letGo();
   await once(next.server as never, 'listening');
+  await again;
   socket.write('two ');
-  await new Promise((resolve) => setTimeout(resolve, LAST_FRAMES_MS * 2));
   await once(socket.end('three') as never, 'end');
   expect({ last: last.said, next: next.said, told, knocked }).toEqual({
     last: ['one two three'],
@@ -302,6 +309,11 @@ it('a socket stays with the owner that let it in as the port goes to the next on
     knocked: 1,
   });
 });
+
+/** For a channel's delivery. */
+const turns = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+};
 
 it('a server that closes as it lets a client in refuses no `listen` behind that one', async () => {
   const answers = new BroadcastChannel(exchangeName('listen'));
@@ -314,7 +326,7 @@ it('a server that closes as it lets a client in refuses no `listen` behind that 
   const closed = new Promise<void>((resolve) => {
     const accept = async () => {
       channel.postMessage({ probe: 'listen', sent: 0 });
-      await new Promise((heard) => setTimeout(heard, 20));
+      await turns();
       close();
       resolve();
       return true;
@@ -327,7 +339,7 @@ it('a server that closes as it lets a client in refuses no `listen` behind that 
   const from = { address: '127.0.0.1', port: 50_000 };
   channel.postMessage({ connection: 'c', realm: 'r', from, early: false, bind: portBind(PORT) });
   await closed;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns();
   tell('listen', { type: 'none' });
   expect(await answer).toEqual({ type: 'none' });
 });
@@ -353,7 +365,7 @@ it('a socket its last owner let in knocks no more', async () => {
   while (!over) await new Promise((resolve) => setImmediate(resolve));
   vi.advanceTimersByTime(LAST_FRAMES_MS * 2);
   tell(id, { type: 'unseen', sent: 1 });
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  await turns();
   expect(heard).toHaveLength(1);
 });
 
