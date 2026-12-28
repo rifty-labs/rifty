@@ -1,0 +1,26 @@
+name: gate-name-probe
+# Throwaway: which `CI gate` result GitHub counts when one SHA has several runs. Never merged.
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: gate-name-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  lanes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: sleep ${{ github.event.action == 'opened' && '1' || '75' }}
+  gate:
+    name: CI gate
+    needs: lanes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: case "$TITLE" in *red*) exit 1;; esac
