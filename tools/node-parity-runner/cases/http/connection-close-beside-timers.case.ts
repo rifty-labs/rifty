@@ -101,7 +101,8 @@ const c: ParityCase = {
       const log = [];
       const heard = (error, origin) => log.push(error.message + ' ' + origin);
       const rejected = (error) => log.push('rejection ' + error.message);
-      process.on('uncaughtException', heard).on('unhandledRejection', rejected);
+      // The runner's process keeps the listeners of the programs before this one.
+      process.removeAllListeners('uncaughtException').on('uncaughtException', heard).on('unhandledRejection', rejected);
       const server = http.createServer((req, res) => res.end('ok'));
       const req = http.get(await listening(server), (res) => {
         res.resume().on('end', () => {
