@@ -43,7 +43,8 @@ const LATE = `
     process.exitCode = Number(code ?? 0);
   }, 30);
 `;
-const c: ParityCase = {
+/** Two processes a row, one after another. */
+export const execFileRows = (rows: readonly string[]): ParityCase => ({
   patchesSharedRealm: true,
   cwd: '/project',
   stdin: [],
@@ -65,11 +66,21 @@ const c: ParityCase = {
       child.on('close', (code) => { console.log(how, code, JSON.stringify(out)); done(); });
     });
     (async () => {
-      for (const how of ['callback', 'promise', 'its child', 'after an await', 'one after another', 'refused', 'missing', 'parent', 'shape', 'dropped'])
-        await run(how);
-      await run('sync forms', 'exec-file-sub');
+      for (const how of ${JSON.stringify(rows)}) await run(how, how === 'sync forms' ? 'exec-file-sub' : '.');
     })();
   `,
-};
+});
 
-export default c;
+export default execFileRows([
+  'callback',
+  'promise',
+  'its child',
+  'after an await',
+  'one after another',
+  'refused',
+  'missing',
+  'parent',
+  'shape',
+  'dropped',
+  'sync forms',
+]);
