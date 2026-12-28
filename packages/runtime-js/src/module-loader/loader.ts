@@ -542,7 +542,12 @@ function createModuleLoaderCore(
         // Node refuses another request before it looks for a package.
         const asks = typeof specifier === 'string' && specifier !== '';
         const byModule = asks && parent?.filename === from;
-        const target = resolver.resolvePath(specifier, { fromFile: from, esm: false, byModule });
+        const target = resolver.resolvePath(specifier, {
+          fromFile: from,
+          esm: false,
+          byModule,
+          requiredBy: parent,
+        });
         if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
         if (target.canonical && pendingMain?.id !== target.path) {
           const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
@@ -647,7 +652,14 @@ function createModuleLoaderCore(
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
-      const loaded = deps.loadAsyncResolved(resolved);
+      // `Module._load` runs it: no names are read ahead, so what it requires has it as its parent.
+      const required = resolved.kind === 'cjs' && requiredMain(pendingMain, resolved.id);
+      // Its throw rejects: `onThrow` has told it, and the turn's ticks run before its promise jobs.
+      const loaded = required
+        ? new Promise<NamespaceBox>((done) =>
+            done(boxNamespace({ default: importedRun(resolved)() })),
+          )
+        : deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
         const settled = trackEsmEntry(resolved);

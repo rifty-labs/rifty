@@ -10,12 +10,13 @@ import {
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import { systemError } from '../pipe-tools.ts';
+import { headerIn } from '../port-exchange.ts';
 import { type PortRegistration, keptConnections } from '../port-registrations.ts';
 import { isHttpToken } from './client-headers.ts';
 import { loopTask, peerEOF } from './client-socket.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS } from './exchange.ts';
-import { METHODS, maxHeaderSize } from './methods.ts';
+import { KNOWN_METHODS, maxHeaderSize } from './methods.ts';
 import type { WireTools } from './wire.ts';
 
 /** Of a write: a string where the program's interceptor may read it (ADR-0709). */
@@ -32,11 +33,12 @@ export const wireTools = (): WireTools => ({
   concat: unpooledConcat,
   copy: unpooledCopy,
   isToken: isHttpToken,
-  methods: METHODS,
+  methods: KNOWN_METHODS,
   maxHeaderSize,
   systemError,
   bodyless,
-  shownHeaders: transportDecodedHeaders,
+  shownHeaders: (method, response) => transportDecodedHeaders(method, response as Response),
+  headerIn,
   peerEOF,
   turn: deferTask,
   later: loopTask,

@@ -106,6 +106,13 @@ Isolate: no `MessageChannel`, Worker or `http` server in the guest. No browser r
 timer runs first (no check phase); `cb` before `I` (A–C) is a one-turn completion in a foreign
 turn; D's HTTP-from-timer `I,cb,T` (Node never) not analysed.
 
+### A refused datagram beside an immediate
+
+2026-12-27, Node v24.16.0, Linux: `setImmediate(() => socket.close())`, then `send` on a connected `node:dgram`
+socket nobody listens to. Node and Chromium (COI, no-COI): `ECONNREFUSED`, then the immediate. Off Chromium
+(isolate, in-process) `pollCallbackQueue` is an immediate: the socket is closed first and the error is never heard
+(`dd-trace.test.ts` `order.cjs`). Running it ahead of the next immediate is wrong too when an immediate sent it.
+
 ### A due timer beside an immediate, and a delay of 0
 
 2026-12-24, Linux x64, Node v24.16.0 (100 processes per row), main `926a2acf78`, Workbench and SDK

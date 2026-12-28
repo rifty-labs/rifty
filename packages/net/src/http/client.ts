@@ -12,20 +12,22 @@
 import { hasPortTable, isLoopbackHost, portOwner } from '@riftydev/io';
 import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
+import { checkTarget } from '../port-exchange.ts';
 import { getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest } from './client-request.ts';
-import { socketRefusal } from './client-socket.ts';
-import type { ClientTransport, TransportResult } from './client-transport.ts';
+import { kFamily, socketRefusal } from './client-socket.ts';
+import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
 import { connRefusedError, isWebSocketUpgradeHeaders } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { exchangeWithPort, loopbackAddress } from './exchange.ts';
+import { askPort, loopbackAddress } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import { Socket } from './socket.ts';
+import { strict } from './strict-tools.ts';
 
 export { ClientRequest, transportDecodedHeaders };
 
@@ -90,7 +92,7 @@ type ClientRoute =
  * instead of leaking to the host machine's real loopback. Anything else
  * (external hosts, `https:`) keeps real `fetch` egress.
  */
-function routeClientRequest(url: string): ClientRoute {
+function routeClientRequest({ url, socket }: OutgoingRequest): ClientRoute {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -101,7 +103,7 @@ function routeClientRequest(url: string): ClientRoute {
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  return { kind: 'refused', address: loopbackAddress(parsed.hostname), port };
+  return { kind: 'refused', address: loopbackAddress(parsed.hostname, socket[kFamily]), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -115,9 +117,9 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
   const given = out.socket instanceof Socket && !out.socket.minted ? out.socket : undefined;
-  let route = given ? given.route() : routeClientRequest(out.url);
+  let route = given ? given.route() : routeClientRequest(out);
   if (!route) throw connResetException('socket hang up');
-  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out.url);
+  if (route.kind === 'refused' && (await claimWon(route.port))) route = routeClientRequest(out);
   // The table knows every server (ADR-0671): refused at once, an upload still arriving or not.
   if (route.kind === 'refused' && hasPortTable() && portOwner(route.port) === 0)
     throw connRefusedError(route.address, route.port);
@@ -128,6 +130,8 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (isWebSocketUpgradeHeaders(headers)) {
     const response = await openUpgrade(route.kind === 'fetch' ? undefined : route.port, {
       url: out.url,
+      target: out.target,
+      address: route.kind === 'refused' ? route.address : '127.0.0.1',
       headers,
       method: out.method,
       sent: out.headers,
@@ -137,14 +141,22 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     });
     if (response) return { response };
   }
-  if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {
-    throw new TypeError(`Request with ${out.method} method cannot have a body`);
-  }
+  const { method } = out;
+  const outside = route.kind === 'fetch';
+  // No tunnel, and what a browser never sends.
+  if (
+    method === 'CONNECT' ||
+    (outside &&
+      (/^TRAC[EK]$/.test(method) || (out.body !== null && (method === 'GET' || method === 'HEAD'))))
+  )
+    throw (await strict()).outsideRefusal(method);
   if (route.kind !== 'fetch') {
     // Not bound in this realm: a sibling's port, or refused.
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
-    return { response: await exchangeWithPort(route.port, address, out) };
+    const sent = { ...out, headers: [...out.headers, ...out.framing] };
+    return { response: await askPort(route.port, address, sent) };
   }
+  checkTarget(out.target);
   const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
@@ -156,7 +168,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   }
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
-  const response = await fetchHttp(out.url, init);
+  const waits =
+    headers.expect &&
+    (await strict()).awaitContinue(
+      () => !out.begun() && req.listenerCount('continue') > 0,
+      (error) => out.socket.destroy(error),
+    );
+  const response = await fetchHttp(out.url, init).finally(() => waits && clearTimeout(waits));
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -205,10 +223,9 @@ function createRequest(
   // `:255`
   const host =
     validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost';
-  // `:315`; a target not in origin-form is refused where it is sent (`ClientRequest#dispatch`).
+  // `:315`; a target no browser sends is refused where it would be sent (`checkTarget`).
   const path = opts.path || '/';
-  const urlPath = String(path).startsWith('/') ? String(path) : '/';
-  const url = buildRequestUrl({ hostname: host, port: Number(port), path: urlPath, protocol });
+  const url = buildRequestUrl({ hostname: host, port: Number(port), protocol });
   const hostHeader = (opts.setHost === undefined ? opts.setDefaultHeaders !== false : opts.setHost)
     ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
     : undefined;
@@ -219,7 +236,6 @@ function createRequest(
       method: opts.method,
       host,
       path,
-      urlPath,
       protocol,
       headers: opts.headers,
       hostHeader,

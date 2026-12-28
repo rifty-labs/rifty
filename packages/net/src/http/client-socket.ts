@@ -112,6 +112,8 @@ export function handleCompletion(run: () => void): void {
   else loopTask(run);
 }
 
+export const kFamily = Symbol('family');
+
 /** HTTP owns the wire. Only the message can write through fetch. */
 export class HttpSocketStream extends Duplex {
   override _read(): void {}
@@ -132,6 +134,7 @@ interface Target {
 }
 
 export class ClientSocket extends HttpSocketStream {
+  #family: unknown;
   readonly #target: Target | undefined;
 
   constructor(target?: Target, options: object = { allowHalfOpen: true }) {
@@ -149,6 +152,15 @@ export class ClientSocket extends HttpSocketStream {
       this.#target.port !== target.port
     )
       return socketRefusal('onSocket', 'expected an unused socket for this request');
+  }
+
+  /** The `family` it connects with; no own property, a program sees those. */
+  get [kFamily](): unknown {
+    return this.#family;
+  }
+
+  set [kFamily](family: unknown) {
+    this.#family = family;
   }
 
   /** Only a registered local HTTP handler can report a connect event. */

@@ -212,6 +212,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0709 | A program that replaces net.Socket.prototype.connect gets Node's handle to answer from |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
+| 0736 | A program's request to a server of the project crosses as plain data |
 
 ### service-worker
 

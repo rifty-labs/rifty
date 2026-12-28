@@ -1,10 +1,10 @@
 import { deferTick, delegatesDns, isLoopbackHost } from '@riftydev/io';
-import { isIP } from '../ip-address.ts';
+import { isIP } from '@riftydev/io/internal';
 import { localServer } from '../port-registrations.ts';
 import type { AgentInstance, AgentRequest } from './agent.ts';
 import { transportExchange } from './client-connection.ts';
 import type { ClientRequest } from './client-request.ts';
-import { ClientSocket, TlsExchange } from './client-socket.ts';
+import { ClientSocket, TlsExchange, kFamily } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { checkShouldUseProxy, kProxyConfig } from './proxy-config.ts';
 
@@ -84,6 +84,7 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
     );
   const Socket = tls ? TlsExchange : ClientSocket;
   const socket = new Socket({ host, port, protocol });
+  socket[kFamily] = opts.family;
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket;
 }

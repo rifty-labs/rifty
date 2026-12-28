@@ -1,5 +1,6 @@
 import { nodeNetwork } from '@riftydev/io';
 import { channelHeld } from '../cross-realm/realm-life.ts';
+import { type PortAnswer, checkTarget } from '../port-exchange.ts';
 import { isPortBound } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { socketRefusal } from './client-socket.ts';
@@ -9,12 +10,16 @@ import {
   openNativeWebSocketClientUpgrade,
   openWebSocketClientUpgrade,
 } from './client-upgrade.ts';
-import { CROSS_REALM_PROBE_MS, loopbackAddress } from './exchange.ts';
+import { CROSS_REALM_PROBE_MS } from './exchange.ts';
 
 /** The no-COI tier's mark on its realms (`runtime-js` `sandbox-toolchain-realm.ts`). */
 const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
 export interface Handshake extends UpgradeOptions {
+  /** Its path as the program wrote it. */
+  readonly target: string;
+  /** Of a port of the project. */
+  readonly address: string;
   readonly method: string;
   /** As the program gave them. */
   readonly sent: readonly (readonly [string, string])[];
@@ -28,8 +33,8 @@ export interface Handshake extends UpgradeOptions {
 export async function openUpgrade(
   port: number | undefined,
   opts: Handshake,
-): Promise<Response | undefined> {
-  const { signal } = opts;
+): Promise<PortAnswer | undefined> {
+  const { address, signal } = opts;
   if (port !== undefined && !isPortBound(port) && Reflect.get(globalThis, NO_COI_REALM) === true) {
     // Commands share a realm there, and their drains count no connection: a timer holds the process.
     const waiting = setTimeout(() => {}, 60_000);
@@ -38,17 +43,19 @@ export async function openUpgrade(
     );
     throw server
       ? socketRefusal('upgrade', 'no-COI reaches no WebSocket server of another process')
-      : connRefusedError(loopbackAddress(new URL(opts.url).hostname), port);
+      : connRefusedError(address, port);
   }
   signal.throwIfAborted();
-  if (port === undefined) nodeNetwork()?.upgradeHeaders?.(opts.url, opts.headers);
+  if (port === undefined) {
+    checkTarget(opts.target);
+    nodeNetwork()?.upgradeHeaders?.(opts.url, opts.headers);
+  }
   return new Promise((onResponse) => {
     const opened =
       port === undefined
         ? openNativeWebSocketClientUpgrade(opts)
         : openWebSocketClientUpgrade({
             ...opts,
-            address: '127.0.0.1',
             port,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,
             onResponse,

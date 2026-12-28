@@ -26,6 +26,7 @@ import {
   kError,
   listenSignal,
   listenSocketTimeout,
+  onInformation,
   onSocket,
   parserOnIncomingClient,
   responseComplete,
@@ -36,10 +37,9 @@ import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
   checkParserOptions,
-  invalidArgType,
-  invalidHttpToken,
-  isHttpToken,
   rawHeaderPairs,
+  requestMethod,
+  sends,
   snapshot,
   streamAlreadyFinishedError,
   streamDestroyedError,
@@ -61,10 +61,17 @@ import {
   type ClientTransport,
   type TransportResult,
   chunkBytes,
+  connectionUrl,
   keepsAlive,
-  requestUrl,
 } from './client-transport.ts';
-import { HeldWrites, type RequestOutput, type Told, hasBody, sendsChunks } from './held-writes.ts';
+import {
+  HeldWrites,
+  type RequestOutput,
+  type Told,
+  framing,
+  hasBody,
+  sendsChunks,
+} from './held-writes.ts';
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
 import { httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
@@ -109,9 +116,10 @@ export class ClientRequest extends EventEmitter {
   declare readonly [kAgentTimeout]: number;
 
   readonly #url: string;
-  readonly #builtPath: string;
-  #wirePath = '';
+  /** Method and path as rendered: both can change after. */
+  #line: readonly [method: string, path: string] = ['', ''];
   readonly #removed = new Set<string>();
+  readonly #unique: ReturnType<typeof parseUniqueHeadersOption>;
   readonly #options: Readonly<Record<string, unknown>>;
   readonly #transport: ClientTransport;
   /** The transport exchange minted for this request (an agent's `createSocket`). */
@@ -120,6 +128,9 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  /** Node's `_contentLength`: the whole body, given to `end()` before the head was rendered. */
+  #length: number | undefined;
+  #framing: [string, string][] = [];
   /** The head for Node's own rendering, on a socket of the program's. */
   #head!: ReturnType<CarriedRequest['head']>;
   /** What it was called with before it had a socket. */
@@ -152,23 +163,16 @@ export class ClientRequest extends EventEmitter {
   ) {
     super();
     this[kError] = undefined;
-    const method = init.method;
-    if (method !== null && method !== undefined && typeof method !== 'string') {
-      throw invalidArgType('options.method', 'of type string', method);
-    }
-    if (typeof method === 'string' && method && !isHttpToken(method)) {
-      throw invalidHttpToken('Method', method);
-    }
-    this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
+    this.method = requestMethod(init.method);
     this.path = init.path;
-    this.#builtPath = init.urlPath;
     this.#options = init.agent.options;
     checkParserOptions(this.#options);
     // Its trailers' rule too, read by Node's own statements.
-    (this as Record<symbol, unknown>)[kUniqueHeaders] = parseUniqueHeadersOption(
-      this.#options.uniqueHeaders,
-    );
-    if (this.#options.setDefaultHeaders === false) this.#removed.add('connection');
+    this.#unique = parseUniqueHeadersOption(this.#options.uniqueHeaders);
+    (this as Record<symbol, unknown>)[kUniqueHeaders] = this.#unique;
+    if (this.#options.setDefaultHeaders === false)
+      for (const name of ['connection', 'content-length', 'transfer-encoding'])
+        this.#removed.add(name);
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
@@ -184,7 +188,7 @@ export class ClientRequest extends EventEmitter {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
       rewriteForProxiedHttp(this, init.agent.options);
       this.#calls?.push(['_implicitHeader']);
-      this.#render(rawHeaderPairs(init.headers), init.headers);
+      this.#render(rawHeaderPairs(init.headers, this.#unique), init.headers);
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
       if (headers) for (const key of Object.keys(headers)) this.#headers.set(key, headers[key]);
@@ -212,7 +216,7 @@ export class ClientRequest extends EventEmitter {
     });
     startRequest(this, agent, init.agent.options);
     // Node: a head with `Expect` goes out at once, its body when the answer has come. After the agent, which may add to it.
-    if (this.#sends('expect')) {
+    if (sends(this.#wire, this.#headers, 'expect')) {
       this.#renderHeaders();
       if (!this.#own) this.#sendHead();
     }
@@ -255,19 +259,11 @@ export class ClientRequest extends EventEmitter {
     return { socket, refusal };
   }
 
-  #sends(header: string): boolean {
-    if (!this.#wire) return !!this.#headers.get(header);
-    return this.#wire.some(([name]) => name.toLowerCase() === header);
-  }
-
-  /**
-   * A connection to the server the request names, unused: its exchange goes there without bytes. An
-   * upgrade over the program's own needs them: it goes on with this very socket.
-   */
+  /** A connection to the server the request names, unused: its exchange goes there without bytes, bar an upgrade. */
   #reaches(socket: unknown): boolean {
     if (this.#minted || !(socket instanceof Socket && socket.free)) return false;
     const local = this.protocol === 'http:' && isLoopbackHost(this.host);
-    return socket.minted || (local && !this.#sends('upgrade'));
+    return socket.minted || (local && !sends(this.#wire, this.#headers, 'upgrade'));
   }
 
   /** The program gave a socket the platform did not open for this request. */
@@ -288,10 +284,9 @@ export class ClientRequest extends EventEmitter {
   /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
-      if (socket instanceof Socket) {
-        if (socket === this.#minted) return;
-        if (socket.unasked) return void socket.unasked(this, socketErrorListener);
-      }
+      if (socket instanceof Socket && socket === this.#minted) return;
+      if (socket instanceof Socket && socket.unasked)
+        return void socket.unasked(this, socketErrorListener);
       if (this.#isOwn(socket)) return void this.#carry(socket);
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
@@ -338,16 +333,17 @@ export class ClientRequest extends EventEmitter {
         'http.ClientRequest._implicitHeader',
         'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
       );
-    this.#render(this.#headers.wire(), this.#headers.given());
+    this.#render(this.#headers.wire(this.#unique), this.#headers.given());
     this.#own?._implicitHeader();
   }
 
   #render(wire: [string, string][], given: unknown): void {
-    this.#wirePath = String(this.path);
+    this.#line = [this.method, String(this.path)];
     this.#wire = this.#withConnection(wire);
+    this.#framing = framing(wire, this.method, this.#removed, this.#length);
     this.#held.chunked = sendsChunks(wire, this.method);
     this.#head = [
-      `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
+      `${this.#line[0]} ${this.#line[1]} HTTP/1.1\r\n`,
       snapshot(given),
       this.shouldKeepAlive,
     ];
@@ -511,6 +507,7 @@ export class ClientRequest extends EventEmitter {
     }
     // Without the listener: it is on the request.
     this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
+    if (this.#wire === null) this.#length = bytes?.byteLength ?? 0;
     this.#renderHeaders();
     const left = this.#held.end(this.#pass, bytes);
     if (!left && bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
@@ -751,22 +748,23 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
-    let url: string;
-    try {
-      url = requestUrl(this.#url, this.#tls, this.#wirePath, this.#builtPath);
-    } catch (error) {
-      socket.destroy(error as Error);
-      return;
-    }
+    const [method, target] = this.#line;
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
         socket,
-        url,
-        method: this.method,
+        url: connectionUrl(this.#url, this.#tls, target),
+        method,
+        target,
         headers: this.#wire ?? [],
+        framing: this.#framing,
         body: this.#body,
         signal: socket.signal,
+        begun: () => this.#written > 0 || this.finished,
+        interim: (head) =>
+          runInFrame(this.#frame, deferTask, undefined, [
+            () => onInformation(socket, head, this.#options.joinDuplicateHeaders as boolean),
+          ]),
       });
     } catch (err) {
       // After the socket's destroy the abort is ours. The server's close is the
@@ -788,6 +786,7 @@ export class ClientRequest extends EventEmitter {
       req: this,
       socket,
       headers: result.headers,
+      joinDuplicateHeaders: this.#options.joinDuplicateHeaders as boolean,
       activity: () => socket.activity(),
       complete: () => responseComplete(socket),
       broken: () => deferTick(() => socket.peerEnded()),

@@ -9,7 +9,7 @@ import {
   loadBuiltin,
   loadHttpParser,
 } from '@riftydev/io';
-import { isIP } from '../ip-address.ts';
+import { isIP } from '@riftydev/io/internal';
 import { emitRequestTimeout, kError, listenSocketTimeout } from './client-connection.ts';
 import { maxHeaderSize } from './methods.ts';
 import { nodeModule } from './node-messages.ts';

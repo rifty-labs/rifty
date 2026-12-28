@@ -23,8 +23,7 @@ export class ModuleLoadError extends Error {
    * modules (Node lists the immediate requirer first), EMPTY for a top-level
    * entry miss (the entry has no requirer). Set only by the file-resolution
    * MODULE_NOT_FOUND path so `err.requireStack` matches Node's; absent on other
-   * codes. Deeper ancestors collapse to the immediate requirer (the resolver
-   * sees only `importer`) — see docs/public/compat/process.md.
+   * codes.
    */
   declare readonly requireStack?: readonly string[];
 
