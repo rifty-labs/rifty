@@ -1,1 +1,2 @@
 - `git add -A`, `-u` and `.` stage permission-only changes. `git rm` and `git revert` protect them. Revert keeps unrelated unstaged edits and deletions.
+- `git -c core.fileMode=false` and `GIT_CONFIG_COUNT` turn mode tracking off for one command.

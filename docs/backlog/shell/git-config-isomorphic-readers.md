@@ -17,6 +17,8 @@ Rare, found in review, each beside git:
 - `remote remove` leaves `branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes;
 - an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
   such values before;
+- `core.fileMode = invalid` in the file: git refuses `restore`, `checkout -- f` and `reset --hard` (128), here they run and
+  the edit is gone; `status` refuses in other words;
 - `remote`, `merge`, `fetch` or `url` without a value stops the commands that read it; in git `switch` too, after
   it has switched; `remote -v` does not show `pushurl`;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;

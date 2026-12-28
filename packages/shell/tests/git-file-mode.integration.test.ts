@@ -125,6 +125,32 @@ it('core.fileMode=false ignores only the worktree bit', async () => {
   expect(git.said[1]).toMatchObject({ out: 'M  script.sh\n' });
   expect(rifty).toEqual(git);
 });
+it.each(['-c', 'GIT_CONFIG_COUNT'])('core.fileMode=false from %s for one command', async (by) => {
+  const set = by === '-c' ? ['-c', 'core.fileMode=false'] : [];
+  const env = set.length
+    ? {}
+    : {
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'core.fileMode',
+        GIT_CONFIG_VALUE_0: 'false',
+      };
+  const { git, rifty } = await session(
+    (r) => chmod(r).write('run', 'edit\n').chmod('run', 0o644),
+    [
+      ['status', '-s'],
+      ['diff', '--name-status'],
+      ['add', '-A'],
+      ['status', '-s'],
+      ['commit', '-qam', 'edit'],
+      ['checkout', 'next'],
+    ].map((line) => [...set, ...line]),
+    '',
+    env,
+  );
+  expect(git.index).toMatch(/100755 .*\trun/);
+  expect(git.said[0]).toMatchObject({ out: ' M run\n' });
+  expect(rifty).toEqual(git);
+});
 for (const ignored of [false, true]) {
   it(`stash and pop keep the executable mode with core.fileMode=${!ignored}`, async () => {
     const { git, rifty } = await session(
