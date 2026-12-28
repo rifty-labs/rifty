@@ -81,6 +81,7 @@ export type {
   DiffHunk,
   DiffInput,
   DiffPaths,
+  PathPicker,
   FetchArgs,
   GitAuthProvider,
   GitIdentity,

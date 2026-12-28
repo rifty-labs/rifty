@@ -282,7 +282,9 @@ export interface DiffEntry {
   sizes?: [before: number, after: number];
 }
 
-export type DiffPaths = string[] | ((path: string, submodule?: boolean) => boolean);
+/** `tree`: as git picks from a commit, not from the index. */
+export type PathPicker = (path: string, submodule?: boolean, tree?: boolean) => boolean;
+export type DiffPaths = string[] | PathPicker;
 
 /** Which trees `diff()` compares. */
 export type DiffInput = (

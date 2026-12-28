@@ -1,5 +1,11 @@
 /** Paths that git may read as patterns. */
-import { type BracketPath, type makeGit, pathspecMatch, readPathPattern } from '@riftydev/git';
+import {
+  type BracketPath,
+  type PathPicker,
+  type makeGit,
+  pathspecMatch,
+  readPathPattern,
+} from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
@@ -87,13 +93,8 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
 
 /** Git applies exclusions to the union of the other paths. An exclusion alone
  * starts with the command's default scope: cwd for ls-files, repo for diff and status. */
-export function readPaths(
-  verb: string,
-  typed: readonly string[],
-  map: PathspecMapper,
-  trees = false,
-) {
-  const include: ((file: string) => boolean)[] = [];
+export function readPaths(verb: string, typed: readonly string[], map: PathspecMapper) {
+  const include: ((file: string, tree?: boolean) => boolean)[] = [];
   const exclude: typeof include = [];
   const whole: typeof include = [];
   const leading: typeof include = [];
@@ -126,8 +127,8 @@ export function readPaths(
         raw = raw.slice(short?.[0].length);
       }
     }
-    // Git takes nothing away for `:!/.`, all of it for `:!/`.
-    const nothing = negative && top && /^\.(\/\.?)*$/.test(raw);
+    // To git `:/.` is nothing, `:/` is all.
+    const nothing = top && /^\.(\/\.?)*$/.test(raw);
     if (operand) raw ||= '.';
     const path = top ? raw : map(raw);
     paths.push(path);
@@ -138,8 +139,8 @@ export function readPaths(
       top || raw.startsWith('/')
         ? ''
         : path.slice(0, Math.max(0, path.replace(/\/$/, '').length - suffix.length));
-    const takes = readPathPattern(path, prefix, glob, trees);
-    if (!nothing) (negative ? exclude : include).push(takes);
+    const takes = nothing ? () => false : readPathPattern(path, prefix, glob);
+    (negative ? exclude : include).push(takes);
     (negative ? excluded : included).add(path);
     if (negative) continue;
     const wild = path.search(/[*?[\\]/);
@@ -154,9 +155,9 @@ export function readPaths(
   const scope = verb === 'ls-files' ? map('.') : '.';
   const excludes = (file: string) => exclude.some((t) => t(file));
   /** A submodule answers to `sub/` too, to no pattern with a slash at its end. */
-  const matches = (file: string, submodule = false): boolean => {
+  const matches: PathPicker = (file, submodule = false, tree = false) => {
     const any = (tests: typeof include, names: Set<string>) =>
-      tests.some((t) => t(file)) || (submodule && names.has(`${file}/`));
+      tests.some((t) => t(file, tree)) || (submodule && names.has(`${file}/`));
     return (
       (include.length ? any(include, included) : pathspecMatch(file, scope)) &&
       !any(exclude, excluded)

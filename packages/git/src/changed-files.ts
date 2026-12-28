@@ -4,7 +4,7 @@ import { byBytes } from './branch.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { pathOf } from './history.ts';
 import { countLines, isBinary } from './line-count.ts';
-import type { BracketPath } from './types.ts';
+import type { BracketPath, PathPicker } from './types.ts';
 
 type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
 
@@ -23,7 +23,7 @@ export async function changedFiles(
   { fs, dir, cache }: { fs: GitFs; dir: string; cache: object },
   from: string | undefined,
   to: string,
-  paths: readonly (string | BracketPath)[] | ((path: string, submodule?: boolean) => boolean),
+  paths: readonly (string | BracketPath)[] | PathPicker,
   counted: boolean,
 ): Promise<FileStat[]> {
   // Wrapped once: isomorphic-git would do it for every object.
@@ -66,15 +66,10 @@ export async function changedFiles(
       for (const name of new Set([...was.keys(), ...is.keys()]))
         await compare(path === '' ? name : `${path}/${name}`, was.get(name), is.get(name));
     }
-    const [old, now] = [before, after].map((leaf) => (leaf?.type === 'tree' ? undefined : leaf));
-    if (
-      (old === undefined && now === undefined) ||
-      !takes(
-        path,
-        [old, now].some((leaf) => leaf?.type === 'commit'),
-      )
-    )
-      return;
+    const [old, now] = [before, after].map((leaf) =>
+      leaf && leaf.type !== 'tree' && takes(path, leaf.type === 'commit', true) ? leaf : undefined,
+    );
+    if (!old && !now) return;
     stats.push({
       filepath: path,
       ...(old ? { oldMode: old.mode } : {}),

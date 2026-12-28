@@ -29,3 +29,8 @@ Both need staged raw diff, stash store, apply --index and quiet drop.
 17 passes NUL paths on stdin to add/restore and reads both intent-to-add lists.
 Partial staging needs `diff --binary --output`, apply and its three-way retry. 17 also saves the index
 with write-tree, then restores selected entries. With no HEAD both versions warn and skip backup, even on git.
+
+Git 2.53 and 2.56.1, `foo.js` and `page.tsx` tracked in `app/[slug]/`, only `foo.js` edited and staged:
+`git diff --cached --name-status -- ':!app/[slug]/*'` gives `A foo.js` and `A page.tsx`, though `page.tsx` is as in `HEAD`;
+with nothing staged in that directory it gives neither. rifty gives `A foo.js`. The bracket pattern leaves out files of the
+commit, not of the index; the name alone, `:!app/[slug]`, leaves out both.

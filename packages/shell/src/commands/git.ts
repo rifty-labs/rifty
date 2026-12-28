@@ -413,7 +413,8 @@ async function doDiff(
       implicitPathspecs = dashDash === -1 && pathspecs.length > 0;
     } else if (dashDash === -1 && positionals.length > 0) {
       const first = positionals[0] as string;
-      const firstIsRev = await revisionExists(g, first);
+      // A range that was not one is no revision either.
+      const firstIsRev = !first.includes('..') && (await revisionExists(g, first));
       if (!firstIsRev) {
         refs = [];
         pathspecs = positionals;
@@ -445,7 +446,7 @@ async function doDiff(
       }
     }
     if (implicitPathspecs && rawPathspecs.includes('')) return renderAmbiguousArgument('', ctx);
-    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec, refs.length > 1);
+    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec);
     if (implicitPathspecs && pathspecs.length > 0) {
       const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, paths, ctx);
       if (ambiguity !== null) return ambiguity;
@@ -1240,7 +1241,13 @@ function filterPatchTextForCwd(text: string, root: string, cwd: string): string 
   let keepCurrent = true;
 
   const flush = (): void => {
-    if (current !== null && keepCurrent) kept.push(...current);
+    if (current === null) return;
+    // git stops at a file it finds no name for, wherever it is.
+    const nameless =
+      current[0]?.endsWith('\r') &&
+      current.some((line) => /^(new|deleted) file mode /.test(line)) &&
+      !current.some((line) => line.startsWith('--- '));
+    if (keepCurrent || nameless) kept.push(...current);
   };
 
   for (const line of lines) {

@@ -21,14 +21,13 @@ export function firstUnmatched(specs: string[], files: string[]): string {
 }
 
 /** Git also tries the literal spelling, including when a bracket expression is valid.
- * Only `:(glob)` confines * and ? to one component. `prefix` comes from the cwd. `trees`: between two
- * trees `app/[slug]/*.js` takes the files of the directory of that very name too. */
+ * Only `:(glob)` confines * and ? to one component. `prefix` comes from the cwd. `tree`: in a commit
+ * `app/[slug]/*.js` takes the files of the directory of that very name too. */
 export function readPathPattern(
   path: string,
   prefix: string,
   glob: boolean,
-  trees: boolean,
-): (file: string) => boolean {
+): (file: string, tree?: boolean) => boolean {
   const whole = readSuffix(path.slice(prefix.length), glob);
   const inNamed = (file: string): boolean => {
     const at = file.lastIndexOf('/') + 1;
@@ -38,10 +37,10 @@ export function readPathPattern(
       readSuffix(path.slice(at), glob)(file.slice(at))
     );
   };
-  return (file) =>
+  return (file, tree) =>
     pathspecMatch(file, path) ||
     (file.startsWith(prefix) && whole(file.slice(prefix.length))) ||
-    (trees && inNamed(file));
+    (tree === true && inNamed(file));
 }
 
 /** The text before the first wildcard is no part of the pattern: `:(glob)src**` goes below `src/`. */
@@ -56,8 +55,8 @@ function readSuffix(suffix: string, glob: boolean): (text: string) => boolean {
 export const specMatches = (path: string, specs: string[]): boolean =>
   specs.some((s) => pathspecMatch(path, s));
 
-export function selects(specs: DiffPaths, path: string, submodule = false): boolean {
+export function selects(specs: DiffPaths, path: string, submodule = false, tree = false): boolean {
   return typeof specs === 'function'
-    ? specs(path, submodule)
+    ? specs(path, submodule, tree)
     : !specs.length || specMatches(path, specs);
 }

@@ -12,19 +12,20 @@ export interface StagedName {
   oldPath?: string;
 }
 
-export function blobPairs(from: BlobRef[], to: BlobRef[], paths: DiffPaths = []) {
+/** From a commit to the index, or to another commit (`toTree`). */
+export function blobPairs(from: BlobRef[], to: BlobRef[], paths: DiffPaths = [], toTree = false) {
   const old = new Map(from.map((b) => [b.filepath, b]));
   const now = new Map(to.map((b) => [b.filepath, b]));
+  const picked = (tree: boolean, blob?: BlobRef) =>
+    blob && selects(paths, blob.filepath, blob.mode === 0o160000, tree) ? blob : undefined;
   const pairs = [];
   for (const filepath of [...new Set([...old.keys(), ...now.keys()])].sort(byBytes)) {
-    const before = old.get(filepath);
-    const after = now.get(filepath);
-    const submodule = [before, after].some(
-      (blob) => blob !== undefined && blob.mode >> 12 === 0o16,
-    );
-    if (!selects(paths, filepath, submodule)) continue;
-    if (before?.oid !== after?.oid || before?.mode !== after?.mode)
-      pairs.push({ filepath, before, after });
+    const [was, is] = [old.get(filepath), now.get(filepath)];
+    if (was?.oid === is?.oid && was?.mode === is?.mode) continue;
+    // Beside a commit the index decides; two commits are picked from each on its own.
+    if (!toTree && !picked(false, is ?? was)) continue;
+    const [before, after] = [picked(true, was), toTree ? picked(true, is) : is];
+    if (before || after) pairs.push({ filepath, before, after });
   }
   return pairs;
 }

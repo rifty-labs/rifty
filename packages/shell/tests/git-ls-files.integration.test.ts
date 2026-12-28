@@ -750,3 +750,106 @@ it('a patch of patterned paths shows a change of mode', async () => {
   );
   expect(rifty.said).toEqual(git.said);
 });
+
+it('each side of a comparison is picked on its own, a tree by the names of its directories', async () => {
+  const specs = [
+    ...['sub', 'sub/', ':(glob)sub/', 'sub/.', ':/sub/', ':!sub/', ':!sub', 'sub/*', ':!sub/*'],
+    ...['app/[slug]/*.js', ':!app/[slug]/*.js', ':(glob,exclude)app/[slug]/*.js'],
+  ];
+  // Only the staged names of rifty pair a rename.
+  const alone = ['-c', 'diff.renames=false', 'diff'];
+  const lines = [...specs.map((spec) => [spec]), ['*.js', ':!app/[slug]/*.js']].flatMap((spec) => [
+    ['diff', '--cached', '--name-status', '--', ...spec],
+    ['diff', '--cached', '--name-only', '--diff-filter=ACM', '-z', '--', ...spec],
+    [...alone, '--name-only', 'HEAD', '--', ...spec],
+    [...alone, '--name-status', 'HEAD~1', 'HEAD', '--', ...spec],
+    [...alone, '--numstat', 'HEAD', 'HEAD~1', '--', ...spec],
+  ]);
+  const submodule = (r: Repo) =>
+    r.git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`);
+  const file = (r: Repo) =>
+    r.git('rm', '-q', '--cached', 'sub').write('sub', 'a').git('add', 'sub');
+  const moved = (r: Repo) => r.git('mv', 'app/[slug]/foo.js', 'app/[slug]/new.js');
+  const states: ((r: Repo) => unknown)[] = [
+    (r) => file(submodule(r).git('commit', '-qm', 'one')),
+    (r) => file(submodule(r).git('commit', '-qm', 'one')).git('commit', '-qm', 'two'),
+    (r) => submodule(r.write('sub', 'a').git('add', 'sub').git('commit', '-qm', 'one').rm('sub')),
+    (r) => moved(r.write('root.js', 'one').git('commit', '-qam', 'one')),
+    (r) => moved(r).git('commit', '-qm', 'one').write('app/[slug]/new.js', 'two').git('add', '-A'),
+  ];
+  for (const state of states) {
+    // The first comparison of two trees needs two commits.
+    const { git, rifty } = await session(
+      (r) => state(r.git('commit', '-q', '--allow-empty', '-m', 'none')),
+      lines,
+    );
+    expect(rifty.said).toEqual(git.said);
+  }
+});
+
+it('a dot at the top names nothing', async () => {
+  const forms = [':/.', ':/./', ':(top).', ':(top)./', ':/', ':(top)', ':/./root.js'];
+  for (const cwd of ['', 'pkg']) {
+    const { git, rifty } = await session(
+      (r) => r.write('root.js', 'staged').git('add', '-A').write('root.js', 'edited'),
+      forms.flatMap((form) => [
+        ['ls-files', '--', form],
+        ['status', '--porcelain', '--', form],
+        ['diff', '--name-only', '--', form],
+        ['diff', '--cached', '--name-only', '--diff-filter=ACM', '--', form],
+      ]),
+      cwd,
+    );
+    expect(rifty.said).toEqual(git.said);
+  }
+});
+
+it('a range of dots alone, and one of a commit without a parent', async () => {
+  const { git, rifty } = await session(
+    (r) => r.write('root.js', 'edited'),
+    ['...', 'HEAD...', '...HEAD', 'HEAD~1..HEAD', 'HEAD^...HEAD'].flatMap((range) => [
+      ['diff', '--name-only', range, '--', '.'],
+      ['diff', '--name-only', range],
+    ]),
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('git apply takes one directory off a name, whatever its name', async () => {
+  const change = (r: Repo) =>
+    r.git('rm', '-q', 'file').write('pkg/a b', 'two\n').write('pkg/new one', '').git('add', '-A');
+  for (const [src, dst] of [
+    ['x', 'y'],
+    ['old', 'new'],
+    ['1', '2'],
+    ['long name', 'b'],
+  ]) {
+    const made = await session(change, [
+      ['diff', '--cached', '--no-renames', `--src-prefix=${src}/`, `--dst-prefix=${dst}/`],
+    ]);
+    const patch = (made.git.said[0] as { out: string }).out;
+    // A file under the prefix is another one.
+    const { git, rifty } = await session(
+      (r) => r.write(`${src}/file`, 'initial\n').write('p', patch),
+      [['apply', 'p']],
+    );
+    expect(git.files).toContain(`${src}/file initial\n`);
+    expect(rifty).toEqual(git);
+  }
+});
+
+it('git apply below a directory refuses what git cannot name outside of it', async () => {
+  const made = await session(
+    (r) => r.git('rm', '-q', 'pkg/src/a.js').write('empty name', '').git('add', '-A'),
+    [['diff', '--cached', '--no-renames']],
+  );
+  const patch = (made.git.said[0] as { out: string }).out.replaceAll('\n', '\r\n');
+  const { git, rifty } = await session(
+    (r) => r.write('pkg/src/a.js', 'initial\r\n').write('p', patch),
+    [['apply', '../p']],
+    'pkg',
+  );
+  expect(git.said).toMatchObject([{ code: 128 }]);
+  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.path') }]);
+  expect(rifty.files).toEqual(git.files);
+});

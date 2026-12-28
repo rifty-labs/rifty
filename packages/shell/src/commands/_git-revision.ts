@@ -22,8 +22,8 @@ const unknown = (word: string, first: boolean): GitUsageError =>
 /** `main`, `^main`, `a..b`, `a...b`. */
 async function isRevision(g: Git, word: string): Promise<boolean> {
   const [, left, right] = /^(.*?)\.{2,3}(.*)$/.exec(word) ?? [];
-  // Only dots: the directory above.
-  if (left === '' && right === '') return false;
+  // The directory above.
+  if (word === '..') return false;
   const sides = left === undefined ? [word.replace(/^\^/, '')] : [left || 'HEAD', right || 'HEAD'];
   for (const side of sides) {
     const known = await g.resolveObjectRevision(side).then(

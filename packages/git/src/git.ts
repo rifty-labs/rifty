@@ -350,12 +350,10 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     }
   };
 
-  /** A link and a file of the same bytes have one id. */
-  const sameKind = (a = 0, b = 0): boolean => a >> 12 === b >> 12;
   const readBlob = async (oid: string) =>
     (await git.readBlob({ fs, dir, cache: bound.cache, oid })).blob;
-  const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: DiffPaths) =>
-    diffPairs(blobPairs(from, to, paths), readBlob);
+  const blobMapDiff = (from: BlobRef[], to: BlobRef[], paths?: DiffPaths, toTree?: boolean) =>
+    diffPairs(blobPairs(from, to, paths, toTree), readBlob);
 
   const diffWalk = async (pathspecs: DiffPaths = [], ref?: string): Promise<DiffEntry[]> => {
     // As in status, abandoned siblings can issue reads after the next command starts.
@@ -389,29 +387,29 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       },
       map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
         if (filepath === '.') return undefined;
+        const staged = await stage?.type();
+        if (!selects(pathspecs, filepath, staged === 'commit')) return undefined;
         const oldEntry = ref === undefined ? stage : tree;
-        const newEntry = stage && (await stage.type()) === 'blob' ? (workdir ?? null) : null;
+        const newEntry = staged === 'blob' ? (workdir ?? null) : null;
         const oldBlob = oldEntry && (await oldEntry.type()) === 'blob';
         const newBlob = newEntry && (await newEntry.type()) === 'blob';
-        if (!selects(pathspecs, filepath)) return undefined;
-
         const before = oldBlob ? oldEntry : undefined;
         const after = newBlob ? newEntry : undefined;
         if (!before && !after) return undefined;
-        if (
-          before &&
-          after &&
-          (await before.oid()) === (await after.oid()) &&
-          sameKind(await before.mode(), await after.mode())
-        )
-          return undefined;
+        // A link and a file of the same bytes have one id.
+        const kind = async (entry: WalkerEntry) =>
+          `${await entry.oid()} ${(await entry.mode()) >> 12}`;
+        if (before && after && (await kind(before)) === (await kind(after))) return undefined;
+        const old =
+          ref === undefined || selects(pathspecs, filepath, false, true) ? before : undefined;
+        if (!old && !after) return undefined;
         const side = async (entry?: WalkerEntry): Promise<DiffSide | undefined> =>
           entry && {
             oid: await entry.oid(),
             mode: await entry.mode(),
             bytes: await entryBytes(entry),
           };
-        return diffEntry(filepath, await side(before), await side(after));
+        return diffEntry(filepath, await side(old), await side(after));
       },
     });
     // The walk goes by directories: `d/e` before `d.txt`.
@@ -674,13 +672,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
           return diffWalk(input.pathspecs, 'HEAD');
         case 'ref-workdir':
           return diffWalk(input.pathspecs, await resolveRevision(input.ref));
-        case 'refs': {
-          const [from, to] = [
-            await resolveRevision(input.oldRef),
-            await resolveRevision(input.newRef),
-          ];
-          return blobMapDiff(await allTreeBlobs(from), await allTreeBlobs(to), input.pathspecs);
-        }
+        case 'refs':
+          return blobMapDiff(
+            await allTreeBlobs(await resolveRevision(input.oldRef)),
+            await allTreeBlobs(await resolveRevision(input.newRef)),
+            input.pathspecs,
+            true,
+          );
       }
     },
     async reset(input) {

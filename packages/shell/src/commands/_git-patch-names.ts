@@ -6,9 +6,10 @@ export function patchPath(raw: string): string | null {
   const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
   if (token === '/dev/null') return null;
   if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
-  // The others are those of `diff.mnemonicPrefix`.
-  const stripped = /^[abciow]\//.test(token) ? token.slice(2) : token;
-  if (stripped === '' || isAbsolute(stripped)) throw new NotImplementedError('git.apply.path');
+  // git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`.
+  const stripped = token.slice(token.indexOf('/') + 1);
+  if (stripped === '' || isAbsolute(token) || isAbsolute(stripped))
+    throw new NotImplementedError('git.apply.path');
   const parts = stripped.split('/').filter((p) => p.length > 0);
   if (parts.length === 0 || parts.some((p) => p === '..')) {
     throw new NotImplementedError('git.apply.path');
@@ -19,9 +20,12 @@ export function patchPath(raw: string): string | null {
 /** The path a `diff --git a/x b/x` names twice: it may have spaces. */
 export function pathNamedTwice(line: string): string | null {
   const names = line.slice('diff --git '.length);
-  const half = (names.length - 1) / 2;
-  const same = names[1] === '/' && names.slice(2, half) === names.slice(half + 3);
-  return same ? patchPath(names.slice(0, half)) : null;
+  const below = (name: string) => name.slice(name.indexOf('/') + 1);
+  for (let at = names.indexOf(' '); at > 0; at = names.indexOf(' ', at + 1)) {
+    const [one, two] = [names.slice(0, at), names.slice(at + 1)];
+    if (one.includes('/') && two.includes('/') && below(one) === below(two)) return patchPath(one);
+  }
+  return null;
 }
 
 export function diffGitPaths(line: string): string[] | null {
