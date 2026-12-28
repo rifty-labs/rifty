@@ -90,9 +90,10 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   `length` and what a class has read as Node's; constants stay in the bundle but
   `http2.constants` (2.6 KB gzipped), read as `node:http2` is made. Rejected: getters on the module, which a namespace import
   or a `{ ...util }` opens all at once.
-- 2026-12-27 — `node-sockets.js` (14 KB, 5 KB gzipped): `lib/internal/blocklist.js`, `lib/internal/socketaddress.js` and a
-  port of their native address code, read by the first `net.BlockList` or `net.SocketAddress`. These are values, not
-  calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
+- 2026-12-27 — `node-sockets.js` (44 KB, 12 KB gzipped): `lib/dgram.js`, `lib/internal/{dgram,blocklist,socketaddress}.js` over a
+  port of their native address code and a UDP binding that is Linux's loopback with nobody on it (what another party
+  would see is refused by name), read by the first `node:dgram`, `net.BlockList`, `net.SocketAddress` or
+  `dns.lookupService`. The two classes are values, not calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name
   instead. Its value never changes, so a program cannot tell; one it put in its place is read as before.
 - 2026-12-27 — `fs-cp.js` (12 KB, 4 KB gzipped: the walk of `fs.cp`), read by the first copy.
   zlib's engine and context (11 KB) go into `zlib.wasm` as its `rifty:zlib` section, as `node-crypto.wasm` has: no
@@ -111,3 +112,7 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   Rejected: `node:wasi` (−7.2 KB gzipped): Vite 8, the Playground's default, would read it in each of rolldown's threads.
 - 2026-12-27 — a file's URL beside the bundle is built as the bundle loads (`atLoad`): a program that stubs `URL`
   (`{ createObjectURL }`, usual in tests) failed the first compression, copy or comparison.
+- 2026-12-28 — "once per HTTP cache" held only under `immutable`: the Playground's workers asked for fixed names, which a
+  host revalidates, so every start of Vite made a request for each file it opens. Its build names them by content now
+  (`workbench-workers-plugin.ts`), in the chunk that asks too. The published packages keep fixed names (`__RIFTY_ASSETS_URL`
+  is a directory of them): a host serves a release's directory `immutable` under the release's own path.

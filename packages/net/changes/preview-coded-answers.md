@@ -1,1 +1,0 @@
-- A page in the preview reads what its server compressed unasked: `gzip` and `deflate` in JSON, scripts, styles, images and streams reached it as raw bytes. In `br` and `zstd` such an answer is a 502 that names the coding, for every type now, not only HTML.

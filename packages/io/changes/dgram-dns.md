@@ -1,0 +1,1 @@
+- `isIP`, `isIPv4` and `isIPv6` on `@riftydev/io/internal`, Node's own patterns.

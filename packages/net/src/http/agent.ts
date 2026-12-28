@@ -13,13 +13,12 @@ import {
   isLoopbackHost,
   loadBuiltin,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
-import { isIP } from '../ip-address.ts';
+import { bindFrame, isIP } from '@riftydev/io/internal';
 import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { loopTask } from './client-socket.ts';
+import { connected, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import {
@@ -28,7 +27,8 @@ import {
   kProxyConfig,
   parseProxyConfigFromEnv,
 } from './proxy-config.ts';
-import { Socket, connectOptions } from './socket.ts';
+import { connectOptions } from './socket-peer.ts';
+import { Socket } from './socket.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -294,6 +294,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
       let error = refusal;
       if (!error) {
         if (isLoopbackHost(exchange.host) && localServer(exchange.port)) {
+          connected.add(socket);
           socket.emit('connect');
           return;
         }

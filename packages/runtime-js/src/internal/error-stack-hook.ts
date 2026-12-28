@@ -60,6 +60,7 @@ interface StackHookOwner {
   readonly format: (error: object, trace: readonly unknown[]) => string;
   readonly read: () => unknown;
   readonly installProjection: () => boolean;
+  readonly projecting: () => boolean;
   readonly projects: (slot: PropertyDescriptor | undefined, value: unknown) => boolean;
   /** The in-process host's own default, Node's, reads modules as rifty's does. */
   readonly projectHostHook: () => void;
@@ -144,10 +145,14 @@ const ASSIGNS_HOOK = new RegExp(
   String.raw`[.'"\x60](?:\s|${COMMENT})*prepareStackTrace(?:['"\x60\])\s]|${COMMENT})*(?:\?\?|\|\||&&)?=(?![=>])`,
 );
 
-/** A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node. */
-function projectGuestHook(): void {
+/**
+ * A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node: `false`, its
+ * hook reads V8's CallSites.
+ */
+export function projectGuestHook(): boolean {
   const slot = Reflect.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
-  if (slot === undefined || slot.writable === true) owner.installProjection();
+  if (slot === undefined || slot.writable === true) return owner.installProjection();
+  return owner.projecting();
 }
 
 /**
@@ -178,6 +183,12 @@ export function setModuleFrames(
     projectGuestHook();
 }
 
+/** `url` is a `vm` script of the realm's own global, which runs `source`: an identity tells its file by itself. */
+export function setScriptFrames(url: string, source: string, shifts: readonly number[]): void {
+  if (parseIdentity(url) === undefined) setModuleFrames(url, url, source, 0, shifts);
+  else setColumnShifts(url, shifts);
+}
+
 /** The text of the script named `url`; none: it is gone. */
 export function setScriptText(url: string, text: ScriptText | undefined): void {
   if (text === undefined) owner.texts.delete(url);
@@ -204,13 +215,30 @@ const noText = (): undefined => undefined;
 const ENDLESS_TEXTS = 1 << 24;
 const endless = new Map<string, number>();
 let endlessSize = 0;
+/** Of these a text whose name another had: that name and its own. */
+const renamed = new Map<string, readonly [string, string]>();
+
+/**
+ * {@link ownScriptURL} of a script {@link setEndlessText} keeps: a text run again is not compiled again.
+ * The name itself where a guest's hook would show the minted one.
+ */
+export function endlessScriptURL(url: string, text: string): string {
+  const own = ownScriptURL(url, text);
+  if (own === url || !projectGuestHook()) return url;
+  const known = renamed.get(text);
+  if (known?.[0] === url) return known[1];
+  // The key is the string `texts` holds from now on, not an equal one it held.
+  renamed.delete(text);
+  renamed.set(text, [url, own]);
+  return own;
+}
 
 /**
  * As {@link setScriptText}, of a script the realm's own global ran: no scope of it can hold a thing, so
  * nothing tells when its last closure ends. The newest texts are kept, of the others none is quoted.
  */
 export function setEndlessText(url: string, text: string): void {
-  if (!owner.hooked) return;
+  if (!owner.hooked || owner.texts.get(url) === text) return;
   setScriptText(url, text);
   endlessSize += text.length + 200 - (endless.get(url) ?? 0);
   endless.delete(url);
@@ -219,6 +247,10 @@ export function setEndlessText(url: string, text: string): void {
     if (endlessSize <= ENDLESS_TEXTS) return;
     endless.delete(old);
     endlessSize -= size;
+    const text = owner.texts.get(old);
+    if (typeof text === 'string' && renamed.get(text)?.[1] === old) renamed.delete(text);
+    // Nothing else drops a minted name's columns.
+    if (isSameNameURL(old)) setColumns(old, undefined);
     // A name of the program's stays taken: another text under it is another script.
     setScriptText(old, isSameNameURL(old) ? undefined : noText);
   }
@@ -348,6 +380,11 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
+  const { isArray } = Array;
+  const StringPrototypeEndsWith = String.prototype.endsWith;
+  const StringPrototypeSlice = String.prototype.slice;
+  /** V8's accessor, one for all errors; an older V8 (Chromium 108) shows a value. */
+  const nativeStack = getOwnPropertyDescriptor(new Error(), 'stack');
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
@@ -472,6 +509,69 @@ function createOwner(): StackHookOwner {
     return value;
   }
 
+  /**
+   * While its hook runs V8 answers `error.stack` with the default text, over frames of its own: they
+   * become the projected ones. V8 writes the header at the first read, so the text is taken there: till
+   * then a getter stands in for V8's. An error that takes none (frozen, or an engine that shows
+   * `stack` as a value) is read before the hook.
+   */
+  function callHook(hook: StackHook, self: unknown, error: object, trace: readonly unknown[]) {
+    let raw = '';
+    try {
+      // Before `projectTrace`, which gives a module's CallSites other methods.
+      for (let i = 0; i < trace.length; i++) raw += `\n    at ${trace[i]}`;
+    } catch {
+      // A trace the program made up.
+      raw = '';
+    }
+    const sites = projectTrace(trace, shifted, modules) as readonly unknown[];
+    const frames = raw && traceText(sites, shifted, modules);
+    if (frames === raw) return apply(hook, self, [error, sites]);
+
+    const own = getOwnPropertyDescriptor(error, 'stack');
+    const { get = nativeStack?.get, set = nativeStack?.set } = own ?? {};
+    const read = (from: unknown): unknown =>
+      get ? apply(get, from, []) : Reflect.get(error, 'stack');
+    const write = (to: unknown, value: unknown): unknown =>
+      set ? apply(set, to, [value]) : Reflect.set(error, 'stack', value);
+    const project = (from: unknown): unknown => {
+      const text = read(from);
+      if (typeof text !== 'string' || !apply(StringPrototypeEndsWith, text, [raw])) return text;
+      write(error, apply(StringPrototypeSlice, text, [0, text.length - raw.length]) + frames);
+      return read(from);
+    };
+    const lent = {
+      __proto__: null,
+      get(this: unknown) {
+        giveBack();
+        return project(this);
+      },
+      set(this: unknown, value: unknown) {
+        giveBack();
+        write(this, value);
+      },
+      enumerable: own?.enumerable === true,
+      configurable: true,
+    } as PropertyDescriptor;
+    const giveBack = (): void => {
+      if (getOwnPropertyDescriptor(error, 'stack')?.get === lent.get)
+        defineProperty(error, 'stack', {
+          __proto__: null,
+          get: own?.get,
+          set: own?.set,
+        } as PropertyDescriptor);
+    };
+    if (!own?.get || !defineProperty(error, 'stack', lent)) {
+      project(error);
+      return apply(hook, self, [error, sites]);
+    }
+    try {
+      return apply(hook, self, [error, sites]);
+    } finally {
+      giveBack();
+    }
+  }
+
   function wrapperFor(hook: StackHook): StackHook {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
@@ -480,7 +580,9 @@ function createOwner(): StackHookOwner {
           return defaultPrepareStackTrace(error as object, trace as readonly unknown[]);
         restoreMessage(error);
         // The modules' files, the source's positions.
-        return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
+        return isArray(trace)
+          ? callHook(hook, this, error as object, trace)
+          : apply(hook, this, [error, trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -539,6 +641,7 @@ function createOwner(): StackHookOwner {
       };
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
+    projecting: isAccessorInstalled,
     installProjection() {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);

@@ -3,6 +3,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { guardVfsMutations, joinPath } from '@riftydev/vfs/internal';
 import { queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
+import type { CommitIndex } from './_git-commit-index.ts';
 import { findRepoRoot } from './_git-gitfile.ts';
 import { GitUsageError } from './_git-options.ts';
 import { commandFileSystem } from './_shared.ts';
@@ -35,7 +36,13 @@ export type CommitSteps = AsyncGenerator<
 >;
 
 /** Only the hook runs outside both the repository turn and the owner's queue. */
-export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root: string, vfs: Vfs) {
+export async function commitTurns(
+  steps: CommitSteps,
+  ctx: CommandContext,
+  root: string,
+  vfs: Vfs,
+  index: CommitIndex,
+) {
   const fileSystem = commandFileSystem(ctx);
   const repo = { fileSystem, root };
   const path = joinPath(fileSystem.realpathSync(root), '.git');
@@ -46,7 +53,9 @@ export async function commitTurns(steps: CommitSteps, ctx: CommandContext, root:
       ctx.signal?.throwIfAborted();
       if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
         throw new GitUsageError('repository root changed while waiting to commit', 128);
-      return { result: await steps.next(passed) };
+      const result = await steps.next(passed);
+      if (result.done) await index.close(true);
+      return { result };
     } catch (error) {
       return { error };
     }

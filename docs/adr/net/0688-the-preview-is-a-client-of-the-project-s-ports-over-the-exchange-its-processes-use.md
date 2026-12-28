@@ -31,3 +31,7 @@ Rejected:
 - Chromium does not tell a service worker that a page gave up before the head (`net/preview-leaves-before-the-head`).
 - A server that is gone is a 502 of ours, not a failed connection: the browser cannot be told to show its own page.
 - Proof: `tests/browser-unit/preview-streams.spec.ts` and its no-COI twin run one page and its server in live Node and in rifty.
+
+## Corrections
+
+- 2026-12-28 (issue #1923): §7, untyped text waits for its 1024th byte or its end, as Chromium does with one from the network; one that breaks before gives an error and no byte.

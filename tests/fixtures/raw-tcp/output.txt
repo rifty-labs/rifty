@@ -1,0 +1,10 @@
+postgres
+select 1
+a,long,c,d
+redis
+OK 1 300
+1 null news,hi
+OK OK
+mysql
+select 2
+done

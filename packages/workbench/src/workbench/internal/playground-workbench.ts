@@ -239,6 +239,7 @@ export function createPlaygroundWorkbenchFacade(
       documents: raw.documents,
       run: () => raw.run(),
       terminals: raw.terminals,
+      previews: raw.previews,
       close(): Promise<void> {
         if (state.closePromise !== null) return state.closePromise;
         if (state.state === 'closed') return Promise.resolve();

@@ -167,6 +167,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
+| 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 
 ### runtime-wasi
@@ -209,6 +210,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0703 | A main program without isolation has Node's global names only |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
+| 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
 
 ### service-worker
@@ -537,6 +539,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
 | 0706 | The page hears every port its no-COI programs have open |
+| 0720 | The no-COI sandbox's public composition entry |
 
 ## Superseded (removed)
 
@@ -606,14 +609,17 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | note 2026-12-28 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte |
 | 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0643 §2 «`syncFile` (both)» and Consequences «fsync … cost one commit» | 0682 / note 2026-12-26 (§Corrections) | a sync request is no barrier on the replica: the ops before it go at the spacing, a hold notwithstanding |
 | 0576 note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call», the owner realm's `fsyncSync` refusal | 0682 / note 2026-12-26 (§Corrections) | replica with nothing unsaved: `undefined`; after a failed save the async forms wait, `fsyncSync` answers in the call (`EIO` for that file); `files` layout unchanged |
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0294 «Relative resolution and source identity use `filename`» | 0708 / note 2026-12-27 (§Corrections) | the source's name is `filename`; a relative request resolves beside the module |
 | 0387 (unwritten: install scripts) | note 2026-12-28 (§Corrections) | they do not run and refuse nothing, as `npm ci --ignore-scripts` (ADR-0649 has no script host there) |
 | 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
+| 0652 TL;DR «for the rest of the program», §1 (what the file holds) | 0708 / note 2026-12-27 (§Corrections) | the file is also the way of a replaced member of `Module`, and that way goes back |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |

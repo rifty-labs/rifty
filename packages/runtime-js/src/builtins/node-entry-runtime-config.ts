@@ -4,7 +4,7 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import type { PortLink } from '../internal/message-port-sync.ts';
+import type { MovedPort } from '../internal/message-port-link.ts';
 import { type Outputs, SOCKET } from './stdio-fd-source.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
@@ -75,11 +75,6 @@ export interface NodeEntryEvalLaunch {
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
 }
 
-/** A port of `workerData` or its `transferList` with the log its creator reads (ADR-0653). */
-export interface NodeEntryThreadPort extends PortLink {
-  readonly port: MessagePort;
-}
-
 export interface NodeEntryWorkerThreadLaunch {
   readonly kind: 'worker-thread';
   /** Its process's. */
@@ -96,7 +91,8 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly workerData?: unknown;
   /** The creator's `setEnvironmentData` entries, cloned as `workerData`. */
   readonly environmentData?: Map<unknown, unknown>;
-  readonly ports?: readonly NodeEntryThreadPort[];
+  /** Of the constructor's `transferList`. */
+  readonly ports?: readonly MovedPort[];
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
@@ -499,7 +495,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const environmentData = optionalOwnField(record, 'environmentData') as
       | Map<unknown, unknown>
       | undefined;
-    const ports = optionalOwnField(record, 'ports') as readonly NodeEntryThreadPort[] | undefined;
+    const ports = optionalOwnField(record, 'ports') as readonly MovedPort[] | undefined;
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = Object.hasOwn(record, 'execArgv')
       ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')

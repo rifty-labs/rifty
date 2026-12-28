@@ -3,6 +3,7 @@ import { SnapshotFs } from './internal/snapshot-fs.ts';
 import { createProjectContentController } from './project-content.ts';
 import type { ProjectDocuments } from './project-documents.ts';
 import type { ProjectFiles } from './project-files.ts';
+import type { ProjectPreviews } from './project-session.ts';
 
 /** Real content composition whose owner I/O boundary fails loudly when unexpectedly used. */
 export function createUnusedProjectContent(label: string) {
@@ -32,10 +33,18 @@ function unexpectedHandleUse(label: string, method: string): never {
   throw new Error(`${label}.${method} is outside this owner-boundary test`);
 }
 
+export function createUnusedProjectPreviews(label: string): ProjectPreviews {
+  return Object.freeze({
+    snapshot: () => unexpectedHandleUse(label, 'previews.snapshot'),
+    subscribe: () => unexpectedHandleUse(label, 'previews.subscribe'),
+  });
+}
+
 /** Explicit external-owner boundary for tests that never exercise project content. */
 export function createUnusedOwnerProjectHandles(label: string): {
   readonly files: ProjectFiles;
   readonly documents: ProjectDocuments;
+  readonly previews: ProjectPreviews;
 } {
   const files = Object.freeze({
     readFile: () => unexpectedHandleUse(label, 'files.readFile'),
@@ -50,5 +59,5 @@ export function createUnusedOwnerProjectHandles(label: string): {
   const documents = Object.freeze({
     open: () => unexpectedHandleUse(label, 'documents.open'),
   }) satisfies ProjectDocuments;
-  return Object.freeze({ files, documents });
+  return Object.freeze({ files, documents, previews: createUnusedProjectPreviews(label) });
 }

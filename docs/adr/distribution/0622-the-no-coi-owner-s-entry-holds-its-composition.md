@@ -381,3 +381,39 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   entry 2 files as base, 1,160 → 1,563 B, owner 10, program 11, child 10, order as base (without zlib
   and with the command too); stand report's method, snapshot · memory: 20 / 34 / 11 files (without zlib
   20 / 33 / 11), each stage +76 B min (+27…35 gzip), 68 emitted files as base.
+- 2026-12-28 — item 7, the list at the page (map item 7; user, 2026-12-28: "existing Node-feature rows
+  turn `throwing`, plus a row per absent capability that has none"): the owner's `capabilities` ride
+  the `toolchain-ready` it already posts (no new message, request, `import()` or await): the page has
+  them at ready, before the program lands (ADR-0620's order stands). `NoCoiCapability` moves to
+  runtime-js's protocol (the page and the owner both type it from there; one copy of the ids).
+  Mixed versions, by the protocol's own rule (ADR-0377 §5: a frame's shape is its version's): the
+  frame is `rifty.sandbox-toolchain/v10`; a peer of another version, so a Worker file older than the
+  page (v9, no list) or newer, is refused at the handshake, `NotImplementedError('sandbox.toolchain.worker')`
+  and the Worker terminated; the list is never assumed (unit `host.test.ts`, real Workers
+  `no-coi-capability-report.spec.ts`). `capabilityReport` reads one table, capability → row: an
+  existing row whose capability is absent turns `throwing` (`node:vm` whatever `vmEngine`,
+  `toolchain.dev-hmr` without `net`, `npm.install` without `npm-install`, `child_process.spawn` and
+  `.stdio` without `child-process`), a row stock has `throwing` anyway gains the capability its call
+  then names (`child_process.execSync`: `child-process`, else `shell`, whose command line it takes;
+  `worker_threads.Worker`, `toolchain.threaded-wasm`: `worker-threads`), each absent capability with no row gets one after stock's
+  (`node:worker_threads`, `node:net` — `toolchain.dev-hmr` may name the page's own refusal —, `fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` and `project.run` without `shell` —
+  `child_process.spawn` stays `working`, a file runs —, `git`, `npm.native-twins`, `storage.opfs`).
+  Each `error` is the call's: `name`, `feature` (a module's: what each member's starts with, ADR-0621
+  §3; `twin-catalogue` for a package's twin), `capability` the one that error names, read from the
+  real error of each way in (`git`'s names `shell`: without the shell `git` is a command of sh;
+  `sh`'s and `git`'s name `child-process` where that is absent too, `spawn` refuses first;
+  OPFS's is `StorageCapabilityError`, no feature). Order as the calls': a program's absent module
+  before the children's bridge; for `startBin`, the page's preview refusal before the owner's (the
+  SW-scope refusal stays as it was, it comes first). While a restart opens the next Worker, and after one that failed, the list
+  is the last opened Worker's, as `sandbox.vfs`; the children's and preview rows read the bridge as before. Stock lists all 14: its report is unchanged.
+  `checkSandboxSupport({ capabilities })` (workbench; before any Worker, so the host states it):
+  without `vm` `nonCoiVmEngine: 'quickjs'` adds no `wasm` (`wasm: true`, e.g. esbuild-wasm, still
+  does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` throws
+  the owner's refusal of that storage, `StorageCapabilityError` (same code and text); omitted: as before. Not done here: #1657's
+  seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
+  open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
+  `sandbox-capability-report.test.ts`, `check-sandbox-support.test.ts` (its refusal is the storage owner's).
+  Bytes (`main` + #1877 → this, clean trees): file names same in each entry's static closure, stock
+  and set; page +1,707 min / +500 gzip (all in `page.js`, most of it the report table), toolchain
+  Worker +29 / +2, the set's +6 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
+  +1,705 / +511 (25,276 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
