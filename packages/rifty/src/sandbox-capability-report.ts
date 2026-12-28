@@ -1,4 +1,4 @@
-import type { RuntimeOptions } from '@riftydev/runtime-js';
+import type { NoCoiCapability, RuntimeOptions } from '@riftydev/runtime-js';
 import { freezeDeep } from './freeze-deep.ts';
 import { type SandboxServiceWorker, previewCapability } from './sandbox-service-worker.ts';
 
@@ -13,7 +13,14 @@ export type SandboxCapabilityFeature =
   | {
       readonly feature: string;
       readonly status: 'throwing';
-      readonly error: { readonly name: 'NotImplementedError'; readonly feature: string };
+      /** `capability`: the composition's absent capability the call's error names (ADR-0622 2026-12-28 row 2). */
+      readonly error:
+        | {
+            readonly name: 'NotImplementedError';
+            readonly feature: string;
+            readonly capability?: NoCoiCapability;
+          }
+        | { readonly name: 'StorageCapabilityError'; readonly capability: 'opfs' };
     };
 
 export interface SandboxCapabilityReport {
@@ -59,35 +66,84 @@ const TOOLCHAIN_CAPABILITY_REPORT = freezeDeep({
   ],
 } satisfies SandboxCapabilityReport);
 
-/** The toolchain sandbox's report now: children need the bridge, preview the SW's parts. */
+type AbsentRow = readonly [NoCoiCapability, string, string, NoCoiCapability?];
+
+/**
+ * Capability → the row its absence makes `throwing`, in place or after stock's: row feature, the
+ * call's error's `feature` (a module's: what each member's starts with, ADR-0621 §3; none: OPFS's
+ * `StorageCapabilityError`), the capability that error names when not its own. Stock lists all.
+ */
+const ABSENT_ROWS: readonly AbsentRow[] = [
+  ['child-process', 'child_process.spawn.stdio', 'child_process.spawn'],
+  ['child-process', 'child_process.spawn', 'child_process.spawn'],
+  ['npm-install', 'npm.install', 'sandbox.toolchain.install'],
+  ['net', 'toolchain.dev-hmr', 'sandbox.toolchain.startBin'],
+  ['vm', 'node:vm', 'vm'],
+  ['fetch', 'fetch', 'fetch'],
+  ['readline', 'node:readline', 'readline'],
+  ['web-streams', 'node:stream/web', 'stream/web'],
+  ['wasi', 'node:wasi', 'wasi'],
+  ['zlib', 'node:zlib', 'zlib'],
+  ['shell', 'sh', 'sh'],
+  // Until the shell composes without git (ADR-0622): `git` is a command of sh, refused naming it.
+  ['git', 'git', 'child_process.spawn.shell-command', 'shell'],
+  ['native-twins', 'npm.native-twins', 'twin-catalogue'],
+  ['opfs', 'storage.opfs', ''],
+];
+
+function absentRow([capability, feature, call, named = capability]: AbsentRow) {
+  return {
+    feature,
+    status: 'throwing' as const,
+    error: call
+      ? { name: 'NotImplementedError' as const, feature: call, capability: named }
+      : { name: 'StorageCapabilityError' as const, capability: 'opfs' as const },
+  };
+}
+
+/**
+ * The toolchain sandbox's report now: children need the bridge, preview the SW's parts, every row
+ * the owner's composition. Each way in as its call: a program's absent module before the bridge,
+ * the page's preview refusal before the owner's.
+ */
 export function toolchainCapabilityReport(
   sw: SandboxServiceWorker,
   childBridge: { readonly routesPreview?: boolean } | null,
   vmEngine: RuntimeOptions['vmEngine'],
+  capabilities: readonly NoCoiCapability[],
 ): SandboxCapabilityReport {
-  return freezeDeep({
-    ...TOOLCHAIN_CAPABILITY_REPORT,
-    features: [
-      ...TOOLCHAIN_CAPABILITY_REPORT.features.map((feature) =>
-        feature.feature.startsWith('child_process.spawn') && childBridge === null
-          ? {
-              feature: feature.feature,
-              status: 'throwing' as const,
-              error: {
-                name: 'NotImplementedError' as const,
-                feature: 'child_process.spawn.service-worker',
-              },
-            }
-          : previewCapability(sw, feature, childBridge?.routesPreview),
-      ),
-      vmEngine === 'quickjs'
-        ? { feature: 'node:vm', status: 'working' as const }
-        : {
-            feature: 'node:vm',
-            status: 'degraded' as const,
-            warning:
-              "host engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
-          },
-    ],
+  const absent = ABSENT_ROWS.filter(([capability]) => !capabilities.includes(capability));
+  const stock: readonly SandboxCapabilityFeature[] = [
+    ...TOOLCHAIN_CAPABILITY_REPORT.features,
+    vmEngine === 'quickjs'
+      ? { feature: 'node:vm', status: 'working' }
+      : {
+          feature: 'node:vm',
+          status: 'degraded',
+          warning:
+            "host engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
+        },
+  ];
+  const rows = stock.map((row): SandboxCapabilityFeature => {
+    const entry = absent.find(([, feature]) => feature === row.feature);
+    const shown =
+      !entry && row.feature.startsWith('child_process.spawn') && childBridge === null
+        ? {
+            feature: row.feature,
+            status: 'throwing' as const,
+            error: {
+              name: 'NotImplementedError' as const,
+              feature: 'child_process.spawn.service-worker',
+            },
+          }
+        : previewCapability(sw, row, childBridge?.routesPreview);
+    return entry &&
+      (shown.status !== 'throwing' ||
+        ('feature' in shown.error && shown.error.feature === entry[2]))
+      ? absentRow(entry)
+      : shown;
   });
+  for (const entry of absent)
+    if (!rows.some(({ feature }) => feature === entry[1])) rows.push(absentRow(entry));
+  return freezeDeep({ ...TOOLCHAIN_CAPABILITY_REPORT, features: rows });
 }

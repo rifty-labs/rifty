@@ -31,6 +31,12 @@ export async function checkSandboxSupport(
     );
   if (options.wasm !== undefined && typeof options.wasm !== 'boolean')
     throw new TypeError('wasm must be boolean');
+  const opfs = options.capabilities?.includes('opfs') ?? true;
+  // The owner refuses this storage request without the part (`StorageCapabilityError`).
+  if (!opfs && persistence === 'required')
+    throw new TypeError(
+      "persistence 'required' needs OPFS storage, which is not in this composition: add the 'opfs' capability",
+    );
   const selected = { ...options, persistence };
   const base = new URL(String(options.probeBaseUrl), globalThis.location?.href);
   if (
@@ -89,11 +95,13 @@ export async function checkSandboxSupport(
     reason:
       'Actual deployment controller and routing are not verified by disposable browser probes',
   });
-  if (persistence === 'ephemeral')
+  if (persistence === 'ephemeral' || !opfs)
     set({
       id: 'opfs',
       status: 'not-applicable',
-      reason: 'OPFS is not used by ephemeral persistence',
+      reason: opfs
+        ? 'OPFS is not used by ephemeral persistence'
+        : "OPFS is not used: the composition has no 'opfs' capability",
     });
 
   const abort = new AbortController();
@@ -307,7 +315,7 @@ export async function checkSandboxSupport(
       worker.postMessage(start, [port.port2]);
       const bytes = new Uint8Array([37, 128, 255]).buffer;
       port.port1.postMessage({ name: privateName, bytes }, [bytes]);
-      if (persistence !== 'ephemeral') {
+      if (persistence !== 'ephemeral' && opfs) {
         const storageDone = new Promise<void>((resolve) => {
           resolveStorage = resolve;
         });

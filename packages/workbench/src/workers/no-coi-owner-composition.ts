@@ -6,29 +6,14 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { SyncRpcHandler } from '@riftydev/kernel';
-import type { NoCoiChildComposition } from '@riftydev/runtime-js/internal';
+import type { NoCoiCapability, NoCoiChildComposition } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitution } from '@riftydev/runtime-js/loader';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { check, install } from './no-coi-program-core.ts';
 import type { NoCoiOwnerProgramList } from './no-coi-program-core.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 
-/** Every capability a no-COI composition names (user, 2026-12-28); stock lists them all. */
-export type NoCoiCapability =
-  | 'child-process'
-  | 'worker-threads'
-  | 'readline'
-  | 'web-streams'
-  | 'vm'
-  | 'wasi'
-  | 'zlib'
-  | 'net'
-  | 'fetch'
-  | 'shell'
-  | 'git'
-  | 'npm-install'
-  | 'native-twins'
-  | 'opfs';
+export type { NoCoiCapability };
 
 /** What the core runs a launch and a child's `twin.prepare` with: twin preparation or its absence. */
 export interface NoCoiTwins {

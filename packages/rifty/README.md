@@ -867,3 +867,29 @@ engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
 The generic runtime has the same default (ADR-0674).
+
+### Capability report on a no-COI composition
+
+The owner's ready message carries its composition (`capabilities`, ADR-0622); `capabilityReport`
+follows it. Stock lists all 14 capabilities: its report is unchanged. Each absent capability makes a
+row `throwing`, its `error` the call's (`name`, `feature`: the call's, or for a module what each of
+its members' starts with) plus `capability`, the one that error names:
+
+| Capability absent | Row | `error.feature` | Call it matches |
+|---|---|---|---|
+| `child-process` | `child_process.spawn`, `child_process.spawn.stdio` | `child_process.spawn` | `spawn()` |
+| `npm-install` | `npm.install` | `sandbox.toolchain.install` | `toolchain.install()` |
+| `net` | `toolchain.dev-hmr` | `sandbox.toolchain.startBin` | `toolchain.startBin()` |
+| `vm` | `node:vm` (whatever `vmEngine`) | `vm` | `vm.runInNewContext()` |
+| `fetch` | `fetch` (new) | `fetch` | `fetch()` |
+| `readline` | `node:readline` (new) | `readline` | `readline.createInterface()` |
+| `web-streams` | `node:stream/web` (new) | `stream/web` | `new ReadableStream()` |
+| `wasi` | `node:wasi` (new) | `wasi` | `new WASI()` |
+| `zlib` | `node:zlib` (new) | `zlib` | `zlib.gzipSync()` |
+| `shell` | `sh` (new; `child_process.spawn` of a file stays `working`) | `sh` | `spawn('sh')`, `exec()` |
+| `git` | `git` (new; names `shell`: `git` is a command of sh) | `child_process.spawn.shell-command` | `spawn('git')` |
+| `native-twins` | `npm.native-twins` (new) | `twin-catalogue` | a package that needs a twin |
+| `opfs` | `storage.opfs` (new) | `StorageCapabilityError` (no feature) | `storage: { persistence: 'required' }` |
+
+A Worker file of another protocol version than the page (an older one: no list) is refused at
+the handshake, `NotImplementedError('sandbox.toolchain.worker')`: the list is never assumed.

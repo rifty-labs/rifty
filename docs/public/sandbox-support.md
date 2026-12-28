@@ -17,6 +17,7 @@ const report = await checkSandboxSupport({
   persistence: 'preferred', // required | preferred | ephemeral
   nonCoiVmEngine: 'host', // host | quickjs
   wasm: false, // true when non-COI workloads also need WASM
+  capabilities: ['child-process', 'worker-threads', 'zlib'], // the no-COI composition; omitted: stock's
   timeoutMs: 5000,
 });
 
@@ -117,6 +118,18 @@ Set `wasm: true` when non-COI programs need `node:sqlite`, WASI binaries or
 `vmEngine: 'quickjs'`. For QuickJS, also match the selected engine with
 `nonCoiVmEngine: 'quickjs'`; that option already makes WASM required even without
 the `wasm` flag. JS eval remains required for the host CJS/REPL path under either VM.
+
+`capabilities` states the no-COI composition as its owner does (ADR-0622; omitted: stock's, all 14).
+Without `vm` QuickJS never runs: `nonCoiVmEngine: 'quickjs'` makes nothing required. A workload that
+needs WASM for another reason (esbuild-wasm on the frontend-build set) still sets `wasm: true`, and
+WASM stays required for that. Without `opfs` the `opfs` row is `not-applicable` ("OPFS is not used:
+the composition has no 'opfs' capability"), and `persistence: 'required'` throws `TypeError` before
+any probe, as `createSandbox` would refuse that storage with `StorageCapabilityError`. The rows are
+shared: the COI mode reads the same `opfs` row.
+
+On an opened sandbox, `capabilityReport` follows the same list, sent by the owner in its ready
+message: each absent capability's row is `throwing` and names it (`error.capability`); the rows:
+[`@riftydev/sdk` README](../../packages/rifty/README.md#capability-report-on-a-no-coi-composition).
 
 SW API presence, private classic/module registration + activation, and actual
 deployment control are separate observations. `deployment-control` remains

@@ -433,8 +433,9 @@ describe('createSandbox', () => {
         worker.emit({ type: 'ready' });
         worker.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v9',
+          protocol: 'rifty.sandbox-toolchain/v10',
           vfsBackend: 'opfs',
+          capabilities: [],
         });
       }
       const result = await creating;
@@ -507,8 +508,9 @@ describe('createSandbox', () => {
       worker.emit({ type: 'ready' });
       worker.emit({
         type: 'toolchain-ready',
-        protocol: 'rifty.sandbox-toolchain/v9',
+        protocol: 'rifty.sandbox-toolchain/v10',
         vfsBackend: workerBackend,
+        capabilities: [],
       });
       const sandbox = await creating;
 
@@ -568,8 +570,9 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: [],
     });
     const sandbox = (await creating) as ToolchainSandbox;
     const installing = sandbox.toolchain.install({ cwd: '/dev', registryUrl: '/registry' });
@@ -626,8 +629,9 @@ describe('createSandbox', () => {
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: [],
     });
     await Promise.resolve();
     await Promise.resolve();
@@ -684,8 +688,9 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: [],
       vfsReason: 'first boot fallback',
     });
     const sandbox = (await creating) as ToolchainSandbox;
@@ -701,8 +706,9 @@ describe('createSandbox', () => {
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'opfs',
+      capabilities: [],
     });
     await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
@@ -726,8 +732,11 @@ describe('createSandbox', () => {
             this.emit({
               type: 'toolchain-ready',
               protocol:
-                this.generation === 2 && fault === 'boot' ? 'broken' : 'rifty.sandbox-toolchain/v9',
+                this.generation === 2 && fault === 'boot'
+                  ? 'broken'
+                  : 'rifty.sandbox-toolchain/v10',
               vfsBackend: 'memory',
+              capabilities: [],
             } as WorkerMessage);
           });
         }
@@ -882,6 +891,7 @@ describe('createSandbox', () => {
       type: 'toolchain-ready',
       protocol: 'rifty.sandbox-toolchain/v0',
       vfsBackend: 'memory',
+      capabilities: [],
     });
 
     await expect(creating).rejects.toMatchObject({
@@ -1032,8 +1042,9 @@ describe('sandbox.project invocations', () => {
         this.emit({ type: 'ready' });
         this.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v9',
+          protocol: 'rifty.sandbox-toolchain/v10',
           vfsBackend: 'memory',
+          capabilities: [],
         });
       });
     }

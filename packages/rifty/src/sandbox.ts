@@ -709,7 +709,12 @@ async function bootToolchainSandbox(
     capabilities: options.capabilities,
     toolchain,
     get capabilityReport() {
-      return toolchainCapabilityReport(sw, childBridge, options.vmEngine);
+      return toolchainCapabilityReport(
+        sw,
+        childBridge,
+        options.vmEngine,
+        current.toolchainCapabilities,
+      );
     },
     ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart: (restart) => replaceWorker({ restart, flush: true }),

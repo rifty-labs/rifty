@@ -350,3 +350,31 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   memory, same pair): same files per stage (20 / 33 / 11; without zlib 20 / 32 / 11), before ready
   +1059 / +426 (without zlib +1052 / +418), until built +2036 / +905 (+2021 / +894), 62 emitted files
   as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, the list at the page (map item 7; user, 2026-12-28: "existing Node-feature rows
+  turn `throwing`, plus a row per absent capability that has none"): the owner's `capabilities` ride
+  the `toolchain-ready` it already posts (no new message, request, `import()` or await): the page has
+  them at ready, before the program lands (ADR-0620's order stands). `NoCoiCapability` moves to
+  runtime-js's protocol (the page and the owner both type it from there; one copy of the ids).
+  Mixed versions, by the protocol's own rule (ADR-0377 §5: a frame's shape is its version's): the
+  frame is `rifty.sandbox-toolchain/v10`; a peer of another version, so a Worker file older than the
+  page (v9, no list) or newer, is refused at the handshake, `NotImplementedError('sandbox.toolchain.worker')`
+  and the Worker terminated; the list is never assumed (unit `host.test.ts`, real Workers
+  `no-coi-capability-report.spec.ts`). `capabilityReport` reads one table, capability → row: an
+  existing row whose capability is absent turns `throwing` (`node:vm` whatever `vmEngine`,
+  `toolchain.dev-hmr` without `net`, `npm.install` without `npm-install`, `child_process.spawn` and
+  `.stdio` without `child-process`), each absent capability with no row gets one after stock's
+  (`fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` without `shell` —
+  `child_process.spawn` stays `working`, a file runs —, `git`, `npm.native-twins`, `storage.opfs`).
+  Each `error` is the call's: `name`, `feature` (a module's: what each member's starts with, ADR-0621
+  §3; `twin-catalogue` for a package's twin), `capability` the one that error names, read from the
+  real error of each way in (`git`'s names `shell`: without the shell `git` is a command of sh;
+  OPFS's is `StorageCapabilityError`, no feature). Order as the calls': a program's absent module
+  before the children's bridge; for `startBin`, the page's preview refusal before the owner's (the
+  SW-scope refusal stays as it was, it comes first). Stock lists all 14: its report is unchanged.
+  `checkSandboxSupport({ capabilities })` (workbench; before any Worker, so the host states it):
+  without `vm` `nonCoiVmEngine: 'quickjs'` adds no `wasm` (`wasm: true`, e.g. esbuild-wasm, still
+  does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` a
+  `TypeError` (the owner would refuse that storage); omitted: as before. Not done here: #1657's
+  seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
+  open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
+  `sandbox-capability-report.test.ts` (child processes: no fixture leaves them out).
