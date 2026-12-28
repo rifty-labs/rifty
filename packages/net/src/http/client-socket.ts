@@ -39,6 +39,7 @@ export function socketClosedBeforeConnectionError(): Error {
   });
 }
 
+/** The fields in Node's order: a `listen` error alone has `code` first. */
 export function systemError(syscall: string, code: string, errno: number): Error {
   return Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall });
 }

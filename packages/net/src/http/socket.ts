@@ -566,8 +566,6 @@ function onHolderGone(port: number, holder: number, closed: (gone: boolean) => v
   return () => clearInterval(timer);
 }
 
-/** The fields in Node's order: a `listen` error alone has `code` first. */
-
 /** The error the connection ended with; none where the server just closed it. */
 function lost(kind: SocketPeer, error: unknown): Error | undefined {
   const { code, syscall } = Object(error) as NodeJS.ErrnoException;
