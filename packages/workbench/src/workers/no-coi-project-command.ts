@@ -1,5 +1,5 @@
 import { NotImplementedError, type SignalName } from '@riftydev/io';
-import { guestDied } from '@riftydev/kernel/internal';
+import { guestDied, isGuestDead } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -163,10 +163,11 @@ export async function runNoCoiProjectCommand(
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
     };
-    const restoreConsole = installConsole({
-      stdout: (chunk) => ctx.stdout.write(chunk),
-      stderr: (chunk) => ctx.stderr.write(chunk),
-    });
+    // The program may have kept its `console.log`.
+    const print = (to: 'stdout' | 'stderr') => (chunk: string) => {
+      if (!isGuestDead()) ctx[to].write(chunk);
+    };
+    const restoreConsole = installConsole({ stdout: print('stdout'), stderr: print('stderr') });
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
@@ -281,7 +282,10 @@ export async function runNoCoiProjectCommand(
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
         // Its code may still be resumed: from here on it reaches nothing (ADR-0651's border).
-        if (liveAfterExit) guestDied();
+        if (liveAfterExit) {
+          guestDied();
+          net?.die();
+        }
         await hooks.cancelTwins?.();
       }
     }

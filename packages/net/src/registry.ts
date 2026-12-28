@@ -47,6 +47,12 @@ export function portRegistrationOwner(target: object): PortRegistrationOwner | u
   return boundOwners.get(target);
 }
 
+let dead = false;
+/** The realm's program is dead, its code may still be resumed: what it listens on answers nobody. */
+export function refusePorts(): void {
+  dead = true;
+}
+
 export function registerPort(
   port: number,
   handler: PortHandler,
@@ -54,6 +60,7 @@ export function registerPort(
   holdsLoop?: () => boolean,
   closed?: () => void,
 ): void {
+  if (dead) return;
   registrations.get(port)?.stop?.();
   registrations.set(port, {
     handler,

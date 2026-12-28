@@ -89,7 +89,10 @@ export class NodeProcessExit {
   readonly uncaught: UncaughtHooks = { capture: null, domains: null };
   /** Told once the process has ended: an error, an `exit()`, a signal; one invocation's (`reset`). */
   onEnd: (() => void) | null = null;
-  /** No program runs: what the page or an ended program left behind ends nothing, as in Node's REPL. */
+  /**
+   * No program runs, so nothing is ending: what the page or an ended program left behind ends nothing,
+   * as in Node's REPL, and the realm's own work (the shell's) has its timers, immediates and ticks.
+   */
   #idle = false;
 
   constructor(host: NodeProcessExitHost) {
@@ -98,7 +101,7 @@ export class NodeProcessExit {
 
   get exiting(): boolean {
     // A signal's default action ends in `reallyExit` alone: a terminal without `exit()`.
-    return this.#exiting || this.#terminal !== null || isGuestDead();
+    return !this.#idle && (this.#exiting || this.#terminal !== null || isGuestDead());
   }
 
   get fatalStatus(): number | null {

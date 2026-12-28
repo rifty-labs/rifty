@@ -83,10 +83,10 @@ export function createRuntimeProgram(): RuntimeProgram {
   const { postMessage: post } = browserGlobals() as unknown as {
     postMessage(message: WorkerMessage): void;
   };
-  installConsole({
-    stdout: (chunk) => post({ type: 'stdout', chunk }),
-    stderr: (chunk) => post({ type: 'stderr', chunk }),
-  });
+  const print = (type: 'stdout' | 'stderr') => (chunk: string) => {
+    if (!isGuestDead()) post({ type, chunk });
+  };
+  installConsole({ stdout: print('stdout'), stderr: print('stderr') });
 
   return {
     invalidate: () => loader.invalidate(),

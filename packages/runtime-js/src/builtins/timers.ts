@@ -162,13 +162,12 @@ export function captureTimerBoundary(): number {
   return id;
 }
 
-/** `over`: the run is, and what is armed from here on is the realm's own, whatever ended the process. */
-export function clearTimersSince(boundary: number, over = false): void {
+export function clearTimersSince(boundary: number): void {
   while (root.boundary && root.boundary.id >= boundary) {
     root.boundary.retired = true;
     root.boundary = root.boundary.parent;
   }
-  root.retiredSince = over ? Number.POSITIVE_INFINITY : boundary;
+  root.retiredSince = boundary;
   root.retire(boundary);
 }
 

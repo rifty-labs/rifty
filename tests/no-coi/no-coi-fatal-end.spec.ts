@@ -26,6 +26,8 @@ interface Seen {
   readonly stdout: string;
   readonly stderr: string;
   readonly worker?: string;
+  /** What the page heard of the realm itself meanwhile. */
+  readonly page?: string;
   readonly during?: unknown;
 }
 
@@ -56,8 +58,9 @@ function rifty(
         );
       const seen = [];
       let page = '';
-      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
-        if (event.type === 'stderr') page += event.chunk;
+      sandbox.runtime.on((event: { type: string; chunk?: string; ports?: { port: number }[] }) => {
+        for (const { port } of event.ports ?? []) page += `port ${port}`;
+        if (event.type === 'stderr' || event.type === 'stdout') page += event.chunk;
       });
       try {
         await sandbox.fs.writeFile('/p/.keep', '');
@@ -151,9 +154,11 @@ const suspended = (end: string, effect: string) => `import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 const late = process.cwd() + '/late';
 const fd = fs.openSync(late, 'w');
+const { log } = console;
 ${end}
 ${OPEN}
 console.log('late');
+log('late');
 ${effect}
 `;
 const WRITE = "fs.writeFileSync(late, 'program');";
@@ -183,8 +188,25 @@ test('a program that ended with its await open neither prints nor writes into a 
   const lines = lateRows.map(
     ([name]) => `node ${name}.mjs; echo $?; echo next > late; sleep 0.8; cat late`,
   );
+  // Its output was the file's: a `console.log` it kept must not reach the next one's.
+  lines.push('node exit.mjs > late; echo $?; echo next > late; sleep 0.8; cat late');
   const seen = await run(page, files, lines);
   expect(seen.map(asNative)).toEqual(native(files, lines));
+  expect(seen.map(({ page: own }) => own?.includes('late'))).toEqual(lines.map(() => false));
+});
+
+test('such a program opens no port', async ({ page }) => {
+  const files = {
+    'listens.mjs': `import http from 'node:http';
+${ENDS.exit}
+${OPEN}
+http.createServer((q, s) => s.end('late')).listen(${await freePort()});
+`,
+  };
+  const lines = ['node listens.mjs; echo $?; sleep 0.8; echo end'];
+  const seen = await run(page, files, lines);
+  expect(seen.map(asNative)).toEqual(native(files, lines));
+  expect(seen[0]?.page).toBe('');
 });
 
 test('exit() with the await open: its status at once, after its listeners, and nothing behind it', async ({
@@ -232,7 +254,7 @@ test("the shell's own commands go on behind it", async ({ page }) => {
   const files = { 'a.mjs': suspended(ENDS.tick, WRITE) };
   const line =
     'git init -q .; node a.mjs; echo one > f; cat f; ls; printf "b\\na\\n" | sort | xargs echo; npm --version > /dev/null; echo $?';
-  const status = 'node a.mjs; git status --short | grep a.mjs';
+  const status = 'node a.mjs; git add .; git status --short | grep a.mjs';
   const seen = await run(page, files, [line, status]);
   expect(seen.map(asNative)).toEqual(native(files, [line, status]));
 });
@@ -319,6 +341,7 @@ for (const [name, end] of Object.entries({
   ...ENDS,
   throw: "throw new Error('left');",
   exit: 'process.exit(3);',
+  'exit in exit': "process.once('exit', () => process.exit(6)); process.exit(3);",
 })) {
   test(`what \`runtime.eval\` left ends no line (${name})`, async ({ page }) => {
     const seen = await rifty(page, {}, [
@@ -332,7 +355,8 @@ for (const [name, end] of Object.entries({
     expect(seen.map((one) => one.stdout)).toEqual(['ok', 'done\n', 'ok', 'next\n']);
     // Node's REPL reports the error and goes on. An `exit()` or a signal says nothing: it ends the
     // REPL there, and here no program.
-    if (name === 'exit' || name === 'signal') expect(seen[1]?.stderr).not.toContain('Error');
+    if (name.startsWith('exit') || name === 'signal')
+      expect(seen[1]?.stderr).not.toContain('Error');
     else expect(JSON.stringify(seen[1])).toMatch(/Error: (x|left)/);
   });
 }

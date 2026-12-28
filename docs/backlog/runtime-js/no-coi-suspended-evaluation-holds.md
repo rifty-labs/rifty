@@ -38,6 +38,10 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   nothing after the await; no-COI runs it and exits 0. Pinned: no-COI `node-file-parity`
   `tla-unref-timer`, `tla-abort-signal-timeout`; `no-coi-shared-realm.spec.ts` rows on
   `late-entry.mjs` / `late-import.mjs`, the same-line row.
+- a project command that ended by an error, an `exit(n)` or a signal while suspended: a browser callback
+  already due, or due in the few milliseconds before the border, still resumes it, so it prints and
+  writes (review round 1: `await` of an `AbortSignal.timeout(10)` that ran out in a busy loop before
+  the tick with `exit(7)`: Node 7, no file; no-COI `late`, 7 and the file).
 - `runBin` that ended by an error or an `exit(n)` while suspended: the realm goes after the flush, so a
   continuation due during the flush still writes, and after a flush that fails (the realm stays, for
   the files) it can write into the next run.
