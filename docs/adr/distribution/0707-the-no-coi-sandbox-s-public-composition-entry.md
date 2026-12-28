@@ -66,10 +66,11 @@ Constraints found:
 5. **Page** (user, 2026-12-28): `createNoCoiSandbox` takes the page's part (`preview`, net's); root
    `createSandbox` does not change.
 6. **Reports** (user, 2026-12-28): the existing Node-feature rows turn `throwing` where their
-   capability is absent (`node:vm`, `child_process.spawn`'s sh, `toolchain.dev-hmr`, `npm.install`),
-   plus one `throwing` row per absent capability with none (fetch, readline, native-twins,
-   web-streams, zlib), the capability named in its error; `checkSandboxSupport` takes the list.
-   Stock lists everything: its report is unchanged.
+   capability is absent (`node:vm`, `toolchain.dev-hmr`, `npm.install`), plus one `throwing` row
+   per absent capability with none (fetch, readline, native-twins, web-streams, zlib, wasi, git,
+   opfs, and the shell's `sh`/`exec`: `child_process.spawn` stays `working`, a file runs), the
+   capability named in its error; `checkSandboxSupport` takes the list. Stock lists everything:
+   its report is unchanged.
 
 ## Rejected (same tree, same method)
 
@@ -93,13 +94,14 @@ Constraints found:
   over `tests/integration/fixtures/no-coi-frontend-build-consumer` (Vite, packed tarballs, no
   COOP/COEP): compose, apply the published producer's snapshot of the vendored Vite 7 lock, write
   sources, `runBin vite build`, `dist/` byte-equal to Node's, `install` refused naming
-  'npm-install'. Committed `test.fail()`: the host build cannot resolve `@riftydev/sdk/no-coi/*`.
-  The PR publishing the ready set removes the mark.
+  'npm-install'. Committed red, `test.fail()` set only when the host build cannot resolve
+  `@riftydev/sdk/no-coi/*`; the PR publishing the ready set removes it. Its project is the set
+  spec's `vite7-npm`, not yet the scenario's (goal I1, map item 3).
 - sdk gains a `@riftydev/workbench` dependency (rifty is workbench's upper tier); a stock no-COI
   host already installs it.
 - shell's own `./exec-commands` entry: a host loading shell's `dist` unbundled gets 2 more files at
   `child-commands`' stage (constraint 2; zlib's precedent, the manager's to accept); bundled, same.
-- Weak spots, as told the user: about 20 new sdk subpaths; "twins" is jargon to an embedder; any
+- Weak spots, as told the user: about 20 new sdk subpaths (§3–4 name 28); "twins" is jargon to an embedder; any
   other composition means writing four files; a host with `reportCompressedSize: false` pays zlib
   for nothing; a reload re-applies the snapshot; two page functions for one boot; "is net composed"
   means knowing which rows net backs. A drift between stage files is caught at Worker start or the

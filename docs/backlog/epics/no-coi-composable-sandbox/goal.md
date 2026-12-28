@@ -45,10 +45,12 @@ registry, `dist/` byte-equal to Node's: `tests/no-coi/no-coi-frontend-build-set.
 builds a Vite project from its snapshot as Node does; its owner requests no left-out capability" (PR #944; set cut
 down by #963, #964, #967, #968, #969, #983, #998, #1071, #1619). Its baker's registry answers the packages rifty never
 downloads metadata only (`@napi-rs/lzma-linux-x64-gnu` among them), anything else 404 (`frontend-build-snapshot.ts`).
-Not shown on the set: composition through the public SDK, published packages and the page's own bundler, OPFS, the
-install route. The first is the scenario as an e2e, added with this note: `tests/integration/packed/no-coi-frontend-build.spec.ts`,
+Not shown on the set: the scenario's project (React, TypeScript, `@gravity-ui/uikit` and its libraries: the set spec
+and the e2e below build `vite-trees/vite7-npm`, whose one dependency is `vite` 7.3.8, four sources, no React; the
+scenario's is the bench's, `tools/perf/no-coi-build/project`), composition through the public SDK, published packages
+and the page's own bundler, OPFS, the install route. Composition, packages and bundler are in the e2e added with this note: `tests/integration/packed/no-coi-frontend-build.spec.ts`,
 `test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707). Stock on the
-bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (#1706's head, in main), both routes, memory
+bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (a commit of #1706, in main; its later code emits the same bytes), both routes, memory
 and OPFS, built, `dist/` byte-equal to Node's, npm requests 0 / 167 (ADR-0622 2026-12-26); 1d68cb235's producer
 refusal no longer stops it.
 I2 — false. Owner rows of the set spec (I1's row, its steps): the owner requests no file of net, shell, OPFS storage,
@@ -61,7 +63,7 @@ no pattern names, a third-party package's further files, git (no pattern); no ro
 Vite/Rollup (map item 7). Taking one out reds the scenario: only zlib has a row (› "the frontend-build set without
 zlib, Vite's default config: the build fails at zlib.gzip naming the capability, after writing dist, as Node's
 would"); child processes and threads have none.
-I3 — not measured. The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
+I3 — false: no reading shows it (not measured). The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
 the rule is `tools/perf/no-coi-build/README.md` §"Not slower"; series recorded in the map for #997 (K1), #1034 (S1),
 #1081 (S3) (item 2) and readline's cut (U3, item 7; boot only), not slower; #927 (item 2): fast-4g snapshot apply
 1.03 (quartiles 1.03–1.06), localhost later children 1.00 (0.95–1.06), "more pairs" under that rule, no verdict
@@ -74,7 +76,9 @@ runtime-js: stock's `no-coi-child-entry.ts` is its list and the call, the set's 
 #1706); the service worker (lifecycle and ping, preview routing, the sync-fs bridge as parts, `./sw` composing all
 three; #1657). The no-COI specs that open the stock sandbox pass on it (no-COI lane). Written twice: the Worker
 entry's dispatch (child name, storage mark, the owner's import) in `no-coi-toolchain-worker.ts` and the set's start
-module (map item 6).
+module (map item 6), and the copies differ: since f9a40be0b5 (ADR-0694) stock's puts the engine's `SharedArrayBuffer`
+on the global first, owner and child; the set's start module does not, so a program on the set has no
+`SharedArrayBuffer` and nothing names a capability (read, not run).
 I5 — true only for part. By name on use, no-COI lane: Node modules — `no-coi-uncomposed-module.spec.ts` › "an
 uncomposed module imports, links by name and throws by name on use" (net; PR #936, ADR-0621) and its set rows
 without vm, WASI and net / net / zlib / Node's fetch / the shell / readline / web streams, `no-coi-uncomposed-zlib.spec.ts`;
@@ -104,10 +108,11 @@ set's 161850 (method and commit not recorded in S3); later rows (ADR-0622, map i
 files per stage only.
 status draft: README §FIT 5 — the scenario on the public composition as an executable e2e, committed red and marked
 expected-failure (map item 3's condition): `tests/integration/packed/no-coi-frontend-build.spec.ts`, added with this
-note, run by CI's `packed` step. §FIT 6: `## Challenge` (2026-12-17) reused, outcome and route unchanged; the
-2026-12-28 decisions choose among item 7's forks. §FIT 7, the final written-result check by one fresh read-only
-reviewer over goal and map, has no record since these edits: it keeps `draft`; §FIT 8 flips after it. The user's
-confirmation of what the manager took (Decisions) is given: 2026-12-26, «ок».
+note, run by CI's `packed` step, holds for composition, packages, bundler and `dist`, not for the project: it builds
+`vite7-npm`, not the scenario's (I1); the carrier's project is open (map item 3). §FIT 6: `## Challenge` (2026-12-17)
+reused, outcome and route unchanged; the 2026-12-28 decisions choose among item 7's forks. §FIT 7: `## Challenge` ›
+final check 2026-12-28, 8 problems, the first (the carrier's project) open. The user's confirmation of what the
+manager took (Decisions) is given: 2026-12-26, «ок».
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
 (raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
 reading on 1051f1db3, load not recorded (raw:
@@ -179,6 +184,24 @@ evidence, not the user's full conversation; the facts below were checked against
 6. agent — the I4 evidence was overstated: fixed above.
 7. agent — the I2 figure for vm + QuickJS left out two groups: fixed above.
 
+final check: 2026-12-28 — 8 problems (README §FIT 7: one fresh read-only reviewer, Claude Opus 5.6, over goal, map,
+ADR-0707 and the evidence they cite, with the user's words as recorded here; each finding checked against its
+evidence)
+
+1. agent — the acceptance carrier builds `vite7-npm` (only `vite`), not the scenario's project (React, TypeScript,
+   `@gravity-ui/uikit`, …: the bench's); I1's "not shown" omitted it. Open: the carrier's project (map item 3); I1
+   and the status paragraph say so.
+2. agent — I4: the set's Worker entry lacks stock's `SharedArrayBuffer` (ADR-0694). Recorded in I4; left in map item 7.
+3. agent — ADR-0707 §6 named no row for wasi, git, opfs, and a `child_process.spawn` sh row that does not exist. Fixed
+   there.
+4. agent — map item 7's bullets on net↔fetch, web streams' lists and the absences' home predate ADR-0707. Fixed
+   there; the open question on shell's core in the start set is outside this edit's items (left for its owner).
+5. agent — I3's evidence read "not measured", not false. Fixed above.
+6. agent — the rejected cheaper route (load on first use, Challenge 1) had no `rejected route` line. Added
+   (Decisions).
+7. agent — I1 called dc553468d0 #1706's head (it is e5977173ca). Fixed above.
+8. agent — "about 20 new subpaths" told the user; ADR-0707 §3–4 names 28. Noted beside the weak spot and in ADR-0707.
+
 ## Decisions
 
 - Coarse capabilities first; a single module may be offered separately, or in a lighter named
@@ -226,7 +249,7 @@ evidence, not the user's full conversation; the facts below were checked against
 - The public composition entry lives at `@riftydev/sdk/no-coi/*`; capability ids stay as they are
   (`child-process`, `worker-threads`, `readline`, `web-streams`, `vm`, `wasi`, `zlib`, `net`, `fetch`, `shell`,
   `git`, `npm-install`, `native-twins`, `opfs`); the set is `frontend-build` (ADR-0707). Weak spots: about 20 new
-  subpaths in the SDK; "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
+  subpaths in the SDK (ADR-0707 names 28); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
 - The ready set: one published worker entry the host imports in one line, as for stock, plus the building blocks
   for any other composition; zlib in by default; storage memory by default. Weak spots: any other composition means
   writing four files; a host with `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the
@@ -236,5 +259,7 @@ evidence, not the user's full conversation; the facts below were checked against
 - Reports: the existing Node-feature rows turn `throwing`, plus one row per absent capability that has none. Weak
   spot: an embedder asking "is net composed" must know which rows net backs (user, 2026-12-28: «ок по всему»).
 - "Builds" is `vite build`. Dev server, HMR and preview come with the server capability.
+- rejected route: load on first use without a composition (Challenge 1) — violates Outcome (what is not composed is
+  not in the bundle; artifacts too, user 2026-12-26).
 - rejected route: runtime flags — violates Outcome (the code still ships).
 - rejected route: a second, smaller worker beside the stock one — violates I4.

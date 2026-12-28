@@ -17,9 +17,11 @@ import { inputs, manifestText, sources } from '../../no-coi/fixtures/frontend-bu
  * vendored Vite 7 lock, writes the sources, `runBin vite build`: `dist/` byte-equal to Node's.
  *
  * Expected to fail (`test.fail`) until the set is published: today the host's build cannot resolve
- * `@riftydev/sdk/no-coi/*`. The PR that publishes the ready set (map item 7, design row 6) removes the
- * mark. Playwright passes the inversion on any failure, so each step logs what it saw.
+ * `@riftydev/sdk/no-coi/*`. Playwright passes the inversion on any failure, so the mark is set only on
+ * that one (`UNPUBLISHED`): any other failure, or a pass, reds the lane. The PR that publishes the
+ * ready set (map item 7, design row 6) removes the mark. Each step logs what it saw.
  */
+const UNPUBLISHED = /Missing "\.\/no-coi\/[^"]+" specifier in "@riftydev\/sdk" package/u;
 const consumer = process.env.RIFTY_FRONTEND_BUILD_CONSUMER;
 if (consumer === undefined) {
   throw new Error(
@@ -82,12 +84,16 @@ test.afterEach(() => {
 test('the frontend-build set from published packages, bundled by the page, builds the Vite project from its snapshot as Node does', async ({
   page,
 }) => {
-  test.fail();
   test.setTimeout(600_000);
   expect(node.inputs, 'inputs changed: re-run frontend-build-node-dist.mts').toEqual(inputs());
   const vite = resolve(consumer, 'node_modules/.bin/vite');
 
-  await step('host build (vite build)', () => run(vite, ['build'], consumer));
+  await step('host build (vite build)', () =>
+    run(vite, ['build'], consumer).catch((error: Error) => {
+      if (UNPUBLISHED.test(error.message)) test.fail();
+      throw error;
+    }),
+  );
 
   const snapshotId = await step('snapshot by the published producer', async () => {
     const workbench = resolve(consumer, 'node_modules/@riftydev/workbench');
