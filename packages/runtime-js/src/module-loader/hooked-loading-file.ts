@@ -14,7 +14,7 @@ import { HostFunction } from '../internal/host-function.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
-import { URLConstructor, fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
+import { URLConstructor, fileURLFromResolvedPath, isNodeUrl } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -24,7 +24,6 @@ import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import { cannotFind, requireStackOf } from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import {
   type ResolvedModule,
@@ -61,6 +60,7 @@ const host = () => ({
   validators,
   URLConstructor,
   fileURLFromResolvedPath,
+  isNodeUrl,
   CJS_CACHE_MISS,
   visibleModule,
   compileCjsSource,
@@ -71,8 +71,6 @@ const host = () => ({
   parseJsonModule,
   filenameToUrl,
   mainImporter,
-  cannotFind,
-  requireStackOf,
   isTextFile,
   isTypeScriptFile,
   nodeExtname,

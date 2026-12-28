@@ -1,0 +1,2 @@
+- `new Worker(source, { eval: true })` runs ES module source, as Node, `make-synchronous` 3 too; it was a `NotImplementedError`.
+- `util.transferableAbortSignal` and `util.transferableAbortController` throw a `NotImplementedError` by name; they were `undefined`.

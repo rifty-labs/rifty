@@ -52,7 +52,9 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(Object.hasOwn(proc.versions, 'node')).toBe(true);
     expect(proc.versions.node).toBe(originalProcess.versions.node);
     expect(proc.versions.zlib).toBe(originalProcess.versions.zlib);
-    expect(Object.keys(proc.versions)).toStrictEqual(['node', 'v8', 'zlib', 'rifty']);
+    // Read from the built wasm: the oracle's own OpenSSL.
+    expect(proc.versions.openssl).toBe(originalProcess.versions.openssl);
+    expect(Object.keys(proc.versions)).toStrictEqual(['node', 'v8', 'zlib', 'openssl', 'rifty']);
     expect(proc.versions.electron).toBeUndefined();
   });
 
@@ -61,9 +63,9 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
     expect(proc.version).toBe(originalProcess.version);
     expect(proc.platform).toBe('rifty');
     expect(proc.arch).toBe('wasm32');
-    expect(proc.argv0).toBe('rifty');
-    expect(proc.execPath).toBe('/usr/local/bin/rifty');
-    expect(proc.title).toBe('rifty');
+    expect(proc.argv0).toBe('node');
+    expect(proc.execPath).toBe('/usr/local/bin/node');
+    expect(proc.title).toBe('node');
   });
 
   it('advertises synchronous require(ESM) and type stripping on an isolated plain features object', () => {
@@ -141,14 +143,14 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
         },
       });
 
-      const proc = installNodeProcessShim(spec(undefined, ['/usr/local/bin/rifty'])) as ReturnType<
+      const proc = installNodeProcessShim(spec(undefined, ['/usr/local/bin/node'])) as ReturnType<
         typeof installNodeProcessShim
       > & {
         execArgv: string[];
       };
 
       expect(proc.execArgv).toEqual([option, '']);
-      expect(proc.argv).toEqual(['/usr/local/bin/rifty']);
+      expect(proc.argv).toEqual(['/usr/local/bin/node']);
     },
   );
 
@@ -170,13 +172,13 @@ describe('installNodeProcessShim identity fields (ADR-0150: supervised child wor
       });
 
       const proc = installNodeProcessShim(
-        spec(undefined, ['/usr/local/bin/rifty', '']),
+        spec(undefined, ['/usr/local/bin/node', '']),
       ) as ReturnType<typeof installNodeProcessShim> & {
         execArgv: string[];
       };
 
       expect(proc.execArgv).toEqual([option]);
-      expect(proc.argv).toEqual(['/usr/local/bin/rifty', '']);
+      expect(proc.argv).toEqual(['/usr/local/bin/node', '']);
     },
   );
 

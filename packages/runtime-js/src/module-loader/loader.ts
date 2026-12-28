@@ -14,12 +14,14 @@ import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
+import { takeBuiltinNames } from './builtin-names.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
+  type CjsLoaderDeps,
   type CjsRequire,
   createRequireParent,
   executeCjs,
@@ -61,7 +63,6 @@ import {
   requiredMain,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
-import type { ImportAttributes } from './module-hooks.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
@@ -133,7 +134,7 @@ function createModuleLoaderCore(
   const resolver = createResolver(vfs, opts, () => Object.keys(deps.extensions));
   const { stats } = resolver;
   const http = createHttpBuiltins?.(loaderEnvironment());
-  const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
+  const builtinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
       // Embedders such as the isolate replace the entire child_process surface.
       const source = loadBuiltinOrThrow(id, builtinOverrides);
@@ -154,6 +155,7 @@ function createModuleLoaderCore(
     const source = loadBuiltinOrThrow(id, builtinOverrides);
     return http && (id === 'node:http' || id === 'node:https') ? http(id, source) : source;
   };
+  const loadBuiltinForLoader = (id: string) => takeBuiltinNames(builtinForLoader(id));
   const cjsInterop = createCjsInteropAuthority({
     registry,
     // Node's one `Module._cache`: a hook's CommonJS module is what `import` gets too.
@@ -186,6 +188,7 @@ function createModuleLoaderCore(
     typeScript,
     deps: () => deps,
     loadBuiltin: loadBuiltinForLoader,
+    ownBuiltin: builtinForLoader,
     required: (filename, parent) => tryLoadCachedCjs(filename, registry, cjsCache(), parent),
     get Module() {
       return nodeModule.Module as unknown as HookedLoadingSeams['Module'];
@@ -359,14 +362,16 @@ function createModuleLoaderCore(
     if (!esm || found.kind === 'builtin') return found;
     return imported(found) ?? typeScript.read(found, 'import');
   };
-  const resolveModule: typeof deps.resolve = (specifier, fromFile, esm, importer, attributes) =>
-    esm && hooks.active
-      ? hooks.loading.import(
-          specifier,
-          importer ? moduleUrl(importer) : filenameToUrl(fromFile),
-          attributes,
-        )
-      : resolveModuleUnhooked(specifier, fromFile, esm);
+  const resolveModule: CjsLoaderDeps['resolve'] = (specifier, from, esm, importer, attributes) => {
+    const url = () => (importer ? moduleUrl(importer) : filenameToUrl(from));
+    const found =
+      esm && hooks.active
+        ? hooks.loading.import(specifier, url(), attributes)
+        : resolveModuleUnhooked(specifier, from, esm);
+    // Node takes a builtin's names as the graph loads: one that then fails to has settled them.
+    if (esm && found.kind === 'builtin') loadBuiltinForLoader(found.id);
+    return found;
+  };
   const importedCjsDeps = (resolved: ResolvedModule) => {
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
@@ -425,15 +430,7 @@ function createModuleLoaderCore(
     },
     prepareEsmTransform: transforms.prepare,
     staticImportNames: cjsInterop.staticImportNames,
-    resolve(
-      specifier: string,
-      fromFile: string,
-      esm: boolean,
-      importer?: ResolvedModule,
-      attributes?: ImportAttributes,
-    ): ResolvedModule {
-      return resolveModule(specifier, fromFile, esm, importer, attributes);
-    },
+    resolve: resolveModule,
     hooks: {
       get inOrder() {
         return hooks.active || reports !== undefined;
@@ -443,12 +440,12 @@ function createModuleLoaderCore(
       },
       staticAttributes: importAttributesOf,
       resolveUrl: (specifier: string, importer: ResolvedModule, parent: unknown): string =>
-        hooks.loading.resolveImport(
+        hooks.loading.metaResolve(
           specifier,
           parent !== undefined && nodeStartupOptions().importMetaResolve
             ? `${parent}`
             : moduleUrl(importer),
-        ).url,
+        ),
     },
     isNodeMain: (id: string): boolean => id === mainEsm,
     claimMain(id: string): MainClaim | undefined {
@@ -564,6 +561,7 @@ function createModuleLoaderCore(
   const detachedRequire = (from: string) => makeRequire(from, createRequireParent(from, deps));
   if (builtinOverrides === undefined) {
     __setCreateRequireImpl(detachedRequire);
+    publishRuntimeGlobal('builtin', builtinForLoader);
     publishRuntimeGlobal('importFrom', (file) => createDynamicImport(file, deps));
   }
 
