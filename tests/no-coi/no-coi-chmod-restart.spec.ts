@@ -51,5 +51,7 @@ test('a restart in memory keeps an install and the modes chmod -R gave it', asyn
   expect(seen.install).toBe(0);
   expect(seen.chmod).toEqual({ exitCode: 0, stdout: '', stderr: '' });
   expect(seen.before.stdout).toMatch(/^-rw-rw-r-- .*\.rifty-install-stamp\.json$/m);
-  expect(seen.after).toEqual(seen.before);
+  // Mode and name: the record is written anew, with a new time.
+  const modes = (stdout: string) => stdout.split('\n').map((line) => line.replace(/ .* /, ' '));
+  expect(modes(seen.after.stdout)).toEqual(modes(seen.before.stdout));
 });
