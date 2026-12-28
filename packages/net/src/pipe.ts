@@ -275,6 +275,11 @@ export class Pipe {
 
   #sayGone(): void {
     this.#closedAt ??= this.#tools.order();
+    // libuv refuses a reset while a FIN is under way (`EINVAL`), and that one goes out.
+    if (this.resets && this.#ending) {
+      this.resets = false;
+      this.#post({ end: true });
+    }
     if (this.#unsaid && this.resets) this.#unsaid = [{ refuse: true }];
     else this.#post({ gone: true, reset: this.resets, at: this.#closedAt, took: this.#took });
   }

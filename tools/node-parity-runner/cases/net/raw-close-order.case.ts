@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
 // 'finish' comes ahead of both, its 'close' between them. In Chromium a due timer overtakes messages, so
 // the same program runs there too (`net-raw-close-order`). Left out, each in
 // `net/path-socket-differences`: when the other end of the same process hears of it, whose 'close' is
-// first of two, an immediate armed after destroy().
+// first of two, an immediate armed after destroy(), end() called in an immediate or in one of two due timers.
 const c: ParityCase = {
   kind: 'http',
   drainCapMs: 30_000,

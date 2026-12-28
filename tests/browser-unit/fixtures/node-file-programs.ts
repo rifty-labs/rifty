@@ -81,6 +81,8 @@ import {
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import packageSelfImportCase from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
+import endThenCloseCase from '../../../tools/node-parity-runner/cases/net/end-then-close.case.ts';
+import endThenResetCase from '../../../tools/node-parity-runner/cases/net/end-then-reset.case.ts';
 import rawCloseOrderCase from '../../../tools/node-parity-runner/cases/net/raw-close-order.case.ts';
 import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
@@ -511,6 +513,11 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'net-end-then-close',
+    files: { 'main.js': endThenCloseCase.code },
+    argv: ['main.js'],
+  },
+  {
     name: 'event-loop-utilization',
     files: { 'main.js': eventLoopUtilizationProgram },
     argv: ['main.js'],
@@ -913,6 +920,14 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-environment-data',
     files: { 'main.js': environmentDataProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'net-end-then-reset',
+    files: {
+      'main.js': endThenResetCase.code,
+      'reset.cjs': endThenResetCase.setup?.files?.['project/reset.cjs'] as string,
+    },
     argv: ['main.js'],
   },
   ...workerErrorPrograms,
