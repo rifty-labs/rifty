@@ -53,7 +53,7 @@ export function startFrontendBuildSet(
         zlib(),
         shellPart(),
       ]);
-      return { startNoCoiChild: () => startFrontendBuildChild(group, installShell) };
+      startFrontendBuildChild(group, installShell);
     },
     owner: async () => {
       const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');

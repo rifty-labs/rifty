@@ -136,7 +136,13 @@ const SPEC = {
   '@riftydev/runtime-js': {
     dir: 'packages/runtime-js',
     noticesLink: true, // bundles third-party code: dist/THIRD_PARTY_NOTICES.md
-    sideEffects: ['./src/worker-entry.ts', './dist/index.js', './dist/worker.js'],
+    sideEffects: [
+      './src/worker-entry.ts',
+      './src/ipc/install-process.ts',
+      './dist/index.js',
+      './dist/worker.js',
+      './dist/install-process.js',
+    ],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
     // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
     dropExports: [
@@ -291,7 +297,7 @@ const SPEC = {
     dir: 'packages/shell',
     sideEffects: false,
     // A no-COI composition's exec without sh (the shell's absence): its own entry, so a host taking
-    // only it gets no shell (ADR-0707 constraint 2).
+    // only it gets no shell (ADR-0622 2026-12-28).
     addExports: { './internal/exec-commands': './src/exec-commands.ts' },
     keywords: ['shell', 'bash'],
   },
@@ -351,7 +357,7 @@ const SPEC = {
   '@riftydev/service-worker': {
     dir: 'packages/service-worker',
     sideEffects: ['./src/sw.ts', './dist/sw.js'],
-    // A Service Worker composition's parts, one entry each (`./sw` composes all three; ADR-0707 §4).
+    // A Service Worker composition's parts, one entry each (`./sw` composes all three; ADR-0622 2026-12-28).
     addExports: {
       './internal/sw-lifecycle': './src/sw-lifecycle.ts',
       './internal/sw-sync-fs': './src/sync-fs-bridge.ts',
@@ -382,7 +388,7 @@ const SPEC = {
     addExports: {
       './no-coi-toolchain-worker': './src/workers/no-coi-toolchain-worker.ts',
       // A no-COI composition's parts, one entry each: nothing a composition can leave out shares
-      // an entry with anything else (ADR-0707 §1, §4). Stock's stage files compose them all.
+      // an entry with anything else (ADR-0622 2026-12-28). Stock's stage files compose them all.
       './internal/no-coi/worker': './src/workers/no-coi-worker.ts',
       './internal/no-coi/owner': './src/workers/no-coi-owner-core.ts',
       './internal/no-coi/program': './src/workers/no-coi-program-core.ts',

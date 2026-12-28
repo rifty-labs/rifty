@@ -12,15 +12,16 @@ const ALLOWED = new Set([
   'packages/workbench/src/workers/no-coi-owner-program.ts',
 ]);
 const DIR = 'tests/no-coi/fixtures';
-const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)['"]([^'"]+)['"]/gmu;
+/** Any quoted path, whatever takes it: `from`, `import()` with or without a comment, `new URL`. */
+const QUOTED = /(['"`])([^'"`\n]+)\1/gu;
 
 it('no composition fixture imports a package source by path', () => {
   const found = readdirSync(DIR)
     .filter((name) => /^(?:no-coi|sdk)-.*\.[cm]?[jt]s$/u.test(name))
     .flatMap((name) =>
-      [...readFileSync(`${DIR}/${name}`, 'utf8').matchAll(SPECIFIER)]
+      [...readFileSync(`${DIR}/${name}`, 'utf8').matchAll(QUOTED)]
         .map(
-          ([, specifier]) => /(?:\.\.\/)+(packages\/[^/]+\/src\/.+)$/u.exec(specifier ?? '')?.[1],
+          ([, , specifier]) => /(?:\.\.\/)+(packages\/[^/]+\/src\/.+)$/u.exec(specifier ?? '')?.[1],
         )
         .filter((path): path is string => path !== undefined && !ALLOWED.has(path))
         .map((path) => `${name}: ${path}`),
@@ -31,7 +32,7 @@ it('no composition fixture imports a package source by path', () => {
 it('reads the fixtures it judges', () => {
   // Not vacuous: the set's modules are among them, and the pattern sees their imports.
   const start = readFileSync(`${DIR}/no-coi-frontend-build-start.ts`, 'utf8');
-  expect([...start.matchAll(SPECIFIER)].map(([, specifier]) => specifier)).toContain(
+  expect([...start.matchAll(QUOTED)].map(([, , specifier]) => specifier)).toContain(
     '@riftydev/workbench/internal/no-coi/worker',
   );
 });

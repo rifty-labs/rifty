@@ -30,8 +30,8 @@ owns no preview port (ADR-0123).
 
 - URL convention + upstream `localhost:<port>` Host synthesis:
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
-- SW-side wiring: `createPreviewInterceptor(self, …)` in `sw.ts` /
-  `preview-bridge.ts`.
+- SW-side wiring: `installPreviewRouting(self)` in `sw.ts` (`sw-preview.ts` /
+  `preview-bridge.ts`).
 - After a restart or an update (`registration.active` is set as the script starts) the SW waits up to
   2 s for the page to name its ports again, one frame a bridge. So a port nobody serves gets its 503
   up to 2 s later than after the first install, where it comes at once, or after 3 s from a page
@@ -58,7 +58,7 @@ client was created with, and for a navigation without a client (a new
 frame or window) by asking the pages, 3 s at most. The host passes the SW by; only while a
 program's page is open does the first request of a client it has neither served nor found as it
 started (an `about:` frame, a page loaded past it) go through `respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
-before `createPreviewInterceptor`.
+before `installPreviewRouting`.
 
 ### Configured preview prefix
 

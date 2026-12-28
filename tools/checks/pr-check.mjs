@@ -40,6 +40,7 @@ export const SOURCE_LANES = new Set([
   'check:es-floor',
   'check:worker-runtime-dedup',
   'check:third-party-notices',
+  'check:no-coi-worker-entry',
   'check:arch',
   'zlib-wasm:rebuild',
   'node-crypto:rebuild',

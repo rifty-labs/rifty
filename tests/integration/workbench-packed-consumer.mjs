@@ -54,7 +54,10 @@ import { provePackedNodeEventsNames } from './node-events-names-browser-proof.mj
 import { provePackedReferenceHost } from './reference-host-browser-proof.mjs';
 import { provePackedSabKernel } from './sab-kernel-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
-import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
+import {
+  assertExactFirstPartyImports,
+  declaredValuesMissing,
+} from './workbench-packed-consumer-package-contract.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
 import {
   provePackedScopedPreview,
@@ -314,7 +317,7 @@ async function assertExtractedWorkbench() {
     './dev-server-worker',
     './typescript-worker',
     './no-coi-toolchain-worker',
-    // A no-COI composition's parts, one entry each (ADR-0707 §4).
+    // A no-COI composition's parts, one entry each (ADR-0622 2026-12-28).
     './internal/no-coi/worker',
     './internal/no-coi/owner',
     './internal/no-coi/program',
@@ -338,6 +341,19 @@ async function assertExtractedWorkbench() {
   }
   if (missingPaths.length > 0) {
     throw new Error(`Packed Workbench source exports are missing: ${missingPaths.join(', ')}`);
+  }
+  const missingValues = declaredValuesMissing(
+    Object.values(manifest.publishConfig.exports)
+      .filter(({ types }) => types !== undefined)
+      .map((entry) => ({
+        types: resolve(workbenchRoot, entry.types),
+        js: resolve(workbenchRoot, entry.import),
+      })),
+  );
+  if (missingValues.length > 0) {
+    throw new Error(
+      `Packed Workbench types declare values its JS lacks: ${missingValues.join(', ')}`,
+    );
   }
 }
 

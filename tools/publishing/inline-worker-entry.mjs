@@ -17,9 +17,8 @@ export const ONE_FILE_WORKER_ENTRIES = Object.freeze([
   'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
 ]);
 
-/** @param {readonly string[]} entries repo-relative source paths */
-export function inlineWorkerEntry(entries = ONE_FILE_WORKER_ENTRIES) {
-  const paths = entries.map((entry) => resolve(ROOT, entry));
+export function inlineWorkerEntry() {
+  const paths = ONE_FILE_WORKER_ENTRIES.map((entry) => resolve(ROOT, entry));
   return {
     name: 'inline-worker-entry',
     setup(setup) {
@@ -39,6 +38,8 @@ export async function inlinedEntry(path) {
     outdir: dirname(path), // its map's sources relative to where the outer build reads it back
     bundle: true,
     format: 'esm', // what the outer build reads back
+    platform: 'neutral', // `process.env.NODE_ENV` stays the outer build's to define
+    logOverride: { 'ignored-bare-import': 'error' }, // the outer build no longer sees one
     sourcemap: 'inline', // the outer build's map reaches the sources through it
     metafile: true,
     write: false,

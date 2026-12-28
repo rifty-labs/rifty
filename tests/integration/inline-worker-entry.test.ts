@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { build } from 'esbuild';
@@ -63,6 +63,19 @@ describe('a Worker entry built as one file', () => {
     await expect(inlinedEntry(entry)).rejects.toThrow(
       /inlines only modules that import nothing.*middle\.ts/u,
     );
+  });
+
+  it("a bare import its package's sideEffects drops is an error, not silence", async () => {
+    mkdirSync(join(dir, 'pure'));
+    file('pure/package.json', '{ "sideEffects": false }');
+    file('pure/effect.ts', "console.log('effect');\n");
+    const entry = file('bare.ts', "import './pure/effect.ts';\n");
+    await expect(inlinedEntry(entry)).rejects.toThrow(/marked as having no side effects/u);
+  });
+
+  it('leaves `process.env.NODE_ENV` to the outer build', async () => {
+    const entry = file('mode.ts', 'console.log(process.env.NODE_ENV);\n');
+    expect((await inlinedEntry(entry)).contents).toContain('process.env.NODE_ENV');
   });
 
   it('throws naming an export of the entry', async () => {

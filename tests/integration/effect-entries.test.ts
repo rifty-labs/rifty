@@ -48,8 +48,23 @@ const ENTRIES = DIRS.flatMap((dir) => {
   });
 });
 
-it('the packages declare entries imported for their effect', () => {
-  expect(ENTRIES.map(({ specifier }) => specifier)).toContain('@riftydev/service-worker/sw');
+it('every entry a host imports bare is declared (one a package forgets has no row below)', () => {
+  expect(ENTRIES.map(({ specifier }) => specifier).sort()).toEqual([
+    '@riftydev/kernel/worker-entry',
+    '@riftydev/net/register-builtins',
+    '@riftydev/net/sqlite/register-builtins',
+    '@riftydev/runtime-js/install-process',
+    '@riftydev/runtime-js/worker',
+    '@riftydev/runtime-wasi/worker-entry',
+    '@riftydev/service-worker/sw',
+    '@riftydev/ts-language-service/worker/entry',
+    '@riftydev/workbench/dev-server-worker',
+    '@riftydev/workbench/kernel-worker',
+    '@riftydev/workbench/no-coi-toolchain-worker',
+    '@riftydev/workbench/node-worker',
+    '@riftydev/workbench/owner-worker',
+    '@riftydev/workbench/typescript-worker',
+  ]);
 });
 
 describe.each(ENTRIES)('$specifier', ({ dir, specifier, source, listed }) => {

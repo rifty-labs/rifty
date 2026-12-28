@@ -7,12 +7,12 @@ declare const self: DedicatedWorkerGlobalScope;
 // before either stage. `typeof` keeps the name equal to the spawner's at compile time.
 const CHILD_NAME: typeof NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 
-/** A no-COI Worker's two stages, each the `import()` of the host's module for that realm. */
+/** A no-COI Worker's two stages: each imports the host's module for its realm and starts it. */
 export interface NoCoiWorkerStages {
-  /** The owner's module: the owner starts while its graph evaluates (`startNoCoiOwner`). */
+  /** Ends in `startNoCoiOwner` (stock's module calls it while its graph evaluates). */
   readonly owner: () => Promise<unknown>;
-  /** A child realm's module: its starter runs the child (`installNoCoiChildWorker`). */
-  readonly child: () => Promise<{ readonly startNoCoiChild: () => void }>;
+  /** Ends in `installNoCoiChildWorker`. `void`: a bare `import()`, which starts no child, is a type error. */
+  readonly child: () => Promise<void>;
 }
 
 /**
@@ -41,7 +41,7 @@ function installSharedArrayBuffer(): void {
 async function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
   installSharedArrayBuffer();
   if (self.name === CHILD_NAME) {
-    (await child()).startNoCoiChild();
+    await child();
     return;
   }
   // The runtime Worker picks its storage by this mark when it starts.
@@ -56,7 +56,7 @@ async function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
 }
 
 /**
- * The no-COI Worker's dispatch, one for every composition: a child realm (by its Worker name) runs the
+ * The no-COI Worker's dispatch: a child realm (by its Worker name) runs the
  * child stage, any other the owner. Call it from the Worker entry, which imports nothing else: child
  * realms load the entry too.
  */

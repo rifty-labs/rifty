@@ -14,15 +14,16 @@ import {
   wasiAbsent,
   webStreamsAbsent,
 } from '@riftydev/io';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+
 import {
   type NoCoiChildComposition,
   installChildCommandExecutor,
   installNoCoiChildWorker,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
-import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
-import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
 
 export function composition(

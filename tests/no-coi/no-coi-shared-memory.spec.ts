@@ -1,7 +1,7 @@
 // A program without cross-origin isolation has Node's `SharedArrayBuffer`, for the memory of its own
 // thread (ADR-0694): vitest with jsdom 31, whose dependency reads it as it loads, reports as in Node.
-// Every composition alike: stock and the frontend-build set put it on the global by one Worker
-// dispatch (`startNoCoiWorker`), owner and child realm.
+// Stock and the frontend-build set put it on the global by one Worker dispatch
+// (`startNoCoiWorker`), owner and child realm.
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
