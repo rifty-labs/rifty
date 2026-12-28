@@ -24,12 +24,6 @@ import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
-import {
-  ERR_MODULE_NOT_FOUND,
-  ERR_PACKAGE_NOT_FOUND,
-  cannotFind,
-  requireStackOf,
-} from './not-found-errors.ts';
 import type { CjsModule } from './registry.ts';
 import {
   type ResolvedModule,
@@ -77,10 +71,6 @@ const host = () => ({
   parseJsonModule,
   filenameToUrl,
   mainImporter,
-  ERR_MODULE_NOT_FOUND,
-  ERR_PACKAGE_NOT_FOUND,
-  cannotFind,
-  requireStackOf,
   isTextFile,
   isTypeScriptFile,
   nodeExtname,

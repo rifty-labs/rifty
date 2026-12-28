@@ -24,12 +24,6 @@ const HOST = {
   './import-url.ts': ['fileUrlToVfsPath'],
   './json-module.ts': ['parseJsonModule'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './not-found-errors.ts': [
-    'ERR_MODULE_NOT_FOUND',
-    'ERR_PACKAGE_NOT_FOUND',
-    'cannotFind',
-    'requireStackOf',
-  ],
   './resolved-module-read.ts': ['isTextFile', 'isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
   './resolver-profile.ts': ['withConditions'],
 };

@@ -6,6 +6,6 @@ export const rareMembers = {
   constrainedMemory: (): number => 2 ** 64,
   ...lateMembers(
     'process',
-    'availableMemory binding getActiveResourcesInfo ref resourceUsage threadCpuUsage unref',
+    'abort availableMemory binding getActiveResourcesInfo ref resourceUsage threadCpuUsage unref',
   ),
 };

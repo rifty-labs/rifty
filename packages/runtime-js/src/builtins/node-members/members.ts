@@ -247,6 +247,14 @@ export const members = {
       return util1 ? share(idle - util1.idle, active - util1.active) : share(idle, active);
     },
   },
+  /** `node-crypto.wasm` has no C++ of it. */
+  crypto: {
+    X509Certificate: class {
+      constructor(_buffer: unknown) {
+        throw new NotImplementedError('crypto.X509Certificate');
+      }
+    },
+  },
   process: {
     ...processMembers,
     getActiveResourcesInfo(): string[] {

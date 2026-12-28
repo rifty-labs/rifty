@@ -472,7 +472,6 @@ export class NodeProcess extends EventEmitter {
     },
   });
   kill = this.#signals.kill;
-  abort = this.#signals.abort;
 
   /** Host bridge: deliver terminal/process stdin into this realm's process. */
   pushStdin(data: string | Uint8Array): void {

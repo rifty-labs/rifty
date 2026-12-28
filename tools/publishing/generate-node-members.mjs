@@ -86,7 +86,7 @@ const HOST = {
   '../../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
   '../../repl/inspect.ts': ['inspect'],
-  '../cpu-usage.ts': ['cpuUsageAs'],
+  '../cpu-usage.ts': ['cpuUsage'],
   '../util.ts': ['deprecate'],
 };
 const { outputFiles, metafile } = await build({

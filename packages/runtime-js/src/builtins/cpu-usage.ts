@@ -23,18 +23,13 @@ function refuse(previous: unknown, field: 'user' | 'system'): never {
 }
 
 export function cpuUsage(prevValue?: CpuUsage): CpuUsage {
-  return cpuUsageAs('process.cpuUsage', prevValue);
-}
-
-/** `name`: what a host with no clock refuses. */
-export function cpuUsageAs(name: string, prevValue?: CpuUsage): CpuUsage {
   if (prevValue) {
     if (!valid(prevValue.user)) refuse(prevValue, 'user');
     if (!valid(prevValue.system)) refuse(prevValue, 'system');
   }
   const time = cpuTime();
   if (time === undefined)
-    throw new NotImplementedError(name, 'this host has no clock of a program’s work');
+    throw new NotImplementedError('process.cpuUsage', 'this host has no clock of a program’s work');
   const user = Math.floor(time.user * 1000);
   const system = Math.floor(time.system * 1000);
   return prevValue

@@ -755,8 +755,11 @@ function resolveExported(
   }
 
   const targetPath = joinPath(pkgDir, target);
-  const importer = esm ? (importedFrom ?? pkgJsonPath) : null;
-  const exactTarget = resolveExactPackageTarget(vfs, targetPath, importer);
+  const exactTarget = resolveExactPackageTarget(
+    vfs,
+    targetPath,
+    esm && (importedFrom ?? pkgJsonPath),
+  );
   if (exactTarget !== null) return exactTarget;
   throw new ModuleLoadError(
     'MODULE_NOT_FOUND',
@@ -772,10 +775,10 @@ function resolveExported(
 function resolveExactPackageTarget(
   vfs: ModuleTree,
   targetPath: string,
-  importer: string | null,
+  importer: string | false,
 ): string | null {
   if (vfs.statSyncOrNull(targetPath)?.isFile === true) return targetPath;
-  if (importer !== null) throw new ERR_MODULE_NOT_FOUND(targetPath, importer, true);
+  if (importer) throw new ERR_MODULE_NOT_FOUND(targetPath, importer, true);
   return null;
 }
 
@@ -805,7 +808,7 @@ function resolveImportsSpecifier(
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
-  const importer = esm ? fromFile : null;
+  const importer = esm && fromFile;
   if (resolved.startsWith('./') || resolved.startsWith('../')) {
     return resolveExactPackageTarget(vfs, joinPath(dir, resolved), importer);
   }

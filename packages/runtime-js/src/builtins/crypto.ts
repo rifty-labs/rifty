@@ -7,6 +7,7 @@ import { DeprecatedHash, DeprecatedHmac, createHash, createHmac, hash } from './
 import { cryptoKeys, timingSafeEqual } from './crypto-keys.ts';
 import { cryptoProvider } from './crypto-provider.ts';
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
+import { lateMembers } from './node-members/index.ts';
 
 // Largest `randomBytes` size Node accepts (INT32_MAX); larger throws ERR_OUT_OF_RANGE.
 // Web Crypto's `getRandomValues` cap is 65536 bytes/call: the fill core below chunks.
@@ -268,12 +269,7 @@ const cryptoModule = {
   ...cryptoCiphers,
   Hash: DeprecatedHash,
   Hmac: DeprecatedHmac,
-  /** Named by its key; `node-crypto.wasm` has no C++ of it. */
-  X509Certificate: class {
-    constructor(_buffer: unknown) {
-      throw new NotImplementedError('crypto.X509Certificate');
-    }
-  },
+  ...lateMembers('crypto', 'X509Certificate'),
 };
 
 const roGetter = (fn: () => unknown): PropertyDescriptor => ({

@@ -7,7 +7,7 @@ import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { inspect } from '../../repl/inspect.ts';
-import { cpuUsageAs } from '../cpu-usage.ts';
+import { cpuUsage } from '../cpu-usage.ts';
 import { nodeMembersOver } from './from-file.ts';
 import type { members as contents } from './members.ts';
 
@@ -26,7 +26,7 @@ export const host: Record<string, unknown> = {
   nodeError,
   validators,
   inspect,
-  cpuUsageAs,
+  cpuUsage,
 };
 
 type Members = typeof contents;
