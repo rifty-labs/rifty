@@ -70,7 +70,9 @@ export function canonicalTransitions(
       continue;
     }
     if (existing.mode === 'revoke' || transition.mode === 'revoke') {
-      byRoot.set(root, { mode: 'revoke', root });
+      // A program's own removal of the claim in the batch keeps it for that removal.
+      const inPlace = [existing, transition].some((t) => t.mode === 'revoke' && t.inPlace);
+      byRoot.set(root, { mode: 'revoke', root, ...(inPlace ? { inPlace: true as const } : {}) });
       continue;
     }
     if (existing.project.slug !== transition.project.slug) {

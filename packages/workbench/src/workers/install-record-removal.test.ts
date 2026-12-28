@@ -27,6 +27,7 @@ import {
   type PackageAcquisitionProject,
   createPackageAcquisitionAuthority,
 } from './package-acquisition-authority.ts';
+import { canonicalTransitions } from './package-acquisition-support.ts';
 import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 
 const ROOT = '/workspace';
@@ -195,6 +196,7 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
+  // chmod is no forgery: it reaches the record and keeps the claim (package-mutation-executor.test.ts).
   it.each([
     [
       'write',
@@ -203,7 +205,6 @@ describe('COI: a program removes the install record', () => {
     ],
     ['mkdir', [{ kind: 'mkdir', path: RECORD }], (o: FsSync) => o.mkdirSync(RECORD, {})],
     ['utimes', [{ kind: 'utimes', path: RECORD }], (o: FsSync) => o.utimes(RECORD, 1, 2)],
-    ['chmod', [{ kind: 'chmod', path: RECORD }], (o: FsSync) => o.chmodSync(RECORD, 0o600)],
     [
       'copy to',
       [{ kind: 'copy', sourcePath: `${ROOT}/package.json`, targetPath: RECORD }],
@@ -283,6 +284,19 @@ describe('COI: a program removes the install record', () => {
     ).rejects.toThrowError(/EPERM/);
     expect(owner.existsSync(RECORD)).toBe(true);
     await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  // Whatever else one batch does at that root, its removal still finds the record there.
+  it.each([
+    ['a revoke', { mode: 'revoke', root: ROOT }],
+    ['a demote', { mode: 'demote', project: project(ROOT) }],
+  ] as const)('merged with %s of the same root, the revocation stays in place', (_name, other) => {
+    const inPlace = { mode: 'revoke', root: ROOT, inPlace: true } as const;
+    for (const both of [
+      [inPlace, other],
+      [other, inPlace],
+    ])
+      expect(canonicalTransitions(both, () => {})).toEqual([inPlace]);
   });
 
   it("a nested project's record: its claim goes, the outer one stays", async () => {
