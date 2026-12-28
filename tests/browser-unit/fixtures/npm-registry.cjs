@@ -166,7 +166,13 @@ async function main() {
       }
     };
     const table = {};
+    const secured = new Set();
     const look = (key, socket) => {
+      // The event comes once to a socket.
+      if (key.endsWith('secureConnect')) {
+        if (secured.has(socket)) table[`${key}, twice`] = true;
+        secured.add(socket);
+      }
       if (!(key in table))
         table[key] = [
           ...FIELDS.map((name) => {

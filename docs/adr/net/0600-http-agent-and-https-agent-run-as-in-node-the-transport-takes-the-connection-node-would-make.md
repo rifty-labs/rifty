@@ -183,3 +183,4 @@ See the two npm-registry browser suites and the registry socket fault tests.
   `net.Socket`/`tls` socket (ADR-0689) and refuses only a proxy and what that socket refuses.
 - 2026-12-27 — §4: sockets of the program's own are pooled as Node pools them (`freeSockets`, `reusedSocket`, `keepSocketAlive`,
   `reuseSocket`, `maxFreeSockets`, `scheduling`). Exchanges still are not: there is no connection to keep.
+- 2026-12-28 — §Agent-owned fetch, “No handshake event”: a request's TLS socket emits `'secureConnect'` once the page may ask (ADR-0689).

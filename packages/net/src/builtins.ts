@@ -55,7 +55,7 @@ export const netBuiltins: BuiltinGroup = {
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
-        ? connectHttp(options, true)
+        ? connectHttp(options, true, args.at(-1))
         : Socket.open(options, true, args.at(-1));
     });
   },

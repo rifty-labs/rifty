@@ -210,9 +210,13 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       return r.continue({ url: `http://127.0.0.1:${local}/${path}` });
     });
     await serveSteps(page, () => new Map([['npm', { files }]]));
-    if (process.env.TELL) console.log('NODE', JSON.stringify(expected.authorized));
     const actual = read(await run(`${publicOrigin} ${dead} ${direct} ${untrusted}`));
-    if (process.env.TELL) console.log('RIFTY', JSON.stringify(actual.authorized));
+    console.log(
+      'EXTRA',
+      Object.keys(actual.authorized as object).filter(
+        (k) => !(k in (expected.authorized as object)),
+      ),
+    );
     expect(expected.reuse).toEqual([
       [200, false],
       [200, true],

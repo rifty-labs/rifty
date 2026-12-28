@@ -19,7 +19,7 @@ import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { loopTask } from './client-socket.ts';
+import { TlsExchange, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import {
@@ -160,8 +160,9 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   try {
     agent.createSocket(req, { ...next, [kRequest]: req }, (err, socket) => {
       inScope(req, () => {
-        if (err) req.onSocket(undefined, err);
-        else setRequestSocket(agent, req, socket as AgentSocket);
+        if (err) return req.onSocket(undefined, err);
+        if (socket instanceof TlsExchange) socket.asyncReset();
+        setRequestSocket(agent, req, socket as AgentSocket);
       });
     });
   } catch (err) {

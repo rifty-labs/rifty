@@ -40,10 +40,12 @@ import {
   closedByPeer,
   loopTask,
   peerEOF,
+  refusesTls,
   responseTick,
   socketClosedBeforeConnectionError,
   socketClosedError,
   systemCause,
+  systemError,
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal } from './connect-options.ts';
@@ -129,18 +131,6 @@ function peerOf(options: Options, tls: boolean): Peer {
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   return { kind, tls, url, port };
 }
-
-/** What the browser keeps of its TLS. */
-const TLS_MEMBERS = {
-  authorized: false,
-  authorizationError: null,
-  getPeerCertificate(): never {
-    throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
-  },
-  getCipher(): never {
-    throw new NotImplementedError('tls.TLSSocket.getCipher');
-  },
-};
 
 export interface SocketOptions {
   readonly allowHalfOpen?: boolean;
@@ -273,8 +263,8 @@ export class Socket extends ClientSocket {
     this.#peer = peer;
     this.connecting = true;
     if (peer.tls) {
-      Object.defineProperties(this, Object.getOwnPropertyDescriptors(TLS_MEMBERS));
-      this.secureConnecting = true;
+      Object.assign(this, { authorized: false, authorizationError: null, secureConnecting: true });
+      refusesTls(this);
     }
     if (typeof listener === 'function')
       this.once(peer.tls ? 'secureConnect' : 'connect', listener as never);
@@ -302,9 +292,12 @@ export class Socket extends ClientSocket {
     this.emit('connect');
     this.emit('ready');
     if (this.#reads) this._read();
-    if (!this.secureConnecting) return;
-    this.secureConnecting = false;
+    if (this.secureConnecting) loopTask(bindFrame(() => this.#handshaken()));
+  }
+
+  #handshaken(): void {
     if (!this.destroyed) {
+      this.secureConnecting = false;
       certificateAsked(this);
       this.emit('secureConnect');
     }
@@ -574,9 +567,6 @@ function onHolderGone(port: number, holder: number, closed: (gone: boolean) => v
 }
 
 /** The fields in Node's order: a `listen` error alone has `code` first. */
-function systemError(syscall: string, code: string, errno: number): Error {
-  return Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall });
-}
 
 /** The error the connection ended with; none where the server just closed it. */
 function lost(kind: SocketPeer, error: unknown): Error | undefined {

@@ -19,8 +19,10 @@ import {
   TlsExchange,
   certificateTaken,
   loopTask,
+  refusesTls,
   responseTick,
   socketClosedBeforeConnectionError,
+  systemError,
 } from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
@@ -115,6 +117,7 @@ export function handoffUpgrade(
     req._closed = true;
     req.emit('close');
   };
+  certificateTaken(socket);
   // The peer answered 101. Closing an unclaimed upgrade is not a hang-up.
   socket.removeListener('close', socketCloseListener);
   socket.removeListener('error', socketErrorListener);
@@ -126,9 +129,15 @@ export function handoffUpgrade(
     socket.destroy();
     return;
   }
-  certificateTaken(socket);
-  if (socket instanceof TlsExchange)
-    Object.assign(upgraded, { encrypted: true, authorized: true, authorizationError: null });
+  if (socket instanceof TlsExchange) {
+    Object.assign(upgraded, {
+      encrypted: true,
+      authorized: true,
+      authorizationError: null,
+      secureConnecting: false,
+    });
+    refusesTls(upgraded);
+  }
   socket.emit('agentRemove');
   socket.idle();
   req.emit('upgrade', response, upgraded, head);
@@ -346,7 +355,8 @@ export class SocketWrites {
   /**
    * `net.js` `_writeGeneric` while connecting: the writes go out at `'connect'`
    * (an I/O completion, after every tick queued now), or fail at a `'close'`
-   * before it, after the request's own `'close'` handling.
+   * before it, after the request's own `'close'` handling; ahead of it once the
+   * handshake was over: that connection stood.
    */
   connect(socket: ClientSocket): void {
     const take = (): WriteCallback[] => {
@@ -354,12 +364,18 @@ export class SocketWrites {
       this.#held = null;
       return writes;
     };
+    const lost = (): void => {
+      if (!(socket instanceof TlsExchange) || socket.secureConnecting) return;
+      for (const callback of take()) callback(systemError('write', 'EBADF', -9));
+    };
     const onClose = (): void => {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
+    socket.prependOnceListener('close', lost);
     socket.once('close', onClose);
     loopTask(() => {
       if (socket.destroyed) return;
+      socket.off('close', lost);
       socket.off('close', onClose);
       for (const callback of take()) callback();
     });
