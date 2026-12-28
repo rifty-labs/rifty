@@ -25,7 +25,9 @@ describe('install claim guarded filesystem', () => {
     expect(() => fs.writeFileSync(installStampPath('/project'), encode('forged'))).toThrow(
       /reserved/,
     );
-    expect(() => fs.rmSync(installStampPath('/project'), {})).toThrow(/reserved/);
+    // Its removal is its revocation (ADR-0261 correction 2026-12-28).
+    fs.rmSync(installStampPath('/project'), {});
+    expect(claims.read('/project')).toBeNull();
   });
 
   it('a claim leaves the time of node_modules as it was', () => {

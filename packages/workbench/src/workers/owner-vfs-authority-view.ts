@@ -47,6 +47,7 @@ export function followingOwnerAuthority(
     admitHostCommit: (request, execute, publish) =>
       authority.admitHostCommit(request, execute, publish),
     withPathPreflight: authority.withPathPreflight,
+    withRevokedClaimsNow: authority.withRevokedClaimsNow,
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
     retryReplica: authority.retryReplica,
     flush: (options) => authority.flush(options),

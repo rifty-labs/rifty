@@ -1,7 +1,7 @@
 import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { VfsError, dirname, layeredFile } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
-import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
+import { installStampPath, installTreeDir, isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   InstallClaimGuard,
   applyCopyEntry,
@@ -36,7 +36,7 @@ export function createInstallClaimFs(raw: FsSync): {
   };
   /** The claims of trees about to go, before their bytes: a tree half gone must not be trusted. */
   const revokeIn = (path: string): void => {
-    for (const claim of [...guard.claimsIn(path)]) claims.remove(dirname(dirname(claim)));
+    for (const root of guard.revokedBy(path, true)) claims.remove(root);
   };
   const fs: InstallClaimFs = {
     loadFixture(files) {
@@ -83,8 +83,11 @@ export function createInstallClaimFs(raw: FsSync): {
       raw.mkdirSync(guardedPath(path), options);
     },
     rmSync(path, options) {
-      const normalized = guardedPath(path);
-      if (options.recursive) revokeIn(normalized);
+      const normalized = canonicalClaimGuardPath(path);
+      const revoked = guard.revokedBy(normalized, options.recursive === true);
+      for (const root of revoked) claims.remove(root);
+      // The claim itself: its revocation was its removal.
+      if (revoked.length > 0 && isInstallStampPath(normalized)) return;
       raw.rmSync(normalized, options);
     },
     utimes(path, atime, mtime) {

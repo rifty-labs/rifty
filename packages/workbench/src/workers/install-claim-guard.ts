@@ -1,9 +1,10 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { isInstallStampPath } from '../glue/install-stamp.ts';
+import { installStampPath, isInstallStampPath } from '../glue/install-stamp.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { contains } from './guest-layout.ts';
+import { type MaybeSync, always } from './maybe-sync.ts';
 import type { PackageInstallExecution } from './package-acquisition-types.ts';
 
 /** One `cp -r` step; a link is copied as a link, never walked (ADR-0596). */
@@ -42,6 +43,8 @@ export class InstallClaimGuard {
   constructor(private readonly fs: FsSync) {}
 
   #pending: ((path: string) => boolean) | undefined;
+  /** Claims the current FIFO slot revoked for a removal of exactly them; each answers it once. */
+  readonly #revoked = new Set<string>();
 
   /** Own the write fence for the same FIFO slot as the late claim transitions. */
   async withPreflight<T>(
@@ -78,6 +81,38 @@ export class InstallClaimGuard {
     this.assertPaths(paths);
     const blocked = this.#pending && paths.find(this.#pending);
     if (blocked) throw new Error(`contents write before preflight: ${blocked}`);
+  }
+
+  /**
+   * Roots whose claims a removal of `path` revokes (ADR-0261 correction 2026-12-28): the claim itself,
+   * or with `recursive` each one below. A removal is no claim ingress; its revocation goes first.
+   */
+  revokedBy(path: string, recursive: boolean): string[] {
+    if (isInstallStampPath(path)) {
+      const root = dirname(dirname(path));
+      // Below a marker-shaped directory: no removal of the claim.
+      if (installStampPath(root) !== path) throw reservedInstallClaimError(path);
+      return lstatOrNull(this.fs, path) ? [root] : [];
+    }
+    return recursive ? [...this.claimsIn(path)].map((claim) => dirname(dirname(claim))) : [];
+  }
+
+  /** A removal applies only once nothing it takes is still claimed. */
+  assertRemoval(path: string, recursive: boolean): void {
+    const [left] = this.revokedBy(path, recursive);
+    if (left !== undefined) throw reservedInstallClaimError(installStampPath(left));
+    if (this.#pending?.(path)) throw new Error(`contents write before preflight: ${path}`);
+  }
+
+  /** During `run`, `claims` were revoked by this slot for their removal: each removal answers once. */
+  withRevokedNow<T>(claims: readonly string[], run: () => MaybeSync<T>): MaybeSync<T> {
+    for (const claim of claims) this.#revoked.add(claim);
+    return always(run, () => this.#revoked.clear());
+  }
+
+  /** Whether the removal of `claim` was this slot's revocation (then it is answered). */
+  takeRevoked(claim: string): boolean {
+    return this.#revoked.delete(claim);
   }
 
   assertPaths(paths: readonly string[]): void {
@@ -144,10 +179,8 @@ export function scriptsOfInstall(
   execution: Pick<PackageInstallExecution, 'duringScripts' | 'revokeClaims'>,
   fs: FsSync,
 ): PackageScriptStarter {
-  const revokeIn = (path: string) => {
-    const claims = [...new InstallClaimGuard(fs).claimsIn(path)];
-    return execution.revokeClaims(claims.map((claim) => dirname(dirname(claim))));
-  };
+  const revokeIn = (path: string) =>
+    execution.revokeClaims(new InstallClaimGuard(fs).revokedBy(path, true));
   return {
     ...scripts,
     during: execution.duringScripts,

@@ -155,6 +155,27 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('absent');
   });
 
+  it("a slot's revocation it did not use for a removal ends with the slot", async () => {
+    const { owner, program } = await coi();
+    await expect(
+      program([{ kind: 'rm', path: RECORD }], () => {
+        throw new Error('the caller ended first');
+      }),
+    ).rejects.toThrowError('the caller ended first');
+    expect(owner.existsSync(RECORD)).toBe(false);
+    expect(() => owner.rmSync(RECORD, {})).toThrowError(
+      expect.objectContaining({ code: 'ENOENT' }),
+    );
+  });
+
+  // As in Node's tree, where no claim was ever written: npm's hidden lockfile stays as fresh.
+  it('leaves the time of node_modules as it was', async () => {
+    const { owner, program } = await coi();
+    owner.utimes(`${ROOT}/node_modules`, 1000, 2000);
+    await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {}));
+    expect(owner.statSync(`${ROOT}/node_modules`).mtime).toBe(2000);
+  });
+
   it('a removal outside the guarded mutation is still refused: nothing revoked it', async () => {
     const { owner, stamps } = await coi();
     expect(() => owner.rmSync(RECORD, {})).toThrowError(/EPERM/);
@@ -204,18 +225,21 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
-  it('the page removing the record revokes it too', async () => {
+  // Not a program: the page's Files keeps refusing it (boundary of this change).
+  it('the page removing the record is still refused and keeps the claim', async () => {
     const { owner, stamps, mutations } = await coi();
     const expectedVersion = owner.versionOf(RECORD);
     if (!expectedVersion) throw new Error('setup: the record has no version');
-    await applyPackageAwareHostCommit(owner, mutations, ROOT, {
-      kind: 'remove',
-      operationId: 'remove-record',
-      path: RECORD,
-      expectedVersion,
-    });
-    expect(owner.existsSync(RECORD)).toBe(false);
-    await expect(trusted(stamps)).resolves.toBe('absent');
+    await expect(
+      applyPackageAwareHostCommit(owner, mutations, ROOT, {
+        kind: 'remove',
+        operationId: 'remove-record',
+        path: RECORD,
+        expectedVersion,
+      }),
+    ).rejects.toThrowError(/EPERM/);
+    expect(owner.existsSync(RECORD)).toBe(true);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
   it("a nested project's record: its claim goes, the outer one stays", async () => {
@@ -256,6 +280,14 @@ describe('no-COI: a program removes the install record', () => {
       fs.rmSync(path.replace(/\/$/, ''), {});
     expect(fs.existsSync(`${ROOT}/node_modules`)).toBe(false);
     await expect(trusted(stamps)).resolves.toBe('absent');
+  });
+
+  it('leaves the time of node_modules as it was', async () => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    fs.utimes(`${ROOT}/node_modules`, 1000, 2000);
+    fs.rmSync(RECORD, {});
+    expect(fs.statSync(`${ROOT}/node_modules`).mtime).toBe(2000);
   });
 
   it('a record that is not there: ENOENT as Node, nothing with force', async () => {

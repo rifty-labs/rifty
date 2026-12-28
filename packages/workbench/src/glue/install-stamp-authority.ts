@@ -625,6 +625,13 @@ export function createInstallStampAuthority(options: {
       // One full fence per trusted transition. Fence→write microtask window: guarded scope
       // demotes the epoch; closure = trusted-state-authority Contract+RED.
       await settled();
+      // The fence yields: a revocation, or a program's removal of the pending claim, comes first.
+      if (state.epoch !== epoch || state.slug !== identity.slug) return { kind: 'stale' as const };
+      if (
+        io.fsSync &&
+        !isCurrentPendingClaim(state, readStampSync(io.fsSync, identity.root), epoch)
+      )
+        return { kind: 'claim-replaced' as const };
       try {
         await writeRawStamp(io, identity.root, stamp, false);
       } catch (error) {
