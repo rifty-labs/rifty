@@ -5,17 +5,22 @@
 Verified on Vite with React 18 in Chromium. Other bundlers untested.
 Place files, editor, terminal and preview independently under one provider.
 
-## Serve the runtime
+## Get started
 
-In an existing React 18+ app, install matching package releases.
+To try the components now, [run the repository example](#run-the-repository-example).
+The packed Chromium test installs the SDK, Workbench and React bindings from
+local tarballs without publishing them.
+
+Once matching releases are available on npm, install the same set in your app.
 
 ```sh
 npm install @riftydev/sdk @riftydev/workbench @riftydev/react
 ```
 
-The packed example verifies all three together. For the components alone,
-`@riftydev/workbench` and `@riftydev/react` suffice.
+## Serve the runtime
 
+In an existing React 18+ app install matching releases of
+`@riftydev/workbench` and `@riftydev/react`. The SDK is optional for this view.
 Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
 runs on the host origin. Keep sensitive app data off that origin.
 
