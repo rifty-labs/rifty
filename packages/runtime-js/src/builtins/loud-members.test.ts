@@ -53,6 +53,12 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expect(thrownBy(heapSpaces)).toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
   });
 
+  it('v8.setFlagsFromString throws by name for any flag', () => {
+    const setFlags = member(loadBuiltin('node:v8'), 'setFlagsFromString');
+    for (const flags of ['--expose_gc', '--no-opt', '--foo', ''])
+      expectNamedThrow(() => setFlags(flags), 'v8.setFlagsFromString');
+  });
+
   it('a same-realm child process carries them too', async () => {
     writeFileSync(
       '/loud.js',

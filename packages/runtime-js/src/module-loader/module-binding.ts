@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
@@ -10,13 +10,9 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
+import { callNoting, callPlainly } from '../internal/throw-place.ts';
 import { CJS_CACHE_MISS, runningEsmText, tryLoadCachedCjs } from './cjs-cache.ts';
-import {
-  type CjsExtensions,
-  type CjsLoaderDeps,
-  type CjsRequire,
-  compileCjsSource,
-} from './cjs.ts';
+import { type CjsExtensions, type CjsLoaderDeps, type CjsRequire, compiledCjs } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
@@ -30,6 +26,8 @@ import {
 } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
+
+const { ReflectApply } = primordials;
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
@@ -58,10 +56,12 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
+  const { stats } = seams.resolver;
   const nodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
+    stats,
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
     load(filename, parent, isMain) {
@@ -129,7 +129,11 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         return undefined;
       }
       const script = text.replace(/^#!.*/, '');
-      return compileCjsSource(this as CjsModule, script, filename, seams.deps());
+      const [run, self, ...args] = compiledCjs(this as CjsModule, script, filename, seams.deps());
+      stats.begin();
+      const result = callPlainly() ? ReflectApply(run, self, args) : callNoting(run, self, ...args);
+      stats.end();
+      return result;
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

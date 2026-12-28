@@ -289,7 +289,10 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         lookup: lookup?.(),
         requiredBy,
       });
-      if (target.kind !== 'builtin') return realPath(target.path);
+      if (target.kind !== 'builtin') {
+        const { path, canonical } = target;
+        return canonical ? path : resolver.hasTwins ? realPath(path) : resolver.realFile(path);
+      }
       return request.startsWith('node:') ? request : target.id.slice(5);
     };
 
@@ -393,8 +396,9 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
       state.source = builtin.given.source as string;
     }
     if (again !== undefined) required.set(again, filename);
+    let ran = false;
     try {
-      return seams.execute(
+      const exports = seams.execute(
         filename,
         (module, file) => {
           states.set(module, state);
@@ -407,10 +411,11 @@ export function createHookedLoading(seams: HookedLoadingSeams): HookedLoading {
         parent,
         onMain,
       );
-    } catch (error) {
-      if (again !== undefined) required.delete(again);
-      throw error;
+      ran = true;
+      return exports;
     } finally {
+      // No `catch`: where it was thrown would be here.
+      if (!ran && again !== undefined) required.delete(again);
       readAhead.delete(filename);
     }
   }

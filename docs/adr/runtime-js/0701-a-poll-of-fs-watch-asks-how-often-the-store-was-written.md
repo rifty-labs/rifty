@@ -27,6 +27,10 @@ owner (~25 µs with isolation, ~1 ms without). A dev server left open read its p
 3. The number is taken before the look, and kept only after a full one: a write during a look, between `watch()` and the
    first poll, or seen by the halfway poll of the files alone, shows at the next. A read moves nothing a poll compares: the
    store keeps the access time as it was (Node's `watchFile` does not hear of a read either).
+   A read the owner gave no answer to (without isolation: the Service Worker's 504, `noCoiOwnerUnanswered`; with it a read
+   waits) is no removal: that watcher tells nothing, the others do, and the next tick looks again. Any other error is an
+   answer: a directory too large to be listed (`backlog/runtime-js/readdir-of-large-directory-over-ring`) reads as empty. A directory whose first
+   look had no answer compares with the next one: a write between the two is not told.
 4. No full look "to be sure": without isolation one of a few thousand files takes seconds. Instead a test runs every way
    to write (`tests/browser-unit/watch-writes.spec.ts`, `tests/no-coi/no-coi-watch-writes.spec.ts`, live-Node program),
    and `write-count.test.ts` does not compile while a member of a store or of its open file is not placed as a read or a
@@ -35,8 +39,8 @@ owner (~25 µs with isolation, ~1 ms without). A dev server left open read its p
    link two, and a mistake there loses an event. The price is named: a write anywhere makes every poll look, so while
    something writes all the time (a build cache) nothing is won, and nothing lost.
 
-What a watcher reports, and when, is unchanged. Measured idle, share of a core, the same build with every poll looking →
-with the number (AMD 9950X, Chromium of Playwright, 2026-12-27; an empty page 1 %): jest 29 `--watchAll` on 60 files
+What a watcher reports, and when, is otherwise unchanged. Measured idle, share of a core, the same build with every poll
+looking → with the number (AMD 9950X, Chromium of Playwright, 2026-12-27; an empty page 1 %): jest 29 `--watchAll` on 60 files
 101 → 1.8 %, without isolation 12.8 → 0.6 %; `next dev` on 1 000 files 25 → 3.6 %; `tsc --watch` on 60 files 7.8 → 2.2 %;
 vite on 60 files 6.4 → 3.0 %.
 

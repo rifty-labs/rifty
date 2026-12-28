@@ -14,6 +14,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
@@ -94,7 +95,6 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const objectHasOwnPrimordial = Object.hasOwn;
-const reflectApplyPrimordial = Reflect.apply;
 
 export { projectNodeEvalError };
 
@@ -141,6 +141,7 @@ function createModuleLoaderCore(
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const cjsExtensions = Object.create(null) as CjsExtensions;
   const resolver = createResolver(vfs, opts, () => Object.keys(cjsExtensions));
+  const { stats } = resolver;
   const http = createHttpBuiltins?.(loaderEnvironment());
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
@@ -459,17 +460,18 @@ function createModuleLoaderCore(
         ).url,
     },
     isNodeMain: (id: string): boolean => id === mainEsm,
-    claimMain(id: string): ((module: CjsModule) => void) | undefined {
+    claimMain(id: string): MainClaim | undefined {
       const claim = pendingMain;
       if (claim?.id !== id) return undefined;
       pendingMain = undefined;
       // Node Module._load(isMain): process.mainModule, then `id` '.'.
-      return (module) => {
+      const onMain = (module: CjsModule): void => {
         mainModule = markedMain = module;
         mainId = id;
         markMain(module, claim);
         claim.onMain(module);
       };
+      return { ...claim, onMain };
     },
     loadSync(found: ResolvedModule, parent?: CjsModule): unknown {
       if (found.kind === 'builtin') {
@@ -534,18 +536,27 @@ function createModuleLoaderCore(
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      if (hooks.active) return hooks.loading.require(specifier, parent, from);
-      const target = resolver.resolvePath(specifier, {
-        fromFile: from,
-        esm: false,
-        requiredBy: parent,
-      });
-      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (target.canonical && pendingMain?.id !== target.path) {
-        const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
-        if (cached !== CJS_CACHE_MISS) return cached;
+      stats.depth++;
+      try {
+        if (hooks.active) return hooks.loading.require(specifier, parent, from);
+        // Node refuses another request before it looks for a package.
+        const asks = typeof specifier === 'string' && specifier !== '';
+        const byModule = asks && parent?.filename === from;
+        const target = resolver.resolvePath(specifier, {
+          fromFile: from,
+          esm: false,
+          byModule,
+          requiredBy: parent,
+        });
+        if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+        if (target.canonical && pendingMain?.id !== target.path) {
+          const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
+          if (cached !== CJS_CACHE_MISS) return cached;
+        }
+        return deps.loadSync(resolver.readResolved(target.path), parent);
+      } finally {
+        stats.depth--;
       }
-      return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
     req.resolve = createRequireResolve(resolver, from, parent, requireResolveHooks);
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
@@ -563,14 +574,19 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active) return hooks.loading.require(specifier, undefined, from);
-      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
-      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (target.canonical && pendingMain?.id !== target.path) {
-        const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
-        if (cached !== CJS_CACHE_MISS) return cached;
+      stats.depth++;
+      try {
+        if (hooks.active) return hooks.loading.require(specifier, undefined, from);
+        const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+        if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+        if (target.canonical && pendingMain?.id !== target.path) {
+          const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
+          if (cached !== CJS_CACHE_MISS) return cached;
+        }
+        return deps.loadSync(resolver.readResolved(target.path));
+      } finally {
+        stats.depth--;
       }
-      return deps.loadSync(resolver.readResolved(target.path));
     },
     async import(specifier, from = cwd) {
       importStarted();
@@ -623,6 +639,7 @@ function createModuleLoaderCore(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
     onEsm?: () => void,
+    onThrow?: MainClaim['onThrow'],
   ): Promise<NamespaceBox> {
     importStarted();
     try {
@@ -632,7 +649,7 @@ function createModuleLoaderCore(
       if (named) onEsm?.();
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain() };
+      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
       // `Module._load` runs it: no names are read ahead, so what it requires has it as its parent.
@@ -656,7 +673,7 @@ function createModuleLoaderCore(
       throw error;
     }
   }
-  nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
+  nodeMainImports.set(loader, (specifier, from, onMain, onEsm, onThrow) => {
     const at = { fromFile: from, esm: true, main: true };
     // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
     const turn = openTurn();
@@ -667,7 +684,7 @@ function createModuleLoaderCore(
       if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
       else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
         loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
-      else loaded = importMain(() => main, onMain, onEsm);
+      else loaded = importMain(() => main, onMain, onEsm, onThrow);
       returned = true;
       return loaded;
     } finally {
@@ -701,9 +718,11 @@ function createModuleLoaderCore(
       const turn = openTurn();
       let returned = false;
       try {
-        const result = reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
+        const result = callNoting(
+          indirectEvalPrimordial,
+          globalThis,
           `${rewritten.source}\n//# sourceURL=${url}`,
-        ]);
+        );
         returned = true;
         return result;
       } finally {

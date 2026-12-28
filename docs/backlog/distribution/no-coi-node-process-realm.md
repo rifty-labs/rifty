@@ -86,9 +86,7 @@ or leave them to this item's fresh-realm Question. Acceptance target: a
 `no-coi-shared-realm.spec.ts` row — command 1 adds a logging, cancelling
 `error` listener; command 2 `setTimeout(() => { throw new Error('x') })` as a
 file → the report and status 1 of command 2 run alone in Node, the listener
-never runs. Blocked by `distribution/no-coi-command-unhandled-rejection-exit`:
-command 2 alone crashes the toolchain Worker today (no report, no status).
-Cancel semantics inside one command:
+never runs. Cancel semantics inside one command:
 `runtime-js/guest-unhandledrejection-prevent-default`.
 
 `executeNode` (`no-coi-project-command.ts`) and `runInstalledBin`

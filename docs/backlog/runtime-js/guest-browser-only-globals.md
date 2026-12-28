@@ -16,6 +16,8 @@ starts, whose own code may use `self` or `postMessage` after it imports rifty, s
 process.md, "Global names". Besides detection, a program there can use browser API that rifty does not guard:
 
 - the Worker global's `error` / `unhandledrejection` events: `runtime-js/guest-unhandledrejection-prevent-default`;
+- `XMLHttpRequest` and `EventSource` to the page's own origin carry the cookies of the page's user, `HttpOnly` too
+  (2026-12-27, Chromium 148, `XMLHttpRequest` measured; COI processes have neither name);
 - the WebCodecs constructors (`VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk`) detach every buffer
   of their init's `transfer` list, past the Buffer pool's untransferable mark: `b.buffer` listed there takes the
   process's pool slab with it (2026-12-09, PR #736 review).

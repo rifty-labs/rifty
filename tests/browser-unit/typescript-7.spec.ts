@@ -94,7 +94,10 @@ test('a new create-vite react-ts project type-checks and builds with tsc 7', asy
     expect((await execLine(page, `${check} | cat`)).out).toBe(ERROR('src/bad.ts'));
     const watch = await execLine(page, 'npx tsc --watch');
     expect(watch.exit, watch.out).toBe(1);
-    expect(watch.out).toContain('NotImplementedError: Not implemented: typescript.tsc.watch');
+    expect(watch.out).toContain(
+      // Node's form of an `Error` the package named itself.
+      'Error [NotImplementedError]: Not implemented: typescript.tsc.watch',
+    );
     const broken = await execLine(page, 'npm run build');
     expect(broken.exit, broken.out).toBe(2);
     expect(broken.out).not.toContain('built in');

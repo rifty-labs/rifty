@@ -17,6 +17,7 @@ import { legacy } from './url-legacy/bindings.ts';
 // No binding named `URL`/`URLSearchParams` here: a bundle holding one renames a bundled class of
 // that name (the isolate guest's Node `URL` would print as `URL2`, bundle-public-names.test.ts).
 const URLSearchParamsConstructor = globalThis.URLSearchParams;
+const URLPatternConstructor = (globalThis as { URLPattern?: object }).URLPattern;
 
 export function pathToFileURL(p: string): URL {
   if (typeof p !== 'string')
@@ -47,7 +48,7 @@ function urlToHttpOptions(..._args: unknown[]): never {
 
 const { url: node } = legacy;
 
-// Node's key order; `URLPattern` and `fileURLToPathBuffer` are not rifty members.
+// Node's key order; `fileURLToPathBuffer` is not a rifty member.
 const url = {
   Url: node.Url,
   parse: node.parse,
@@ -55,6 +56,7 @@ const url = {
   resolveObject: node.resolveObject,
   format: node.format,
   URL: URLConstructor,
+  ...(URLPatternConstructor && { URLPattern: URLPatternConstructor }), // a gap of the isolate guest
   URLSearchParams: URLSearchParamsConstructor,
   domainToASCII,
   domainToUnicode,

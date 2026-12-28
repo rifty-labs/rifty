@@ -2,30 +2,40 @@ import type { SameRealmCallbacks } from '../builtins/process-bootstrap-identity.
 import { runtimeProxy } from './proxy-identity.ts';
 /**
  * ADR-0447: Node's manual `MessagePort` reference API (`ref`/`unref`/`hasRef`)
- * in Node child realms. A referenced port holds one ADR-0152 keepalive ref until
- * it is unref'd or either end of its pair closes. Pairs are recorded by the
+ * in Node child realms, and the same hold by a `'message'` listener. A referenced
+ * port holds one ADR-0152 keepalive ref until it is unref'd or closes, the other
+ * end of its pair after its `'close'` event. Pairs are recorded by the
  * guest-visible `MessageChannel` Proxy. Chromium has no close/detach signal, so a
  * release beyond a transfer is unobservable: moving a referenced pair, or
- * referencing a port of a split pair, is a named throw, never a hang.
+ * referencing a port of a split pair, is a named throw, never a hang; there a
+ * listener holds nothing.
  */
 
 import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
+import { asyncContext } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
-import { type MessagePortSync, installMessagePortSync } from './message-port-sync.ts';
+import { type MessagePortSync, type PairEnd, installMessagePortSync } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
   readonly owner: SameRealmCallbacks | undefined;
+  /** The async context it was made in: Node's for its events. */
+  readonly frame: typeof asyncContext.c;
   referenced: boolean;
+  /** Only by its `'message'` listener: let go, unlike `ref()`'s, when the pair is split. */
+  heard: boolean;
+  /** Either end was closed. */
   closed: boolean;
+  /** This end closed, its `'close'` event included: it holds nothing any more. */
+  over: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
   /** Its transfer runs (a getter of the value may ask for the other end's); how, if it leaves. */
   leaving: Leaving | 'moved' | null;
   /** The other end went into a Worker by its constructor: this one stays (ADR-0653 §7). */
   stays: boolean;
-  /** It posted something here: its peer's messages did not all come from where it moved. */
-  posted: boolean;
+  /** What it posted here: its peer's messages did not all come from where it moved. */
+  posted: number;
   readonly port: MessagePort;
   peer: PortRecord;
 }
@@ -45,6 +55,8 @@ interface MessagePortRefState {
   readonly detached: (port: object) => boolean;
   readonly peer: (port: object) => KeptPeer | undefined;
   readonly sync: MessagePortSync;
+  /** `captureHeldPorts`. */
+  readonly capture: () => () => void;
 }
 
 /** How a listed port leaves this realm: in a message, or with `new Worker`. */
@@ -231,6 +243,11 @@ export function isDetachedMessagePort(port: object): boolean {
   return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
 }
 
+/** Returns what ends a process that shares its realm: its ports that hold the loop are closed. */
+export function captureHeldPorts(): () => void {
+  return (realmRecord as { [STATE]?: MessagePortRefState })[STATE]?.capture() ?? (() => {});
+}
+
 /**
  * Install ADR-0447 in this realm (Node child realms, pre-entry). Skipped where
  * ports already have `ref` (the Node host, or a second bundle in the realm).
@@ -247,6 +264,7 @@ export function installMessagePortReference(
   const records = new WeakMap<object, PortRecord>();
   const portBrand = nativeGetter(Port.prototype, 'onmessage');
   const startPort = Port.prototype.start as NativeMethod;
+  const closePort = Port.prototype.close as NativeMethod;
   const port1 = nativeGetter(Channel.prototype, 'port1');
   const port2 = nativeGetter(Channel.prototype, 'port2');
   // Detach test of the transfer probe only — this module's own native fixed-length
@@ -260,18 +278,26 @@ export function installMessagePortReference(
   };
   const unheld = {
     owner: undefined,
+    frame: null,
     referenced: false,
+    heard: false,
     closed: false,
+    over: false,
     moved: false,
     leaving: null,
     stays: false,
-    posted: false,
+    posted: 0,
   };
-  const release = (record: PortRecord): void => {
-    record.closed = true;
+  const held = new Set<PortRecord>();
+  const letGo = (record: PortRecord): void => {
     if (!record.referenced) return;
     record.referenced = false;
+    held.delete(record);
     keepaliveUnref();
+  };
+  const release = (record: PortRecord): void => {
+    record.over = true;
+    letGo(record);
   };
 
   const channel = runtimeProxy(Channel, {
@@ -279,7 +305,8 @@ export function installMessagePortReference(
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
       markUncountedSource();
       const owner = readOwner?.();
-      const record = (port: MessagePort) => ({ ...unheld, owner, port }) as PortRecord;
+      const frame = asyncContext.c;
+      const record = (port: MessagePort) => ({ ...unheld, owner, frame, port }) as PortRecord;
       const first = record(Reflect.apply(port1, created, []) as MessagePort);
       const second = record(Reflect.apply(port2, created, []) as MessagePort);
       first.peer = second;
@@ -293,21 +320,21 @@ export function installMessagePortReference(
   const methods = {
     ref(this: unknown): void {
       const record = recordOf(this);
-      if (record?.closed === true) return;
+      if (record?.over === true) return;
       if (record === undefined || record.peer.moved) {
         throw new NotImplementedError('MessagePort.ref.transferred', TRANSFERRED_HINT);
       }
+      record.heard = false;
       if (record.referenced) return;
       record.referenced = true;
+      held.add(record);
       keepaliveRef();
       // One that came by `adopt` lets go when it hears its pair's end: a stopped port hears nothing.
       if (record.peer.port === record.port) apply(startPort, record.port, []);
     },
     unref(this: unknown): void {
       const record = recordOf(this);
-      if (record?.referenced !== true) return;
-      record.referenced = false;
-      keepaliveUnref();
+      if (record !== undefined) letGo(record);
     },
     hasRef(this: unknown): boolean {
       return recordOf(this)?.referenced === true;
@@ -326,25 +353,53 @@ export function installMessagePortReference(
   const closedEnds = new WeakSet<object>();
   const detached = (port: object): boolean =>
     closedEnds.has(port) || records.get(port)?.moved === true;
+  const whole = (port: object): PairEnd | undefined => {
+    const record = records.get(port);
+    // One that came by `adopt` is its own peer here.
+    if (record === undefined || record.moved || record.peer.moved) return undefined;
+    return record.peer.port === record.port ? undefined : record;
+  };
   const sync = installMessagePortSync(Port, {
     detached,
+    whole,
+    frame(port) {
+      const record = records.get(port);
+      return record ? record.frame : asyncContext.c;
+    },
+    over(port) {
+      const record = records.get(port);
+      if (record !== undefined) release(record);
+    },
+    hears(port, on) {
+      const record = records.get(port);
+      if (record === undefined || record.over || record.peer.moved) return;
+      if (on) apply(methods.ref, port, []);
+      else letGo(record);
+      record.heard = on;
+    },
     own(port) {
-      const record = { ...unheld, posted: true, port } as PortRecord;
-      record.peer = { ...unheld, posted: true, port } as PortRecord;
+      const record = { ...unheld, posted: 1, port } as PortRecord;
+      record.peer = { ...unheld, posted: 1, port } as PortRecord;
       records.set(port, record);
       return () => release(record);
     },
   });
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
-    if (isObject(receiver)) sync.closing(receiver);
+    if (isObject(receiver)) sync.closing(receiver, args[0]);
     const result = Reflect.apply(native, receiver, args);
     if (isObject(receiver)) closedEnds.add(receiver);
     const record = records.get(receiver as object);
     if (record !== undefined && !record.moved) {
-      release(record);
-      release(record.peer);
+      record.closed = true;
+      record.peer.closed = true;
+      // Of a whole pair each end lets go with its `'close'` event.
+      if (whole(record.port) === undefined) {
+        release(record);
+        release(record.peer);
+      }
     }
+    if (isObject(receiver)) sync.closed(receiver);
     return result;
   });
 
@@ -407,12 +462,18 @@ export function installMessagePortReference(
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
         // One that came by `adopt` is its own peer here: it moves on, and lets go.
-        if (record.peer.port !== record.port && (record.referenced || record.peer.referenced)) {
+        const kept = ({ referenced, heard }: PortRecord) => referenced && !heard;
+        if (record.peer.port !== record.port && (kept(record) || kept(record.peer))) {
           throw new NotImplementedError(
             'MessagePort.transfer.referenced',
             'a referenced MessagePort pair cannot be transferred in rifty (ADR-0447)',
           );
         }
+        if (!record.closed && sync.hearsClose(record.peer.port))
+          throw new NotImplementedError(
+            'MessagePort.close-event',
+            "the other end listens to 'close', and the browser does not tell it that an end in another thread closed",
+          );
         setOwn(moving, moving.length, record);
       }
       const forwarded = copyList(args);
@@ -443,7 +504,9 @@ export function installMessagePortReference(
           if (!gone) continue;
           record.moved = true;
           if (how === 'constructed') record.peer.stays = true;
-          release(record);
+          record.closed = true;
+          if (record.peer.heard) letGo(record.peer);
+          sync.left(record.port);
         }
         for (let i = 0; gone && i < synced.length; i++) sync.moved(synced[i] as object);
       }
@@ -455,7 +518,7 @@ export function installMessagePortReference(
     const outbox = sync.outbox(receiver as object);
     if (outbox === undefined || args.length === 0) {
       const result = apply(native, receiver, args);
-      if (record !== undefined) record.posted = true; // a refused post sent nothing
+      if (record?.closed === false) record.posted += 1; // a refused post, or a closed pair's, sent nothing
       return result;
     }
     // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
@@ -519,6 +582,18 @@ export function installMessagePortReference(
           : { port: record.peer.port, fresh: !record.posted };
       },
       sync,
+      capture() {
+        const before = new Set(held);
+        const dropEnding = sync.capture();
+        return () => {
+          dropEnding();
+          for (const record of held) {
+            if (before.has(record)) continue;
+            letGo(record);
+            apply(closePort, record.port, []);
+          }
+        };
+      },
     } satisfies MessagePortRefState,
   });
 }

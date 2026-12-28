@@ -69,6 +69,12 @@ const client = async ([base, how]: readonly [string, string]) => {
     never: await never,
     end: (await end).length,
   };
+  if (how === 'message') {
+    // It listens again a second later; then the page ends it.
+    for (let look = 0; look < 50 && (await settled(fetch(base))) !== 'up'; look++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    await settled(fetch(`${base}end?how=exit`));
+  }
   return {
     ...seen,
     after: await fetch(base).then(
@@ -187,6 +193,7 @@ const WAYS = [
   'rejection',
   'listener',
   'busy',
+  'message',
 ];
 for (const [at, how] of WAYS.entries())
   test(`no-COI: a server started with startBin ends itself as in Node: ${how}`, async ({

@@ -78,6 +78,7 @@ export interface SourceMapHost {
   readonly kIsNodeError: symbol;
   /** A file of the program, as Node's `utf8`. */
   readonly readText: (path: string) => string;
+  readonly getStringWidth: (text: string) => number;
   readonly validators: { readonly validateObject: unknown; readonly validateBoolean: unknown };
   readonly URLConstructor: typeof URL;
   readonly pathToFileURL: (path: string) => URL;
@@ -86,11 +87,15 @@ export interface SourceMapHost {
   readonly exposed: SourceMapClass;
 }
 
+/** `column` from 0. */
+type ErrorSource = (file: string, line: number, column: number) => string | undefined;
+
 export interface SourceMaps {
   readonly SourceMap: SourceMapClass;
   readonly findSourceMap: NodeSourceMaps['findSourceMap'];
   readonly getSourceLine: NodeSourceMaps['getSourceLine'];
   readonly prepareStackTrace: StackFormat;
+  readonly getErrorSource: ErrorSource;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
   keep(modules: PendingMaps, now: SourceMapsSupport): void;
   /** Whether a kept map has a source a stack writes as `place`. */
@@ -132,13 +137,18 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     },
     // `NODE_DEBUG=source_map` prints nothing (compat modules.md "Source maps").
     'internal/util/debuglog': { debuglog: () => () => {} },
-    // Read by the source line above a fatal report only, which rifty does not print.
-    'internal/util/inspect': { getStringWidth: undefined },
+    'internal/util/inspect': { getStringWidth: host.getStringWidth },
     'internal/validators': validators,
     path: { isAbsolute },
   };
+  let getErrorSource!: ErrorSource;
   const internalBindings: Readonly<Record<string, unknown>> = {
-    errors: { setSourceMapsEnabled() {}, setGetSourceMapErrorSource() {} },
+    errors: {
+      setSourceMapsEnabled() {},
+      setGetSourceMapErrorSource(read: ErrorSource) {
+        getErrorSource = read;
+      },
+    },
     util: { privateSymbols: { source_map_data_private_symbol: Symbol('source_map_data') } },
   };
   const require = create(
@@ -171,6 +181,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     findSourceMap: node.findSourceMap,
     getSourceLine: node.getSourceLine,
     prepareStackTrace: prepareStackTraceWithSourceMaps,
+    getErrorSource,
     keep(modules, now) {
       try {
         for (const [url, held] of modules) {

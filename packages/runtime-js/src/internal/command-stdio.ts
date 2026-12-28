@@ -6,7 +6,7 @@ import { captureProcessStdio } from '../builtins/stdio-fd-source.ts';
 
 /** The process descriptor restore covers the streams and PROCESS_FDS. */
 export function openCommandStdio(
-  input: { read(): Promise<Uint8Array | null> } | undefined | 'host',
+  input: Parameters<typeof makeStdinReader>[3] | 'host',
   outputs: readonly ('stdout' | 'stderr')[] = ['stdout', 'stderr'],
 ): void {
   const proc = riftyProcess;

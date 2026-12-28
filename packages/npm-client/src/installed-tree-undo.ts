@@ -35,7 +35,12 @@ export async function treeUndo(
   const names = async (dir: string) => (await vfs.readdir(at(dir))).map(({ name }) => name);
   /** `exists` follows a link: one to nothing is there too. */
   const isThere = async (path: string) => {
-    if (await vfs.exists(at(path))) return true;
+    try {
+      if (await vfs.exists(at(path))) return true;
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ELINK') throw error;
+      // The raw store found a link. Check which entry exists without following it.
+    }
     const slash = path.lastIndexOf('/');
     const beside = await names(path.slice(0, slash)).catch((): string[] => []);
     return beside.includes(path.slice(slash + 1));
