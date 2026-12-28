@@ -1080,6 +1080,10 @@ http.createServer((q, s) => {
 const inWait = (exit: 'ran' | 'not run') => ({
   heardStop: true,
   seen: {
+    'typeof postMessage': 'undefined',
+    'typeof XMLHttpRequest': 'undefined',
+    'typeof indexedDB': 'undefined',
+    'typeof self': 'undefined',
     'fs write': 'done',
     'console.log': 'done',
     timer: 'done',
@@ -1154,6 +1158,9 @@ http.createServer((q, s) => {
   (function chain() { if (!globalThis.ended) fs.writeFile('/res/chain.txt', String(++n), chain); })();
   kid.once('message', () => s.end('armed'));
   globalThis.go = async () => {
+    // The browser's names stay off its global past the stop (ADR-0703).
+    for (const name of ['postMessage', 'XMLHttpRequest', 'indexedDB', 'self'])
+      seen['typeof ' + name] = typeof globalThis[name];
     await Promise.all(Object.entries({
       'fs write': () => fs.promises.appendFile('/res/window.txt', 'window'),
       'console.log': () => console.log('WINDOW log'),
