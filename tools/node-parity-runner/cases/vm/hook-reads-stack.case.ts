@@ -27,6 +27,27 @@ console.log(hooked((e) => { e.stack = 'set'; return e.stack + '!'; }));
 console.log(hooked((e) => { e.stack = 'set'; }));
 console.log(hooked((e, sites) => [Object.getOwnPropertyNames(e).join(), e.stack === e.stack, sites.length > 0].join()));
 console.log(hooked((e) => { Object.defineProperty(e, 'stack', { value: 'own' }); return 'returned'; }));
+class HttpError extends Error { constructor(m) { super(); this.message = m; this.name = 'HttpError'; } }
+const heads = [() => new HttpError('boom'), () => Object.assign(new Error('a'), { message: 'b' }), () => new DOMException('x', 'AbortError'), () => Object.defineProperty(new Error('x'), 'message', { get() { throw new Error('boom'); } })];
+for (const make of heads) console.log(hooked((e) => e.stack.split('\n')[0], make));
+const offset = (hook, make) => { globalThis.made = make; globalThis.given = hook; return vm.runInThisContext('hooked(given, () => made())', { filename: '/x/offset.js', columnOffset: -9 }); };
+const whole = (text) => [text.split('\n').length > 3, text.includes('/x/offset.js:1:'), text.includes('rifty-vm')].join();
+for (const change of [(s) => s.shift(), (s) => s.reverse(), (s) => { s.length = 0; }, (s) => s.splice(0, 2)])
+  console.log(whole(offset((e, sites) => { change(sites); return e.stack; }, () => new Error('q'))));
+for (const lock of [Object.freeze, Object.seal]) {
+  console.log(whole(offset((e) => e.stack, () => lock(new Error('q')))));
+  const locked = new Error('q');
+  console.log(offset((e) => { lock(e); return 'R'; }, () => locked), locked.stack);
+}
+const wrapped = new Error('x');
+const native = Object.getOwnPropertyDescriptor(wrapped, 'stack').get;
+Object.defineProperty(wrapped, 'stack', { get() { return '<' + native.call(this) + '>'; } });
+console.log(hooked((e) => e.stack.split('\n')[0], () => wrapped).slice(0, 14));
+const mine = new Error('q');
+mine.stack = 'mine';
+console.log(hooked((e) => e.stack, () => ({ stack: [Error.prepareStackTrace(mine, []), Error.prepareStackTrace(mine)].join() })));
+const thrower = new Error('thrower');
+console.log(hooked((e) => { e.stack; throw new Error('hook'); }, () => ({ get stack() { try { return thrower.stack; } catch (e) { return e.message; } } })), thrower.stack.split('\n')[0]);
 let kept;
 const error = new Error('later');
 console.log(hooked((e) => { kept = e; return 'returned'; }, () => error), kept.stack, typeof Object.getOwnPropertyDescriptor(error, 'stack').get);

@@ -380,6 +380,11 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
+  const { isArray } = Array;
+  const StringPrototypeEndsWith = String.prototype.endsWith;
+  const StringPrototypeSlice = String.prototype.slice;
+  /** V8's accessor, one for all errors; an older V8 (Chromium 108) shows a value. */
+  const nativeStack = getOwnPropertyDescriptor(new Error(), 'stack');
 
   const shifted: ShiftedScripts = new Map();
   const modules: ModuleFiles = new Map();
@@ -504,26 +509,29 @@ function createOwner(): StackHookOwner {
     return value;
   }
 
-  /** While its hook runs V8 answers `error.stack` with the default text, over CallSites of its own. */
-  function withDefaultStack(error: object, sites: readonly unknown[], run: () => unknown): unknown {
-    const own = getOwnPropertyDescriptor(error, 'stack');
-    if (own?.get === undefined) return run();
-    let text: string | undefined;
-    const get = (): string => {
-      text ??= `${apply(ErrorPrototypeToString, error, [])}${traceText(sites, shifted, modules)}`;
-      return text;
-    };
-    const set = function (this: unknown, value: unknown): void {
-      defineProperty(error, 'stack', own);
-      apply(own.set as (value: unknown) => void, this, [value]);
-    };
-    if (!defineProperty(error, 'stack', { ...own, get, set })) return run();
+  /**
+   * While its hook runs V8 answers `error.stack` with the default text, over frames of its own: they
+   * become the projected ones. A program that calls the hook itself brings a text or a trace that is not V8's.
+   */
+  function projectText(error: object, trace: readonly unknown[]): readonly unknown[] {
+    let raw = '';
     try {
-      return run();
-    } finally {
-      if (getOwnPropertyDescriptor(error, 'stack')?.get === get)
-        defineProperty(error, 'stack', own);
+      // Before `projectTrace`, which gives a module's CallSites other methods.
+      for (let i = 0; i < trace.length; i++) raw += `\n    at ${trace[i]}`;
+    } catch {
+      raw = '';
     }
+    const text: unknown =
+      raw && (nativeStack?.get ? apply(nativeStack.get, error, []) : Reflect.get(error, 'stack'));
+    const sites = projectTrace(trace, shifted, modules) as readonly unknown[];
+    if (!raw || typeof text !== 'string' || !apply(StringPrototypeEndsWith, text, [raw]))
+      return sites;
+    const frames = traceText(sites, shifted, modules);
+    if (frames === raw) return sites;
+    const own = apply(StringPrototypeSlice, text, [0, text.length - raw.length]) + frames;
+    if (nativeStack?.set) apply(nativeStack.set, error, [own]);
+    else Reflect.set(error, 'stack', own);
+    return sites;
   }
 
   function wrapperFor(hook: StackHook): StackHook {
@@ -534,8 +542,8 @@ function createOwner(): StackHookOwner {
           return defaultPrepareStackTrace(error as object, trace as readonly unknown[]);
         restoreMessage(error);
         // The modules' files, the source's positions.
-        const sites = projectTrace(trace, shifted, modules) as readonly unknown[];
-        return withDefaultStack(error as object, sites, () => apply(hook, this, [error, sites]));
+        const sites = isArray(trace) ? projectText(error as object, trace) : trace;
+        return apply(hook, this, [error, sites]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
