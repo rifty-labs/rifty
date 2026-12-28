@@ -4,7 +4,37 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractNpm } from './npm-express/oracle.ts';
 
+const settings = {
+  'legacy-peer-deps': 'true',
+  'strict-peer-deps': 'true',
+  'auto-install-peers': 'true',
+  'shamefully-hoist': 'true',
+  registry: 'https://packages.test/',
+  'save-exact': 'true',
+  'engine-strict': 'true',
+  'script-shell': '/bin/sh',
+  'ignore-scripts': 'true',
+  'unknown-setting': 'yes',
+  loglevel: 'silent',
+};
+const env = Object.entries(settings)
+  .map(([key, value]) => `npm_config_${key.replaceAll('-', '_')}=${value}`)
+  .join(' ');
 export const cases = [
+  'PATH=/custom:$PATH:/custom npm run probe',
+  'cd settings && npx probe',
+  `${env} npx probe`,
+  'cd broken && npx probe',
+  'cd missing && npx probe',
+  "env 'npm_config_//packages.test/:_authToken=${TOKEN}' npx probe",
+  'cd invalid && npx probe',
+  'cd invalid/sub && npx probe',
+  'cd bad-array/sub && npx probe',
+  'cd monorepo/packages/one/deep/src && npx probe',
+  'cd monorepo/packages/excluded/src && npx probe',
+  'cd monorepo/packages/except/src && npx probe',
+  'cd monorepo/unrelated/src && npx probe',
+  'node link.cjs && cd node_modules/linked && npx probe',
   'npx probe fail',
   'PATH=/custom:$PATH:/custom npx probe',
   'npx --no-install -- probe --flag',
@@ -21,11 +51,37 @@ export const files: Record<string, string> = {
     name: 'root',
     version: '1.0.0',
     config: { region: 'here' },
-    scripts: { inner: 'npx probe' },
+    scripts: { inner: 'npx probe', probe: 'probe' },
   }),
   '.npmrc': 'ignore-scripts=true\n',
   'own/package.json': '{"name":"own","version":"2.0.0"}',
   'sub/keep': '',
+  'settings/package.json': '{"name":"settings"}',
+  'settings/.npmrc': [
+    ...Object.entries(settings).map(([k, v]) => `${k}=${v}`),
+    '//packages.test/:_authToken=${TOKEN}',
+  ].join('\n'),
+  'broken/package.json': '{',
+  'missing/node_modules/keep': '',
+  'invalid/package.json': '{"name":"invalid","workspaces":"invalid"}',
+  'invalid/sub/package.json': '{"name":"sub"}',
+  'bad-array/package.json': '{"name":"bad","workspaces":[1]}',
+  'bad-array/sub/package.json': '{"name":"sub"}',
+  'monorepo/package.json': JSON.stringify({
+    name: 'monorepo',
+    workspaces: { packages: ['!packages/except', 'packages/**', '!packages/excluded'] },
+  }),
+  'monorepo/packages/one/package.json': '{"name":"one"}',
+  'monorepo/packages/one/deep/package.json': '{"name":"deep"}',
+  'monorepo/packages/one/deep/src/keep': '',
+  'monorepo/packages/excluded/package.json': '{"name":"excluded"}',
+  'monorepo/packages/excluded/src/keep': '',
+  'monorepo/packages/except/package.json': '{"name":"except"}',
+  'monorepo/packages/except/src/keep': '',
+  'monorepo/unrelated/package.json': '{"name":"unrelated"}',
+  'monorepo/unrelated/src/keep': '',
+  'link.cjs': "require('node:fs').symlinkSync('../monorepo/packages/one','node_modules/linked')",
+
   'mono/package.json': '{"name":"mono","workspaces":["ws/*"]}',
   'mono/ws/a/package.json': '{"name":"a"}',
   'mono/ws/a/sub/keep': '',
@@ -42,7 +98,8 @@ console.log(JSON.stringify(row));
 if(process.argv[2]==='fail')process.exitCode=23;`,
 };
 export function measured(exit: number | null, out: string) {
-  if (!out.includes('{"cwd"')) throw new Error(out);
+  if (!out.includes('{"cwd"'))
+    return { exit, row: { error: out.replaceAll('\r\n', '\n') } as Record<string, string> };
   const row = JSON.parse(out.slice(out.indexOf('{"cwd"'), out.lastIndexOf('}') + 1)) as Record<
     string,
     string
@@ -71,7 +128,12 @@ export function oracle(root: string) {
         timeout: 30000,
       });
       if (run.error) throw run.error;
-      const { exit, row } = measured(run.status, run.stdout);
+      const { exit, row } = measured(run.status, run.stdout + run.stderr);
+      if (row.error) {
+        if (!row.error.startsWith('Exit prior to config file resolving'))
+          throw new Error(row.error);
+        return { exit, row };
+      }
       const ancestors = [];
       for (let d = dir; d !== '/'; d = dirname(d)) ancestors.push(`${d}/node_modules/.bin:`);
       row.PATH = row.PATH.replaceAll(ancestors.join(''), '').replace(

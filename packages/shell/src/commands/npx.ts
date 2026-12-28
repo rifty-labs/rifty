@@ -3,6 +3,7 @@ import { normalizePackageBin } from '@riftydev/npm-client/installed';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
+import { physicalCwd } from '../program-dirs.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { syncVfs } from './_sync-vfs.ts';
@@ -13,7 +14,7 @@ export type NpxContext = (
   bin: string,
   binDir: string | undefined,
   noInstall: boolean,
-) => Promise<Pick<CommandContext, 'cwd' | 'env'>>;
+) => Promise<Pick<CommandContext, 'cwd' | 'env'> | number>;
 
 /** A package's name alone: no version, no path, no URL. */
 const PACKAGE_NAME = /^(?:@[^/@:\\]+\/)?[^./@:\\][^/@:\\]*$/u;
@@ -80,13 +81,14 @@ export function npx(
     const name = args[index++];
     if (!name) return other('shell.npx.interactive', args, ctx);
     const argv = args.slice(index);
+    const cwd = physicalCwd(fileSystem(), ctx.cwd);
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
     let selected: CommandResolution = bare
-      ? resolveBin(name, ctx.cwd)
+      ? resolveBin(name, cwd)
       : { kind: 'miss', reason: 'bare' };
     if (selected.kind !== 'file') {
-      const found = installedPackage(fileSystem(), name, ctx.cwd);
+      const found = installedPackage(fileSystem(), name, cwd);
       if (found === undefined) {
         if (bare) assertCommand?.(name, argv);
         const spec = !bare && !PACKAGE_NAME.test(name);
@@ -103,7 +105,7 @@ export function npx(
         return 1;
       }
       bin = own;
-      selected = resolveBin(bin, ctx.cwd);
+      selected = resolveBin(bin, cwd);
     }
     // The program's name, whichever way it was asked for.
     assertCommand?.(bin, argv);
@@ -120,11 +122,12 @@ export function npx(
     const binDir = name === bin ? dirname(selected.path) : undefined;
     const script = await npxContext(
       syncVfs(fileSystem()),
-      ctx,
+      { ...ctx, cwd },
       bin,
       binDir,
       args[0] === '--no-install',
     );
+    if (typeof script === 'number') return script;
     return execute(selected.path, argv, { ...ctx, ...script });
   };
 }

@@ -373,7 +373,8 @@ export async function nearestNpmPrefix(
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
-    if (hasPackageJson) {
+    // npm exec consults workspace declarations only above the nearest package.
+    if (hasPackageJson && (!workspace || nearest !== null)) {
       const patterns = await workspacePatterns(vfs, candidate);
       if (patterns) {
         if (!workspace) rejectNpmWorkspaces();
@@ -426,6 +427,9 @@ function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
   if (!Array.isArray(declaration) || declaration.some((pattern) => typeof pattern !== 'string')) {
     throw Object.assign(new TypeError('EWORKSPACESCONFIG: workspaces config expects an Array'), {
       code: 'EWORKSPACESCONFIG' as const,
+      cause: Array.isArray(declaration)
+        ? 'pattern.match is not a function'
+        : 'workspaces config expects an Array',
     });
   }
   return declaration;
