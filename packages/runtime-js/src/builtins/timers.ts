@@ -626,15 +626,17 @@ const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
-  ioPort.onmessage = (event: MessageEvent<number>) => {
-    const completion = ioCompletions.get(event.data);
-    if (completion === undefined) return;
-    ioCompletions.delete(event.data);
-    keepaliveUnref(completion.kind);
-    if (ioCompletions.size === 0) ioPort.unref?.();
-    completion.run();
-  };
+  ioPort.onmessage = (event: MessageEvent<number>) => takeIoCompletion(event.data)?.run();
   ioPort.unref?.();
+}
+
+function takeIoCompletion(id: number) {
+  const completion = ioCompletions.get(id);
+  if (completion === undefined) return undefined;
+  ioCompletions.delete(id);
+  keepaliveUnref(completion.kind);
+  if (ioCompletions.size === 0) ioPort?.unref?.();
+  return completion;
 }
 
 /** @internal Queue `run` in an I/O completion turn; returns its cancel. */
@@ -648,11 +650,7 @@ export function queueIoCompletion(run: () => void, kind?: string): () => void {
   if (ioCompletions.size === 1) ioPort.ref?.();
   keepaliveRef(kind);
   ioChannel.port2.postMessage(id);
-  return () => {
-    if (!ioCompletions.delete(id)) return;
-    keepaliveUnref(kind);
-    if (ioCompletions.size === 0) ioPort.unref?.();
-  };
+  return () => void takeIoCompletion(id);
 }
 
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
@@ -664,9 +662,10 @@ export function clearImmediate(handle: ImmediateHandle | undefined): void {
   holdLoop(item, false);
 }
 
-/** Test-only: a parity case ends, and with it a loop of immediates. */
-export function clearImmediates(): void {
+/** Test-only: a parity case ends, and with it its immediates and its pools' completions. */
+export function clearQueuedTurns(): void {
   for (const { handle } of immediates.values()) clearImmediate(handle);
+  for (const id of ioCompletions.keys()) takeIoCompletion(id);
 }
 
 export const timers = {

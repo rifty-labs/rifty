@@ -1,6 +1,6 @@
 import {
   captureTimerBoundary,
-  clearImmediates,
+  clearQueuedTurns,
   clearTimersSince,
 } from '@riftydev/runtime-js/builtins/timers';
 import { captureSubmittedIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
@@ -116,7 +116,7 @@ export class CaseDeadline {
 /**
  * Opened before a case of the shared realm (a Worker ends with its case). The returned step ends its
  * program, its requests, timers and immediates: left there, they went on in the next case's store.
- * A promise of the host it awaits (`crypto.subtle`) still settles.
+ * What the host itself delivers still comes: a promise (`crypto.subtle`), a message of a live port.
  */
 export function captureCaseWork(): () => void {
   const timers = captureTimerBoundary();
@@ -124,6 +124,6 @@ export function captureCaseWork(): () => void {
   return () => {
     dropIo();
     clearTimersSince(timers);
-    clearImmediates();
+    clearQueuedTurns();
   };
 }

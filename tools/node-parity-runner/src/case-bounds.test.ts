@@ -326,6 +326,10 @@ describe('in-realm case', () => {
     ['fs requests', "await fs.promises.stat('a')"],
     ['timers', 'await new Promise((done) => setTimeout(done, 1))'],
     ['immediates', 'await new Promise((done) => setImmediate(done))'],
+    [
+      "node:crypto's pool",
+      "await new Promise((done) => require('node:crypto').pbkdf2('a', 'b', 1, 8, 'sha256', done))",
+    ],
   ])(
     'reds at the bound of its whole run on %s without end, and nothing of it runs after',
     async (_name, step) => {
