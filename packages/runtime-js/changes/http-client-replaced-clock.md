@@ -1,2 +1,3 @@
 - `child_process` (`exec`, `timeout`, exit events), `fs.watch`, `fs.watchFile`, `fs` streams and `fs.utimes` work while a program has a fake clock (sinon, jest) in place of its timers, `queueMicrotask` or `Date`, as in Node: a callback never came, or a file got the fake time.
 - `installTimerGlobals` keeps the timers it installs for the built-in modules.
+- `os.uptime()` goes by the machine's clock while a program has a fake `performance.now` in place; `console.time` asks `process.hrtime`, as Node.

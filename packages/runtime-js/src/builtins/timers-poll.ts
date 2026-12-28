@@ -1,6 +1,6 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
 import { browserGlobals } from '@riftydev/io';
-import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
+import { closeTurn, keptSetImmediate, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
@@ -15,7 +15,7 @@ const postTask = scheduler?.postTask?.bind(scheduler);
  */
 export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void {
   if (!postTask) {
-    const { setImmediate } = globalThis;
+    const setImmediate = keptSetImmediate() ?? globalThis.setImmediate;
     return (run, holds = true) => {
       const turn = setImmediate(run) as { unref?(): void };
       if (!holds) turn.unref?.();

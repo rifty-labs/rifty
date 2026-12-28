@@ -223,7 +223,7 @@ function logTime(console: Console, name: string, caller: string, data: readonly 
     warn(`No such label '${name}' for ${caller}`);
     return;
   }
-  const list: unknown[] = ['%s: %s', name, formatTime(performanceNow() - start)];
+  const list: unknown[] = ['%s: %s', name, formatTime(hrtimeNow() - start)];
   for (let i = 0; i < data.length; i++) list[i + 3] = data[i];
   ReflectApply(console.log, console, list);
 }
@@ -291,7 +291,7 @@ const consoleMethods = {
   time(label: unknown = 'default') {
     const name = timerLabel(label);
     if (this[kState].times.has(name)) warn(`Label '${name}' already exists for console.time()`);
-    else this[kState].times.set(name, performanceNow());
+    else this[kState].times.set(name, hrtimeNow());
   },
 
   timeEnd(label: unknown = 'default') {
@@ -526,11 +526,10 @@ const warn = (message: string): void => {
   (publicNodeProcess() as { emitWarning(message: string): void }).emitWarning(message);
 };
 
-/** Monotonic millisecond clock for `time`/`timeEnd`. */
-function performanceNow(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
+/** For `time`/`timeEnd`, in ms: Node asks the program's `process.hrtime`, a fake one too. */
+function hrtimeNow(): number {
+  const [seconds, nanoseconds] = (publicNodeProcess() as { hrtime(): [number, number] }).hrtime();
+  return seconds * 1000 + nanoseconds / 1e6;
 }
 
 /** Node's `formatTime` (`lib/internal/util/debuglog.js`). */
