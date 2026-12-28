@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /** `node <file>` that does not link: the whole report, its place printed once. */
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 8,
   setup: {
     files: {
       'own.mjs': 'export const a = 1;\n',
@@ -17,13 +17,21 @@ export default {
       // `process` has them under `fork` alone.
       'forked.mjs':
         "import { send, disconnect } from 'node:process';\nconsole.log(typeof send, typeof disconnect);\n",
+      // What a program gives `process` itself is a name of it, `undefined` too; a getter is read once.
+      'extra.cjs': `let read = 0;
+process.extra = undefined;
+Object.defineProperty(process, 'counted', { enumerable: true, get: () => ++read });
+import('./extra.mjs').then(() => console.log(read), (e) => console.log(e.message));
+`,
+      'extra.mjs':
+        "import { extra, counted } from 'node:process';\nconsole.log(extra, typeof counted);\n",
       'printed.cjs':
         "try { require('./bad.mjs'); } catch (e) { console.log(String(e.stack).split('\\n')[0]); }\n",
     },
   },
   code: `
 const { spawn, fork } = require('node:child_process');
-const files = ['bad.mjs', 'named.mjs', 'caught.mjs', 'required.cjs', 'printed.cjs', 'limited.mjs', 'forked.mjs'];
+const files = ['bad.mjs', 'named.mjs', 'caught.mjs', 'required.cjs', 'printed.cjs', 'limited.mjs', 'extra.cjs', 'forked.mjs'];
 (function next() {
   const file = files.shift();
   if (!file) return;

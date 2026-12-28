@@ -68,6 +68,12 @@ export interface CjsInteropAuthority {
 /** Node 24.16.0's builtins requirable only as `node:<name>`. */
 const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
 
+/** Ours has them at all times, `undefined`; Node's `process` under IPC alone. */
+const withoutIpc = (id: string, object: Record<string, unknown>, name: string): boolean =>
+  id === 'node:process' &&
+  (name === 'send' || name === 'disconnect' || name === 'connected' || name === 'channel') &&
+  object[name] === undefined;
+
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
   readonly registry: ModuleRegistry;
@@ -156,12 +162,11 @@ export function createCjsInteropAuthority(options: {
       const node24 = NODE_NAMES[resolved.id];
       const linked = new Set<string>();
       for (let i = 0; node24 && i < node24.length; i++) linked.add(node24[i] as string);
-      // A module of the host's own has no row. `process`'s names follow how it was started: ours has
-      // `send` without IPC too, `undefined`.
+      // `process`'s names follow how it was started (IPC); a module of the host's own has no row.
+      const all = !node24 || resolved.id === 'node:process';
       const object = loadBuiltin(resolved.id);
-      const own = (name: string): boolean =>
-        !node24 || (resolved.id === 'node:process' && object[name] !== undefined);
-      for (const name of Object.keys(object)) if (linked.has(name) || own(name)) names.add(name);
+      for (const name of Object.keys(object))
+        if (linked.has(name) || (all && !withoutIpc(resolved.id, object, name))) names.add(name);
       for (const name of linked) names.add(name);
       // Node's has it once `node:crypto` was loaded before; ours at all times.
       if (resolved.id === 'node:constants') names.add('defaultCipherList');

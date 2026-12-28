@@ -74,6 +74,13 @@ import bad from './${one}-bad.json' with { type: 'json' };
 };
 graph('imported');
 graph('required');
+// No extension: a dotfile is code.
+for (const dir of ['imported', 'required']) {
+  files[`${dir}/.json`] = "console.log('dotfile runs');\nmodule.exports = 42;\n";
+  files[`${dir}/main.mjs`] =
+    "import '../first.mjs';\nimport n from './.json';\nconsole.log(n);\nexport { n };\n";
+}
+files['first.mjs'] = "console.log('first runs');\n";
 
 export default {
   kind: 'esm',
@@ -106,5 +113,7 @@ require.extensions['.json'] = (module, file) => {
 };
 try { require('./required-bad.json'); } catch (e) { console.log(e.message); }
 console.log((await inside).name);
+await import('./imported/main.mjs');
+console.log(require('./required/main.mjs').n);
 `,
 } satisfies ParityCase;

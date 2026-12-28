@@ -4,3 +4,4 @@
 - A broken JSON file fails its importer before anything runs; the modules beside it ran first.
 - `import { '*' as star }` reads the export named `'*'`, not the whole namespace.
 - `import` of a JSON file asks no `require.extensions['.json']`.
+- A file named `.json` is code, as in Node: no extension.
