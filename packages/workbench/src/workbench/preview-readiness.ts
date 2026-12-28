@@ -82,17 +82,18 @@ export function createPreviewReadiness(
   };
   type Attempt = {
     readonly key: string;
-    readonly entry: PreviewAdvertisement;
     readonly abort: AbortController;
     readonly tearDown: () => void;
+    timeout?: ReturnType<typeof setTimeout>;
+    failure?: Error;
   };
 
   let closed = false;
   let closePromise: Promise<void> | null = null;
   let wait: Wait | null = null;
-  let attempt: Attempt | null = null;
+  /** Each advertised port is proved on its own: one that does not answer holds up no other. */
+  const attempts = new Map<string, Attempt>();
   let unsubscribe: (() => void) | null = null;
-  let timeout: ReturnType<typeof setTimeout> | null = null;
   let reconciling = false;
   let subscribing = false;
   let queuedEntries: readonly PreviewAdvertisement[] | null = null;
@@ -116,12 +117,6 @@ export function createPreviewReadiness(
       entry.ptyRid ?? null,
     ]);
 
-  const clearTimeoutIfNeeded = (): void => {
-    if (timeout === null) return;
-    clearTimeout(timeout);
-    timeout = null;
-  };
-
   const detachSubscription = (): Error | null => {
     const detach = unsubscribe;
     unsubscribe = null;
@@ -134,29 +129,29 @@ export function createPreviewReadiness(
     }
   };
 
-  const releaseAttempt = (reason: Error): Error | null => {
-    const current = attempt;
-    attempt = null;
-    if (current === null) return null;
-    clearTimeoutIfNeeded();
-    current.abort.abort(reason);
-    try {
-      current.tearDown();
-      return null;
-    } catch (error) {
-      return asError(error);
-    }
-  };
+  const isLive = (current: Attempt): boolean => attempts.get(current.key) === current;
+
+  const releaseAttempts = (released: readonly Attempt[], reason: Error): Error[] =>
+    released.flatMap((current) => {
+      if (!isLive(current)) return [];
+      attempts.delete(current.key);
+      clearTimeout(current.timeout);
+      current.abort.abort(reason);
+      try {
+        current.tearDown();
+        return [];
+      } catch (error) {
+        return [asError(error)];
+      }
+    });
 
   const finishClose = (): void => {
     if (!closed || closeFinished || reconciling || subscribing) return;
     closeFinished = true;
     const error = new PreviewReadinessClosedError();
-    const releaseError = releaseAttempt(error);
+    const errors = releaseAttempts([...attempts.values()], error);
     const subscriptionError = detachSubscription();
-    const errors = [releaseError, subscriptionError].filter(
-      (candidate): candidate is Error => candidate !== null,
-    );
+    if (subscriptionError !== null) errors.push(subscriptionError);
     void (async () => {
       if (routeWasMounted) {
         try {
@@ -182,31 +177,43 @@ export function createPreviewReadiness(
     const pending = wait;
     if (pending === null || pending.settled) return;
     pending.settled = true;
-    clearTimeoutIfNeeded();
-    const releaseError = releaseAttempt(error);
+    const errors = [error, ...releaseAttempts([...attempts.values()], error)];
     const subscriptionError = detachSubscription();
-    const errors = [error, releaseError, subscriptionError].filter(
-      (candidate): candidate is Error => candidate !== null,
-    );
-    const firstError = errors[0];
+    if (subscriptionError !== null) errors.push(subscriptionError);
     pending.reject(
-      errors.length === 1 && firstError !== undefined
-        ? firstError
+      errors.length === 1
+        ? error
         : new AggregateError(errors, errors.map((candidate) => candidate.message).join('; ')),
     );
   };
 
-  const candidateFor = (
+  /** The wait fails with its last port. */
+  const failIfNoneIsLeft = (): void => {
+    const failures = [...attempts.values()].map(({ failure }) => failure);
+    const last = failures.at(-1);
+    if (last !== undefined && !failures.includes(undefined)) fail(last);
+  };
+
+  const giveUp = (current: Attempt, failure: Error): void => {
+    current.failure = failure;
+    clearTimeout(current.timeout);
+    current.abort.abort(failure);
+    failIfNoneIsLeft();
+  };
+
+  const candidatesFor = (
     entries: readonly PreviewAdvertisement[],
     pending: Wait,
-  ): PreviewAdvertisement | null => {
-    for (const entry of entries) {
-      if (entry.ownerToken !== pending.ownerToken) continue;
-      if (entry.ptySid !== pending.ptySid || entry.ptyRid !== pending.ptyRid) continue;
-      if (pending.matches(entry)) return entry;
-    }
-    return null;
-  };
+  ): PreviewAdvertisement[] =>
+    entries.filter(
+      (entry) =>
+        !pending.settled &&
+        !closed &&
+        entry.ownerToken === pending.ownerToken &&
+        entry.ptySid === pending.ptySid &&
+        entry.ptyRid === pending.ptyRid &&
+        pending.matches(entry),
+    );
 
   const beginAttempt = (entry: PreviewAdvertisement, pending: Wait): void => {
     const abort = new AbortController();
@@ -218,22 +225,27 @@ export function createPreviewReadiness(
       return;
     }
     routeWasMounted = true;
-    const current: Attempt = { key: keyOf(entry), entry, abort, tearDown };
-    attempt = current;
+    const current: Attempt = { key: keyOf(entry), abort, tearDown };
+    attempts.set(current.key, current);
     if (pending.settled || closed || wait !== pending) return;
     let last = '';
-    timeout = setTimeout(
-      () => fail(new Error(`Preview readiness timed out after ${dependencies.timeoutMs}ms${last}`)),
+    current.timeout = setTimeout(
+      () =>
+        giveUp(
+          current,
+          new Error(`Preview readiness timed out after ${dependencies.timeoutMs}ms${last}`),
+        ),
       dependencies.timeoutMs,
     );
+    const ended = () => abort.signal.aborted || pending.settled || closed;
 
     void (async () => {
       try {
         await dependencies.proveServiceWorkerControl(abort.signal);
-        if (attempt !== current || pending.settled || closed) return;
+        if (ended()) return;
         for (;;) {
           const response = await dependencies.probe(entry.url, abort.signal);
-          if (attempt !== current || pending.settled || closed) return;
+          if (ended()) return;
           if (response.ok) break;
           if (response.status !== 502)
             throw new Error(`Preview readiness routed proof failed with HTTP ${response.status}`);
@@ -241,14 +253,16 @@ export function createPreviewReadiness(
           // advertisement: closed and opened at once, it does not change.
           last = `: HTTP 502, ${response.reason}`;
           await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
-          if (attempt !== current || pending.settled || closed) return;
+          if (ended()) return;
         }
+        const others = [...attempts.values()].filter((other) => other !== current);
+        const [releaseError] = releaseAttempts(others, new Error('Another preview answered first'));
+        if (releaseError !== undefined) return fail(releaseError);
         pending.settled = true;
-        clearTimeoutIfNeeded();
+        clearTimeout(current.timeout);
         pending.resolve({ port: entry.port, url: entry.url });
       } catch (error) {
-        if (attempt !== current || abort.signal.aborted || pending.settled || closed) return;
-        fail(asError(error));
+        if (!ended()) giveUp(current, asError(error));
       }
     })();
   };
@@ -256,32 +270,26 @@ export function createPreviewReadiness(
   const reconcileOnce = (entries: readonly PreviewAdvertisement[]): void => {
     const pending = wait;
     if (pending === null || pending.settled || closed) return;
-    let candidate: PreviewAdvertisement | null;
+    let candidates: PreviewAdvertisement[];
     try {
-      candidate = candidateFor(entries, pending);
+      candidates = candidatesFor(entries, pending);
     } catch (error) {
       fail(asError(error));
       return;
     }
-    if (pending.settled || closed || wait !== pending) return;
-    if (candidate === null) {
-      if (attempt !== null) {
-        const releaseError = releaseAttempt(new Error('Preview advertisement was revoked'));
-        if (releaseError !== null) fail(releaseError);
-      }
-      return;
+    const ended = () => pending.settled || closed || wait !== pending;
+    if (ended()) return;
+    const keys = new Set(candidates.map(keyOf));
+    const [releaseError] = releaseAttempts(
+      [...attempts.values()].filter(({ key }) => !keys.has(key)),
+      new Error('Preview advertisement was revoked'),
+    );
+    if (releaseError !== undefined) fail(releaseError);
+    for (const candidate of candidates) {
+      if (ended()) return;
+      if (!attempts.has(keyOf(candidate))) beginAttempt(candidate, pending);
     }
-    const key = keyOf(candidate);
-    if (attempt?.key === key) return;
-    if (attempt !== null) {
-      const releaseError = releaseAttempt(new Error('Preview advertisement was replaced'));
-      if (releaseError !== null) {
-        fail(releaseError);
-        return;
-      }
-    }
-    if (pending.settled || closed || wait !== pending) return;
-    beginAttempt(candidate, pending);
+    if (!ended()) failIfNoneIsLeft();
   };
 
   const reconcile = (entries: readonly PreviewAdvertisement[]): void => {
@@ -371,7 +379,6 @@ export function createPreviewReadiness(
         pending.settled = true;
         pending.reject(error);
       }
-      clearTimeoutIfNeeded();
       finishClose();
       return closePromise;
     },

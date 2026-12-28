@@ -46,7 +46,7 @@ const viteCommandMatrix = {
     [
       '`vite` / `npm run dev` server lifecycle',
       '⚠️',
-      'The installed CLI child publishes real listened ports; stock Vite HMR crosses the generic preview WebSocket bridge. With an API beside the page, `run().ready` names the first port proved to answer (of two one process opens at once the lower, so often the API), by design: it does not wait for a page. `session.previews` lists every port, and the playground panel goes to the one that answers `/` with HTML.',
+      "The installed CLI child publishes real listened ports; stock Vite HMR crosses the generic preview WebSocket bridge. With an API beside the page, `run().ready` names the first port proved to answer (of two opened at once usually the lower), by design: it does not wait for a page. `session.previews` lists the open ports (of several `vite preview` runs, the newest's), and the playground panel goes to the one that answers `/` with HTML.",
     ],
     [
       '`vite build` with local-importing config',

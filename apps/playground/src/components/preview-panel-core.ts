@@ -57,13 +57,12 @@ export interface PreviewAsker {
   readonly onAnswer?: (page: boolean) => void;
 }
 
-/** The ports a preview is chosen from: those that serve a page, or all while none does. */
-export function previewCandidates<T extends { readonly url: string }>(
-  entries: readonly T[],
+/** Of the ports in the order they opened, the newest that serves a page, or the newest while none does. */
+export function newestPreview<T extends { readonly url: string }>(
+  opened: readonly T[],
   answers: ReadonlyMap<string, boolean>,
-): readonly T[] {
-  const pages = entries.filter((entry) => answers.get(entry.url) === true);
-  return pages.length > 0 ? pages : entries;
+): T | undefined {
+  return opened.filter(({ url }) => answers.get(url) === true).at(-1) ?? opened.at(-1);
 }
 
 export interface PreviewFrameLike {

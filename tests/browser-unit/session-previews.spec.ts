@@ -138,6 +138,22 @@ ${api("child = spawn('node', ['page.js'], { stdio: 'inherit' })", 'child.kill()'
     });
   });
 
+test('a project whose API does not answer is ready at its page in a child process', async ({
+  page,
+}) => {
+  await boot(page, {
+    '/server.js': `${HTTP}import { spawn } from 'node:child_process';
+http.createServer(() => console.log('asked')).listen(${API});
+spawn('node', ['page.js'], { stdio: 'inherit' });`,
+    '/page.js': `${HTTP}${pageServer}page.listen(${PAGE});`,
+  });
+  const ready = await page.evaluate(async (fixtureUrl) => {
+    const fixture = await import(/* @vite-ignore */ fixtureUrl);
+    return (await fixture.currentProject().run().ready).port;
+  }, sealedWorkbenchFixtureUrl);
+  expect(ready).toBe(PAGE);
+});
+
 test('a server that ends with the process that started it leaves the list', async ({ page }) => {
   await boot(page, {
     '/server.js': `${HTTP}import { spawn } from 'node:child_process';

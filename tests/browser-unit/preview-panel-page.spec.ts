@@ -147,11 +147,15 @@ test.describe('the preview panel of a program with several servers', () => {
     await start(page, 'page,api');
     await expect(heading(page)).toHaveText('page');
     const reload = page.getByRole('button', { name: 'Reload preview' });
+    const asked = async () => ((await log(page).textContent()) ?? '').split('page answered').length;
     for (const text of ['broken', 'page']) {
+      const before = await asked();
       await page.evaluate(async (url) => void (await fetch(url)), `/preview/${PAGE}/break`);
       await reload.click();
       await expect(heading(page)).toHaveText(text);
       await expect(shown(page)).toHaveValue(String(PAGE));
+      // By the panel, then by its frame.
+      await expect.poll(asked).toBe(before + 2);
     }
   });
 

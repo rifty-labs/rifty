@@ -38,8 +38,8 @@ import { copyToClipboard } from '../glue/clipboard.ts';
 import { Icon } from './icons.tsx';
 import {
   type PreviewAsker,
+  newestPreview,
   openPreviewTab,
-  previewCandidates,
   previewPrefixFromUrl,
   runPreviewAsk,
   runPreviewFrameWarmup,
@@ -65,32 +65,6 @@ export interface PreviewPanelTarget {
 // the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
-// Which port the switcher should show given the live set + current selection
-// (ADR-0155/0173). Empty set → keep current until the registry publishes. A
-// hand-picked selection (user clicked the switcher) is never displaced while
-// its port stays live. Else a port NEWLY published since the previous reconcile
-// auto-selects regardless of registry position or source — the registry orders
-// [dev-server, preview, node], so `npm run dev` inserts FIRST while a node
-// server is live and must still win (several new at once → last new in registry
-// order; backlog: playground/generic-dev-server-lifecycle). Else current-if-live,
-// then fallback last.
-export function reconcileSelectedPort(
-  entries: readonly PreviewPanelEntry[],
-  current: number,
-  knownPorts?: ReadonlySet<number>,
-  manualPort?: number | null,
-): number {
-  const last = entries.at(-1);
-  if (!last) return current;
-  if (manualPort != null && entries.some((e) => e.port === manualPort)) return manualPort;
-  const latestNew = knownPorts
-    ? [...entries].reverse().find((entry) => !knownPorts.has(entry.port))
-    : undefined;
-  if (latestNew) return latestNew.port;
-  if (entries.some((e) => e.port === current)) return current;
-  return last.port;
-}
-
 export function PreviewPanel(props: {
   initialPort?: number;
   onOpenTab?: (url: string) => void;
@@ -111,9 +85,11 @@ export function PreviewPanel(props: {
     (was) => (props.ports?.() ?? []).map((entry) => was.find((e) => sameEntry(e, entry)) ?? entry),
     [],
   );
-  const selectedEntry = createMemo<PreviewPanelEntry | undefined>(
-    () => entries().find((entry) => entry.port === port()) ?? entries().at(-1),
-  );
+  /** The same, in the order they opened: the registry's order is by source, process and number. */
+  const opened = createMemo<readonly PreviewPanelEntry[]>((was) => {
+    const live = entries();
+    return [...was.filter((e) => live.includes(e)), ...live.filter((e) => !was.includes(e))];
+  }, []);
   /** By URL, what a live port answered at `/`: a page (HTML, 2xx or 3xx) or not. */
   const [answers, setAnswers] = createSignal<ReadonlyMap<string, boolean>>(new Map());
   createEffect(() => {
@@ -124,6 +100,12 @@ export function PreviewPanel(props: {
         : new Map([...all].filter(([url]) => live.has(url))),
     );
   });
+  const newest = createMemo<PreviewPanelEntry | undefined>(() =>
+    newestPreview(opened(), answers()),
+  );
+  const selectedEntry = createMemo<PreviewPanelEntry | undefined>(
+    () => entries().find((entry) => entry.port === port()) ?? newest(),
+  );
   const previewUrl = (): string | undefined => selectedEntry()?.url;
   const frameKey = createMemo(() => ({ epoch: frameEpoch() }));
   createEffect(() => {
@@ -132,28 +114,12 @@ export function PreviewPanel(props: {
   });
   onCleanup(() => props.onPreviewChange?.(undefined));
 
-  // Keep the selected port valid against the live set. A page displaces a port without one, whenever it
-  // opened, and none of those displaces a page; among equals any newly published server auto-selects. A
-  // hand-picked switcher choice survives until its port leaves the live set (then normal rules resume). A
-  // removed selection falls back to the last entry. `knownPorts` is the set the previous reconcile chose
-  // from; to the page shown, one that opened before it is no news, however late it answers. `initialPort` is
-  // a default, never a manual pick.
-  let knownPorts: ReadonlySet<number> = new Set<number>();
-  let opened: readonly number[] = [];
+  // The port picked in the switcher stays until it closes; else the choice is the newest one's.
   let manualPort: number | null = null;
   createEffect(() => {
-    const live = entries();
-    if (manualPort !== null && !live.some((e) => e.port === manualPort)) manualPort = null;
-    const candidates = manualPort === null ? previewCandidates(live, answers()) : live;
-    const ports = live.map((e) => e.port);
-    opened = [...new Set([...opened.filter((p) => ports.includes(p)), ...ports])];
-    const older = candidates.some((e) => e.port === port())
-      ? opened.slice(0, opened.indexOf(port()))
-      : [];
-    const known = new Set([...knownPorts, ...older]);
-    const next = reconcileSelectedPort(candidates, port(), known, manualPort);
-    knownPorts = new Set(candidates.map((e) => e.port));
-    if (next !== port()) setPort(next);
+    if (manualPort !== null && !entries().some((e) => e.port === manualPort)) manualPort = null;
+    const next = manualPort ?? newest()?.port;
+    if (next !== undefined) setPort(next);
   });
 
   function openTab(): void {

@@ -11,8 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type PreviewFrameHost,
   type PreviewFrameLike,
+  newestPreview,
   openPreviewTab,
-  previewCandidates,
   previewPrefixFromUrl,
   runPreviewAsk,
   runPreviewFrameWarmup,
@@ -99,13 +99,17 @@ describe('preview-panel-core', () => {
     expect(cancelled).toBe(true); // body drained — no h2 stream left dangling
   });
 
-  it('chooses from the pages, and from every port while there is no page', () => {
-    const api = { url: '/preview/3001/' };
-    const page = { url: '/preview/5173/' };
-    const both = [api, page];
-    expect(previewCandidates(both, new Map())).toBe(both);
-    expect(previewCandidates(both, new Map([[api.url, false]]))).toBe(both);
-    expect(previewCandidates(both, new Map([[page.url, true]]))).toEqual([page]);
+  it('chooses the newest port that serves a page, or the newest while none does', () => {
+    const [first, api, second] = [3000, 3001, 5173].map((port) => ({ url: `/preview/${port}/` }));
+    if (!first || !api || !second) throw new Error('unreachable');
+    const answers = new Map([[api.url, false]]);
+    expect(newestPreview([], answers)).toBeUndefined();
+    expect(newestPreview([first, second, api], answers)).toBe(api);
+    answers.set(first.url, true);
+    expect(newestPreview([first, second, api], answers)).toBe(first);
+    answers.set(second.url, true);
+    expect(newestPreview([first, second, api], answers)).toBe(second);
+    expect(newestPreview([second, first, api], answers)).toBe(first);
   });
 
   it.each([

@@ -510,6 +510,70 @@ describe('preview readiness', () => {
     });
   });
 
+  describe('several ports of one run', () => {
+    const api = advertisement({ port: 3001, url: '/preview/3001/', source: 'node', sid: 'api' });
+    const page = advertisement();
+
+    function waiting() {
+      const h = harness();
+      const ready = h.readiness.waitFor({
+        ownerToken: 'owner-a',
+        ptySid: TARGET_PTY_SID,
+        ptyRid: TARGET_PTY_RID,
+        matches: () => true,
+      });
+      return { h, ready };
+    }
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const prove = async (h: ReturnType<typeof harness>, index: number) => {
+      h.swProofs[index]?.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('takes the port that answers while the one listed before it does not', async () => {
+      const { h, ready } = waiting();
+      h.publish([api]);
+      await prove(h, 0);
+      await vi.advanceTimersByTimeAsync(900);
+      h.publish([api, page]);
+      await prove(h, 1);
+      expect(h.events.filter((event) => event.startsWith('http:'))).toEqual([
+        'http:/preview/3001/',
+        'http:/preview/5173/',
+      ]);
+      await vi.advanceTimersByTimeAsync(200); // The API's own bound ends in between.
+      expect(await settledOr(ready, 'pending')).toBe('pending');
+      h.httpProofs[1]?.resolve({ ok: true, status: 200 });
+      await expect(ready).resolves.toEqual({ port: 5173, url: '/preview/5173/' });
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([1, 0]);
+    });
+
+    it('goes on with the first port when a second one opens', async () => {
+      const { h, ready } = waiting();
+      h.publish([api]);
+      await prove(h, 0);
+      h.publish([api, page]);
+      h.httpProofs[0]?.resolve({ ok: true, status: 404 });
+      await expect(ready).resolves.toEqual({ port: 3001, url: '/preview/3001/' });
+      expect(h.events.filter((event) => event === 'http:/preview/3001/')).toHaveLength(1);
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([0, 1]);
+    });
+
+    it('rejects once no port is left that may answer', async () => {
+      const { h, ready } = waiting();
+      h.publish([api, page]);
+      await prove(h, 0);
+      await prove(h, 1);
+      h.httpProofs[0]?.resolve({ ok: false, status: 503 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await settledOr(ready, 'pending')).toBe('pending');
+      h.publish([api]);
+      await expect(ready).rejects.toThrow('HTTP 503');
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([1, 1]);
+    });
+  });
+
   it('close aborts pending proof, tears down the route, and is idempotent', async () => {
     const h = harness();
     const ready = h.readiness.waitFor({
