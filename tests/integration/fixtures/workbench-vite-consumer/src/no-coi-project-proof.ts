@@ -13,6 +13,7 @@ const api = {
           new Blob(
             [
               `
+      const post = self.postMessage.bind(self);
       const createWritable = FileSystemFileHandle.prototype.createWritable;
       FileSystemFileHandle.prototype.createWritable = async function(...args) {
         const stream = await Reflect.apply(createWritable, this, args);
@@ -34,7 +35,7 @@ const api = {
             }
             if (wasm) {
               if (${JSON.stringify(fault)} === 'quota') throw new DOMException('packed snapshot quota', 'QuotaExceededError');
-              self.postMessage({type:'snapshot-native-held'});
+              post({type:'snapshot-native-held'});
               return new Promise(() => {});
             }
           }

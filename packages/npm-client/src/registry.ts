@@ -189,7 +189,7 @@ export class KeyNotSentError extends Error {
   constructor(
     readonly packageName: string,
     message: string,
-    options: ErrorOptions,
+    options?: ErrorOptions,
   ) {
     super(message, options);
   }

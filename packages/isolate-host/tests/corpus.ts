@@ -552,7 +552,7 @@ export const CORPUS: readonly Row[] = [
     label: 'throw-primitive-in-queue-microtask',
     code: 'queueMicrotask(() => { throw 1 })',
     evalError: true,
-    ceiling: 'uncaught non-Error throw rendering (runtime-js/node-eval-non-error-throw-rendering)',
+    ceiling: 'uncaught non-Error throw rendering (runtime-js/isolate-fatal-report-header)',
   },
   {
     label: 'throw-in-timer',
@@ -569,8 +569,20 @@ export const CORPUS: readonly Row[] = [
     label: 'type-error',
     code: 'const o = undefined; o.x',
     evalError: true,
+  },
+  {
+    label: 'eval-class-captures-stack',
+    code: "class E extends Error { constructor(m) { super(m); Error.captureStackTrace(this) } }\nthrow new E('own')",
+    evalError: true,
     ceiling:
-      'node -e diagnostic header for a non-throw error (runtime-js/node-eval-non-throw-diagnostic-header)',
+      'an error whose own `throw` did not make it has no place (runtime-js/isolate-fatal-report-header)',
+  },
+  {
+    label: 'eval-kept-error',
+    code: "const e = new Error('x');\nthrow e",
+    evalError: true,
+    ceiling:
+      'an error whose own `throw` did not make it has no place (runtime-js/isolate-fatal-report-header)',
   },
   {
     // No stdin here (Node: `stdio[0]` 'ignore'): a node:wasi guest's fd 0 read is EOF, and its

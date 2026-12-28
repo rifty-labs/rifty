@@ -28,7 +28,8 @@ export interface AssertHost {
   readonly nodeInternals: (id: 'internal/errors' | 'internal/validators') => object;
   readonly inspect: unknown;
   readonly types: object;
-  readonly comparisons: object;
+  /** Read when asked: a file of its own (ADR-0640). */
+  readonly comparisons: () => object;
   readonly Parser: unknown;
   readonly getColorDepth: () => number;
   /** Where V8 made an error whose stack nothing has read. */
@@ -98,7 +99,9 @@ export function openAssert(create: CreateNodeAssert, host: AssertHost): AssertMo
       getSourceLine: sourceMaps.getSourceLine,
     },
     'internal/tty': { getColorDepth: host.getColorDepth },
-    'internal/util/comparisons': host.comparisons,
+    get 'internal/util/comparisons'() {
+      return host.comparisons();
+    },
     'internal/util/inspect': { inspect: host.inspect },
     'internal/util/types': host.types,
     'internal/validators': host.nodeInternals('internal/validators'),

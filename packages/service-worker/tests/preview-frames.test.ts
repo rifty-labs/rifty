@@ -13,6 +13,7 @@ import {
   SW_PREVIEW_GOODBYE,
   SW_PREVIEW_READY,
   SW_ROUTING_VERSION,
+  type SerializedRequest,
 } from '../src/protocol.ts';
 /**
  * How the SW finds the port of a page that shows no prefix (ADR-0690), over `createPreviewInterceptor`
@@ -75,6 +76,9 @@ interface Navigation {
   readonly mode?: RequestMode;
   readonly destination?: RequestDestination;
   readonly referrer?: string;
+  readonly method?: string;
+  readonly origin?: string | undefined;
+  readonly referrerPolicy?: ReferrerPolicy;
   /** Chromium says it, Firefox does not (undefined). */
   readonly isHistoryNavigation?: boolean;
 }
@@ -121,11 +125,15 @@ function install(
     );
   /** Undefined: the SW left the request alone. */
   const fetchEvent = (path: string, init: Navigation = {}): Promise<Response> | undefined => {
-    const request = new Request(`http://x${path}`);
+    const request = new Request(`http://x${path}`, {
+      method: init.method ?? 'GET',
+      headers: init.origin ? { origin: init.origin } : {},
+    });
     for (const [key, value] of Object.entries({
       mode: init.mode ?? 'cors',
       destination: init.destination ?? '',
       referrer: init.referrer ?? '',
+      referrerPolicy: init.referrerPolicy ?? '',
       isHistoryNavigation: init.isHistoryNavigation,
     }))
       Object.defineProperty(request, key, { value });
@@ -446,7 +454,7 @@ describe('a navigation without a client', () => {
   });
 
   it('of a window the page opened is served there, its redirect too', async () => {
-    const shell = host();
+    const shell = host('host', '/done');
     const asked = vi.fn(yes);
     const sw = install([shell, page('guest', 'http://x/preview/5173/', asked)]);
     sw.ready(shell, [5173]);
@@ -900,4 +908,131 @@ it('keeps every live page past 256 others', async () => {
   for (let i = 0; i < 300; i++) await load(`gone-${i}`);
   expect(await (await sw.fetchEvent('/api/x', { clientId: 'guest' }))?.text()).toBe('5173 /api/x');
   expect(sw.interceptor.isPreviewDocumentClient('guest')).toBe(true);
+});
+
+describe('whose request it is', () => {
+  /** What the page that dispatches is told, for each request in turn; the program answers with `location`. */
+  function told(clients: FakeClient[], location?: string, url = 'http://x/') {
+    const from: (number | undefined)[] = [];
+    const shell = { ...host('host', location), url };
+    const sw = install([
+      {
+        ...shell,
+        postMessage(message, transfer) {
+          from.push((message as { request: SerializedRequest }).request.browser?.from);
+          shell.postMessage(message, transfer);
+        },
+      },
+      ...clients,
+    ]);
+    sw.ready(shell, [4000, 5173]);
+    return { sw, from };
+  }
+
+  it.each([
+    ['another site’s page', 'http://else/', undefined],
+    ['a typed address', '', undefined],
+    ['the host’s frame', 'http://x/', undefined],
+    ['a page of another port', 'http://x/preview/4000/a', 4000],
+    ['a page of the same port', 'http://x/preview/5173/a', 5173],
+  ])('stays so over a redirect of the program: %s', async (_, referrer, port) => {
+    const { sw, from } = told([page('guest', 'http://x/preview/4000/', no)], '/b');
+    const navigation = { ...opened(), referrer };
+    await sw.fetchEvent('/preview/5173/a', navigation);
+    await sw.fetchEvent('/b', navigation);
+    await sw.fetchEvent('/preview/5173/c', navigation);
+    expect(from).toEqual([port, port, port]);
+    // The document that came of it asks for itself.
+    await sw.fetchEvent('/api', { clientId: 'new', referrer: 'http://x/c' });
+    expect(from[3]).toBe(5173);
+  });
+
+  const at =
+    (address: string): Asked =>
+    (ask, port) =>
+      port.postMessage(ask.at === `http://x${address}`);
+  const post = { ...opened(), method: 'POST' };
+
+  it('is that of the program’s page at the referrer, never of the page a navigation replaces', async () => {
+    const { sw, from } = told([page('guest', 'http://x/preview/4000/', at('/form'))]);
+    const over = { ...post, clientId: 'guest' };
+    for (const referrer of ['http://x/form', 'http://x/else', 'http://x/', 'http://else/form', ''])
+      await sw.fetchEvent('/preview/5173/a', { ...over, referrer });
+    expect(from).toEqual([4000, undefined, undefined, undefined, undefined]);
+  });
+
+  it('is a form’s of the program, a link or a frame the host’s, where both are at one address', async () => {
+    const { sw, from } = told([page('guest', 'http://x/preview/5173/', at('/'))]);
+    const referrer = 'http://x/';
+    await sw.fetchEvent('/preview/5173/a', { ...post, referrer });
+    await sw.fetchEvent('/preview/5173/a', { ...opened(), referrer });
+    expect(from).toEqual([5173, undefined]);
+  });
+
+  it('is nobody’s when it may have come back through another site: `Origin` is `null`, or a link names no more than `/`', async () => {
+    const pages = ['/', '/form'].map((path) => page(path, 'http://x/preview/4000/', at(path)));
+    for (const [referrer, method, origin, port] of [
+      ['http://x/', 'POST', 'null', undefined],
+      ['http://x/form', 'POST', 'null', undefined],
+      ['http://x/preview/4000/', 'POST', 'null', undefined],
+      ['http://x/', 'POST', 'http://x', 4000],
+      ['http://x/form', 'GET', undefined, 4000],
+      ['http://x/preview/4000/', 'GET', undefined, 4000],
+    ] as const) {
+      const { sw, from } = told(pages);
+      await sw.fetchEvent('/preview/5173/a', { ...opened(), referrer, method, origin });
+      expect(from, `${method} ${referrer} ${origin}`).toEqual([port]);
+    }
+    // The host is elsewhere: the referrer alone. Under these policies any page of any port names it.
+    const { sw, from } = told(pages, undefined, 'http://x/editor');
+    await sw.fetchEvent('/preview/5173/a', opened());
+    for (const referrerPolicy of ['origin', 'strict-origin'] as const)
+      await sw.fetchEvent('/preview/5173/a', { ...post, referrerPolicy });
+    expect(from).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('is that of the frame’s own page, else of the server’s, where two programs are at one address', async () => {
+    for (const ports of [
+      [4000, 5173],
+      [5173, 4000],
+    ]) {
+      const { sw, from } = told(
+        ports.map((port) => page(`at ${port}`, `http://x/preview/${port}/`, at('/form'))),
+      );
+      const form = { ...post, referrer: 'http://x/form' };
+      await sw.fetchEvent('/preview/5173/a', form);
+      await sw.fetchEvent('/preview/5173/a', { ...form, clientId: 'at 4000' });
+      expect(from).toEqual([5173, 4000]);
+    }
+  });
+
+  it('is that of a page whose CSP stops its script, by the address it came with, also beside another program', async () => {
+    const speaks = page('speaks', 'http://x/preview/5173/', at('/form'));
+    for (const others of [[], [speaks]]) {
+      const { sw, from } = told([page('new', 'http://x/form'), ...others]);
+      await sw.fetchEvent('/preview/4000/form', { ...opened(), referrer: '' });
+      const next = { ...post, referrer: 'http://x/form' };
+      await sw.fetchEvent('/a', { ...next, clientId: 'new', resultingClientId: 'next' });
+      expect(from).toEqual([undefined, 4000]);
+    }
+  });
+
+  it('is nobody’s when no page says so in half a second', async () => {
+    const { sw, from } = told([page('stuck', 'http://x/preview/4000/')]);
+    vi.useFakeTimers();
+    const form = { ...post, referrer: 'http://x/form' };
+    const answer = sw.fetchEvent('/preview/5173/a', form);
+    await vi.advanceTimersByTimeAsync(500);
+    await answer;
+    // Asked once.
+    await sw.fetchEvent('/preview/5173/a', form);
+    expect(from).toEqual([undefined, undefined]);
+  });
+
+  it('is the host’s when the host says it is a program’s', async () => {
+    const { sw, from } = told([page('guest', 'http://x/preview/5173/', no)]);
+    for (const clientId of ['host', 'host', 'guest'])
+      await sw.fetchEvent('/preview/5173/a', { clientId, referrer: 'http://x/preview/5173/b' });
+    expect(from).toEqual([undefined, undefined, 5173]);
+  });
 });

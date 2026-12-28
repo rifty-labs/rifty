@@ -13,6 +13,18 @@ import type { PersistOperation } from './opfs-drain-scheduler.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
+/** The realm's clock, read through a preload in place before the drain's default timers bind it at
+ * load (ADR-0643): each reading passes through; the last one before a commit is its admission. */
+const clock = vi.hoisted(() => {
+  const real = performance.now;
+  const clock = { read: 0 };
+  performance.now = function (this: Performance) {
+    clock.read = real.call(this);
+    return clock.read;
+  };
+  return clock;
+});
+
 function root(): FileSystemDirectoryHandle {
   const refuse = () => Promise.reject(new Error('no native handle in this test'));
   return {
@@ -492,15 +504,9 @@ describe('OpfsFsSync.syncFile, replica layout, on the real clock', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const replica = () => {
-    // The drain's own clock readings, passed through: the last one before a commit is its admission.
-    let read = 0;
-    const now = () => {
-      read = performance.now();
-      return read;
-    };
-    const disk = replicaDisk(() => read);
-    const timers = { now, setTimeout, clearTimeout };
-    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink, timers }) };
+    // The drain's default timers, as shipped.
+    const disk = replicaDisk(() => clock.read);
+    return { ...disk, fs: new OpfsFsSync(root(), disk.surface, { replica: disk.sink }) };
   };
 
   it('a request commits nothing by itself; a failed batch of the file is EIO at the next one', async () => {

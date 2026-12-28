@@ -16,10 +16,11 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
-import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
+import { comparisons } from './deep-equal/bindings.ts';
 import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { host, lateMembers } from './node-members/index.ts';
 import { createParseArgs } from './perf/parse-args.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
@@ -224,7 +225,8 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
 
 /** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
-  return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
+  const { isDeepStrictEqual } = comparisons();
+  return isDeepStrictEqual(val1, val2, skipPrototype);
 }
 
 const { Promise: NativePromise } = primordials;
@@ -405,6 +407,8 @@ const parseArgs = createParseArgs(
   runningEvalSource,
 );
 
+host.deprecate = deprecate;
+
 const util = {
   aborted,
   inspect,
@@ -424,6 +428,10 @@ const util = {
   types: utilTypes,
   TextEncoder: utilTextEncoder,
   TextDecoder: utilTextDecoder,
+  ...lateMembers(
+    'util',
+    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage diff MIMEType MIMEParams',
+  ),
 };
 /** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */
 export function childUtilModule(process: { argv: unknown }) {

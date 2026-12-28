@@ -190,7 +190,7 @@ server.listen(0, () => setTimeout(async () => {
     expect(exit, out).toBe(0);
     const lines = out.split(/\r?\n/u);
     const families = lines.flatMap((line) => /^# TYPE (\S+)/u.exec(line)?.[1] ?? []);
-    // Node on Linux has these too: nodejs_{active_handles,active_requests,active_resources}(_total),
+    // Node on Linux has these too: nodejs_{active_handles,active_requests}(_total),
     // nodejs_heap_space_size_{total,used,available}_bytes, process_{open,max}_fds,
     // process_{heap,virtual_memory}_bytes.
     expect(families.sort()).toEqual(
@@ -198,6 +198,8 @@ server.listen(0, () => setTimeout(async () => {
         ...['', '_max', '_mean', '_min', '_p50', '_p90', '_p99', '_stddev'].map(
           (kind) => `nodejs_eventloop_lag${kind}_seconds`,
         ),
+        'nodejs_active_resources',
+        'nodejs_active_resources_total',
         'nodejs_external_memory_bytes',
         'nodejs_gc_duration_seconds',
         'nodejs_heap_size_total_bytes',
@@ -214,6 +216,8 @@ server.listen(0, () => setTimeout(async () => {
       lines.find((line) => line.startsWith(`${name} `))?.split(' ')[1];
     // physical: observed 0.31 s, margin 2× (Chromium 148 linux-x64, 2026-12-26)
     expect(Number(value('process_cpu_seconds_total')), out).toBeGreaterThanOrEqual(0.15);
+    // The server at least.
+    expect(Number(value('nodejs_active_resources_total')), out).toBeGreaterThanOrEqual(1);
     // The tab's measurement does not tell buffers from the heap (ADR-0639).
     expect(value('nodejs_external_memory_bytes')).toBe('Nan');
     // No sample, as in Node before its first collection: not a zero.

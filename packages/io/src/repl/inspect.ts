@@ -94,6 +94,20 @@ function exportDescriptor(namespace: object, key: PropertyKey): PropertyDescript
   }
 }
 
+type ShownStack = (stack: string, error: object) => string;
+let shownStack: ShownStack = (stack) => stack;
+
+/** `print` with every error stack in it as `show` gives it: the fatal report's, without rifty's frames. */
+export function inspectWithStacks(show: ShownStack, print: () => string): string {
+  const outer = shownStack;
+  shownStack = show;
+  try {
+    return print();
+  } finally {
+    shownStack = outer;
+  }
+}
+
 /** What Node's file declares and rifty replaces (`OWN` of the generator). */
 const replaced = () => ({
   /** `/^[A-Z][a-zA-Z0-9]+$/` of Node's `globalThis` when its inspect loads (live Node v24.16.0). */
@@ -151,6 +165,7 @@ const replaced = () => ({
   formatWeakMap: unknownItems,
   formatWeakSet: unknownItems,
   markNodeModules,
+  shownStack: (stack: string, error: object) => shownStack(stack, error),
 });
 
 /**

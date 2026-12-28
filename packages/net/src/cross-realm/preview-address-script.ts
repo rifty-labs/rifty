@@ -23,29 +23,25 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
  * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
- * into every HTML answer.
+ * into every page.
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
  * unless the page cancelled it or stayed. Its address is the one before the page's handlers, after them
- * or now: they may change it, and a pager's link names the next page soon after. Two pages may each send a
- * GET form to one path; the browser writes the query, so the path alone counts, and is not used up. `went`, its last navigation to another document; a frame
+ * or now: they may change it, and a pager's link names the next page soon after. `went`, its last navigation to another document; a frame
  * that names the address and is still blank, or left its blank window for it; `left`, any other blank
  * frame or window of its own that is leaving: only its `beforeunload` tells, without the address, so
- * it is asked last. `watch` covers `about:` children and blank windows too, they have no script of their own;
- * a frame's `load` never reaches the window, so that one is on the document; `submit` and `load` do not leave
- * a shadow root. It wraps the calls no event tells of (`open`, a click on a detached link, `form.submit`),
- * `attachShadow`, and those that take every listener off the document (`document.write`): a blank one
- * written into stays without a script and without the Navigation API, at its opener's address. A script in what
- * is written runs before `write` returns, so the document is opened first, unless the browser would ignore the
- * write (a script's own). One without a body leaves without `beforeunload`: only the write has finished it.
- * The first page of a blank window gets the same `Window`: what `watch` put there ends with its document.
+ * it is asked last. `watch` covers `about:` children and blank windows too, they have no script of their own; a frame's
+ * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
+ * tells of (`open`, a click on a detached link, `form.submit`), and those that take every listener off the
+ * document (`document.write`). The first page of a blank window gets the same `Window`: what `watch` put
+ * there ends with its document.
  * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's
  * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
  * the page that comes, which has none either if `navigator.serviceWorker` was read before.
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no
- * evidence, and no error in the program. The clock is taken before the program may put a fake one in its
- * place. `object` and `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
+ * evidence, and no error in the program. The clock is taken before the program may put a fake one in its place. `object` and `embed` are not looked at: their requests go past
+ * the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -78,7 +74,6 @@ if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 const now = Date.now, later = setTimeout;
 let went, returns, stopped, encoding, seen = [], left = [];
-let opened = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key, own: e.sameDocument })) });
@@ -86,24 +81,21 @@ const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
 const known = (it) => [it.first, it.then, it.read()];
-const add = (read, doc, event, get) => {
-const it = { read, doc, event, get, first: read(), at: now() };
+const add = (to, doc, event, form) => {
+const read = () => attempt(to);
+const it = { read, win: doc.defaultView, event, form, first: read(), at: now() };
 later(() => { it.then = read(); });
 seen = seen.filter(fresh).concat(it);
 };
 const addLink = (link, event) => add(() => resolve(link.getAttribute('href'), link), link.ownerDocument, event);
 const addForm = (form, event) => {
-const by = event?.submitter, doc = form.ownerDocument;
-const says = (name) => by?.hasAttribute('form' + name) ? by.getAttribute('form' + name) : form.getAttribute(name);
-const sends = (method) => method.test(says('method') ?? '');
-encoding = says('enctype');
-add(() => attempt(() => sends(/^dialog$/i) ? undefined : resolve(says('action') || doc.URL, form)), doc, event, () => attempt(() => !sends(/^post$/i)));
+encoding = attempt(() => event?.submitter?.getAttribute('formenctype') ?? form.getAttribute('enctype'));
+add(() => resolve(event?.submitter?.getAttribute('formaction') || form.getAttribute('action') || form.ownerDocument.URL, form), form.ownerDocument, event, 1);
 };
 const isLink = (node) => node.matches?.('a[href],area[href]');
 const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
 const isBlank = (win) => attempt(() => !win.closed && win.location.href === 'about:blank');
-const stays = (doc) => !!doc?.defaultView;
-const children = (win) => Array.from(win).filter((child) => isAbout(child) || attempt(() => watched.has(child.document))).flatMap((child) => [child, ...children(child)]);
+const children = (win) => Array.from(win).filter(isAbout).flatMap((child) => [child, ...children(child)]);
 const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
@@ -139,12 +131,22 @@ doc.documentElement.append(form);
 submitForm.call(form);
 form.remove();
 };
+const watch = (win) => {
+const doc = win.document;
+if (watched.has(doc)) return;
+watched.add(doc);
+const here = (act) => { if (doc.defaultView) attempt(act); };
+const all = [];
+const on = (type, listen, target = win) => { all.push([target, type, (e) => here(() => listen(e))]); };
+const listenAll = () => { for (const [target, type, hear] of all) target.addEventListener(type, hear, true); };
 const click = (e) => { const link = e.composedPath().find(isLink); if (link) addLink(link, e); };
-const submit = (e) => addForm(e.target, e);
-const inTree = { load: (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); } };
-const inWindow = { click, auxclick: click, contextmenu: click, submit, beforeunload: ({ currentTarget: win }) => { if (win !== window && (isBlank(win) || !win.navigation.currentEntry)) left.push(win.document); } };
-const inNavigation = {
-navigate: (e, win) => {
+on('click', click);
+on('auxclick', click);
+on('contextmenu', click);
+on('submit', (e) => addForm(e.target, e));
+on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }, doc);
+if (win !== window) on('beforeunload', () => { if (isBlank(win)) left.push(win); });
+on('navigate', (e) => {
 const { downloadRequest: name, destination } = e, saves = typeof name === 'string', to = new URL(destination.url);
 const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
 if (local && +(to.port || 80) === ${port}) to.href = location.origin + to.pathname + to.search + to.hash;
@@ -156,24 +158,15 @@ if (!e.cancelable || !(local || (saves && here))) return;
 e.preventDefault();
 const it = stopped = { e, act: () => saves && here ? save({ url, name }) : go(win, here ? to.href : location.origin + own + '/${PREVIEW_LOCALHOST_MARK}' + encodeURIComponent(to), e) };
 Object.defineProperties(e, { defaultPrevented: { get: () => !!it.off }, preventDefault: { value: () => { it.off = 1; } } });
-},
-navigateerror: (e) => {
+}, win.navigation);
+on('navigateerror', (e) => {
 const it = stopped;
 went = stopped = 0;
 if (!it || it.off || (it.e.eventPhase && (it.off = 1))) return;
 e.stopImmediatePropagation();
 it.act();
-},
-};
-const listen = (target, listeners) => { for (const type in listeners) target.addEventListener(type, listeners[type], true); };
-const watch = (win) => {
-const doc = win.document;
-if (watched.has(doc)) return;
-watched.add(doc);
-const here = (act) => { if (doc.defaultView) attempt(act); };
-const heard = (listeners) => Object.fromEntries(Object.entries(listeners).map(([type, hear]) => [type, (e) => here(() => hear(e, win))]));
-const all = [[win, heard(inWindow)], [doc, heard(inTree)], [win.navigation, heard(inNavigation)]], inRoot = heard({ ...inTree, submit });
-const listenAll = () => { for (const [target, listeners] of all) listen(target, listeners); };
+}, win.navigation);
+listenAll();
 const wrap = (owner, name, before, after) => {
 const native = owner[name];
 owner[name] = { [name](...args) {
@@ -183,33 +176,25 @@ here(() => after?.(made));
 return made;
 } }[name];
 };
-const done = () => win !== window && doc.readyState === 'complete';
-const erases = () => { if (done() && !doc.currentScript && !doc.querySelector('script[type=module]')) doc.open(); };
-const written = () => { listenAll(); if (done() && !doc.body && !left.includes(doc)) left.push(doc); };
-listenAll();
-wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to); } }, (made) => { if (!isBlank(made)) return; opened = opened.filter((it) => stays(it.deref())).concat(new WeakRef(made.document)); watch(made); });
+wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
-wrap(win.Element.prototype, 'attachShadow', null, (root) => listen(root, inRoot));
-wrap(win.Document.prototype, 'open', null, listenAll);
-for (const name of ['write', 'writeln']) wrap(win.Document.prototype, name, erases, written);
+for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
 };
 const mine = ({ url, newWindow }) => {
 url = bare(url);
 if (url === went) { went = 0; return true; }
 const take = (at) => at >= 0 && !!left.splice(at, 1);
-const path = (to) => to?.split('?')[0];
-const same = seen.find((it) => fresh(it) && known(it).includes(url)), did = same ?? seen.find((it) => fresh(it) && it.get?.() && known(it).some((to) => path(to) === path(url)));
-if (same) same.at = 0;
-if (did) { take(left.indexOf(did.doc)); return true; }
+const did = seen.find((it) => fresh(it) && known(it).some((to) => to === url || it.form && to?.split('?')[0] === url.split('?')[0]));
+if (did) { did.at = 0; take(left.indexOf(did.win)); return true; }
 const names = (node) => { const to = node.getAttribute('src')?.trim(); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
 return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
-left = left.filter(stays);
-if (!newWindow && (take(left.findIndex((doc) => attempt(() => names(doc.defaultView.frameElement)))) || attempt(() => [window, ...opened.flatMap((it) => it.deref()?.defaultView ?? [])].flatMap((win) => [win, ...children(win)]).some((win) => holds(win.document))))) return true;
-return take(left.findIndex(({ defaultView: win }) => (win === win.parent) === newWindow));
+left = left.filter(isBlank);
+if (!newWindow && (take(left.findIndex((win) => attempt(() => names(win.frameElement)))) || attempt(() => [window, ...children(window)].some((win) => holds(win.document))))) return true;
+return take(left.findIndex((win) => (win === win.parent) === newWindow));
 };
 watch(window);
 if (window !== window.parent) {
@@ -218,7 +203,7 @@ addEventListener('beforeunload', () => { leaving = 1; });
 addEventListener('pagehide', () => { if (leaving) tell('${PREVIEW_PAGE_LEFT}'); });
 }
 sw.addEventListener('message', (event) => {
-const { type, token, nameless, navigation } = event.data ?? {};
+const { type, token, nameless, navigation, at } = event.data ?? {};
 if (type === '${PREVIEW_RETURN_ASK}') { event.stopImmediatePropagation(); event.ports[0].postMessage(returns); }
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
@@ -227,7 +212,7 @@ const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceW
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
+}))).then(() => event.ports[0].postMessage(!!attempt(() => at ? at === bare(location.href) : navigation ? mine(navigation) : bare(nameless) in window.__riftyBlobWorkers)));
 });
 sw.startMessages();
 tell('${PREVIEW_PAGE_LISTENS}');

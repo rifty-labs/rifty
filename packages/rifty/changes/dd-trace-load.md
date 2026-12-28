@@ -1,0 +1,2 @@
+- dd-trace starts with a program and finds a request's client among its proxies (`net.BlockList`, `process.config`).
+- New file `node-sockets.js` beside the Worker's own (README «Files read on first use»): the first `net.BlockList` or `net.SocketAddress` reads it.

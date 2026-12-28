@@ -168,6 +168,8 @@ export interface PreviewOpenerQuestion {
     readonly url: string;
     readonly newWindow: boolean;
   } | null;
-  /** The `about:` address of the document the request came from: have yours there claim themselves first. */
+  /** The `about:` or `blob:` address of who asks: have your children there claim themselves first. */
   readonly nameless: string | null;
+  /** Is this your address? Then the navigation it refers from is taken for yours; nothing else is asked. */
+  readonly at?: string;
 }
