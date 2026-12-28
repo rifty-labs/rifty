@@ -743,13 +743,15 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
         p('-q', 'origin', '--delete', 'x', 'another'),
         p('origin', 'main~1:main'),
         p('-q', '--force', 'origin', 'main~1:main'),
-        p('-q', 'UP', 'main:main'),
+        // git 2.56 moves refs/remotes/origin/main after a push to this address, 2.53 does not.
+        p('-q', '-n', 'UP', 'main:main'),
       ],
     );
     expect(git.said[1]).toMatchObject({
       out: expect.stringMatching(/^origin UP\nrefs\/heads\/main /),
       err: 'ran\n',
     });
+    expect(git.said.at(-1)).toMatchObject({ out: expect.stringMatching(/^UP UP\n/) });
     expect(rifty).toEqual(git);
   });
   it('pre-push failure prevents -u, including --dry-run and --porcelain', async () => {
