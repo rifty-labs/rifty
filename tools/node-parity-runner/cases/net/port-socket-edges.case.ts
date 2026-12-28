@@ -157,7 +157,7 @@ export default {
           const first = at('first');
           await new Promise((ok) => first.listen(0, '127.0.0.1', ok));
           const { port } = first.address();
-          const c = told('c', net.connect(port, host), out);
+          const c = told('c', net.connect({ port, host, family: 4 }), out); // Some machines name \`::1\` localhost too.
           c.on('error', (e) => out.push('c.' + e.message.replace(port, 'port')));
           c.on('connect', () => out.push('c.connect'));
           data('c', c, out);
