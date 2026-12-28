@@ -3,7 +3,8 @@ import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // ADR-0697: before the final flush of restart()/stopResident()/dispose() the old Worker's guest dies
-// in place. Nothing it runs after the stop's answer writes, serves, binds, sends or reports.
+// in place, at its first turn with no fs call in flight. From the stop it serves and reports nothing;
+// past the flush's answer nothing is written, and what the report calls saved is on disk.
 const root = process.cwd().replaceAll('\\', '/');
 const PORT = 5197;
 const SIDE = 5198;
@@ -203,14 +204,15 @@ for (const caller of ['restart', 'stopResident'] as const)
     });
 
 for (const caller of callers)
-  test(`${caller}(): a continuation that wakes after the stop binds, writes and sends nothing`, async ({
+  test(`${caller}(): a continuation that wakes past the death binds, writes and sends nothing`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
     // `/arm` writes (the flush then waits for it, held) and starts three continuations: a host timer
     // and a digest, never a guest timer, resume each after the stop (an idle Worker takes it at once;
-    // a loop of digests would hold the stop's message behind it, measured).
+    // a loop of digests would hold the stop's message behind it, measured). No fs call is in flight
+    // at the stop: the program dies in that turn (ADR-0697 §2), and the continuations come past it.
     const cli = `const fs = require('node:fs');
 const http = require('node:http');
 fs.mkdirSync('/res/out', { recursive: true });
@@ -364,7 +366,7 @@ for (const caller of callers)
   });
 
 for (const caller of callers)
-  test(`${caller}(): what the dead program began before the stop reaches no child and leaves nothing`, async ({
+  test(`${caller}(): what the program began before the stop reaches no child and leaves nothing past it`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -797,12 +799,13 @@ require('node:http').createServer((q, s) => {
   });
 });
 
-test('stopResident(): past the stop every way out of the dead program goes nowhere', async ({
+test('stopResident(): past the death every way out of the dead program goes nowhere', async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop. What each did is kept where
+  // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop, past the death: no fs call is
+  // in flight at the stop, so the program dies in that turn. What each did is kept where
   // only this test reads it (the realm's globals, by the browser's own debugger).
   const cli = `const fs = require('node:fs');
 const http = require('node:http');
@@ -1105,7 +1108,7 @@ for (const caller of callers)
   });
 
 for (const caller of callers)
-  test(`${caller}(): an install in flight takes no write past the stop; it ends as on main`, async ({
+  test(`${caller}(): an install in flight ends as on main, its stamp too`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -1179,6 +1182,10 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`;
     while (!out.includes('LISTENING') || !out.includes('K 20'))
       await new Promise((resolve) => setTimeout(resolve, 10));
     await hold(5000);
+    // A write past the hold, so the flush has one to wait on (else the wait may be over in 1 s).
+    const held = out.length;
+    while (!out.slice(held).some((line) => line.startsWith('K ')))
+      await new Promise((resolve) => setTimeout(resolve, 10));
     let settled = false;
     const waiting = sandbox.stopResident().finally(() => { settled = true; });
     await new Promise((resolve) => setTimeout(resolve, 1000));
