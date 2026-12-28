@@ -5,6 +5,11 @@ redis
 OK 1 300
 1 null news,hi
 OK OK
+mail
+true
+250 me sent much
+2 250 nobody sent little,2 250 nobody sent little,2 250 nobody sent little
+250 me sent little
 mysql
 select 2
 done

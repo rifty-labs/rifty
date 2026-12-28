@@ -1,2 +1,0 @@
-- Stack frames of `vm.runInThisContext` and `new vm.Script(…).runInThisContext()` are Node's: no `eval` for a nameless function or the top level (Vitest printed `❯ eval src/a.ts:2:22`), `evalmachine.<anonymous>` without a `filename` (it was a chain of `eval at …` with rifty's own path), and `isEval()`, `getFileName()` and `getEvalOrigin()` of a script, not of `eval` code.
-- A context script whose `filename` is empty no longer takes the name of the same code run without one.

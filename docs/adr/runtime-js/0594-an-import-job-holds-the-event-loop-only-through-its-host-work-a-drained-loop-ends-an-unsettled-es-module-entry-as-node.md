@@ -64,7 +64,7 @@ to completion: exit 0 with effects Node never produces.
    | no-COI child (`no-coi-child-worker`) | yes | its own Worker, terminated with it |
    | parity runner | yes | one realm per run |
    | no-COI resident bin (`startBin`, 2026-12-23) | yes | no program follows it: a failed start closes the Worker (ADR-0377) |
-   | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7) | shared realm outlives its runs |
+   | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7); an error, an `exit()` or a signal ends it | shared realm outlives its runs |
    | any host, program that made a `Worker` or a `MessageChannel` (until 2026-12-27 also: started a child process) | no — `main`'s hold | rifty cannot count Node's port listener ref of a split pair (ADR-0447 gap) |
 
 7. **Declared ceilings.**
@@ -72,8 +72,11 @@ to completion: exit 0 with effects Node never produces.
      drain, no site markers — `main`'s outcome for every program (no-COI pins equal `main`'s; new
      rows only). Ending a run as Node there let a suspended evaluation resume after the run (review
      rounds 1–3). Kill condition: a realm per run (`distribution/no-coi-node-process-realm`); owner
-     `no-coi-suspended-evaluation-holds`, which also holds what D first enables (an `exit(n)` during
-     a suspended evaluation ends with n and retires the realm).
+     `no-coi-suspended-evaluation-holds`. Since 2026-12-28 the end of the process (an uncaught error,
+     an `exit(n)`, a signal) ends the run there too, with Node's status: a project command then puts
+     up ADR-0651's border (`guestDied`), so what resumes reaches no file, process, port or output of the
+     rest of the line, and replaces the realm behind the command; `runBin` replaces it after its
+     flush, without the border (a failed flush keeps that realm, and there it would mute the next run).
    - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm. Kill
      condition: Node's listener ref counted for a split pair too; owner
      `message-port-listener-holds-esm-await`. A child process marked it until 2026-12-27 (rifty's
@@ -100,6 +103,7 @@ new mechanism.
   node-file rows).
 - no-COI toolchain realm: `main`'s outcome (§7) — a never-settling await does not end, one on
   unref'd work runs on and exits 0; Node ends 13 (no-COI node-file and shared-realm pinned rows).
+  An error, an `exit()` or a signal ends either as Node (`tests/no-coi/no-coi-fatal-end.spec.ts`).
 - A TLA only a `'beforeExit'` listener settles goes on, as Node (2026-12-23); on the no-COI toolchain
   realm it does not end (§7).
 - A `for await` closed early whose `return()` never settles: Node's caret is at the `for` or at a
@@ -115,4 +119,5 @@ new mechanism.
   for an unsettled await (a hang, or run on to exit 0 over unref'd work), Node ends 13
   (`message-port-listener-holds-esm-await`).
 - no-COI: a CommonJS callback on a native timer an ended run armed (`AbortSignal.timeout`) still
-  runs in the shared realm, as on `main` (`no-coi-ended-run-native-timer-continuation`).
+  runs in the shared realm, as on `main` (`no-coi-ended-run-native-timer-continuation`). Its error,
+  and one of what `runtime.eval` left, ends no line of the shell (2026-12-28).

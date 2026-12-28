@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type Response, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
-import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
+import { bootOwner, closeOwner, execLine, gotoHarness, sourceWorkerAssets } from './fixtures.ts';
 
 type ResponseKind = 'host-wasm' | 'legacy-alias' | 'registry';
 
@@ -145,6 +145,8 @@ test('records matched cold Vite 7 install/build esbuild response bytes', async (
     await bootOwner(page, {
       workspaceId: 'bu-esbuild-network-measurement',
       persistence: 'ephemeral',
+      // Its `legacy-alias` rows are module requests.
+      workerAssets: await sourceWorkerAssets(page),
       plan: {
         kind: 'vite',
         id: 'scratch',

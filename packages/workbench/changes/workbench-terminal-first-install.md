@@ -1,1 +1,0 @@
-- Set `packageAcquisition.installOnRun: true` in registry mode to stream a new project's first `npm install` through the run terminal. Saved projects keep their usual restore behavior.

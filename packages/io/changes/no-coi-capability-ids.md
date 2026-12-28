@@ -1,0 +1,1 @@
+- `BuiltinGroup` has an optional `capability`: the no-COI capability a group is the part or the absence of (ADR-0622); every `*Absent` group carries its own. `fetchAbsent` carries `absent: true` (a function still, same call), so a no-COI composition's check tells it from Node's fetch.

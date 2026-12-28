@@ -1259,7 +1259,7 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
-  for (const name of ['invalid-gate.html', 'preview-style.html']) {
+  for (const name of ['invalid-gate.html', 'preview-style.html', 'terminal-io.html']) {
     await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
   }
   const packages = await browserRegistryPackages(repoRoot);

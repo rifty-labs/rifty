@@ -380,12 +380,15 @@ export class SocketWrites {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
     socket.once('close', onClose);
-    loopTask(() => {
-      connected.delete(socket);
-      if (socket.destroyed) return;
-      socket.off('close', onClose);
-      for (const callback of take()) callback();
-    });
+    const go = (): void =>
+      loopTask(() => {
+        connected.delete(socket);
+        if (socket.destroyed) return;
+        socket.off('close', onClose);
+        for (const callback of take()) callback();
+      });
+    if (socket.sought) void socket.sought.then(go);
+    else go();
   }
 }
 
