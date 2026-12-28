@@ -58,6 +58,30 @@ const fs = require('node:fs');
 try { fs.readFileSync('absent.txt'); } catch (error) { console.log(error.code); }
 process.exitCode = 7;
 `,
+  // An uncaught error of a child: its report whole, once, before 'close' (Node's own frames, and so the brace after the last one, aside).
+  'fatal.cjs': `
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const run = (how) => new Promise((resolve) => {
+  const child = spawn(process.execPath, ['node_modules/helper/fatal.cjs', how]);
+  let text = '';
+  child.stdout.on('data', chunk => { text += chunk; });
+  child.stderr.on('data', chunk => { text += chunk; });
+  child.on('close', (code, signal) => {
+    const own = text.split('\\n').filter(line => !/^ +at .*node:/.test(line)).join('\\n').replace(/ [{]$/gm, '');
+    console.log(how, code, signal, own.replaceAll(path.join(__dirname, '/'), ''));
+    resolve();
+  });
+});
+(async () => { for (const how of ['entry', 'timer', 'rejection']) await run(how); })();
+`,
+  'node_modules/helper/fatal.cjs': `#!/usr/bin/env node
+process.on('exit', code => { console.log('exit', code); process.exitCode = 5; });
+const fail = () => { throw new TypeError('child', { cause: { how: 1 } }); };
+if (process.argv[2] === 'entry') fail();
+if (process.argv[2] === 'timer') setTimeout(fail, 1);
+if (process.argv[2] === 'rejection') Promise.resolve().then(fail);
+`,
   'fs-signal.cjs': `
 const { spawn } = require('node:child_process');
 const child = spawn(process.execPath, ['node_modules/helper/fs-signal.cjs']);

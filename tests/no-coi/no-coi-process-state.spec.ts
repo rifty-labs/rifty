@@ -43,6 +43,8 @@ interface Row {
   seed?: string;
   sharedIntrinsic?: true;
   runBinStdin?: string;
+  /** The second program of a line is refused by name (`no-coi.nodeAfterLiveExit`). */
+  refusedInLine?: true;
 }
 
 const rows: Row[] = [
@@ -50,6 +52,21 @@ const rows: Row[] = [
     name: 'graceful-fs cwd cache',
     change: graceful,
     read: "console.log(process.cwd().split('/').pop(), Object.getPrototypeOf(process.chdir) === Function.prototype)",
+  },
+  {
+    name: 'environment data and a cluster of the program before',
+    change:
+      "require('worker_threads').setEnvironmentData('a', 2); const cluster = require('cluster'); cluster.on('message', () => {}); cluster.setupPrimary({ silent: true });",
+    read: "const cluster = require('cluster'); console.log(require('worker_threads').getEnvironmentData('a'), cluster.listenerCount('message'), cluster.settings.silent)",
+  },
+  {
+    // Only an exit leaves one: the program waits for its requests, and the realm that has one goes with it.
+    name: 'a request of the program before, left open',
+    change:
+      "const server = require('http').createServer(() => process.exit()).listen(0, () => require('http').get({ port: server.address().port }));",
+    read: 'console.log(process.getActiveResourcesInfo().join())',
+    residue: '',
+    refusedInLine: true,
   },
   {
     name: 'removeAllListeners replaces the event table',
@@ -265,7 +282,7 @@ for (const row of rows) {
         },
       );
       const label = JSON.stringify({ node: process.version, native, observed });
-      const worker = row.residue ? 'replaced' : 'retained';
+      const worker = row.residue !== undefined ? 'replaced' : 'retained';
       if (row.sharedIntrinsic) {
         // As on main, Object.prototype.value breaks the CJS namespace getter after
         // the next entry prints. Its _exiting value and the first exit must match Node.
@@ -283,6 +300,9 @@ for (const row of rows) {
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
+        } else if (row.refusedInLine) {
+          expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
+          expect(observed[0].stderr).toContain('no-coi.nodeAfterLiveExit');
         } else {
           if (row.residue) expect(row.residue).not.toBe(native[1]!.stdout);
           expect(observed, label).toMatchObject([
@@ -305,7 +325,7 @@ for (const row of rows) {
   }
 }
 
-test('a package.json one runtime.eval writes is seen by the next', async ({ page }) => {
+test('a file one runtime.eval writes or removes is so for the next', async ({ page }) => {
   await page.goto('/no-coi-harness.html');
   const said = await page.evaluate(
     async (root) => {
@@ -329,6 +349,22 @@ test('a package.json one runtime.eval writes is seen by the next', async ({ page
           );
           if (!ran.ok) return ran.error.message;
         }
+        // A module that throws while it loads leaves Node's cache of found files on.
+        await sandbox.fs.writeFile('/own/part.js', '');
+        await sandbox.fs.writeFile('/own/part.json', '"json"');
+        await sandbox.fs.writeFile(
+          '/own/throws.cjs',
+          `require('./part'); require('node:fs').rmSync('/own/part.js'); throw require.resolve('../own/part');`,
+        );
+        for (const code of [
+          `__riftyImport('/own/throws.cjs').catch(said)`,
+          `said(require('node:module').createRequire('/own/a.js')('../own/./part'))`,
+        ]) {
+          const ran = await sandbox.runtime.eval(
+            `{ const said = (text) => require('node:fs').appendFileSync('/said', text + ' '); ${code}; }`,
+          );
+          if (!ran.ok) return ran.error.message;
+        }
         return await sandbox.fs.readFile('/said', 'utf8');
       } finally {
         sandbox.dispose();
@@ -336,7 +372,50 @@ test('a package.json one runtime.eval writes is seen by the next', async ({ page
     },
     process.cwd().replaceAll('\\', '/'),
   );
-  expect(said).toBe('own written own ');
+  expect(said).toBe('own written own /own/part.js json ');
+});
+
+test('a file one command found and removed is looked for by the next', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const ran = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/app' });
+        for (const [path, text] of Object.entries({
+          'part.js': '',
+          'part.json': '"json"',
+          // A module that throws while it loads leaves Node's cache of found files on.
+          'throws.cjs': `require('./part'); require('node:fs').rmSync('part.js'); throw require.resolve('../app/part');`,
+          'swap.mjs': `await import('./throws.cjs').catch(console.log);`,
+          'late.mjs': `import { createRequire } from 'node:module';
+console.log(createRequire(import.meta.url)('./part'));`,
+        }))
+          await project.fs.writeFile(path, text);
+        const results = [];
+        for (const line of ['node swap.mjs', 'node late.mjs']) {
+          const { stdout, stderr, worker } = await project.run(line).completion;
+          results.push([stdout + stderr, worker]);
+        }
+        return results;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  // One realm runs both; Node, a process each, says the same.
+  expect(ran).toEqual([
+    ['/app/part.js\n', 'retained'],
+    ['json\n', 'retained'],
+  ]);
 });
 
 test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) => {

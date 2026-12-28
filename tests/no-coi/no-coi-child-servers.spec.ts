@@ -194,6 +194,16 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
   ];
   const node = await onNode(files, names.map((name) => `node ${name}.cjs; echo $?`).join('; '));
   expect(node.out).toBe('14\n5\n3\n4\n6\n8\n12\n4\n13\n16\n');
+  const beside = await onNode(
+    {
+      ...files,
+      'beside.cjs': `require('node:http').createServer().listen(4577, () => {
+  for (const name of ['refused', 'wait']) console.log(require('node:child_process').spawnSync('node', [name + '.cjs']).status);
+  process.exit();
+});`,
+    },
+    'node beside.cjs',
+  );
   await page.goto('/no-coi-harness.html');
   const seen = await page.evaluate(
     async ({ root, files, names }) => {
@@ -225,14 +235,24 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
         sandbox.runtime.eval(
           `const p = require('node:http').createServer((q, s) => { s.end('page'); ${then} }).listen(4577);`,
         );
+      // Until the call another realm has the port, and computes (ADR-0731): the page's server binds.
+      const hold = () =>
+        new Promise<() => void>((held) => {
+          void navigator.locks.request('rifty:port:4577', () => new Promise<void>(held));
+        });
+      let letGo = await hold();
       await listen();
       const refused = [await run('refused'), await run('wait')];
+      letGo();
+      letGo = await hold();
       await listen();
       // Held by that server, `wait` would never end. It outlives a bin that left its own server
       // open, not one that left a request open: that one ends with the realm.
       const beside: number[] = [];
-      for (const name of ['wait', 'page', 'left', 'page', 'gone', 'page'])
+      for (const name of ['wait', 'page', 'left', 'page', 'gone', 'page']) {
         beside.push(await run(name));
+        letGo();
+      }
       await listen('p.close();');
       const reused = [await run('reuse'), await run('page')];
       await listen();
@@ -244,6 +264,7 @@ http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
     { root, files, names },
   );
   expect(`${seen.codes.join('\n')}\n`).toBe(node.out);
+  expect(`${seen.refused.join('\n')}\n`).toBe(beside.out);
   expect(seen).toMatchObject({
     refused: [5, 0],
     beside: [0, 10, 5, 10, 12, 11],

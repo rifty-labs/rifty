@@ -29,10 +29,12 @@ import {
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { letsOut } from '../internal/throw-place.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
@@ -159,6 +161,7 @@ export class Worker extends EventEmitter {
       this.kernelThread?.takeWorkerData(
         this.workerData,
         opts.transferList,
+        environment(),
         entry.kind === 'eval' ? entry.source : undefined,
       );
     } catch (error) {
@@ -224,7 +227,7 @@ export class Worker extends EventEmitter {
           process: this.processContext,
         },
         {
-          online: () => deferTask(() => this.emitToOwner('online'), this.ownerProcess),
+          online: () => deferTask(() => this.emitToOwner('online', []), this.ownerProcess),
           message: (msg) => this.emitWorkerMessage(msg),
           error: (wire) => this.threadFailed(wire),
           // Own microtask: the kernel's emit collects a listener throw and
@@ -259,7 +262,7 @@ export class Worker extends EventEmitter {
       this.sameRealmParentPort = parentPort;
 
       // Node: 'online' when the worker starts executing (the script body, now).
-      this.emitToOwner('online');
+      this.emitToOwner('online', []);
 
       const previousGlobalOnMessage = readGlobalOnMessage();
       if (shouldLoadWithModuleLoader(script, source)) {
@@ -333,7 +336,7 @@ export class Worker extends EventEmitter {
     }
     if (this.exited) return settled(undefined);
     if (!this.kernelThread?.running) {
-      this[kEnd](1);
+      this[kEnd](1, true);
       return settled(1);
     }
     this.kernelThread.kill();
@@ -343,7 +346,7 @@ export class Worker extends EventEmitter {
   }
 
   /** The thread is gone or never ran: stop what runs in this realm, 'exit' with `code` now. */
-  private [kEnd](code: number): void {
+  private [kEnd](code: number, called = false): void {
     if (this.exited) return;
     if (this.kernelThread?.running) this.kernelThread.kill();
     // Node's MessagePort is a NodeEventTarget: closing it emits no 'removeListener'.
@@ -351,7 +354,7 @@ export class Worker extends EventEmitter {
     this.sameRealmContext = null;
     this.sameRealmParentPort = null;
     this.sameRealmGlobalOnMessage = null;
-    this.finish(code);
+    this.finish(code, called);
   }
 
   ref(): void {
@@ -363,7 +366,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown): void {
-    admitTask(() => this.emitToOwner('message', msg), this.ownerProcess);
+    admitTask(() => this.emitToOwner('message', [msg]), this.ownerProcess);
   }
 
   private flushSameRealmMessages(): void {
@@ -398,7 +401,7 @@ export class Worker extends EventEmitter {
    */
   private fail(error: unknown): void {
     try {
-      this.emitToOwner('error', error);
+      this.emitToOwner('error', [error]);
     } finally {
       deferTask(() => {
         if (!isNodeProcessExiting(this.ownerProcess)) this[kEnd](1);
@@ -410,19 +413,20 @@ export class Worker extends EventEmitter {
   private threadFailed(wire: WorkerErrorWire): void {
     const error = deserializeWorkerError(wire);
     deferTask(() => {
-      if (!this.exited) this.emitToOwner('error', error);
+      if (!this.exited) this.emitToOwner('error', [error]);
     }, this.ownerProcess);
   }
 
-  private finish(code: number): void {
+  private finish(code: number, called = false): void {
     if (this.exited) return;
     this.exited = true;
     this.references.dispose();
     this.kernelThread?.stdio.end();
-    this.emitToOwner('exit', code);
+    this.emitToOwner('exit', [code], called);
   }
 
-  private emitToOwner(event: string, ...args: unknown[]): boolean {
+  /** `called`: inside the program's own call, which may catch a listener's throw. */
+  private emitToOwner(event: string, args: unknown[], called = false): boolean {
     const realm = globalThis as { process?: unknown };
     const previousProcess = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();
@@ -431,9 +435,14 @@ export class Worker extends EventEmitter {
       this.ownerBootstrap?.process ?? null,
       this.ownerBootstrap?.federated ?? false,
     );
+    let returned = false;
     try {
-      return runInFrame(this.#frame, this.emit, this, [event, ...args]) as boolean;
+      const heard = runInFrame(this.#frame, this.emit, this, [event, ...args], called) as boolean;
+      returned = true;
+      return heard;
     } finally {
+      // Node's port hands the others on: thrown on from its own source.
+      if (!returned && event !== 'exit') letsOut('listener');
       setActiveNodeProcessBootstrap(
         previousBootstrap?.process ?? null,
         previousBootstrap?.federated ?? false,
@@ -594,32 +603,57 @@ function activeWorkerContext(): WorkerThreadContext | null {
   return activeSameRealmContext ?? readProcessWorkerContext();
 }
 
+/** By program: without COI a realm runs one after another, in one process object. */
+const environments = new WeakMap<object, Map<unknown, unknown>>();
+/** `setEnvironmentData`'s entries: a thread starts with its creator's. */
+function environment(): Map<unknown, unknown> {
+  const program = nodeStartupOptions();
+  let data = environments.get(program);
+  if (data === undefined) {
+    const launch = readNodeEntryBootstrapIfPresent()?.launch;
+    data = (launch?.kind === 'worker-thread' && launch.environmentData) || new Map();
+    environments.set(program, data);
+  }
+  return data;
+}
+
+/** Its `constructor` is the realm's wrapper once there is one, whatever the program puts on the global. */
+const BroadcastChannelPrototype = globalThis.BroadcastChannel?.prototype;
+
 export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown> {
   const worker_threads: Record<string, unknown> = {
     Worker: ctor,
+    MessagePort: globalThis.MessagePort,
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    setEnvironmentData(key: unknown, value: unknown): void {
+      if (value === undefined) environment().delete(key);
+      else environment().set(key, value);
+    },
+    getEnvironmentData: (key: unknown) => environment().get(key),
     receiveMessageOnPort: (port: unknown) =>
       kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
-  Object.defineProperties(worker_threads, {
-    // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
-    // Assignment still works as on Node's writable data property.
-    MessageChannel: {
-      enumerable: true,
-      configurable: true,
-      get: nodeMessageChannel,
-      set(value: unknown) {
-        Object.defineProperty(worker_threads, 'MessageChannel', {
-          value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        });
-      },
+  // Read late: the realm's recorded constructor is installed pre-entry (ADR-0447).
+  // Assignment still works as on Node's writable data property.
+  const late = (name: string, get: () => unknown): PropertyDescriptor => ({
+    enumerable: true,
+    configurable: true,
+    get,
+    set(value: unknown) {
+      Object.defineProperty(worker_threads, name, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     },
+  });
+  Object.defineProperties(worker_threads, {
+    MessageChannel: late('MessageChannel', nodeMessageChannel),
+    BroadcastChannel: late('BroadcastChannel', () => BroadcastChannelPrototype?.constructor),
     isMainThread: {
       enumerable: true,
       get: () => activeWorkerContext() === null,

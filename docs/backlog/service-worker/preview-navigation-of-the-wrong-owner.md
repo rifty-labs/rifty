@@ -19,6 +19,8 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    `document.write` takes the window's listeners off and gives it the opener's address, so the page
    no longer sees its blank window leave. A form or a link in it that the user or the opener sets off is the
    program's; a link or `requestSubmit()` of a script inside what is written, run before `write` returns, is not.
+   Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
+   frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
    - a cancelled `click()` of a detached link, then the same;

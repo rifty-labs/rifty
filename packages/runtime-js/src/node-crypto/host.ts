@@ -39,6 +39,8 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
   /** That function: an error's stack starts at its caller, as one Node's C++ makes. */
   let current: Fn | undefined;
   let scheduled = 0;
+  /** While a scheduled job ends: its `oncomplete`, called with no wasm frame below it. */
+  let completes: (() => unknown)[] | undefined;
 
   let bytes = new Uint8Array(0);
   let view = new DataView(bytes.buffer);
@@ -266,7 +268,12 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       at(guarded(() => at(value) instanceof (at(cls) as Fn))) === true ? 1 : 0,
     call(callee: number, target: number, pointer: number, length: number): number {
       const args = list(pointer, length);
-      return guarded(() => Reflect.apply(at(callee) as Fn, at(target), args));
+      const [fn, receiver] = [at(callee) as Fn, at(target)];
+      if (completes !== undefined) {
+        completes.push(() => Reflect.apply(fn, receiver, args));
+        return 0;
+      }
+      return guarded(() => Reflect.apply(fn, receiver, args));
     },
     construct(callee: number, pointer: number, length: number): number {
       const args = list(pointer, length);
@@ -294,13 +301,17 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       deps.schedule(() => {
         const mark = table.length;
         self = job;
+        const calls: (() => unknown)[] = [];
+        completes = calls;
         try {
           enter(() => wasm.run_work(work));
         } finally {
+          completes = undefined;
           self = undefined;
           table.length = mark;
         }
         rethrow();
+        for (const call of calls) call();
       });
     },
     // A program's own `process.emitWarning` may throw.

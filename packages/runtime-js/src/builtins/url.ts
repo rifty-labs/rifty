@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { urlHttpOptions } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import {
   URLConstructor,
@@ -17,6 +18,7 @@ import { legacy } from './url-legacy/bindings.ts';
 // No binding named `URL`/`URLSearchParams` here: a bundle holding one renames a bundled class of
 // that name (the isolate guest's Node `URL` would print as `URL2`, bundle-public-names.test.ts).
 const URLSearchParamsConstructor = globalThis.URLSearchParams;
+const URLPatternConstructor = (globalThis as { URLPattern?: object }).URLPattern;
 
 export function pathToFileURL(p: string): URL {
   if (typeof p !== 'string')
@@ -34,20 +36,24 @@ export function fileURLToPath(u: URL | string): string {
   return fileURLToPathPosix(u);
 }
 
-/** ada's WHATWG host parser and `urlToHttpOptions` (owner: backlog node-url-legacy-format-and-helpers). */
+/** ada's WHATWG host parser (owner: backlog node-url-legacy-format-and-helpers). */
 function domainToASCII(..._args: unknown[]): never {
   throw new NotImplementedError('url.domainToASCII');
 }
 function domainToUnicode(..._args: unknown[]): never {
   throw new NotImplementedError('url.domainToUnicode');
 }
-function urlToHttpOptions(..._args: unknown[]): never {
-  throw new NotImplementedError('url.urlToHttpOptions');
+function urlToHttpOptions(url: URL): object {
+  if (url === null || (typeof url !== 'object' && typeof url !== 'function'))
+    throw Object.assign(new TypeError(invalidArgTypeMessage('url', 'object', url)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  return urlHttpOptions(url);
 }
 
 const { url: node } = legacy;
 
-// Node's key order; `URLPattern` and `fileURLToPathBuffer` are not rifty members.
+// Node's key order; `fileURLToPathBuffer` is not a rifty member.
 const url = {
   Url: node.Url,
   parse: node.parse,
@@ -55,6 +61,7 @@ const url = {
   resolveObject: node.resolveObject,
   format: node.format,
   URL: URLConstructor,
+  ...(URLPatternConstructor && { URLPattern: URLPatternConstructor }), // a gap of the isolate guest
   URLSearchParams: URLSearchParamsConstructor,
   domainToASCII,
   domainToUnicode,

@@ -171,7 +171,7 @@ export async function runNpmDevServerNodeWsScenario(page: Page): Promise<void> {
     throw error;
   }
   expect(home.contentType).toContain('text/html');
-  expect(home.body).toContain('data-rifty-ws-bridge');
+  expect(home.body).not.toContain('data-rifty-ws-bridge');
   expect(home.body).not.toMatch(/webpack/i);
 
   await openShellTerminal(page);

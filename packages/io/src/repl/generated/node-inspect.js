@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/internal/util/inspect.js but builtInObjects, formatIterator, formatWeakMap, formatWeakSet, markNodeModules; the statements read of lib/internal/util.js; sources sha256 7bb19d93db72af52c2ba65da416cdfc79028b621f964d1f0e49e2a68175fae5c; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["AggregateError", "AggregateErrorPrototype", "Array", "ArrayBuffer", "ArrayBufferPrototype", "ArrayIsArray", "ArrayPrototype", "ArrayPrototypeFilter", "ArrayPrototypeForEach", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypeMap", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypePushApply", "ArrayPrototypeSlice", "ArrayPrototypeSort", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "BigIntPrototypeValueOf", "Boolean", "BooleanPrototype", "BooleanPrototypeValueOf", "DataView", "DataViewPrototype", "Date", "DatePrototype", "DatePrototypeGetTime", "DatePrototypeToISOString", "DatePrototypeToString", "Error", "ErrorPrototype", "ErrorPrototypeToString", "Function", "FunctionPrototype", "FunctionPrototypeBind", "FunctionPrototypeCall", "FunctionPrototypeSymbolHasInstance", "FunctionPrototypeToString", "JSONStringify", "Map", "MapPrototype", "MapPrototypeEntries", "MapPrototypeGetSize", "MathFloor", "MathMax", "MathMin", "MathRound", "MathSqrt", "MathTrunc", "Number", "NumberIsFinite", "NumberIsNaN", "NumberParseFloat", "NumberParseInt", "NumberPrototype", "NumberPrototypeToString", "NumberPrototypeValueOf", "Object", "ObjectAssign", "ObjectDefineProperty", "ObjectGetOwnPropertyDescriptor", "ObjectGetOwnPropertyNames", "ObjectGetOwnPropertySymbols", "ObjectGetPrototypeOf", "ObjectIs", "ObjectKeys", "ObjectPrototype", "ObjectPrototypeHasOwnProperty", "ObjectPrototypePropertyIsEnumerable", "ObjectPrototypeToString", "ObjectSeal", "ObjectSetPrototypeOf", "Promise", "PromisePrototype", "RangeError", "RangeErrorPrototype", "ReflectApply", "ReflectOwnKeys", "RegExp", "RegExpPrototype", "RegExpPrototypeExec", "RegExpPrototypeSymbolReplace", "RegExpPrototypeSymbolSplit", "RegExpPrototypeToString", "SafeMap", "SafeSet", "SafeStringIterator", "Set", "SetPrototype", "SetPrototypeGetSize", "SetPrototypeValues", "String", "StringPrototype", "StringPrototypeCharCodeAt", "StringPrototypeCodePointAt", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeLastIndexOf", "StringPrototypeNormalize", "StringPrototypePadEnd", "StringPrototypePadStart", "StringPrototypeRepeat", "StringPrototypeReplace", "StringPrototypeReplaceAll", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeStartsWith", "StringPrototypeToLowerCase", "StringPrototypeValueOf", "SymbolIterator", "SymbolPrototypeToString", "SymbolPrototypeValueOf", "SymbolToPrimitive", "SymbolToStringTag", "TypeError", "TypeErrorPrototype", "TypedArray", "TypedArrayPrototype", "TypedArrayPrototypeGetLength", "TypedArrayPrototypeGetSymbolToStringTag", "Uint8Array", "WeakMap", "WeakMapPrototype", "WeakSet", "WeakSetPrototype", "globalThis", "uncurryThis"];
 const BINDINGS = ["buffer", "internal/assert", "internal/bootstrap/realm", "internal/errors", "internal/url", "internal/util/types", "internal/validators", "rifty/inspect"];
 const INTERNAL_BINDINGS = ["icu", "types", "util"];
 function createNodeInspect(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-inspect: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "internal/util": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -45,7 +42,7 @@ function createNodeInspect(setPrimordials, setInternalBinding, bind, setProcess)
     }, "internal/util"),
     "internal/util/inspect": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
-      const { builtInObjects, exportDescriptor, formatIterator, formatWeakMap, formatWeakSet, markNodeModules } = require2("rifty/inspect");
+      const { builtInObjects, exportDescriptor, formatIterator, formatWeakMap, formatWeakSet, markNodeModules, shownStack } = require2("rifty/inspect");
       const {
         AggregateError,
         AggregateErrorPrototype,
@@ -1450,6 +1447,10 @@ ${StringPrototypeRepeat(" ", ctx.indentationLvl)}`);
       }
       __name(getDuplicateErrorFrameRanges, "getDuplicateErrorFrameRanges");
       function getStackString(ctx, error) {
+        return shownStack(nodeStackString(ctx, error), error);
+      }
+      __name(getStackString, "getStackString");
+      function nodeStackString(ctx, error) {
         let stack;
         try {
           stack = error.stack;
@@ -1469,7 +1470,7 @@ ${StringPrototypeRepeat(" ", ctx.indentationLvl)}`);
         }
         return ErrorPrototypeToString(error);
       }
-      __name(getStackString, "getStackString");
+      __name(nodeStackString, "nodeStackString");
       function getStackFrames(ctx, err, stack) {
         const frames = StringPrototypeSplit(stack, "\n");
         let cause;
@@ -2469,6 +2470,5 @@ ${indentation}  `)} ${braces[1]}`;
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeInspect as default
 };

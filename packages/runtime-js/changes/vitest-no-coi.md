@@ -1,0 +1,1 @@
+- `v8.setFlagsFromString` refuses by name: `NotImplementedError('v8.setFlagsFromString')`, after Node's check of the argument. It was missing, so Vitest 5 with `--pool=vmForks` ended with `v8.setFlagsFromString is not a function`.
