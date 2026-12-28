@@ -1,6 +1,7 @@
 import type { ProcessExit } from '@riftydev/shell';
 import type { TerminalSignal } from '../glue/pty-protocol.ts';
 import { ClosedHandleError, ProjectBusyError, ProjectRunExitedBeforeReadyError } from './errors.ts';
+import type { PreviewHandle } from './preview-readiness.ts';
 import type { ProjectContentController } from './project-content.ts';
 import type { ProjectDocuments } from './project-documents.ts';
 import type { ProjectFiles } from './project-files.ts';
@@ -24,6 +25,7 @@ export interface ProjectRuntime<TReady> {
 
 export interface ProjectRun<TReady> {
   readonly terminal: ProjectTerminal;
+  /** Of a project with servers: the first port proved to answer, a page or not ({@link ProjectSession.previews}). */
   readonly ready: Promise<TReady>;
   readonly exited: Promise<ProcessExit>;
   /** A terminal's key, as {@link ProjectTerminalRun.signal}. */
@@ -32,11 +34,22 @@ export interface ProjectRun<TReady> {
   close(): Promise<ProcessExit>;
 }
 
+/**
+ * The open ports of the project's programs, lowest first within a process. The session's close gives the
+ * listeners an empty list, if one was open; both calls then throw {@link ClosedHandleError}.
+ */
+export interface ProjectPreviews {
+  snapshot(): readonly PreviewHandle[];
+  /** Calls `listener` with the list at once and at each change. */
+  subscribe(listener: (previews: readonly PreviewHandle[]) => void): () => void;
+}
+
 export interface ProjectSession<TReady> {
   readonly files: ProjectFiles;
   readonly documents: ProjectDocuments;
   run(): ProjectRun<TReady>;
   readonly terminals: { open(): ProjectTerminal };
+  readonly previews: ProjectPreviews;
   close(): Promise<void>;
 }
 
@@ -79,10 +92,11 @@ export function createProjectSession<TReady>(_options: {
   readonly runtime: ProjectRuntime<TReady>;
   readonly terminal: ProjectTerminal;
   readonly createTerminal: () => ProjectTerminal;
+  readonly previews: ProjectPreviews;
   /** Physical owner teardown, admitted only after synchronous content preflight. */
   readonly closeOwner?: () => Promise<void>;
 }): ProjectSession<TReady> {
-  const { content, runtime, terminal, createTerminal, closeOwner } = _options;
+  const { content, runtime, terminal, createTerminal, previews, closeOwner } = _options;
   const terminals: ProjectTerminal[] = [terminal];
   let runClaimed = false;
   let activeRun: ProjectRun<TReady> | null = null;
@@ -116,6 +130,7 @@ export function createProjectSession<TReady>(_options: {
   const session: ProjectSession<TReady> = {
     files: content.files,
     documents: content.documents,
+    previews,
 
     run() {
       assertOpen();
