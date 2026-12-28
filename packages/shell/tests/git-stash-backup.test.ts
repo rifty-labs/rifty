@@ -139,7 +139,8 @@ it('two shells store at once without losing either entry or the previous stash',
   expect(lines.sort()).toEqual([one, two].sort());
 });
 
-/** Git 2.56 reserves status 1 for merge conflicts. Rifty follows Git 2.53. */
+/** Where stash refuses, git 2.56 answers 128 and keeps 1 for merge conflicts. Rifty's codes there are
+ * still those of git 2.53 (backlog `shell/git-2-56-answers`). */
 const refusal = older ? 1 : 128;
 function sameRefusal({ git, rifty }: Awaited<ReturnType<typeof both>>) {
   expect(git.code).toBe(refusal);

@@ -19,7 +19,7 @@ The same commands in the same repositories, only what differed. rifty was run on
 | Command | git 2.53.0 | git 2.56.1 |
 |---|---|---|
 | `status -h`, `commit -h`, `merge -h` | exit 129 | exit 0 |
-| `stash` refuses: `pop` over a changed file, `pop` and `drop` with nothing stashed, `store` and `apply` of an unknown id, `--index` that does not apply | exit 1; rifty too | exit 128; a merge conflict stays 1 |
+| `stash` refuses: `pop` over a changed file, `pop` and `drop` with nothing stashed, `store` and `apply` of an unknown id, `--index` that does not apply | exit 1; for now rifty too | exit 128; a merge conflict stays 1 |
 | `config x.y=z` | `error: invalid key: x.y=z`, 1 | `error: missing value to set to the variable 'x.y=z'` and a hint, 129 |
 | `diff -U-1` | 0 | `error: --unified expects a non-negative integer`, 129 |
 | `push origin/main` | `'origin/main' does not appear to be a git repository` | `'origin/main' is not a valid push target` and a hint, both 128 |
