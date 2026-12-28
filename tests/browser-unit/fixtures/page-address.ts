@@ -368,6 +368,25 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       "addEventListener('submit', (event) => event.stopPropagation(), true); form('<button>b</button>').requestSubmit()",
       'POST /wrong',
     ],
+    // For the click alone.
+    [
+      `${link} link.onclick = () => { link.href = '/late'; setTimeout(() => { link.href = '/c'; }); }; link.click()`,
+      'GET /late',
+    ],
+    // A script in what is written runs before the write returns.
+    ["wrote(open(''), '<p>wait<script>location.href = \"/pay\"</script>')", 'GET /pay'],
+    ["wrote(open(''), '<a href=/pay>p</a><script>document.links[0].click()</script>')", 'GET /pay'],
+    // Without a body the browser tells of no `beforeunload`.
+    ["wrote(open(''), '<script>location.href = \"/pay\"</script>')", 'GET /pay'],
+    // A module's own write does nothing: the page stays as it is.
+    [
+      'wrote(open(\'\'), \'<p>kept<script type=module>document.write("lost"); if (document.body.textContent.startsWith("kept")) location.href = "/pay"</script>\').document.close()',
+      'GET /pay',
+    ],
+    [
+      "const win = wrote(open(''), '<p>one'); wrote(win, '<p>two'); if (win.document.body.textContent !== 'onetwo') throw win.close(); win.document.close(); setTimeout(() => wrote(win, '<script>location.href = \"/pay\"</script>'), 100)",
+      'GET /pay',
+    ],
     // Fake clocks (sinon, Cypress): one that never fires, one the program moves an hour on.
     [
       `const native = setTimeout; window.setTimeout = () => 0; ${link} link.onclick = () => { link.href = '/late'; native(() => { link.href = '/blank'; }); }; link.click()`,
@@ -497,6 +516,62 @@ export async function proveFormsAtOnce(page: Page, url: string): Promise<void> {
         .toEqual([server(0), server(1)]);
       for (const popup of opened()) await popup.close();
     }
+}
+
+/** What the program did once, or never, is no evidence for the host's next page. */
+export async function proveEvidenceIsSpent(page: Page, url: string): Promise<void> {
+  const host = new URL(page.url()).pathname;
+  const isHost = (target: Frame | Page) =>
+    target.evaluate(() => document.querySelector('main') !== null).catch(() => null);
+  const soft = expect.configure({ soft: true });
+  const popupOf = async (source: string) => {
+    const opened = page.context().waitForEvent('page');
+    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${FORM} ${source}`);
+    return opened;
+  };
+
+  // The page of a window it opened: what is done there is that page's.
+  for (const [way, source] of [
+    ['open(url)', "open('/opened')"],
+    ['open(), then sent', "open('').location.href = '/opened'"],
+  ] as const) {
+    const popup = await popupOf(source);
+    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: '/opened' });
+    await act(
+      popup,
+      `document.body.append(Object.assign(document.createElement('a'), { id: 'away', href: '${host}?away' })); document.querySelector('#away').click()`,
+    );
+    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: `${host}?away` });
+    soft(await isHost(await openFrame(page, `${host}?away`, 'own')), way).toBe(true);
+    await popup.close();
+  }
+
+  // It goes nowhere.
+  const program = await openFrame(page, `${url}a`, 'program');
+  await program.evaluate((host) => {
+    history.replaceState(null, '', host);
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.innerHTML = '<form method="dialog"><button>close</button></form>';
+    dialog.showModal();
+    dialog.querySelector('button')?.click();
+  }, host);
+  for (const query of ['?one', '?two'])
+    soft(await isHost(await openFrame(page, host + query, 'own')), `dialog ${query}`).toBe(true);
+
+  // One form of a blank window, while its answer is awaited.
+  const waiting = await popupOf(
+    "wrote(open(''), '<form method=post action=/held></form>').document.forms[0].submit()",
+  );
+  const ask = (path: string) =>
+    frameOf(page, 'program').evaluate(async (path) => (await fetch(path)).text(), path);
+  await ask('/arrived');
+  const opened = page.context().waitForEvent('page');
+  await page.evaluate((url) => void window.open(url), `${host}?other`);
+  const own = await opened;
+  await soft.poll(() => isHost(own), { message: 'a written form' }).toBe(true);
+  await own.close();
+  await ask('/release');
+  await waiting.close();
 }
 
 /**

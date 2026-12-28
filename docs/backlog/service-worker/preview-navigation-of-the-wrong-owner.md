@@ -15,7 +15,12 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
 
 1. The program's navigation goes to the host (it did not before ADR-0690):
    a form with a `target`, or a blank `iframe` sent elsewhere, in a shadow root the HTML itself makes
-   (`<template shadowrootmode>`): the page listens in the roots `attachShadow` makes. By reading.
+   (`<template shadowrootmode>`), or one cloned from `attachShadow({ clonable: true })`: the page listens in
+   the roots `attachShadow` makes. By reading;
+   - a window or frame written into and left open (`document.write('<script>…</script>')`, no `close()`, no text yet)
+   that a timer or a `<meta http-equiv="refresh">` sends on: no `body`, so Chromium fires no `beforeunload` (run);
+   - a script inside a second write to a finished window that has a module script: the page's listeners come back
+   only when the write returns.
 2. The host's navigation goes to the program, at exactly the same address:
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
    - a cancelled `click()` of a detached link, then the same;
