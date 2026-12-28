@@ -41,6 +41,11 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 // addExports: subpath exports to add to the dev exports map before deriving.
 // dropExports: dev-only subpaths to exclude from the published exports.
 const SPEC = {
+  '@riftydev/react': {
+    dir: 'packages/react',
+    sideEffects: false,
+    keywords: ['react', 'workbench', 'live-preview'],
+  },
   '@riftydev/agent': {
     dir: 'packages/agent',
     sideEffects: false,

@@ -11,6 +11,7 @@ import {
   installProcessFederation,
   readRootProcessSnapshot,
 } from '../src/process-manager.ts';
+import { signalBit } from '../src/process-signals.ts';
 import {
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
@@ -1131,6 +1132,51 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
       }),
     ).toEqual({ ok: true, value: null });
     await vi.waitFor(() => expect(owner.signalCode).toBe('SIGTERM'));
+  });
+
+  it('tells the kernel above what its listener takes, and that it has none', async () => {
+    const masks: unknown[] = [];
+    let pid = 6;
+    publishJsonKernelSyncApi({
+      call(method, payload) {
+        if (method === 'process.caught-signals') masks.push((payload as { mask: number }).mask);
+        return method === 'process.reserve' ? ++pid : null;
+      },
+    });
+    const manager = new ProcessManager();
+    const got: string[] = [];
+    const start = () => {
+      let io!: ProcessIO;
+      const child = manager.spawn(
+        'sh',
+        (own) => {
+          io = own;
+          return new Promise<void>((resolve) =>
+            own.signal.addEventListener('abort', () => resolve()),
+          );
+        },
+        1,
+        { federated: true },
+      );
+      return { child, listen: (on: boolean) => io.onSignal(on ? take : undefined, 'SIGINT') };
+    };
+    const take = (signal: string) => got.push(signal) > 0;
+    const [quiet, back] = [start(), start()];
+    await Promise.resolve();
+    for (const on of [true, false]) quiet.listen(on);
+    for (const on of [false, true]) back.listen(on);
+    const int = signalBit('SIGINT');
+    expect(masks).toEqual([int, 0, 0, int]);
+    for (const { child } of [quiet, back]) child.signalTree('SIGINT');
+    expect([quiet.child.signalCode, back.child.signalCode, got]).toEqual([
+      'SIGINT',
+      null,
+      ['SIGINT'],
+    ]);
+    // It listens for SIGINT alone.
+    back.child.signalTree('SIGTERM');
+    expect([back.child.signalCode, got]).toEqual(['SIGTERM', ['SIGINT']]);
+    await vi.waitFor(() => expect(manager.list()).toEqual([]));
   });
 
   it('fails loud but still retires a terminal owner whose upstream settle fails', async () => {

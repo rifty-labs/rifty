@@ -80,6 +80,56 @@ export async function stopServiceWorker(page: Page): Promise<void> {
   await session.detach();
 }
 
+/**
+ * Before any page of a program was open: the SW starts again and a frame asks for a port that the
+ * host, naming its ports one by one, has not named yet (#1831).
+ */
+export async function proveRestartedWorkerWaits(
+  page: Page,
+  url: string,
+  otherUrl: string,
+): Promise<void> {
+  // Held from before the stop: whichever frame starts the SW again, it is not the other port's.
+  const holding = await page.evaluateHandle(
+    ([port, otherPort]) => {
+      const send = ServiceWorker.prototype.postMessage;
+      const held: (() => void)[] = [];
+      let onName = (): void => {};
+      ServiceWorker.prototype.postMessage = function (this: ServiceWorker, ...frame: unknown[]) {
+        const { type, ports } = frame[0] as { type?: string; ports?: number[] };
+        const names = type === 'rifty:preview:ready' ? ports?.[0] : undefined;
+        const go = (): void => Reflect.apply(send, this, frame);
+        if (names === otherPort) {
+          held.push(go);
+          return;
+        }
+        go();
+        if (names === port) onName();
+      } as typeof send;
+      return {
+        named: () =>
+          new Promise<void>((resolve) => {
+            onName = resolve;
+          }),
+        letGo() {
+          ServiceWorker.prototype.postMessage = send;
+          for (const go of held) go();
+        },
+      };
+    },
+    [url, otherUrl].map((at) => Number(/(\d+)\/$/.exec(at)?.[1])),
+  );
+  await stopServiceWorker(page);
+  await holding.evaluate((holding) => holding.named());
+  const opened = openFrame(page, otherUrl, 'other');
+  // After the frame is in: time for it to ask. The answer that nobody serves the port takes 1 ms.
+  await holding.evaluate((holding) => void setTimeout(() => holding.letGo(), 250));
+  expect(await seen(await opened)).toEqual({
+    seen: '3000 GET /',
+    at: '/',
+  });
+}
+
 export async function proveNavigations(page: Page, url: string): Promise<void> {
   const steps: readonly [act: string, seen: string, at: string][] = [
     ['location.reload()', '5173 GET /a/b?q=1', '/a/b?q=1#h'],
@@ -195,6 +245,57 @@ export async function proveFramesAndWorkers(
     });
     await expect.poll(() => shown(page, 'late')).toEqual({ seen: '5173 GET /late', at: '/late' });
   }
+}
+
+/** A blank window that leaves tells no address: it is evidence for one navigation, and none for a frame its `src` names. */
+export async function proveFramesAtOnce(page: Page, url: string): Promise<void> {
+  const add = `const add = (name, src) => {
+    const made = Object.assign(document.createElement('iframe'), { name });
+    if (src !== undefined) made.src = src;
+    return document.body.appendChild(made);
+  };`;
+  const cases: readonly [act: string, at: Record<string, string>][] = [
+    // One leaves a blank window and has a `src`, one has a `src` alone, one such a window alone.
+    [
+      "const given = add('given'), sent = add('sent'); given.src = '/given'; add('added', '/added'); sent.contentWindow.location.replace('/sent')",
+      { given: '/given', added: '/added', sent: '/sent' },
+    ],
+    // An empty `src`, or one of spaces, reads as the page's own address.
+    ...['', ' \\n'].map((src): [string, Record<string, string>] => [
+      `const sent = add('sent', '${src}'); add('added', location.pathname); sent.contentWindow.location.replace('/sent')`,
+      { added: '/a', sent: '/sent' },
+    ]),
+    [
+      "const turned = add('turned'); turned.src = '/first'; turned.contentWindow.location.replace('/second')",
+      { turned: '/second' },
+    ],
+    [
+      "document.body.append(Object.assign(document.createElement('form'), { name: 'querySelectorAll' })); add('sent').contentWindow.location.replace('/sent')",
+      { sent: '/sent' },
+    ],
+  ];
+  for (const [source, frames] of cases) {
+    await act(await openFrame(page, `${url}a`, 'program'), `${add} ${source}`);
+    const names = Object.keys(frames);
+    await expect
+      .configure({ soft: true })
+      .poll(() => Promise.all(names.map((name) => shown(page, name))), { message: source })
+      .toEqual(Object.values(frames).map((at) => ({ seen: `5173 GET ${at}`, at })));
+  }
+}
+
+/** A blank frame for each click on "save", which stays blank: no evidence for the next frame of the host. */
+export async function proveSavedFileClaimsNothing(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, url, 'program');
+  for (let click = 0; click < 2; click++) {
+    const saved = page.waitForEvent('download');
+    await frame.evaluate(() => {
+      document.body.appendChild(document.createElement('iframe')).src = '/file';
+    });
+    await (await saved).cancel();
+  }
+  const own = await openFrame(page, `${new URL(page.url()).pathname}?own`, 'own');
+  expect(await own.evaluate(() => document.querySelector('main') !== null)).toBe(true);
 }
 
 export async function provePopups(page: Page, url: string): Promise<void> {
@@ -787,3 +888,32 @@ export const REACT_ROUTER = {
 };
 const NEXT_ABOUT = 'path /about live about';
 export const NEXT = { home: 'path / live about', clicked: NEXT_ABOUT, about: NEXT_ABOUT };
+
+/** A server that compares `Origin` with its own address takes its page's form, and its `fetch`. */
+export async function proveForms(
+  page: Page,
+  url: string,
+  sends: readonly ('click' | 'submit')[],
+): Promise<void> {
+  const program = page.frameLocator('[name=program]');
+  await openFrame(page, url, 'program');
+  for (const send of sends) {
+    if (send === 'click') {
+      await program.locator('[name=word]').fill(send);
+      await program.locator('button').click();
+    } else {
+      // The form as the server wrote it: a click before the page's scripts run.
+      await act(
+        frameOf(page, 'program'),
+        `fetch('').then((answer) => answer.text()).then((html) => {
+          const [form] = new DOMParser().parseFromString(html, 'text/html').forms;
+          form.elements.word.value = 'submit';
+          document.body.append(form);
+          form.submit();
+        })`,
+      );
+    }
+    // The first: Next streams a page's content beside its shell and puts it in a moment later.
+    await expect(program.locator('h1').first()).toHaveText(`said ${send}`, { timeout: 30_000 });
+  }
+}

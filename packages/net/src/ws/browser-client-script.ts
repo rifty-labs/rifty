@@ -52,37 +52,68 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   function page() {
     return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
   }
-  if (scope.__riftyWebSocketBridgeInstalled) return;
-  Object.defineProperty(scope, '__riftyWebSocketBridgeInstalled', { value: true });
-  var NativeWebSocket = scope.WebSocket;
+  var previewPort = ${previewPort};
+  // Chromium keeps the window of an empty document for the next one: that one is only watched. A page of
+  // another port takes the window over from the bridge its parent or opener put there.
+  var before = scope.__riftyWebSocketBridgeInstalled;
+  if (before && before.port === previewPort) return before();
+  var natives = before ? before.natives : {
+    WebSocket: scope.WebSocket,
+    Worker: scope.Worker,
+    SharedWorker: scope.SharedWorker,
+    open: scope.open,
+    revokeObjectURL: URL.revokeObjectURL
+  };
+  // The document this was last told of. Another one that gets the window of an empty one, of a server:
+  // its policy refused the script, so it has what the browser gives, not the bridge of the page before.
+  var shown = scope.document;
+  var define = (name, how) => Object.defineProperty(scope, name, { configurable: true, ...how });
+  var served = () => /^http/.test(scope.location.protocol);
+  function give(name, ours) {
+    var set = (value) => define(name, { writable: true, value });
+    if (!shown || served()) return set(ours);
+    var get = () => scope.document !== shown && served() ? natives[name] : ours;
+    define(name, { get, set });
+  }
+  watch.port = previewPort;
+  watch.natives = natives;
+  define('__riftyWebSocketBridgeInstalled', { value: watch });
+  var NativeWebSocket = natives.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
   // realm-life.ts, for this page.
   var realm = Math.random().toString(36).slice(2);
   var held = null;
+  // Chromium refuses a lock it grants while a debugger pauses the page, as Playwright does at each window
+  // a page opens. No timer runs in the pause: the next one is after it. Any other refusal is final:
+  // the promise gives nothing.
+  function lock(...request) {
+    return navigator.locks.request(...request).catch((error) => {
+      // Its text alone tells it: 'The provided callback is no longer runnable.'
+      if (/runnable/.test(error))
+        return new Promise((over) => setTimeout(over)).then(() => lock(...request));
+    });
+  }
+  var REALM = ${JSON.stringify(REALM_LOCK_PREFIX)};
   function holdRealm() {
-    if (!held) held = new Promise((resolve, reject) => {
-      navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + realm, () => {
+    return held ??= new Promise((resolve, reject) => {
+      lock(REALM + realm, () => {
         resolve();
         return new Promise(() => {});
-      }).catch(reject);
+      }).then(reject);
     });
-    return held;
-  }
-  function listens(name) {
-    return navigator.locks.request(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
   }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
-  var previewPort = ${previewPort};
   var previewPath = ${JSON.stringify(previewPath)};
   var eventPrefix = ${JSON.stringify(eventPrefix)};
   var openFlag = ${JSON.stringify(openFlag)};
   var lastMessageFlag = ${JSON.stringify(lastMessageFlag)};
+  var notMade = "Failed to construct 'WebSocket': The ";
   function toWsUrl(raw) {
     var url;
     try {
       url = new URL(String(raw), baseUrl());
     } catch (_) {
-      throw makeDomException("Failed to construct 'WebSocket': The URL '" + raw + "' is invalid.", 'SyntaxError');
+      throw makeDomException(notMade + "URL '" + raw + "' is invalid.", 'SyntaxError');
     }
     if (url.protocol === 'http:') url.protocol = 'ws:';
     if (url.protocol === 'https:') url.protocol = 'wss:';
@@ -177,10 +208,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     var seen = Object.create(null);
     function add(protocol) {
       if (typeof protocol !== 'string' || !isValidProtocolToken(protocol)) {
-        throw makeDomException("Failed to construct 'WebSocket': The subprotocol '" + String(protocol) + "' is invalid.", 'SyntaxError');
+        throw makeDomException(notMade + "subprotocol '" + String(protocol) + "' is invalid.", 'SyntaxError');
       }
       if (seen[protocol]) {
-        throw makeDomException("Failed to construct 'WebSocket': The subprotocol '" + protocol + "' is duplicated.", 'SyntaxError');
+        throw makeDomException(notMade + "subprotocol '" + protocol + "' is duplicated.", 'SyntaxError');
       }
       seen[protocol] = true;
       return protocol;
@@ -295,6 +326,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       scope.dispatchEvent(new CustomEvent(eventName, { detail: detail }));
     } catch (_) {}
   }
+  var states = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 };
   class RiftyBridgeWebSocket extends EventTarget {
     constructor(rawUrl, protocols) {
       super();
@@ -312,10 +344,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.extensions = '';
       this.binaryType = 'blob';
       this.bufferedAmount = 0;
-      this.CONNECTING = RiftyBridgeWebSocket.CONNECTING;
-      this.OPEN = RiftyBridgeWebSocket.OPEN;
-      this.CLOSING = RiftyBridgeWebSocket.CLOSING;
-      this.CLOSED = RiftyBridgeWebSocket.CLOSED;
+      Object.assign(this, states);
       this.readyState = RiftyBridgeWebSocket.CONNECTING;
       this.onopen = null;
       this.onmessage = null;
@@ -352,7 +381,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         channel.addEventListener('message', this.__onMessage);
         this.__channels.push(channel);
       }
+      // The lock may come late: given up by then, the socket is nobody's.
       holdRealm().then(() => {
+        if (this.readyState) return;
         for (var j = 0; j < this.__channels.length; j++) {
           this.__channels[j].postMessage({
             type: 'open',
@@ -363,14 +394,15 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             realm: realm
           });
         }
-      });
-      this.__ask(names[names.length - 1]);
+        // Not before: a server refuses a socket it is asked of and has not heard of.
+        this.__ask(names[names.length - 1]);
+      }, () => this.__lost());
     }
     // The lock tells whether a server is there, not the clock: one that computes is waited for.
     __ask(name) {
       this.__connectTimer = setTimeout(async () => {
-        var there = await listens(name);
-        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING || this.__accepted) return;
+        var there = await lock(name, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
+        if (this.readyState || this.__accepted) return;
         if (!there) return this.__lost();
         for (var i = 0; i < this.__channels.length; i++)
           this.__channels[i].postMessage({ type: 'probe', cid: this.__cid });
@@ -406,9 +438,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         this.__accepted = true;
         clearTimeout(this.__connectTimer);
         // Its process died: the lock goes with it.
-        navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + f.realm, { signal: this.__over.signal }, () => {
+        lock(REALM + f.realm, { signal: this.__over.signal }, () => {
           setTimeout(() => this.__lost(), ${LAST_FRAMES_MS});
-        }).catch(() => {});
+        });
         return;
       }
       if (f.type === 'open-ack' && this.readyState === RiftyBridgeWebSocket.CONNECTING) {
@@ -459,10 +491,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         reason = reason === undefined ? '' : String(reason);
         validateCloseParams(code, reason);
       }
-      if (
-        this.readyState === RiftyBridgeWebSocket.CLOSED ||
-        this.readyState === RiftyBridgeWebSocket.CLOSING
-      ) return;
+      if (this.readyState > RiftyBridgeWebSocket.OPEN) return;
       this.readyState = RiftyBridgeWebSocket.CLOSING;
       var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
       for (var i = 0; i < targets.length; i++) {
@@ -499,11 +528,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__sendPumping = false;
     }
   }
-  RiftyBridgeWebSocket.CONNECTING = NativeWebSocket ? NativeWebSocket.CONNECTING : 0;
-  RiftyBridgeWebSocket.OPEN = NativeWebSocket ? NativeWebSocket.OPEN : 1;
-  RiftyBridgeWebSocket.CLOSING = NativeWebSocket ? NativeWebSocket.CLOSING : 2;
-  RiftyBridgeWebSocket.CLOSED = NativeWebSocket ? NativeWebSocket.CLOSED : 3;
-  scope.WebSocket = RiftyBridgeWebSocket;
+  Object.assign(RiftyBridgeWebSocket, states);
+  give('WebSocket', RiftyBridgeWebSocket);
 
   // A Worker made from a blob whose text names WebSocket runs this first (Vite waits for its server in
   // one): a load before the program's text, so it stays one script with its lines. Any other Worker is
@@ -514,7 +540,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var sendRequest = Request && Request.prototype.send;
   var bridgeUrl;
   var makeUrl = URL.createObjectURL;
-  var dropUrl = URL.revokeObjectURL;
+  var dropUrl = natives.revokeObjectURL;
   // By kind and the program's address: ours, dropped with it. Kept after that: a SharedWorker still
   // answers at it.
   var made = new Map();
@@ -585,19 +611,82 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       });
     }
   };
-  Object.defineProperty(scope, '__riftyBlobWorkers', { value: blobWorkers });
+  give('__riftyBlobWorkers', blobWorkers);
   ['Worker', 'SharedWorker'].forEach(function (name) {
-    var Native = scope[name];
+    var Native = natives[name];
     if (!Native) return;
-    scope[name] = Native.prototype.constructor = new Proxy(Native, {
+    give(name, Native.prototype.constructor = new Proxy(Native, {
       construct: function (target, args, newTarget) {
         // Not a TrustedScriptURL: a string of ours is none.
         var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
-        if (/^blob:/i.test(url))
+        if (/^blob:/i.test(url)) {
           args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
+          // The Service Worker asks whose a Worker is (preview-address-script.ts), also long after its address
+          // was revoked, and nobody tells when it ends: 65 characters a Worker, until the page goes.
+          blobWorkers[args[0].split('#')[0]] = 1;
+        }
         return Reflect.construct(target, args, newTarget);
       }
-    });
+    }));
   });
+  // A document the page makes itself ('about:blank', 'srcdoc', 'blob:', 'document.write') comes from no
+  // server: its parent or opener puts this script in, before any of its own.
+  var listen = EventTarget.prototype.addEventListener;
+  var observer;
+  var tried = new WeakSet();
+  function enter(win) {
+    // What cannot be read is another site's.
+    try {
+      var doc = win.document;
+      listen.call(win, 'pagehide', left);
+      if (!/^(about|blob):$/.test(win.location.protocol)) return;
+      if (win.__riftyWebSocketBridgeInstalled) return win.__riftyWebSocketBridgeInstalled();
+      var box = win.frameElement && win.frameElement.getAttribute('sandbox');
+      // Runs no script, and says so in the console.
+      if (typeof box === 'string' && !/allow-scripts/i.test(box)) return;
+      // Once: the page's policy or Trusted Types may refuse it, and tell the page and the console each time.
+      if (tried.has(doc)) return;
+      tried.add(doc);
+      var script = doc.createElementNS('http://www.w3.org/1999/xhtml', 'script');
+      script.textContent = '(' + install + ')();';
+      (doc.head || doc.documentElement || doc).append(script);
+      script.remove();
+    } catch (_) {}
+  }
+  // The next document is there one task later, and none of its scripts has run.
+  function left(event) {
+    var win = event.currentTarget;
+    var next = new MessageChannel();
+    next.port1.onmessage = function () {
+      next.port1.close();
+      enter(win);
+    };
+    next.port2.postMessage(0);
+  }
+  // An empty frame's comes at once, while the page still adds it.
+  function loaded(event) {
+    if (event.target.contentWindow) enter(event.target.contentWindow);
+  }
+  function look() {
+    // By index: a page may have a 'length' of its own, and its nodes are many.
+    for (var i = 0; scope[i]; i++) enter(scope[i]);
+  }
+  // Again for a window's next document, and after 'document.open()', which takes the listener off.
+  function watch() {
+    if (!scope.document) return;
+    shown = scope.document;
+    listen.call(scope.document, 'load', loaded, true);
+    observer = observer || new MutationObserver(look);
+    observer.observe(scope.document, { childList: true, subtree: true });
+    look();
+  }
+  watch();
+  if (scope.document) give('open', new Proxy(natives.open, {
+    apply: function (target, self, args) {
+      var win = Reflect.apply(target, self, args);
+      if (win) enter(win);
+      return win;
+    }
+  }));
 })();`;
 }

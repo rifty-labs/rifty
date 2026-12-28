@@ -145,6 +145,12 @@ export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
 /** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
+/**
+ * Page → SW: the fragment of a request whose answer is saved, not shown. Behind it is the path to
+ * ask for, and the request's own path ends in the link's name: the browser names the file by it. A
+ * link without a name: nothing behind it.
+ */
+export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
 
 export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */
@@ -152,6 +158,8 @@ export interface PreviewOpenerQuestion {
     readonly url: string;
     readonly newWindow: boolean;
   } | null;
-  /** The `about:` address of the document the request came from: have yours there claim themselves first. */
+  /** The `about:` or `blob:` address of who asks: have your children there claim themselves first. */
   readonly nameless: string | null;
+  /** Is this your address? Then the navigation it refers from is taken for yours; nothing else is asked. */
+  readonly at?: string;
 }

@@ -204,6 +204,7 @@ export function mountToolchainPreview(port: number, ownerToken: string): Toolcha
         method: request.method,
         headers: request.headers,
         body: request.body ?? null,
+        browser: request.browser,
       });
       const transportError = getPreviewTransportError(response);
       return {

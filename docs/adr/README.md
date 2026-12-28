@@ -529,6 +529,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 | 0650 | Rifty npm first, the original npm answers the rest |
+| 0679 | Headless React views over one Workbench project |
 | 0691 | A program of startBin that ends itself ends its Worker with an exit code |
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
@@ -748,6 +749,7 @@ superseded.
 | 0017 A-025 deferral clause | 0147 | cross-realm WebSocket reachability shipped; M12 still owns streaming/backpressure |
 | 0017 cross-realm HTTP response streaming deferral | 0688 | the preview streams over ADR-0676's exchange |
 | 0043 D2 preview frames; 0048; 0183 | 0688 | one exchange for the processes and the page; `ownsPort` in place of the scope |
+| 0123 Worker owners; 0125 port-aware default, `null` → the only Worker; 0097 copied top-level → Worker; 0043 A-023 | 0123 note 2026-12-27 | no Worker owns a preview port; windows only |
 | 0671 §1 the owner Worker makes the table | 0688 | the page makes it, before it starts the owner |
 | 0017 A-024 raw TCP clause | 0017 note 2026-06-18 | raw OS TCP is a final browser ceiling; connect APIs throw directed `NotImplementedError`s |
 | 0015 preview1 redirect / `esbuildShimFiles` consolidation clauses | 0316 / note 2026-07-24 | registry remains the substitution owner; catalog-owned esbuild-wasm recipe replaces the legacy esbuild carriers |

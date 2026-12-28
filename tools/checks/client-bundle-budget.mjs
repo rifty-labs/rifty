@@ -88,7 +88,10 @@
  */
 export const CLIENT_BUNDLE_BUDGETS = {
   main: { min: 76_000, gzip: 26_000 },
-  sw: { min: 27_000, gzip: 10_000 },
+  // 2026-12-27, gzip 10_000 → 9_300 (the manager's decision): the Worker owner of a preview port is gone
+  // (ADR-0123 note). Packed 21716/8433 (probe 52130044347). Room for the preview's HTTP `Origin`, cookies and
+  // page script: about 600 gzip by estimate. min stays: ×1.5 of the recorded evidence is 26009.
+  sw: { min: 27_000, gzip: 9_300 },
   generic: { min: 1_628_000, gzip: 511_000 },
   toolchain: { min: 720_000, gzip: 226_000 },
 };

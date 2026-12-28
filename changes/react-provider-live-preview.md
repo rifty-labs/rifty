@@ -1,0 +1,1 @@
+- Embed Vite in a React host with the new `@riftydev/react` package and private example app.

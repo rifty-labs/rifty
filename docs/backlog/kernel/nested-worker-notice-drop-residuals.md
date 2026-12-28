@@ -18,6 +18,11 @@ standalone repro: ADR-0548 §Context, `reference/nested-worker-notice-drop-repro
 Closed: a Workbench close over a live run, alone or after a project close. The owner's end waits
 250 ms after the last Worker it ended (ADR-0548 Correction 2026-12-25, #1572).
 
+The published support child now posts its result and stays alive until the page terminates the
+probe. Neither Worker initiates child shutdown. Chromium 148, packed React host, child response
+delayed 150 ms, install 404: 2/8 pages kept `support-worker.js` past 30 s before, 0/48 after
+(no dedicated Worker targets or renderer DedicatedWorker threads before page close).
+
 Left:
 - A Workbench owner child whose end takes longer than 250 ms after `terminate()` (a busy shutdown
   spends them); a Worker ended after the last read, in the entry's drain before `self.close()`; a
@@ -26,7 +31,8 @@ Left:
 - Never seen in a test: the no-COI owner ends a child (`no-coi-child-host.ts`), and the page ends the
   owner right after: sandbox dispose, a retired realm (ADR-0581). The shape root children always had.
   The toolchain owner (`runtime-js/src/host.ts`) is a second call site; `endWorkbenchOwner` misses it.
-- `support-worker.ts` ends its child, then `check-sandbox-support.ts` ends it.
+- A support child that exits independently (failed script load or an old self-closing asset)
+  can still race the page ending the probe. The successful reply test covers matched assets.
 
 Measured for #1230 (Chromium 148, page → owner → P → C, 40 each): P terminates C, the owner ends P:
 4 kept with P idle, 34 with P busy 5 ms; C left to P's end 1, C closing itself 5 of 80; C created and

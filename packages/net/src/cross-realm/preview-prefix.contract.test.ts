@@ -275,7 +275,7 @@ describe('configured preview prefix — HTML injection and real preview transpor
   });
 
   it.each(['Request', 'dispatchStruct'] as const)(
-    'carries prefix metadata via %s without changing guest URL or headers',
+    'carries prefix metadata via %s without changing the guest URL or its own headers',
     async (entrypoint) => {
       const port = entrypoint === 'Request' ? 19310 : 19311;
       const previewPrefix = '/sandbox/p/';
@@ -310,17 +310,40 @@ describe('configured preview prefix — HTML injection and real preview transpor
       const response =
         entrypoint === 'Request'
           ? await bridge(new Request(url, { method: 'POST', headers, body: payload }))
-          : await bridge.dispatchStruct({ url, method: 'POST', headers, body: payload });
-      const body = await response.text();
-      expect(requests).toEqual([{ url, headers, body: 'guest-body' }]);
+          : await bridge.dispatchStruct({
+              url,
+              method: 'POST',
+              headers,
+              body: payload,
+              browser: { mode: 'navigate', destination: 'iframe' },
+            });
+      // The browser's own, of a request it made (ADR-0702).
+      const told =
+        entrypoint === 'Request'
+          ? headers
+          : {
+              ...headers,
+              'sec-fetch-site': 'none',
+              'sec-fetch-mode': 'navigate',
+              'sec-fetch-dest': 'iframe',
+            };
+      expect(requests).toEqual([{ url, headers: told, body: 'guest-body' }]);
       expect(response.status).toBe(201);
       expect(response.headers.get('x-guest-response')).toBe('preserved');
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      expect(frames[0]).toMatchObject({ url, headers: Object.entries(told) });
+      if (entrypoint === 'Request') {
+        // The page's own `httpGet`: the answer as the server sent it.
+        expect(response.headers.get('content-encoding')).toBe('gzip');
+        const plain = response.body?.pipeThrough(new DecompressionStream('gzip'));
+        expect(await new Response(plain).text()).toBe(html);
+        return;
+      }
+      const body = await response.text();
       expect(response.headers.get('content-encoding')).toBeNull();
       expect(response.headers.get('content-length')).toBeNull();
       expect(body).toContain('<script type="module" src="/src/main.js"></script>');
       expect(injectPreviewWebSocketBridge(body, port, previewPrefix)).toBe(body);
-      await vi.waitFor(() => expect(frames).toHaveLength(1));
-      expect(frames[0]).toMatchObject({ url, headers: Object.entries(headers) });
       await assertGuestSocket({
         script: injectedScript(body),
         page: `http://preview.local:8080${previewPrefix}${port}/`,
