@@ -108,6 +108,8 @@ export interface HookedLoadingSeams {
   ) => ModuleInstance) &
     ModuleTables;
   loadBuiltin(id: string): Record<string, unknown>;
+  /** For the loader itself: the program has not loaded it (`builtin-names.ts`). */
+  ownBuiltin(id: string): Record<string, unknown>;
   /** What `require` answers for a filename it has loaded, else `CJS_CACHE_MISS`. */
   required(filename: string, parent: CjsModule | undefined): unknown;
   /** A fresh CommonJS record of `filename`, loaded by `load`. */
@@ -297,7 +299,7 @@ export function createHookedLoading(
       : readAsNode(path);
   };
   const readAsNode = (path: string): Uint8Array =>
-    (seams.loadBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
+    (seams.ownBuiltin('node:fs') as { readFileSync(path: string): Uint8Array }).readFileSync(path);
 
   const { Module } = seams;
   const defaults: ReadonlySet<string> = new Set(defaultConditions('require'));

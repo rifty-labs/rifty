@@ -35,7 +35,7 @@ link time. That stands for names neither Node nor the object has; the object's o
    off the object as before, so a missing one is `undefined` through `import { x }`, `ns.x`,
    `default.x` and `require(m).x` alike, and a call is the `TypeError` it was. No module changes;
    loud Proxy modules (`cluster`, `sys`, …) give their loud function, as their property does.
-3. **Check.** One ES module program (`packages/workbench/src/node-builtin-names.test-fixture.ts`),
+3. **Check.** One ES module program (`tests/fixtures/node-builtin-names.ts`),
    run by each host over the builtins it ships: workbench's full composition in process, the
    isolate guest (its own `process`, egress, zlib, …) in a sandbox
    (`packages/isolate-host/tests/node-builtin-names.test.ts`). Every module has a generated row;
@@ -83,3 +83,10 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
 
 - 2026-12-27 — §Context: `node:timers` has no `queueMicrotask` any more, as Node's; an extra that still links is
   `isWeakRef` of `node:util/types`. Parity `timers/module-names`.
+- 2026-12-28 — §Decision 2: the loader no longer holds Node's rows (4.4 KB gzip of what a program starts with).
+  `module-loader/builtin-names.ts` lists only the names an object lacks on some host; the object's own are taken
+  at the program's first load of the module, as in Node: a name deleted after it links, one deleted before it or
+  added after it does not (parity `modules/builtin-names-{deleted,thread}`), a failed graph's load too. A listed name always
+  links: the list does not know which host it is on. `process.getBuiltinModule` is no such load. `nodeBuiltinExports` is the tests'. §3's
+  program also runs in a same-realm child and in both browser hosts, whose objects differ
+  (`tests/{browser-unit,no-coi}/builtin-names.spec.ts`): a name missing from the list, or listed and lacking nowhere, reds it.

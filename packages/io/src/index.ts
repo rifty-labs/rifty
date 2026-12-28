@@ -161,8 +161,8 @@ export {
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
-// ADR-0623: per builtin, the names Node 24.16 exports; each links, one rifty lacks as `undefined`.
-export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';
+// ADR-0623: per builtin, the names Node 24.16 exports. The tests' table: no runtime module imports it.
+export { dnsExports, nodeBuiltinExports } from './generated/node-builtin-exports.ts';
 export {
   Readable,
   Writable,

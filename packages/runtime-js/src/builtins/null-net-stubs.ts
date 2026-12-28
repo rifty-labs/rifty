@@ -11,7 +11,7 @@ import {
   admitPool,
   connectHttpTls,
   deferTick,
-  nodeBuiltinExports,
+  dnsExports,
   nodeInternals,
   noteDnsLookup,
   primordials,
@@ -133,7 +133,7 @@ function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R
 /** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
 const failures = Object.fromEntries(
   /NODATA.*CANCELLED/
-    .exec(nodeBuiltinExports.dns as string)![0]
+    .exec(dnsExports)![0]
     .split(' ')
     .map((name) => [name, name === 'EOF' ? name : `E${name}`]),
 );

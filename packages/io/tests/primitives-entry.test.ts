@@ -36,6 +36,7 @@ const PROGRAM_ONLY = [
   'deferTick',
   'deferTickThenPool',
   'delegatesDns',
+  'dnsExports',
   'endSockets',
   'fetchAbsent',
   'fileGetters',
