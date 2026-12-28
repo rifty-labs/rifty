@@ -5,6 +5,7 @@ import { buildSupportAssets, supportAssets } from '../../tools/publishing/build-
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
+import { publishedDevWorkersPlugin } from './build/published-dev-workers-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 
@@ -68,6 +69,8 @@ export default defineConfig({
   customLogger: recordDepOptimize(createLogger()),
   plugins: [
     typescriptCjsNames(),
+    // playwright.no-coi.config.ts sets it.
+    ...(process.env.RIFTY_PUBLISHED_WORKERS === '1' ? [publishedDevWorkersPlugin()] : []),
     // The frontend-build set's service worker: no preview routing (map item 6).
     rifySwPlugin({
       served: {
