@@ -98,8 +98,8 @@ seen = seen.filter(fresh).concat(it);
 const attribute = (node, name) => node ? Element.prototype.getAttribute.call(node, name) : null;
 const addLink = (link, event) => add(() => resolve(attribute(link, 'href'), link), link.ownerDocument, link, event);
 const addForm = (form, event) => {
-const by = event?.submitter ?? form;
-add(() => resolve(attribute(by, 'formaction') || attribute(form, 'action') || form.ownerDocument.URL, form), form.ownerDocument, by, event, form);
+const by = event?.submitter ?? form, says = (name) => attribute(by, 'form' + name) ?? attribute(form, name);
+add(() => /^dialog$/i.test(says('method')) ? undefined : resolve(says('action') || form.ownerDocument.URL, form), form.ownerDocument, by, event, form);
 };
 const leads = (it, url) => known(it).some((to) => to === url || it.form && to?.split('?')[0] === url.split('?')[0]);
 const howOf = (by, form) => form ? [['enctype', attribute(by, 'formenctype') ?? attribute(form, 'enctype')], ['accept-charset', attribute(form, 'accept-charset')], ['target', attribute(by, 'formtarget') ?? attribute(form, 'target')], ['rel', attribute(form, 'rel')]] : ['target', 'rel', 'referrerpolicy'].map((name) => [name, attribute(by, name)]);
