@@ -1,1 +1,0 @@
-- `PREVIEW_TRANSPORT_ERROR_TIMING`: the `Server-Timing` name the Service Worker puts on the preview bridge's own error answers.

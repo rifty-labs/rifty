@@ -23,7 +23,6 @@
  * Manual Reload reuses the warm-up/remount path. File edits are refreshed by the
  * iframe's own HMR client (ADR-0126), not by parent snapshot updates.
  */
-import { PREVIEW_TRANSPORT_ERROR_TIMING } from '@riftydev/io';
 import {
   type Accessor,
   For,
@@ -53,7 +52,7 @@ export interface PreviewPanelTarget {
   readonly frame: HTMLIFrameElement;
 }
 
-// `unreachable` = the route never got an upstream response (dev server down);
+// `unreachable` = the route has not got an upstream response yet (dev server down or busy);
 // `error` = the route responded but the in-page frame has not committed yet. Distinct so
 // the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
@@ -161,18 +160,10 @@ export function PreviewPanel(props: {
 
   // Did the iframe commit a document? An aborted nav stays on `about:blank`; the page's own address
   // has no `/preview/<port>/` (ADR-0690). A thrown SecurityError means it went cross-origin (committed).
-  // The bridge's own 502/503 page is not the server's document.
   function committed(): boolean {
-    const page = frame?.contentWindow;
-    if (previewUrl() === undefined || !page) return false;
+    if (previewUrl() === undefined) return false;
     try {
-      const [navigation] = page.performance.getEntriesByType('navigation');
-      return (
-        page.location.href !== 'about:blank' &&
-        !(navigation as PerformanceNavigationTiming | undefined)?.serverTiming?.some(
-          (timing) => timing.name === PREVIEW_TRANSPORT_ERROR_TIMING,
-        )
-      );
+      return (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank';
     } catch {
       return true;
     }
@@ -205,7 +196,7 @@ export function PreviewPanel(props: {
       currentFrame: () => frame,
       remountFrame,
       committed,
-      late: () => setPhase('error'),
+      late: setPhase,
       armWake: () =>
         new Promise<void>((resolve) => {
           wakeWarmup = resolve;
@@ -215,7 +206,7 @@ export function PreviewPanel(props: {
       serviceWorker: globalThis.navigator?.serviceWorker ?? null,
       previewPrefix: previewPrefixFromUrl(url, entry.port),
     }).then((result) => {
-      if (result !== 'cancelled') setPhase(result);
+      if (result === 'live') setPhase(result);
     });
     onCleanup(() => {
       alive = false;
@@ -316,10 +307,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'error' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">The page has not opened yet</p>
+            <p class="rf-preview__overlay-title">The page has not loaded yet</p>
             <p class="rf-preview__overlay-body">
-              The dev server is running (the route responds), but this page has not come. It shows
-              here when it does; or try{' '}
+              The dev server answers, but this page has not loaded yet. It will appear here when it
+              does. You can also{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>{' '}
@@ -333,10 +324,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'unreachable' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Dev server didn't come up</p>
+            <p class="rf-preview__overlay-title">The dev server has not answered yet</p>
             <p class="rf-preview__overlay-body">
-              The preview route never answered OK on port {port()}. Check the terminal for errors,
-              then{' '}
+              Nothing has come from port {port()}. The page will appear here when it does. Check the
+              terminal for errors, or{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>
@@ -356,9 +347,9 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
     props.phase() === 'live'
       ? 'Preview is live'
       : props.phase() === 'error'
-        ? 'The page has not opened yet'
+        ? 'The page has not loaded yet'
         : props.phase() === 'unreachable'
-          ? 'Preview unavailable — the dev server never answered OK'
+          ? 'The dev server has not answered yet'
           : 'Waiting for the dev server…';
   return (
     <span class="rf-preview__status" data-phase={props.phase()} title={title()}>

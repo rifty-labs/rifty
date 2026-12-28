@@ -406,7 +406,8 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
           let completed503 = 0;
           const observed503Markers: string[] = [];
           try {
-            const phase = await runPreviewFrameWarmup(
+            let late: string | undefined;
+            const ended = await runPreviewFrameWarmup(
               url,
               {
                 fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -432,9 +433,9 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                     wake = resolve;
                   }),
                 fireWake: () => wake?.(),
-                isAlive: () => true,
-                late: () => {
-                  throw new Error('the frame did not commit in time');
+                isAlive: () => late === undefined,
+                late: (phase: string) => {
+                  late = phase;
                 },
                 serviceWorker: navigator.serviceWorker,
               },
@@ -450,7 +451,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
             if (href !== null && href !== 'about:blank')
               await frameSettled(new URL(url, location.href).href);
             return {
-              phase,
+              phase: late ?? ended,
               probes,
               completed503,
               observed503Markers,
@@ -699,7 +700,8 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
             let wake: (() => void) | null = null;
             let probes = 0;
             try {
-              const phase = await runPreviewFrameWarmup(
+              let late: string | undefined;
+              const ended = await runPreviewFrameWarmup(
                 handle.url,
                 {
                   fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => {
@@ -719,9 +721,9 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                       wake = resolve;
                     }),
                   fireWake: () => wake?.(),
-                  isAlive: () => true,
-                  late: () => {
-                    throw new Error('the frame did not commit in time');
+                  isAlive: () => late === undefined,
+                  late: (phase: string) => {
+                    late = phase;
                   },
                   serviceWorker: navigator.serviceWorker,
                 },
@@ -739,7 +741,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
               out.push({
                 port: c.port,
                 readyUrl: handle.url,
-                phase,
+                phase: late ?? ended,
                 probes,
                 iframeText: frame?.contentDocument?.body?.textContent ?? null,
               });
@@ -862,7 +864,8 @@ test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token unde
         let completed503 = 0;
         const observedMarkers: string[] = [];
         try {
-          const phase = await runPreviewFrameWarmup(
+          let late: string | undefined;
+          const ended = await runPreviewFrameWarmup(
             url,
             {
               fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -887,9 +890,9 @@ test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token unde
                   wake = resolve;
                 }),
               fireWake: () => wake?.(),
-              isAlive: () => true,
-              late: () => {
-                throw new Error('the frame did not commit in time');
+              isAlive: () => late === undefined,
+              late: (phase: string) => {
+                late = phase;
               },
               serviceWorker: navigator.serviceWorker,
             },
@@ -906,7 +909,7 @@ test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token unde
             sameController,
             cachedBeforeProbe,
             cachedAfterProbe,
-            phase,
+            phase: late ?? ended,
             completed503,
             observedMarkers,
             href: frame?.contentWindow?.location.href ?? null,

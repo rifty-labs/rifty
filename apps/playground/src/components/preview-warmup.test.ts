@@ -83,20 +83,35 @@ describe('runPreviewWarmup', () => {
     expect(hooks.sleep).not.toHaveBeenCalled();
   });
 
-  it('probes that never see an upstream response end in unreachable — NO navigation, no false live', async () => {
+  it('a server silent past the limit is unreachable, never navigated to, and live once it answers', async () => {
     // Regression: the old "commit phase is the arbiter" path navigated after the
     // probe deadline and counted a committed SW 503 error page as live — a dead
     // dev server showed a LIVE preview (and the bench measured it as a real boot).
-    // `unreachable` (never an upstream response) is distinct from `error` (route
+    // `unreachable` (no upstream response yet) is distinct from `error` (route
     // responded, frame didn't commit) so the UI can't claim "the route responds"
     // without proof.
+    const late = vi.fn(() => expect(hooks.navigate).not.toHaveBeenCalled());
+    let probesSince = 0;
     const { hooks } = makeWorld({
-      probe: vi.fn(async () => false),
-      committed: vi.fn(() => true), // the 503 error page DOES commit — must not count
+      late,
+      probe: vi.fn(async () => late.mock.calls.length > 0 && ++probesSince === 3),
     });
-    await expect(runPreviewWarmup(hooks, CFG, () => true)).resolves.toBe('unreachable');
-    expect(hooks.navigate).not.toHaveBeenCalled();
-    expect(hooks.committed).not.toHaveBeenCalled();
+    await expect(runPreviewWarmup(hooks, CFG, () => true)).resolves.toBe('live');
+    expect(late.mock.calls).toEqual([['unreachable']]);
+    expect(probesSince).toBe(3);
+    expect(hooks.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run that is over before the limit says nothing: the next one owns the phase', async () => {
+    let alive = true;
+    const { hooks } = makeWorld({
+      committed: vi.fn(() => false),
+      sleep: vi.fn(async () => {
+        alive = false;
+      }),
+    });
+    await expect(runPreviewWarmup(hooks, CFG, () => alive)).resolves.toBe('cancelled');
+    expect(hooks.late).not.toHaveBeenCalled();
   });
 
   /** The commit wait has run out; only the frame's `load` is left to tell of the document. */
@@ -104,7 +119,7 @@ describe('runPreviewWarmup', () => {
     const page = { committed: false, alive: true };
     const world = makeWorld({ committed: vi.fn(() => page.committed) });
     const result = runPreviewWarmup(world.hooks, CFG, () => page.alive);
-    await vi.waitFor(() => expect(world.hooks.late).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(world.hooks.late.mock.calls).toEqual([['error']]));
     return { ...world, page, result };
   }
 

@@ -1,1 +1,0 @@
-- The bridge's own 502/503 answers carry a `Server-Timing` name (`PREVIEW_TRANSPORT_ERROR_TIMING` of `@riftydev/io`): a host tells its error page in a preview frame from the program's.
