@@ -51,6 +51,13 @@ async function install(fs: FsSync, stamps: InstallStampAuthority, root = ROOT) {
   if (promoted.status !== 'trusted') throw new Error(`setup: ${JSON.stringify(promoted)}`);
 }
 
+/** Node 24.16.0 over a file at the record's place: ENOTDIR (scratch oracle, 2026-12-28). */
+const BELOW_RECORD = [
+  ['unlinkSync', {}],
+  ['rmSync', {}],
+  ['rmSync force', { force: true }],
+] as const;
+
 const trusted = (stamps: InstallStampAuthority, root = ROOT) =>
   stamps.check({ root, slug: root }).then(({ status }) => status);
 
@@ -225,6 +232,18 @@ describe('COI: a program removes the install record', () => {
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
 
+  it.each(BELOW_RECORD)(
+    '%s below the record answers as Node and keeps the claim',
+    async (_name, options) => {
+      const { owner, stamps, program } = await coi();
+      const below = `${RECORD}/x`;
+      await expect(
+        program([{ kind: 'rm', path: below }], () => owner.rmSync(below, options)),
+      ).rejects.toMatchObject({ code: 'ENOTDIR' });
+      await expect(trusted(stamps)).resolves.toBe('trusted');
+    },
+  );
+
   // Not a program: the page's Files keeps refusing it (boundary of this change).
   it('the page removing the record is still refused and keeps the claim', async () => {
     const { owner, stamps, mutations } = await coi();
@@ -316,6 +335,18 @@ describe('no-COI: a program removes the install record', () => {
     expect(fs.existsSync('/saved.json')).toBe(false);
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
+
+  it.each(BELOW_RECORD)(
+    '%s below the record answers as Node and keeps the claim',
+    async (_name, options) => {
+      const { fs, stamps } = noCoi();
+      await install(fs, stamps);
+      expect(() => fs.rmSync(`${RECORD}/x`, options)).toThrowError(
+        expect.objectContaining({ code: 'ENOTDIR' }),
+      );
+      await expect(trusted(stamps)).resolves.toBe('trusted');
+    },
+  );
 
   it("a nested project's record: its claim goes, the outer one stays", async () => {
     const { fs, stamps } = noCoi();

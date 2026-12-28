@@ -88,12 +88,8 @@ export class InstallClaimGuard {
    * or with `recursive` each one below. A removal is no claim ingress; its revocation goes first.
    */
   revokedBy(path: string, recursive: boolean): string[] {
-    if (isInstallStampPath(path)) {
-      const root = dirname(dirname(path));
-      // Below a marker-shaped directory: no removal of the claim.
-      if (installStampPath(root) !== path) throw reservedInstallClaimError(path);
-      return lstatOrNull(this.fs, path) ? [root] : [];
-    }
+    // Below the record (a file) nothing is there: the fs answers, as Node's.
+    if (isInstallStampPath(path)) return lstatOrNull(this.fs, path) ? [dirname(dirname(path))] : [];
     return recursive ? [...this.claimsIn(path)].map((claim) => dirname(dirname(claim))) : [];
   }
 

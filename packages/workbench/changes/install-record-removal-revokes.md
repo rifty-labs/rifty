@@ -1,0 +1,1 @@
+- A program that removes `node_modules` entry by entry (a rimraf walk, `npm ci`, `fs.rm` of each entry, `npm run clean`) no longer gets EPERM on `node_modules/.rifty-install-stamp.json`: removing it revokes the install claim first, the tree ends as on Node, and rifty no longer reports the project installed. Creating, writing, copying or renaming onto the record is still refused.
