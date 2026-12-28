@@ -1,4 +1,4 @@
-/** `fs-cp.js` and `node-comparisons.js` as files (ADR-0640): what reads each, what a missing or broken one says in every form of the API, and that the next call reads again. */
+/** `fs-cp.js`, `node-comparisons.js` and `watch-mode.js` as files (ADR-0640): what reads each, what a missing or broken one says in every form of the API, and that the next call reads again. */
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,4 +141,31 @@ describe('node-comparisons.js', () => {
       for (const call of Object.values(calls)) expect(call).not.toThrow();
     },
   );
+});
+
+describe('watch-mode.js', () => {
+  const FILE = at('watch-mode/generated/watch-mode.js');
+
+  it('is read by the first `node --watch` or a process it started; missing or broken it fails by name', async () => {
+    const { watchModeFromFile } = await import('../src/builtins/watch-mode/from-file.ts');
+    const { installNodeStartupOptions } = await import('../src/internal/node-startup-options.ts');
+    const { createModuleLoader } = await import('../src/module-loader/loader.ts');
+    const { MemoryFsSync } = await import('@riftydev/vfs/internal');
+    const failed = (reason: string) => failure('node --watch', 'watch-mode.js', reason);
+    const start = () => createModuleLoader(new MemoryFsSync());
+    expect(start).not.toThrow();
+    installNodeStartupOptions(new Map(), 'thread');
+    try {
+      expect(start).toThrow(failed('ENOENT'));
+    } finally {
+      installNodeStartupOptions(new Map());
+    }
+    const text = readFileSync(FILE, 'utf8');
+    for (const [, broke, reason] of broken(text, 'module.exports=w', 'Unexpected end of input')) {
+      writeFileSync(join(directory, 'watch-mode.js'), broke);
+      expect(watchModeFromFile).toThrow(failed(reason));
+    }
+    copyFileSync(FILE, join(directory, 'watch-mode.js'));
+    expect(Object.keys(watchModeFromFile())).toEqual(['runWatchMode', 'reportModules']);
+  });
 });

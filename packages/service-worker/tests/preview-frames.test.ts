@@ -3,6 +3,7 @@ import {
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   type PreviewOpenerQuestion,
 } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +22,7 @@ import {
  */
 import { memoryCaches } from './memory-caches.ts';
 
-type Ask = PreviewOpenerQuestion & { readonly token: string };
+type Ask = PreviewOpenerQuestion & { readonly type: string; readonly token: string };
 type Asked = (ask: Ask, port: MessagePort) => void;
 
 interface FakeClient {
@@ -63,7 +64,7 @@ function page(
     url,
     frameType,
     postMessage(message, transfer = []) {
-      expect(message).toMatchObject({ type: PREVIEW_OPENER_ASK });
+      expect([PREVIEW_OPENER_ASK, PREVIEW_RETURN_ASK]).toContain((message as Ask).type);
       asked(message as Ask, transfer[0] as MessagePort);
     },
   };
@@ -672,6 +673,122 @@ describe('back from another site to a page that left', () => {
   });
 });
 
+describe('back in a frame that went from one port to another', () => {
+  /** 5173 at `/` and `/route`, then 3000 at `/route`, whose page `goes` to an entry. */
+  const history = (...own: boolean[]) =>
+    ['/', '/route', '/route'].slice(0, own.length).map((path, i) => ({
+      url: `http://x${path}`,
+      key: `${i}`,
+      own: own[i],
+    }));
+  const crossed = async (goes: Asked, profile = memoryCaches()) => {
+    const shell = host();
+    const second = page('second', 'http://x/preview/3000/route', goes);
+    const clients = [shell, page('first', 'http://x/preview/5173/'), second];
+    const sw = install(clients, undefined, undefined, profile);
+    sw.ready(shell, [5173, 3000]);
+    sw.send({ type: PREVIEW_PAGE_LEFT, entries: history(true, true) }, clients[1]);
+    clients.splice(1, 1);
+    sw.send({ type: PREVIEW_PAGE_LISTENS, entries: history(false, false, true) }, second);
+    await sw.idle();
+    return { sw, shell, clients };
+  };
+  const back = { ...opened(), clientId: 'second', isHistoryNavigation: true };
+  const to =
+    (key?: string): Asked =>
+    (ask, port) => {
+      expect(ask.type).toBe(PREVIEW_RETURN_ASK);
+      port.postMessage(key);
+    };
+
+  it('asks the port of the entry it goes to, after a SW restart too', async () => {
+    const profile = memoryCaches();
+    const { sw, shell, clients } = await crossed(to('1'), profile);
+    expect(await (await sw.fetchEvent('/route', back))?.text()).toBe('5173 /route');
+    expect(await (await sw.fetchEvent('/x', { clientId: 'new' }))?.text()).toBe('5173 /x');
+    const after = install(clients, undefined, undefined, profile);
+    after.ready(shell, [5173, 3000]);
+    await after.activate();
+    expect(await (await after.fetchEvent('/route', back))?.text()).toBe('5173 /route');
+    // The navigation itself is what starts the SW.
+    for (const referrer of ['', 'http://x/preview/3000/']) {
+      const started = install(clients, undefined, undefined, profile);
+      started.ready(shell, [5173, 3000]);
+      const answer = await started.fetchEvent('/route', { ...back, referrer });
+      expect(await answer?.text(), referrer).toBe('5173 /route');
+    }
+  });
+
+  it('asks it whatever other tabs have in their histories', async () => {
+    const { sw, clients } = await crossed(to('1'));
+    const busy = page('busy', 'http://x/preview/3000/');
+    clients.push(busy);
+    for (let i = 0; i < 30; i++) {
+      const entries = Array.from({ length: 50 }, (_, j) => ({
+        url: `http://x/${j}`,
+        key: `busy ${i} ${j}`,
+        own: true,
+      }));
+      sw.send({ type: PREVIEW_PAGE_LEFT, entries }, busy);
+      sw.send({ type: PREVIEW_PAGE_LISTENS, entries }, busy);
+    }
+    await sw.idle();
+    expect(await (await sw.fetchEvent('/route', back))?.text()).toBe('5173 /route');
+  });
+
+  it('asks the port of the page before one without the script', async () => {
+    const shell = host();
+    const first = page('first', 'http://x/preview/5173/', to('1'));
+    const clients = [shell, first];
+    const sw = install(clients);
+    sw.ready(shell, [5173, 3000]);
+    sw.send({ type: PREVIEW_PAGE_LISTENS, entries: history(true) }, first);
+    sw.send({ type: PREVIEW_PAGE_LEFT, entries: history(true) }, first);
+    const data = { ...opened(), clientId: 'first', resultingClientId: 'data' };
+    expect(await (await sw.fetchEvent('/preview/3000/data', data))?.text()).toBe('3000 /data');
+    clients[1] = page('data', 'http://x/preview/3000/data');
+    const again = { ...back, clientId: 'data', resultingClientId: 'again' };
+    expect(await (await sw.fetchEvent('/', again))?.text()).toBe('5173 /');
+  });
+
+  it('asks the last port at an address of both, back from another site', async () => {
+    const { sw, clients } = await crossed(to('1'));
+    sw.send({ type: PREVIEW_PAGE_LEFT, entries: history(false, false, true) }, clients.at(-1));
+    clients.pop();
+    await sw.idle();
+    const { isHistoryNavigation } = back;
+    const from = { ...opened(), clientId: 'elsewhere', isHistoryNavigation };
+    expect(await (await sw.fetchEvent('/route', from))?.text()).toBe('3000 /route');
+    expect(await (await sw.fetchEvent('/', { ...from, resultingClientId: 'x' }))?.text()).toBe(
+      '5173 /',
+    );
+  });
+
+  it('stays at the port for an entry of its own, or one nobody named', async () => {
+    for (const key of ['2', 'unknown', undefined]) {
+      const { sw } = await crossed(to(key));
+      expect(await (await sw.fetchEvent('/route', back))?.text()).toBe('3000 /route');
+    }
+  });
+
+  it('asks nothing for any other navigation', async () => {
+    const { sw } = await crossed(() => expect.unreachable());
+    for (const isHistoryNavigation of [false, undefined])
+      expect(await (await sw.fetchEvent('/route', { ...back, isHistoryNavigation }))?.text()).toBe(
+        '3000 /route',
+      );
+  });
+
+  it('waits no more than 3 s for a page that hangs', async () => {
+    const { sw } = await crossed(() => {});
+    vi.useFakeTimers();
+    const answer = sw.fetchEvent('/route', back);
+    await vi.advanceTimersByTimeAsync(3_000);
+    vi.useRealTimers();
+    expect(await (await answer)?.text()).toBe('3000 /route');
+  });
+});
+
 describe('a document without an address (`about:srcdoc`)', () => {
   const claim = (sw: ReturnType<typeof install>, source: FakeClient, token: string): void =>
     sw.send({ type: PREVIEW_CHILD_CLAIM, token, port: 3000 }, source, [new MessageChannel().port2]);
@@ -880,6 +997,40 @@ describe('whose request it is', () => {
     // The document that came of it asks for itself.
     await sw.fetchEvent('/api', { clientId: 'new', referrer: 'http://x/c' });
     expect(from[3]).toBe(5173);
+  });
+
+  it('takes no `same-origin` cookies once another port led it on, to its own one too', async () => {
+    const leads: Record<string, string> = {
+      '5173 /go': 'http://localhost:4000/back',
+      '4000 /back': 'http://localhost:5173/on',
+      '5173 /on': '/echo',
+    };
+    const credentials: unknown[] = [];
+    const shell: FakeClient = {
+      ...host(),
+      postMessage(message, transfer) {
+        const { port, url, browser } = (message as { request: SerializedRequest }).request;
+        const { pathname } = new URL(url);
+        credentials.push([port, pathname, browser?.credentials]);
+        host('host', leads[`${port} ${pathname}`]).postMessage(message, transfer);
+      },
+    };
+    const sw = install([shell, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [4000, 5173]);
+    const asks = { clientId: 'guest', referrer: 'http://x/preview/5173/' };
+    let next: string | null = '/go';
+    while (next) {
+      const answer: Response | undefined = await sw.fetchEvent(next, asks);
+      next = answer?.headers.get('location')?.slice('http://x'.length) ?? null;
+    }
+    await sw.fetchEvent('/echo', asks);
+    expect(credentials).toEqual([
+      [5173, '/go', 'same-origin'],
+      [4000, '/back', 'same-origin'],
+      [5173, '/on', 'omit'],
+      [5173, '/echo', 'omit'],
+      [5173, '/echo', 'same-origin'],
+    ]);
   });
 
   const at =

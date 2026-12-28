@@ -244,7 +244,25 @@ export type ToolchainResult =
       readonly requiresTermination?: true;
     };
 
-export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
+/** v10: the ready frame carries the owner's `capabilities` (ADR-0622 2026-12-28 row 2). */
+export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v10' as const;
+
+/** Every capability a no-COI composition names (user, 2026-12-28); stock lists them all. */
+export type NoCoiCapability =
+  | 'child-process'
+  | 'worker-threads'
+  | 'readline'
+  | 'web-streams'
+  | 'vm'
+  | 'wasi'
+  | 'zlib'
+  | 'net'
+  | 'fetch'
+  | 'shell'
+  | 'git'
+  | 'npm-install'
+  | 'native-twins'
+  | 'opfs';
 
 /** The first `process.cwd()` and `os.tmpdir()`: there before any program, as where Node starts. */
 export const PROGRAM_DIRS: readonly string[] = ['/workspace', '/tmp'];
@@ -312,6 +330,8 @@ export type ToolchainWorkerMessage =
       readonly protocol: typeof SANDBOX_TOOLCHAIN_PROTOCOL;
       readonly vfsBackend: 'opfs' | 'memory';
       readonly vfsReason?: string;
+      /** The owner's composition: the page's reports follow it. */
+      readonly capabilities: readonly NoCoiCapability[];
     }
   | {
       readonly type: 'toolchain-terminal';

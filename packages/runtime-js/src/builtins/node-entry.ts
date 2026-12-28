@@ -68,6 +68,7 @@ import {
 } from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
 import { installPerformance } from './perf_hooks.ts';
+import { getBuiltinModule } from './process-get-builtin-module.ts';
 import {
   type UncaughtOrigin,
   completeNodeProcessFatal,
@@ -77,6 +78,7 @@ import {
   isRiftyProcessExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
+import { startWatchMode } from './watch-mode/start.ts';
 
 const utf8 = new TextDecoder();
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -274,7 +276,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
-  startNodeProcess(opts.vfs, opts.cwd);
+  const watched = startNodeProcess(opts.vfs, opts.cwd);
   resetCpuTime();
   const options = nodeStartupOptions();
   // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
@@ -306,7 +308,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         : { precomputedAnalysis: opts.precomputedAnalysis }),
     });
     try {
-      requirePreloads(runner.loader);
+      requirePreloads();
       if (module && opts.print) throw cannotPrintEsm();
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
@@ -432,10 +434,17 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     refuseInputType();
   };
   startNodeProcessIpc(process);
+  if (watched !== undefined) {
+    try {
+      return startWatchMode(loader, watched);
+    } catch (error) {
+      return entryFailed(error, 'uncaughtException');
+    }
+  }
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
   try {
-    requirePreloads(loader);
+    requirePreloads();
     // Found before the `--import` modules run (Node).
     if (opts.kind !== 'worker-eval') {
       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
@@ -518,12 +527,11 @@ async function runNodeEvalModule(
   });
 }
 
-/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
-function requirePreloads(loader: ModuleLoader): void {
+/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
+function requirePreloads(): void {
   startCpuTime();
   const { preloads } = nodeStartupOptions();
-  if (preloads.length > 0)
-    (loader.require('node:module') as ModuleTables)._preloadModules(preloads);
+  if (preloads.length > 0) (getBuiltinModule('module') as ModuleTables)._preloadModules(preloads);
 }
 
 /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */

@@ -90,3 +90,7 @@ Sass facade would leave every other Node consumer with the same runtime gap.
   looks for `node` by its `execPath` name a command that exists; no `rifty` command ever did. The path is the one
   the machine already ran, so the special cases for the old path are gone. `platform`, `arch` and `versions.rifty`
   stay: a program that asks what it runs on is told.
+- 2026-12-28 — `versions.openssl` (manager decision): `3.5.6` where `node-crypto.wasm` loads, that Node's own
+  OpenSSL (ADR-0630); no key in the isolate guest, which has no such file. So the constant is one for each host.
+  The number is read from the built wasm (`generate-node-crypto.mjs`), so it moves with it. Consumer: `ssh2`
+  `install.js`, which takes its first digit for `node-gyp` and died of a TypeError without it.

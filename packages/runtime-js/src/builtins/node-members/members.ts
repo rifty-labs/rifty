@@ -6,16 +6,16 @@
 import { NotImplementedError, loadBuiltin, netHandles, primordials } from '@riftydev/io';
 import { loopTime } from '@riftydev/io/internal';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
-import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { deprecate } from '../util.ts';
+import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
 import utilDiff from './generated/internal-diff.js';
 import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
 import tls from './generated/tls.js';
-import { HTTP2_CONSTANTS } from './http2-constants.ts';
+import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -100,15 +100,6 @@ function canonicalizeIP(given: string): string | undefined {
   });
 }
 
-const dnsOrders = ['verbatim', 'ipv4first', 'ipv6first'];
-/** Of one program: the realm may run another after it. */
-let dns = { program: nodeStartupOptions(), order: nodeStartupOptions().dnsResultOrder };
-const dnsOf = () => {
-  const program = nodeStartupOptions();
-  if (dns.program !== program) dns = { program, order: program.dnsResultOrder };
-  return dns;
-};
-
 const constantsOf = (id: string) => (loadBuiltin(id) as { constants: object }).constants;
 /** `lib/internal/bootstrap/realm.js`: `processBindingAllowList`, `legacyWrapperList`. */
 const BINDINGS = (
@@ -176,6 +167,7 @@ const share = (idle: number, active: number): Utilization => ({
 const makeUtil = () => ({
   ...mimeModule(),
   ...diffModule(),
+  getCallSites: createGetCallSites(codes.ERR_OUT_OF_RANGE),
   getSystemErrorName(err: unknown): string {
     return systemError(err, 0);
   },
@@ -210,20 +202,9 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 /** By module, as `index.ts` names them; one whose parts need other modules is made at its first use. Node's own functions: names and lengths are read. */
 export const members = {
   cluster: { cluster },
-  http2: { constants: HTTP2_CONSTANTS },
   get util() {
     util ??= makeUtil();
     return util;
-  },
-  dns: {
-    getDefaultResultOrder: () => dnsOf().order,
-    setDefaultResultOrder(value: unknown): void {
-      if (!dnsOrders.includes(value as string)) {
-        const all = dnsOrders.map((order) => `'${order}'`).join(', ');
-        throw new codes.ERR_INVALID_ARG_VALUE('dnsOrder', value, `must be one of: ${all}`);
-      }
-      dnsOf().order = value as string;
-    },
   },
   get tls() {
     tlsMembers ??= { ...identity(), ...createTlsClasses() };
@@ -244,7 +225,16 @@ export const members = {
       return util1 ? share(idle - util1.idle, active - util1.active) : share(idle, active);
     },
   },
+  /** `node-crypto.wasm` has no C++ of it. */
+  crypto: {
+    X509Certificate: class {
+      constructor(_buffer: unknown) {
+        throw new NotImplementedError('crypto.X509Certificate');
+      }
+    },
+  },
   process: {
+    ...processMembers,
     getActiveResourcesInfo(): string[] {
       const holds = loopHolds();
       const of = (kind: string, but = 0) =>

@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`url.domainToASCII`, `url.domainToUnicode` and `url.format(URL, options)` behave as in Node"
+title: "`url.format(URL, options)` behaves as in Node"
 created: 2026-11-24
-why: rifty's `node:url` has no `domainToASCII`/`domainToUnicode` and its `format(URL, options)` ignores the options, on every host
+why: rifty's `url.format(URL, options)` throws where an option changes the output, on every host
 sources: [PR-440, PR-440-review-round-3]
 code: [packages/runtime-js/src/builtins/url.ts]
 ---
@@ -23,3 +23,5 @@ parser, `bindingUrl.format`): `domainToASCII`, `domainToUnicode`, and
 `format(URL, { fragment, unicode, search, auth })`.
 Since PR #444 (ADR-0574 §5) each of them is a `NotImplementedError('url.<member>')`;
 `format(URL, options)` only where an option changes Node's output (`url.format.options`). `urlToHttpOptions` is delivered.
+
+2026-12-27: `domainToASCII` and `domainToUnicode` are delivered (parity `url/domain-to-ascii`); left: `format(URL, options)`.

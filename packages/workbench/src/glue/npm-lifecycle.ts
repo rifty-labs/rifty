@@ -12,13 +12,17 @@ type Env = Readonly<Record<string, string>>;
 const NODE_GYP_BIN = `${NPM_ROOT}/node_modules/@npmcli/run-script/lib/node-gyp-bin`;
 
 /** npm's own environment for one command, before any script; `env`: with that of its settings. */
-export function npmCommandEnv(env: Env, command: string): Record<string, string> {
+export function npmCommandEnv(
+  env: Env,
+  command: string,
+  workspace = false,
+): Record<string, string> {
   const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
     ...env,
     COLOR: '0',
     npm_command: command,
-    npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/false`,
+    npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/${workspace}`,
   };
 }
 
@@ -26,6 +30,7 @@ export function npmCommandEnv(env: Env, command: string): Record<string, string>
 export function lifecycleEnv(
   env: Env,
   script: {
+    readonly binDir?: string;
     readonly event: string;
     readonly command: string;
     readonly path: string;
@@ -43,11 +48,14 @@ export function lifecycleEnv(
   };
   // npm sets no PATH where the caller has none: `sh` takes its default.
   if (env.PATH !== undefined)
-    result.PATH = [...binDirectories(path), NODE_GYP_BIN, ...unique(env.PATH.split(':'))].join(':');
+    result.PATH = [
+      ...(script.binDir ? [script.binDir] : []),
+      ...binDirectories(path),
+      NODE_GYP_BIN,
+      env.PATH,
+    ].join(':');
   return result;
 }
-
-const unique = (paths: readonly string[]) => [...new Set(paths)];
 
 function binDirectories(path: string): string[] {
   const parts = path.split('/').filter(Boolean);

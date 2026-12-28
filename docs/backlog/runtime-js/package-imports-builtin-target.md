@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A package `imports` target naming a builtin resolves to the builtin
 created: 2026-12-23
-why: "`import('#x')` with `\"imports\": {\"#x\": \"fs\"}` (or `{\"node\": \"path\", \"default\": \"./browser.js\"}`) is `MODULE_NOT_FOUND`; Node loads the builtin"
+why: "`import('#x')` with `\"imports\": {\"#x\": \"fs\"}` (or `{\"node\": \"path\", \"default\": \"./browser.js\"}`) is `ERR_MODULE_NOT_FOUND`; Node loads the builtin"
 sources: [docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts]
 ---
@@ -14,8 +14,8 @@ PR #1044 review, 2026-12-23, parity runner, Node v24.16.0; same on `main`:
 
 | | Node | rifty |
 |---|---|---|
-| `import('#x')`, target `fs`, `fs/promises`, `{"node":"path"}` | the builtin | `MODULE_NOT_FOUND` |
-| `import.meta.resolve('#x')`, target `fs` | `node:fs` | `MODULE_NOT_FOUND` |
+| `import('#x')`, target `fs`, `fs/promises`, `{"node":"path"}` | the builtin | `ERR_MODULE_NOT_FOUND` |
+| `import.meta.resolve('#x')`, target `fs` | `node:fs` | `ERR_MODULE_NOT_FOUND` |
 | `require('#x')`, `require.resolve('#x')`, target `fs` | `ERR_INVALID_URL_SCHEME` | `MODULE_NOT_FOUND` |
 | the same, target `node:fs` | `ERR_INVALID_PACKAGE_TARGET` | `MODULE_NOT_FOUND` |
 

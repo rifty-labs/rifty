@@ -53,6 +53,14 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expect(thrownBy(heapSpaces)).toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
   });
 
+  it('process.resourceUsage and threadCpuUsage throw by name', () => {
+    const process = loadBuiltin('node:process') as Record<string, unknown>;
+    expectNamedThrow(member(process, 'resourceUsage'), 'process.resourceUsage');
+    expectNamedThrow(member(process, 'threadCpuUsage'), 'process.threadCpuUsage');
+    // Yarn 4 and others go on without a report where there is none, and would die of a refusal.
+    expect('report' in process).toBe(false);
+  });
+
   it('v8.setFlagsFromString throws by name for any flag', () => {
     const setFlags = member(loadBuiltin('node:v8'), 'setFlagsFromString');
     for (const flags of ['--expose_gc', '--no-opt', '--foo', ''])

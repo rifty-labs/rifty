@@ -4,6 +4,7 @@
  * start. The options themselves are the child's: it reads its `execArgv`, `NODE_OPTIONS` and
  * env files as it starts (`builtins/node-entry-options.ts`).
  */
+import { NotImplementedError } from '@riftydev/io';
 import { NODE_PROCESS_IDENTITY } from './builtins/machine-identity.ts';
 import type { RunNodeEvalEntryOptions } from './builtins/node-entry.ts';
 import { nodeOptionGap, parseNodeCommandLine } from './internal/node-command-line.ts';
@@ -66,8 +67,17 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
     source === undefined && (program === undefined || program === '' || program === '-');
   if (source === undefined && !stdin) {
     const entry = { kind: 'entry', arg: program as string, scriptArgs: rest } as const;
+    // The watcher starts and names its program as typed; its `argv[1]` is the resolved path.
+    if (values.get('--watch') === true)
+      return { ...entry, execArgv: [...execArgv, '--', entry.arg] };
     return execArgv.length === 0 ? entry : { ...entry, execArgv };
   }
+  // TODO(backlog: runtime-js/node-watch-program-on-stdin)
+  if (values.get('--watch') === true)
+    throw new NotImplementedError(
+      'node.option.--watch',
+      'node --watch without a program file: a program on stdin is not watched',
+    );
   return {
     kind: 'eval',
     source: source ?? '',

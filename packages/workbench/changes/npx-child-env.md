@@ -1,0 +1,1 @@
+- Local `npx` gives programs npm 11's script environment in the Workbench terminal and no-COI project commands. `cross-env` and `concurrently` can launch neighboring bins. npm scripts preserve repeated entries in the caller's `PATH`.

@@ -1,3 +1,5 @@
+import { OPENSSL_VERSION } from '../node-crypto/generated/openssl-version.ts';
+
 // Keep login data in the process identity entry's data-only chunk. The SDK reads it
 // before boot and must not initialize the guest process or its streams.
 /**
@@ -56,11 +58,12 @@ export const NODE_PROCESS_IDENTITY = Object.freeze({
   arch: 'wasm32',
   version: `v${NODE_VERSION}`,
   // Only what is true here: `v8` is that Node's V8 line without its build (the engine is the
-  // host's), `zlib` is its own source built to wasm; a library rifty does not carry has no key.
+  // host's), `zlib` and `openssl` are its own sources built to wasm; a library rifty does not carry has no key.
   versions: Object.freeze({
     node: NODE_VERSION,
     v8: '13.6.0',
     zlib: '1.3.1-e00f703',
+    ...(OPENSSL_VERSION && { openssl: OPENSSL_VERSION }),
     rifty: '0.0.0',
   }),
   release: NODE_PROCESS_RELEASE_IDENTITY,
