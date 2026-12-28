@@ -14,7 +14,8 @@ const COPIES: Record<string, number> = {
 // Manual draft channel until the isolate goal is release-ready
 // (docs/public/publishing.md §Isolate packages). Ending it edits every copy and
 // empties this list (host only: keeps isolate-guest).
-const EXCLUDED = ['@riftydev/isolate-guest', '@riftydev/isolate-host'];
+// React: until its npm name is bootstrapped (§React is held).
+const EXCLUDED = ['@riftydev/isolate-guest', '@riftydev/isolate-host', '@riftydev/react'];
 
 const filterArgs = (line: string) =>
   [...line.matchAll(/--filter (["'])(.+?)\1/g)].map((m) => m[2] as string);
@@ -56,7 +57,7 @@ describe('tag release set', () => {
     }
   });
 
-  it('selects the built public packages minus the isolate draft channel', () => {
+  it('selects the built public packages minus the excluded ones', () => {
     const expected = names(buildSet.filter((p) => !p.private && !EXCLUDED.includes(p.name)));
     expect(names(select(releaseFilter))).toEqual(expected);
     // build:libs (and the notices/drift gates over it) still covers the excluded names
