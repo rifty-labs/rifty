@@ -23,6 +23,7 @@ const SCRIPTS = [
   'node-source-map',
   'parcel-watcher',
   'vm-engine',
+  'watch-mode',
 ];
 for (const name of SCRIPTS) writeFileSync(join(dist, `${name}.js`), 'export {};');
 writeFileSync(join(dist, 'index.js'), 'export {};');
@@ -43,6 +44,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-source-map.js',
       '/worker/parcel-watcher.js',
       '/worker/vm-engine.js',
+      '/worker/watch-mode.js',
       '/worker/zlib.wasm',
     ]);
     expect(files.get('/worker/node-glob.js')).toMatchObject({ type: 'text/javascript' });

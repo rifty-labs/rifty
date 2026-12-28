@@ -1,0 +1,4 @@
+- `node --watch`, `--watch-path`, `--watch-preserve-output` and `--watch-kill-signal` work as in Node 24.16: `"dev": "node --watch --env-file=.env src/index.js"` serves and starts again after an edit of a file the program loaded or of its env file, a program that failed to start included. The watcher reads one file more, `watch-mode.js` (3.7 KB gzipped); programs without the option read nothing (ADR-0734).
+- `fs.watch(path, { throwIfNoEntry: false })` of a missing file gives a watcher that never reports; with `recursive: true` a missing directory does so unless `throwIfNoEntry` is `false`, as Node 24 on Linux.
+- `import` of a package's subpath or a `#name` whose target file is not there fails with `ERR_MODULE_NOT_FOUND` and the file's `url`, as in Node, a directory with `ERR_UNSUPPORTED_DIR_IMPORT`; it was `MODULE_NOT_FOUND`. `require` names the target in Node's words.
+- `fs.watch` with `recursive: true` emits `close` inside `close()`, as Node 24 on Linux.
