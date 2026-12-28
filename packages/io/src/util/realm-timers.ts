@@ -7,10 +7,12 @@ import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
 import { asyncContext, bindFrame, enqueueMicrotask } from './async-context.ts';
 
 const KEY = Symbol.for('rifty.io.timers.v1');
+type SetImmediate = (run: () => void) => unknown;
+/** `setImmediate` by hand: a consumer of the package may have no types of Node. */
 type Timers = Pick<
   typeof globalThis,
-  'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval' | 'setImmediate'
->;
+  'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'
+> & { readonly setImmediate?: SetImmediate };
 
 /** `undefined`: as before the installation, for a test that ends its program. */
 export function keepTimers(timers: Timers | undefined): void {
@@ -28,8 +30,7 @@ export const setInterval = ((...args: Parameters<Timers['setInterval']>) =>
 export const clearInterval: typeof globalThis.clearInterval = (timer) =>
   timers().clearInterval(timer);
 /** None in a realm of the browser's own, which has no `setImmediate`. */
-export const keptSetImmediate = (): typeof globalThis.setImmediate | undefined =>
-  kept()?.setImmediate;
+export const keptSetImmediate = (): SetImmediate | undefined => kept()?.setImmediate;
 /** As the global's: the job runs in the async context of the call. */
 export const queueMicrotask = (run: () => void): void =>
   enqueueMicrotask(asyncContext.active ? bindFrame(run) : run);
