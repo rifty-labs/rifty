@@ -1,0 +1,8 @@
+<!doctype html>
+<form method="post" target="target"></form>
+<script>
+  const told = new URLSearchParams(location.search);
+  document.head.append(Object.assign(document.createElement('meta'), { name: 'referrer', content: told.get('policy') }));
+  document.forms[0].action = told.get('to');
+</script>
+<iframe name="target" src="/a" onload="this.onload = null; document.forms[0].submit()"></iframe>

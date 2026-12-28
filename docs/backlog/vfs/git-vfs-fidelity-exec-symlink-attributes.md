@@ -22,7 +22,6 @@ Left:
   Git 2.53 keeps `120000` and sees no change. As in git, `add l` and `add -A` leave it alone. But
   `commit -am x` records `100644` and `stash` makes a stash. With `true`, git reports ` T l` and stages
   the replacement on add, rifty reports nothing and leaves the link in the index.
-
 - `placeEntry`: any other mode →
   `NotImplementedError('git.worktree.mode')`.
 - `.gitattributes` (`text`, `eol`, clean/smudge): absent (compat git.md ❌) — apply the subset

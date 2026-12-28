@@ -54,7 +54,7 @@ export async function writeConfig(fs: GitFs, path: string, text: string): Promis
 /** Without a repository there is none. */
 export async function configText(fs: GitFs, dir: string): Promise<string> {
   const file = await configFile(fs, dir).catch(absentOnProbe);
-  return file ? file.text : '';
+  return (file ? file.text : '') + (fs.commandConfig ?? '');
 }
 
 export async function getSetting(
@@ -104,7 +104,8 @@ export async function replaceSetting(
   key: string,
   value: string,
 ): Promise<void> {
-  if ((await getSettings(fs, dir, key)).length > 1) throw new SeveralValuesError(key, keyName(key));
+  if (configValues((await configFile(fs, dir)).text, key).length > 1)
+    throw new SeveralValuesError(key, keyName(key));
   await setSetting(fs, dir, key, value);
 }
 

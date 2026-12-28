@@ -7,7 +7,9 @@ import {
   proveBlockedScript,
   proveFirstRequest,
   proveForgeryFails,
+  proveForms,
   proveFramesAndWorkers,
+  proveFramesAtOnce,
   proveFramework,
   proveHostKeepsItsOwn,
   proveLinkMenu,
@@ -17,8 +19,10 @@ import {
   provePageStart,
   provePopups,
   proveRedirects,
+  proveRestartedWorkerWaits,
   proveReturn,
   proveRouters,
+  proveSavedFileClaimsNothing,
 } from '../browser-unit/fixtures/page-address.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, test } from './fixtures/test.ts';
@@ -27,6 +31,15 @@ const root = process.cwd().replaceAll('\\', '/');
 
 async function openProject(page: Page, files: Record<string, string>, packages = true) {
   await page.goto('/no-coi-harness.html');
+  return openSandbox(page, files, packages, 'preferred');
+}
+
+async function openSandbox(
+  page: Page,
+  files: Record<string, string>,
+  packages: boolean,
+  persistence: 'preferred' | 'ephemeral',
+) {
   const project = packages
     ? {
         '/package.json': readFileSync(
@@ -37,11 +50,12 @@ async function openProject(page: Page, files: Record<string, string>, packages =
       }
     : {};
   const sandbox = await page.evaluateHandle(
-    async ({ root, files, packages }) => {
+    async ({ root, files, packages, persistence }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         serviceWorkerUrl: '/sw.js',
+        storage: { persistence },
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
         },
@@ -51,7 +65,7 @@ async function openProject(page: Page, files: Record<string, string>, packages =
       if (packages) await sandbox.toolchain.install({ cwd: '/app', registryUrl: '/npm-registry' });
       return sandbox;
     },
-    { root, files: { ...project, ...files }, packages },
+    { root, files: { ...project, ...files }, packages, persistence },
   );
   const bin = (name: string) => `/app/node_modules/.bin/${name}`;
   return {
@@ -77,21 +91,36 @@ async function openProject(page: Page, files: Record<string, string>, packages =
   };
 }
 
+const SERVER = {
+  '/server.mjs': pageAddressFiles('')['/server.mjs'] as string,
+  '/node_modules/.bin/server': "#!/usr/bin/env node\nimport('../../server.mjs');\n",
+};
+
+test('a restarted Service Worker waits for the port of a page’s second sandbox', async ({
+  page,
+}) => {
+  const first = await openProject(page, SERVER, false);
+  const second = await openSandbox(page, SERVER, false, 'ephemeral');
+  try {
+    const url = await first.serve('server', ['5173'], 5173);
+    const otherUrl = await second.serve('server', ['3000'], 3000);
+    await proveRestartedWorkerWaits(page, url, otherUrl);
+  } finally {
+    await first.dispose();
+    await second.dispose();
+  }
+});
+
 test('every way to a page of a node:http program, beside the host’s own', async ({ page }) => {
   test.setTimeout(240_000);
-  const project = await openProject(
-    page,
-    {
-      '/server.mjs': pageAddressFiles('')['/server.mjs'] as string,
-      '/node_modules/.bin/server': "#!/usr/bin/env node\nimport('../../server.mjs');\n",
-    },
-    false,
-  );
+  const project = await openProject(page, SERVER, false);
   try {
     const url = await project.serve('server', ['5173'], 5173);
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url));
+    await test.step('frames at once', () => proveFramesAtOnce(page, url));
+    await test.step('saved file', () => proveSavedFileClaimsNothing(page, url));
     await test.step('redirects', () => proveRedirects(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
@@ -127,7 +156,9 @@ test('a React Router framework app hydrates at it, in dev', async ({ page }) => 
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    await proveFramework(page, await project.serve('vite', [], 5173), REACT_ROUTER);
+    const url = await project.serve('vite', [], 5173);
+    await proveFramework(page, url, REACT_ROUTER);
+    await proveForms(page, `${url}word`, ['submit', 'click']);
   } finally {
     await project.dispose();
   }
@@ -140,6 +171,7 @@ test('a React Router framework app hydrates at it, built', async ({ page }) => {
     await project.run('react-router', ['build']);
     const url = await project.serve('react-router-serve', ['./build/server/index.js'], 3000);
     await proveFramework(page, url, REACT_ROUTER);
+    await proveForms(page, `${url}word`, ['submit', 'click']);
   } finally {
     await project.dispose();
   }

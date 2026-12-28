@@ -28,7 +28,7 @@ it('stands in for an uncomposed module and gives way to a composed one, in eithe
   expect(typeof absentHttp.createServer).toBe('function');
   expect(() => absentHttp.createServer?.()).toThrow(NotImplementedError);
   expect(() => absentHttp.STATUS_CODES).toThrow(NotImplementedError);
-  expect(listBuiltins()).toEqual(['net', 'http', 'https']);
+  expect(listBuiltins()).toEqual(['net', 'http', 'https', '_http_common']);
 
   registerBuiltins([http]);
   expect(loadBuiltin('http')).toBe(composedHttp);

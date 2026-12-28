@@ -1,6 +1,7 @@
 /**
  * Inputs of Node v24.16.0's generated `internal/util/comparisons` (ADR-0593): what its modules read
- * outside the generated set. Everything else is upstream's text.
+ * outside the generated set. Everything else is upstream's text, in `node-comparisons.js`, the file the
+ * first comparison reads (ADR-0640).
  *
  * - `primordials`: io's one object (Node's own `per_context/primordials.js`, ADR-0580).
  * - `internalBinding('types')`: `../util-types.ts` (internal-slot checks; its header names the
@@ -18,7 +19,7 @@ import { NotImplementedError, nodeInternals, primordials } from '@riftydev/io';
 import { withCode } from '../../internal/primordial-error.ts';
 import bufferModule from '../buffer.ts';
 import { types } from '../util-types.ts';
-import createNodeComparisons from './generated/node-comparisons.js';
+import { type Comparisons, type NodeComparisonsHost, nodeComparisonsOver } from './from-file.ts';
 
 type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn>>;
@@ -77,23 +78,22 @@ function getOwnNonIndexProperties(object: object, filter: number): PropertyKey[]
   const typed = tagOf(object) !== undefined;
   const length = typed ? lengthOf(object) : (object as { length?: unknown }).length;
   const out: PropertyKey[] = [];
-  if ((length as number) > KEY_LIST_BOUND) {
-    if ((filter & SKIP_SYMBOLS) === 0)
-      for (const key of symbolsOf(object))
-        if (!enumerable || isEnumerable(object, key)) push(out, key);
-    return out;
+  // By index: a program may have replaced the arrays' iterator.
+  if (!((length as number) > KEY_LIST_BOUND)) {
+    const names = enumerable ? keysOf(object) : namesOf(object);
+    let from = 0;
+    if (typed) {
+      from = names.length;
+      while (from > 0 && !isNumericKey(names[from - 1] as string)) from--;
+    }
+    for (let i = from; i < names.length; i++)
+      if (typed || !isArrayIndex(names[i] as string)) push(out, names[i]);
   }
-  const names = enumerable ? keysOf(object) : namesOf(object);
-  if (typed) {
-    let from = names.length;
-    while (from > 0 && !isNumericKey(names[from - 1] as string)) from--;
-    for (let i = from; i < names.length; i++) push(out, names[i]);
-  } else {
-    for (const key of names) if (!isArrayIndex(key)) push(out, key);
+  if ((filter & SKIP_SYMBOLS) === 0) {
+    const symbols = symbolsOf(object);
+    for (let i = 0; i < symbols.length; i++)
+      if (!enumerable || isEnumerable(object, symbols[i] as symbol)) push(out, symbols[i]);
   }
-  if ((filter & SKIP_SYMBOLS) === 0)
-    for (const key of symbolsOf(object))
-      if (!enumerable || isEnumerable(object, key)) push(out, key);
   return out;
 }
 
@@ -139,28 +139,17 @@ const unknownId = (kind: string, id: string): never => {
   throw new (P.Error as unknown as ErrorConstructor)(`node-comparisons: no ${kind} ${id}`);
 };
 
-interface Comparisons {
-  isDeepEqual(a: unknown, b: unknown): boolean;
-  isDeepStrictEqual(a: unknown, b: unknown, skipPrototype?: unknown): boolean;
-  isPartialStrictEqual(a: unknown, b: unknown): boolean;
-}
 let set: Comparisons | undefined;
-/** Created at first use, as Node's `lazyLoadComparison`. */
-function comparisons(): Comparisons {
-  set ??= createNodeComparisons(
-    primordials as unknown as Readonly<Record<string, unknown>>,
-    (id) => INTERNAL_BINDINGS[id] ?? unknownId('internalBinding', id),
-    (id) => (BINDINGS[id] ?? unknownId('binding', id))(),
-    { __proto__: null, versions: { __proto__: null, openssl: 'host WebCrypto' } },
-  )('internal/util/comparisons') as Comparisons;
+/**
+ * Node's three comparisons, read at the first use, as its `lazyLoadComparison`: `comparisons().isDeepEqual(a, b)`
+ * runs Node's own function. A wrapper here would be a frame more in the stack of what a program's getter throws.
+ */
+export function comparisons(): Comparisons {
+  set ??= nodeComparisonsOver({
+    primordials: primordials as unknown as NodeComparisonsHost['primordials'],
+    internalBinding: (id) => INTERNAL_BINDINGS[id] ?? unknownId('internalBinding', id),
+    bind: (id) => (BINDINGS[id] ?? unknownId('binding', id))(),
+    process: { __proto__: null, versions: { __proto__: null, openssl: 'host WebCrypto' } },
+  });
   return set;
 }
-
-/** Node's `isDeepEqual` (loose: `assert.deepEqual`). */
-export const isDeepEqual = (a: unknown, b: unknown): boolean => comparisons().isDeepEqual(a, b);
-/** Node's `isDeepStrictEqual` (`assert.deepStrictEqual`, `util.isDeepStrictEqual`). */
-export const isDeepStrictEqual = (a: unknown, b: unknown, skipPrototype?: unknown): boolean =>
-  comparisons().isDeepStrictEqual(a, b, skipPrototype);
-/** Node's `isPartialStrictEqual` (`assert.partialDeepStrictEqual`). */
-export const isPartialStrictEqual = (a: unknown, b: unknown): boolean =>
-  comparisons().isPartialStrictEqual(a, b);

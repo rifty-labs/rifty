@@ -20,7 +20,8 @@ for (const absent of [false, true]) {
         });
         try {
           const name = await sandbox.runtime.eval(
-            'if (globalThis.name !== "rifty-vm-engine=host") throw Error(globalThis.name)',
+            `const { name } = globalThis[Symbol.for('rifty.realm.v1')].browserGlobals;
+            if (name !== 'rifty-vm-engine=host') throw Error(name)`,
           );
           if (!name.ok) throw new Error(name.error.message);
           await sandbox.fs.mkdir('/app', { recursive: true });

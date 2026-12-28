@@ -11,7 +11,14 @@
 import { browserGlobals } from '../browser-globals.ts';
 import { realmRecord } from '../realm-record.ts';
 import { enqueueMicrotask } from './async-context.ts';
-import { type CpuReading, cpuAsked, cpuStretch, readCpuTime } from './cpu-time.ts';
+import {
+  type CpuReading,
+  type LoopReading,
+  cpuAsked,
+  cpuStretch,
+  readCpuTime,
+  readLoopTime,
+} from './cpu-time.ts';
 
 type Run = () => void;
 type PostTask = (run: Run, options: { priority: 'user-blocking' }) => unknown;
@@ -29,6 +36,8 @@ interface Turns {
   /** One per bundle that carries `process.nextTick`. */
   readonly queues: TickQueue[];
   depth: number;
+  /** The turn that just closed threw: an uncaught error told now is its. */
+  threw: boolean;
   hopping: boolean;
   deferring: boolean;
   readonly deferred: Run[];
@@ -49,6 +58,7 @@ const host = browserGlobals() as { scheduler?: { postTask?: PostTask } };
 const turns: Turns = realm[KEY] ?? {
   queues: [],
   depth: 0,
+  threw: false,
   hopping: false,
   deferring: false,
   deferred: [],
@@ -122,6 +132,11 @@ export function cpuTime(): CpuReading | undefined {
   return installed() ? readCpuTime(afterJobs) : undefined;
 }
 
+/** `null`: no turns to sum, as `cpuTime`. */
+export function loopTime(): LoopReading | null | undefined {
+  return installed() ? readLoopTime(afterJobs) : null;
+}
+
 function drain(): void {
   turns.depth++;
   cpuResumes();
@@ -150,10 +165,24 @@ export function openTurn(): boolean {
   return true;
 }
 
+const forgetThrow = (): void => {
+  turns.threw = false;
+};
+/** The realm tells an uncaught error: did it leave a turn, not a promise job of the program's own? Asked once each. */
+export const turnThrew = (): boolean => {
+  const { threw } = turns;
+  forgetThrow();
+  return threw;
+};
+
 /** `returned` false: the callback threw. Node reports that first, the ticks run after its handler. */
 export function closeTurn(opened: boolean, returned: boolean): void {
   if (!opened) return;
   turns.depth--;
+  if (!returned) {
+    turns.threw = true;
+    enqueueMicrotask(forgetThrow);
+  }
   if (!ticksWait()) return;
   if (returned) drain();
   else tickQueued();

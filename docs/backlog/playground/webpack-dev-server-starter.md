@@ -7,7 +7,7 @@ why: The preset-deglue scenario explicitly promises that replacing Vite with web
 user_story: As a developer evaluating rifty, I want to open an ordinary webpack 5 project and use its stock dev server and HMR, but today only Vite-backed starters prove that browser workflow.
 epic: preset-deglue
 blocked_by: []
-sources: [docs/backlog/epics/preset-deglue.md, ADR-0189, ADR-0349, ADR-0350, ADR-0351, ADR-0352, ADR-0353, ADR-0354, ADR-0355]
+sources: [docs/backlog/epics/preset-deglue.md, ADR-0189, ADR-0349, ADR-0350, ADR-0351, ADR-0352, ADR-0353, ADR-0354, ADR-0355, ADR-0702]
 code: [apps/playground/src/templates/webpack-dev-server.ts, apps/playground/src/templates/npm-dev-server-node-ws.ts, packages/workbench/src/workbench/project-definition.ts, packages/workbench/src/workbench/node-project-runtime.ts, tests/e2e/helpers/webpack-dev-server-scenario.ts, tests/e2e/helpers/npm-dev-server-node-ws-scenario.ts]
 ---
 
@@ -78,10 +78,8 @@ The same seeded bytes run unchanged under local Node 24/npm.
 - Local development and emitted-production Chromium journeys cold-install the
   real graph, reach LIVE/HTTP 200, independently update JS and CSS through stock
   no-navigation HMR, then reload/restart over persisted edits. → scenario
-- A CI-active HTTPS journey at the reserved non-local hostname proves the
-  visible exact-host allow-list, truthful browser Origin, HTTP 200, and stock
-  HMR. Wildcards, `allowedHosts: "all"`, and Host/Origin rewrites fail the
-  contract. → ADR-0355
+- A CI-active HTTPS journey at the reserved non-local hostname proves HTTP 200
+  and stock HMR with no `allowedHosts` in the config. → ADR-0702
 - Webpack's reached Node surfaces retain their separate parity proofs:
   ArrayBuffer-backed Buffer aliasing, callable legacy stream constructors,
   `vm.createContext` name/code-generation policy, routed static eval imports,
@@ -115,8 +113,8 @@ The same seeded bytes run unchanged under local Node 24/npm.
 
 | Axis | Boundary | Honest outcome / proof |
 |---|---|---|
-| frozen-assumption | hosted browser | non-local HTTPS Host/Origin completes stock HMR; localhost-only proof cannot close acceptance → ADR-0355 |
-| provenance-lie / corrupt-input | plan/manifest/network/SAB | exact manifest owns command; exact Host/Origin survive; malformed identity/hostname rejects; reply state authorizes consume → ADR-0331, ADR-0349, ADR-0354, ADR-0355 |
+| frozen-assumption | hosted browser | non-local HTTPS Host/Origin completes stock HMR; localhost-only proof cannot close acceptance → ADR-0702 |
+| provenance-lie / corrupt-input | plan/manifest/network/SAB | exact manifest owns command; Host/Origin are localhost's; malformed identity rejects; reply state authorizes consume → ADR-0331, ADR-0349, ADR-0702 |
 | observable-order / poisoned-cache | worker/QuickJS/SAB | listener+URL precede init; HTTP cleanup preserves primary failure; rejected preload retries; native timeout stays terminal → ADR-0331, ADR-0351, ADR-0352 |
 | unbounded-read | preview/SAB | preview proof and repeated early wakes share finite monotonic deadlines → ADR-0331, ADR-0349 |
 | sibling-drift | runtime twins | CJS/ESM/eval, five streams, browser/programmatic Origin, and sync/async waits share owners → REV-7 |
@@ -147,6 +145,6 @@ contract-red: round 1 — blocker @ 75802657a
 final-green: 2026-09-03 — pass @ f068554e6 (legacy pre-RDY-3 record)
 re-cut: 2026-09-03 — grouped 21 legacy rows into 15 traced rows after concurrent RDY-3/RDY-4 merge — trace: none
 
-- ADR-0349 owns the zero-field plan; ADR-0355 owns exact-host policy; ADR-0354 forbids Host/Origin rewriting.
+- ADR-0349 owns the zero-field plan; ADR-0702 owns the page's Host/Origin.
 - Challenge answer: hidden bare Node proves genericity, not real-webpack compatibility.
 - Process repair 2026-09-03: implementation predates this unit document.

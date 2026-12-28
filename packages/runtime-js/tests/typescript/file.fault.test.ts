@@ -76,7 +76,7 @@ describe('amaro.wasm', () => {
     ['a cut file', readFileSync(FILE).subarray(0, 300_000), 'WebAssembly.Module(): '],
     ['an empty file', Buffer.alloc(0), 'WebAssembly.Module(): '],
     // A module, not this one.
-    ['another module', Buffer.from('0061736d01000000', 'hex'), 'not the amaro module'],
+    ['another module', Buffer.from('0061736d01000000', 'hex'), 'not the file'],
   ])(
     '%s: every way to the text says which file and what to do; the next one reads again',
     async (_name, bytes, reason) => {

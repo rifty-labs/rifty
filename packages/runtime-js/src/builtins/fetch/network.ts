@@ -119,10 +119,15 @@ function lazyTransport(bindings: UndiciBindings, classes: FetchClasses) {
   /** `given`: the program's own dispatcher connects by itself, whoever it asks. */
   return async (request: Request, given?: Dispatcher): Promise<Response> => {
     const caller = fetchCaller();
-    const release = algorithm === undefined ? holdHostIo(caller.owner) : undefined;
+    let release = algorithm === undefined ? holdHostIo(caller.owner, 'TCPSocketWrap') : undefined;
     try {
       algorithm ??= (await import('./generated/algorithm.js')).default(...bindings);
       transport ??= createTransport(algorithm, classes, redirectHeaders);
+      if (release) {
+        const named = release;
+        release = holdHostIo(caller.owner); // the exchange has its own name
+        named();
+      }
       if (!caller.end?.aborted)
         return await (given ? algorithm.dispatchFetch(request, given) : transport(caller, request));
     } finally {
@@ -333,10 +338,10 @@ function holdNetwork(
   let child = lifetime ? undefined : sameRealmCallbacks();
   const root = !lifetime && !child;
   const end = child?.end;
-  if (root) ref();
+  if (root) ref('TCPSocketWrap');
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
-  const holdRead = child && (() => child && holdHostIo(child));
+  const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
   const headers = holdRead?.();
   let released = false;
   const release = (): void => {
@@ -346,7 +351,7 @@ function holdNetwork(
       end?.removeEventListener('abort', release);
       headers?.();
       child = undefined;
-      if (root) unref();
+      if (root) unref('TCPSocketWrap');
     }
   };
   end?.addEventListener('abort', release, { once: true });

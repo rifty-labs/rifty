@@ -25,6 +25,6 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
     'equal.test.js': await readFile(ASSERTS, 'utf8'),
   };
   const expected = await runsInNode(files, LINES, baseURL);
-  expect(expected[0]?.err.at(-1)).toContain('Tests:       15 failed, 8 passed, 23 total');
+  expect(expected[0]?.err.at(-1)).toContain('Tests:       15 failed, 9 passed, 24 total');
   expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
 });

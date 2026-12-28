@@ -1,3 +1,4 @@
+import { Duplex } from '@riftydev/io';
 import { afterEach, expect, it, vi } from 'vitest';
 import { serveSiblingRealms } from '../cross-realm/loopback.ts';
 import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
@@ -13,6 +14,8 @@ function localConnect(options: unknown) {
   return socket;
 }
 
+// `net` alone has no `http-parser.wasm` (runtime-js reads it): a request over a program's own socket
+// ends with `http.HTTPParser` here. With it: parity `http/own-socket*`.
 const hits: string[] = [];
 const port = allocateEphemeralPort();
 const target = { host: '127.0.0.1', port };
@@ -179,7 +182,7 @@ it('delegation leaves copied options independent and consults the connecting age
   expect(inner.totalSocketCount).toBe(0);
 });
 
-it('two connections are independent; one that carried bytes of its own takes no request', async () => {
+it('two connections are independent; one that carried bytes of its own needs the parser file', async () => {
   listen('unexpected');
   const refused: unknown[] = [];
   const agent = new http.Agent();
@@ -192,7 +195,7 @@ it('two connections are independent; one that carried bytes of its own takes no 
     s.write('CONNECT');
     return s;
   };
-  expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
+  expect(await request(agent)).toMatchObject({ feature: 'http.HTTPParser' });
   await vi.waitFor(() => expect(refused).toHaveLength(1));
   expect(refused).toMatchObject([{ feature: 'net.Socket.write.incomplete' }]);
   expect(hits).toEqual([]);
@@ -235,7 +238,7 @@ it('two fresh sockets can be assigned in reverse without swapping requests', asy
   expect(hits.sort()).toEqual(['/first', '/second']);
 });
 
-it('rejects a foreign socket returned asynchronously after a direct connect', async () => {
+it('a foreign socket needs the parser file, returned asynchronously after a direct connect', async () => {
   listen('unexpected');
   const agent = new http.Agent();
   const opened: ClientSocket[] = [];
@@ -246,7 +249,7 @@ it('rejects a foreign socket returned asynchronously after a direct connect', as
     });
     return undefined;
   };
-  expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
+  expect(await request(agent)).toMatchObject({ feature: 'http.HTTPParser' });
   // Node 24.16.0 leaves the unreturned socket open for its creator.
   await releaseUnused(opened[0] as ClientSocket);
   expect(agent.totalSocketCount).toBe(0);
@@ -322,7 +325,7 @@ it('passing options to a different caller opens an independent connection', asyn
   expect(hits).toEqual(['own']);
 });
 
-it('a synchronous createSocket callback refuses a foreign socket on the request', async () => {
+it('a foreign socket of a synchronous createSocket callback needs the parser file', async () => {
   listen('unexpected');
   const agent = new http.Agent();
   const foreign = new net.Socket({ writable: false });
@@ -331,10 +334,10 @@ it('a synchronous createSocket callback refuses a foreign socket on the request'
     opened.push(localConnect(o));
     Reflect.apply(cb, undefined, [null, foreign]);
   };
-  expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
+  expect(await request(agent)).toMatchObject({ feature: 'http.HTTPParser' });
   // Node 24.16.0 leaves the unreturned socket open for its creator.
   await releaseUnused(opened[0] as ClientSocket);
-  expect(foreign.destroyed).toBe(false);
+  expect(foreign.destroyed).toBe(true);
   expect(agent.totalSocketCount).toBe(0);
   expect(hits).toEqual([]);
 });
@@ -612,7 +615,7 @@ it('adopts the returned connection exactly once and follows its actual registrat
   }
 });
 
-it('a queued foreign completion fails its request, the next release serves the waiter', async () => {
+it('a queued foreign completion fails its request, its closed socket serves the waiter', async () => {
   registerPort(port, (req) => {
     hits.push(new URL(req.url).pathname);
     return new Response('ok', { headers: { Connection: 'close' } });
@@ -640,12 +643,9 @@ it('a queued foreign completion fails its request, the next release serves the w
   const refused = send('/refused');
   const waiter = send('/waiter');
   expect(await holder).toBeUndefined();
-  expect(await refused).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
-  // Node v24.16.0 leaves live waiters queued after a replacement callback error.
-  expect(agent.totalSocketCount).toBe(0);
-  expect(Object.values(agent.requests).flat()).toHaveLength(1);
-  expect(await Promise.all([send('/release'), waiter])).toEqual([undefined, undefined]);
-  expect(hits).toEqual(['/holder', '/release', '/waiter']);
+  expect(await refused).toMatchObject({ feature: 'http.HTTPParser' });
+  expect(await waiter).toBeUndefined();
+  expect(hits).toEqual(['/holder', '/waiter']);
   expect(agent.totalSocketCount).toBe(0);
   expect(agent.requests).toEqual({});
 });
@@ -857,11 +857,47 @@ it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
     const raw = member === 'write';
     expect(results).toEqual([
       [200, 'close'],
-      [raw ? expect.objectContaining({ feature: 'http.ClientRequest.onSocket' }) : 200, 'close'],
+      [raw ? expect.objectContaining({ feature: 'http.HTTPParser' }) : 200, 'close'],
       [200, 'close'],
     ]);
     expect(hits).toEqual(raw ? ['/first', '/third'] : paths);
     expect(agent.totalSocketCount).toBe(0);
     expect(agent.requests).toEqual({});
+  },
+);
+
+it('a stream wrapped around the exchange of this request is refused on the request', async () => {
+  listen('unexpected');
+  const agent = new http.Agent();
+  agent.createConnection = function (...args) {
+    const base = http.Agent.prototype.createConnection.apply(this, args) as ClientSocket;
+    const write = (chunk: unknown, _: unknown, done: () => void) => void base.write(chunk, done);
+    return new Duplex({ read() {}, write });
+  };
+  expect(await request(agent, 'far.test')).toMatchObject({
+    feature: 'http.ClientRequest.onSocket',
+  });
+  expect(hits).toEqual([]);
+});
+
+// Whose socket it will be is known when it comes: Node does all three over any of them.
+it.each([
+  ['setNoDelay', (req: ClientRequest) => req.setNoDelay(false)],
+  ['setSocketKeepAlive', (req: ClientRequest) => req.setSocketKeepAlive(false)],
+  ['addTrailers', (req: ClientRequest) => req.addTrailers({ T: 'v' })],
+])(
+  '%s that fetch cannot do: thrown with its exchange there, its error before',
+  async (name, ask) => {
+    listen('first');
+    const agent = new http.Agent({ maxSockets: 1 });
+    const refusal = { feature: `http.ClientRequest.${name}` };
+    const open = () => http.get({ ...target, agent }, (res) => res.resume());
+    const [first, queued] = [open(), open()];
+    expect(() => ask(first)).toThrow(expect.objectContaining(refusal));
+    ask(queued);
+    const error = new Promise((resolve) => queued.on('error', resolve));
+    expect(await error).toMatchObject(refusal);
+    await vi.waitFor(() => expect(agent.totalSocketCount).toBe(0));
+    expect(hits).toEqual(['first']);
   },
 );

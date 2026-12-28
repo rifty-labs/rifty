@@ -7,6 +7,9 @@ import {
   type ToolchainWorkerMessage,
 } from './protocol.ts';
 
+/** Where the Worker says a write landed. */
+const LANDED = { changed: { at: ['/dev/package.json'], times: {} } };
+
 // Only the unavailable browser Worker boundary is replaced; the host is real.
 class Peer {
   static latest: Peer;
@@ -109,7 +112,7 @@ describe('no-COI recovery ownership', () => {
     });
     const data = NativeBytes.of(8, 9, 10);
     const writing = runtime.fs.writeFile('/dev/package.json', data);
-    peer.emit({ type: 'fs-result', result: { id: writeId(peer), ok: true } });
+    peer.emit({ type: 'fs-result', result: { id: writeId(peer), ok: true, ...LANDED } });
     await writing;
     expect(copied).toBe(data.byteLength);
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(data);
@@ -148,7 +151,10 @@ describe('no-COI recovery ownership', () => {
       await restore(current.runtime, current.peer, activation(original));
       const bytes = new Uint8Array([9]);
       const writing = current.runtime.fs.writeFile('/dev/package.json', bytes);
-      current.peer.emit({ type: 'fs-result', result: { id: writeId(current.peer), ok: true } });
+      current.peer.emit({
+        type: 'fs-result',
+        result: { id: writeId(current.peer), ok: true, ...LANDED },
+      });
       await writing;
       const state = current.runtime.snapshotToolchainState();
       if (!state) throw new Error('Lost activation');
@@ -177,11 +183,11 @@ describe('no-COI recovery ownership', () => {
     const second = runtime.fs.writeFile('/dev/package.json', new Uint8Array([4]));
     const secondId = writeId(peer);
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([1, 2]));
-    peer.emit({ type: 'fs-result', result: { id: firstId, ok: true } });
+    peer.emit({ type: 'fs-result', result: { id: firstId, ok: true, ...LANDED } });
     await first;
     const between = runtime.snapshotToolchainState();
     expect(between?.files[0]?.data).toEqual(new Uint8Array([3]));
-    peer.emit({ type: 'fs-result', result: { id: secondId, ok: true } });
+    peer.emit({ type: 'fs-result', result: { id: secondId, ok: true, ...LANDED } });
     await second;
     expect(runtime.snapshotToolchainState()?.files[0]?.data).toEqual(new Uint8Array([4]));
     expect(between?.files[0]?.data).toEqual(new Uint8Array([3]));

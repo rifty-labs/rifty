@@ -89,6 +89,15 @@ it.each(['-m', '-am'])('a staged mode undone on disk through commit %s', async (
     out: expect.stringContaining('old mode 100644\nnew mode 100755'),
   });
   expect(git.said[3]).toMatchObject({ code: flag === '-m' ? 0 : 1 });
+  if (flag === '-am') {
+    // compat/git.md, commit: rifty prints only the last line of the refusal.
+    const out = 'nothing to commit, working tree clean\n';
+    const refusal = git.said[3] as { out: string };
+    expect(refusal.out).toBe(`On branch main\n${out}`);
+    expect(rifty.said[3]).toMatchObject({ out });
+    expect(rifty).toEqual({ ...git, said: git.said.with(3, { ...refusal, out }) });
+    return;
+  }
   expect(rifty).toEqual(git);
 });
 it('a mode-only edit in diff <rev> and its summary forms', async () => {

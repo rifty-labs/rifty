@@ -74,7 +74,7 @@ it('util.promisify takes a stand-in as Node’s function; the promisified call t
   const vfs = new MemoryFsSync();
   vfs.loadFixture({ '/work/package.json': '{}' });
   const loader = createModuleLoader(vfs, { cwd: '/work' });
-  const { promisify } = loader.require('util', FROM) as typeof import('node:util');
+  const { callbackify, promisify } = loader.require('util', FROM) as typeof import('node:util');
   const zlib = loader.require('zlib', FROM) as Record<string, (...args: unknown[]) => unknown>;
   const childProcess = loader.require('child_process', FROM) as Record<
     string,
@@ -84,6 +84,9 @@ it('util.promisify takes a stand-in as Node’s function; the promisified call t
   expect([gzip.name, gzip.length]).toEqual(['asyncBufferWrapper', 3]);
   await expect(gzip('x')).rejects.toBeInstanceOf(NotImplementedError);
   await expect(gzip('x')).rejects.toMatchObject({ feature: 'zlib.gzip' });
+  const gzipCb = callbackify(zlib.gzip as never) as unknown as (...args: unknown[]) => void;
+  expect([gzipCb.name, gzipCb.length]).toEqual(['asyncBufferWrapperCallbackified', 4]);
+  expect(() => gzipCb('x', () => {})).toThrow(NotImplementedError);
   // Node's custom forms for `exec`, `execFile`: promisify returns each; its call gives a promise,
   // rejected by its own name (goal I5: Node's gives a promise).
   for (const name of ['exec', 'execFile']) {
@@ -100,6 +103,18 @@ it('util.promisify takes a stand-in as Node’s function; the promisified call t
       `Not implemented: child_process.${name}[Symbol(nodejs.util.promisify.custom)]`,
     );
   }
+});
+
+it.each(MODULES)('node:%s: each stand-in is wrapped at load, as Node’s function', (module) => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}' });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  type Wrap = (fn: unknown, message: string) => unknown;
+  const util = loader.require('util', FROM) as Record<string, Wrap>;
+  const absent = loader.require(module, FROM) as Record<string, unknown>;
+  for (const name of functionNames(module))
+    for (const wrap of ['promisify', 'callbackify', 'deprecate'])
+      expect(typeof util[wrap]?.(absent[name], 'old'), `${wrap} ${name}`).toBe('function');
 });
 
 it('a spread copies function members and throws at the first data member, as a read does', () => {

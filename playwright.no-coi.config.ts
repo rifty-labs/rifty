@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { httpsSiteArgs } from './tests/https-site.ts';
 import {
   REGISTRY_REPORTER,
   laneServerTimeout,
@@ -39,7 +40,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], launchOptions: { args: httpsSiteArgs } },
+    },
     { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
