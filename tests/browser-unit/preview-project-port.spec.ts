@@ -2,21 +2,42 @@
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 
-const PORT = 5173;
-const program = (api: string) => `import http from 'node:http';
-const serve = (text, port) =>
-  http.createServer((req, res) => res.end(text)).listen(port, () => console.log(text + ' listens'));
-serve('app', process.env.PORT);
-${api}
+const APP = 5173;
+const API = 3001;
+// `/next` of the project's port takes the second step.
+const program = (start: string) => `import http from 'node:http';
+const serve = (text, port, next) =>
+  http
+    .createServer((req, res) => {
+      if (req.url === '/next') next();
+      res.end(text);
+    })
+    .listen(port, () => console.log(text + ' listens'));
+const app = (next) => serve('app', process.env.PORT, next);
+const api = (next) => serve('api', ${API}, next);
+${start}
 `;
 
-for (const [when, api] of [
-  ['with it', "serve('api', 3001);"],
-  ['later', "setTimeout(serve, 1500, 'api', 3001);"],
+for (const [name, start, log, next, port, text] of [
+  [
+    'with a lower port beside its own shows its own',
+    'app(); api();',
+    'api listens',
+    false,
+    APP,
+    'app',
+  ],
+  ['that opens a lower port later shows its own', 'app(api);', 'api listens', true, APP, 'app'],
+  [
+    'that closes its own port shows the one it has',
+    "const own = app(() => own.close(() => console.log('app closed'))); api();",
+    'app closed',
+    true,
+    API,
+    'api',
+  ],
 ] as const)
-  test(`a node-server project whose API opens a lower port ${when} shows its own`, async ({
-    page,
-  }) => {
+  test(`a node-server project ${name}`, async ({ page }) => {
     await gotoHarness(page);
     await bootOwner(page, {
       workspaceId: 'bu-project-port',
@@ -28,36 +49,37 @@ for (const [when, api] of [
         templateId: 'browser-unit:project-port',
         files: {
           '/package.json': '{"private":true,"type":"module","scripts":{"dev":"node server.js"}}',
-          '/server.js': program(api),
+          '/server.js': program(start),
         },
         firstMaterialization: { kind: 'install' },
         entryPath: '/server.js',
-        port: PORT,
+        port: APP,
       },
     });
     try {
       const seen = await page.evaluate(
-        async ({ fixtureUrl, port }) => {
+        async ({ fixtureUrl, app, log, next, port }) => {
           const fixture = await import(/* @vite-ignore */ fixtureUrl);
           const { previews } = fixture.currentSessionTools();
           const run = fixture.currentProject().run();
-          const listens = new Promise<void>((resolve) => {
-            let log = '';
+          const logged = new Promise<void>((resolve) => {
+            let all = '';
             run.terminal.attach((chunk: string) => {
-              log += chunk;
-              if (log.includes('api listens')) resolve();
+              all += chunk;
+              if (all.includes(log)) resolve();
             });
           });
           const ready = await run.ready;
-          await listens;
-          // Through the owner and the program: what they told of the second port came before.
+          if (next) await fetch(`/preview/${app}/next`);
+          await logged;
+          // Through the owner and the program: what they told of the ports came before.
           const shown = await (await fetch(`/preview/${port}/`)).text();
           const list = previews.snapshot().map((entry: { port: number }) => entry.port);
           return { ready: ready.port, shown, list };
         },
-        { fixtureUrl: sealedWorkbenchFixtureUrl, port: PORT },
+        { fixtureUrl: sealedWorkbenchFixtureUrl, app: APP, log, next, port },
       );
-      expect(seen).toEqual({ ready: PORT, shown: 'app', list: [PORT] });
+      expect(seen).toEqual({ ready: APP, shown: text, list: [port] });
     } finally {
       await closeOwner(page);
     }
