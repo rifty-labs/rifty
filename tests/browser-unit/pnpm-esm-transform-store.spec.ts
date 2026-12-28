@@ -9,7 +9,7 @@ import {
   prefetchLockTarballs,
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
-import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { registryUpstream, tarballCacheDir } from '../../tools/registry/src/registry-mode.ts';
 import {
   bootOwner,
   closeOwner,
@@ -178,9 +178,9 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
   try {
     const upstream = registryUpstream({});
     const locks = collectLockTarballs(['tests/registry-locks/bu-pnpm'], upstream);
-    await prefetchLockTarballs(locks, upstream, TARBALL_CACHE_DIR);
+    await prefetchLockTarballs(locks, upstream, tarballCacheDir(process.env));
     const lock = locks.get('/pnpm/-/pnpm-11.5.2.tgz');
-    const tarball = lock && readCached(TARBALL_CACHE_DIR, lock);
+    const tarball = lock && readCached(tarballCacheDir(process.env), lock);
     if (!lock || !tarball) throw Error('Missing verified pnpm tarball');
     registry.entries.set(`GET ${lock.path}`, Buffer.from(tarball));
     const external = await blockExternalRequests(page);
