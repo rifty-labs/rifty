@@ -1,0 +1,1 @@
+- `git commit -a`, `-i`, `-o`, path commits and `--amend --only` run the repository's commit hooks, including Husky. A hook can stage fixes without exposing a partial index to other git commands.
