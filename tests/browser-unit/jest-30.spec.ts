@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { sealedWorkbenchFixtureUrl } from './fixtures.ts';
@@ -60,7 +61,11 @@ const LISTS = [
   { line: 'npx jest --changedSince=nope', ran: [] },
 ];
 const passed = (text: string) => [
-  ...new Set([...text.matchAll(/PASS +(\S+)\.test\.js/g)].map(([, name]) => name)),
+  ...new Set(
+    [...stripVTControlCharacters(text).matchAll(/PASS +\.\/(\S+)\.test\.js/g)].map(
+      ([, name]) => name,
+    ),
+  ),
 ];
 
 /** `jest --watch` in a terminal: its first list, a write to quiet.js, the second list, `q`. */
