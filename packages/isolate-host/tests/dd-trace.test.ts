@@ -46,12 +46,18 @@ beforeAll(async () => {
 
 /** The isolate has no poll phase (backlog/runtime-js/loop-phase-of-current-turn): the socket closes first. */
 const HERE = new Map([['node order.cjs', 'sent\nimmediate\nclose\n']]);
+/** Its agent is a child process, and the isolate has none (ADR-0557). */
+const NO_CHILD = 'node sent.cjs';
 
 it.each(DD_TRACE_RUNS)('%s', { timeout: 120_000 }, async (line, stdout) => {
   const program = line.replace('node ', '');
   const node = inNode(files, program, '');
   expect(node).toMatchObject({ stdout, stderr: '', exitCode: 0 });
-  expect(await inSandboxRuns(files, program, [[]])).toEqual([
-    { stdout: HERE.get(line) ?? stdout, stderr: '', exitCode: 0 },
-  ]);
+  const here = await inSandboxRuns(files, program, [[]]);
+  if (line === NO_CHILD) {
+    const stderr = expect.stringContaining(
+      'NotImplementedError: Not implemented: isolate-host.child_process.fork',
+    );
+    expect(here).toEqual([{ stdout: '', stderr, exitCode: 1 }]);
+  } else expect(here).toEqual([{ stdout: HERE.get(line) ?? stdout, stderr: '', exitCode: 0 }]);
 });
