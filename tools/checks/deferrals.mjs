@@ -32,7 +32,10 @@ export const ROOTS = [
   'packages/workbench/src',
 ];
 
-/** File → the raw deferrals it keeps, and why each is none of the three kinds. */
+/**
+ * File → the raw deferrals it keeps, and why each is none of the three kinds. The import of
+ * `queueMicrotask` from `realm-timers.ts` (rifty's own, whatever the program's is) counts as one.
+ */
 export const ALLOWED = [
   [
     'packages/workbench/src/workers/test-fixtures/owner-inline-stack.ts',
@@ -48,6 +51,12 @@ export const ALLOWED = [
     'packages/io/src/util/async-context.ts',
     8,
     'The guest’s own `queueMicrotask`, wrapped to keep its frame, and its slot’s name; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, and of the frame a caught throw left (no guest callback)',
+  ],
+  ['packages/io/src/util/index.ts', 1, 'exports it'],
+  [
+    'packages/io/src/util/realm-timers.ts',
+    3,
+    'the queue rifty’s own modules import by the global’s name, over the captured one; its calls are counted where they are',
   ],
   [
     'packages/io/src/events/bindings.ts',
@@ -69,7 +78,7 @@ export const ALLOWED = [
     5,
     'Captured host queue for standalone io, Node task_queues and owner-bound child pipe callbacks',
   ],
-  ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
+  ['packages/io/src/streams/node-flowing.ts', 2, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',
     2,
@@ -84,17 +93,17 @@ export const ALLOWED = [
   ['packages/io/src/util/turn.ts', 5, 'the queues deferral.ts schedules on; a flag forgotten'],
   [
     'packages/io/src/streams/pipeline.ts',
-    2,
+    3,
     'detaches rifty’s own error absorbers; runs no guest code',
   ],
   [
     'packages/io/src/streams/readable.ts',
-    5,
+    6,
     'an async iterator’s promise job; the four coalesced stream steps; each latches its flag only after `tickRefused()`, read once as Node reads `_exiting` once',
   ],
   [
     'packages/io/src/streams/writable.ts',
-    1,
+    2,
     'no registered `process`: a bare io host, otherwise `process.nextTick`',
   ],
   [
@@ -104,7 +113,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
-    3,
+    4,
     'a message, signal or disconnect to another process in this realm: the receiver’s loop, not the sender’s',
   ],
   [
@@ -114,7 +123,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/fs.ts',
-    1,
+    2,
     'rethrows, as uncaught, a throw inside a completion already delivered',
   ],
   [
@@ -136,12 +145,12 @@ export const ALLOWED = [
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
-  'packages/net/src/http/request.ts': 2,
-  'packages/net/src/http/client-upgrade.ts': 2,
+  'packages/net/src/http/request.ts': 3,
+  'packages/net/src/http/client-upgrade.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,
-  'packages/kernel/src/process-manager.ts': 2,
-  'packages/kernel/src/worker-process.ts': 3,
+  'packages/kernel/src/process-manager.ts': 3,
+  'packages/kernel/src/worker-process.ts': 4,
   'packages/kernel/src/worker-entry.ts': 1,
   'packages/workbench/src/glue/npm-shell-command.ts': 2,
   'packages/workbench/src/glue/vfs-snapshot-port.ts': 2,

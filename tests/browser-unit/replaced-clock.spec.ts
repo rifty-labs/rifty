@@ -19,8 +19,8 @@ const files: Readonly<Record<string, string>> = {
 function onNode(program: string, ...args: string[]): string {
   const cwd = mkdtempSync(join(tmpdir(), 'rifty-replaced-clock-'));
   try {
-    for (const name of programs) writeFileSync(join(cwd, name), childServerFiles[name] as string);
-    return execFileSync(process.execPath, ['clock.cjs'], {
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(cwd, name), body);
+    return execFileSync(process.execPath, [program, ...args], {
       cwd,
       timeout: 30_000,
       encoding: 'utf8',
