@@ -374,6 +374,11 @@ class RealmExchange {
         this.#credited?.();
         break;
       case 'chunk':
+        // Its server may have closed, and answers no question.
+        if (this.onAnswered) {
+          this.onAnswered();
+          return;
+        }
         if (this.#sink) this.#inbox.push(frame.data);
         this.#arrived?.();
         break;

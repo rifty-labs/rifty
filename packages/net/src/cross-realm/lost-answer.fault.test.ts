@@ -508,3 +508,50 @@ it('a client that has not sent yet asks nobody', async () => {
   await knock.ask();
   await vi.waitFor(() => expect(heard).toHaveLength(2));
 });
+
+it('a stream of a server that closed meanwhile is over at its first piece without the head', async () => {
+  createPortTable();
+  takePort(++port);
+  const cancelled = vi.fn();
+  const pull = (controller: ReadableStreamDefaultController) =>
+    controller.enqueue(new Uint8Array(65_536));
+  const stop = serveSiblingRealms(port, () => {
+    stop();
+    return new Response(new ReadableStream({ pull, cancel: cancelled }));
+  });
+  drop(({ type }) => type === 'head');
+  await expect(send(port)).rejects.toThrow('socket hang up');
+  await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+});
+
+it('an interim head tells whose the request is: its upload goes on without an `accept`', async () => {
+  createPortTable();
+  const server = createServer((req, res) => {
+    res.writeEarlyHints({ link: '</a.css>; rel=preload' });
+    req.pipe(res);
+  });
+  server.listen(++port);
+  onTestFinished(() => void server.close());
+  await once(server as never, 'listening');
+  drop(({ type }) => type === 'accept');
+  const heard: number[] = [];
+  const answer = await askSiblingRealm(
+    port,
+    {
+      url: `http://localhost:${port}/`,
+      target: '/',
+      method: 'POST',
+      headers: [
+        ['Host', `localhost:${port}`],
+        ['Transfer-Encoding', 'chunked'],
+      ],
+      body: new Response('x'.repeat(200_000)).body,
+      signal: new AbortController().signal,
+      interim: ({ status }) => heard.push(status),
+    },
+    30,
+    new Error('refused'),
+  );
+  expect(heard).toEqual([103]);
+  expect((await new Response(answer.body as ReadableStream).text()).length).toBe(200_000);
+});

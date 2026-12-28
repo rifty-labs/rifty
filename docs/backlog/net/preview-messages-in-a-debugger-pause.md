@@ -30,11 +30,11 @@ itself (7 runs), and frames in every series under Playwright, up to 12 of its 50
 The host's page loses them too. A request runs once for it (ADR-0676): without the head of its answer a `GET` or
 `HEAD` is asked again, once, anything else gets `502 socket hang up`. Behind the head: without the `end` it waits for ever, without a
 `chunk` the body is short and nobody is told.
-Of a server that called `close()` with the request under way nobody answers the question: without the head the page
-waits for ever. Without a table of ports, where the port changes hands as the `accept` is lost, the next owner tells the
+Of a server that called `close()` with the request under way nobody answers the question: without the head, and
+with no body behind it, the page waits for ever. Without a table of ports, where the port changes hands as the `accept` is lost, the next owner tells the
 page `again` (ADR-0731), and both run it.
 
-`preview-fetched` at 45 % of a CPU, three runs, one red: 20 exchanges of 365 requests lost the head of their answer; 18 were
+`preview-fetched` at 45 % of a CPU (`CPUQuota` of a systemd scope), three runs, one red: 20 exchanges of 365 requests lost the head of their answer; 18 were
 answered at the second `GET`, one `GET` lost both and got the `502`. None ran twice for that. 14 of the 20 fell into a time
 in which the page heard no tick of a Worker either; for 6 none is seen: a tick came every 10 ms, a shorter pause does not show.
 
