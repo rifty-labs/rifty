@@ -12,6 +12,7 @@ import {
   turnEvents,
   turnMustWait,
 } from '@riftydev/io/internal';
+import { letsOut } from './throw-place.ts';
 
 type NativeMethod = (...args: unknown[]) => unknown;
 type Handler = (this: unknown, event: Event) => unknown;
@@ -28,6 +29,9 @@ const SOURCES = [
   'EventSource',
   'AbortSignal',
 ] as const;
+
+const isTrap = (target: unknown, type: unknown): boolean =>
+  (target ?? globalThis) === globalThis && OWN.has(type);
 
 const { apply } = Reflect;
 // A program may replace the global ones. Under names of their own: a bundle that has Node's classes
@@ -122,11 +126,33 @@ function asTurn(listener: object): Handler {
       returned = true;
       return result;
     } finally {
+      if (!returned) letsOut('listener');
       closeTurn(turn, returned);
     }
   };
   turns.set(listener, run);
   return run;
+}
+
+/** A program's own listeners of the realm's error events: the realm may run another one (no-COI). */
+let traps: unknown[][] | undefined;
+const TRAPS = ['onerror', 'onunhandledrejection'] as const;
+export function captureTrapListeners(): () => void {
+  const outer = traps;
+  const own: unknown[][] = [];
+  traps = own;
+  const realm = globalThis as unknown as Record<string, unknown>;
+  const before = TRAPS.map((key) => realm[key]);
+  return () => {
+    traps = outer;
+    // Its options may have changed since.
+    for (const [type, listener] of own)
+      for (const capture of [false, true])
+        apply(globalThis.removeEventListener, globalThis, [type, listener, capture]);
+    TRAPS.forEach((key, index) => {
+      realm[key] = before[index];
+    });
+  };
 }
 
 /** The arguments of `addEventListener` or `removeEventListener`, with the listener's turn for it. */
@@ -136,7 +162,7 @@ function withTurn(
   turnOf: (listener: object) => Handler | undefined,
 ): unknown[] {
   const [type, listener, ...rest] = args;
-  if (target === globalThis && OWN.has(type)) return args;
+  if (isTrap(target, type)) return args;
   if (typeof listener !== 'function' && (typeof listener !== 'object' || listener === null))
     return args;
   const run = turnEvents.opensOwnTurn.has(listener) ? undefined : turnOf(listener);
@@ -255,9 +281,10 @@ export function installTurnEvents(): void {
   abortedOf = Object.getOwnPropertyDescriptor(NativeSignal.prototype, 'aborted')
     ?.get as NativeMethod;
   turnEvents.behind = behind;
-  wrapMethod(prototype, 'addEventListener', (native, target, args) =>
-    through(native, target, withSignal(withTurn(target, args, asTurn))),
-  );
+  wrapMethod(prototype, 'addEventListener', (native, target, args) => {
+    if (isTrap(target, args[0])) traps?.push(args);
+    return through(native, target, withSignal(withTurn(target, args, asTurn)));
+  });
   // Not known: added before this module came, under its own identity.
   wrapMethod(prototype, 'removeEventListener', (native, target, args) =>
     through(

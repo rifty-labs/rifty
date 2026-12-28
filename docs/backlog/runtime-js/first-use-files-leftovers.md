@@ -34,6 +34,8 @@ Review of PR #1089, 2026-12-23, Chromium 148:
   Two causes in the generators: esbuild's export helpers (`globalName`) call both as the file runs, gone where the
   entry sets `module.exports` itself (`generate-host-script.mjs`: zlib, Brotli, `fs.cp`, vm, module hooks); and
   `keepNames`' `__name` reads `Object.defineProperty` from the realm or from `host.Object`, the live constructor.
+- One generated script served under another's name (`fs-cp.js` as `node-comparisons.js`) sets its own export and is kept
+  until the page reloads: `… is not a function`, no file name. A page, a cut file, a foreign script are named and read again.
 - A Vite 5 build needs `build.target: 'es2022'` too (before #1089 as well); README names only the
   dev server's option.
 

@@ -158,6 +158,8 @@ export function stdinProgramResult(
     .replace(/\/\S+\/(\w+\.js:\d+\n)/, '$1')
     .split('\n');
   const error = lines.findIndex((text) => /^\w*Error: /.test(text));
+  // An error's brace: behind its last frame in Node, behind the message where rifty drops its own frames.
+  if (error !== -1) lines[error] = (lines[error] as string).replace(/ \{$/, '');
   return { line, code, out: (error === -1 ? lines : lines.slice(0, error + 1)).join('\n') };
 }
 

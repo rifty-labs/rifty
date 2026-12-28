@@ -59,17 +59,11 @@ export default {
       for (const mode of ['once', 'multi', 'pause', 'closed', 'fatal']) await run(mode);
     })();
   `,
-  // The parity Worker's error event carries Error.message alone (ADR-0571,
-  // backlog/runtime-js/browser-host-realm-uncaught-fatal-report). Pin both reports.
-  nodeDeclared: (stdout) => {
-    if (!stdout.endsWith('fatal 1 null - Error: object:a\n')) throw new Error(stdout);
-    return stdout.replace('fatal 1 null - Error: object:a', 'fatal 1 null - object:a');
-  },
   expected: [
     'once 0 null object:a|end -',
     'multi 0 null object:a|object:b|end throw -',
     'pause 0 null string:a|resume|string:€|resume|end -',
     'closed 0 null object:a -',
-    'fatal 1 null - object:a',
+    'fatal 1 null - Error: object:a',
   ].join('\n'),
 } satisfies ParityCase;

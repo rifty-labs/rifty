@@ -65,7 +65,7 @@ to completion: exit 0 with effects Node never produces.
    | parity runner | yes | one realm per run |
    | no-COI resident bin (`startBin`, 2026-12-23) | yes | no program follows it: a failed start closes the Worker (ADR-0377) |
    | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7) | shared realm outlives its runs |
-   | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — `main`'s hold | rifty cannot count Node's port listener ref (ADR-0447 gap) |
+   | any host, program that made a `Worker` or a `MessageChannel` (until 2026-12-27 also: started a child process) | no — `main`'s hold | rifty cannot count Node's port listener ref of a split pair (ADR-0447 gap) |
 
 7. **Declared ceilings.**
    - No-COI shared realm (`markSharedRealm()` at owner init): `main`'s hold, `main`'s sequential
@@ -74,10 +74,10 @@ to completion: exit 0 with effects Node never produces.
      rounds 1–3). Kill condition: a realm per run (`distribution/no-coi-node-process-realm`); owner
      `no-coi-suspended-evaluation-holds`, which also holds what D first enables (an `exit(n)` during
      a suspended evaluation ends with n and retires the realm).
-   - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm; a child
-     process too (rifty's spawn makes a channel through the guest constructor). Kill condition:
-     Node's per-port listener ref counted and rifty's own channels unmarked; owner
-     `message-port-listener-holds-esm-await`.
+   - Uncounted port refs: the ADR-0447 Proxy (and `worker_threads.Worker`) mark the realm. Kill
+     condition: Node's listener ref counted for a split pair too; owner
+     `message-port-listener-holds-esm-await`. A child process marked it until 2026-12-27 (rifty's
+     spawn made its channel through the guest constructor; row `tla-unsettled-after-child`).
 
 ### Mechanism sweep (`fault-classes.md` §Class-kill)
 
@@ -111,7 +111,7 @@ new mechanism.
   (rows `tla-frame-*`). Ended by ADR-0636: every column is the source's.
 - An unref'd timer due within the drain's idle confirmation (≈ a few ms) can still fire
   (`node-eval-unref-timer-fires-during-drain`).
-- A program that started a child process, a `Worker` or a `MessageChannel` keeps `main`'s outcome
+- A program that made a `Worker` or a `MessageChannel` keeps `main`'s outcome
   for an unsettled await (a hang, or run on to exit 0 over unref'd work), Node ends 13
   (`message-port-listener-holds-esm-await`).
 - no-COI: a CommonJS callback on a native timer an ended run armed (`AbortSignal.timeout`) still
