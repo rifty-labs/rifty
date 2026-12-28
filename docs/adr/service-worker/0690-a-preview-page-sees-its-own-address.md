@@ -81,11 +81,15 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - **A page's own way to `http://localhost:<port>`** (a link, `location`, a form, `<meta http-equiv="refresh">`):
   the script cancels it at `navigate`, after the program had its say, and goes itself. To its own port by
   this origin; to another by `<prefix><own port>/?rifty-localhost=…`, which the SW answers with a 307 there:
-  one rule with a server's redirect, method and body kept, one entry of history. A form goes again from the
-  data `navigate` has. The program hears one `navigate` of the two. Such an address leads to a loopback host only: anybody can write it.
-- **Back between ports**: the frame's history holds pages of both, no address says whose. A page names its own
-  entries (`sameDocument`) as it starts and leaves, the SW keeps port by key (`rifty-preview-ports`, the last
-  1000). On a history navigation, and only if two ports are known, it asks the page that goes for the key.
+  one rule with a server's redirect, method and body kept, one entry of history. The program hears one
+  `navigate` of the two. It goes from the page and with the attributes of the link or form that started it (`rel`,
+  `referrerpolicy`, `target`, `enctype`): that page may be another window, so its script is asked (`Symbol.for(
+  'rifty.preview.source')`). A form goes again without fields and gets the data at `formdata`: fields would hide
+  its methods. Such an address leads to a loopback host only: anybody can write it.
+- **Back between ports**: the frame's history holds pages of both, no address says whose. A page tells its history
+  as it starts and leaves, with its own entries marked (`sameDocument`); the SW keeps the port of each with the
+  page and hands it to the frame's next one. On a history navigation, and only if two ports are there, it asks the
+  page that goes for the key. One without the script is not asked: the last page that left that address.
 - **A link with `download`**: the browser shows the SW no request of it, and the network has the host's
   page at that address. `navigate` tells of it (`downloadRequest`), so the script cancels it and the
   host's page asks for the same through a hidden frame. The frame's address ends in the link's name, the
@@ -115,7 +119,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
 - A host's own `fetch` listener in the same SW goes before `createPreviewInterceptor`, as sync-fs does.
 - Differs from localhost, `docs/public/compat/http.md`: origin, cookies and storage shared with the
   host, `performance` names the prefixed URL in a frame's first document, a tab of its own, no CORS
-  between ports, a link or `location.href` with `http://localhost:<port>`.
+  between ports, a window opened at `http://localhost:<port>`.
 - Firefox 150 gets it by the evidence path (every navigation asks), measured on the SW alone. WebKit is
   not measured. Without the Navigation API both stay as they were.
 - Not covered: links inside a closed shadow root; `blob:` documents and nested Workers go to the

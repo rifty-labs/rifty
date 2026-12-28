@@ -364,7 +364,7 @@ export function createPreviewInterceptor(
     // Once a client, and only while a program's page is open: the host's later requests pass by.
     event.respondWith(
       frames.identify(event).then((frame) => {
-        if (frame) return serve(frame);
+        if (frame) return frames.after(event, frame).then(serve);
         frames.set(resultingClientId, 'host');
         return fetch(request);
       }),

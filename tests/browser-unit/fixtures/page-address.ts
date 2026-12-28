@@ -582,7 +582,6 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
   }
 }
 
-/** A page that sends no referrer keeps its frames and windows. */
 /** A program names itself and its neighbours by `http://localhost:<port>`, in its pages too. */
 export async function proveLocalhostAddresses(page: Page, url: string): Promise<void> {
   const own = 'http://localhost:5173';
@@ -618,6 +617,31 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
       '3000 POST /x t=a b ü=&=+ by=me',
       '/x',
     ],
+    // The program adds a field, sets the encoding as it submits, sends its links to new windows.
+    [
+      form(
+        `${other}/x`,
+        `${post}; document.addEventListener('formdata', (e) => e.formData.append('csrf', 'T'))`,
+      ),
+      `3000 POST /x ${sent}&by=me&csrf=T`,
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.onsubmit = () => { new FormData(form); form.enctype = 'text/plain'; }`,
+      ),
+      '3000 POST /x t=a b ü=&=+ by=me',
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.target = '_self'; document.head.insertAdjacentHTML('beforeend', '<base target="_blank">')`,
+      ),
+      `3000 POST /x ${sent}&by=me`,
+      '/x',
+    ],
     // Fields that hide the form's own properties and methods.
     [
       form(
@@ -650,6 +674,36 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
         { message, timeout: 15_000 },
       )
       .toEqual(there);
+  // Back and forward between the ports, at one address on both; as many entries as on localhost.
+  // First: Chromium keeps 50.
+  const start = await openFrame(page, `${url}a?q=1`, 'program');
+  const before = await start.evaluate(() => history.length);
+  await act(start, `history.pushState(null, '', '/b'); ${link(`${other}/a?q=1`)}`);
+  const there = { seen: '3000 GET /a?q=1', at: '/a?q=1' };
+  await lands('the other port', there);
+  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 2);
+  for (const [source, back] of [
+    [`location.replace('${other}/r')`, { seen: '3000 GET /r', at: '/r' }],
+    [`location.replace('${other}/a?q=1')`, there],
+    ['history.back()', { seen: '5173 GET /b', at: '/b' }],
+    ['history.forward()', there],
+    ['history.go(-2)', at],
+    ['history.go(2)', there],
+  ] as const) {
+    await act(frameOf(page, 'program'), source);
+    await lands(source, back);
+    expect(await frameOf(page, 'program').evaluate(() => history.length), source).toBe(before + 2);
+  }
+  // From a page without the script, and back to it.
+  const json = async () => (await frameOf(page, 'program').locator('body').innerText()).trim();
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(frameOf(page, 'program'), link(`${other}/data.json`));
+  await expect.poll(json).toBe('{"json":true}');
+  await page.evaluate(() => history.back());
+  await lands('back from JSON', at);
+  await page.evaluate(() => history.forward());
+  await expect.poll(json).toBe('{"json":true}');
+
   for (const [source, server, address] of steps) {
     await openFrame(page, `${url}a?q=1`, 'program');
     await act(frameOf(page, 'program'), source);
@@ -671,22 +725,55 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
       /^3000 POST \/x -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"\s+Content-Type: text\/x\s+bytes\s+\S+\s+Content-Disposition: form-data; name="none"; filename=""\s+Content-Type: application\/octet-stream\s/,
     );
 
-  // Back and forward between the ports, at one address on both; as many entries as on localhost.
-  const start = await openFrame(page, `${url}a?q=1`, 'program');
-  const before = await start.evaluate(() => history.length);
-  await act(start, `history.pushState(null, '', '/b'); ${link(`${other}/a?q=1`)}`);
-  const there = { seen: '3000 GET /a?q=1', at: '/a?q=1' };
-  await lands('the other port', there);
-  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 2);
-  for (const [source, back] of [
-    ['history.back()', { seen: '5173 GET /b', at: '/b' }],
-    ['history.forward()', there],
-    ['history.go(-2)', at],
-    ['history.go(2)', there],
+  // A form into a frame with a page of the program goes as the form says, from the page it is in.
+  const parent = await openFrame(page, `${url}a?q=1`, 'program');
+  await parent.evaluate(
+    (action) =>
+      new Promise<void>((resolve) => {
+        const kid = Object.assign(document.createElement('iframe'), { name: 'kid', src: '/kid' });
+        kid.addEventListener('load', () => resolve(), { once: true });
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          `<form method="post" target="kid" enctype="multipart/form-data" action="${action}"><input type="file" name="f"></form>`,
+        );
+        document.body.append(kid);
+      }),
+    `${other}/up`,
+  );
+  await act(
+    parent,
+    `const form = document.querySelector('[target=kid]'); const files = new DataTransfer();
+     files.items.add(new File(['bytes'], 'a.txt', { type: 'text/x' })); form.firstChild.files = files.files; form.submit()`,
+  );
+  await expect
+    .poll(async () => (await shown(page, 'kid'))?.seen, { timeout: 15_000 })
+    .toMatch(/^3000 POST \/up -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"/);
+  expect(await seen(frameOf(page, 'program'))).toEqual(at);
+
+  // A fragment of its own address loads nothing; a link says whether it names its page.
+  const same = await openFrame(page, `${url}a?q=1`, 'program');
+  await same.evaluate(() => Object.assign(window, { same: true }));
+  await act(same, `location.href = '${own}/a?q=1#'`);
+  await expect.poll(() => same.evaluate(() => location.href.endsWith('#'))).toBe(true);
+  expect(await same.evaluate(() => Reflect.get(window, 'same'))).toBe(true);
+  for (const [more, says] of [
+    ['', true],
+    ["link.rel = 'noreferrer'", false],
   ] as const) {
-    await act(frameOf(page, 'program'), source);
-    await lands(source, back);
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(frameOf(page, 'program'), link(`${other}/x`, more));
+    await lands(`link ${more}`, { seen: '3000 GET /x', at: '/x' });
+    expect(await frameOf(page, 'program').evaluate(() => document.referrer !== '')).toBe(says);
   }
+
+  // A file at its own address is saved, as one of its origin; of another port `download` says nothing.
+  await openFrame(page, `${url}a?q=1`, 'program');
+  const saved = page.waitForEvent('download');
+  await act(frameOf(page, 'program'), link(`${own}/x`, "link.download = 'o.txt'"));
+  expect((await saved).suggestedFilename()).toBe('o.txt');
+  expect(await seen(frameOf(page, 'program'))).toEqual(at);
+  await act(frameOf(page, 'program'), link(`${other}/x`, "link.download = 'o.txt'"));
+  await lands('download of another port', { seen: '3000 GET /x', at: '/x' });
 
   // The program has its say, and hears of no failure of ours.
   const frame = await openFrame(page, `${url}a?q=1`, 'program');
@@ -711,17 +798,36 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   ]);
   expect(await seen(frame)).toEqual(at);
 
+  const files: string[] = [];
+  page.on('download', (file) => files.push(file.suggestedFilename()));
+  for (const no of ['() => false', '(e) => { e.returnValue = false; }'])
+    for (const goes of [link(`${other}/x`), link('/x', "link.download = 'no.txt'")]) {
+      const stays = await openFrame(page, `${url}a?q=1`, 'program');
+      await stays.evaluate(
+        ([no, goes]) =>
+          new Promise((resolve) => {
+            const navigation = Reflect.get(window, 'navigation');
+            navigation.onnavigate = new Function(`return ${no}`)();
+            navigation.onnavigateerror = resolve;
+            new Function(goes as string)();
+          }),
+        [no, goes],
+      );
+      expect(await seen(stays), no).toEqual(at);
+    }
+  expect(files).toEqual([]);
+
   // It hears of each once: of another port as of another origin, of its own as of its origin, so its router
   // takes that one over.
   const { origin } = new URL(page.url());
   for (const [to, heard, seen] of [
-    [`${other}/x`, [`${other}/x`, false], '3000 GET /x'],
-    [`${own}/x`, [`${origin}/x`, true], '5173 GET /x'],
+    [`${other}/x`, [`${other}/x`, false, 'A'], '3000 GET /x'],
+    [`${own}/x`, [`${origin}/x`, true, 'A'], '5173 GET /x'],
   ] as const) {
     await openFrame(page, `${url}a?q=1`, 'program');
     await act(
       frameOf(page, 'program'),
-      `const heard = top.heard = []; navigation.addEventListener('navigate', (e) => { heard.push([e.destination.url, e.canIntercept]); }); ${link(to)}`,
+      `const heard = top.heard = []; navigation.addEventListener('navigate', (e) => { heard.push([e.destination.url, e.canIntercept, e.sourceElement?.tagName]); }); ${link(to)}`,
     );
     await lands(to, { seen, at: '/x' });
     expect(await page.evaluate(() => Reflect.get(window, 'heard')), to).toEqual([heard]);
@@ -742,6 +848,7 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   }
 }
 
+/** A page that sends no referrer keeps its frames and windows. */
 export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}unsaid`, 'program');
   await expect.poll(() => shown(page, 'inner')).toEqual({ seen: '5173 GET /inner', at: '/inner' });
