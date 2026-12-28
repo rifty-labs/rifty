@@ -1,5 +1,5 @@
 /**
- * `dns.lookupService` and `dns.reverse` where no one can be asked: Node v24.16.0's checks
+ * `dns.lookupService`, `dns.reverse` and `dns.resolve*` where no one can be asked: Node v24.16.0's checks
  * (`lib/dns.js`, `lib/internal/dns/{callback_resolver,promises}.js`), this machine's own name, and a
  * refusal by name for the rest.
  */
@@ -92,7 +92,41 @@ export function reverse(name: string, callback: Answer): void {
   askPool(forItsProcess(() => callback(unanswered(name))));
 }
 
+/** Each record type `dns.resolve` takes, by the end of its own function's name. */
+const RECORDS: Record<string, string> = Object.assign(Object.create(null), { A: '4', AAAA: '6' });
+for (const type of 'Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' '))
+  RECORDS[type.toUpperCase()] = type;
+function checkRecord(type: unknown): void {
+  validateString(type, 'rrtype');
+  if (!RECORDS[type as string]) throw new codes.ERR_INVALID_ARG_VALUE('rrtype', type);
+}
+const unresolved = (of: string, name: unknown): Error =>
+  new NotImplementedError(`dns.resolve${of}('${name}')`, 'no DNS server can be asked');
+/** A turn of its own: Node asks its servers past the thread pool. */
+const answerLater = (answer: () => void): unknown => queueRequestTurn(bindFrame(answer));
+
+/** `dns.resolve` and `dns.resolve<of>`. */
+export function resolveRecords(of: string, args: readonly unknown[]): void {
+  const [name, given] = args;
+  let callback = args.length > 2 ? args[2] : given;
+  if (of === '') {
+    if (typeof given === 'function') callback = given;
+    else {
+      checkRecord(given);
+      callback = args[2];
+    }
+  }
+  validateString(name, 'name');
+  validateFunction(callback, 'callback');
+  answerLater(forItsProcess(() => (callback as Answer)(unresolved(of, name))));
+}
+
 export const promises = {
+  resolveRecords(of: string, [name, given]: readonly unknown[]): Promise<never> {
+    if (of === '' && given !== undefined) checkRecord(given);
+    validateString(name, 'name');
+    return new HostPromise((_, reject) => answerLater(() => reject(unresolved(of, name))));
+  },
   lookupService(...args: unknown[]): Promise<unknown> {
     if (args.length !== 2) throw new codes.ERR_MISSING_ARGS('address', 'port');
     const [address, port] = args;

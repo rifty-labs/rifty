@@ -21,7 +21,7 @@ import { bindFrame, isIP } from '@riftydev/io/internal';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
 import { http2Constants, lateMembers } from './node-members/index.ts';
-import { nodeSockets } from './node-sockets/index.ts';
+import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
 import { queueRequestTurn } from './timers.ts';
 import { deprecate } from './util.ts';
@@ -130,6 +130,15 @@ function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R
   return Object.defineProperties(read, { name: { value: name }, length: { value: length } });
 }
 
+/** `resolve` and one for each record type, with the names Node's have; `length`: of `resolve`. */
+const resolvers = (length: number, from: () => Pick<NodeSockets, 'resolveRecords'>) =>
+  Object.fromEntries(
+    ' 4 6 Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' ').map((of) => {
+      const query = `query${of === '4' ? 'A' : of === '6' ? 'Aaaa' : of}`;
+      const ask = (...args: unknown[]) => from().resolveRecords(of, args);
+      return [`resolve${of}`, asNode(`bound ${of ? query : 'resolve'}`, of ? 2 : length, ask)];
+    }),
+  );
 /** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
 const failures = Object.fromEntries(
   /NODATA.*CANCELLED/
@@ -165,9 +174,7 @@ export const dns = {
     if (asksNobody(hostname)) deferTick(answer);
     else askPool(answer);
   },
-  resolve: notImpl('dns.resolve'),
-  resolve4: notImpl('dns.resolve4'),
-  resolve6: notImpl('dns.resolve6'),
+  ...resolvers(3, () => nodeSockets()),
   lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
   reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
   ...resultOrder,
@@ -192,9 +199,7 @@ export const dns = {
         else askPool(answer);
       });
     },
-    resolve: notImpl('dns.promises.resolve'),
-    resolve4: notImpl('dns.promises.resolve4'),
-    resolve6: notImpl('dns.promises.resolve6'),
+    ...resolvers(2, () => nodeSockets().promises),
     lookupService: asNode('lookupService', 2, (...args) =>
       nodeSockets().promises.lookupService(...args),
     ),

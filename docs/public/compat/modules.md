@@ -111,8 +111,8 @@ call is a `TypeError`. A named import links. Checked: `packages/workbench/src/no
 | `child_process` | `_forkChild` |
 | `console` | `profile profileEnd timeStamp context createTask` |
 | `crypto` | `argon2 argon2Sync checkPrime checkPrimeSync generatePrime generatePrimeSync randomUUIDv7 setEngine setFips encapsulate decapsulate Certificate X509Certificate secureHeapUsed` |
-| `dns` | `Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt` |
-| `dns/promises` | `Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt` |
+| `dns` | `Resolver setServers getServers` |
+| `dns/promises` | `Resolver setServers getServers` |
 | `http` | `_connectionListener setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
 | `module` | `_debug _initPaths findPackageJSON` |
 | `net` | `_createServerHandle _normalizeArgs Stream` |
