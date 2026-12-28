@@ -1,0 +1,2 @@
+- Status and worktree diffs detect executable-bit changes. Add and stash respect `core.fileMode=false` without losing staged modes.
+- With `core.fileMode=false` a commit by path takes the mode from HEAD and leaves a staged one staged, as git does. `add` settles a conflict with the mode of ours.
