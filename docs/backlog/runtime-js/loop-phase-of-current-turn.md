@@ -187,7 +187,8 @@ timer, immediate`. In an immediate, the other immediate queued ahead of `destroy
 
 A client's connection that ends by itself has Node's order, in Chromium too (parity `http/connection-close-order`,
 `http/connection-close-beside-timers`): there `immediatesFirst` (`timers-poll.ts`) runs the immediates that
-wait at the end of a connection's event ahead of the timers. Other poll events (fs, messages, `fs.watch`)
+wait at the end of a connection's event ahead of the timers; an event of a timer's callback runs the
+timers left of its phase first. Other poll events (fs, messages, `fs.watch`)
 do not call it: the tables above stand.
 
 On the server the reply reaches a client of the same program in the turn that ended it, where Node

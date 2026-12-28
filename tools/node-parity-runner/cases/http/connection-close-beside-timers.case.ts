@@ -43,6 +43,18 @@ const c: ParityCase = {
       return log;
     }
 
+    // Beside long timers that come due all the time: Chromium may bring one some ms late, behind T.
+    async function amongLongTimers() {
+      let on = true;
+      let armed = 0;
+      const again = () => { if (on) setTimeout(again, 40 + ((armed++ * 7) % 25)); };
+      for (let i = 0; i < 20; i++) again();
+      const orders = new Set();
+      for (let i = 0; i < 12; i++) orders.add((await ends('response end', true)).join(' '));
+      on = false;
+      return [...orders];
+    }
+
     // An early answer. A request ended in its 'end' is closed ahead of the timer: a late end(chunk) is dropped.
     async function early(ended) {
       const log = [];
@@ -112,16 +124,22 @@ const c: ParityCase = {
         say(event, await ends(event, false));
         say(event + ', an immediate', await ends(event, true));
       }
+      say('response end, an immediate, long timers', await amongLongTimers());
       say('early answer, request open', await early(false));
       say('early answer, request ended', await early(true));
       say('destroy() in a promise job', await destroyed((s, at) => Promise.resolve().then(() => beside(s, at)), ['T', 'I']));
       say('destroy() in an fs callback', await destroyed((s, at) => stat('.', () => beside(s, at)), ['T', 'I']));
-      // Node ends its timers phase first.
+      // Node ends its timers phase first, without a timer that comes due while it runs.
       say('destroy() in the first of two due timers', await destroyed((s, at) => {
         setTimeout(() => { at('T1')(); setImmediate(at('I')); s.destroy(); }, 5);
         setTimeout(at('T2'), 6);
         busy(15);
       }, ['T1', 'T2', 'I']));
+      say('destroy() in the second, the first armed a third', await destroyed((s, at) => {
+        setTimeout(() => { at('T1')(); setTimeout(at('T3'), 1); busy(5); }, 5);
+        setTimeout(() => { at('T2')(); setImmediate(at('I')); s.destroy(); }, 6);
+        busy(15);
+      }, ['T1', 'T2', 'T3', 'I']));
       say('an immediate that throws', await throws());
     })();
   `,

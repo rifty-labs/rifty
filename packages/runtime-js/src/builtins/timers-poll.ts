@@ -1,5 +1,5 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
-import { browserGlobals } from '@riftydev/io';
+import { browserGlobals, setPollEnd } from '@riftydev/io';
 import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -44,32 +44,76 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
   };
 }
 
+interface ArmedTimer {
+  _idleStart: number | null;
+  _idleTimeout: number;
+}
+interface TimerScope<T> {
+  readonly armed: ReadonlySet<T>;
+  readonly dispatch: (timer: T) => void;
+}
+
+/** Ahead of every message and due timer, in the order of the calls. */
+function runAhead(run: () => void): void {
+  postTask!(
+    () => {
+      try {
+        run();
+      } catch (error) {
+        browserGlobals().reportError(error); // A task's throw would be a rejection.
+      }
+    },
+    { priority: 'user-blocking' },
+  );
+}
+
 /**
  * @internal An event of the poll phase is over: Node runs the immediates that wait, then the timers.
- * Here each is a message, and Chromium runs a due timer ahead of a message posted after it. So each in
- * `waiting` gets a `user-blocking` task too, in their order; its message then finds nothing to run.
- * In the timers phase Node ends that first (`afterPhase`).
+ * Here each immediate is a message, and Chromium runs a due timer ahead of a message posted after it.
+ * So each in `waiting` gets a `user-blocking` task too, in their order; its message then finds nothing
+ * to run. If the event was one of Node's timers phase, that phase ends first: here, by running its
+ * timers, since Chromium may bring a long one some ms late, behind a shorter one due after it.
+ * Returns what each timer that fires is told to, while it is armed.
  */
-export function immediatesFirst(
+export function immediatesFirst<T extends ArmedTimer>(
   waiting: ReadonlyMap<number, unknown>,
   runTurn: (id: number) => void,
-): () => void {
+  timers: () => TimerScope<T>,
+  now: () => number,
+): (timer: T) => void {
   let last = 0;
-  return () => {
-    if (!postTask) return;
+  /** When the timers phase began: the timers due then are its own, one due while it runs is not. */
+  let phase = 0;
+  const due = (timer: T) => timer._idleStart! + timer._idleTimeout;
+  const immediates = (): void => {
     for (const id of waiting.keys()) {
       if (id <= last) continue;
       last = id;
-      postTask(
-        () => {
-          try {
-            runTurn(id);
-          } catch (error) {
-            browserGlobals().reportError(error); // A task's throw would be a rejection.
-          }
-        },
-        { priority: 'user-blocking' },
-      );
+      runAhead(() => runTurn(id));
     }
+  };
+  setPollEnd(() => {
+    if (!postTask) return;
+    const { armed, dispatch } = timers();
+    const nextOfPhase = (): T | undefined => {
+      let next: T | undefined;
+      for (const timer of armed)
+        if (due(timer) <= phase && (!next || due(timer) < due(next))) next = timer;
+      return next;
+    };
+    const endPhase = (): void => {
+      if (turnMustWait(endPhase)) return;
+      const timer = nextOfPhase();
+      if (!timer) immediates();
+      else {
+        runAhead(endPhase);
+        dispatch(timer);
+      }
+    };
+    if (nextOfPhase()) runAhead(endPhase);
+    else immediates();
+  });
+  return (timer) => {
+    if (due(timer) > phase) phase = now();
   };
 }

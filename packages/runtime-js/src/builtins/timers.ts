@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions, setPollEnd } from '@riftydev/io';
+import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -360,6 +360,7 @@ class Timeout {
         const scope = timer.#scope;
         if (turnMustWait(() => scope.dispatch(timer))) return;
         dueReads.enter();
+        timerFires?.(timer);
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
@@ -468,7 +469,8 @@ Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
-const dueReads = createDueReads(root.armed, () => trunc(now()));
+const loopNow = () => trunc(now());
+const dueReads = createDueReads(root.armed, loopNow);
 /** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
 export const afterDueTimers = dueReads.after;
 
@@ -569,9 +571,9 @@ if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
-  const hurry = immediatesFirst(immediates, runImmediateTurn);
-  setPollEnd(() => dueReads.afterPhase((sameRealmCallbacks()?.timers ?? root).armed, hurry));
 }
+const timersNow = () => sameRealmCallbacks()?.timers ?? root;
+const timerFires = channel && immediatesFirst(immediates, runImmediateTurn, timersNow, loopNow);
 
 function queueImmediate(
   fn: Callback,
