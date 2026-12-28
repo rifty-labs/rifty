@@ -2,6 +2,7 @@
   "no-COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-wrapper": "node",
     "module-interception-main-throws": "node",
     "module-interception-main-throws-in-load": "node",
     "module-interception-clean": {
@@ -1054,6 +1055,7 @@
   "COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-wrapper": "node",
     "module-interception-main-throws": "node",
     "module-interception-main-throws-in-load": "node",
     "module-interception-clean": "node",
