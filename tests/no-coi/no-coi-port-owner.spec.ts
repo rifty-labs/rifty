@@ -52,7 +52,8 @@ test('no-COI: who has a port while its owner computes, closes or is killed: as i
     },
     { root, options, source: readFileSync(program, 'utf8') },
   );
-  // Linux refuses both of two that listen at one moment, 3 times in 5000. rifty may not.
+  // Linux refuses both of two that listen at one moment: 3 of 5000 rounds, Node 24.16, 2026-12-28.
+  // rifty may not.
   const stdout = node.stdout.replace(' EADDRINUSE and EADDRINUSE', '');
   expect(rifty).toEqual({ stdout, exitCode: 0, stderr: '' });
 });
