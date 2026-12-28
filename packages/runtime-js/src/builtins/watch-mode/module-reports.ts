@@ -5,6 +5,7 @@
  */
 import type { CjsModule } from '../../module-loader/registry.ts';
 import type { ResolvedModule } from '../../module-loader/resolved-module-read.ts';
+import type { ResolveOptions, ResolvedPath } from '../../module-loader/resolver.ts';
 
 type Send = (message: Record<string, unknown[]>) => void;
 type Resolve = (
@@ -18,12 +19,13 @@ type Resolve = (
 export interface ReportedLoader {
   readonly deps: {
     resolve: Resolve;
+    readonly registry: { has(id: string): boolean };
     loadSync(resolved: ResolvedModule, parent?: CjsModule): unknown;
     published(resolved: ResolvedModule, module: CjsModule): void;
   };
   readonly resolver: {
     resolve(specifier: string, opts: never): ResolvedModule;
-    resolvePath(specifier: string, opts: { readonly fromFile: string; esm: boolean }): unknown;
+    resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
   };
   extensions(): readonly string[];
   urlOf(module: ResolvedModule): string;
@@ -31,8 +33,17 @@ export interface ReportedLoader {
   /** `node_modules` of `directory` and above that exist, nearest first. */
   lookups(directory: string): readonly string[];
   isDirectory(path: string): boolean;
-  /** The `package.json` of `directory`, if it has one. */
-  manifest(directory: string): { readonly exports?: unknown; readonly main?: unknown } | undefined;
+  /** The `package.json` of `directory` has `exports`. */
+  exporting(directory: string): boolean;
+  /** … has `main`. */
+  hasMain(directory: string): boolean;
+}
+
+interface Search {
+  readonly seen: string[];
+  /** No place answered, none threw. */
+  ended: boolean;
+  places: Iterable<string>;
 }
 
 export interface ModuleReports {
@@ -71,44 +82,61 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   // Node `_pathCache`.
   const found: Record<string, true> = Object.create(null);
   let asked: string | undefined;
+  let making: string | undefined;
   let main: string | undefined;
   let refusable: string | undefined;
 
-  /** What Node's `Module._findPath` tells: each place that has no such file, up to the one that has. */
-  const tellTried = (request: string, directory: string, resolved: boolean) => {
-    const key = `${directory}\0${request}`;
-    if (!missing || found[key]) return;
-    const beside = /^(?:\/|\.\.?(?:\/|$))/.test(request);
-    if (beside && resolved) return;
-    const tried: string[][] = [];
-    const absolute = request.startsWith('/');
-    for (const place of beside ? [absolute ? '' : directory] : loader.lookups(directory)) {
-      const [, name = ''] = PACKAGE.exec(request) ?? [];
-      const exporting = beside ? undefined : loader.manifest(`${place}/${name}`)?.exports;
-      const path = join(place, request);
-      if (
-        (exporting ?? undefined) !== undefined ||
-        isThere(DIRECTORY.test(request) ? `${path}/` : path)
-      ) {
-        found[key] = true;
-        break;
+  /** `places` as they are searched: the resolver stops at the one that answers or throws. */
+  const watchSearch = (places: Iterable<string>): Search => {
+    const seen: string[] = [];
+    const search: Search = { seen, ended: false, places: [] };
+    search.places = (function* () {
+      for (const place of places) {
+        seen.push(place);
+        yield place;
       }
+      search.ended = true;
+    })();
+    return search;
+  };
+
+  /** What Node's `Module._findPath` tells: each place that has no such file, up to the one that has. */
+  const tellTried = (request: string, opts: ResolveOptions, error?: unknown, given?: Search) => {
+    const directory = loader.dirname(opts.fromFile);
+    const key = `${given ? given.seen.join('\0') : directory}\0\0${request}`;
+    if (!missing || found[key]) return;
+    const absolute = request.startsWith('/');
+    const beside = absolute || /^\.\.?(?:\/|$)/.test(request);
+    let search = given;
+    if (absolute || (beside && !given)) {
+      const ended = (error as { code?: unknown } | undefined)?.code === 'MODULE_NOT_FOUND';
+      search = { seen: [absolute ? '' : directory], ended, places: [] };
+    }
+    if (!search) {
+      search = watchSearch(loader.lookups(directory));
+      try {
+        // No package is named `#name`: `import` of one looks in every place.
+        if (request.startsWith('#')) for (const _ of search.places);
+        else resolvePath(request, { ...opts, lookup: search.places });
+      } catch {
+        // `error` it is.
+      }
+    }
+    const { seen, ended } = search;
+    const last = ended ? undefined : seen.at(-1);
+    const [, name = ''] = PACKAGE.exec(request) ?? [];
+    // Node keeps no answer of a package's `exports`.
+    if (!error && (beside || last === undefined || !loader.exporting(`${last}/${name}`)))
+      found[key] = true;
+    let names: readonly string[] = [];
+    for (const place of ended ? seen : seen.slice(0, -1)) {
+      if (!absolute && !request.startsWith('..') && !loader.isDirectory(place)) continue;
+      const path = join(place, request);
       const inside = loader.isDirectory(path);
       // Node `tryPackage` throws itself.
-      if (inside && loader.manifest(path)?.main) break;
-      const names = DIRECTORY.test(request) && !inside ? [] : loader.extensions();
-      tried.push([path, ...names.map((extension) => path + extension)]);
-    }
-    // A package that asks for itself is found before any place is.
-    if (resolved && !found[key]) return;
-    for (const files of tried) required(...files);
-  };
-  const isThere = (path: string): boolean => {
-    try {
-      resolvePath(path, { fromFile: '/', esm: false });
-      return true;
-    } catch {
-      return false;
+      if (inside && loader.hasMain(path)) return;
+      if (inside || !DIRECTORY.test(request)) names = loader.extensions();
+      required(path, ...names.map((extension) => path + extension));
     }
   };
 
@@ -123,20 +151,26 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
     const named = /^(?:\/|\.\.?\/|file:)/.test(specifier) ? specifier : url;
     if (file && named !== undefined) send({ 'watch:require': [pathOf(named)] });
     const request = specifier.startsWith('file:') ? pathOf(specifier) : specifier;
-    tellTried(request, loader.dirname(fromFile), false);
+    // Node asks its CommonJS loader what was meant.
+    const opts = { fromFile, esm: false };
+    if (request.startsWith('#')) return tellTried(request, opts, error);
+    try {
+      resolver.resolvePath(request, opts);
+    } catch {
+      // The `import` fails with its own error.
+    }
   };
 
   resolver.resolvePath = (specifier, opts) => {
     // Node's `require` of `#name` looks in no place.
-    if (opts.esm || /^(?:#|$)/.test(specifier)) return resolvePath(specifier, opts);
-    const directory = loader.dirname(opts.fromFile);
+    if (opts.esm || !/^[^#]/.test(specifier)) return resolvePath(specifier, opts);
+    const search = opts.lookup && watchSearch(opts.lookup);
     try {
-      const path = resolvePath(specifier, opts);
-      if ((path as { kind: string }).kind !== 'builtin') tellTried(specifier, directory, true);
+      const path = resolvePath(specifier, search ? { ...opts, lookup: search.places } : opts);
+      if (path.kind !== 'builtin') tellTried(specifier, opts, undefined, search);
       return path;
     } catch (error) {
-      if ((error as { code?: unknown }).code === 'MODULE_NOT_FOUND')
-        tellTried(specifier, directory, false);
+      if (typeof specifier === 'string') tellTried(specifier, opts, error, search);
       throw error;
     }
   };
@@ -157,7 +191,7 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
       throw error;
     }
     if (resolving.kind === 'cjs' || resolving.kind === 'json')
-      cachedByImport[resolving.id] ??= true;
+      cachedByImport[resolving.id] ??= !deps.registry.has(resolving.id);
     imported(urlOf(resolving));
     return resolving;
   };
@@ -167,10 +201,19 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
       refusable = module.id;
       required(module.id);
     }
-    return loadSync(module, parent);
+    making = asked;
+    asked = undefined;
+    try {
+      return loadSync(module, parent);
+    } finally {
+      making = undefined;
+    }
   };
   deps.published = (resolved, module) => {
-    if (asked !== undefined) known[asked] = module;
+    // Under `module.registerHooks` a request does not pass `loadSync`.
+    const request = making ?? (cachedByImport[resolved.id] ? undefined : asked);
+    if (request !== undefined) known[request] = module;
+    making = undefined;
     asked = undefined;
     if (main === resolved.id) main = undefined;
     else if (refusable === resolved.id) refusable = undefined;

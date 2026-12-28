@@ -27,18 +27,20 @@ export function moduleReports(
             message,
           );
   const isDirectory = (path: string) => vfs.statSyncOrNull(path)?.isDirectory === true;
+  const manifest = (directory: string) => {
+    const file = `${directory}/package.json`;
+    return vfs.statSyncOrNull(file)?.isFile
+      ? readPackageJson(vfs, createPkgCache(), file)
+      : undefined;
+  };
   const own: ReportedLoader = {
     ...loader,
     urlOf: moduleUrl,
     dirname,
     isDirectory,
     lookups: (directory) => moduleLookupPaths(`${directory}/_`).filter(isDirectory),
-    manifest(directory) {
-      const file = `${directory}/package.json`;
-      return vfs.statSyncOrNull(file)?.isFile
-        ? readPackageJson(vfs, createPkgCache(), file)
-        : undefined;
-    },
+    exporting: (directory) => (manifest(directory)?.exports ?? undefined) !== undefined,
+    hasMain: (directory) => Boolean(manifest(directory)?.main),
   };
   return watchModeFromFile().reportModules(own, send, reportsModules === 'process');
 }

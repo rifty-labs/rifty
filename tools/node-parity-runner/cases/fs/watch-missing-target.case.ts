@@ -25,6 +25,18 @@ export default {
         console.log('recursive', throwIfNoEntry, text.replace(/\\/\\S*\\/none/g, '<cwd>/none'));
       }
     }
+    for (const throwIfNoEntry of [true, undefined]) {
+      const ended = (watcher) => watcher.on('close', () => console.log('close'));
+      const stop = new AbortController();
+      ended(fs.watch('none', { recursive: true, throwIfNoEntry, signal: stop.signal }));
+      stop.abort();
+      console.log('aborted');
+      ended(fs.watch('none', { recursive: true, throwIfNoEntry, signal: stop.signal }));
+      ended(fs.watch('.', { recursive: true, signal: stop.signal }));
+      console.log('aborted before');
+      ended(fs.watch('.', { recursive: true })).close();
+      console.log('closed');
+    }
     fs.writeFileSync('file', '');
     for (const recursive of [false, true])
       try {

@@ -419,9 +419,12 @@ function importNotFound(
   }
   const directory = hasTrailingDirectorySegment(specifier);
   if (directory && path !== '/') path += '/';
-  return directory || vfs.statSyncOrNull(path)?.isDirectory
-    ? new ERR_UNSUPPORTED_DIR_IMPORT(path, fromFile, true)
-    : new ERR_MODULE_NOT_FOUND(path, fromFile, true);
+  return importFindsNone(path, fromFile, directory || vfs.statSyncOrNull(path)?.isDirectory);
+}
+
+function importFindsNone(path: string, fromFile: string, directory: boolean | undefined): Error {
+  const Missing = directory ? ERR_UNSUPPORTED_DIR_IMPORT : ERR_MODULE_NOT_FOUND;
+  return new Missing(path, fromFile, true);
 }
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
@@ -762,14 +765,14 @@ function resolveExported(
   const targetPath = joinPath(pkgDir, target);
   const exactTarget = resolveExactPackageTarget(vfs, targetPath);
   if (exactTarget !== null) return exactTarget;
-  throw targetNotFound(targetPath, specifier, importedFrom);
+  throw noTarget(vfs, targetPath, specifier, esm ? importedFrom : null);
 }
 
-/** `importedFrom`: `null` for `require`. */
-function targetNotFound(path: string, specifier: string, importedFrom: string | null): Error {
-  return importedFrom === null
+/** `from`: `null` for `require`. */
+function noTarget(vfs: ModuleTree, path: string, specifier: string, from: string | null): Error {
+  return from === null
     ? new ModuleLoadError('MODULE_NOT_FOUND', specifier, `Cannot find module '${path}'`)
-    : new ERR_MODULE_NOT_FOUND(path, importedFrom, true);
+    : importFindsNone(path, from, vfs.statSyncOrNull(path)?.isDirectory);
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
@@ -807,7 +810,7 @@ function resolveImportsSpecifier(
   if (beside || isAbsolute(resolved)) {
     const path = beside ? joinPath(dir, resolved) : normalizePath(resolved);
     const target = resolveExactPackageTarget(vfs, path);
-    if (target === null) throw targetNotFound(path, specifier, esm ? fromFile : null);
+    if (target === null) throw noTarget(vfs, path, specifier, esm ? fromFile : null);
     return target;
   }
   // Bare specifier — recurse through the normal bare resolver.

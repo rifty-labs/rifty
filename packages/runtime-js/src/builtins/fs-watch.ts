@@ -271,6 +271,8 @@ export class FSWatcher extends EventEmitter {
   _watched: Watched | undefined;
   /** @internal The poll is shared; a handle calls back in the store it was made in. */
   readonly _frame = asyncContext.c;
+  /** @internal On Linux Node's own watcher of a tree says `close` at once, inotify's in a tick. */
+  _recursive = false;
 
   /** @internal — used by fs.watch */
   _start(watched: Watched, interval: number, signal?: AbortSignal): void {
@@ -283,14 +285,21 @@ export class FSWatcher extends EventEmitter {
         retireEventEmitterListeners(this);
       }),
     );
-    if (signal) {
-      if (signal.aborted) this.close();
-      else {
-        const abort = () => this.close();
-        signal.addEventListener('abort', abort, { once: true });
-        this.detach.push(() => signal.removeEventListener('abort', abort));
-      }
+    this._closeOn(signal);
+  }
+
+  /** @internal */
+  _closeOn(signal: AbortSignal | undefined): void {
+    if (!signal) return;
+    const abort = () => this.close();
+    if (signal.aborted) {
+      // Its `close` event comes in a tick either way.
+      if (this._recursive) deferTick(abort);
+      else abort();
+      return;
     }
+    signal.addEventListener('abort', abort, { once: true });
+    this.detach.push(() => signal.removeEventListener('abort', abort));
   }
 
   private stop(): void {
@@ -313,7 +322,8 @@ export class FSWatcher extends EventEmitter {
   close(): void {
     if (this.closed) return;
     this.stop();
-    deferTick(() => this.emit('close'));
+    if (this._recursive) this.emit('close');
+    else deferTick(() => this.emit('close'));
   }
 
   ref(): this {
@@ -458,6 +468,7 @@ export function watch(
 
   let target = '';
   const watcher = new FSWatcher();
+  watcher._recursive = opts.recursive === true;
 
   if (cb) watcher.on('change', cb as (...args: unknown[]) => void);
 
@@ -471,7 +482,10 @@ export function watch(
     if (opts.recursive) {
       const at = resolve(pathToString(path));
       const missing = toNodeFsError(err, 'stat', at) as NodeJS.ErrnoException;
-      if (throwIfNoEntry !== false || missing.code !== 'ENOENT') return watcher;
+      if (throwIfNoEntry !== false || missing.code !== 'ENOENT') {
+        watcher._closeOn(opts.signal);
+        return watcher;
+      }
       throw Object.assign(missing, { filename: at });
     }
     // Node's `uvException`: an empty path is no `path` property (an empty Buffer's message still
@@ -479,7 +493,10 @@ export function watch(
     const empty = pathToString(path) === '';
     const error = toNodeFsError(err, 'watch', empty && typeof path === 'string' ? undefined : path);
     const quiet = throwIfNoEntry !== undefined && !throwIfNoEntry;
-    if (quiet && (error as { code?: unknown }).code === 'ENOENT') return watcher;
+    if (quiet && (error as { code?: unknown }).code === 'ENOENT') {
+      watcher._closeOn(opts.signal);
+      return watcher;
+    }
     if (empty) Reflect.deleteProperty(error as object, 'path');
     throw error;
   }

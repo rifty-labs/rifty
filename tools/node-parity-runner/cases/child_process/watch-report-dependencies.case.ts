@@ -67,6 +67,23 @@ const FILES = {
     "import {createRequire} from 'module';const r=createRequire(import.meta.url);await import('./one.js');r('./one.js');delete r.cache[r.resolve('./one.js')];await import('./one.js');r('./one.js');r('./one.js')",
   '/project/env.mjs':
     "await import('./b.mjs');delete process.env.WATCH_REPORT_DEPENDENCIES;await import('./one.js');const {createRequire}=await import('module');createRequire(import.meta.url)('./two.js')",
+  '/project/node_modules/broken/package.json': '{',
+  '/project/sub/node_modules/broken/index.js': '1',
+  '/project/sub/twice.cjs':
+    "for(const x of ['ex','ex','ex/no','ex/gone','broken'])try{require.resolve(x)}catch{}",
+  '/project/lookup.cjs': `
+    const to=(x,paths)=>{try{process.send(require.resolve(x,{paths}))}catch(e){process.send(e.code)}};
+    to('broken',['sub']);to('broken',['.']);to('absent',[]);to('absent',['sub','.']);to('dep',['sub']);
+    to('./one',['sub','.']);to('./one',['sub','.']);to('../one',['sub','none']);to('/abs/no',['sub']);to('./none',['sub','none'])`,
+  '/project/self/package.json':
+    '{"name":"broken","exports":{".":"./main.js","./gone":"./gone.js"}}',
+  '/project/self/main.js': '1',
+  '/project/self/start.cjs':
+    "for(const x of ['broken','broken/gone','broken/no'])try{require(x)}catch(e){process.send(e.code)}",
+  '/project/mixed.cjs':
+    "require('node:fs');(async()=>{await import('./one.js');require('node:fs')})()",
+  '/project/again.cjs':
+    "require('./one.js');(async()=>{await import('./one.js');delete require.cache[require.resolve('./one.js')];require('./one.js')})()",
   '/project/late.cjs':
     "process.env.WATCH_REPORT_DEPENDENCIES='';import('./b.mjs').then(()=>require('./one.js'))",
 };
@@ -99,6 +116,11 @@ const ENTRIES = [
   'cache.mjs',
   'env.mjs',
   'late.cjs',
+  'sub/twice.cjs',
+  'lookup.cjs',
+  'self/start.cjs',
+  'mixed.cjs',
+  'again.cjs',
 ];
 
 export default {
