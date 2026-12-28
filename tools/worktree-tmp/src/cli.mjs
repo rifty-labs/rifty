@@ -48,6 +48,7 @@ const ownerOf = (/** @type {string} */ folder) => {
   }
 };
 const closing = (/** @type {string} */ folder) => join(folder, '.closing');
+const lines = (/** @type {string} */ text) => text.split('\n').filter((line) => line !== '');
 
 function open() {
   // A copy of rifty made inside a folder works in that folder.
@@ -59,13 +60,26 @@ function open() {
   let folder = name;
   for (let n = 2; existsSync(closing(folder)); n++) folder = `${name}-${n}`;
   mkdirSync(folder, { recursive: true });
-  if (ownerOf(folder) === undefined) symlinkSync(record, join(folder, '.owner'));
+  try {
+    symlinkSync(record, join(folder, '.owner'));
+  } catch (error) {
+    // Made by an earlier call, or by one running now.
+    if (ownerOf(folder) !== record) throw error;
+  }
   return folder;
 }
 
 /** States of a copy a commit cannot carry, by the file git keeps for each. */
-const HOLDS =
-  'locked rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG'.split(' ');
+const HOLDS = [
+  'locked',
+  'rebase-merge',
+  'rebase-apply',
+  'sequencer',
+  'MERGE_HEAD',
+  'CHERRY_PICK_HEAD',
+  'REVERT_HEAD',
+  'BISECT_LOG',
+];
 
 /**
  * Copies of this repo in `folder`, by what is on the disk: git's list names where a copy was made,
@@ -84,13 +98,14 @@ function copiesIn(/** @type {string} */ folder) {
       const to = readFileSync(file, 'utf8')
         .replace(/^gitdir: /, '')
         .trimEnd();
-      return { copy, admin: resolve(copy, to) };
+      const admin = resolve(copy, to);
+      return { copy, admin: existsSync(admin) ? realpathSync(admin) : admin };
     })
     .filter(({ admin }) => admin.startsWith(join(repo, 'worktrees') + sep));
 }
 
 /**
- * What only this copy holds — commits, its index, its files — as a ref: a few KB. The copy is not
+ * What only this copy holds — commits HEAD is or was at, its index, its files — as a ref: a few KB. The copy is not
  * changed. A state a commit cannot carry throws.
  */
 function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, folder = '') {
@@ -112,27 +127,37 @@ function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, fo
     const staged = git(copy, ['write-tree'], env);
     // A new index: the old one vouches for files by time and size, and may be told to skip some.
     git(copy, ['read-tree', staged], env);
-    git(copy, ['add', '-A'], env);
+    git(copy, ['-c', 'core.sparseCheckout=false', 'add', '-A'], env);
     const files = git(copy, ['write-tree'], env);
     if (/^160000 /m.test(git(copy, ['ls-tree', '-r', files]))) {
       throw new Error(`${copy}: a repository inside it`);
     }
+    const next = (/** @type {string} */ tree, /** @type {string[]} */ ...parents) =>
+      git(
+        copy,
+        ['commit-tree', tree, ...parents.flatMap((id) => ['-p', id]), '-m', `Left in ${copy}`],
+        env,
+      );
     for (const tree of [staged, files]) {
-      if (tree === git(copy, ['rev-parse', `${commit}^{tree}`])) continue;
-      commit = git(copy, ['commit-tree', tree, '-p', commit, '-m', `Left in ${copy}`], env);
+      if (tree !== git(copy, ['rev-parse', `${commit}^{tree}`])) commit = next(tree, commit);
+    }
+    const was = lines(git(copy, ['log', '-g', '--format=%H', 'HEAD', '--']));
+    const lost = lines(git(copy, ['rev-list', ...was, '--not', commit, '--glob=refs/*']));
+    if (lost.length > 0) {
+      const tips = lines(git(copy, ['merge-base', '--independent', ...lost]));
+      commit = next(files, commit, ...tips);
     }
   } finally {
     rmSync(index, { force: true });
   }
-  if (commit === head && git(copy, ['for-each-ref', '--count=1', '--contains', head]) !== '')
-    return;
+  if (git(copy, ['for-each-ref', '--count=1', '--contains', commit]) !== '') return;
   const name = `${basename(folder)}/${relative(folder, copy)}`.replace(/[^\w/-]+/g, '-');
   const ref = `refs/closed-tmp/${name}/${commit.slice(0, 12)}`;
   git(copy, ['update-ref', ref, commit]);
   console.log(`saved ${ref}`);
 }
 
-/** Everything is saved before anything is deleted; a failure leaves the folder to the next close. */
+/** Everything is saved before anything is deleted; a failure leaves the folder to a later close. */
 function drop(/** @type {string} */ folder) {
   try {
     writeFileSync(closing(folder), '');
@@ -181,7 +206,8 @@ function close() {
     const folder = join(root, entry.name);
     const owner = entry.isDirectory() ? ownerOf(folder) : undefined;
     if (owner !== repo && !owner?.startsWith(repo + sep)) continue;
-    if (owner === record || !existsSync(owner) || existsSync(closing(folder))) drop(folder);
+    // A living worktree's kept folder waits for its own close: its thread may be back in it.
+    if (owner === record || !existsSync(owner)) drop(folder);
   }
 }
 
