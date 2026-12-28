@@ -28,6 +28,7 @@ import {
   proveLateAddresses,
   proveLinkMenu,
   proveLoadingFrames,
+  proveLocalhostAddresses,
   proveNavigations,
   proveNoReferrer,
   provePageStart,
@@ -100,6 +101,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('evidence is spent', () => proveEvidenceIsSpent(page, url));
     await test.step('forms at once', () => proveFormsAtOnce(page, url));
     await test.step('redirects', () => proveRedirects(page, url, otherUrl));
+    await test.step('localhost', () => proveLocalhostAddresses(page, url));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));

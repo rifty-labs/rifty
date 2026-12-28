@@ -671,6 +671,113 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
 }
 
 /** A page that sends no referrer keeps its frames and windows. */
+/** A program names itself and its neighbours by `http://localhost:<port>`, in its pages too. */
+export async function proveLocalhostAddresses(page: Page, url: string): Promise<void> {
+  const own = 'http://localhost:5173';
+  const other = 'http://localhost:3000';
+  const link = (to: string, more = '') =>
+    `const link = document.createElement('a'); link.href = '${to}'; ${more}; document.body.append(link); link.click()`;
+  const form = (to: string, how: string, submit = 'form.requestSubmit(form.lastChild)') =>
+    `const form = document.createElement('form'); form.action = '${to}'; ${how};
+     form.innerHTML = '<textarea name="t">a\\nb</textarea><input name="ü" value="&=+"><button name="by" value="me">s</button>';
+     document.body.append(form); ${submit}`;
+  const sent = 't=a%0D%0Ab&%C3%BC=%26%3D%2B';
+  const post = "form.method = 'post'";
+  const steps: [act: string, seen: string, at: string][] = [
+    [link(`${own}/x?q=1#h`), '5173 GET /x?q=1', '/x?q=1#h'],
+    [link(`${own}/a?q=1#there`), '5173 GET /a?q=1', '/a?q=1#there'],
+    [link('http://127.0.0.1:5173/x'), '5173 GET /x', '/x'],
+    [link(`${other}/x?q=1#h`), '3000 GET /x?q=1', '/x?q=1#h'],
+    [link(`${other}/preview/5173/x`), '3000 GET /preview/5173/x', '/preview/5173/x'],
+    [`location.href = '${own}/x'`, '5173 GET /x', '/x'],
+    [`location.replace('${other}/x')`, '3000 GET /x', '/x'],
+    [`location.href = '/refresh?to=${encodeURIComponent(`${own}/x`)}'`, '5173 GET /x', '/x'],
+    [`location.href = '/refresh?to=${encodeURIComponent(`${other}/x`)}'`, '3000 GET /x', '/x'],
+    [form(`${own}/x`, ''), `5173 GET /x?${sent}&by=me`, `/x?${sent}&by=me`],
+    [form(`${other}/x?gone`, ''), `3000 GET /x?${sent}&by=me`, `/x?${sent}&by=me`],
+    [form(`${own}/x?q`, post), `5173 POST /x?q ${sent}&by=me`, '/x?q'],
+    [form(`${own}/x`, post, 'form.submit()'), `5173 POST /x ${sent}`, '/x'],
+    [form(`${other}/x`, post), `3000 POST /x ${sent}&by=me`, '/x'],
+    [
+      form(`${other}/x`, `${post}; form.enctype = 'text/plain'`),
+      '3000 POST /x t=a b ü=&=+ by=me',
+      '/x',
+    ],
+    [form(`${own}/303`, post), '5173 GET /done', '/done'],
+  ];
+  const at = { seen: '5173 GET /a?q=1', at: '/a?q=1' };
+  const lands = (message: string, there: { seen: string; at: string }) =>
+    expect
+      .poll(
+        async () => {
+          const now = await shown(page, 'program');
+          return now && { ...now, seen: now.seen?.replace(/\s+/g, ' ').trim() };
+        },
+        { message, timeout: 15_000 },
+      )
+      .toEqual(there);
+  for (const [source, server, address] of steps) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(frameOf(page, 'program'), source);
+    await lands(source, { seen: server, at: address });
+  }
+
+  // A file keeps its name, type and bytes.
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(
+    frameOf(page, 'program'),
+    `const form = document.createElement('form'); form.action = '${other}/x'; form.method = 'post';
+     form.enctype = 'multipart/form-data'; form.innerHTML = '<input type="file" name="f"><input type="file" name="none">';
+     const files = new DataTransfer(); files.items.add(new File(['bytes'], 'a.txt', { type: 'text/x' }));
+     form.firstChild.files = files.files; document.body.append(form); form.submit()`,
+  );
+  await expect
+    .poll(async () => (await shown(page, 'program'))?.seen, { timeout: 15_000 })
+    .toMatch(
+      /^3000 POST \/x -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"\s+Content-Type: text\/x\s+bytes\s+\S+\s+Content-Disposition: form-data; name="none"; filename=""\s+Content-Type: application\/octet-stream\s/,
+    );
+
+  // Back, and as many entries as on localhost.
+  const start = await openFrame(page, `${url}a?q=1`, 'program');
+  const before = await start.evaluate(() => history.length);
+  await act(start, link(`${other}/x`));
+  await lands('before going back', { seen: '3000 GET /x', at: '/x' });
+  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 1);
+  await act(frameOf(page, 'program'), 'history.back()');
+  await lands('back', at);
+
+  // The program has its say, and hears of no failure of ours.
+  const frame = await openFrame(page, `${url}a?q=1`, 'program');
+  await frame.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    const navigation = Reflect.get(window, 'navigation') as EventTarget;
+    navigation.addEventListener('navigateerror', () => heard.push('error'));
+    navigation.addEventListener('navigate', (event) => {
+      heard.push(`${event.defaultPrevented}`);
+      event.preventDefault();
+      heard.push(`${event.defaultPrevented}`);
+    });
+  });
+  await frame.evaluate((to) => {
+    location.href = to;
+  }, `${own}/x`);
+  expect(await frame.evaluate(() => Reflect.get(window, 'heard'))).toEqual([
+    'false',
+    'true',
+    'error',
+  ]);
+  expect(await seen(frame)).toEqual(at);
+
+  // Nobody in the project listens there: the browser's, as before.
+  for (const target of ['http://localhost:3999/x', 'https://localhost:5173/x']) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    const asked = page.waitForRequest(target);
+    await act(frameOf(page, 'program'), link(target));
+    await asked;
+  }
+}
+
 export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}unsaid`, 'program');
   await expect.poll(() => shown(page, 'inner')).toEqual({ seen: '5173 GET /inner', at: '/inner' });
