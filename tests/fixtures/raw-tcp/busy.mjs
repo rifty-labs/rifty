@@ -135,8 +135,10 @@ if (leave) {
   await once(doomed, 'message');
   doomed.kill('SIGKILL');
   let last;
+  // An end that never comes is told by the line below, not by a program that hangs.
+  const until = Date.now() + 20_000;
   do last = await a.ask('last');
-  while (!last.startsWith('mail') || !last.endsWith('close'));
+  while (!(last.startsWith('mail') && last.endsWith('close')) && Date.now() < until);
   console.log('its client was killed:', last);
 
   await a.ask('move');
