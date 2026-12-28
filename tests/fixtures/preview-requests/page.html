@@ -1,0 +1,110 @@
+<!doctype html>
+<img src="/img?k=img" />
+<link rel="stylesheet" href="/css?k=css" />
+<script src="/js?k=script"></script>
+<script type="module" src="/js?k=module"></script>
+<script crossorigin src="/js?k=crossorigin-script"></script>
+<link rel="stylesheet" crossorigin href="/css?k=crossorigin-css" />
+<link rel="modulepreload" href="/js?k=modulepreload" />
+<link rel="preload" as="fetch" crossorigin href="/a?k=preload" />
+<img crossorigin src="/img?k=crossorigin-img" />
+<style>@font-face { font-family: f; src: url('/a?k=font'); } i { font-family: f; }</style>
+<i>f</i>
+<video src="/a?k=video"></video>
+<script>
+  // Every way a page asks, its own server and another port's.
+  (async () => {
+    const [port, other] = await (await fetch('/ports')).json();
+    const there = location.port === port ? `http://localhost:${other}` : `${location.origin}/preview/${other}`;
+    const kinds = [];
+    // Each to a path of its own: forms sent to one at once are taken for each other (issue 1852).
+    const at = (base, kind, path = `/a/${kind}`) => {
+      kinds.push(kind);
+      return `${base}${path}?k=${kind}`;
+    };
+    const post = { method: 'POST', body: 'x' };
+    const asks = {
+      get: {}, head: { method: 'HEAD' }, post, put: { ...post, method: 'PUT' }, delete: { method: 'DELETE' },
+      json: { ...post, headers: { 'content-type': 'application/json' } },
+      'no-referrer': { ...post, referrerPolicy: 'no-referrer' }, origin: { referrerPolicy: 'origin' },
+      // What a program may not say itself.
+      forged: { ...post, headers: { Origin: 'http://forged', Referer: 'http://forged/', 'Sec-Fetch-Site': 'none' } },
+    };
+    for (const [kind, init] of Object.entries(asks)) await fetch(at('', kind), init);
+    const across = { 'x-get': {}, 'x-post': post, 'x-no-cors': { ...post, mode: 'no-cors' }, 'x-no-cors-get': { mode: 'no-cors' } };
+    for (const referrerPolicy of ['no-referrer', 'same-origin', 'origin', 'unsafe-url', 'origin-when-cross-origin', 'no-referrer-when-downgrade'])
+      across[`x-${referrerPolicy}`] = { ...post, mode: 'no-cors', referrerPolicy };
+    for (const [kind, init] of Object.entries(across)) await fetch(at(there, kind), init);
+    await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', at('', 'xhr'));
+      xhr.onload = resolve;
+      xhr.send('x');
+    });
+    const add = (name, set) => {
+      const node = document.createElement(name);
+      set(node);
+      return document.body.appendChild(node);
+    };
+    const frame = () => add('iframe', (node) => { node.name = `f${frames.length}`; }).name;
+    // Of a page that is there the port is known. A blank one's is guessed by what the pages did: with many at once
+    // a form gets lost (issue 1852).
+    const shown = async (src = '/a') => {
+      const name = frame();
+      const node = document.getElementsByName(name)[0];
+      node.src = src;
+      await new Promise((resolve) => { node.onload = resolve; });
+      node.onload = null;
+      return name;
+    };
+    for (const [base, x] of [['', ''], [there, 'x-']]) {
+      // Over a page that is there: the browser names that one as the client.
+      const over = await shown(`${base}/a`);
+      add('form', (form) => Object.assign(form, { method: 'post', action: at(base, `${x}form-over`), target: over })).submit();
+      if (x) add('img', (node) => { node.src = at(base, 'x-img', '/img'); });
+      add('iframe', (node) => { node.src = at(base, `${x}frame`); });
+      await fetch(at(base, `${x}moved-post`, '/moved'), post);
+      add('a', (node) => Object.assign(node, { href: at(base, `${x}moved-link`, '/moved'), target: frame() })).click();
+      add('form', (node) => Object.assign(node, { method: 'post', action: at(base, `${x}moved-form`, '/moved'), target: frame() })).submit();
+      for (const rel of ['', 'noreferrer']) {
+        const target = frame();
+        add('a', (node) => Object.assign(node, { href: at(base, `${x}link${rel}`), rel, target })).click();
+        const form = add('form', (node) => Object.assign(node, { method: 'post', action: at(base, `${x}form${rel}`), rel, target: frame() }));
+        form.submit();
+      }
+      const text = `fetch(${JSON.stringify(at(base || location.origin, `${x}blob-worker`))}, { method: 'POST', body: 'x' })`;
+      new Worker(URL.createObjectURL(new Blob([text])));
+    }
+    new Worker(at('', 'worker', '/js'));
+    new Worker(at('', 'module-worker', '/js'), { type: 'module' });
+    new SharedWorker(at('', 'shared-worker', '/js'));
+    import(at('', 'import', '/js'));
+    import(at(there, 'x-import', '/js'));
+    new EventSource(at('', 'events')).onerror = ({ target }) => target.close();
+    navigator.sendBeacon(at('', 'beacon'), 'x');
+    // A page that shows no referrer.
+    kinds.push('quiet-post', 'quiet-form', 'quiet-module');
+    add('iframe', (node) => { node.src = '/quiet'; });
+    // Pages that show it to their own server alone, or no more than their origin: not the page at `/`, open too.
+    await shown('/');
+    for (const [policy, to] of [['same-origin', at('', 'same-form')], ['same-origin', at(there, 'x-same-form')], ['strict-origin', at('', 'strict-form')]])
+      add('iframe', (node) => { node.src = `/policy?policy=${policy}&to=${encodeURIComponent(to)}`; });
+    // The address set as it is sent, a form of a web component, a frame its parent sends on.
+    const lateFrame = await shown();
+    const late = add('form', (node) => Object.assign(node, { method: 'post', target: lateFrame }));
+    late.onsubmit = () => { late.action = at('', 'late-form'); };
+    late.requestSubmit();
+    const root = add('div', () => {}).attachShadow({ mode: 'open' });
+    root.innerHTML = `<form method="post" action="${at('', 'shadow-form')}" target="${await shown()}">`;
+    root.firstChild.requestSubmit();
+    kinds.push('moved-frame');
+    const moved = add('iframe', (node) => { node.src = '/a'; });
+    moved.onload = () => { moved.onload = null; moved.contentWindow.location.href = '/a?k=moved-frame'; };
+    for (;;) {
+      const seen = await (await fetch('/seen')).json();
+      globalThis.missing = [...kinds, 'font', 'video', 'preload', 'modulepreload'].filter((kind) => !seen[kind]);
+      if (globalThis.missing.length === 0) return void (globalThis.result = seen);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  })();
+</script>

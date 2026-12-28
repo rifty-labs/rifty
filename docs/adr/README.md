@@ -167,6 +167,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
+| 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
 
 ### runtime-wasi
@@ -193,7 +194,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0154 | HTTP stream interop and drain contract |
 | 0180 | Cross-realm http.request loopback via the preview broker |
 | 0181 | Client node:https request and get over browser fetch |
-| 0186 | Cross-realm EADDRINUSE via per-port bind-claim broadcast |
 | 0189 | Preview loopback WebSocket bridge |
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
@@ -207,7 +207,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0688 | The preview is a client of the project's ports, over the exchange its processes use |
 | 0689 | A net.Socket carries HTTP/1.1 and reads the bytes a program writes as requests |
 | 0702 | A preview page lives on localhost, at its program's port |
+| 0703 | A main program without isolation has Node's global names only |
 | 0704 | A request out of the page goes without the headers a browser takes and says which |
+| 0705 | A request over a socket of the program's own is written and read by Node's client |
+| 0731 | Without a table of ports a listening process holds its port's Web Lock |
 
 ### service-worker
 
@@ -595,6 +598,7 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
+| 0186 | 0731 | explicit ports only, `listen(0)` unclaimed: kept; broadcast claim, 100 ms window and tie-break by id replaced by the port's Web Lock |
 
 ## Corrections (active)
 
@@ -753,6 +757,7 @@ superseded.
 | 0017 cross-realm HTTP response streaming deferral | 0688 | the preview streams over ADR-0676's exchange |
 | 0043 D2 preview frames; 0048; 0183 | 0688 | one exchange for the processes and the page; `ownsPort` in place of the scope |
 | 0123 Worker owners; 0125 port-aware default, `null` → the only Worker; 0097 copied top-level → Worker; 0043 A-023 | 0123 note 2026-12-27 | no Worker owns a preview port; windows only |
+| 0671 §6 «ADR-0186's claim»; 0676 no-COI «one from another realm inside that 100 ms window is refused» | 0731 | the claim is the port's Web Lock; that request waits |
 | 0671 §1 the owner Worker makes the table | 0688 | the page makes it, before it starts the owner |
 | 0017 A-024 raw TCP clause | 0017 note 2026-06-18 | raw OS TCP is a final browser ceiling; connect APIs throw directed `NotImplementedError`s |
 | 0015 preview1 redirect / `esbuildShimFiles` consolidation clauses | 0316 / note 2026-07-24 | registry remains the substitution owner; catalog-owned esbuild-wasm recipe replaces the legacy esbuild carriers |

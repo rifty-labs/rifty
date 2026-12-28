@@ -50,6 +50,7 @@ Node loads all 72): the 19 unprefixed ones fail `MODULE_NOT_FOUND` `Cannot find 
 (no named gap: they look like a missing package), the four `node:`-only ones `MODULE_NOT_FOUND`
 `Built-in 'node:<name>' is not implemented`. The registry is shared, so every host by source (browser
 hosts not run). Declared in compat `isolate-host.md`.
+`_http_common` loads on the browser hosts since ADR-0705.
 
 2026-12-17 — With `node:sqlite` registered, bare `require('sqlite')` silently shadows an installed
 `sqlite` package (`packages/net/src/sqlite/register-builtins.ts` registers `'sqlite'` and

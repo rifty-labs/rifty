@@ -8,6 +8,15 @@
       "licenseFiles": ["tools/publishing/third-party-licenses/sqlite-wasm.LICENSE"],
       "changes": "SQLite 3.49.1 with sql.js extension functions, additional C exports for VFS registration and named open. Emscripten 4.0.5, tools/publishing/generate-sqlite-wasm.mjs (ADR-0615)."
     },
+    "packages/runtime-js/src/node-http-parser/generated": {
+      "files": ["http-parser.wasm", "node-http-client.js", "LICENSE"],
+      "name": "node/http-parser",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/node-http-parser/generated/LICENSE"],
+      "changes": "deps/llhttp (llhttp 9.4.1, MIT) compiled unchanged to wasm32 (wasi-sdk-34, binaryen wasm-opt -Oz) with tools/publishing/node-http-parser/callbacks.c, the settings of src/node_http_parser.cc; statically links wasi-libc (dlmalloc CC0, musl MIT); lib/_http_common.js and lib/internal/freelist.js whole and the statements of lib/_http_client.js that carry a request over a socket, wrapped as modules over rifty bindings, minified by esbuild, in the wasm's custom section, tools/publishing/generate-node-http-parser.mjs (ADR-0705)",
+      "sourcesKey": "node.version"
+    },
     "packages/runtime-js/src/node-crypto/generated": {
       "files": ["node-crypto.wasm", "node-crypto-lib.js", "LICENSE"],
       "name": "node/crypto",
@@ -101,6 +110,15 @@
       "license": "MIT",
       "licenseFiles": ["packages/runtime-js/src/builtins/node-domain/generated/node.LICENSE"],
       "changes": "lib/domain.js unedited in a function over rifty bindings, whitespace minified by esbuild, in a file with rifty's bindings, read by the first require('domain'), tools/publishing/generate-node-domain.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
+    "packages/runtime-js/src/builtins/node-members/generated": {
+      "files": ["node-members.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-members/generated/node.LICENSE"],
+      "changes": "lib/internal/{mime,util/diff,assert/myers_diff,cluster/worker}.js and the certificate name check of lib/tls.js unedited in functions over rifty bindings, minified by esbuild, in a file with rifty's bindings, read by the first call of one, tools/publishing/generate-node-members.mjs (ADR-0574, ADR-0640)",
       "sourcesKey": "node"
     },
     "packages/runtime-js/src/builtins/node-sockets/generated": {
@@ -387,13 +405,25 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
+    "packages/runtime-js/src/node-http-parser/generated/asset-url.ts",
+    "packages/runtime-js/src/node-http-parser/generated/node-http-client.d.ts",
+    "packages/runtime-js/src/node-http-parser/generated/sources.json",
     "packages/runtime-js/src/source-maps/generated/asset-url.ts",
     "packages/runtime-js/src/source-maps/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
+    "packages/runtime-js/src/builtins/parcel-watcher/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js",
     "packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-assert/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-members/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-cluster-worker.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-diff.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-mime.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/internal-myers-diff.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/tls.d.ts",
+    "packages/runtime-js/src/builtins/node-members/generated/sources.json",
     "packages/runtime-js/src/builtins/node-sockets/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-sockets/generated/lib-sockets.d.ts",
     "packages/runtime-js/src/builtins/node-sockets/generated/sources.json",

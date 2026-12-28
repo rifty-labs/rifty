@@ -1,0 +1,1 @@
+- What `performance.eventLoopUtilization()` and `process.getActiveResourcesInfo()` read: the time between a program's stretches of work, and the registry's `netHandles`.

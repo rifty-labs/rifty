@@ -1,0 +1,1 @@
+- Internal: the seam through which `node:http` asks for `http-parser.wasm`, and `_http_common` among the built-in names.

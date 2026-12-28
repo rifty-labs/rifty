@@ -13,7 +13,7 @@ export * from './debuglog.ts';
 export * from '../repl/inspect.ts';
 export { hostBuiltinModule } from './host-builtin-module.ts';
 export { captureHostWebSocket, hostWebSocket } from './host-web-socket.ts';
-export { isNodeUrl } from './is-url.ts';
+export { isNodeUrl, urlHttpOptions } from './is-url.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
@@ -21,6 +21,7 @@ export {
   closeTurn,
   cpuResumes,
   cpuTime,
+  loopTime,
   enterTurn,
   installTickQueue,
   openTurn,

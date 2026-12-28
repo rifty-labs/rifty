@@ -1,0 +1,4 @@
+{
+  // As a project's: comments and all.
+  "compilerOptions": { "module": "nodenext", "baseUrl": ".", "paths": { "@lib/*": ["lib/*"] } }
+}

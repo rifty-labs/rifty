@@ -148,3 +148,21 @@ it('a process starts at zero, whatever stretch of the one before it is still ope
   work(2);
   expect(turn.cpuTime()).toEqual({ user: 9, system: 0 });
 });
+
+it("the loop's time starts after the main script and splits into work and the wait between", () => {
+  turn.startCpuTime();
+  turn.runTurn(() => {
+    work(200);
+    expect(turn.loopTime()).toBeUndefined();
+  });
+  jobsEnd();
+  work(70);
+  turn.runTurn(() => {
+    expect(turn.loopTime()).toEqual({ idle: 70, active: 0 });
+    work(30);
+    expect(turn.loopTime()).toEqual({ idle: 70, active: 30 });
+  });
+  jobsEnd();
+  work(400);
+  turn.runTurn(() => expect(turn.loopTime()).toEqual({ idle: 470, active: 30 }));
+});
