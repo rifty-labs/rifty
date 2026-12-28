@@ -27,6 +27,37 @@ const server =
 if (mode !== 'plain')
   server.on('upgrade', (req, socket) => {
     if (mode === 'silent') return void parentPort.postMessage('asked');
+    if (mode === 'late401') {
+      parentPort.postMessage('asked');
+      socket.on('error', () => {}).resume();
+      // The client is gone: Node's socket still takes the answer.
+      socket.on('end', () => {
+        const writable = socket.writable;
+        socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.on('close', () => {
+          server.close(() => parentPort.postMessage([writable, portsHoldLoop()]));
+        });
+      });
+      return;
+    }
+    if (mode === '401kept' || mode === '401cut') {
+      const length = mode === '401cut' ? 9 : 2;
+      socket.on('error', () => {}).resume();
+      socket.write(`HTTP/1.1 401 Unauthorized\r\nContent-Length: ${length}\r\n\r\nno`);
+      // Never ended here: Node's process is not held by it once its client left.
+      socket.on('end', () => {
+        server.close();
+        parentPort.postMessage(portsHoldLoop());
+      });
+      return;
+    }
+    if (mode === '401destroy' || mode === '401exit') {
+      const length = mode === '401exit' ? 9 : 2;
+      socket.write(
+        `HTTP/1.1 401 Unauthorized\r\nContent-Length: ${length}\r\nX-Why: Token\r\n\r\nno`,
+      );
+      return mode === '401exit' ? process.exit(0) : void socket.destroy();
+    }
     accept(req, socket);
     if (mode === 'unref') {
       server.unref();

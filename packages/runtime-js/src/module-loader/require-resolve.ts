@@ -71,7 +71,9 @@ export function createRequireResolve(
       byModule: true,
       requiredBy: parent,
     });
-    if (target.kind === 'builtin') return target.id;
+    // An embedder's own module is loaded by its bare name only.
+    if (target.kind === 'builtin')
+      return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
     // A file already loaded under it is not read again (Node's cache wins).
     return target.canonical ? target.path : resolver.readResolved(target.path).id;
   }

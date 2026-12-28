@@ -51,11 +51,20 @@ export function createCjsResolution(
     }
   }
 
-  /** `request` from `fromFile`'s package and names, then in `lookup`; undefined where none has it. */
-  function find(request: string, fromFile: string, lookup?: Iterable<string>): string | undefined {
+  /**
+   * `request` from `fromFile`'s package and names, then in `lookup`; undefined where none has it.
+   * `own`: only the module rifty has in place of a package's native binding.
+   */
+  function find(
+    request: string,
+    fromFile: string,
+    lookup?: Iterable<string>,
+    own = false,
+  ): string | undefined {
     try {
       const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
-      if (target.kind === 'builtin') return undefined;
+      if (target.kind === 'builtin') return own ? target.id.slice(5) : undefined;
+      if (own) return undefined;
       return target.canonical ? target.path : realPath(target.path);
     } catch (error) {
       if (!(error instanceof ModuleLoadError) || error.specifier !== request || !error.requireStack)
@@ -133,6 +142,8 @@ export function createCjsResolution(
     }
     const filename = Module._findPath(request, paths, isMain, conditions);
     if (filename) return filename;
+    const binding = from && find(request, from, searched(paths ?? []), true);
+    if (binding) return binding;
     const stack = requireStackOf(parent as Requirer | null | undefined);
     throw new ModuleLoadError('MODULE_NOT_FOUND', request, cannotFind(request, stack), from, stack);
   };

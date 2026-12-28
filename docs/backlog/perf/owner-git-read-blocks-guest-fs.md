@@ -27,6 +27,10 @@ owner event loop with Git. `readConsistent` also closes project mutation
 admission and takes a package queue slot. Coalescing changes how often this
 happens. Even one refresh can delay a query.
 
+A watcher meets it at each edit (2026-12-27, PR #1821, one trace, Chromium of Playwright): 20 200 project files, no
+`.gitignore`, one write a second; status holds the owner for 250–450 ms, and a look of `@parcel/watcher` that needs 5 ms
+waits 300–360 ms for its first request. The longest garbage collection on either thread was 17 ms.
+
 ## Question
 
 How can automatic Git reads leave guest calls responsive while retaining a

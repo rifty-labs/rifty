@@ -20,14 +20,7 @@ export interface OutgoingRequest {
   readonly signal: AbortSignal;
 }
 
-export type TransportResult =
-  | { readonly response: Response; readonly headers?: Headers }
-  | {
-      readonly upgrade: {
-        readonly cleanup: () => void;
-        readonly socket: { destroy(err?: Error): void };
-      };
-    };
+export type TransportResult = { readonly response: Response; readonly headers?: Headers };
 
 export type ClientTransport = (
   req: ClientRequest,

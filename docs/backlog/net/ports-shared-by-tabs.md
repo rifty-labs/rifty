@@ -14,17 +14,17 @@ code: [packages/net/src/cross-realm/preview-port.ts, packages/net/src/cross-real
 no-COI only: a second COI Workbench on one origin does not open (`WorkbenchOriginOccupiedError`, ADR-0293), and
 its processes find each other's ports in a table of their own (ADR-0671).
 
-The per-port `BroadcastChannel`, the bind-claim on it (ADR-0186) and the port's Web Lock (ADR-0180) are
-named by the port alone, and all three span the origin. No request says which project it is of, the
+The per-port `BroadcastChannel`, and the port's Web Lock, which `listen` takes (ADR-0731), are
+named by the port alone, and both span the origin. No request says which project it is of, the
 preview's neither since ADR-0688.
 
 Two no-COI Chromium tabs, a server on 3000 in the first, a client in the second, 2026-12-23: the first
 tab's server answers, on main and on PR #1027. If its thread is busy, main refuses after 500 ms and PR
-#1027 waits for its answer. By the code, not run: `listen(3000)` in the second tab gets `EADDRINUSE`
-from the first.
+#1027 waits for its answer. `listen(3000)` in the second tab gets `EADDRINUSE`
+from the first (`tests/no-coi/no-coi-port-owner.spec.ts`).
 
 ## Next
 
 RED first: two tabs, the same port in both. One namespace of ports per running project, in the names of
-all three at once. To settle: what names it in the SDK, and that
+both at once. To settle: what names it in the SDK, and that
 two processes of one project still share it.

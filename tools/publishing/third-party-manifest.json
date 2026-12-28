@@ -410,6 +410,8 @@
     "packages/runtime-js/src/source-maps/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-domain/generated/lib-domain.d.ts",
+    "packages/runtime-js/src/builtins/parcel-watcher/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js",
     "packages/runtime-js/src/builtins/node-assert/generated/asset-url.ts",
     "packages/runtime-js/src/builtins/node-assert/generated/sources.json",
     "packages/runtime-js/src/builtins/node-domain/generated/sources.json",
