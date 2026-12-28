@@ -24,9 +24,12 @@ const c: ParityCase = {
           '#assets': './assets/',
           '#noassets': './noassets/',
           '#dir': './assets',
+          '#slash': './other.mjs/',
+          '#nofile': 'lodashy/no.js',
         },
       }),
       'assets/a.txt': 'a',
+      'node_modules/bare/package.json': '{}',
       'other.mjs': 'export const x = 1;\n',
       'node_modules/built/package.json': JSON.stringify({
         name: 'built',
@@ -48,7 +51,7 @@ const c: ParityCase = {
     for (const specifier of [
       './nope.mjs', '../nope.mjs', './nope/', './node_modules', './node_modules/', './no pe.mjs',
       './nope.mjs?a=1#b', './other.mjs?a', '/none/x.js', 'file:///none/y.mjs?q', here + 'z.mjs',
-      'lodashy/nope.js', 'nope', 'nope/x.js', 'built', 'built/x', '#gone', '#here', '#dep', '#none', '#assets', '#noassets', '#dir', 'built/d', new URL('./nope.mjs', here), new URL('./other.mjs', here),
+      'lodashy/nope.js', 'nope', 'nope/x.js', 'built', 'built/x', '#gone', '#here', '#dep', '#none', '#assets', '#noassets', '#dir', '#slash', '#nofile', 'built/d', 'bare/', new URL('./nope.mjs', here), new URL('./other.mjs', here),
     ])
       try {
         const url = import.meta.resolve(specifier);
@@ -56,7 +59,7 @@ const c: ParityCase = {
       } catch (error) {
         console.log(specifier, error.code, 'url' in error);
       }
-    for (const specifier of ['built', '#gone', '#dep', '#none', '#assets', '#noassets', '#dir', 'built/d'])
+    for (const specifier of ['built', '#gone', '#dep', '#none', '#assets', '#noassets', '#dir', '#slash', '#nofile', 'built/d', 'bare/'])
       await import(specifier).catch((error) => console.log(specifier, error.code, error.message.replace(/ imported from .*\\//, ' imported from ').replace(new URL(here).pathname, '<here>/')));
   `,
 };

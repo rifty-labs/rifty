@@ -391,6 +391,8 @@ function importNotFound(
   specifier: string,
   fromFile: string,
   fromDir: string,
+  /** Who asks for the package. */
+  packageFor = fromFile,
 ): Error {
   let path: string;
   if (isRelativeSpecifier(specifier)) path = joinPath(fromDir, specifier);
@@ -402,8 +404,8 @@ function importNotFound(
     const packageDir = nodeModulesPaths(fromDir)
       .map((dir) => joinPath(dir, name))
       .find((dir) => vfs.statSyncOrNull(dir)?.isDirectory);
-    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile, false);
-    if (subpath === '') {
+    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, packageFor, false);
+    if (subpath === '' && !specifier.endsWith('/')) {
       const manifest = joinPath(packageDir, 'package.json');
       const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
         ? readPackageJson(vfs, pkgCache, manifest)
@@ -765,7 +767,7 @@ function resolveExported(
   }
 
   const targetPath = joinPath(pkgDir, target);
-  const exactTarget = resolveExactPackageTarget(vfs, targetPath);
+  const exactTarget = resolveExactPackageTarget(vfs, pkgDir, target);
   if (exactTarget !== null) return exactTarget;
   if (esm) throw importNotFound(vfs, pkgCache, target, importedFrom ?? pkgJsonPath, pkgDir);
   throw new ModuleLoadError(
@@ -776,8 +778,9 @@ function resolveExported(
 }
 
 /** Package-map targets are URLs, not legacy file-or-directory specifiers. */
-function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
-  return vfs.statSyncOrNull(targetPath)?.isFile === true ? targetPath : null;
+function resolveExactPackageTarget(vfs: ModuleTree, dir: string, target: string): string | null {
+  const path = isAbsolute(target) ? normalizePath(target) : joinPath(dir, target);
+  return !target.endsWith('/') && vfs.statSyncOrNull(path)?.isFile === true ? path : null;
 }
 
 /**
@@ -808,14 +811,10 @@ function resolveImportsSpecifier(
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
   const written = isRelativeSpecifier(resolved) || isAbsolute(resolved);
   const found = written
-    ? resolveExactPackageTarget(
-        vfs,
-        isAbsolute(resolved) ? normalizePath(resolved) : joinPath(dir, resolved),
-      )
+    ? resolveExactPackageTarget(vfs, dir, resolved)
     : resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
   if (found === null && esm) {
-    const importer = written ? fromFile : joinPath(dir, 'package.json');
-    throw importNotFound(vfs, pkgCache, resolved, importer, dir);
+    throw importNotFound(vfs, pkgCache, resolved, fromFile, dir, joinPath(dir, 'package.json'));
   }
   return found;
 }

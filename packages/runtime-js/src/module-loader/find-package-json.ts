@@ -73,7 +73,7 @@ export function createFindPackageJSON(
       parent =
         text[0] === '/' ? fileURLFromResolvedPath(text) : (parseUrl(text) ?? refuseUrl(text));
     }
-    if (specifier && !/^[./]/.test(specifier) && parseUrl(specifier) === undefined)
+    if (specifier && !/^(?:\.{0,2}\/|\.\.?$)/.test(specifier) && parseUrl(specifier) === undefined)
       return ofPackage(specifier, parent);
     const url = parseUrl(specifier, parent.href);
     if (url?.protocol !== 'file:') return nearest(pathOf(defaultResolve(specifier, parent.href)));

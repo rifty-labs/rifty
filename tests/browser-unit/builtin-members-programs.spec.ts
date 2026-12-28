@@ -66,7 +66,12 @@ new (require('node:worker_threads').Worker)("try { process.abort(); } catch (e) 
   .on('exit', (code) => {
     console.log('thread', code);
     require('node:child_process').spawn(process.execPath, ['-e', 'process.abort()'], { stdio: 'ignore' })
-      .on('close', (...end) => console.log('child', ...end));
+      .on('close', (...end) => {
+        console.log('child', ...end);
+        // The kernel knows the signal is caught (signal-exit listens to SIGIOT).
+        require('node:child_process').spawn(process.execPath, ['-e', "for (const name of ['SIGABRT', 'SIGIOT', 'exit']) process.on(name, () => console.log(name)); process.abort()"], { stdio: ['ignore', 'inherit', 'ignore'] })
+          .on('close', (...end) => console.log('caught', ...end));
+      });
   });
 `,
   // Declared gaps: Node runs both.

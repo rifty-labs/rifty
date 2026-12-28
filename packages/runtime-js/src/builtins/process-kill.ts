@@ -156,6 +156,7 @@ export class ProcessSignals {
       throw Object.assign(new TypeError('process.abort() is not supported in workers'), {
         code: 'ERR_WORKER_UNSUPPORTED_OPERATION',
       });
+    this.#host.caught(0); // Else the kernel hands the signal back, to a realm that is parked.
     this.#defaultAction('SIGABRT');
   };
 

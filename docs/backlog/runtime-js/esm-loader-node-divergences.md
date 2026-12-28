@@ -47,7 +47,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `x.js` that ran as CommonJS, rewritten to ES module text that does not parse, by a new URL: the old exports; Node `SyntaxError`.
 - a typeless `.ts` that failed under `import` and was mended: `require` runs the new text; Node repeats the failure.
 - `import.meta.resolve('./x')` gives `./x.js` or `./x/index.js` where that file is, Node `./x` (a path is never looked up);
-  `findPackageJSON('./x', base)` finds a manifest there, Node throws `ERR_MODULE_NOT_FOUND`. The URL of a missing path is
+  `pkg/x` and `pkg/` of a package without `exports` too, `pkg/` its `main`. The URL of a missing path is
   made of the path: `./a%2Bb.js` gives `a+b.js`, `./a//b.js` `a/b.js`, `./a.js?` `a.js` (2026-12-28, review of PR #1962).
 - `import(import.meta.filename)` or `import.meta.resolve` of it in a file whose path has `#`, `?` or `%` names the file, as
   the entry's path does; Node reads a URL.
@@ -144,7 +144,6 @@ Loud (throws where Node loads, or Node's error under another text):
   hooks; Node runs the text it has read (same review; `main` too).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
 - `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
-- `import` of a package whose `exports` target names no file: `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`.
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name
