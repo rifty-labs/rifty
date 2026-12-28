@@ -164,7 +164,7 @@ test('a Worker URL outside the scope keeps the child refusal', async ({ page }) 
       try {
         await sandbox.fs.writeFile(
           '/outside/probe.cjs',
-          "try { require('node:child_process').spawn('node', ['probe.cjs']); } catch (error) { console.log(error.name, error.feature); }",
+          "require('node:child_process').spawn('node', ['probe.cjs']).on('error', error => console.log(error.name, error.feature));",
         );
         const project = sandbox.project({ root: '/outside' });
         return {

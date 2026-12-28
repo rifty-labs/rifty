@@ -53,7 +53,7 @@
     "fs-file-signal": "node",
     "fs-signal-child-directory": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:2:15) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:2:15)\nEmitted 'error' event on ChildProcess instance at: {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-no-signal-altered-globals": "node",
@@ -65,7 +65,7 @@
     },
     "fs-signal-exit": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:3:15) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:3:15)\nEmitted 'error' event on ChildProcess instance at: {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-signal-exit-listener": "node",
@@ -335,7 +335,7 @@
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at <root>/main.js:4:17 {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at <root>/main.js:4:17\nEmitted 'error' event on ChildProcess instance at: {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "fs-worker-terminate-in-flight": {
@@ -827,18 +827,14 @@
     "uncaught-store-of-http-response": "node",
     "uncaught-store-of-http-write": "node",
     "uncaught-store-of-path-socket": "node",
-    "uncaught-store-of-exec-file": {
-      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "uncaught-store-of-exec-file": "node",
     "uncaught-store-of-before-exit": {
       "stdout": "monitor undefined\nx undefined\ntick undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "uncaught-store-of-child-stdout": {
-      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
+      "stdout": "monitor used\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) used\ntick used\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -849,7 +845,7 @@
     },
     "uncaught-store-of-http-timeout": "node",
     "uncaught-store-called-kill": {
-      "stdout": "Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\n",
+      "stdout": "after B\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) A\nmicrotask B\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -868,7 +864,7 @@
       "exitCode": 0
     },
     "uncaught-store-child-exit": {
-      "stdout": "monitor undefined\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) undefined\ntick undefined\n",
+      "stdout": "monitor parent\nNot implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker) parent\ntick parent\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -919,7 +915,7 @@
     "uncaught-store-of-http-timeout-written": "node",
     "uncaught-store-of-stdin": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:1:36) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a rifty Service Worker that intercepts the child Worker)\n    at Object.<anonymous> (<root>/main.js:1:36)\nEmitted 'error' event on ChildProcess instance at: {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": null
     },
     "uncaught-store-of-a-port": {

@@ -249,9 +249,16 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
-    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio; a bare host's IPC tick",
-    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(emit) and nextTick(finish) of setupChannel',
-    gates: 5,
+    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; a bare host's IPC tick",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); nextTick(emit) and nextTick(finish) of setupChannel',
+    gates: 4,
+    unreachable: OTHER_HOSTS,
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/child_process-child.ts',
+    site: 'failed launch pipe closure and fork disconnect',
+    node: 'pipe handles close after the error tick and promise jobs, IPC disconnect follows the error',
+    gates: 3,
     unreachable: OTHER_HOSTS,
   },
   {
