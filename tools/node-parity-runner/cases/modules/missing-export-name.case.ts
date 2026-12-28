@@ -128,8 +128,10 @@ try {
 setSourceMapsSupport(true);
 await import('./mapped.mjs').catch((e) => show('mapped ' + head(e)));
 setSourceMapsSupport(false);
+const prepare = Error.prepareStackTrace;
 Error.prepareStackTrace = () => 'CUSTOM\\n    at first\\n    at second';
 await import('./hooked.mjs').catch((e) => show('hooked ' + e.stack));
 await import('./hooked-own.mjs').catch((e) => show('hooked ' + e.stack));
+Error.prepareStackTrace = prepare;
 `,
 } satisfies ParityCase;
