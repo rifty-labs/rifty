@@ -1,9 +1,10 @@
 function grade(n) {
-  if (n > 90) return 'a';
+  let mark = n < 0 ? 'bad' : 'c';
+  if (n > 90) mark = 'a';
   else if (n > 50) {
-    return 'b';
+    mark = 'b';
   }
-  return n < 0 ? 'bad' : 'c';
+  return mark;
 }
 
 class Box {
