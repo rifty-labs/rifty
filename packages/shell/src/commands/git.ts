@@ -27,6 +27,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
+import { IndexLocked } from '../index-lock.ts';
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
@@ -2006,8 +2007,19 @@ async function runGit(
       return 128;
     }
     try {
-      refuseOtherRepository(commandFileSystem(ctx), ctx.env, ctx.cwd, root);
+      const indexWriter =
+        writesAlone(args) &&
+        !['commit', 'config', 'branch', 'tag', 'remote'].includes(sub) &&
+        !(sub === 'reset' && args[1] === '--soft');
+      await refuseOtherRepository(commandFileSystem(ctx), ctx.env, ctx.cwd, root, indexWriter);
     } catch (error) {
+      if (error instanceof IndexLocked) {
+        if (sub === 'stash') {
+          ctx.stderr.write(`error: ${error.message}\nerror: could not write index\n`);
+          return 1;
+        }
+        return renderCheckoutError(new GitUsageError(error.message, 128), ctx);
+      }
       return renderCheckoutError(error, ctx);
     }
     const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
@@ -2163,7 +2175,7 @@ export async function git(
       ctx.stderr.write(`${error.message}\n`);
       return 128;
     }
-    if (!(error instanceof RepositoryBusyError)) throw error;
+    if (!(error instanceof RepositoryBusyError || error instanceof IndexLocked)) throw error;
     ctx.stderr.write(`fatal: ${error.message}\n`);
     return 128;
   }

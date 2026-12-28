@@ -21,7 +21,8 @@ function changes(r: Repo) {
   r.write('a', 'two\n').write('b', 'two\n').git('add', 'b');
 }
 
-for (const args of [[], ['--amend'], ['--allow-empty']]) {
+const indexForms = [['-a'], ['-i', 'a'], ['-o', 'a'], ['a'], ['--amend', '--only']];
+for (const args of [[], ['--amend'], ['--allow-empty'], ...indexForms]) {
   for (const code of [0, 3]) {
     it(`pre-commit stages a fix then exits ${code} on commit ${args.join(' ')}`, async () => {
       const { git, rifty } = await session(
@@ -69,7 +70,7 @@ it('hooks from a subdirectory, message edits, bypass and post-commit failure', a
 });
 
 for (const phase of ['prepare-commit-msg', 'commit-msg']) {
-  for (const args of [[], ['--amend']]) {
+  for (const args of [[], ['--amend'], ...indexForms]) {
     it(`${phase} can stage for the next commit, not this tree (${args})`, async () => {
       const { git, rifty } = await session(
         (r) => {
@@ -291,4 +292,96 @@ it('a hook sees the author, stdin at EOF and both outputs on stderr', async () =
     [['commit', '--author=Someone <someone@example.invalid>', '-m', 'msg']],
   );
   expect(rifty).toEqual(git);
+});
+
+for (const form of ['-a', '-i ../a', '../a', '--amend --only'])
+  it(`a second commit ${form} in commit-msg shares the message, a third is refused`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(
+          r,
+          'commit-msg',
+          `unset GIT_INDEX_FILE; cd d; git commit --allow-empty -m '' ${form}; echo "second: $?"`,
+        );
+      },
+      [
+        ['commit', '-qm', 'first'],
+        ['log', '--format=%s'],
+      ],
+      'd',
+    );
+    expect(git.said[0]).toMatchObject({ code: 1, err: expect.stringContaining('second: 128') });
+    expect(rifty).toEqual(git);
+  });
+
+it('reset --soft moves HEAD while the temporary index is held [fault: concurrent-same-key]', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      changes(r);
+      r.git('commit', '-qm', 'two');
+      hook(r, 'pre-commit', 'unset GIT_INDEX_FILE; git reset --soft HEAD~1');
+    },
+    [['commit', '-qam', 'outer']],
+  );
+  expect(git.said[0]).toMatchObject({
+    code: 128,
+    err: expect.stringContaining("cannot lock ref 'HEAD'"),
+  });
+  expect(rifty).toEqual(git);
+});
+
+for (const args of [['-a'], ['a']]) {
+  it(`the hook's stash create reads its own index (${args})`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(
+          r,
+          'pre-commit',
+          `set -e
+echo fixed >a
+git add a
+echo later >a
+saved=$(git stash create)
+git show "$saved^2:a"
+git show "$saved^2:b"`,
+        );
+      },
+      [['commit', '-qm', 'outer', ...args]],
+    );
+    expect(git.said[0]).toMatchObject({
+      code: 0,
+      err: args[0] === '-a' ? 'fixed\ntwo\n' : 'fixed\none\n',
+    });
+    expect(rifty).toEqual(git);
+  });
+  it(`nested commit takes the hook's index (${args})`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(r, 'pre-commit', 'echo fixed >a && git add a && git commit -nqm inner');
+      },
+      [['commit', '-qm', 'outer', ...args]],
+    );
+    expect(git.said[0]).toMatchObject({
+      code: 128,
+      err: expect.stringContaining("cannot lock ref 'HEAD'"),
+    });
+    expect(rifty).toEqual(git);
+  });
+}
+
+it('a linked .git directory passes its own index to the hook', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      changes(r);
+      hook(r, 'pre-commit', 'echo fixed >a && git add a');
+      r.move('.git', 'store').link('store', '.git');
+    },
+    [['commit', '-qam', 'linked']],
+  );
+  expect(git.said[0]).toMatchObject({ code: 0 });
+  // The .git directory under another name includes both implementations' object encodings.
+  expect({ ...rifty, files: [] }).toEqual({ ...git, files: [] });
 });
