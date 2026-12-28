@@ -106,10 +106,6 @@ function records(of: string, name: unknown, given: unknown): unknown[] {
     throw new NotImplementedError(`dns.resolve${of}('${name}')`, 'no DNS server can be asked');
   return [of && (given as { ttl?: unknown } | null)?.ttl ? { address, ttl: 0 } : address];
 }
-/** Node asks its servers past the thread pool. */
-const answerLater = (answer: () => void): unknown =>
-  queueRequestTurn(bindFrame(answer), 'QueryReqWrap');
-
 /** `dns.resolve` and `dns.resolve<of>`. */
 export function resolveRecords(of: string, args: readonly unknown[]): void {
   const [name, given] = args;
@@ -124,7 +120,7 @@ export function resolveRecords(of: string, args: readonly unknown[]): void {
   validateString(name, 'name');
   validateFunction(callback, 'callback');
   const tell = callback as (error: unknown, found?: unknown[]) => void;
-  answerLater(
+  askPool(
     forItsProcess(() => {
       let found: unknown[];
       try {
@@ -135,6 +131,7 @@ export function resolveRecords(of: string, args: readonly unknown[]): void {
       }
       tell(null, found);
     }),
+    'QueryReqWrap',
   );
 }
 
@@ -143,13 +140,16 @@ export const promises = {
     if (of === '' && given !== undefined) checkRecord(given);
     validateString(name, 'name');
     return new HostPromise((resolve, reject) =>
-      answerLater(() => {
-        try {
-          resolve(records(of, name, given));
-        } catch (error) {
-          reject(error);
-        }
-      }),
+      askPool(
+        forItsProcess(() => {
+          try {
+            resolve(records(of, name, given));
+          } catch (error) {
+            reject(error);
+          }
+        }),
+        'QueryReqWrap',
+      ),
     );
   },
   lookupService(...args: unknown[]): Promise<unknown> {

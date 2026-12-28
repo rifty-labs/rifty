@@ -147,10 +147,10 @@ export const SITES = [
     },
   },
   {
-    file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
-    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost',
+    file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
+    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost (the gate of lookupService)',
     node: 'c-ares, a request of the loop',
-    gates: 1,
+    gates: 0,
     cells: {
       resolve4: `${DNS}.resolve4('localhost', cb)`,
       resolve6Options: `${DNS}.resolve6('localhost', { ttl: true }, cb)`,
