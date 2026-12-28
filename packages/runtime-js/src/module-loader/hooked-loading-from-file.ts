@@ -4,7 +4,7 @@ import type { createHookedLoading } from './hooked-loading.ts';
 
 const FILE: AssetFile = {
   name: 'module-hooks.js',
-  neededBy: 'module.registerHooks()',
+  neededBy: 'node:module',
   sibling: atLoad(moduleHooksAssetUrl),
 };
 

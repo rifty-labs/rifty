@@ -74,7 +74,11 @@ import {
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
-import { REGISTER_HOOKS_FILES } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import {
+  MODULE_INTERCEPTION_CLEAN_FILES,
+  MODULE_INTERCEPTION_FILES,
+  REGISTER_HOOKS_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
@@ -253,6 +257,32 @@ export const entryPrograms: readonly NodeFileProgram[] = [
     name: 'register-hooks',
     files: REGISTER_HOOKS_FILES,
     argv: ['main.mjs'],
+  },
+  {
+    name: 'module-interception',
+    files: MODULE_INTERCEPTION_FILES,
+    argv: ['app.js'],
+  },
+  // A main that a replaced `_load` starts, or none: its error, then ticks, then promise jobs.
+  ...['return _load.apply(this, arguments)', "throw new Error('refused')"].map((body, i) => ({
+    name: `module-interception-main-throws${i === 0 ? '' : '-in-load'}`,
+    files: {
+      'wrap.js': `const M = require('module'), { _load } = M;
+process.on('uncaughtException', (e) => console.log('heard', e.message));
+process.nextTick(() => console.log('preload tick'));
+M._load = function () { ${body}; };
+`,
+      'main.js': `process.nextTick(() => console.log('tick'));
+queueMicrotask(() => console.log('microtask'));
+throw new Error('failed');
+`,
+    },
+    argv: ['-r', './wrap.js', 'main.js'],
+  })),
+  {
+    name: 'module-interception-clean',
+    files: MODULE_INTERCEPTION_CLEAN_FILES,
+    argv: ['main.js'],
   },
   {
     name: 'entry-facts',
