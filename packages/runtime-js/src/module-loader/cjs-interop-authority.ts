@@ -58,8 +58,11 @@ export interface CjsInteropAuthority {
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   /** Whether an `import()` or a static import has this module's namespace. */
   imported(key: string): boolean;
-  /** `require.cache` got this module, about to run `resolved`: names read before are its own. */
-  published(resolved: ResolvedModule, module: CjsModule): void;
+  /**
+   * `require.cache` got this module, about to run `resolved`: names read before are its own.
+   * Returns whether there were any.
+   */
+  published(resolved: ResolvedModule, module: CjsModule): boolean;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
@@ -361,9 +364,10 @@ export function createCjsInteropAuthority(options: {
       const { id, hooked, source, written = source } = resolved;
       const ahead = namesAhead.get(id);
       // Another text of the file: Node had the names on a module the program has evicted since.
-      if (ahead && (hooked !== undefined || ahead.written === written))
-        keptNames.set(module, ahead.names);
+      const own = ahead !== undefined && (hooked !== undefined || ahead.written === written);
+      if (own) keptNames.set(module, ahead.names);
       namesAhead.delete(id);
+      return own;
     },
     importBuiltin,
     importCjs,

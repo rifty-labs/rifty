@@ -265,6 +265,9 @@ if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and
   globalThis.__RIFTY_ASSETS_URL = new URL('.', new URL(file, location.href)).href;
 ```
 
+With webpack, set `__webpack_public_path__` in a module of its own that the entry imports first: the files' URLs are built as
+the bundle loads, before the entry's body.
+
 Vite 5's dev server also needs `optimizeDeps: { esbuildOptions: { target: 'es2022' } }`.
 Under a CSP, `connect-src` must allow the files. One that does not come fails the call that needs
 it; the error names the file, its URL and what to do.

@@ -19,6 +19,10 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   `--cleanup`, `--allow-empty-message`, `-u`, `--status`, `--no-status`, `--no-verbose`, `--no-signoff`, `--end-of-options` (as unknown); a message, an amended commit or an `i18n.commitEncoding` that is not
   UTF-8: git writes or keeps its `encoding`; an index or a tree with a file name that is not UTF-8 (`shell/git-isomorphic-bytes-as-text`).
 - With nothing to commit git prints its whole `status`, rifty the last line of it; `--dry-run` needs the same text.
+  With `-a` or a path that line is of the files before `pre-commit`: the hook `echo new >c; git add c` in a clean
+  repository, git `nothing added to commit but untracked files present`, rifty `nothing to commit, working tree clean`.
+- `git merge`, `pull`, `cherry-pick`, `revert`, `switch -C x`, `stash pop` beside a commit whose hook runs: refused with the
+  text of `index.lock` before their own reason, also where git finds nothing to do (`merge` of HEAD, `switch -C new`).
 - `status.showUntrackedFiles` is not read: with a word git does not know git ends with 128 and rifty commits; with `no` the last line
   of a commit with nothing in it still speaks of untracked files. `git status` reads it (`untrackedMode` in `_git-status.ts`).
 - A commit that ends a `merge` or a `cherry-pick` (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, left there by another git) is refused
