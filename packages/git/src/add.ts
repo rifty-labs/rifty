@@ -32,7 +32,8 @@ export async function addPaths(
   await GitIndexManager.acquire(
     { fs: new FileSystem(fs), gitdir, cache: repo.cache, allowUnmerged: true },
     async (stage) => {
-      for (const entry of stage.entries) index.set(entry.path, entry.mode);
+      // Of a conflict the mode of ours counts, else of the first side there is.
+      for (const entry of stage.entries) index.set(entry.path, (entry.stages[2] ?? entry).mode);
     },
   );
   const rules = new IgnoreRules({ fs, dir, gitdir });

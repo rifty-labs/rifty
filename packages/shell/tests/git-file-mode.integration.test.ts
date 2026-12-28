@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, session } from './_host-git.ts';
+import { Repo, base, root, session } from './_host-git.ts';
 
 const path = 'script.sh';
 const chmod = (r: Repo) => r.chmod(path, 0o755);
@@ -395,6 +396,42 @@ true`;
         [['commit', '-qm', 'part', ...form, ...(form[0] === '-a' ? [] : [file, 'run2'])]],
       );
       expect((git.said[0] as { err: string }).err).toContain('disk');
+      expect(rifty).toEqual(git);
+    },
+  );
+
+// base, ours, theirs; 0: the side has no such file.
+const sides = {
+  'ours +x': [0o644, 0o755, 0o644],
+  'ours -x': [0o755, 0o644, 0o755],
+  'theirs +x': [0o644, 0o644, 0o755],
+  'gone in ours': [0o755, 0, 0o644],
+  'new in both': [0, 0o755, 0o644],
+};
+for (const line of [
+  ['add', path],
+  ['add', '-A'],
+  ['commit', '-qam', 'resolved'],
+  ['commit', '-qi', '-m', 'resolved', path],
+  ['commit', '-qm', 'resolved', path],
+])
+  it.each(Object.entries(sides))(
+    `core.fileMode=false, ${line.join(' ')} settles a conflict with the mode of %s`,
+    async (_, modes) => {
+      const { git, rifty } = await session(
+        (r) => {
+          r.git('config', 'core.fileMode', 'false').git('rm', '-q', '--cached', path);
+          const run = 'f5bdd214e01603ecd6c83be9f66d88579c588ec6';
+          const input = modes
+            .map((mode, i) => (mode ? `100${mode.toString(8)} ${run} ${i + 1}\t${path}\n` : ''))
+            .join('');
+          const env = { PATH: process.env.PATH, HOME: root };
+          spawnSync('git', ['update-index', '--index-info'], { cwd: r.dir, env, input });
+          r.write(path, 'resolved\n');
+        },
+        [line, ['status', '-s']],
+      );
+      expect(git.index).toMatch(/ 0\tscript.sh/);
       expect(rifty).toEqual(git);
     },
   );

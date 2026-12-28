@@ -198,7 +198,8 @@ export async function nextCommit(
         continue;
       }
       if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
-      const mode = stat.isSymbolicLink() ? 0o120000 : worktreeMode(stat.mode, old?.mode, track);
+      const ours = old?.stages[2] ?? old; // Its mode counts in a conflict.
+      const mode = stat.isSymbolicLink() ? 0o120000 : worktreeMode(stat.mode, ours?.mode, track);
       if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
       const blob = stat.isSymbolicLink()
         ? new TextEncoder().encode(await io.readlink(path))
