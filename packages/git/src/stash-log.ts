@@ -7,6 +7,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
+import { StashRefusal } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { readRefs, refDeleter } from './refs.ts';
@@ -100,11 +101,14 @@ export async function logStash(
   await publish(repo, text, last === oid ? text : `${text}${line}\n`);
 }
 
-/** Drops the stash `index`, 0 the newest; isomorphic-git leaves the chain broken and a packed ref. */
-export async function dropStash(repo: Repo, index: number): Promise<void> {
+/** Drops the stash `oid` at `index`, 0 the newest; isomorphic-git leaves the chain broken and a packed
+ * ref. Another writer can have moved the list since `oid` was read there. */
+export async function dropStash(repo: Repo, index: number, oid: string): Promise<void> {
   const text = await read(repo);
   const lines = text.split('\n').filter(Boolean);
-  lines.splice(-1 - index, 1);
+  const [line] = lines.splice(-1 - index, 1);
+  if (line?.split(' ')[1] !== oid)
+    throw new StashRefusal(`error: ${oid} is kept: the list of stashes has changed`);
   await publish(repo, text, lines.length ? chained(`${lines.join('\n')}\n`) : '');
 }
 
@@ -136,8 +140,12 @@ async function publish(repo: Repo, before: string, after: string) {
     if (!after) await point();
   } catch (error) {
     // Restore a removed entry even when it was the sync, not the write, that failed.
-    if ((await read(repo)) !== before) await log(before);
-    await point(tip(before));
+    // The disk can refuse the repair too: put back what goes, report the first failure.
+    const repairs = [
+      async () => (await read(repo)) !== before && log(before),
+      () => point(tip(before)),
+    ];
+    for (const repair of repairs) await repair().catch(() => {});
     throw error;
   }
 }

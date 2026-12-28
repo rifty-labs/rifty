@@ -372,3 +372,11 @@ for (const count of [0, 2])
     expect(await g.stash('list')).toEqual(before);
     expect(list()).toEqual(old);
   });
+
+it('a number selects an old stash as `stash@{n}` does', async () => {
+  const { g, old, file, native } = await repo();
+  await old('s1');
+  native('checkout', '-q', '--', 'a');
+  await g.stash('apply', undefined, '0');
+  expect(file()).toBe('s1');
+});

@@ -138,3 +138,63 @@ it('two shells store at once without losing either entry or the previous stash',
   expect(lines.pop()).toBe(older);
   expect(lines.sort()).toEqual([one, two].sort());
 });
+
+const lines = (kind: string): ((r: Repo) => void) => {
+  const only = (r: Repo) =>
+    r.write('a', 'other\n').write('b', 'staged\n').git('add', '.').git('stash', 'push');
+  return {
+    // A path that has the saved version already does not take its patch again.
+    'one of two paths staged': (r: Repo) => only(r).write('a', 'other\n').git('add', 'a'),
+    'all staged beside another change': (r: Repo) =>
+      only(r).write('a', 'other\n').write('b', 'staged\n').write('new', 'x').git('add', '.'),
+    'the whole index restored': (r: Repo) =>
+      only(r).write('a', 'other\n').write('b', 'staged\n').git('add', '.'),
+    'a deletion made already': (r: Repo) =>
+      r.rm('gone').write('b', 'staged\n').git('add', '.').git('stash', 'push').git('rm', 'gone'),
+    'a second time over a new partially staged file': (r: Repo) =>
+      r
+        .write('n', 'one\n')
+        .git('add', 'n')
+        .write('n', 'two\n')
+        .git('stash', 'push')
+        .git('stash', 'apply', '--index'),
+  }[kind] as (r: Repo) => void;
+};
+for (const kind of [
+  'one of two paths staged',
+  'all staged beside another change',
+  'the whole index restored',
+  'a deletion made already',
+  'a second time over a new partially staged file',
+])
+  it(`pop --index: ${kind}`, async () => {
+    const pair = await both(lines(kind), 'stash pop --quiet --index 0');
+    expect(pair.rifty).toEqual(pair.git);
+  });
+
+it('apply of an unknown object id', async () => {
+  const pair = await both(() => {}, 'stash apply --quiet --index deadbeef');
+  expect(pair.rifty).toEqual(pair.git);
+});
+
+it('a staged version whose object is gone is no backup', async () => {
+  const lose = (r: Repo, rev: string) => {
+    const id = native(r.dir, ['rev-parse', rev]).out.trim();
+    r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
+  };
+  const pair = await both((r) => {
+    r.write('b', 'only copy\n').git('add', 'b');
+    lose(r, ':b');
+  }, 'stash create');
+  expect(pair.git.err).toContain('Cannot save the current index state');
+  expect(pair.rifty).toEqual(pair.git);
+  // Neither does pop put it into the index and forget the stash.
+  const pop = await both((r) => {
+    r.write('b', 'staged\n').git('add', 'b').write('b', 'work\n').git('stash', 'push');
+    lose(r, 'stash^2:b');
+  }, 'stash pop --index 0');
+  expect(pop.git.code).toBe(1);
+  expect(pop.rifty.code).not.toBe(0);
+  for (const key of ['refs', 'index', 'files'] as const)
+    expect(pop.rifty[key]).toEqual(pop.git[key]);
+});

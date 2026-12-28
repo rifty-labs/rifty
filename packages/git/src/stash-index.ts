@@ -15,22 +15,32 @@ const access = (repo: Repo) => ({ fs: new FileSystem(repo.fs), gitdir: repo.gitd
 const read = async (repo: Repo, { oid }: Entry) => (await git.readBlob({ ...repo, oid })).blob;
 
 /** `--index` first applies the difference between the two parents to the current
- * index. A conflict there precedes even the first worktree write. */
-export async function stagedEdits(repo: Repo, base: string, saved: string): Promise<IndexEdits> {
+ * index. A conflict there precedes even the first worktree write. An index that is the saved one
+ * already stays; one that has it for some paths does not take their patch, as in git. */
+export async function stagedEdits(
+  repo: Repo,
+  base: string,
+  saved: string,
+  kept: boolean,
+): Promise<IndexEdits> {
   const delta = await changedPaths(repo, {}, base, saved);
+  const whole = await changedPaths(repo, {}, undefined, saved);
   const edits: IndexEdits = new Map();
   await GitIndexManager.acquire(access(repo), async (index) => {
     if (index.unmergedPaths.length)
-      throw new StashRefusal('cannot apply a stash in the middle of a merge');
+      throw new StashRefusal('cannot apply a stash in the middle of a merge', 1, kept);
     const current = new Map<string, Entry>(index.entries.map((e) => [e.path, e]));
+    if (current.size === whole.size && [...whole].every(([p, { to }]) => same(current.get(p), to)))
+      return;
     const below = new Set([...current.keys()].flatMap(parentsOf));
     const errors: string[] = [];
     for (const [path, { from, to }] of delta) {
       const now = current.get(path);
-      if (now === to || same(now, to)) continue;
       if (to && (below.has(path) || parentsOf(path).some((p) => current.has(p))))
         throw new NotImplementedError('git.stash.directory-replacement');
       if (now === from || same(now, from)) {
+        // A lost object is found before the first write.
+        if (to) await read(repo, to);
         edits.set(path, to);
         continue;
       }
@@ -43,7 +53,12 @@ export async function stagedEdits(repo: Repo, base: string, saved: string): Prom
           throw new NotImplementedError('git.stash.index.binary-conflict');
         const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
         const [hunk] = lineDiff(decode(before), decode(after));
-        if (!hunk || hunk.oldLines !== decode(before).split(/\n(?!$)/).length)
+        // git applies the text of a file whose mode alone differs.
+        if (
+          !hunk ||
+          now.oid === from.oid ||
+          hunk.oldLines !== decode(before).split(/\n(?!$)/).length
+        )
           throw new NotImplementedError('git.stash.index.patch');
         errors.push(
           `error: patch failed: ${path}:${hunk.oldStart}\nerror: ${path}: patch does not apply`,
@@ -53,6 +68,8 @@ export async function stagedEdits(repo: Repo, base: string, saved: string): Prom
     if (errors.length)
       throw new StashRefusal(
         `${errors.join('\n')}\nerror: conflicts in index. Try without --index.`,
+        1,
+        kept,
       );
   });
   return edits;

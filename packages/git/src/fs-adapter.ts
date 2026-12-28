@@ -17,7 +17,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { FsStat, FsSync } from '@riftydev/vfs';
-import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 
 /** Stat shape isomorphic-git consumes — POSIX fields + Node-style methods. */
@@ -148,7 +148,12 @@ export function vfsToGitFs(fs: FsSync): GitFs {
           const bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
           fs.writeFileSync(p, bytes, mode === undefined ? undefined : mode & ~UMASK);
         }),
-      sync: (p) => fs.syncFile(p),
+      async sync(p) {
+        // The store knows a failed save by its real path; a link itself is not gone through.
+        const dir = dirname(p);
+        const real = fs.statSyncOrNull(dir) ? joinPath(fs.realpathSync(dir), basename(p)) : p;
+        await fs.syncFile(real);
+      },
       unlink: (p) => later(() => fs.rmSync(p, {})),
       readdir: (p) => later(() => fs.readdirSync(p).map((d) => d.name)),
       mkdir: (p) => later(() => fs.mkdirSync(p, {})),

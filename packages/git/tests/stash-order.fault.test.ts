@@ -160,3 +160,40 @@ for (const op of ['pop', 'drop'] as const)
       if (op === 'pop') await g.reset({ target: 'HEAD', mode: 'hard' });
     }
   });
+
+for (const op of ['store', 'pop', 'drop'] as const)
+  it(`[fault: EIO] ${op}: a failed repair keeps the first error and still puts both files back`, async () => {
+    const { g, fs, disk } = await seeded();
+    const id = op === 'store' ? await g.stash('create') : undefined;
+    if (op !== 'store') await g.stash('push');
+    const before = disk.readFileBytesSync(log).slice();
+    const top = await g.resolveRef('refs/stash');
+    let n = 0;
+    fs.promises.sync = async (p) => {
+      if (p === log) throw new VfsError('EIO', p, `failure ${++n}`);
+    };
+    await expect(
+      g.stash(op, 'x', typeof id === 'string' ? id : 0, undefined, op === 'pop'),
+    ).rejects.toThrow('failure 1');
+    expect(n).toBe(2);
+    expect(disk.readFileBytesSync(log)).toEqual(before);
+    expect(await g.resolveRef('refs/stash')).toBe(top);
+  });
+
+it('[fault: concurrent-write] pop and drop take only the entry they were asked for', async () => {
+  for (const op of ['pop', 'drop'] as const) {
+    const { g, fs, disk } = await seeded();
+    const id = await g.stash('create');
+    if (typeof id !== 'string') throw new Error('missing stash');
+    await g.reset({ mode: 'hard', target: 'HEAD' });
+    const other = makeGit({ fs: vfsToGitFs(disk), dir: '/r' });
+    // Another instance stores while this one syncs the restored files.
+    fs.promises.sync = async (p) => {
+      if (p !== '/r/a') return;
+      fs.promises.sync = async () => {};
+      await other.stash('store', 'new', id);
+    };
+    await expect(g.stash(op, undefined, 0)).rejects.toThrow('the list of stashes has changed');
+    expect(await g.stash('list')).toMatchObject([{ oid: id }, { message: 'On main: personal' }]);
+  }
+});

@@ -169,3 +169,72 @@ it('[fault: torn-state] a refused save after store answered is carried along wit
     await again.close();
   }
 });
+
+const versions = async ({ disk, g }: Awaited<ReturnType<typeof open>>, rev = '') => ({
+  staged: Buffer.from(((await g.show(`${rev}:a`)) as { content: Uint8Array }).content).toString(),
+  work: Buffer.from(disk.readFileBytesSync('/r/a')).toString(),
+});
+
+it('[fault: quota-perm-fail] a retry after one refused save of a staged object goes through', async () => {
+  const files = await seed();
+  const first = await open(files);
+  first.disk.writeFileSync('/r/a', Buffer.from('index 2'));
+  await first.g.add('a');
+  await first.fail();
+  first.disk.writeFileSync('/r/a', Buffer.from('work 2'));
+  await first.g.stash('push');
+  await first.close();
+  const again = await open(files);
+  try {
+    await again.g.stash('pop', undefined, 0, undefined, true);
+    expect(await versions(again)).toEqual({ staged: 'index 2', work: 'work 2' });
+  } finally {
+    await again.close();
+  }
+});
+
+it('[fault: torn-state] a second pop does not retire the backup of a file whose save failed', async () => {
+  const files = await seed();
+  const first = await open(files);
+  first.disk.writeFileSync('/r/a', Buffer.from('index'));
+  await first.g.stash('push');
+  await first.disk.flush();
+  const write = first.fs.promises.writeFile;
+  first.fs.promises.writeFile = async (p, ...rest) => {
+    await write(p, ...rest);
+    if (p === '/r/a') await first.fail();
+  };
+  const pop = () => first.g.stash('pop', undefined, 0, undefined, true);
+  await expect(pop()).rejects.toMatchObject({ code: 'EIO' });
+  first.fs.promises.writeFile = write;
+  await pop().catch((error) => expect(error).toMatchObject({ code: 'EIO' }));
+  await first.close();
+  const again = await open(files);
+  try {
+    const { work } = await versions(again);
+    if (work !== 'index') expect(await again.g.stash('list')).toHaveLength(1);
+  } finally {
+    await again.close();
+  }
+});
+
+it('[fault: torn-state] a refused save under a linked .git is not passed over', async () => {
+  const files = await seed();
+  const first = await open(files);
+  first.disk.renameSync('/r/.git', '/gd');
+  first.disk.symlinkSync('/gd', '/r/.git');
+  await first.disk.flush();
+  first.disk.writeFileSync('/r/a', Buffer.from('index 2'));
+  await first.g.add('a');
+  await first.fail();
+  first.disk.writeFileSync('/r/a', Buffer.from('work 2'));
+  await first.g.stash('push');
+  await first.close();
+  const again = await open(files);
+  try {
+    const id = await again.g.resolveRef('refs/stash');
+    expect((await versions(again, `${id}^2`)).staged).toBe('index 2');
+  } finally {
+    await again.close();
+  }
+});

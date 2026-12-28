@@ -16,7 +16,7 @@ import {
   writeStaged,
 } from './stash-index.ts';
 import { clearStashes, dropStash, listStashes, logStash, mendStashLog } from './stash-log.ts';
-import { stashWrites, syncBeforeDrop, syncStash } from './stash-sync.ts';
+import { stashWrites, syncRestored, syncStash } from './stash-sync.ts';
 import type { GitIdentity, StashOp } from './types.ts';
 import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
@@ -91,6 +91,8 @@ export async function stashChanges(
   };
   const emptyDirs: string[] = [];
   let saved: string | undefined;
+  /** What was restored is saved first; then pop and drop let the entry go. */
+  let retire = async () => {};
   if (op === 'push' || op === 'create') {
     const head = await git.resolveRef({ ...repo, ref: 'HEAD' }).catch((error) => {
       if (isGitNotFound(error)) throw new StashRefusal('You do not have the initial commit yet');
@@ -162,7 +164,11 @@ export async function stashChanges(
         oid = await git.expandOid({ ...repo, oid: ref.toLowerCase() });
       } catch (error) {
         if (!isGitNotFound(error)) throw error;
-        throw new StashRefusal(`Cannot update refs/stash with ${ref}`);
+        throw new StashRefusal(
+          op === 'apply'
+            ? `error: ${ref} is not a valid reference`
+            : `Cannot update refs/stash with ${ref}`,
+        );
       }
     } else {
       if (!entries.length)
@@ -177,9 +183,12 @@ export async function stashChanges(
     }
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
+    retire = async () => {
+      await syncRestored(repo, abs, oid, commit.parent);
+      if (op !== 'apply' && !conflicts.size) await dropStash(logRepo, refIdx ?? 0, oid);
+    };
     if (op === 'drop') {
-      await syncBeforeDrop(repo, abs, oid, commit.parent);
-      await dropStash(logRepo, refIdx ?? 0);
+      await retire();
       return;
     }
 
@@ -197,18 +206,17 @@ export async function stashChanges(
     // reader compares blob IDs instead of treating the tree as a full snapshot.
     const marker = (await git.readCommit({ ...repo, oid: second })).commit.message;
     if (/^stash-(Index|WorkDir): WIP on /.test(marker)) {
-      if (restoreIndex || typeof ref === 'string')
+      if (restoreIndex || (typeof ref === 'string' && !numeric))
         throw new NotImplementedError('git.stash.legacy-index');
       // It looks for the ref in a file of its own, which `git gc` puts away.
       await manager.writeStashRef(entries[0].split(' ')[1]);
       await git.stash({ ...repo, op: 'apply', refIdx });
-      await syncBeforeDrop(repo, abs, oid, commit.parent);
-      if (op === 'pop') await dropStash(logRepo, refIdx ?? 0);
+      await retire();
       return;
     }
     if (commit.parent.length !== 2 || !marker.startsWith('index on '))
       throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
-    if (restoreIndex) staged = await stagedEdits(repo, parent, second);
+    if (restoreIndex) staged = await stagedEdits(repo, parent, second, op === 'pop');
     const rules = new IgnoreRules({ ...repo, fs: fileFs });
     const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
@@ -249,8 +257,17 @@ export async function stashChanges(
             (await index.type()) !== 'blob' ||
             !target ||
             [await base.mode(), await index.mode(), mode].includes(0o120000)
-          )
+          ) {
+            if (
+              (await index?.type()) === 'blob' &&
+              (await work?.type()) === 'blob' &&
+              !(await same(work, index))
+            ) {
+              dirty.push(path);
+              return null;
+            }
             throw new NotImplementedError('git.stash.conflict');
+          }
           if ((await base.oid()) === (await target.oid())) source = index;
           else if (
             (await base.oid()) !== (await index.oid()) &&
@@ -322,11 +339,7 @@ export async function stashChanges(
     if ((index && !restoreIndex) || conflicts.size) staged.set(path, target);
   }
   await writeStaged(repo, staged, conflicts);
-  if (op !== 'push') {
-    for (const { path } of edits) await io.sync?.(abs(path));
-    await io.sync?.(`${repo.gitdir}/index`);
-  }
+  await retire();
   if (conflicts.size) throw new StashRefusal('Index was not unstashed.', 1, op === 'pop');
-  if (op === 'pop') await dropStash(logRepo, refIdx ?? 0);
   return saved;
 }
