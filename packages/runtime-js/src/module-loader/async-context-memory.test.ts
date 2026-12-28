@@ -2,14 +2,12 @@
  * What the async context notes of a rejection (`async-context.ts`) is let go with the error and the
  * store: a server that handles its rejections does not grow.
  */
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext, runInThisContext } from 'node:vm';
+import { runInThisContext } from 'node:vm';
 import { asyncLocalStorage } from '@riftydev/io/internal';
 import { expect, it } from 'vitest';
+import { collect, kept } from '../internal/collected.test-helper.ts';
 import { rewriteScript } from './script-rewrite.ts';
 
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
 const als = new (asyncLocalStorage())<object>();
 /** As the module loader compiles a program's text. */
 const program = runInThisContext(
@@ -27,23 +25,10 @@ const program = runInThisContext(
 
 const heap = async (): Promise<number> => {
   for (let i = 0; i < 3; i++) {
-    gc();
+    collect();
     await new Promise((resolve) => setImmediate(resolve));
   }
   return process.memoryUsage().heapUsed;
-};
-/**
- * How many are never collected. Not at the first collection: the engine's optimizer holds the function it is
- * compiling, and with it the store of its last call, until it is done.
- */
-const kept = async (refs: readonly WeakRef<object>[]): Promise<number> => {
-  const left = () => refs.filter((ref) => ref.deref()).length;
-  for (let i = 0; i < 200 && left() > 0; i++) {
-    // `deref` keeps its object until the job ends.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    gc();
-  }
-  return left();
 };
 class Own extends Promise<unknown> {}
 const shared = new Error('one for all');

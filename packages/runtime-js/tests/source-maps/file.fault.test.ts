@@ -8,10 +8,9 @@ import type * as native from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { kept } from '../../src/internal/collected.test-helper.ts';
 import { readRuntimeGlobal } from '../../src/internal/worker-globals.ts';
 import type { SourceMapsRecord } from '../../src/source-maps/index.ts';
 import '../../src/builtins/index.ts'; // transformed here: too long for the first hook on a busy machine
@@ -168,16 +167,9 @@ describe('node-source-map.js', () => {
       own._compile('0;\n//# sourceMappingURL=a.js.map', '/app/own.js');
       return new WeakRef(own);
     })();
-    const text = () => [...(readRuntimeGlobal('sourceMaps')?.pending ?? [])][0]?.[1];
-    expect(text()?.deref()?.size).toBe(1);
-    setFlagsFromString('--expose-gc');
-    const gc = runInNewContext('gc') as () => void;
-    for (let turn = 0; turn < 5 && compiled.deref(); turn++) {
-      await new Promise(setImmediate);
-      gc();
-    }
-    expect(compiled.deref()).toBeUndefined();
-    expect(text()?.deref()).toBeUndefined();
+    const [[, text] = []] = readRuntimeGlobal('sourceMaps')?.pending ?? [];
+    expect(text?.deref()?.size).toBe(1);
+    expect(await kept([compiled, text as WeakRef<object>])).toBe(0);
   });
 
   // Without cross-origin isolation programs share a realm: Node's next process starts without either.
