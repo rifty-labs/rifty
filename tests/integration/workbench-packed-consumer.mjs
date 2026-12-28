@@ -314,10 +314,21 @@ async function assertExtractedWorkbench() {
     './dev-server-worker',
     './typescript-worker',
     './no-coi-toolchain-worker',
+    // A no-COI composition's parts, one entry each (ADR-0707 §4).
+    './internal/no-coi/worker',
+    './internal/no-coi/owner',
+    './internal/no-coi/program',
+    './internal/no-coi/shell',
+    './internal/no-coi/project-command',
+    './internal/no-coi/npm-install',
+    './internal/no-coi/npm-install-claims',
+    './internal/no-coi/native-twins',
+    './internal/no-coi/native-twins-absent',
+    './internal/no-coi/native-twins-absent-child',
   ];
   const actualExports = Object.keys(manifest.exports ?? {}).sort();
   if (JSON.stringify(actualExports) !== JSON.stringify([...expectedExports].sort())) {
-    throw new Error(`Packed Workbench requires eight sealed exports: ${actualExports.join(', ')}`);
+    throw new Error(`Packed Workbench requires its sealed exports: ${actualExports.join(', ')}`);
   }
   const missingPaths = [];
   for (const target of Object.values(manifest.exports)) {

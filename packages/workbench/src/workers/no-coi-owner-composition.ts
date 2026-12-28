@@ -75,8 +75,8 @@ export interface NoCoiOwnerComposition {
     | undefined;
   /**
    * `native-twins`: twin preparation (`no-coi-twin-preparation.ts`), a native package's browser twin
-   * at each Node launch and on a child's `twin.prepare`; or its absence (the set's
-   * `no-coi-twins-absent.ts`, `absent: true`), which refuses by name where a package would need one.
+   * at each Node launch and on a child's `twin.prepare`; or its absence
+   * (`no-coi-twin-preparation-absent.ts`, `absent: true`), which refuses by name where a package would need one.
    * Required: only the trigger test names the need, and the core, in every start graph, holds neither.
    */
   readonly twins: (() => Promise<{

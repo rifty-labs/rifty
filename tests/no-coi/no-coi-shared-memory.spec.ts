@@ -130,7 +130,7 @@ for (const [name, worker] of [
           // The linker's launcher shim: it runs its target in the owner's realm.
           await sandbox.fs.writeFile(
             '/memory/node_modules/.bin/memory',
-            "require('../../realm-memory.cjs');\n",
+            "import('../../realm-memory.cjs');\n",
           );
           const run = await sandbox.toolchain.runBin({
             cwd: '/memory',

@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { createTwinPreparation } from '@riftydev/workbench/internal/no-coi/native-twins-absent';
+import { twinsAbsent } from '@riftydev/workbench/internal/no-coi/native-twins-absent-child';
 import { expect, it } from 'vitest';
 import { invocationTwins } from '../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 import { ROLLUP_NATIVE_SHIM as SHIM } from '../../tools/shadow-registry/src/rollup-shim.ts';
-import { createTwinPreparation, twinsAbsent } from '../no-coi/fixtures/no-coi-twins-absent.ts';
 
 const registry = new URL('./fixtures/registry/', import.meta.url).pathname;
 const refusal = (trigger: string) =>

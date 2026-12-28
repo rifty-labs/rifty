@@ -14,18 +14,15 @@ import {
   vmAbsent,
   wasiAbsent,
   webStreamsAbsent,
-} from '../../../packages/io/src/index.ts';
-import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
-import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
-import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
-import {
-  installChildCommandExecutor,
-  noCoiNpmImageUrl,
-} from '../../../packages/runtime-js/src/internal/index.ts';
-import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
-import type { NoCoiOwnerProgramList } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
+} from '@riftydev/io';
+import { installChildCommandExecutor, noCoiNpmImageUrl } from '@riftydev/runtime-js/internal';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
+import type { NoCoiOwnerProgramList } from '@riftydev/workbench/internal/no-coi/program';
 
-export { check, install } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
+export { check, install } from '@riftydev/workbench/internal/no-coi/program';
 
 export function list(
   zlib: BuiltinGroup,

@@ -13,17 +13,17 @@ import {
   vmAbsent,
   wasiAbsent,
   webStreamsAbsent,
-} from '../../../packages/io/src/index.ts';
-import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
-import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
-import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
+} from '@riftydev/io';
 import {
   type NoCoiChildComposition,
   installChildCommandExecutor,
   installNoCoiChildWorker,
   noCoiNpmImageUrl,
-} from '../../../packages/runtime-js/src/internal/index.ts';
-import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
+} from '@riftydev/runtime-js/internal';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
 
 export function composition(
   zlib: BuiltinGroup,
@@ -58,7 +58,8 @@ export function composition(
     portsHoldLoop: undefined,
     watchPorts: undefined,
     prepareTwins: Object.assign(
-      async () => (await import('./no-coi-twins-absent.ts')).twinsAbsent,
+      async () =>
+        (await import('@riftydev/workbench/internal/no-coi/native-twins-absent-child')).twinsAbsent,
       { absent: true } as const,
     ),
   };

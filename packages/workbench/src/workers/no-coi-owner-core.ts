@@ -707,6 +707,8 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
+// Its composition's types, beside the core that takes it (`./internal/no-coi/owner`).
+export type * from './no-coi-owner-composition.ts';
 /** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   // One that disagrees with itself never opens: `createSandbox` rejects with its error.

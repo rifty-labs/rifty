@@ -21,7 +21,10 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./sw": "./src/sw.ts"
+    "./sw": "./src/sw.ts",
+    "./internal/sw-lifecycle": "./src/sw-lifecycle.ts",
+    "./internal/sw-sync-fs": "./src/sync-fs-bridge.ts",
+    "./internal/sw-preview": "./src/sw-preview.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -37,6 +40,18 @@
       "./sw": {
         "types": "./dist/sw.d.ts",
         "import": "./dist/sw.js"
+      },
+      "./internal/sw-lifecycle": {
+        "types": "./dist/internal/sw-lifecycle.d.ts",
+        "import": "./dist/internal/sw-lifecycle.js"
+      },
+      "./internal/sw-sync-fs": {
+        "types": "./dist/internal/sw-sync-fs.d.ts",
+        "import": "./dist/internal/sw-sync-fs.js"
+      },
+      "./internal/sw-preview": {
+        "types": "./dist/internal/sw-preview.d.ts",
+        "import": "./dist/internal/sw-preview.js"
       }
     }
   },

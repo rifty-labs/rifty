@@ -5,13 +5,13 @@
  * it requires, an owner part against the list both ways. At landing: the program's or the child's
  * parts against the list. No child of these ever starts a program: a child realm is the stock one.
  */
-import type { BuiltinGroup } from '../../../packages/io/src/index.ts';
-import type { NoCoiChildComposition } from '../../../packages/runtime-js/src/internal/index.ts';
-import { opfsStorage } from '../../../packages/vfs/src/opfs-storage.ts';
+import type { BuiltinGroup } from '@riftydev/io';
+import type { NoCoiChildComposition } from '@riftydev/runtime-js/internal';
+import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 import type {
   NoCoiCapability,
   NoCoiOwnerComposition,
-} from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';
+} from '@riftydev/workbench/internal/no-coi/owner';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -33,7 +33,7 @@ const STOCK: readonly NoCoiCapability[] = [
 ];
 const without = (...left: NoCoiCapability[]) => STOCK.filter((id) => !left.includes(id));
 
-const zlibAbsent = async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent;
+const zlibAbsent = async () => (await import('@riftydev/io')).zlibAbsent;
 /** The stock program, its zlib group replaced (`undefined`: left out of the list). */
 const program = (zlib?: () => Promise<BuiltinGroup>) => async () => {
   const module = await import('../../../packages/workbench/src/workers/no-coi-owner-program.ts');
@@ -71,7 +71,9 @@ const CASES: Record<string, Partial<NoCoiOwnerComposition>> = {
   'child-without-net': { childEntry: () => import('./no-coi-without-net-child.ts') },
   'child-twins': {
     capabilities: without('native-twins'),
-    twins: Object.assign(() => import('./no-coi-twins-absent.ts'), { absent: true } as const),
+    twins: Object.assign(() => import('@riftydev/workbench/internal/no-coi/native-twins-absent'), {
+      absent: true,
+    } as const),
   },
 };
 
@@ -86,21 +88,17 @@ else {
     enumerable: false,
     writable: false,
   });
-  const { startNoCoiOwner } = await import(
-    '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
-  );
+  const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
   startNoCoiOwner({
     capabilities: STOCK,
     program: program(),
     childEntry: stockChild,
     install: {
-      installer: () =>
-        import('../../../packages/workbench/src/workers/no-coi-toolchain-install.ts'),
-      claims: () => import('../../../packages/workbench/src/workers/no-coi-install-claims.ts'),
+      installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
+      claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
     },
-    projectCommand: () =>
-      import('../../../packages/workbench/src/workers/no-coi-project-command.ts'),
-    twins: () => import('../../../packages/workbench/src/workers/no-coi-twin-preparation.ts'),
+    projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
+    twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
     opfs: opfsStorage,
     ...variant,
   });

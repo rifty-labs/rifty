@@ -261,7 +261,14 @@ const SPEC = {
     addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },
     keywords: ['npm', 'semver', 'install'],
   },
-  '@riftydev/shell': { dir: 'packages/shell', sideEffects: false, keywords: ['shell', 'bash'] },
+  '@riftydev/shell': {
+    dir: 'packages/shell',
+    sideEffects: false,
+    // A no-COI composition's exec without sh (the shell's absence): its own entry, so a host taking
+    // only it gets no shell (ADR-0707 constraint 2).
+    addExports: { './internal/exec-commands': './src/exec-commands.ts' },
+    keywords: ['shell', 'bash'],
+  },
   // ADR-0558: the isolate guest for custom embedders; `./guest.js` is the bundle (an asset, no .d.ts).
   '@riftydev/isolate-guest': {
     dir: 'packages/isolate-guest',
@@ -318,6 +325,12 @@ const SPEC = {
   '@riftydev/service-worker': {
     dir: 'packages/service-worker',
     sideEffects: ['./src/sw.ts', './dist/sw.js'],
+    // A Service Worker composition's parts, one entry each (`./sw` composes all three; ADR-0707 §4).
+    addExports: {
+      './internal/sw-lifecycle': './src/sw-lifecycle.ts',
+      './internal/sw-sync-fs': './src/sync-fs-bridge.ts',
+      './internal/sw-preview': './src/sw-preview.ts',
+    },
     keywords: ['service-worker', 'preview'],
   },
   '@riftydev/workbench': {
@@ -339,6 +352,18 @@ const SPEC = {
     ],
     addExports: {
       './no-coi-toolchain-worker': './src/workers/no-coi-toolchain-worker.ts',
+      // A no-COI composition's parts, one entry each: nothing a composition can leave out shares
+      // an entry with anything else (ADR-0707 §1, §4). Stock's stage files compose them all.
+      './internal/no-coi/worker': './src/workers/no-coi-worker.ts',
+      './internal/no-coi/owner': './src/workers/no-coi-owner-core.ts',
+      './internal/no-coi/program': './src/workers/no-coi-program-core.ts',
+      './internal/no-coi/shell': './src/workers/no-coi-project-shell.ts',
+      './internal/no-coi/project-command': './src/workers/no-coi-project-command.ts',
+      './internal/no-coi/npm-install': './src/workers/no-coi-toolchain-install.ts',
+      './internal/no-coi/npm-install-claims': './src/workers/no-coi-install-claims.ts',
+      './internal/no-coi/native-twins': './src/workers/no-coi-twin-preparation.ts',
+      './internal/no-coi/native-twins-absent': './src/workers/no-coi-twin-preparation-absent.ts',
+      './internal/no-coi/native-twins-absent-child': './src/workers/no-coi-twin-absence.ts',
     },
     keywords: ['workbench', 'development-environment', 'browser-runtime'],
   },

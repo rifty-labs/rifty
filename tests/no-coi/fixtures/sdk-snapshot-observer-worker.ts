@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { OpfsFsSync } from '../../../packages/vfs/src/index.ts';
+import { OpfsFsSync } from '@riftydev/vfs';
 declare const self: DedicatedWorkerGlobalScope;
 const nativeFlush = OpfsFsSync.prototype.flush;
 OpfsFsSync.prototype.flush = async function (options) {
@@ -14,4 +14,4 @@ OpfsFsSync.prototype.flush = async function (options) {
   self.postMessage({ type: 'native-flush-receipt', counts, failed: report.total });
   return report;
 };
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');

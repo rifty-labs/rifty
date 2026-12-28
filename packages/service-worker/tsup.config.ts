@@ -7,6 +7,9 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     sw: 'src/sw.ts',
+    'internal/sw-lifecycle': 'src/sw-lifecycle.ts',
+    'internal/sw-sync-fs': 'src/sync-fs-bridge.ts',
+    'internal/sw-preview': 'src/sw-preview.ts',
   },
   format: ['esm'],
   dts: true,
