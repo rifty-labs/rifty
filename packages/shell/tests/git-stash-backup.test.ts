@@ -177,11 +177,12 @@ it('apply of an unknown object id', async () => {
   expect(pair.rifty).toEqual(pair.git);
 });
 
+const lose = (r: Repo, rev: string) => {
+  const id = native(r.dir, ['rev-parse', rev]).out.trim();
+  r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
+};
+
 it('a staged version whose object is gone is no backup', async () => {
-  const lose = (r: Repo, rev: string) => {
-    const id = native(r.dir, ['rev-parse', rev]).out.trim();
-    r.rm(`.git/objects/${id.slice(0, 2)}/${id.slice(2)}`);
-  };
   const pair = await both((r) => {
     r.write('b', 'only copy\n').git('add', 'b');
     lose(r, ':b');
@@ -197,4 +198,44 @@ it('a staged version whose object is gone is no backup', async () => {
   expect(pop.rifty.code).not.toBe(0);
   for (const key of ['refs', 'index', 'files'] as const)
     expect(pop.rifty[key]).toEqual(pop.git[key]);
+});
+
+it('pop --index keeps the stash when the index names its lost object already', async () => {
+  const pop = await both((r) => {
+    r.write('b', 'staged\n').git('add', 'b').write('b', 'base\n').git('stash', 'push');
+    r.write('b', 'staged\n').git('add', 'b');
+    lose(r, ':b');
+  }, 'stash pop --index 0');
+  expect(pop.git.code).toBe(1);
+  expect(pop.rifty.code).not.toBe(0);
+  expect(pop.rifty.refs).toEqual(pop.git.refs);
+});
+
+for (const [kind, save] of Object.entries({
+  'a version only staged': (r: Repo) =>
+    r.write('b', 'staged\n').git('add', 'b').write('b', 'base\n'),
+  'a deletion only staged': (r: Repo) => r.git('rm', '--cached', 'b'),
+}))
+  for (const edited of [true, false])
+    it(`pop --index: ${kind}, the file ${edited ? 'edited since' : 'as it was'}`, async () => {
+      const pair = await both((r) => {
+        save(r).git('stash', 'push');
+        if (edited) r.write('b', 'mine\n');
+      }, 'stash pop --quiet --index 0');
+      // Git says «Already up to date.» of the worktree here, quiet or not.
+      const out = pair.git.out.replace('Already up to date.\n', '');
+      expect(pair.rifty).toEqual({ ...pair.git, out });
+    });
+
+it('drop removes a stash that nobody can read any more, and reads no index for it', async () => {
+  for (const spoil of [
+    (r: Repo) => lose(r, 'stash:d'),
+    (r: Repo) => r.write('later', 'x').git('add', '-N', 'later'),
+  ]) {
+    const pair = await both((r) => {
+      spoil(r.write('d/x', 'work\n').git('add', 'd').git('stash', 'push'));
+    }, 'stash drop --quiet 0');
+    expect(pair.git.code).toBe(0);
+    expect(pair.rifty).toEqual(pair.git);
+  }
 });

@@ -30,6 +30,8 @@ export async function stagedEdits(
     if (index.unmergedPaths.length)
       throw new StashRefusal('cannot apply a stash in the middle of a merge', 1, kept);
     const current = new Map<string, Entry>(index.entries.map((e) => [e.path, e]));
+    // A lost object is found before the first write.
+    for (const { to } of delta.values()) if (to) await read(repo, to);
     if (current.size === whole.size && [...whole].every(([p, { to }]) => same(current.get(p), to)))
       return;
     const below = new Set([...current.keys()].flatMap(parentsOf));
@@ -39,8 +41,6 @@ export async function stagedEdits(
       if (to && (below.has(path) || parentsOf(path).some((p) => current.has(p))))
         throw new NotImplementedError('git.stash.directory-replacement');
       if (now === from || same(now, from)) {
-        // A lost object is found before the first write.
-        if (to) await read(repo, to);
         edits.set(path, to);
         continue;
       }

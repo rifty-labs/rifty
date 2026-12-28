@@ -1,6 +1,4 @@
 import git from 'isomorphic-git';
-import { GitIndexManager } from 'isomorphic-git/managers';
-import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -75,8 +73,9 @@ export function stashWrites(fs: GitFs): GitFs {
   };
 }
 
-/** The current versions of all files the backup covers: an earlier apply, or an add in another
- * process, can have written what this command finds in place. Precedes the end of its last reference. */
+/** The files the backup covers as they are now, the index and the staged objects the backup shares
+ * with it: an earlier apply can have written what this command finds in place. Precedes the end of
+ * its last reference. */
 export async function syncRestored(
   repo: Repo,
   abs: (path: string) => string,
@@ -89,14 +88,9 @@ export async function syncRestored(
   const [base, index] = parents;
   if (!base || !index) return;
   const cache = {};
-  const saved = await changedPaths(repo, cache, base, oid);
-  const staged = await changedPaths(repo, cache, base, index);
-  const paths = new Set([...saved.keys(), ...staged.keys()]);
-  for (const path of paths) await sync(abs(path));
-  await GitIndexManager.acquire(
-    { fs: new FileSystem(repo.fs), gitdir: repo.gitdir, cache },
-    async (current) => {
-      for (const { path, oid } of current.entries) if (paths.has(path)) await saveObject(repo, oid);
-    },
-  );
+  for (const saved of [oid, index])
+    for (const [path, { to }] of await changedPaths(repo, cache, base, saved)) {
+      await sync(abs(path));
+      if (to) await saveObject(repo, to.oid);
+    }
 }

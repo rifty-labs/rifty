@@ -4,6 +4,7 @@ import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomo
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
+import { isDiskFailure } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
@@ -18,7 +19,7 @@ import {
 import { clearStashes, dropStash, listStashes, logStash, mendStashLog } from './stash-log.ts';
 import { stashWrites, syncRestored, syncStash } from './stash-sync.ts';
 import type { GitIdentity, StashOp } from './types.ts';
-import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
+import { parentsOf, placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
 async function same(a: Entry, b: Entry) {
@@ -184,7 +185,10 @@ export async function stashChanges(
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
     retire = async () => {
-      await syncRestored(repo, abs, oid, commit.parent);
+      // drop takes a stash that cannot be read too: nothing in it is left to lose.
+      await syncRestored(repo, abs, oid, commit.parent).catch((error) => {
+        if (op !== 'drop' || isDiskFailure(error)) throw error;
+      });
       if (op !== 'apply' && !conflicts.size) await dropStash(logRepo, refIdx ?? 0, oid);
     };
     if (op === 'drop') {
@@ -219,6 +223,8 @@ export async function stashChanges(
     if (restoreIndex) staged = await stagedEdits(repo, parent, second, op === 'pop');
     const rules = new IgnoreRules({ ...repo, fs: fileFs });
     const deletedByBoth = new Set<string>();
+    const stagedDirs = new Set([...staged.keys()].flatMap(parentsOf));
+    const stale: string[] = [];
     const dirty: string[] = [];
     const untracked: string[] = [];
     const directories: string[] = [];
@@ -233,7 +239,11 @@ export async function stashChanges(
       iterate,
       map: async (path, [base, target, index, work]) => {
         if (path === '.') return;
-        if (await same(base, target)) return null;
+        if (await same(base, target)) {
+          if (stagedDirs.has(path)) return;
+          if (staged.has(path) && index && work && !(await same(work, index))) stale.push(path);
+          return null;
+        }
         if ((await base?.type()) === 'tree' || (await target?.type()) === 'tree') {
           for (const entry of [base, target, index])
             if (entry && (await entry.type()) !== 'tree')
@@ -326,6 +336,13 @@ export async function stashChanges(
     if (errors.length)
       throw new StashRefusal(
         `${errors.join('\n')}\nAborting${restoreIndex ? '\nIndex was not unstashed.' : ''}`,
+        1,
+        op === 'pop',
+      );
+    // The file and its staged version part ways: git does not take the index back over that.
+    if (stale.length && !conflicts.size)
+      throw new StashRefusal(
+        `error: Entry '${stale.sort()[0]}' not uptodate. Cannot merge.`,
         1,
         op === 'pop',
       );
