@@ -1,3 +1,4 @@
+import { RESTART_FLUSH_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -428,6 +429,140 @@ http.createServer((q, s) => {
       outside: ['/early'],
     });
   });
+
+for (const caller of callers)
+  test(`${caller}(): the writes a program began before the call land whole, the report true to the disk`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // Fast storage. `/all` begins, answers, and its writes go on: a stream, a pipeline, a FileHandle,
+    // writeFile after writeFile, one writeFile; the page calls as the answer comes.
+    const cli = `const fs = require('node:fs');
+const { pipeline } = require('node:stream/promises');
+const { Readable } = require('node:stream');
+const line = 'x'.repeat(199) + '\\n';
+fs.mkdirSync('/res/out/files', { recursive: true });
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/all') return s.end('ok');
+  const ws = fs.createWriteStream('/res/out/stream.txt');
+  for (let i = 0; i < 2000; i++) ws.write(line);
+  ws.end();
+  pipeline(Readable.from(Array.from({ length: 2000 }, () => line)), fs.createWriteStream('/res/out/pipeline.txt')).catch(() => {});
+  (async () => {
+    const handle = await fs.promises.open('/res/out/handle.txt', 'w');
+    for (let i = 0; i < 200; i++) await handle.write(line);
+    await handle.close();
+  })().catch(() => {});
+  (async () => {
+    for (let i = 0; i < 200; i++) await fs.promises.writeFile('/res/out/files/' + i + '.txt', String(i));
+  })().catch(() => {});
+  fs.writeFile('/res/out/one.txt', line.repeat(500), () => {});
+  s.end('begun');
+}).listen(${PORT});`;
+    const observed = await inPage<unknown>(
+      page,
+      `kit-stop-chains-${caller}`,
+      cli,
+      `
+      await start();
+      ${client(`kit-stop-chains-client-${caller}`)}
+      const begun = await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/all')).text()))");
+      if (begun !== 'begun') throw new Error('not begun');
+      const report = await ${call(caller)};
+      void client.dispose();
+      if ('${caller}' !== 'dispose') await sandbox.dispose();
+      // What the report said saved, after the namespace is opened again.
+      const again = await open();
+      const size = (path) => again.fs.readFile(path, 'utf8').then((text) => text.length, (error) => String(error.code));
+      const disk = {
+        stream: await size('/res/out/stream.txt'),
+        pipeline: await size('/res/out/pipeline.txt'),
+        handle: await size('/res/out/handle.txt'),
+        files: (await again.fs.readdir('/res/out/files')).length,
+        one: await size('/res/out/one.txt'),
+      };
+      await again.dispose();
+      return { unflushed: report.unflushedWrites, disk };
+      `,
+    );
+    expect(observed).toEqual({
+      unflushed: false,
+      disk: { stream: 400000, pipeline: 400000, handle: 40000, files: 200, one: 100000 },
+    });
+  });
+
+/** A resident at rest, of each kind whose waiting is no write: its stop does not wait for it. */
+const RESTING = {
+  'stdin listener': "process.stdin.on('data', () => {});",
+  'fs.watch on the project': "fs.watch('/res', { recursive: true }, () => {});",
+  'stat poll on a timer': "setInterval(() => fs.stat('/res/node_modules/w/cli.js', () => {}), 10);",
+  'logger on setInterval':
+    "setInterval(() => fs.appendFile('/res/log.txt', 'line\\n', () => {}), 20);",
+} as const;
+
+for (const [kind, rest] of Object.entries(RESTING))
+  test(`stopResident(): a resident at rest (${kind}) is stopped without waiting on it`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // A wait counted as a write in flight would hold the flush to the 30 s bound: `true`.
+    const cli = `const fs = require('node:fs');
+${rest}
+require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('UP'));`;
+    const observed = await inPage<{ unflushed: boolean; ms: number }>(
+      page,
+      `kit-stop-rest-${Object.keys(RESTING).indexOf(kind)}`,
+      cli,
+      `
+      await start();
+      for (const end = Date.now() + 20000; !out.includes('UP'); await new Promise((resolve) => setTimeout(resolve, 20)))
+        if (Date.now() > end) throw new Error('not up');
+      // Its rest goes on a while: polls and log lines come and go.
+      await new Promise((resolve) => scheduler.postTask(resolve, { delay: 300 }));
+      const called = performance.now();
+      const report = await sandbox.stopResident();
+      return { unflushed: report.unflushedWrites, ms: performance.now() - called };
+      `,
+    );
+    console.log(`stopResident at rest (${kind}): ${observed.ms.toFixed(0)} ms`);
+    expect(observed.unflushed).toBe(false);
+  });
+
+test('stopResident(): a program that writes without a pause holds the flush to the 30 s bound, then true', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // Each write's callback asks the next: never a turn with no write in flight. The owner keeps no
+  // bound of its own: the page's total ends it (that bound to the ms, manual clock: unit
+  // `sandbox-restart.fault.test.ts` "storage gets the total bound …").
+  const cli = `const fs = require('node:fs');
+let n = 0;
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/go') return s.end('ok');
+  (function write() { fs.writeFile('/res/n.txt', String(++n), write); })();
+  s.end('going');
+}).listen(${PORT});`;
+  const observed = await inPage<{ report: unknown; ms: number }>(
+    page,
+    'kit-stop-nonstop',
+    cli,
+    `
+    await start();
+    ${client('kit-stop-nonstop-client')}
+    if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
+      throw new Error('not going');
+    const called = performance.now();
+    const report = await sandbox.stopResident();
+    void client.dispose();
+    return { report, ms: performance.now() - called };
+    `,
+  );
+  expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
+});
 
 /** A forked child that keeps what its parent's end looks like, served on SIDE; it prints `KID`. */
 const KEEPING_KID = `const got = { heard: [], input: '', inputEnded: false };
