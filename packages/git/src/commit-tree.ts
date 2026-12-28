@@ -4,7 +4,6 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type TreeEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configBoolean } from './config-text.ts';
 import {
   BrokenBranchError,
   NoCommitCheckedOutError,
@@ -13,10 +12,10 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
+import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
-import { parentsOf } from './worktree-entry.ts';
+import { parentsOf, worktreeMode } from './worktree-entry.ts';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -147,10 +146,6 @@ async function assertUnborn(repo: { fs: GitFs; dir: string }, gitdir: string): P
     throw new BrokenBranchError(branch);
 }
 
-const LINK = 0o120000;
-const FILE = 0o100644;
-const EXEC = 0o100755;
-
 /** Puts a commit together: the index it leaves, its tree and its parents. */
 export async function nextCommit(
   fs: GitFs,
@@ -177,7 +172,7 @@ export async function nextCommit(
   if (before) assertWholeIndex(before);
   const { fs: apart, held } = holding(fs, file);
   const reader = new FileSystem(fs);
-  const modesCount = configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const track = await tracksFileMode(fs, dir);
   const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
@@ -195,9 +190,7 @@ export async function nextCommit(
         continue;
       }
       if (stat.isDirectory()) throw new NoCommitCheckedOutError(filepath);
-      const kept = old?.mode === FILE || old?.mode === EXEC ? old.mode : FILE;
-      const told = stat.mode & 0o100 ? EXEC : FILE;
-      const mode = stat.isSymbolicLink() ? LINK : modesCount ? told : kept;
+      const mode = stat.isSymbolicLink() ? 0o120000 : worktreeMode(stat.mode, old?.mode, track);
       if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
       const blob = stat.isSymbolicLink()
         ? new TextEncoder().encode(await io.readlink(path))

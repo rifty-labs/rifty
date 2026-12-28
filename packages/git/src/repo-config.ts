@@ -2,6 +2,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import {
+  configBoolean,
   configValue,
   configValues,
   configWith,
@@ -68,6 +69,9 @@ export async function getSetting(
 /** As git reads a boolean: a key without `=` is `true`. */
 export const getSwitch = (fs: GitFs, dir: string, key: string): Promise<string | undefined> =>
   getSetting(fs, dir, key, 'true');
+
+export const tracksFileMode = async (fs: GitFs, dir: string) =>
+  configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
 
 /** All values of a key, in order. */
 export const getSettings = async (fs: GitFs, dir: string, key: string): Promise<string[]> =>

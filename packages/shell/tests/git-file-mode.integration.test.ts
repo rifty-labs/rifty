@@ -1,0 +1,227 @@
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, session } from './_host-git.ts';
+
+const path = 'script.sh';
+const chmod = (r: Repo) => r.chmod(path, 0o755);
+beforeAll(() => {
+  const r = new Repo(base).mkdir('.').git('init', '-q', '-b', 'main');
+  r.write(path, 'echo hi\n')
+    .chmod(path, 0o644)
+    .write('run', 'run\n')
+    .chmod('run', 0o755)
+    .git('add', '.')
+    .git('commit', '-qm', 'base');
+  r.git('branch', 'same')
+    .git('checkout', '-qb', 'next')
+    .write(path, 'changed\n')
+    .git('commit', '-qam', 'next')
+    .git('checkout', '-q', 'main');
+});
+const status = [
+  ['status'],
+  ['status', '--short'],
+  ['status', '--porcelain=v1', '-z'],
+  ['status', '-sb', '--', path],
+  ['status', '-uno'],
+];
+const lists = (...args: string[]) =>
+  ['--name-only', '--name-status', '--numstat', '--stat', '--shortstat'].map((flag) => [
+    'diff',
+    flag,
+    ...args,
+  ]);
+for (const form of ['-A', '-u', '.', path]) {
+  it(`chmod +x, status and add ${form} beside Git`, async () => {
+    const { git, rifty } = await session(chmod, [
+      ...status,
+      ['add', form],
+      ...status,
+      ['commit', '-qm', 'publish'],
+    ]);
+    expect(git.said[1]).toMatchObject({ out: ' M script.sh\n' });
+    expect(git.index).toMatch(/100755 .*\tscript.sh/);
+    expect(rifty).toEqual(git);
+  });
+  it(`core.fileMode=false keeps both indexed modes on add ${form}`, async () => {
+    const { git, rifty } = await session(
+      (r) =>
+        chmod(r)
+          .chmod('run', 0o644)
+          .git('config', 'core.fileMode', 'false')
+          .write(path, 'edit\n')
+          .write('run', 'edit\n')
+          .write('new', 'new\n')
+          .chmod('new', 0o755),
+      [
+        ['add', form],
+        ['status', '-s'],
+      ],
+    );
+    expect(git.index).toMatch(/100644 .*\tscript.sh/);
+    expect(git.index).toMatch(/100755 .*\trun/);
+    expect(rifty).toEqual(git);
+  });
+}
+it('a mode staged then undone is modified twice', async () => {
+  const { git, rifty } = await session(
+    (r) => chmod(r).git('add', path).chmod(path, 0o644),
+    [...status, ...lists(), ...lists('--cached'), ...lists('HEAD')],
+  );
+  expect(git.said[1]).toMatchObject({ out: 'MM script.sh\n' });
+  expect(rifty).toEqual(git);
+});
+it('worktree and staged patches with only a mode change', async () => {
+  const { git, rifty } = await session(chmod, [
+    ['diff'],
+    ['diff', 'HEAD'],
+    ['add', path],
+    ['diff', '--cached'],
+  ]);
+  expect(git.said[0]).toMatchObject({
+    out: 'diff --git a/script.sh b/script.sh\nold mode 100644\nnew mode 100755\n',
+  });
+  expect(rifty).toEqual(git);
+});
+it('core.fileMode=false ignores only the worktree bit', async () => {
+  const { git, rifty } = await session(
+    (r) => chmod(r).git('add', path).chmod(path, 0o644).git('config', 'core.fileMode', 'false'),
+    [...status, ...lists(), ...lists('--cached'), ...lists('HEAD'), ['add', path]],
+  );
+  expect(git.said[1]).toMatchObject({ out: 'M  script.sh\n' });
+  expect(rifty).toEqual(git);
+});
+for (const ignored of [false, true]) {
+  it(`stash and pop keep the executable mode with core.fileMode=${!ignored}`, async () => {
+    const { git, rifty } = await session(
+      (r) => chmod(r).chmod('run', 0o644).git('config', 'core.fileMode', String(!ignored)),
+      ignored
+        ? [['stash'], ['status', '-s']]
+        : [['stash'], ['status', '-s'], ['stash', 'pop'], ['status', '-s']],
+    );
+    expect(rifty.files).toEqual(git.files);
+    expect(rifty.index).toEqual(git.index);
+    expect(rifty.refs).toEqual(git.refs);
+    expect(rifty.said.at(-1)).toEqual(git.said.at(-1));
+  });
+  for (const branch of ['same', 'next'])
+    it(`checkout ${branch} with core.fileMode=${!ignored}`, async () => {
+      const { git, rifty } = await session(
+        (r) => chmod(r).git('config', 'core.fileMode', String(!ignored)),
+        [
+          ['checkout', branch],
+          ['status', '-s'],
+        ],
+      );
+      expect(rifty).toEqual(git);
+    });
+}
+it('group and other execute permissions alone leave the index unchanged', async () => {
+  const { git, rifty } = await session(
+    (r) => r.chmod(path, 0o655),
+    [...status, ['add', path], ['status', '-s']],
+  );
+  expect(git.index).toMatch(/100644 .*\tscript.sh/);
+  expect(rifty).toEqual(git);
+});
+it('a chmod beside a content edit stays on disk through stash with core.fileMode=false', async () => {
+  const { git, rifty } = await session(
+    (r) => chmod(r).git('config', 'core.fileMode', 'false').write('run', 'edit\n'),
+    [
+      ['stash', 'push'],
+      ['status', '-s'],
+      ['stash', 'pop'],
+      ['status', '-s'],
+    ],
+  );
+  expect(rifty.files).toEqual(git.files);
+  expect(rifty.index).toEqual(git.index);
+  expect(rifty.refs).toEqual(git.refs);
+  expect(rifty.said[1]).toEqual(git.said[1]);
+  expect(rifty.said[3]).toEqual(git.said[3]);
+});
+it('executable removed: add -u and commit carry the 100644 mode', async () => {
+  const { git, rifty } = await session(
+    (r) => r.chmod('run', 0o644),
+    [
+      ['status', '-s'],
+      ['add', '-u'],
+      ['status', '-s'],
+      ['commit', '-qm', 'drop'],
+    ],
+  );
+  expect(git.index).toMatch(/100644 .*\trun/);
+  expect(rifty).toEqual(git);
+});
+
+for (const command of ['checkout', 'merge', 'switch', 'cherry-pick']) {
+  it.each(['run', 'script.sh'])(`${command} beside chmod of %s`, async (file) => {
+    const { git, rifty } = await session(
+      (r) => r.chmod(file, file === 'run' ? 0o644 : 0o777),
+      [
+        [command, 'next'],
+        ['status', '--short'],
+      ],
+    );
+    expect(rifty.files).toEqual(git.files);
+    expect(rifty.index).toEqual(git.index);
+    expect(rifty.head).toEqual(git.head);
+    expect(rifty.tip).toEqual(git.tip);
+    expect(rifty.said[0]).toMatchObject({ code: (git.said[0] as { code: number }).code });
+    expect(rifty.said[1]).toEqual(git.said[1]);
+  });
+}
+
+it('git rm refuses a mode-only edit', async () => {
+  const { git, rifty } = await session(chmod, [['rm', path]]);
+  expect(git.said[0]).toMatchObject({ code: 1 });
+  expect(rifty).toEqual(git);
+});
+
+it.each(['text', 'chmod', 'removed', 'staged', 'staged mode', 'overlap', 'untracked'])(
+  'revert alongside %s beside Git',
+  async (change) => {
+    const { git, rifty } = await session(
+      (r) => {
+        if (change === 'untracked')
+          return r.git('rm', '-q', path).git('commit', '-qm', 'drop').write(path, 'mine\n');
+        r.git('checkout', '-q', 'next');
+        if (change === 'overlap') return chmod(r);
+        if (change === 'removed') return r.rm('run');
+        if (change === 'text' || change === 'staged') r.write('run', 'mine\n');
+        else r.chmod('run', 0o644);
+        if (change.startsWith('staged')) r.git('add', 'run');
+      },
+      [
+        ['revert', 'HEAD'],
+        ['status', '--short'],
+      ],
+    );
+    const code = ['text', 'chmod', 'removed'].includes(change) ? 0 : 128;
+    expect(git.said[0]).toMatchObject({ code });
+    expect(rifty.said[0]).toMatchObject({ code });
+    expect(rifty.files).toEqual(git.files);
+    expect(rifty.index).toEqual(git.index);
+    expect(rifty.tip).toEqual(git.tip);
+    expect(rifty.said[1]).toEqual(git.said[1]);
+  },
+);
+
+it.each([
+  ['add', 'l'],
+  ['add', '-A'],
+])('core.symlinks=false keeps a link represented by a file on %s %s', async (verb, arg) => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .link('script.sh', 'l')
+        .git('add', 'l')
+        .git('commit', '-qm', 'link')
+        .git('config', 'core.symlinks', 'false')
+        .rm('l')
+        .write('l', 'script.sh'),
+    [['status', '-s'], ['diff'], [verb, arg], ['status', '-s']],
+  );
+  expect(git.said[0]).toMatchObject({ out: '' });
+  expect(git.index).toMatch(/120000 .*\tl/);
+  expect(rifty).toEqual(git);
+});

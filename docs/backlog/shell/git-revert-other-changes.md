@@ -22,7 +22,6 @@ The same on main (`f54326db1`) and in #1473. Each ends in exit 0.
   staged `s` into the new commit. The status leaves submodules out.
 
 `changesSubmodule` already walks the two trees: a list of changed paths by mode and oid from it would do for the first.
-An edit of the mode alone on the disk: `vfs/git-vfs-fidelity-exec-symlink-attributes`.
 
 ## Acceptance
 

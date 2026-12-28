@@ -6,14 +6,15 @@ import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { gitdirOf } from './repo-config.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { dropStash, logStash, mendStashLog } from './stash-log.ts';
-import { placeEntry, removeEntries, removeFile } from './worktree-entry.ts';
+import { placeEntry, removeEntries, removeFile, worktreeMode } from './worktree-entry.ts';
 
 type Entry = WalkerEntry | null | undefined;
-async function same(a: Entry, b: Entry) {
+async function same(a: Entry, b: Entry, track = true) {
   if (!a || !b) return !a && !b;
-  return (await a.mode()) === (await b.mode()) && (await a.oid()) === (await b.oid());
+  const mode = await a.mode();
+  return mode === worktreeMode(await b.mode(), mode, track) && (await a.oid()) === (await b.oid());
 }
 
 // Walk only tracked names. Settle each child before another can fail the operation.
@@ -46,6 +47,7 @@ export async function stashChanges(
   const repo = { fs, dir, gitdir: await gitdirOf(fs, dir) };
   const manager = new GitStashManager({ ...repo, fs: new FileSystem(fs) });
   await mendStashLog(repo);
+  const track = await tracksFileMode(fileFs, dir);
   const edits: Edit[] = [];
   const plan = async (path: string, target: Entry, index: boolean, mode?: number) => {
     if (!target) {
@@ -80,14 +82,15 @@ export async function stashChanges(
         }
         if ((await work?.type()) === 'tree')
           throw new NotImplementedError('git.stash.directory-replacement');
-        const matchesIndex = await same(stage, work);
+        const matchesIndex = await same(stage, work, track);
         if (!matchesIndex || !(await same(base, stage))) await plan(path, base, true);
         // A new index entry has no HEAD deletion to overlay when missing on disk.
         const source = work ?? (base ? undefined : stage);
         if (!source) return null;
         const blob = !matchesIndex && work ? await work.content() : undefined;
         const oid = blob ? await git.writeBlob({ ...repo, blob }) : await source.oid();
-        return { path: basename(path), type: 'blob', mode: (await source.mode()).toString(8), oid };
+        const mode = worktreeMode(await source.mode(), await stage?.mode(), track);
+        return { path: basename(path), type: 'blob', mode: mode.toString(8), oid };
       },
       reduce: async (parent: string | TreeEntry, tree: TreeEntry[]) => {
         if (typeof parent !== 'string') return parent;
@@ -199,7 +202,7 @@ export async function stashChanges(
           if (mode === (await index.mode()) && (await source?.oid()) === (await index.oid()))
             return null;
         }
-        if (work && !(await same(work, index))) {
+        if (work && !(await same(index, work, track))) {
           if (index) dirty.push(path);
           else if ((await work.type()) === 'tree') {
             if ((await io.readdir(abs(path))).length) directories.push(path);

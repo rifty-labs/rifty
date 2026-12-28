@@ -19,7 +19,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { configBoolean, configEntries } from './config-text.ts';
+import { configEntries } from './config-text.ts';
 import {
   CallerDirectoryError,
   CheckoutConflictError,
@@ -29,8 +29,15 @@ import {
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type Why, type Worktree, inTheWay } from './in-the-way.ts';
-import { getSwitch, gitdirOf } from './repo-config.ts';
-import { NO_FILE, entryAt, parentsOf, placeEntry, removeEntries } from './worktree-entry.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
+import {
+  NO_FILE,
+  entryAt,
+  parentsOf,
+  placeEntry,
+  removeEntries,
+  worktreeMode,
+} from './worktree-entry.ts';
 
 export interface Entry {
   readonly oid: string;
@@ -132,8 +139,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   });
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
   // `git init` here writes `filemode = false`: with `-f` the bit is put right all the same.
-  const fileMode =
-    force || configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
+  const fileMode = force || (await tracksFileMode(fs, dir));
 
   const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
   const at = (path: string) => entryAt(io, abs, path);
@@ -163,7 +169,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       const target = new TextEncoder().encode(await io.readlink(abs(path)));
       return (await git.hashBlob({ object: target })).oid === entry.oid;
     }
-    if (fileMode && Boolean(stat.mode & 0o100) !== (entry.mode === 0o100755)) return false;
+    if (worktreeMode(stat.mode, entry.mode, fileMode) !== entry.mode) return false;
     const object = (await io.readFile(abs(path))) as Uint8Array;
     return (await git.hashBlob({ object })).oid === entry.oid;
   };

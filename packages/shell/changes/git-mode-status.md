@@ -1,0 +1,1 @@
+- `git add -A`, `-u` and `.` stage permission-only changes. `git rm` and `git revert` protect them. Revert keeps unrelated unstaged edits and deletions.

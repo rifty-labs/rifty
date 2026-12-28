@@ -8,7 +8,7 @@ test('no-COI Git stages tracked edits under an ignored directory', async ({ page
     const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
     const sandbox = await createSandbox({
       requireCrossOriginIsolation: false,
-      skipServiceWorker: true,
+      serviceWorkerUrl: '/sw.js',
       toolchain: {
         workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
       },
@@ -28,10 +28,19 @@ test('no-COI Git stages tracked edits under an ignored directory', async ({ page
       await sandbox.fs.writeFile('/repo/src/a', 'two');
       await sandbox.fs.writeFile('/repo/src/other', 'ignored');
       await run('git add .');
-      return { coi: crossOriginIsolated, status: await run('git status --porcelain') };
+      const status = await run('git status --porcelain');
+      await run(`git commit -qm initial && node -e "require('fs').chmodSync('src/a',0o755)"`);
+      const working = await run('git status -s');
+      await run('git add -u');
+      return { coi: crossOriginIsolated, status, working, staged: await run('git status -s') };
     } finally {
       sandbox.dispose();
     }
   }, root);
-  expect(result).toEqual({ coi: false, status: 'A  .gitignore\nA  src/a\n' });
+  expect(result).toEqual({
+    coi: false,
+    working: ' M src/a\n',
+    staged: 'M  src/a\n',
+    status: 'A  .gitignore\nA  src/a\n',
+  });
 });

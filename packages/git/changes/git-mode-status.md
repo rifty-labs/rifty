@@ -1,0 +1,1 @@
+- Status and worktree diffs detect executable-bit changes. Add and stash respect `core.fileMode=false` without losing staged modes.

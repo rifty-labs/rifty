@@ -872,11 +872,6 @@ async function removeRepoFile(vfs: Vfs, root: string, filepath: string): Promise
   await vfs.rm(normalizePath(joinPath(root, filepath)), { force: true });
 }
 
-async function assertCleanForRevert(g: Git): Promise<void> {
-  const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
-  if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
-}
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
@@ -890,8 +885,16 @@ async function planCleanRevert(
     throw new NotImplementedError('git.revert.submodule');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
-  // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
-  // it left it, mode included, or the revert would merge.
+  const paths = commit.diff.map((entry) => entry.filepath);
+  // The commit takes the entire index. Unstaged edits outside these paths stay on disk.
+  for (const { filepath, status } of await strictStatus(g)) {
+    if (status === '111') continue;
+    const overlaps = (p: string) => pathspecMatch(p, filepath) || pathspecMatch(filepath, p);
+    if ((status !== '121' && status !== '101') || paths.some(overlaps))
+      throw new NotImplementedError('git.revert.dirty-worktree');
+  }
+
+  // HEAD must still have the commit's post-image, mode included.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
   const others = new Set(await g.listFiles());
@@ -906,7 +909,7 @@ async function planCleanRevert(
     if (covered || !sameEntry(current, postImage))
       throw new NotImplementedError('git.revert.conflict');
   }
-  return commit.diff.map((entry) => entry.filepath);
+  return paths;
 }
 
 async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<number> {
@@ -919,7 +922,6 @@ async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<nu
 
   try {
     const { author, committer } = await bothFrom(g, ctx.env);
-    await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
     if (object.type !== 'commit') {
