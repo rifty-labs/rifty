@@ -304,6 +304,30 @@ const stagedModes: Record<string, [path: string, setup: (r: Repo) => unknown]> =
     'run',
     (r) => r.git('update-index', '--chmod=-x', 'run').write('run', 'edit\n'),
   ],
+  '+x, a link in HEAD': [
+    'l',
+    (r) =>
+      r
+        .link('run', 'l')
+        .git('add', 'l')
+        .git('commit', '-qm', 'link')
+        .rm('l')
+        .write('l', 'file\n')
+        .git('add', 'l')
+        .git('update-index', '--chmod=+x', 'l'),
+  ],
+  '+x, a directory in HEAD': [
+    'd',
+    (r) =>
+      r
+        .write('d/a', 'a\n')
+        .git('add', 'd')
+        .git('commit', '-qm', 'directory')
+        .rm('d')
+        .write('d', 'file\n')
+        .git('add', 'd')
+        .git('update-index', '--chmod=+x', 'd'),
+  ],
   'new +x': [
     'd/new',
     (r) => r.write('d/new', 'new\n').git('add', 'd').git('update-index', '--chmod=+x', 'd/new'),
