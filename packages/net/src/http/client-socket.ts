@@ -131,8 +131,7 @@ interface Target {
 }
 
 export class ClientSocket extends HttpSocketStream {
-  /** The `family` it connects with. */
-  [kFamily]: unknown;
+  #family: unknown;
   readonly #target: Target | undefined;
 
   constructor(target?: Target, options: object = { allowHalfOpen: true }) {
@@ -150,6 +149,15 @@ export class ClientSocket extends HttpSocketStream {
       this.#target.port !== target.port
     )
       return socketRefusal('onSocket', 'expected an unused socket for this request');
+  }
+
+  /** The `family` it connects with; no own property, a program sees those. */
+  get [kFamily](): unknown {
+    return this.#family;
+  }
+
+  set [kFamily](family: unknown) {
+    this.#family = family;
   }
 
   /** Only a registered local HTTP handler can report a connect event. */
