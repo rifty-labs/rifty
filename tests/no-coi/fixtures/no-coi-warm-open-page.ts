@@ -1,4 +1,4 @@
-import { type ToolchainSandbox, createSandbox } from '@riftydev/sdk';
+import { type ToolchainSandbox, createSandbox } from '../../../packages/rifty/src/index.ts';
 
 let sandbox: ToolchainSandbox;
 let worker: Worker;

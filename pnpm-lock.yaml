@@ -646,9 +646,6 @@ importers:
       '@riftydev/agent':
         specifier: workspace:*
         version: link:../packages/agent
-      '@riftydev/io':
-        specifier: workspace:*
-        version: link:../packages/io
       '@riftydev/net':
         specifier: workspace:*
         version: link:../packages/net
@@ -664,9 +661,6 @@ importers:
       '@riftydev/sdk':
         specifier: workspace:*
         version: link:../packages/rifty
-      '@riftydev/service-worker':
-        specifier: workspace:*
-        version: link:../packages/service-worker
       '@riftydev/shadow-registry':
         specifier: workspace:*
         version: link:../tools/shadow-registry

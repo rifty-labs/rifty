@@ -7,7 +7,6 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     'child-commands': 'src/child-commands.ts',
-    'internal/exec-commands': 'src/exec-commands.ts',
   },
   format: ['esm'],
   dts: true,

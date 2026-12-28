@@ -8,4 +8,4 @@ if (fault === 'createWritable') {
       Promise.reject(new DOMException('Storage root denied by the browser', 'UnknownError')),
   });
 }
-await import('@riftydev/workbench/no-coi-toolchain-worker');
+await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');

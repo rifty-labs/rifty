@@ -21,8 +21,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./child-commands": "./src/child-commands.ts",
-    "./internal/exec-commands": "./src/exec-commands.ts"
+    "./child-commands": "./src/child-commands.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -38,10 +37,6 @@
       "./child-commands": {
         "types": "./dist/child-commands.d.ts",
         "import": "./dist/child-commands.js"
-      },
-      "./internal/exec-commands": {
-        "types": "./dist/internal/exec-commands.d.ts",
-        "import": "./dist/internal/exec-commands.js"
       }
     }
   },

@@ -3,12 +3,12 @@
  * it hands in its place, each the `import()` the part's module would be at that point: the owner's
  * `twins` (every launch, a child's `twin.prepare`) and the child's launch hook. A package that would
  * need a browser twin, by the test that names one without a prepared twin, throws by name where it
- * loads; nothing is looked up, fetched or delivered. One module for both: a host's bundler emits it
- * as one file in each realm (`@riftydev/workbench/internal/no-coi/native-twins-absent`).
+ * loads; nothing is looked up, fetched or delivered. A set's piece, as the set's program and child
+ * modules: no package home until the public composition entry (map item 7).
  */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { NoCoiTwins } from './no-coi-owner-composition.ts';
-import { detectTwins } from './no-coi-twin-detection.ts';
+import { NotImplementedError } from '../../../packages/io/src/primitives.ts';
+import type { NoCoiTwins } from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';
+import { detectTwins } from '../../../packages/workbench/src/workers/no-coi-twin-detection.ts';
 
 function refuse(name: string, version: string): never {
   throw new NotImplementedError(

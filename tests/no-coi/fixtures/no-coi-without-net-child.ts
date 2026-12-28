@@ -2,8 +2,11 @@
  * The child of `no-coi-without-net-worker.ts`: the stock child's composition with `netAbsent` for
  * `netBuiltins` and none of net's parts.
  */
-import { netAbsent } from '@riftydev/io';
-import { type NoCoiChildComposition, installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+import { netAbsent } from '../../../packages/io/src/index.ts';
+import {
+  type NoCoiChildComposition,
+  installNoCoiChildWorker,
+} from '../../../packages/runtime-js/src/internal/index.ts';
 import { composition as stock } from '../../../packages/workbench/src/workers/no-coi-child-entry.ts';
 
 export const composition: NoCoiChildComposition = {

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
-import type { ToolchainWorkerMessage } from '@riftydev/runtime-js/internal';
-import { OpfsFsSync } from '@riftydev/vfs';
+import type { ToolchainWorkerMessage } from '../../../packages/runtime-js/src/protocol.ts';
+import { OpfsFsSync } from '../../../packages/vfs/src/index.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 const nativePost = self.postMessage.bind(self);
@@ -29,4 +29,4 @@ self.postMessage = (...args: Parameters<DedicatedWorkerGlobalScope['postMessage'
   return Reflect.apply(nativePost, undefined, args);
 };
 
-await import('@riftydev/workbench/no-coi-toolchain-worker');
+await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');

@@ -705,13 +705,6 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
-// Its composition's types (`./internal/no-coi/owner`), named: the d.ts bundler turns `export type *` into value exports.
-export type {
-  NoCoiCapability,
-  NoCoiOwnerComposition,
-  NoCoiProgramModule,
-  NoCoiTwins,
-} from './no-coi-owner-composition.ts';
 /** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   // One that disagrees with itself never opens: `createSandbox` rejects with its error.

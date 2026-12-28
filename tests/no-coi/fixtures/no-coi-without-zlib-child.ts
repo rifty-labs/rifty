@@ -1,6 +1,9 @@
 /** The child of `no-coi-without-zlib-worker.ts`: the stock child's composition with `zlibAbsent` for `zlibBuiltins`. */
-import { zlibAbsent } from '@riftydev/io';
-import { type NoCoiChildComposition, installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+import { zlibAbsent } from '../../../packages/io/src/index.ts';
+import {
+  type NoCoiChildComposition,
+  installNoCoiChildWorker,
+} from '../../../packages/runtime-js/src/internal/index.ts';
 import { composition as stock } from '../../../packages/workbench/src/workers/no-coi-child-entry.ts';
 
 export const composition: NoCoiChildComposition = {

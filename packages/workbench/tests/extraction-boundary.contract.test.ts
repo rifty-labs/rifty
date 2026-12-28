@@ -20,16 +20,6 @@ const EXPORTED_SOURCE_ENTRIES = [
   'src/workers/dev-server-child-bootstrap.ts',
   'src/workers/ts-lsp-worker-entry.ts',
   'src/workers/no-coi-toolchain-worker.ts',
-  // ADR-0622: the no-COI parts' homes, internal entries a composition imports.
-  'src/workers/no-coi-worker.ts',
-  'src/workers/no-coi-owner-core.ts',
-  'src/workers/no-coi-program-core.ts',
-  'src/workers/no-coi-project-shell.ts',
-  'src/workers/no-coi-project-command.ts',
-  'src/workers/no-coi-toolchain-install.ts',
-  'src/workers/no-coi-install-claims.ts',
-  'src/workers/no-coi-twin-preparation.ts',
-  'src/workers/no-coi-twin-preparation-absent.ts',
 ] as const;
 
 // ADR-0437: independently built static carriers; not new package subpath exports.
@@ -338,7 +328,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     ).toEqual([]);
   });
 
-  it('resolves exactly the sealed package source entries', () => {
+  it('resolves exactly the eight sealed package source entries', () => {
     const entries = resolvedExportEntries();
     expect(entries.map((path) => relative(PACKAGE_ROOT, path))).toEqual(EXPORTED_SOURCE_ENTRIES);
     expect(
@@ -459,9 +449,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 247 → 248: workers/install-claim-time.ts, one place that keeps the time of node_modules around
     // the install stamp for both of its writers.
     // 248 → 249: workers/no-coi-owner-close.ts, the Worker's close signal, out of no-coi-owner-core.ts (≤ 800).
-    // 249 → 251 (ADR-0622): workers/no-coi-worker.ts, the no-COI dispatch out of the stock entry;
-    // workers/no-coi-twin-preparation-absent.ts, twin preparation's absence out of a test fixture.
-    expect(packageProductionFiles).toHaveLength(251);
+    // 249 → 250: workers/no-coi-worker.ts, the no-COI dispatch out of the stock entry (ADR-0622).
+    expect(packageProductionFiles).toHaveLength(250);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

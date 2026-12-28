@@ -4,11 +4,11 @@
  * the child's (ADR-0622): the fixtures `no-coi-without-net-worker.ts` and `-zlib-worker.ts` hand
  * their program and child modules, each the stock one with that capability's absence.
  */
-import { opfsStorage } from '@riftydev/vfs/internal/opfs';
+import { opfsStorage } from '../../../packages/vfs/src/opfs-storage.ts';
 import type {
   NoCoiCapability,
   NoCoiOwnerComposition,
-} from '@riftydev/workbench/internal/no-coi/owner';
+} from '../../../packages/workbench/src/workers/no-coi-owner-composition.ts';
 
 const STOCK: readonly NoCoiCapability[] = [
   'child-process',
@@ -38,16 +38,20 @@ export async function startStockOwnerWithout(
     enumerable: false,
     writable: false,
   });
-  const { startNoCoiOwner } = await import('@riftydev/workbench/internal/no-coi/owner');
+  const { startNoCoiOwner } = await import(
+    '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
+  );
   startNoCoiOwner({
     capabilities: STOCK.filter((capability) => capability !== left),
     ...realms,
     install: {
-      installer: () => import('@riftydev/workbench/internal/no-coi/npm-install'),
-      claims: () => import('@riftydev/workbench/internal/no-coi/npm-install-claims'),
+      installer: () =>
+        import('../../../packages/workbench/src/workers/no-coi-toolchain-install.ts'),
+      claims: () => import('../../../packages/workbench/src/workers/no-coi-install-claims.ts'),
     },
-    projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
-    twins: () => import('@riftydev/workbench/internal/no-coi/native-twins'),
+    projectCommand: () =>
+      import('../../../packages/workbench/src/workers/no-coi-project-command.ts'),
+    twins: () => import('../../../packages/workbench/src/workers/no-coi-twin-preparation.ts'),
     opfs: opfsStorage,
   });
 }

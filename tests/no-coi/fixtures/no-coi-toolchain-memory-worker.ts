@@ -5,4 +5,4 @@ Object.defineProperty(navigator.storage, 'getDirectory', {
   value: () => Promise.reject(new DOMException('forced memory backend', 'NotAllowedError')),
 });
 
-await import('@riftydev/workbench/no-coi-toolchain-worker');
+await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');

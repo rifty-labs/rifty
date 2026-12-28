@@ -1,11 +1,12 @@
-// esbuild plugin: Worker entries built as one file (ADR-0622 2026-12-28), in tsup's build of
-// `dist` and the asset builder's `dist/assets`. esbuild gives every chunk that
-// holds a file with `export` a static import of its runtime chunk (with CommonJS anywhere in the
-// graph): a request ahead of the entry's own `import()`s, in every realm the entry starts. An
-// entry's static imports are inlined into it and its `import()`s left to the outer build under their
-// own specifiers, so they land on the outer graph's chunks; the outer build minifies, targets and
-// maps the returned text. What it inlines imports nothing (asserted): more would copy a graph the
-// outer build holds.
+// esbuild plugin: Worker entries built as one file (ADR-0622 2026-12-28), in the asset builder's
+// `dist/assets`. esbuild gives every chunk that holds a file with `export` a static import of its
+// runtime chunk (with CommonJS anywhere in the graph): a request ahead of the entry's own
+// `import()`s, in every realm the entry starts. tsup's `dist` has the entry in one file without it:
+// no CommonJS in that graph (packages are external), no other entry shares the entry's modules
+// (`check:no-coi-worker-entry` reads both). An entry's static imports are inlined into it and its
+// `import()`s left to the outer build under their own specifiers, so they land on the outer graph's
+// chunks; the outer build minifies, targets and maps the returned text. What it inlines imports
+// nothing (asserted): more would copy a graph the outer build holds.
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';

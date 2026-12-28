@@ -7,10 +7,12 @@
 import { startFrontendBuildSet } from './no-coi-frontend-build-start.ts';
 
 await startFrontendBuildSet(
-  async () => (await import('@riftydev/runtime-js/internal/builtins/zlib')).zlibBuiltins,
+  async () =>
+    (await import('../../../packages/runtime-js/src/builtins/groups/zlib.ts')).zlibBuiltins,
   ['zlib', 'shell', 'git'],
   {
-    projectCommand: () => import('@riftydev/workbench/internal/no-coi/project-command'),
-    shell: () => import('@riftydev/workbench/internal/no-coi/shell'),
+    projectCommand: () =>
+      import('../../../packages/workbench/src/workers/no-coi-project-command.ts'),
+    shell: () => import('../../../packages/workbench/src/workers/no-coi-project-shell.ts'),
   },
 );

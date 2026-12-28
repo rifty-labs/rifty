@@ -47,16 +47,7 @@
     "./node-worker": "./src/workers/node-entry-bootstrap.ts",
     "./dev-server-worker": "./src/workers/dev-server-child-bootstrap.ts",
     "./typescript-worker": "./src/workers/ts-lsp-worker-entry.ts",
-    "./no-coi-toolchain-worker": "./src/workers/no-coi-toolchain-worker.ts",
-    "./internal/no-coi/worker": "./src/workers/no-coi-worker.ts",
-    "./internal/no-coi/owner": "./src/workers/no-coi-owner-core.ts",
-    "./internal/no-coi/program": "./src/workers/no-coi-program-core.ts",
-    "./internal/no-coi/shell": "./src/workers/no-coi-project-shell.ts",
-    "./internal/no-coi/project-command": "./src/workers/no-coi-project-command.ts",
-    "./internal/no-coi/npm-install": "./src/workers/no-coi-toolchain-install.ts",
-    "./internal/no-coi/npm-install-claims": "./src/workers/no-coi-install-claims.ts",
-    "./internal/no-coi/native-twins": "./src/workers/no-coi-twin-preparation.ts",
-    "./internal/no-coi/native-twins-absent": "./src/workers/no-coi-twin-preparation-absent.ts"
+    "./no-coi-toolchain-worker": "./src/workers/no-coi-toolchain-worker.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -96,42 +87,6 @@
       "./no-coi-toolchain-worker": {
         "types": "./dist/no-coi-toolchain-worker.d.ts",
         "import": "./dist/no-coi-toolchain-worker.js"
-      },
-      "./internal/no-coi/worker": {
-        "types": "./dist/internal/no-coi/worker.d.ts",
-        "import": "./dist/internal/no-coi/worker.js"
-      },
-      "./internal/no-coi/owner": {
-        "types": "./dist/internal/no-coi/owner.d.ts",
-        "import": "./dist/internal/no-coi/owner.js"
-      },
-      "./internal/no-coi/program": {
-        "types": "./dist/internal/no-coi/program.d.ts",
-        "import": "./dist/internal/no-coi/program.js"
-      },
-      "./internal/no-coi/shell": {
-        "types": "./dist/internal/no-coi/shell.d.ts",
-        "import": "./dist/internal/no-coi/shell.js"
-      },
-      "./internal/no-coi/project-command": {
-        "types": "./dist/internal/no-coi/project-command.d.ts",
-        "import": "./dist/internal/no-coi/project-command.js"
-      },
-      "./internal/no-coi/npm-install": {
-        "types": "./dist/internal/no-coi/npm-install.d.ts",
-        "import": "./dist/internal/no-coi/npm-install.js"
-      },
-      "./internal/no-coi/npm-install-claims": {
-        "types": "./dist/internal/no-coi/npm-install-claims.d.ts",
-        "import": "./dist/internal/no-coi/npm-install-claims.js"
-      },
-      "./internal/no-coi/native-twins": {
-        "types": "./dist/internal/no-coi/native-twins.d.ts",
-        "import": "./dist/internal/no-coi/native-twins.js"
-      },
-      "./internal/no-coi/native-twins-absent": {
-        "types": "./dist/internal/no-coi/native-twins-absent.d.ts",
-        "import": "./dist/internal/no-coi/native-twins-absent.js"
       }
     }
   },
