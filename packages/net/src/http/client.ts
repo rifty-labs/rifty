@@ -108,7 +108,8 @@ function routeClientRequest(host: string, { url, socket }: OutgoingRequest): Cli
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
   if (getHandler(port) !== null) return { kind: 'local', port };
-  return { kind: 'refused', address: askedAddress(host, socket[kFamily]), port };
+  const dialled = socket instanceof Socket ? socket.dialled : undefined;
+  return { kind: 'refused', address: dialled ?? askedAddress(host, socket[kFamily]), port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {

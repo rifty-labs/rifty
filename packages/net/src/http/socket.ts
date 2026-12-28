@@ -45,7 +45,7 @@ import {
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
-import { askPort, loopbackAddress, portAnswers } from './exchange.ts';
+import { askPort, portAnswers } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -58,6 +58,7 @@ import {
   askLookup,
   connectError,
   connectOptions,
+  loopbackEnds,
   lost,
   peerOf,
   refusal,
@@ -366,9 +367,9 @@ export class Socket extends ClientSocket {
   }
 
   /** The connection's addresses; `false`: no port is left to connect from. */
-  #place(address: string, port: number): boolean {
+  #place(asked: string, port: number): boolean {
     const { port: local, leave } = takeClientPort();
-    this.#ends = { local: { address, port: local }, remote: { address, port } };
+    this.#ends = loopbackEnds(asked, port, local);
     this.#closed = leave;
     return local !== 0;
   }
@@ -401,7 +402,7 @@ export class Socket extends ClientSocket {
    */
   #dialPort(peer: Peer): void {
     const { port, url } = peer;
-    let { address, asked } = peer;
+    let { asked } = peer;
     const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
@@ -413,7 +414,7 @@ export class Socket extends ClientSocket {
       if (!this.#server && !this.#holder) this.destroy(connRefusedError(asked, port));
       else if (!same) this.destroy(reset);
       else if (this.destroyed && !bytes) return;
-      else if (!this.#place(address, port))
+      else if (!this.#place(asked, port))
         this.destroy(connectError('EADDRNOTAVAIL', -99, asked, port));
       else {
         const { local } = this.#ends as SocketEnds;
@@ -468,12 +469,11 @@ export class Socket extends ClientSocket {
       resolve = done;
     });
     const found = (at: string): void => {
-      if (submitted) return void this.destroy(connectError('EALREADY', -114, asked, port));
+      if (submitted) return void this.destroy(connectError('EALREADY', -114, at, port));
       this.#asks = false;
       this.#hold();
       asked = at;
-      address = /^[0:.]+$/.test(at) ? loopbackAddress(at) : at; // Of no machine: the kernel's own.
-      this.#peer = { ...peer, address, asked };
+      this.#peer = { ...peer, asked };
       submit();
       loopTask(go);
       resolve();
@@ -498,6 +498,11 @@ export class Socket extends ClientSocket {
     }
     if (this.#secured) responseTick(this.#secured);
     this.#secured = undefined;
+  }
+
+  /** The address its program or its `lookup` asked for, once that is known. */
+  get dialled(): string | undefined {
+    return (this.#peer as Peer | undefined)?.asked;
   }
 
   /** Where the `ClientRequest` that took it goes. */

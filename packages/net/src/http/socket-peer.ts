@@ -15,7 +15,7 @@ import { kRequest } from './agent-connect.ts';
 import { invalidArgType, nodeError } from './client-headers.ts';
 import { closedByPeer, responseTick, systemCause } from './client-socket.ts';
 import { ConnectRefusal, type SocketPeer, connectRefusal, dnsFamily } from './connect-options.ts';
-import { askedAddress, loopbackAddress } from './exchange.ts';
+import { askedAddress } from './exchange.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './proxy-config.ts';
 import { isRegistryOrigin } from './registry-route.ts';
 
@@ -28,9 +28,7 @@ export interface Peer {
   readonly tls: boolean;
   readonly url: URL;
   readonly port: number;
-  /** Of a loopback one: the program's own `lookup` may name another. */
-  readonly address: string;
-  /** The same as the program spelled it, for a refusal. */
+  /** The address asked for, as the program or its `lookup` spelled it. */
   readonly asked: string;
   /** Asks the program's own `lookup` where the host is. */
   readonly ask?: AskLookup | undefined;
@@ -40,6 +38,21 @@ export interface Peer {
 export interface SocketEnds {
   readonly local: ConnectionEnds;
   readonly remote: ConnectionEnds;
+}
+
+/** A connection to a loopback `asked`, as Linux tells its ends: the address of no machine is its loopback. */
+export function loopbackEnds(asked: string, port: number, from: number): SocketEnds {
+  const short = isIPv4(asked) ? asked : new URL(`http://[${asked}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:(\w+):(\w+)$/.exec(short)?.slice(1);
+  const bytes = mapped?.map((word) => Number.parseInt(word, 16)).flatMap((n) => [n >> 8, n & 255]);
+  const four = bytes?.join('.') ?? short;
+  const ends = (local: string, remote: string): SocketEnds => ({
+    local: { address: local, port: from },
+    remote: { address: remote, port },
+  });
+  if (four.includes(':')) return ends('::1', '::1');
+  const as = mapped ? '::ffff:' : '';
+  return ends(`${as}127.0.0.1`, as + (four === '0.0.0.0' ? '127.0.0.1' : four));
 }
 
 export interface SocketOptions {
@@ -128,11 +141,9 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   if (tls && kind === 'loopback')
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
-  const { family } = options;
-  const address = loopbackAddress(url.hostname, family);
-  const asked = askedAddress(host, family);
+  const asked = askedAddress(host, options.family);
   const ask = asks ? askLookup(host, options) : undefined;
-  return { kind, tls, url, port, address, asked, ask };
+  return { kind, tls, url, port, asked, ask };
 }
 
 const isAddress = (address: unknown): address is string =>

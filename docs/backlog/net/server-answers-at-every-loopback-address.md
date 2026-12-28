@@ -25,6 +25,9 @@ no address, and a cell of the table has no bit left for one (`TAKES`, `BYTES`). 
 `localhost` is `127.0.0.1` alone. On a machine whose hosts file has `::1` for it too, Node's socket tells of both, a `'lookup'` and a
 `'connectionAttempt'` each, and goes on to the second where the first refuses; rifty tells of one (seen in CI, 2026-12-28).
 
+`net.connect` to `127.1`, `0` or `0x7f000001` goes outside; Node's resolver reads each as an IPv4 address of
+the loopback. `fetch` and `http.request` reach the project: a URL writes them out (seen in review, 2026-12-29).
+
 ## Question
 
 Is the bind address worth a wider cell, with `address()`, `EADDRINUSE` at one address of two, the

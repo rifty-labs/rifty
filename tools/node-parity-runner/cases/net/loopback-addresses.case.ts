@@ -55,20 +55,30 @@ server.listen(0, async () => {
       .on('error', () => {}).on('close', done));
     net.Socket.prototype.connect = connect;
   }
-  // The program's own lookup answers instead, whatever the family.
-  for (const [family, at] of [[6, '::1'], [4, '127.0.0.1'], [0, '::1'], [4, '127.0.0.2'], [6, '::'], [4, '0.0.0.0']]) {
-    const lookup = (_, { all }, done) => (all ? done(null, [{ address: at, family: net.isIP(at) }]) : done(null, at, net.isIP(at)));
-    for (const port of [server.address().port, 2]) {
-      const options = { host: 'localhost', port, family, lookup };
-      const socket = await new Promise((done) => {
-        const socket = net.connect(options, () => { done(socket.remoteAddress + ' ' + socket.remoteFamily); socket.destroy(); }).on('error', (error) => done(told(error)));
-      });
-      const asked = await new Promise((done) => {
-        const req = http.get({ ...options, createConnection: () => net.connect(options) }, (res) => { done(req.socket.remoteAddress); res.resume(); }).on('error', (error) => done(told(error)));
-      });
-      console.log('lookup', family, at, '|', socket, '|', asked);
-    }
+  // Both ends of a connection, by the host or by the answer of the program's own lookup, whatever the family.
+  const lookup = (at) => (_, { all }, done) => (all ? done(null, [{ address: at, family: net.isIP(at) }]) : done(null, at, net.isIP(at)));
+  const ends = (options) => new Promise((done) => {
+    const socket = net.connect(options, () => { done([socket.remoteAddress, socket.remoteFamily, socket.localAddress].join(' ')); socket.destroy(); }).on('error', (error) => done(told(error)));
+  });
+  const got = (options) => new Promise((done) => {
+    const req = http.get(options, (res) => { done(req.socket.remoteAddress); res.resume(); }).on('error', (error) => done(told(error)));
+  });
+  for (const at of ['127.0.0.2', '0.0.0.0', '::', '0:0:0:0:0:0:0:1', '::ffff:0.0.0.0', '::ffff:0:0', '::ffff:7f00:2']) {
+    console.log('ends', at, '|', await ends({ host: at, port: server.address().port }));
+    for (const port of [server.address().port, 2]) console.log('lookup', at, '|', await ends({ host: 'localhost', port, lookup: lookup(at) }));
   }
+  const { connect } = net.Socket.prototype;
+  for (const [family, at] of [[6, '::1'], [4, '127.0.0.1'], [0, '::1'], [4, '127.0.0.2'], [6, '::'], [4, '0.0.0.0']])
+    for (const port of [server.address().port, 2]) {
+      const options = { host: 'localhost', port, family, lookup: lookup(at) };
+      console.log('lookup', family, at, '|', await ends(options), '|', await got({ ...options, createConnection: () => net.connect(options) }));
+      net.Socket.prototype.connect = function (...args) { return connect.apply(this, args); };
+      console.log('own connect', family, at, '|', await got({ ...options, agent: false }));
+      net.Socket.prototype.connect = connect;
+    }
+  // A second answer comes too late, and is the one the error names.
+  await new Promise((done) => net.connect({ host: 'localhost', port: server.address().port, family: 4, lookup: (_, options, answer) => { answer(null, '127.0.0.1', 4); answer(null, '127.0.0.2', 4); } })
+    .on('error', ({ code, address }) => console.log(code, address)).on('close', done));
   // The request's own field is the program's: nothing of its way is read off it.
   for (const port of [server.address().port, 2])
     await new Promise((done) => {

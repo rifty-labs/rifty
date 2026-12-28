@@ -26,16 +26,11 @@ import { fetchHttp } from './registry-route.ts';
 // one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
 export const CROSS_REALM_PROBE_MS = 500;
 
-/** The address of a loopback host; `family`: the one a name is looked up to. */
-export function loopbackAddress(hostname: string, family?: unknown): string {
-  const six = hostname.includes(':') || (dnsFamily(family) === 6 && !isIP(hostname));
-  return six ? '::1' : '127.0.0.1';
-}
-
-/** The one a refusal names: as it was asked for, `::` too. */
+/** The address of a loopback host, as a refusal names it: a literal as it is written, a name by `family`. */
 export function askedAddress(host: string, family?: unknown): string {
   const literal = host.replace(/^\[|\]$/g, '');
-  return isIP(literal) ? literal : loopbackAddress(host, family);
+  if (isIP(literal)) return literal;
+  return dnsFamily(family) === 6 ? '::1' : '127.0.0.1';
 }
 
 /** `claimWon`, and its server is bound: that takes a tick. */

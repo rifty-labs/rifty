@@ -579,6 +579,7 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
     ['http://127.0.0.1:5173/done', '5173 GET /done', '/done'],
     ['http://[::1]:5173/done', '5173 GET /done', '/done'],
     ['http://[::]:5173/done', '5173 GET /done', '/done'],
+    ['http://localhost.:5173/done', '5173 GET /done', '/done'],
     ['//localhost:5173/done', '5173 GET /done', '/done'],
     ['/done', '5173 GET /done', '/done'],
   ];
