@@ -119,7 +119,9 @@ export function readPaths(
         const flags = short?.[1] ?? '';
         top = flags.includes('/');
         negative = /[!^]/.test(flags);
-        if (raw.startsWith(':(')) throw new NotImplementedError(`git.${verb}.pathspec.magic`);
+        // Not closed, or a character that git keeps for magic to come.
+        if (/^:(\(|[/!^]*["#%&',;<=>@_`~-])/.test(raw))
+          throw new NotImplementedError(`git.${verb}.pathspec.magic`);
         raw = raw.slice(short?.[0].length);
       }
     }

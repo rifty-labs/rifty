@@ -260,6 +260,8 @@ export interface DiffEntry {
   change: DiffChange;
   /** The sole blob of an addition or deletion. */
   file?: { oid: string; noFinalLF: boolean };
+  /** A file that became a link, or a link a file: the deletion and the addition git shows for it. */
+  split?: readonly [DiffEntry, DiffEntry];
   /** Six digits; none on a side the file is not on. */
   oldMode?: string;
   newMode?: string;

@@ -474,13 +474,46 @@ it('a file that became a link to the same bytes is a change', async () => {
       ['diff', '--', '*.js'],
     ],
   );
-  expect(loose.rifty.said[0]).toEqual(loose.git.said[0]);
-  // Its patch is a deletion and an addition, which rifty has no text for.
-  expect(loose.rifty.said[1]).toMatchObject({
-    code: 128,
-    out: '',
-    err: expect.stringContaining('git.diff.typechange'),
-  });
+  expect(loose.rifty.said).toEqual(loose.git.said);
+});
+
+it('the patch of a file that became a link, and back, is a deletion and an addition', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('kind.js', 'one\ntwo\n')
+        .write('edited.js', 'a\n')
+        .link('src/a.js', 'to file.js')
+        .git('add', '-A')
+        .git('commit', '-qm', 'kinds')
+        .rm('kind.js')
+        .link('src/a.js', 'kind.js')
+        .rm('to file.js')
+        .write('to file.js', 'now a file\n')
+        .git('add', '-A')
+        .git('commit', '-qm', 'swap'),
+    [
+      ['show', 'HEAD'],
+      ['diff', 'HEAD~1', 'HEAD', '--', '*.js'],
+      ['diff', '--name-status', 'HEAD~1', 'HEAD', '--', '*.js'],
+      ['diff', '--stat', 'HEAD~1', 'HEAD', '--', '*.js'],
+      ['diff', '--numstat', 'HEAD~1', 'HEAD', '--', '*.js'],
+    ],
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('magic git has no name for is refused, not read as the name of a file', async () => {
+  const forms = [...'"#%&\',-;<=>@_`~'].flatMap((c) => [`:${c}x`, `:!${c}x`, `:/${c}x`]);
+  const { git, rifty } = await session(
+    (r) => r,
+    [...forms, ':/(x', ':::x'].flatMap((form) => [
+      ['ls-files', '--', form],
+      ['diff', '--name-only', 'HEAD', '--', form],
+    ]),
+  );
+  const code = (said: unknown[]) => said.map((s) => (s as { code: number }).code);
+  expect(code(rifty.said)).toEqual(code(git.said));
 });
 
 it('show of a commit that touches none of the paths prints nothing', async () => {
