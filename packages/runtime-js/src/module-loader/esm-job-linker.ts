@@ -1,5 +1,4 @@
 import { getLineInfo, parse } from 'acorn';
-import { markFatalDecorated } from '../builtins/fatal-report.ts';
 import { setFatalPlace } from '../builtins/fatal-source.ts';
 import { missingExportError } from '../builtins/node-members/index.ts';
 import { getSourceMapsSupport } from '../source-maps/index.ts';
@@ -192,8 +191,7 @@ function checkNames(job: EsmJob, root: EsmJob, deps: EsmLoaderDeps, seen: Set<Es
       isCommonJs(preparedDependency(root, specifier)),
     acorn: { parse, getLineInfo },
   });
-  if (byImport) markFatalDecorated(error);
-  else setFatalPlace(error, place);
+  if (!byImport) setFatalPlace(error, place);
   throw error;
 }
 
