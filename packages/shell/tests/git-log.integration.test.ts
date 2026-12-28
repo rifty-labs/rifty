@@ -139,6 +139,25 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       ['rev-parse', '--is-shallow-repository'],
     ],
   ],
+  'a trailing slash matches a submodule in both log and diff': [
+    (r) =>
+      dated(
+        r.git(
+          'update-index',
+          '--add',
+          '--cacheinfo',
+          `160000,${native(r.dir, ['rev-parse', 'HEAD']).out.trim()},sub`,
+        ),
+        'commit',
+        '-qm',
+        'submodule',
+      ),
+    [
+      s('--diff-filter=A', '--name-only', '--', 'sub/'),
+      ['diff', '--name-only', 'HEAD~1', 'HEAD', '--', 'sub/'],
+      s('--name-status', '--', 'sub/'),
+    ],
+  ],
   'diff-filter and empty files': [
     (r) => {
       commit(r.write('zero', ''), 'empty file');

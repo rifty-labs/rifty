@@ -1,5 +1,6 @@
 import { basename } from '@riftydev/vfs/internal';
 import { byBytes } from './branch.ts';
+import { changedPairs } from './changed-files.ts';
 import { diffEntry } from './diff-entry.ts';
 import { isBinary } from './line-count.ts';
 import { pathspecMatch } from './pathspec.ts';
@@ -172,7 +173,7 @@ export async function stagedNames(
 export function logChanges(
   { follow, renames, renameEmpty, mergeDiff, select }: NonNullable<LogOptions['changes']>,
   paths: (string | BracketPath)[],
-  tree: (oid: string) => Promise<BlobRef[]>,
+  repo: Parameters<typeof changedPairs>[0],
   read: (oid: string) => Promise<Uint8Array>,
 ) {
   const specs = paths.map((p) => (typeof p === 'string' ? p : p.path));
@@ -186,18 +187,20 @@ export function logChanges(
     if (follow && filepath !== undefined) {
       const [before, after] = await probe(filepath);
       if (before === after) return [];
-      // A file is mode + id, a tree just its id. Only an addition or a directory needs the whole diff.
-      if (before?.includes(' ') && (!after || after.includes(' '))) {
-        const status = !after ? 'D' : before.slice(0, 3) === after.slice(0, 3) ? 'M' : 'T';
-        return select([{ filepath, status }], 0);
-      }
     }
-    const from = parents[0] ? await tree(parents[0]) : [];
-    const to = await tree(oid);
-    const pairs = blobPairs(from, to, specs);
+    const pairs = await changedPairs(repo, parents[0], oid, specs);
     // An addition at the one path: also look for its source among files that stayed.
     const added = pairs[0]?.after;
-    if (follow && pairs.length === 1 && added && added.filepath === specs[0] && !pairs[0]?.before) {
+    if (
+      follow &&
+      parents[0] &&
+      pairs.length === 1 &&
+      added &&
+      added.filepath === specs[0] &&
+      !pairs[0]?.before
+    ) {
+      const sources = await changedPairs(repo, undefined, parents[0], []);
+      const from = sources.map((f) => f.after!);
       const { files, skipped } = await stagedNames(
         blobPairs(from, [added]),
         read,
@@ -206,8 +209,8 @@ export function logChanges(
       const match = files.find((f) => f.filepath === added.filepath)!;
       if (match.oldPath) {
         specs[0] = match.oldPath;
-        if (to.some((b) => b.filepath === match.oldPath))
-          match.status = `C${match.status.slice(1)}`;
+        const [, remaining] = await probe(match.oldPath);
+        if (remaining?.includes(' ')) match.status = `C${match.status.slice(1)}`;
       }
       return select([match], skipped);
     }

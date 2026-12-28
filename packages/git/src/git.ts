@@ -612,8 +612,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       };
       const tips = await parseTips(repo, [ref || 'HEAD'].flat(), commitOf);
       const paths = [filepath ?? []].flat();
-      const select =
-        changes && logChanges(changes, paths, (oid) => allTreeBlobs(oid, ENTRIES), readBlob);
+      const select = changes && logChanges(changes, paths, repo, readBlob);
       const input = { tips, paths: changes?.follow ? [] : paths, select, ...rest };
       const found = await history(repo, input).catch((error: unknown) => {
         if (!(error instanceof LostHistoryError)) throw error;

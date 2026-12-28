@@ -144,7 +144,8 @@ export async function history(
       );
     let content: string | undefined;
     if (entry?.type === 'tree') content = await lookUp(entry.oid, path, level + 1);
-    else if (entry && last && !directory) content = `${entry.mode} ${entry.oid}`;
+    else if (entry && last && (!directory || entry.type === 'commit'))
+      content = `${entry.mode} ${entry.oid}`;
     found.set(key, content);
     return content;
   };
