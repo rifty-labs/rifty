@@ -366,7 +366,7 @@ export class Shell {
     };
     let parsed: ReturnType<typeof parseLine>;
     try {
-      parsed = this.parse({ text: line });
+      parsed = this.parse({ text: line, file: options.file });
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
       if (this.shName === undefined || !(error instanceof ScriptSyntaxError)) throw error;

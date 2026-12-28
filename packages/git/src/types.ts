@@ -367,7 +367,7 @@ export interface CherryPickInput {
   cwd?: string;
 }
 
-export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';
+export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create' | 'store';
 
 export interface StashEntry {
   index: number;

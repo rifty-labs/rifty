@@ -57,7 +57,6 @@ import {
   addRemote,
   configText,
   getSetting,
-  gitdirOf,
   listRemotes,
   removeRemote,
   replaceSetting,
@@ -67,7 +66,6 @@ import { revisionsOf, toLogEntry } from './revision.ts';
 import { isShallow } from './shallow.ts';
 import { type ShortId, shortIds } from './short-ids.ts';
 import { type StagedNames, blobPairs, diffPairs, logChanges, stagedNames } from './staged-names.ts';
-import { clearStashes, listStashes } from './stash-log.ts';
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
@@ -221,12 +219,13 @@ export interface Git {
   lsRemote(args: { url: string; prefix?: string; forPush?: boolean }): Promise<ServerRef[]>;
   merge(input: MergeInput): Promise<MergeSummary>;
   cherryPick(input: CherryPickInput): Promise<string>;
-  /** `author`: of the stash commits, `user.name` and `user.email` of the config by default. */
+  /** `ref`: list position or object id. `index` restores the staged version too. */
   stash(
     op: StashOp,
     message?: string,
-    refIdx?: number,
+    ref?: number | string,
     author?: StashAuthor,
+    index?: boolean,
   ): Promise<string | StashEntry[] | undefined>;
   /** Clone a smart-HTTP remote into `dir`. ssh/git/… → NotImplementedError. */
   clone(args: CloneArgs): Promise<{ empty: boolean }>;
@@ -778,14 +777,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     async cherryPick(input) {
       return cherryPick(mergeRepo, input);
     },
-    async stash(op, message, refIdx, author) {
-      if (op !== 'list' && op !== 'clear') {
-        const shown = withShownConfig(carrier.fs, dir, author);
-        return stashChanges(shown, carrier.fs, dir, op, message, refIdx, abs, preflightTreeUnion);
-      }
-      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
-      if (op === 'list') return listStashes(repo);
-      await clearStashes(repo);
+    stash(op, message, ref, author, index) {
+      const options = { op, message, ref, author, index };
+      return stashChanges(carrier.fs, dir, options, abs, preflightTreeUnion);
     },
     async clone(args) {
       await network(args.url);
