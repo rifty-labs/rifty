@@ -82,3 +82,17 @@ describe.each(['', '-a', '/repo/a.txt', '-o /repo/a.txt', '-i /repo/a.txt'])(
     });
   },
 );
+
+// simple-git reads any stderr of a failed command as its error.
+it.each(['git push nowhere main', 'git commit --signoff -m x'])(
+  '%s, refused, names no hook',
+  async (line) => {
+    const { shell, hook, commit } = await repo();
+    await commit();
+    for (const name of ['pre-commit', 'post-commit', 'post-index-change', 'pre-push'])
+      hook(`/repo/.git/hooks/${name}`, 0o755);
+    const { exitCode, stderr } = await shell.run(line);
+    expect(exitCode).toBe(128);
+    expect(stderr).not.toContain('hooks');
+  },
+);

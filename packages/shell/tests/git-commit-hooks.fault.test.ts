@@ -322,3 +322,95 @@ for (const phase of ['pre-commit', 'prepare-commit-msg', 'commit-msg']) {
     expect((await shell.run('git log --format=%s')).stdout).toBe('after\nbase\n');
   });
 }
+
+const temporary = (fs: MemoryFsSync) =>
+  fs.readdirSync('/r/.git').filter(({ name }) => name.startsWith('next-index-')).length;
+
+for (const guarded of [false, true])
+  it(`a cancelled commit frees the index while its hook goes on, guarded=${guarded} [fault: torn-state]`, async () => {
+    const { shell, outer, fs, hook } = await setup(guarded ? (_, apply) => apply() : undefined);
+    const ready = barrier();
+    const resume = barrier();
+    outer.registerCommand('deaf', async () => {
+      ready.open();
+      await resume.reached;
+      return 0;
+    });
+    hook('deaf');
+    fs.writeFileSync('/r/a', encode('three\n'));
+    const stop = new AbortController();
+    const cancelled = outer.run('git commit -qam cancelled', {
+      signal: stop.signal,
+      awaitAbortSettlement: true,
+    });
+    try {
+      await ready.reached;
+      expect((await shell.run('git add a')).exitCode).toBe(128);
+      stop.abort();
+      const add = await shell.run('git add a');
+      expect([add.exitCode, add.stderr]).toEqual([0, '']);
+    } finally {
+      resume.open();
+    }
+    expect((await cancelled).exitCode).toBe(130);
+    expect((await shell.run('git show :a; git log --format=%s')).stdout).toBe('three\nbase\n');
+    expect(temporary(fs)).toBe(0);
+  });
+
+it('a temporary index that cannot be removed changes no result [fault: torn-state]', async () => {
+  const { shell, outer, fs, hook } = await setup();
+  const rm = fs.rmSync.bind(fs);
+  fs.rmSync = (path, options) => {
+    if (path.includes('/next-index-')) throw new Error('disk failed');
+    return rm(path, options);
+  };
+  hook('echo refused; exit 3');
+  const refused = await outer.run('git commit -qam next');
+  expect([refused.exitCode, refused.stderr]).toEqual([1, 'refused\n']);
+  hook('true');
+  hook('echo after', 'post-commit');
+  const made = await outer.run('git commit -qam next');
+  expect([made.exitCode, made.stderr]).toEqual([0, 'after\n']);
+  expect(temporary(fs)).toBe(2);
+  expect((await shell.run('git log --format=%s; git status --short')).stdout).toBe('next\nbase\n');
+});
+
+it('a plain commit goes on when a commit -a began during its hook [fault: concurrent-same-key]', async () => {
+  const { shell, outer, fs, hook } = await setup();
+  const [plain, all, resume] = [barrier(), barrier(), barrier()];
+  outer.registerCommand('checkpoint', async () => {
+    plain.open();
+    await all.reached;
+    return 0;
+  });
+  shell.registerCommand('checkpoint', async () => {
+    all.open();
+    await resume.reached;
+    return 0;
+  });
+  hook('checkpoint');
+  const first = outer.run('git commit -qm first');
+  await plain.reached;
+  fs.writeFileSync('/r/a', encode('three\n'));
+  const second = shell.run('git commit -qam second');
+  expect(await first).toMatchObject({ exitCode: 0, stderr: '' });
+  resume.open();
+  const { exitCode, stderr } = await second;
+  expect([exitCode, stderr]).toEqual([128, expect.stringContaining("cannot lock ref 'HEAD'")]);
+  expect(temporary(fs)).toBe(0);
+});
+
+it('a link in place of the message file stops commit -a only where a hook reads it', async () => {
+  const { outer, shell, fs, hook } = await setup();
+  fs.rmSync('/r/.git/COMMIT_EDITMSG', { force: true });
+  fs.symlinkSync('/r/other', '/r/.git/COMMIT_EDITMSG');
+  const made = await outer.run('git commit -qam next');
+  expect([made.exitCode, made.stderr]).toEqual([0, '']);
+  hook('true', 'commit-msg');
+  const refused = await outer.run('git commit -qam again --allow-empty');
+  expect([refused.exitCode, refused.stderr]).toEqual([
+    128,
+    'Not implemented: git.commit.message-symlink\n',
+  ]);
+  expect((await shell.run('git log --format=%s; ls')).stdout).toBe('next\nbase\na\nd\n');
+});

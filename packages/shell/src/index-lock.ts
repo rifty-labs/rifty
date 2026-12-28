@@ -35,8 +35,14 @@ export async function checkIndex(repo: Repository, parent = main, write = true) 
   return parent === main || ours.some((pair) => pair.endsWith(`:${parent}`));
 }
 
-/** Once per commit, inside a turn after checkIndex. The owner releases it before post-commit. */
-export async function reserveIndex(repo: Repository, parent: string, name: string) {
+/** Once per commit, inside a turn after checkIndex. The owner releases it before post-commit; an
+ * abort does at once, for the hook may go on, and nothing is published after it. */
+export async function reserveIndex(
+  repo: Repository,
+  parent: string,
+  name: string,
+  signal?: AbortSignal,
+) {
   let release!: () => void;
   const done = new Promise<void>((resolve) => {
     release = resolve;
@@ -49,8 +55,11 @@ export async function reserveIndex(repo: Repository, parent: string, name: strin
     entered();
     return done;
   });
+  signal?.addEventListener('abort', release, { once: true });
+  if (signal?.aborted) release();
   await Promise.race([ready, exited]);
   return async () => {
+    signal?.removeEventListener('abort', release);
     release();
     await exited;
   };

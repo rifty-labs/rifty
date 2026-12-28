@@ -385,3 +385,46 @@ it('a linked .git directory passes its own index to the hook', async () => {
   // The .git directory under another name includes both implementations' object encodings.
   expect({ ...rifty, files: [] }).toEqual({ ...git, files: [] });
 });
+
+// git 2.53: these take no `index.lock`, whatever holds it.
+for (const line of [
+  'checkout -b topic',
+  'switch -c topic',
+  'stash drop',
+  'stash clear',
+  'reset HEAD --soft',
+  'reset --hard --soft',
+  'branch topic',
+  'tag one',
+])
+  it(`git ${line} beside the index of a commit -a goes on`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        r.write('a', 'kept\n').git('stash');
+        changes(r);
+        hook(r, 'pre-commit', `unset GIT_INDEX_FILE; git ${line} >/dev/null 2>&1; echo $?`);
+      },
+      [
+        ['commit', '-qam', 'outer'],
+        ['stash', 'list'],
+      ],
+    );
+    expect(rifty).toEqual(git);
+  });
+
+for (const line of ['reset --soft --hard', 'reset --soft --mixed', 'checkout -b topic main'])
+  it(`git ${line} beside the index of a commit -a is refused and changes nothing`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        r.write('b', 'three\n');
+        hook(r, 'pre-commit', `unset GIT_INDEX_FILE; git ${line} 2>/dev/null; echo $?; exit 1`);
+      },
+      [
+        ['commit', '-qam', 'outer'],
+        ['show', ':b'],
+        ['status', '--short'],
+      ],
+    );
+    expect(rifty).toEqual(git);
+  });

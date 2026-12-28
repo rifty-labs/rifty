@@ -242,7 +242,7 @@ async function* commit(
   index: CommitIndex,
   programs?: EnvPrograms,
 ): CommitSteps {
-  await index.check();
+  await index.admit();
   const { on, operands } = plan;
   const amend = on.amend ?? false;
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
@@ -296,7 +296,7 @@ async function* commit(
   let priorStatus = chosen ?? (pre && empty ? await read() : undefined);
   if (pre) {
     if (!(yield () => pre(index.file))) return 1;
-    await index.check();
+    index.check();
     if (!(await headStands(on['allow-empty'] || amend ? undefined : next.tree))) {
       empty = true;
       priorStatus = undefined; // of the HEAD before the hook's commit
@@ -326,22 +326,24 @@ async function* commit(
   const fs = commandFileSystem(ctx);
   const msg = '.git/COMMIT_EDITMSG';
   const path = joinPath(root, msg);
-  if (lstatOrNull(fs, path)?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
-  fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
   const prepare = hook(
     'prepare-commit-msg',
     msg,
     ...(given !== undefined ? ['message'] : amend ? ['commit', 'HEAD'] : []),
   );
+  if (!lstatOrNull(fs, path)?.isSymbolicLink)
+    fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
+  else if (!chosen || prepare || (verify && has('commit-msg')))
+    throw lacking(COMMIT, 'message-symlink');
   if (prepare) {
     if (!(yield () => prepare(index.file))) return 1;
-    await index.check();
+    index.check();
     await headStands();
   }
   const check = verify && hook('commit-msg', msg);
   if (check) {
     if (!(yield () => check(index.file))) return 1;
-    await index.check();
+    index.check();
     await headStands();
   }
   if (prepare || check) message = tidy(utf8(fs.readFileBytesSync(path)));
