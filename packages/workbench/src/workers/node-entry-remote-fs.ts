@@ -63,15 +63,13 @@ export function nodeEntryTwins(
       );
     }
   };
-  // A twin can start its own CLI by absolute path. A nested Worker has a fresh guest view.
+  // A twin may start its CLI or load itself in a Worker. Each has a fresh guest view.
   const version = entry?.match(/^\/\.rifty\/twins\/[^/]+@(\d+\.\d+\.\d+)\/node_modules\//)?.[1];
   if (version) {
     for (const rule of catalogue()) {
       const name = rule.twin.packageName;
       if (
-        Object.values(rule.redirects).some(
-          (path) => path.startsWith('bin/') && entry === `${twinRoot(name, version)}/${path}`,
-        )
+        Object.values(rule.redirects).some((path) => entry === `${twinRoot(name, version)}/${path}`)
       ) {
         ensureTwin(name, version);
         break;

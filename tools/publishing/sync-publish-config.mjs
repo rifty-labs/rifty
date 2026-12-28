@@ -147,6 +147,7 @@ const SPEC = {
       './node-glob.js',
       './vm-engine.js',
       './module-hooks.js',
+      './parcel-watcher.js',
       './fs-cp.js',
       './node-source-map.js',
     ],
@@ -163,6 +164,10 @@ const SPEC = {
       './module-hooks.js': {
         dev: './src/module-loader/generated/module-hooks.js',
         published: './dist/module-hooks.js',
+      },
+      './parcel-watcher.js': {
+        dev: './src/builtins/parcel-watcher/generated/parcel-watcher.js',
+        published: './dist/parcel-watcher.js',
       },
       './fs-cp.js': {
         dev: './src/builtins/fs-cp/generated/fs-cp.js',

@@ -53,6 +53,7 @@ for (const name of [
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',
+  'parcel-watcher.js',
   'fs-cp.js',
   'node-source-map.js',
 ])
