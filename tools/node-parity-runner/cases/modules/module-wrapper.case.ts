@@ -13,6 +13,7 @@ export default {
       'strict.js': '"use strict"; module.exports = (function () { return this; })() === undefined;',
       'typeless.js': 'export default 1;',
       'typed.mjs': 'export default 1;',
+      'untyped.ts': 'export const n: number = 6;',
       'typed.cts': 'const n: number = 4; module.exports = [n, typeof added];',
       'data.json': '{ "a": 1 }',
       'dynamic.js': "module.exports = import('./typed.mjs').then((m) => m.default);",
@@ -35,16 +36,15 @@ const under = (name, set, list = files) => {
   Module.wrap = wrap; Module.wrapper = wrapper; wrapper[0] = halves[0]; wrapper[1] = halves[1];
 };
 console.log(JSON.stringify([wrap('x'), wrapper, Object.keys(wrapper), Array.isArray(wrapper)]));
-// Reading and calling are no writes.
-under('untouched', () => {}, []);
-console.log('before', load('one'));
+// Reading and calling are no writes: ES module text is still found by its syntax, until "restored".
+for (const file of ['typeless', 'untyped.ts']) console.log('before', load(file));
 under('head', () => { wrapper[0] += 'var added = 1;'; });
 under('tail', () => { wrapper[1] = '\\n;module.exports.tail = own;' + wrapper[1]; }, ['one']);
 under('comment', () => { wrapper[1] = ' //' + wrapper[1]; }, ['one', 'comment']);
 under('wrapped', () => { Module.wrap = (script) => wrap('var added = 2;' + script); }, ['one', 'typed.cts', 'requires']);
 under('replaced', () => { Module.wrapper = [wrapper[0] + 'var added;', wrapper[1]]; }, ['one', 'broken']);
 under('defined', () => { Object.defineProperty(wrapper, 0, { value: halves[0] + 'var added = "";' }); }, ['one']);
-under('restored', () => {}, ['one', 'typeless']);
+under('restored', () => {}, ['one', 'typeless', 'untyped.ts']);
 console.log(Module.wrap === wrap, Module.wrapper === wrapper, wrapper.length);
 wrapper[0] += 'var added = 1;';
 import('./one.js').then((m) => console.log('import', m.default.added)).then(() => require('./dynamic.js')).then((v) => {

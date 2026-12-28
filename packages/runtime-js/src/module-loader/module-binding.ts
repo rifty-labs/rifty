@@ -62,7 +62,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       ) {
         const read = seams.readTypeScript(content, filename, format);
         text = read.source;
-        esmText = read.kind === 'esm';
+        esmText = read.kind === 'esm' && !(format === 'typescript' && nodeModule.patched);
       } else if (format !== 'module' && format !== 'commonjs')
         esmText = !nodeModule.patched && seams.isEsmText(content, this);
       if (esmText) {
