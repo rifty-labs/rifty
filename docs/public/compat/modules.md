@@ -114,7 +114,7 @@ call is a `TypeError`. A named import links. Checked: `packages/workbench/src/no
 | `dns` | `lookupService Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse` |
 | `dns/promises` | `lookupService Resolver setServers getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt reverse` |
 | `http` | `_connectionListener setMaxIdleHTTPParsers setGlobalProxyFromEnv` |
-| `module` | `_pathCache globalPaths _debug _findPath _resolveLookupPaths _initPaths findPackageJSON` |
+| `module` | `_debug _initPaths findPackageJSON` |
 | `net` | `_createServerHandle _normalizeArgs Stream` |
 | `path` | `_makeLong` |
 | `path/posix` | `win32 posix _makeLong` |

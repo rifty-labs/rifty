@@ -142,7 +142,8 @@ export function createCjsResolution(
     }
     const filename = Module._findPath(request, paths, isMain, conditions);
     if (filename) return filename;
-    const binding = from && find(request, from, searched(paths ?? []), true);
+    const named = from !== undefined && request[0] !== '#';
+    const binding = named && find(request, from, searched(paths ?? []), true);
     if (binding) return binding;
     const stack = requireStackOf(parent as Requirer | null | undefined);
     throw new ModuleLoadError('MODULE_NOT_FOUND', request, cannotFind(request, stack), from, stack);
