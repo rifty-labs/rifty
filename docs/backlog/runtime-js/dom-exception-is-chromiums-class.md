@@ -18,6 +18,7 @@ Browser hosts keep Chromium's class and give each its `stack` and Node's `{ name
 - `DOMException('m')` without `new`, `new DOMException(Symbol())`, `new DOMException('m', Symbol())`: a
   `TypeError` in both, Chromium's text;
 - `inspect(DOMException)`: `[Function: DOMException]`, Node `[class DOMException]`;
+- `QuotaExceededError` (`crypto.getRandomValues(new Uint8Array(70000))`) is a class of its own in Chromium;
 - row `dom-exception-of-a-message`: `port.postMessage(() => {})` of a `MessageChannel`: Chromium's `Failed to execute 'postMessage' on
   'MessagePort': ` stands before Node's text.
 

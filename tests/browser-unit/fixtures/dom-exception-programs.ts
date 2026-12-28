@@ -108,6 +108,44 @@ say('tagged', () => at(caught(() => structuredClone(tagged))));
 port1.close();
 `,
   ),
+  // Of ports' lists and of streams: rifty's own, by their many ways.
+  row(
+    'of-a-list',
+    `${TOP}const { MessageChannel, markAsUntransferable } = require('worker_threads');
+const is = (run) => { const e = caught(run); return [e?.name, e?.constructor === DOMException, typeof e?.stack]; };
+const { port1, port2 } = new MessageChannel();
+const moved = new MessageChannel().port1;
+const buffer = new ArrayBuffer(1);
+const marked = new ArrayBuffer(1);
+markAsUntransferable(marked);
+port1.postMessage(0, [moved]);
+say('twice', () => is(() => port1.postMessage(0, [buffer, buffer])));
+say('itself', () => is(() => port1.postMessage(0, [port1])));
+say('untransferable', () => is(() => port1.postMessage(0, [marked])));
+say('not listed', () => is(() => port1.postMessage(port2)));
+say('detached', () => is(() => port1.postMessage(0, [moved])));
+say('cloned twice', () => is(() => structuredClone(0, { transfer: [buffer, buffer] })));
+say('no object of a list', () => is(() => structuredClone(0, { transfer: [{}] })));
+const locked = [new ReadableStream(), new WritableStream(), new TransformStream()];
+locked[0].getReader(); locked[1].getWriter(); locked[2].readable.getReader();
+for (const stream of locked) {
+  say(stream.constructor.name, () => is(() => structuredClone(stream, { transfer: [stream] })));
+  say('posted', () => is(() => port1.postMessage(stream, [stream])));
+}
+port1.close();
+`,
+  ),
+  row(
+    'of-a-worker',
+    `${TOP}const { Worker } = require('worker_threads');
+const worker = new Worker('setInterval(() => {}, 1000)', { eval: true });
+const buffer = new ArrayBuffer(1);
+const is = (run) => { const e = caught(run); return [e?.name, e?.message, e?.constructor === DOMException, typeof e?.stack]; };
+say('function', () => is(() => worker.postMessage(() => {})));
+say('twice', () => is(() => worker.postMessage(0, [buffer, buffer])));
+worker.terminate();
+`,
+  ),
   // compat/process.md: what stays Chromium's.
   row(
     'left',
@@ -134,6 +172,13 @@ Promise.reject(new DOMException('mine', 'X'));
     'thrown',
     `const make = () => new DOMException('mine', 'X');
 throw make();
+`,
+  ),
+  // The place of its stack is in the heir's constructor.
+  row(
+    'thrown-heir',
+    `class AbortError extends DOMException { constructor(m) { super(m, 'AbortError'); } }
+throw new AbortError('mine');
 `,
   ),
   row(

@@ -71,6 +71,7 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
 export function installWebStreams(module: Record<string, unknown>) {
   if (load) return;
   load = browserWebStreams({
+    DOMException,
     kTransfer,
     kTransferList,
     kDeserialize,

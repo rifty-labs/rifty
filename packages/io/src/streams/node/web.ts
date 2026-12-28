@@ -4,9 +4,19 @@ import { isMarkedAsUntransferable } from '../../untransferable.ts';
 import { isDataView, isSharedArrayBuffer } from '../../util/util-types.ts';
 import createNodeWebStreams from './generated/node-webstreams.js';
 
+/** Node's `js_transferable` of the realm, and its class where it is not the global's yet. */
+export interface WebStreamTransfer {
+  readonly DOMException?: typeof DOMException;
+  readonly [name: string]: unknown;
+}
+
 // Only writer.ready and writer.closed query V8's kPending bit. Both settle with
 // undefined or reject. They never adopt a thenable.
-export function createWebStreams(core: (id: string) => unknown, process: object, transfer: object) {
+export function createWebStreams(
+  core: (id: string) => unknown,
+  process: object,
+  transfer: WebStreamTransfer,
+) {
   const pending = new P.SafeWeakMap<Promise<unknown>, boolean>();
   const Bytes = Uint8Array;
   const set = Bytes.prototype.set;
@@ -20,7 +30,7 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
         P.ReflectApply(set, new Bytes(to, i, n), [new Bytes(from, j, n)]);
       },
     },
-    messaging: { DOMException },
+    messaging: { DOMException: transfer.DOMException ?? DOMException },
     util: {
       constants: { kPending: 0 },
       getPromiseDetails: (promise: Promise<unknown>) => [pending.has(promise) ? 0 : 1],

@@ -46,6 +46,17 @@
     "abort-signal-timeout-listener-throws": "node",
     "dom-exception-stack": "node",
     "dom-exception-options": "node",
+    "dom-exception-of-a-list": "node",
+    "dom-exception-of-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:10:16) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": null
+    },
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "dom-exception-class": "node",
     "dom-exception-of-a-message": {
       "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
@@ -1118,6 +1129,13 @@
     "abort-signal-timeout-listener-throws": "node",
     "dom-exception-stack": "node",
     "dom-exception-options": "node",
+    "dom-exception-of-a-list": "node",
+    "dom-exception-of-a-worker": "node",
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "dom-exception-class": "node",
     "dom-exception-of-a-message": {
       "stdout": "function [\"DataCloneError\",\"Failed to execute 'postMessage' on 'MessagePort': () => {} could not be cloned.\",true]\ntagged [\"DataCloneError\",\"Cannot clone object of unsupported type.\",true]\n",
@@ -2293,6 +2311,21 @@
     "abort-signal-timeout-listener-throws": "node",
     "dom-exception-stack": "node",
     "dom-exception-options": "node",
+    "dom-exception-of-a-list": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.MessageChannel (not available in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:11:26)\n    at [eval]:1:1903 {\n  feature: 'isolate-host.MessageChannel'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-of-a-worker": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:10:16)\n    at [eval]:1:1035 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
+    "dom-exception-thrown-heir": {
+      "stdout": "",
+      "stderr": "AbortError [DOMException]: mine\n    at new AbortError (<root>/main.js:1:58)\n    at Object.<anonymous> (<root>/main.js:2:7)\n    at [eval]:1:288\n\nNode.js v24.16.0\n",
+      "exitCode": 1
+    },
     "dom-exception-class": {
       "stdout": "new [\"X\",true,true,true,\"string\",\"[object DOMException]\"]\nstructuredClone [\"DataCloneError\",true,true,true,\"string\",\"[object DOMException]\"]\nabort [\"AbortError\",true,true,true,\"string\",\"[object DOMException]\"]\natob [\"InvalidCharacterError\",true,true,true,\"string\",\"[object DOMException]\"]\nmeasure [\"SyntaxError\",true,true,true,\"string\",\"[object DOMException]\"]\nclone [\"X\",true,true]\nclass [\"DOMException\",0,false,20,\"X: m\",\"function\"]\nDOMException [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nconstructor [true,{\"writable\":true,\"enumerable\":false,\"configurable\":true}]\nprototype [true,{\"writable\":false,\"enumerable\":false,\"configurable\":false}]\nfetch [\"NotImplementedError\",false,false,true,\"string\",\"[object Error]\"]\n",
       "stderr": "",
