@@ -55,6 +55,7 @@ export interface ParityCase {
    * Rifty-side keepalive drain cap (default 1 s): how long after its entry ran the program may be
    * held without a moment nothing holds it. Awaits in a row restart it, however slow the machine; a
    * server, a watcher or a timer that stands beside them does not, and such a case raises it.
+   * A timer that arms itself again each time restarts it too: the whole run's bound reds that one.
    */
   readonly drainCapMs?: number;
   /** Optional stdin chunks written to both runtimes after the entry attaches listeners. */
