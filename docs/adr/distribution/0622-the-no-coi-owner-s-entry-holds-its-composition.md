@@ -357,7 +357,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   (`no-coi-shared-memory.spec.ts`). This reverses the 2026-12-26 refusal of a shared helper: the copies
   had drifted (the set and three more fixtures, which keep theirs, never got ADR-0694's
   `SharedArrayBuffer`), and the price, one more module per realm, is the dev server's alone (manager,
-  2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package entries are the next PR.
+  2026-12-28: the launch rule reads bundled graphs, as for zlib and the twin stages). The parts' package
+  entries are the next PR.
   Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
   its runtime chunk wherever the graph has CommonJS, one request ahead of both graphs in every realm,
   and stage totals do not show it. `dist/assets`: `tools/publishing/inline-worker-entry.mjs`, an esbuild
@@ -373,8 +374,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   ebf5556af9 → 37557d0c5e, closures read by names, bytes and the order of each chunk's static imports:
   every package's `dist` and the playground byte-equal but stock's entry (`dist` 1,077 → 1,258 B, its
   map, `dist/assets` 845 → 973 B). Packed `dist` through the bench consumer: entry 1 file, 656 → 732 B,
-  no import; page 8, owner 12, program 16, child 14, SW 1, order as base; Vite 5 the same. Bench
-  `--runs 0`, both routes, memory and OPFS: same files and names at every stage (22 / 52, install 69 /
+  no import; page 8, owner 12, program 16, child 14, SW 1, order as base; under Vite 5 too
+  every closure and its order are base's. Bench `--runs 0`, both routes, memory and OPFS: same files and
+  names (content hashes aside) at every stage (22 / 52, install 69 /
   child 21), npm 0 / 167, each stage +76 B min (+22…28 gzip); `dist` equal to Node's. Set from sources:
   entry 2 files as base, 1,160 → 1,563 B, owner 10, program 11, child 10, order as base (without zlib
   and with the command too); stand report's method, snapshot · memory: 20 / 34 / 11 files (without zlib
