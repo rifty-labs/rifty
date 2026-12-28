@@ -28,7 +28,7 @@ describe('a Worker entry built as one file', () => {
     expect(code).not.toMatch(/^\s*(?:import|export)\b/mu);
     expect(
       [...code.matchAll(/import\(\s*["']([^"']+)["']\s*\)/gu)].map(([, path]) => path),
-    ).toEqual(['./no-coi-toolchain-owner.ts', './no-coi-child-entry.ts']);
+    ).toEqual(['./no-coi-child-entry.ts', './no-coi-toolchain-owner.ts']);
   });
 
   it('throws naming a static input that imports a module', async () => {
