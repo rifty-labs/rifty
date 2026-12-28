@@ -659,7 +659,8 @@ const net = /* @__PURE__ */ (() =>
     isIPv4,
     isIPv6,
     Server,
-    Socket,
+    // A bundler renames a class that names itself in its body; a program sees Node's name.
+    Socket: Object.defineProperty(Socket, 'name', { value: 'Socket', configurable: true }),
     HttpFramedSocket,
   }))();
 export default net;

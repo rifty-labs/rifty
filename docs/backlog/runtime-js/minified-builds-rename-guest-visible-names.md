@@ -68,6 +68,22 @@ identifier minifier's renames, a wrong value and frame type names. Fault class `
 name). Owner: runtime-js. Trigger: a playground or consumer-bundler user reports a renamed name, or
 a production-build lane for the Workbench bundles.
 
+**The published `dist/assets` rename too, with `minifyWhitespace` only** (2026-12-28, COI graph,
+source and published Workers against Node v24.16.0: every builtin export, the objects `http`, `net`
+and `fs` make). esbuild gives a class that names itself in its body an inner name
+(`var Socket = class _Socket {`), and a second binding of one name a digit.
+- Closed, row `published-assets-names`: every exported class (`net.Socket` was `_Socket`,
+  `http.ClientRequest` `ClientRequest2`) and a server's side of a connection (`_ServerSocket`; Node
+  `Socket`).
+- Left, functions with a digit Node's do not have: `fs.{fstat,ftruncate,futimes,open,read,readFile,write,writeFile}`,
+  `stream.{addAbortSignal,compose,getDefaultHighWaterMark,setDefaultHighWaterMark,isDisturbed,isErrored,isReadable,isWritable,pipeline}`,
+  `stream.promises.{finished,pipeline}`, `http.createServer`, `crypto.randomFill`,
+  `diagnostics_channel.channel`, `url.pathToFileURL`, `process.setSourceMapsEnabled`,
+  `path.{basename,dirname,format,isAbsolute,parse}`, `os.{uptime,version}`. The digits move with any
+  new binding, in stack frames too.
+- `keepNames` for this graph adds an import to the kernel's start file, which
+  `buildPublishedWorkerGraphs` refuses ("The kernel Worker starts with more than its start file").
+
 ## Question
 
 Where should the name come from? One option: the source carries it on every public builtin, as
