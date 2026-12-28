@@ -457,6 +457,60 @@ T('jobs', async () => {
   // A function that returns its own promise, wherever the `return` is, and the job it fails in.
   store('of-itself-overruled', ITSELF),
   file('rejection-itself-without-a-store', `const T = (_, fn) => fn();\n${ITSELF}`),
+  // Another run asks, in the job where the engine would have.
+  store(
+    'of-itself-asked',
+    `const forms = {
+  plain: (own) => async () => { await 0; return own(); },
+  finally: (own) => async () => { await 0; try { return own(); } finally {} },
+  loop: (own) => async () => { await 0; for (const x of [1]) return own(); },
+  'no then': (_, asked) => async () => { await 0; return asked; },
+};
+const fails = (name) => () => { throw new Error(name); };
+for (const name in forms) for (let turns = 0; turns < 5; turns++) setImmediate(() => {
+  const { then } = Promise.prototype, asked = Object.assign(Promise.resolve(), { then: undefined });
+  const p = T('A', () => { const p = forms[name](() => p, asked)(); return p; }), own = name === 'no then' ? asked : p;
+  T('B', async () => {
+    for (let i = 0; i < turns; i++) await 0;
+    N(name + turns, then.call(own, fails(name), fails(name)));
+    N(name + turns + ' bound', then.call(own, fails(name).bind(null), fails(name).bind(null)));
+    if (als.getStore() !== 'B') console.log(name, turns, 'left with', als.getStore());
+    await 0;
+    if (als.getStore() !== 'B') console.log(name, turns, 'goes on with', als.getStore());
+  });
+});
+`,
+    NAMED,
+  ),
+  // The function ends by a disposer the engine waits for.
+  store(
+    'after-await-using',
+    `const fails = async () => { throw new Error('new'); };
+N('returned', T('returned', async () => { await using a = null; return fails(); }));
+N('returned late', T('returned late', async () => { await using a = { async [Symbol.asyncDispose]() { await 0; } }; await 0; return fails(); }));
+N('thrown', T('thrown', async () => { await using a = null; throw new Error('new'); }));
+N('in a block', T('in a block', async () => { { await using a = null; return fails(); } }));
+`,
+    NAMED,
+  ),
+  // `await using a = X, b = Y`: disposed of as in Node, with `a` alone where `Y` throws.
+  store(
+    'after-await-using-several',
+    `const fails = async () => { throw new Error('new'); }, said = [];
+const d = (name) => ({ async [Symbol.asyncDispose]() { said.push(name); await 0; said.push(name); } });
+const Y = () => { throw new Error('Y'); };
+N('returned', T('returned', async () => { await using a = d('a'), b = d('b'); return fails(); }));
+N('thrown', T('thrown', async () => { await using a = d('a'), b = d('b') // ,
+  , /* , */ c = d('c');
+  await 0; throw new Error('new'); }));
+N('its own', T('its own', async () => { await using a = d('a'), b = Y(), c = d('c'); }));
+N('no disposer', T('no disposer', async () => { await using a = d('a'), b = {}; }));
+N('waits for another', T('waits for another', async () => { await using a = d('a'), b = d('b'); await T('another', fails); }));
+T('goes on', async () => { { await using a = d('a'), b = d('b'); await 0; } said.push(als.getStore()); });
+process.on('exit', () => console.log(said.join(' ')));
+`,
+    NAMED,
+  ),
   // The jobs around a returned promise, with a store: as many as the engine's.
   file(
     'rejection-return-in-order',
@@ -533,6 +587,38 @@ T('worker', async () => { await 0; for (const { resolve, reject } of jobs) try {
     `N('entered', T('entered', async () => { try { return Promise.reject(new Error('x')); } finally { als.enterWith('by finally'); } }));
 const own = T('own', async () => { await 0; return own; });
 T('asks', () => own.catch(() => { own.then(() => {}, () => console.log('asks', als.getStore())); }));
+`,
+    NAMED,
+  ),
+  // Declared: a function returned its own promise, and another run wraps that in the job right after.
+  store(
+    'of-itself-wrapped',
+    `for (let turns = 0; turns < 5; turns++) setImmediate(() => {
+  const own = T('A', async () => { await 0; return own; });
+  T('B', async () => {
+    for (let i = 0; i < turns; i++) await 0;
+    const wrapped = new Promise((resolve, reject) => own.then(resolve, reject));
+    N('after ' + turns, wrapped.then());
+    if (als.getStore() !== 'B') console.log(turns, 'goes on with', als.getStore());
+  });
+});
+`,
+    NAMED,
+  ),
+  // Declared: no insertion fits into `two names` and `head`. Whose a reason is nothing tells from there on.
+  store(
+    'beside-a-function-left-alone',
+    `const fails = async () => { throw new Error('new'); };
+N('before', T('before', fails));
+setTimeout(() => {
+  N('two names', T('two names', async () => {
+    function one() {} function one() {}
+    await T('inner', fails);
+  }));
+  N('its reject', T('its reject', () => Promise.reject(new Error('new'))));
+});
+setTimeout(() => N('head', T('head', async () => { for (await using a = null; ;) break; throw new Error('new'); })), 5);
+setTimeout(() => N('later', T('later', fails)), 10);
 `,
     NAMED,
   ),

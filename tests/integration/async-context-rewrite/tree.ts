@@ -30,15 +30,20 @@ const marker = (node: Tree | undefined): string | undefined => {
     ? String(field(member, 'property').name)
     : undefined;
 };
-/** `ªc.d(e);`, `ªc.z(ªq);` */
-const caught = (node: Tree, name = 'd'): boolean => {
+/** `ªc.d(e);` */
+const caught = (node: Tree): boolean => {
   const call = node.type === 'ExpressionStatement' ? field(node, 'expression') : undefined;
   if (call?.type !== 'CallExpression') return false;
   const { object, property } = field(call, 'callee') as unknown as {
     object?: Tree;
     property?: Tree;
   };
-  return /^ª+c$/.test(String(object?.name)) && property?.name === name;
+  return /^ª+c$/.test(String(object?.name)) && property?.name === 'd';
+};
+/** `ªc.q=…;` */
+const gives = (node: Tree): boolean => {
+  const set = node.type === 'ExpressionStatement' ? field(node, 'expression') : undefined;
+  return set?.type === 'AssignmentExpression' && marker({ ...node, expression: set.left }) === 'q';
 };
 const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
@@ -74,16 +79,28 @@ function guarded(node: Tree | undefined, name: string): Tree[] | undefined {
     : undefined;
 }
 
+/** `ª.u;` */
+const blind = (node: Tree): boolean =>
+  node.type === 'ExpressionStatement' && helper(field(node, 'expression')) === 'u';
+/** `await using a = X, b = Y` is a statement each. */
+const each = (node: Tree): Tree[] =>
+  node.kind === 'await using'
+    ? (node.declarations as Tree[]).map((one) => ({ ...node, declarations: [one] }))
+    : [node];
+
 function statements(list: readonly Tree[]): Tree[] {
-  const kept = list.filter(
-    (node) =>
-      node.type !== 'EmptyStatement' &&
-      marker(node) !== 'r' &&
-      marker(node) !== 'b' &&
-      !caught(node) &&
-      !caught(node, 'z') &&
-      !declares(node, /^ª+(?:g\d+|q)$/),
-  );
+  const kept = list
+    .flatMap(each)
+    .filter(
+      (node) =>
+        node.type !== 'EmptyStatement' &&
+        marker(node) !== 'r' &&
+        marker(node) !== 'b' &&
+        !caught(node) &&
+        !gives(node) &&
+        !blind(node) &&
+        !declares(node, /^ª+(?:g\d+|q)$/),
+    );
   const state = kept.findIndex((node) => declares(node, /^ª+c$/));
   // The state, then the guard to the end of the body, or it is no insertion.
   const held = state === kept.length - 2 ? guarded(kept[state + 1], 'x') : undefined;

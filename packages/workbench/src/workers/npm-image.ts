@@ -7,8 +7,8 @@ import { sha256Identity } from '../glue/dep-snapshot.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 export { assertFreshSandbox } from './install-claim-guard.ts';
 
-const decodedSize = 13_103_214;
-const digest = 'sha256:663147edd86c25f1ffc254f14047386fdadc1cc651dfa250b8ea5e47bca51371';
+const decodedSize = 13_103_236;
+const digest = 'sha256:44654ad0186ca135cdf373005fbcbe5fca5971ac4a7199fc09850598c07b1251';
 const label = 'npm 11.21.3 image';
 
 const BIN = '/usr/local/bin';

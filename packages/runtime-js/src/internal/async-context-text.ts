@@ -26,9 +26,11 @@ const INSERTED = new RegExp(
     `${RECOVER};`,
     '\\(ªe\\/\\*ª\\*\\/\\)',
     'ªc\\.d\\([^)]*\\);',
-    'const ªq=ªc\\.u;',
-    ';ªc\\.z\\(ªq\\);',
-    `;using ${GUARD};`,
+    '(?:const ªq=ªc\\.q;)?ªc\\.q=void 0;',
+    ';ªc\\.q=ªq;',
+    `;using ${GUARD};(?:\\/\\*ª(,)\\*\\/)?`,
+    'await using \\/\\*ª\\*\\/',
+    ';?ª\\.u;',
     `\\{(?:${STATE}|${THROWS})return\\/\\*ª\\*\\/\\(`,
     `\\)\\/\\*ª\\*\\/${LEAVE}\\}`,
     LEAVE,
@@ -46,7 +48,7 @@ const { replace, includes } = String.prototype;
 /** A function's own text back. */
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
-  return apply(replace, text, [INSERTED, '$1']) as string;
+  return apply(replace, text, [INSERTED, '$1$2']) as string;
 }
 
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;

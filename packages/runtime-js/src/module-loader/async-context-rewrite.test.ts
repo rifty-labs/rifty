@@ -16,6 +16,8 @@ const FORMS: Record<string, string> = {
     'async function f(p, q) { try { await 0; return p } finally { if (q) return } } async (p) => { while (1) try { await 0; return p } finally { try { return p } finally { p() } break } }',
   'returns an iterator or a disposer may overrule':
     'async (p) => { await 0; try { for (const x of p) return x } catch {} try { using y = p; return y } catch ({ a }) { a } finally { p() // a\n} try { return p } catch (e) {} finally { } }; async(p)=>{try{return p}catch{f()}finally{f()}await 1}',
+  "a catch's name of the rewrite's letter":
+    'async (p) => { try { await p } catch (ª) { ª } try { return p } catch (ªq) { ªq } finally { p() } }',
   'returns, minified':
     'async function f(){return(1)}async function g(){await 1;return(a)}async()=>(await 1,a);async()=>{return(await 1)};async()=>(1);x={async m(){return[1]},async n(){return`1`},async o(){return/1/},async*p(){return(1)}};async()=>{return/*a*/(1);}',
   'catch without a name, empty but for a comment':
@@ -24,6 +26,8 @@ const FORMS: Record<string, string> = {
     'async function f(x) { l: for await (const a of x) if (a) continue l; for await (a of x); }',
   'async generator': 'async function* f(x) { const a = yield; yield x; yield* x; return x }',
   'await using': 'async function f(x) { { await using a = x; a } await using b = x; }',
+  'await using, several':
+    'async (x) => { await using a = x, b = (x) , c = x } /* , */; async(x)=>{{await using a=x,b=x;a}};async (x) => {\n  await using a = x /* , */, // ,\n    b = x // ,\n    , /* , */ c = x\n  a }',
   'its names in the source': 'async function f(ª, ªª) { const ªc = "1ª"; await ªc; return ª }',
   'for await, sequence, yield* call':
     'async function* f(x) { for await (const a of (1, x)); yield* (1, x); yield* x.y("\\""); for await (await using a of x) a; for (await using a of x) { } }',
@@ -53,14 +57,31 @@ describe('the async context rewrite', () => {
     },
   );
 
-  it('leaves alone text without a suspension, that does not parse, or that V8 crashes on', () => {
-    for (const source of [
-      'function f() { return 1 }',
-      '// await',
-      'async function f( {',
-      'async function f(x) { await x; { for (await using a = x; ;) break } }',
-    ])
+  it("runs a catch whose name has the rewrite's letter", async () => {
+    const names = ['ª', 'ªe', 'ªc', 'ªq'];
+    for (const name of names) {
+      const source = `(async () => { try { await 0; throw 1 } catch (${name}) { return ${name} } finally { 1 } })()`;
+      expect(await new Function(`return ${rewriteScript(source).source}`)()).toBe(1);
+    }
+  });
+
+  it('leaves alone text without a suspension, or that does not parse', () => {
+    for (const source of ['function f() { return 1 }', '// await', 'async function f( {'])
       expect(rewriteScript(source)).toEqual({ source, shifts: [] });
+  });
+
+  it('says of a body it leaves alone that it runs', () => {
+    for (const body of [
+      'await x; { for (await using a = x; ;) break }',
+      'await x; function g() {} function g() {}',
+      "'use strict'; for (await using a = x, b = x; ;) break",
+    ]) {
+      const source = `async function f(x) {${body}}`;
+      const { source: rewritten } = rewriteScript(source);
+      expect(rewritten.replace(/;?ª\.u;/, '')).toBe(source);
+      expect(rewritten).not.toBe(source);
+      expect(withoutInsertions(rewritten)).toBe(source);
+    }
   });
 
   it('adds one global, not enumerable; a source holding its name gets a longer one', () => {

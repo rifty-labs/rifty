@@ -96,6 +96,8 @@ const read = async (at) => {
   for await (const step of generator(at)) say('for await');
   await new Promise((resolve) => setTimeout(() => { say('timer'); resolve(); }));
 };
+process.on('unhandledRejection', (e) => console.log(e.message, als.getStore()));
+als.run('C', async () => { throw new Error('rejected'); });
 read('before').then(() => als.run('B', read, 'in')).then(() => read('after'));
 `;
 /** What a program puts over the wrappers its `AsyncLocalStorage` made, and leaves there. */
@@ -252,6 +254,8 @@ als.enterWith('A');
 globalThis.pendingOfA = new Promise(() => {});
 pendingOfA.then(() => {});
 setInterval(() => {}, 5).unref();
+// Whose a rejection is nothing tells after this call: until the program ends.
+(async () => { function twice() {} function twice() {} })();
 console.log(als.getStore());
 `,
   'als-reads.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');\n${ALS_READS}`,

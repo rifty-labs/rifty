@@ -42,6 +42,9 @@ export interface AsyncContextCell {
   readonly q: typeof Given;
   readonly a: typeof Resumed;
   readonly i: typeof iterate;
+  /** A function the rewrite left alone ran: whose a reason is it cannot tell, until the program ends. */
+  blind: boolean;
+  readonly u: undefined;
   /** What an async function that never suspends threw. */
   readonly o: typeof rejects;
   /** `PromisePrototypeThen` of Node's own modules (`tools/publishing/async-context.mjs`). */
@@ -65,6 +68,9 @@ const SymbolIterator = primordials.SymbolIterator as symbol;
 const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
+const getOwnPropertyDescriptor =
+  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
+const functionToString = primordials.FunctionPrototypeToString;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
 
 /**
@@ -86,7 +92,7 @@ class State {
   f: object | null | 0 | undefined = undefined;
   /** What it awaits, until that is fulfilled or its reason was seen. `null`: it was, and is thrown on. */
   v: unknown = undefined;
-  /** The promise it returns, while nothing overruled that. */
+  /** The promise it returns, while nothing overruled that: the rewritten text sets it too. */
   q: object | undefined = undefined;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
@@ -112,17 +118,6 @@ class State {
     if (cell.active && this.v) handled(reason, this.v);
     this.v = undefined;
     this.q = undefined;
-  }
-  /** A `finally` begins: it may overrule a `return`. */
-  get u(): object | undefined {
-    recover(this);
-    const { q } = this;
-    this.q = undefined;
-    return q;
-  }
-  /** It ended by itself: the `return` stands. */
-  z(q: object | undefined): void {
-    this.q = q;
   }
   /** A `try` that may suspend, or a `for await` body, threw: told before the function goes on. */
   t(reason: unknown): unknown {
@@ -204,7 +199,10 @@ function suspend(state: State): void {
 }
 
 function leave(state: State): void {
-  if (state.q !== undefined) returns(state.q, cell.c);
+  if (state.q !== undefined) {
+    recover(state); // an `await using` of the body's was the last
+    returns(state.q, cell.c);
+  }
   if (state.f !== undefined && cell.n === 0) cell.c = null;
 }
 
@@ -389,10 +387,15 @@ if (holder.ª === undefined) {
         room();
         return iterate;
       },
+      get u() {
+        cell.blind = true;
+        return undefined;
+      },
     },
     c: null,
     active: false,
     evals: false,
+    blind: false,
     id: 1,
     n: 0,
     s: State,
@@ -406,7 +409,7 @@ if (holder.ª === undefined) {
         this.ª = text;
       }
     },
-  } satisfies Omit<AsyncContextCell, 'w' | 'q' | 'i'> & {
+  } satisfies Omit<AsyncContextCell, 'w' | 'q' | 'i' | 'u'> & {
     __proto__: object;
   } as unknown as AsyncContextCell;
   // Defined before any program runs: a slot one added that cannot go would cost no-COI its Worker.
@@ -467,7 +470,9 @@ const warm = (): void => {
   const walked = cell.i(own, '', state) as Record<symbol, () => { next: () => unknown }>;
   const { next } = (walked[SymbolIterator] as () => { next: () => unknown })();
   next();
-  new Resumed([state.r, state.p, state.k, state.x], state);
+  new Resumed([state.r, state.p, state.k, state.d(undefined)], state);
+  new cell.q(new NativePromise(() => {}), state);
+  new Resumed(state.x, state);
 };
 warm();
 
@@ -555,7 +560,7 @@ export function rejectionFrame(promise: unknown, reason: unknown): object | null
   if (frame !== undefined) return frame;
   // Who takes it from here on took none of those left. The isolate host gives no promise.
   if (isPromise(promise)) rejected.set(promise, null);
-  return told(reason);
+  return cell.blind ? undefined : told(reason);
 }
 
 /** A reaction runs in a job of its own; what it returns is resolved there (`inFrame`). */
@@ -602,14 +607,18 @@ function returns(p: object, f: object | null): void {
   });
 }
 
-/** The engine's own call for such a promise: the function's is rejected with it. */
+/** A function the engine made to settle a promise with: a program has one of `new Promise` alone. */
+const isEngines = (fn: unknown): fn is Callback =>
+  typeof fn === 'function' &&
+  functionToString(fn) === 'function () { [native code] }' &&
+  getOwnPropertyDescriptor(fn, 'name')?.value === ''; // a bound one has a name
+
+/**
+ * The engine's own call for such a promise: the function's is rejected with it. There is none for the
+ * function's own promise, or one without a `then`: the job is another's then.
+ */
 function adopted(then: Callback, promise: unknown, resolve: unknown, reject: unknown): unknown {
-  if (
-    adopts === undefined ||
-    adopts.p !== promise ||
-    typeof resolve !== 'function' ||
-    typeof reject !== 'function'
-  )
+  if (adopts === undefined || adopts.p !== promise || !isEngines(resolve) || !isEngines(reject))
     return;
   cell.c = adopts.f;
   adopts = undefined;

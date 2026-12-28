@@ -997,6 +997,19 @@
       "stdout": "asks own\nentered: entered\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "rejection-store-of-itself-asked": "node",
+    "rejection-store-after-await-using": "node",
+    "rejection-store-after-await-using-several": "node",
+    "rejection-store-of-itself-wrapped": {
+      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-beside-a-function-left-alone": {
+      "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
+      "stderr": "",
+      "exitCode": 0
     }
   },
   "COI": {
@@ -2114,6 +2127,19 @@
     "rejection-store-of-new-errors": "node",
     "rejection-store-of-a-return-after-it": {
       "stdout": "asks own\nentered: entered\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself-asked": "node",
+    "rejection-store-after-await-using": "node",
+    "rejection-store-after-await-using-several": "node",
+    "rejection-store-of-itself-wrapped": {
+      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-beside-a-function-left-alone": {
+      "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
       "stderr": "",
       "exitCode": 0
     }
@@ -3252,6 +3278,19 @@
     },
     "rejection-store-of-a-return-after-it": {
       "stdout": "asks own\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-of-itself-asked": "node",
+    "rejection-store-after-await-using": "node",
+    "rejection-store-after-await-using-several": "node",
+    "rejection-store-of-itself-wrapped": {
+      "stdout": "2 goes on with undefined\nafter 0: B\nafter 1: B\nafter 2: undefined\nafter 3: B\nafter 4: B\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "rejection-store-beside-a-function-left-alone": {
+      "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
       "stderr": "",
       "exitCode": 0
     }

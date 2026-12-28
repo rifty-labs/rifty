@@ -16,15 +16,20 @@
 //                  try {…}catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
 //   try {…} catch … finally {…}
 //                  try{ /*ª*/try {…} catch …}/*ª*/catch(ªe){throw ªc.t(ªe)} finally {ªc.r;…}
-//                  `finally {const ªq=ªc.u;…;ªc.z(ªq);}` after a `return X`
+//                  after a `return X`, `finally {const ªq=ªc.q;ªc.q=void 0;…;ªc.q=ªq;}`, `catch (e) {ªc.q=void 0;…}`
 //   for await (a of X) S
 //                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
 //                    {/*ª*/ªc.b;try{S}catch(ªe){throw ªc.t(ªe)}finally{ªc.p}}ªc.b}/*ª*/finally{ªc.r}}
 //   {await using a = X; …}
 //                  { /*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
+//   await using a = X, b = Y
+//                  await using a = X;using ªg0=ªc.k;/*ª,*/ await using /*ª*/b = Y
+//                  one job more at the block's end where `Y` is `null`: the engine waits before each `using`
 //   the body       const ªc=new ª.s;try{/*ª*/…}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}
 //                  `ª.g` in an async generator
 //                  try{/*ª*/…}catch(ªe){throw ª.o(ªe)}       of an async function that never suspends
+//   a body none of it fits into (`unfit`)
+//                  ª.u;…                                      no rejection is told by its reason from then on
 //   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the
@@ -144,15 +149,14 @@ interface Scope {
   readonly returns?: (() => void)[];
   /** A `return` in here gives a value: a `finally`, an iterator or a disposer may overrule it. */
   gives?: boolean;
-  /** Its body cannot be a block: not rewritten, so it loses the store. */
+  /** Its body cannot be a block: not rewritten but for {@link BLIND}, so it loses the store. */
   readonly skipped?: boolean;
 }
 
 /**
  * A body no block can hold. A top-level function shares its name with a `var`, a parameter, another
  * function (in a block too: Annex B) or what `eval` may declare. Or a place the engine suspends in that takes
- * no insertion: `await using a = x, b = y`, where `y` throws, and `for (await using a = x;;)`, some of
- * which crash V8 13.6.
+ * no insertion: `for (await using a = x;;)`, some of which crash V8 13.6.
  */
 function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[] = []): boolean {
   const names = new Set<string>();
@@ -189,7 +193,6 @@ function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[]
       return true;
     if (node.type === 'VariableDeclaration') {
       const all = node.declarations as Node[];
-      if (node.kind === 'await using' && all.length > 1) return true;
       if (node.kind === 'var' && all.some((d) => binds(d.id as Node))) return true;
     }
     if (names.size > 0 && node.type === 'CallExpression') {
@@ -259,12 +262,18 @@ function neverThenable(node: Node | null | undefined): boolean {
 
 function arrowEnd(node: Node, source: string): number {
   const params = node.params as Node[];
-  let at = params.length > 0 ? (params[params.length - 1] as Node).end : node.start;
+  const at = params.length > 0 ? (params[params.length - 1] as Node).end : node.start;
+  return after(at, '=>', source) + 2;
+}
+
+/** Where `token` is from `at` on, past the comments. */
+function after(start: number, token: string, source: string): number {
+  let at = start;
   for (;;) {
     if (source.startsWith('/*', at)) at = source.indexOf('*/', at + 2) + 2;
     else if (source.startsWith('//', at)) {
       while (!/[\n\r\u2028\u2029]/.test(source[at] as string)) at++;
-    } else if (source.startsWith('=>', at)) return at + 2;
+    } else if (source.startsWith(token, at)) return at;
     else at++;
   }
 }
@@ -283,25 +292,32 @@ const CLOSE = '}catch(ªe){throw ªc.o(ªe)}finally{ªc.x}';
 /** Around an async function's that does not: only what it throws is told. */
 const THROWS = 'try{/*ª*/';
 const THROWN = '}catch(ªe){throw ª.o(ªe)}';
+/** What rejects in a body that is left alone is not seen. */
+const BLIND = 'ª.u;';
 // Around a block. The space tells it, after a `try`, from the opening of a function's own.
 const HOLD = '{ /*ª*/try';
 /** What a `try` that may suspend threw, where nothing names it before the function goes on. */
 const TELL = 'catch(ªe){throw ªc.t(ªe)}';
+/** What a `return` gives is overruled by the `catch` of a throw after it. No calls in these: the stack may be full. */
+const DROP = 'ªc.q=void 0;';
 /** Around a `finally` after a `return`: what that gives stands if the block ends by itself. */
-const TAKE = 'const ªq=ªc.u;';
-const GIVE = ';ªc.z(ªq);';
+const TAKE = `const ªq=ªc.q;${DROP}`;
+const GIVE = ';ªc.q=ªq;';
 /** Not the property `ª` of a helper's instance. */
 const NAME = /(?<!\.)\u00AA/g;
 
-function marked(source: string, wraps: readonly EsmWrap[], topLevel: boolean): AsyncContextRewrite {
+function marked(
+  source: string,
+  wraps: readonly EsmWrap[],
+  topLevel: AsyncContextRewrite['topLevel'],
+): AsyncContextRewrite {
   const own = wraps.filter((w) => w.open !== '' || w.close !== '');
-  if (own.length === 0) return { wraps: own, topLevel: undefined };
   const mark = markOf(source);
-  if (mark === 'ª') return { wraps: own, topLevel: topLevel ? [OPEN, CLOSE] : undefined };
+  if (mark === 'ª') return { wraps: own, topLevel };
   const named = (text: string) => text.replace(NAME, mark);
   return {
     wraps: own.map((w) => ({ ...w, open: named(w.open), close: named(w.close) })),
-    topLevel: topLevel ? [named(OPEN), named(CLOSE)] : undefined,
+    topLevel: topLevel && [named(topLevel[0]), named(topLevel[1])],
   };
 }
 
@@ -328,7 +344,11 @@ export function collectAsyncContextWraps(
   /** Where the last bare `yield` ends. */
   let bare = -1;
   walk(suspending, top);
-  return marked(source, wraps, top.suspends);
+  return marked(
+    source,
+    wraps,
+    top.skipped ? [BLIND, ''] : top.suspends ? [OPEN, CLOSE] : undefined,
+  );
 
   function func(node: Node): void {
     const body = node.body as Node;
@@ -367,7 +387,14 @@ export function collectAsyncContextWraps(
     wraps.push({ start: body.start, end: body.end, open: '', close: '' });
     walk(block ? statements : body, scope);
     if (scope.suspends) for (const insert of scope.returns ?? []) insert();
-    if (scope.suspends || (scope.async && start < body.end - 1)) {
+    if (skipped)
+      wraps[at] = {
+        start,
+        end: body.end - 1,
+        open: `${start === body.start + 1 ? '' : ';'}${BLIND}`,
+        close: '',
+      };
+    else if (scope.suspends || (scope.async && start < body.end - 1)) {
       const open = !scope.suspends ? THROWS : scope.generator ? GENERATOR_OPEN : OPEN;
       wraps[at] = {
         start,
@@ -475,26 +502,26 @@ export function collectAsyncContextWraps(
         wraps.push(none, none);
         walk(block, scope);
         const inBlock = scope.suspends;
-        const place = (now: boolean, insert: EsmWrap, at = wraps.length): void => {
-          if (now) wraps[at] = insert;
-          else {
-            wraps[at] = none;
+        const place = (insert: EsmWrap): void => {
+          const at = wraps.length;
+          wraps.push(scope.suspends ? insert : none);
+          if (!scope.suspends)
             scope.returns?.push(() => {
               wraps[at] = insert;
             });
-          }
         };
         if (handler) {
           walk(handler.param, scope);
           const body = handler.body as Node;
           const param = handler.param as Node | null;
-          if (inBlock || scope.gives) {
-            if (param === null)
-              place(inBlock, { start: body.start, end: body.end, open: '(ªe/*ª*/)', close: '' });
-            const name = param === null ? 'ªe' : param.type === 'Identifier' && param.name;
-            if (!name) place(inBlock, { ...none, open: HOLD, close: `${TELL}}` }, at + 1);
-            place(inBlock, entered(body, name ? `ªc.d(${name});` : `${RECOVER};`));
-          }
+          if (inBlock) {
+            if (param === null) wrap(body.start, body.end, '(ªe/*ª*/)', '');
+            const own = param?.type === 'Identifier' ? (param.name as string) : '';
+            // One with the rewrite's letter would be renamed with its own.
+            const name = param === null ? 'ªe' : own.includes('ª') ? '' : own;
+            if (!name) wraps[at + 1] = { ...none, open: HOLD, close: `${TELL}}` };
+            wraps.push(entered(body, name ? `ªc.d(${name});` : `${RECOVER};`));
+          } else if (scope.gives) place(entered(body, DROP));
           walk(body, scope);
         }
         if (finalizer) {
@@ -504,9 +531,10 @@ export function collectAsyncContextWraps(
               : { ...none, close: TELL };
           }
           // What it overrules by a jump of its own is not given back at its end.
+          const recover = scope.suspends ? `${RECOVER};` : '';
           if (scope.gives && (finalizer.body as Node[]).length > 0)
-            place(scope.suspends, { ...entered(finalizer, TAKE), close: GIVE });
-          else if (scope.suspends) place(true, entered(finalizer, `${RECOVER};`));
+            place({ ...entered(finalizer, recover + TAKE), close: GIVE });
+          else if (recover) wraps.push(entered(finalizer, recover));
           walk(finalizer, scope);
         }
         scope.suspends ||= outer;
@@ -521,6 +549,15 @@ export function collectAsyncContextWraps(
         // Suspends where its block ends, however it is left.
         if (node.kind === 'await using' && !scope.skipped) {
           suspend(scope);
+          // A statement each: what `Y` throws comes with `a` to dispose of. No line ends after `using`.
+          const [first, ...more] = node.declarations as [Node, ...Node[]];
+          let { end } = first;
+          for (const next of more) {
+            const comma = after(end, ',', source);
+            wrap(comma, comma + 1, `;using ${guarded()};/*ª`, '*/');
+            wrap(next.start, next.end, 'await using /*ª*/', '');
+            end = next.end;
+          }
           wrap(node.start, node.end, '', `;using ${guarded()};`);
         }
         if (node === head) break;

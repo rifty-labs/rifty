@@ -56,10 +56,11 @@ Limits of the rewrite:
 - a thenable in the array of a `for await`; the disposer of an `await using` once the function has
   resumed, of an `AsyncDisposableStack` after one that suspends, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
   an `await` or a call in a destructuring default of a `for await` head or `catch` parameter;
-- an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some) or an
-  `await using a = x, b = y` (a throw in `y` suspends inside the declaration);
+- an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some);
 - an async function whose top-level function shares its name with a `var`, parameter or function, one in
-  a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one;
+  a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one. After a call of it or of the one above, no async function's rejection
+  has a store until the program ends;
+- `await using b = null` after another in one block: one promise job more at its end;
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
 - a `vm` context of the QuickJS engine, after an `await`;

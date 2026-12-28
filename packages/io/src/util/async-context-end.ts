@@ -31,7 +31,7 @@ const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
  * back as they are now. `false`: one cannot go back, the realm has to go.
  */
 export function captureAsyncContext(): () => boolean {
-  const { active } = cell;
+  const { active, blind } = cell;
   const slots: (PropertyDescriptor | undefined)[] = [];
   for (let i = 0; i < WRAPPED.length; i++) {
     const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
@@ -40,6 +40,7 @@ export function captureAsyncContext(): () => boolean {
     defineProperty(slots, i, { __proto__: null, value: slot } as PropertyDescriptor);
   }
   return () => {
+    cell.blind = blind;
     if (active || !cell.active || cell.evals) return true;
     cell.active = false;
     let back = true;
