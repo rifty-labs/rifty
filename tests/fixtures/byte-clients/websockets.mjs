@@ -56,18 +56,14 @@ const opened = [
   '\r\n',
 ].join('\r\n');
 const refused = 'HTTP/1.1 401 No\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nno';
-const frame = Buffer.from([0x81, 0x81, 1, 2, 3, 4, 64]);
 const message = Buffer.from([0x81, 1, 65]);
-/** What the server does with the handshake, what the client writes, whether it reads at once. */
-const byHand = (answer, bytes, reads) =>
+/** What the server does with the handshake, whether the client reads at once. */
+const byHand = (answer, reads) =>
   new Promise((done) => {
     const seen = [];
     let got = '';
-    const own = createServer().on('upgrade', (_req, peer, rest) => {
-      answer(
-        peer.on('error', () => {}),
-        rest,
-      );
+    const own = createServer().on('upgrade', (_req, peer) => {
+      answer(peer.on('error', () => {}));
     });
     own.listen(0, '127.0.0.1', () => {
       const client = net.connect(own.address().port, '127.0.0.1');
@@ -80,7 +76,7 @@ const byHand = (answer, bytes, reads) =>
         const [answer, rest] = got.split('\r\n\r\n');
         done([...seen, answer.split('\r\n')[0], Buffer.from(rest, 'latin1').toString('hex')]);
       });
-      client.write(bytes);
+      client.write(head);
       if (reads) return;
       client.pause();
       setTimeout(() => {
@@ -90,21 +86,15 @@ const byHand = (answer, bytes, reads) =>
     });
   });
 const burst = (peer) => peer.end(Buffer.concat([Buffer.from(opened), message]));
-const hears = (peer, rest) => {
-  peer.write(opened);
-  if (rest.length > 0) peer.end(message);
-  else peer.once('data', () => peer.end(message));
-};
 const refuses = (peer) => {
   peer.write(refused);
   setTimeout(() => peer.end(), 30);
 };
 for (const [name, ...row] of [
-  ['a burst', burst, head, true],
-  ['a burst, paused', burst, head, false],
-  ['a frame behind the handshake', hears, Buffer.concat([Buffer.from(head), frame]), true],
-  ['a refusal, the end later', refuses, head, true],
-  ['a refusal, paused', refuses, head, false],
+  ['a burst', burst, true],
+  ['a burst, paused', burst, false],
+  ['a refusal, the end later', refuses, true],
+  ['a refusal, paused', refuses, false],
 ])
   console.log(`${name}:`, ...(await byHand(...row)));
 process.exit();

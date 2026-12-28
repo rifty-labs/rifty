@@ -220,9 +220,15 @@ export function createConnect({
     });
   }
 
-  /** `net.js` `_getpeername` and `_getsockname`: of whoever has the handle; the peer's outlives it. */
+  /**
+   * `net.js` `_getpeername` and `_getsockname`: of whoever has the handle; the peer's outlives it, its own
+   * is asked once before the connection and once after.
+   */
   function addresses(socket: Socket): void {
     let known: Address | undefined;
+    let mine: Address | undefined;
+    let early: unknown;
+    const platform = socket._handle?.getsockname;
     const peer = (): Address => {
       const to = socket._handle;
       if (known || !to?.getpeername || socket.connecting) return known ?? {};
@@ -231,9 +237,13 @@ export function createConnect({
       return into;
     };
     const local = (): Address => {
-      const into: Address = {};
-      socket._handle?.getsockname?.(into);
-      return into;
+      const to = socket._handle;
+      if (!to?.getsockname) return {};
+      if (mine && early === socket.connecting) return mine;
+      early = socket.connecting;
+      mine = {};
+      to.getsockname(mine);
+      return mine;
     };
     const { address } = socket;
     for (const [side, ask] of Object.entries({ remote: peer, local }))
@@ -246,7 +256,11 @@ export function createConnect({
     Object.defineProperty(socket, 'address', {
       configurable: true,
       writable: true,
-      value: () => (local().address === undefined ? (address as Run).call(socket) : local()),
+      // The platform's refuses where the page tells none.
+      value: () => {
+        const to = socket._handle;
+        return to && to.getsockname !== platform ? local() : (address as Run).call(socket);
+      },
     });
   }
 
@@ -304,6 +318,8 @@ export function createConnect({
       });
     };
     socket.connecting = true;
+    // Whoever takes the handle reads what the program wrote.
+    (socket._writableState as { decodeStrings: boolean }).decodeStrings = false;
     addresses(socket);
     if (tls) secure(socket, handle, tls as Options);
     // Over a handle taken from another socket, that one's.

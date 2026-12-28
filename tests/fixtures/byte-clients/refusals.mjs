@@ -43,30 +43,44 @@ await failed('expect', net.connect(port).end(asks));
 await failed('dot path', net.connect(port).end(request.replace('/', '/a/../b')));
 await failed('half', net.connect(port).end(request.slice(0, -2)));
 
-// What a refused WebSocket handshake leaves behind: for its server's socket, never for its 'request'.
+// Behind a WebSocket handshake nothing goes out before the 101, nor after a refusal.
 let asked = 0;
 const refuses = createServer(() => asked++).on('upgrade', (_req, peer) => {
   peer.on('error', () => {});
   setTimeout(() => peer.write('HTTP/1.1 401 No\r\nContent-Length: 0\r\n\r\n'), 20);
 });
-await new Promise((resolve) => refuses.listen(0, resolve));
+const plain = createServer((_req, res) => res.end(`${asked++}`));
+for (const it of [refuses, plain]) await new Promise((resolve) => it.listen(0, resolve));
 const upgrade = 'GET / HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n';
 const handshake = `${upgrade}Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AQIDBAUGBwgJCgsMDQ4PEA==\r\n\r\n`;
-const again = net.connect(refuses.address().port);
-again.once('data', () => again.write(request)).write(handshake);
-await failed('after a refusal', again);
-const early = net.connect(refuses.address().port);
-early.write(handshake);
-early.write(Buffer.from([0x81, 0x81, 1, 2, 3, 4, 64]));
-await failed('before a refusal', early.resume());
-// Its program leaves while it waits: Node wrote it at once.
-const waits = net.connect(refuses.address().port);
-waits.write(handshake);
-const told = new Promise((resolve) => waits.write('frame', resolve));
-refuses.once('upgrade', () => waits.destroy());
-console.log('left', (await told).code);
+const behind = async (name, server, write) => {
+  const seen = [];
+  const socket = net.connect({ port: server.address().port, highWaterMark: 16 });
+  const told = (error) => seen.push(`told ${error?.message.split(' (')[0]}`);
+  for (const event of ['error', 'close']) socket.on(event, () => seen.push(event));
+  await new Promise((resolve) => {
+    socket.on('close', () => setImmediate(resolve));
+    write(socket, told);
+  });
+  console.log(name, seen.join(', '));
+};
+await behind('in one write', refuses, (socket, told) => socket.write(`${handshake}frame`, told));
+await behind('in the next', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.write('frame', told);
+});
+await behind('with the end', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.end('frame', told);
+});
+await behind('a request', plain, (socket, told) => socket.write(handshake + request, told));
+await behind('after a refusal', refuses, (socket, told) => {
+  socket.write(handshake);
+  socket.once('data', () => socket.write(request, told));
+});
 console.log(`asked ${asked}`); // A terminal colours a bare number.
 refuses.close();
+plain.close();
 
 const host = 'db.example';
 const to = (options) => () => tls.connect({ host, port: 443, servername: host, ...options });

@@ -25,10 +25,13 @@ One program: an `http.Server` and requests to it, each over nine ways to connect
 
 A socket of the program's own closed in its `'connect'` listener: Node's request emits `'finish'` before `ECONNRESET`, rifty's does not.
 
-On a socket of the program's own, what it writes behind a WebSocket handshake the server refused (`401`, `Connection: keep-alive`), before
-the refusal or after it, fails with `net.Socket.write.upgrade`: Node gives it to the socket of that `'upgrade'`, the bridge carries nothing after a refusal.
+On a socket of the program's own, what it writes behind a WebSocket handshake before the 101, or after a refusal (`401`,
+`Connection: keep-alive`), fails with `net.Socket.write.upgrade`: Node gives it to the socket of that `'upgrade'`.
 
 ## Next
 
-`http.Server` lets a client in with bytes, as `net.Server` does (`acceptBytes`, ADR-0707). With a mock loaded (ADR-0709) the same five refuse by name
+`http.Server` lets a client in with bytes, as `net.Server` does (`acceptBytes`, ADR-0707). An upgrade first: `'upgrade'` gets a
+`net.Socket` over that pipe. That closes the writes above, a client's FIN without a Close frame (`net/ws-bridge-close`), backpressure
+(`net/ws-bridge-flow-control`), and frames that arrive with another mask, of `http.request` too. A browser's `WebSocket` keeps the bridge.
+ With a mock loaded (ADR-0709) the same five refuse by name
 (`net.Socket.write.<feature>`). Outside the project they stay the browser's limits.

@@ -37,7 +37,7 @@ export async function openUpgrade(
       clearTimeout(waiting),
     );
     throw server
-      ? socketRefusal('upgrade', 'the no-COI tier reaches no WebSocket server of another process')
+      ? socketRefusal('upgrade', 'no-COI reaches no WebSocket server of another process')
       : connRefusedError(loopbackAddress(new URL(opts.url).hostname), port);
   }
   signal.throwIfAborted();

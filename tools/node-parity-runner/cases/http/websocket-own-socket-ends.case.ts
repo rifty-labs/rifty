@@ -1,9 +1,9 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * A WebSocket handshake written by hand into a `net.connect`: bytes behind it, a reader that pauses, who ends the
+ * A WebSocket handshake written by hand into a `net.connect`: frames both ways, a reader that pauses, who ends the
  * connection and when, a refusal. Left out: a client's `end()` without a Close frame (`net/ws-bridge-close`),
- * a write a refusal leaves behind (`net/own-connection-to-own-server`).
+ * writes before the 101 or after a refusal (`net/own-connection-to-own-server`).
  */
 const c: ParityCase = {
   kind: 'http',
@@ -35,21 +35,12 @@ const c: ParityCase = {
     });
     /** server(socket, what it got), client(socket, its first bytes, the row's log). */
     const rows = {
-      'a frame in the same write': {
+      'a frame after the 101': {
         server: async (k, there) => { open(k); await said(k, there, 'A'); k.end(message); },
-        client: (c) => c.write(Buffer.concat([Buffer.from(head), frame])),
+        client: (c, first) => { c.write(head); first.then(() => c.write(frame)); },
       },
-      'a frame in the next write': {
-        server: async (k, there) => { await nap(20); open(k); await said(k, there, 'A'); k.end(message); },
-        client: (c) => { c.write(head); c.write(frame); },
-      },
-      'three frames before the 101': {
-        server: async (k, there) => { await nap(20); open(k); await said(k, there, 'AAA'); k.end(message); },
-        client: (c) => { c.write(head); for (let i = 0; i < 3; i++) c.write(frame); },
-      },
-      'more than there is room for, before the 101': {
+      'more than there is room for': {
         server: async (k, there) => {
-          await nap(20);
           open(k);
           await new Promise((done) => {
             const look = () => Buffer.concat(there).length === 80 * 1008 && done();
@@ -60,20 +51,16 @@ const c: ParityCase = {
           const sorted = Array.from({ length: 80 }, (_, i) => all[i * 1008 + 8] ^ all[i * 1008 + 4]).every((n, i) => n === i);
           k.end(sorted ? message : Buffer.from([0x81, 1, 66]));
         },
-        client: (c, first, seen) => {
+        client: (c, first) => {
           c.write(head);
-          c.on('drain', () => seen.push('drain'));
-          const room = Array.from({ length: 80 }, (_, i) => {
-            const long = Buffer.alloc(1008, i);
-            long.set([0x82, 0xfe, 3, 0xe8, 0, 0, 0, 0]);
-            return c.write(long);
+          first.then(() => {
+            for (let i = 0; i < 80; i++) {
+              const long = Buffer.alloc(1008, i);
+              long.set([0x82, 0xfe, 3, 0xe8, 0, 0, 0, 0]);
+              c.write(long);
+            }
           });
-          seen.push('room for ' + room.indexOf(false));
         },
-      },
-      'a frame after the 101': {
-        server: async (k, there) => { open(k); await said(k, there, 'A'); k.end(message); },
-        client: (c, first) => { c.write(head); first.then(() => c.write(frame)); },
       },
       'the 101, a frame and the end at once': {
         server: (k) => k.end(Buffer.concat([Buffer.from(opened), message])),
@@ -105,6 +92,12 @@ const c: ParityCase = {
       },
       'refuses and ends': { server: (k) => k.end(refusal('')), client: (c) => c.write(head) },
       'refuses, close': { server: (k) => k.end(refusal('Connection: close\\r\\n')), client: (c) => c.write(head) },
+      'refuses up to the end': { server: (k) => k.end(refusal('').replace('Content-Length: 2\\r\\n', '')), client: (c) => c.write(head) },
+      'refuses, cut short': { server: (k) => k.end(refusal('').slice(0, -1)), client: (c) => c.write(head) },
+      'refuses, cut short, the client leaves': {
+        server: (k) => k.write(refusal('').slice(0, -1)),
+        client: async (c, first, seen) => { c.write(head); c.end(() => seen.push('ended')); await first; await nap(20); c.destroy(); },
+      },
       'refuses, keep-alive, ends later': {
         server: async (k) => { k.write(refusal('Connection: keep-alive\\r\\n')); await nap(40); k.end(); },
         client: (c, first, seen) => { c.write(head); first.then(() => seen.push('answer')); },

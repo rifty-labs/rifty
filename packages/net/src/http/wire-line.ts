@@ -1,5 +1,6 @@
-/** What a `net.Socket` gives `wire.ts` that is no state of the socket: that file loads at the first bytes. */
+/** What a `net.Socket` has that is no state of it, most of it for `wire.ts`, which loads at the first bytes. */
 import {
+  Buffer,
   deferTask,
   hasPortTable,
   unpooledConcat,
@@ -16,6 +17,14 @@ import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS } from './exchange.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import type { WireTools } from './wire.ts';
+
+/** Of a write: a string where the program's interceptor may read it (ADR-0709). */
+export interface Part {
+  readonly chunk: Buffer | string;
+  readonly encoding: string;
+}
+export const bytesOf = ({ chunk, encoding }: Part): Buffer =>
+  typeof chunk === 'string' ? Buffer.from(chunk, encoding as BufferEncoding) : chunk;
 
 export const wireTools = (): WireTools => ({
   AbortController,

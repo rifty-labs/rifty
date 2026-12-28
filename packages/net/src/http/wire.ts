@@ -129,11 +129,7 @@ class Decoder {
 
   *write(chunk: Buffer): Generator<Head | Uint8Array | typeof END, void, void> {
     for (let at = 0; at < chunk.length; ) {
-      if (this.upgrade) {
-        if (at === 0) throw this.#line.refusal('upgrade');
-        yield chunk.subarray(at);
-        return;
-      }
+      if (this.upgrade) throw this.#line.refusal('upgrade');
       if (this.#state === 'data') {
         // In pieces: the server takes one at a time.
         const part = chunk.subarray(at, at + Math.min(this.#left, UPLOAD_ROOM));
@@ -385,8 +381,6 @@ export class Wire {
   #exchange: Exchange | undefined;
   /** Whose upload the program is writing: a server may answer before it has all of it. */
   #uploading: Exchange | undefined;
-  /** The last exchange, until its answer is all with the program. */
-  #running: Promise<void> | undefined;
   #spoken = false;
   /** A write went to the closed connection: its reset fails the next one. */
   #reset = false;
@@ -420,11 +414,6 @@ export class Wire {
   async write(chunk: Buffer): Promise<void> {
     const { socket, activity, refusal } = this.#line;
     this.#spoken = true;
-    if (this.#decoder.upgrade && !this.#tunnel) {
-      // Where it goes is the server's to say.
-      await this.#running;
-      if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
-    }
     const tunnel = this.#tunnel;
     if (tunnel)
       return new Promise((resolve) => {
@@ -441,7 +430,7 @@ export class Wire {
     // What came behind a head in one write is read first: it may be refused.
     let due: Exchange | undefined;
     const start = (): void => {
-      if (due) this.#running = this.#run(due);
+      if (due) void this.#run(due);
       due = undefined;
     };
     try {
@@ -454,7 +443,6 @@ export class Wire {
         } else if (part instanceof Uint8Array) {
           activity();
           start();
-          if (this.#decoder.upgrade) return await this.write(part as Buffer);
           await this.#uploading?.give(part);
           if (socket.destroyed) throw this.#tools.systemError('write', 'ECANCELED', -125);
         } else {
