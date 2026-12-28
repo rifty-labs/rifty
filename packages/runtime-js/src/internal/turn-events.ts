@@ -215,17 +215,24 @@ function withSignal(args: unknown[]): unknown[] {
 }
 
 /** For `abort-signal-timeout.ts`: the browser's own `AbortSignal.any`, and who hears what one follows. */
-export const followedSignals: { any?: NativeMethod; hear?: (signal: unknown) => void } = {};
+export const followedSignals: { any?: NativeMethod; hear?: (signal: object) => void } = {};
 
-/** The program's list for the browser, which takes it member by member: each as its own object. */
-const signalsOf = (list: object): object => ({
+interface Taken {
+  readonly signal: unknown;
+  readonly before: Taken | undefined;
+}
+/**
+ * The program's list for the browser, which takes it member by member: each as its own object,
+ * and `took` hears it.
+ */
+const signalsOf = (list: object, took: (signal: unknown) => void): object => ({
   get [Symbol.iterator]() {
     const iterate = (list as Partial<Iterable<unknown>>)[Symbol.iterator];
     if (typeof iterate !== 'function') return iterate;
     return function* () {
       for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) }) {
         const own = signalOf(signal);
-        followedSignals.hear?.(own);
+        took(own);
         yield own;
       }
     };
@@ -304,7 +311,17 @@ export function installTurnEvents(): void {
     followedSignals.any = any.value;
     const value = runtimeProxy(any.value as NativeMethod, {
       apply(native, target, args) {
-        return apply(native, target, isObject(args[0]) ? [signalsOf(args[0])] : args);
+        if (!isObject(args[0])) return apply(native, target, args);
+        let last: Taken | undefined;
+        const list = signalsOf(args[0], (signal) => {
+          last = { signal, before: last };
+        });
+        const signal = apply(native, target, [list]);
+        // An aborted one follows nothing.
+        if (!apply(abortedOf, signal, []))
+          for (; last !== undefined; last = last.before)
+            followedSignals.hear?.(last.signal as object);
+        return signal;
       },
     });
     Object.defineProperties(NativeSignal, { any: { ...any, value } });

@@ -18,7 +18,7 @@ const row = (
 /** Its facts, in this realm. */
 const FACTS = `const say = (name, read) => {
   let seen;
-  try { seen = read(); } catch (e) { seen = [e.name, e.code, e.message].join(' '); }
+  try { seen = read(); } catch (e) { seen = [e, e.name, e.code, e.message].join(' '); }
   console.log(name, seen);
 };
 const { value, ...attributes } = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
@@ -99,10 +99,12 @@ process.on('exit', (code) => console.log('exit', code));
     `const { once, EventEmitter } = require('events');
 const timers = require('timers/promises');
 ${TOLD}const signal = () => AbortSignal.timeout(50);
+const hold = setInterval(() => {}, 1000);
 (async () => {
   await told('once', () => once(new EventEmitter(), 'x', { signal: signal() }));
   await told('timers', () => timers.setTimeout(1e5, 0, { signal: signal() }));
   await told('stream', () => require('stream/promises').finished(new (require('stream').PassThrough)(), { signal: signal() }));
+  clearInterval(hold);
 })();
 `,
   ),

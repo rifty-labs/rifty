@@ -39,6 +39,16 @@ async function measure() {
   await collected();
   const dropped = armed.size - before;
 
+  // What ended at once, or refused, follows nothing.
+  times(() => AbortSignal.any([AbortSignal.abort(), AbortSignal.timeout(HOUR)]));
+  times(() => {
+    try {
+      AbortSignal.any([AbortSignal.timeout(HOUR), 123 as unknown as AbortSignal]);
+    } catch {}
+  });
+  await collected();
+  const unfollowed = armed.size - before;
+
   // Nobody holds these: only who listens.
   let heard = 0;
   const DUE = 2000;
@@ -59,6 +69,6 @@ async function measure() {
   await new Promise((resolve) => arm(resolve, DUE * 2));
   const aborted = followers.filter((signal) => signal.aborted).length;
   await collected();
-  return { made, dropped, heard, aborted, left: armed.size - before };
+  return { made, dropped, unfollowed, heard, aborted, left: armed.size - before };
 }
 measure().then(postMessage, (error) => postMessage({ error: String(error?.stack ?? error) }));

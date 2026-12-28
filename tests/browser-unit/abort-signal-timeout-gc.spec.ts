@@ -22,7 +22,14 @@ test('AbortSignal.timeout: a dropped signal takes its timer along, a heard one f
       }),
     workerUrl,
   );
-  expect(seen).toEqual({ made: 100_000, dropped: 0, heard: 3000, aborted: 1000, left: 0 });
+  expect(seen).toEqual({
+    made: 100_000,
+    dropped: 0,
+    unfollowed: 0,
+    heard: 3000,
+    aborted: 1000,
+    left: 0,
+  });
 });
 
 test('AbortSignal.timeout: held by nothing but the API it was given to, it ends it as in Node', async ({
