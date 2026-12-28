@@ -2221,7 +2221,8 @@ throw decorateOuter(wrap(boundary, selected.depth), mode);
       ownCauseGap: {
         resolved: false,
         name: 'NotImplementedError',
-        message: 'package own-cause identity; cause reads 0',
+        // By the report, once, as Node's own does: the projection reads none.
+        message: 'package own-cause identity; cause reads 1',
         code: undefined,
         path: undefined,
         feature: 'package.own-cause',
@@ -2342,7 +2343,9 @@ test('clean self.close rejects an admitted toolchain request without a hang', as
       };
       const pending = holder.__riftyPendingToolchain;
       if (pending === undefined) throw new Error('admitted install promise is missing');
-      void holder.__riftyNoCoiSandbox.runtime.eval('self.close()').catch(() => {});
+      void holder.__riftyNoCoiSandbox.runtime
+        .eval("globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.close()")
+        .catch(() => {});
       try {
         await Promise.race([
           pending,

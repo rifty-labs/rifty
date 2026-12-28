@@ -16,6 +16,7 @@ export const MODULES = [
   'wasi',
   'net',
   'http',
+  '_http_common',
   'https',
   'sqlite',
   'zlib',
@@ -67,6 +68,7 @@ const NO_PROMISE_FUNCTIONS = [
   'node:sqlite.DatabaseSync',
   'node:sqlite.StatementSync',
   'node:sqlite.Session',
+  'node:_http_common.HTTPParser',
 ];
 /** A module's keys, each in a fresh child: loading one builtin adds keys to another (`node:crypto`
  * adds `defaultCipherList` to `node:constants`), so this process' own reads follow import order.
@@ -184,11 +186,11 @@ export async function readExports() {
   // `sqlite`, `sea`, `test`: listed with their only form, `node:<name>`.
   const names = builtinModules
     .map((n) => n.replace(/^node:/u, ''))
-    .filter((n) => !n.startsWith('_'));
+    .filter((n) => !n.startsWith('_') || MODULES.includes(n));
   for (const name of MODULES) if (!names.includes(name)) throw new Error(`node:${name} not listed`);
   const fresh = await Promise.all(names.map(freshKeys));
   for (const [i, name] of names.entries()) {
-    const id = name.replace(/[_/](\w)/gu, (_, c) => c.toUpperCase());
+    const id = name.replace(/^_/u, '').replace(/[_/](\w)/gu, (_, c) => c.toUpperCase());
     entries.push(`  ${/^\w+$/u.test(name) ? name : `'${name}'`}: ${id}Exports,`);
     const row = (suffix, list) => {
       const line = `export const ${id}${suffix} = '${list.join(' ')}';`;

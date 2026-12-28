@@ -63,7 +63,8 @@
       "formatIterator",
       "formatWeakMap",
       "formatWeakSet",
-      "markNodeModules"
+      "markNodeModules",
+      "shownStack"
     ]
   },
   "internalBindings": [

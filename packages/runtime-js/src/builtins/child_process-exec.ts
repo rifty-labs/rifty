@@ -1,4 +1,4 @@
-import { enqueueMicrotask } from '@riftydev/io/internal';
+import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -38,6 +38,7 @@ import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-l
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
+import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
 import { cpuUsage } from './cpu-usage.ts';
@@ -325,9 +326,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         } catch (error) {
           // Only this process's terminal is control flow. Guest errors can have any shape.
           if (life.terminal !== null && life.terminal === error) return;
-          const outcome = dispatchUncaughtException(error, 'uncaughtException', childProcess, true);
-          if (outcome.kind === 'unhandled') terminateFatal(error, childProcess);
-          if (outcome.kind === 'no-process') throw error;
+          runReport(() => {
+            const outcome = dispatchUncaughtException(
+              error,
+              'uncaughtException',
+              childProcess,
+              true,
+            );
+            if (outcome.kind === 'unhandled') terminateFatal(error, childProcess);
+            if (outcome.kind === 'no-process') throw error;
+          });
         } finally {
           lifecycleWake();
         }
@@ -559,6 +567,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
           return name === 'execSync' ? result : trackOwnedChild(result, 'close');
         };
+        if (name === 'exec') definePromisified(name, bound.exec);
       }
       return bound;
     };

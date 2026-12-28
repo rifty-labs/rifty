@@ -1,4 +1,5 @@
-export { createPkgCache, resolveAsFileOrDir } from '../module-loader/resolver.ts';
+export { createPkgCache } from '../module-loader/package-scope.ts';
+export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
 export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
@@ -31,17 +32,21 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 export {
   beginNodeProcessNaturalExit,
   fatalReportText,
-  installNodeFatalReport,
   fatalStatusAfterReport,
+  isFatalExitSignal,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
-export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
+export { ownErrors } from './throw-place.ts';
+export { captureTrapListeners } from './turn-events.ts';
+export { exitNodeProcessAfterJobs, onNodeProcessFatal } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
+export { captureHeldPorts } from './message-port-ref.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
+export { hostSetTimeout } from './node-ipc-inbox.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
 export { createRuntimeFs, splitSignal, untilAborted } from '../host-fs.ts';
 export {

@@ -76,7 +76,8 @@ export interface GitRef {
 /**
  * Resolve git credentials for a smart-HTTP `url` (basic auth). Returns
  * `undefined` to decline (anonymous / let the server 401). Mirrors
- * isomorphic-git's `onAuth`, narrowed to the fields rifty drives.
+ * isomorphic-git's `onAuth`, narrowed to the fields rifty drives. With a login in the address of the
+ * CORS proxy one from here is refused (`git.cors.logins`): both need `Authorization`.
  */
 export type GitAuthProvider = (url: string) => { username: string; password?: string } | undefined;
 
@@ -84,12 +85,14 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
  * What {@link makeGit} binds to: the VFS-backed fs + the repo working dir, plus
  * the network transport knobs the verbs (clone/fetch/pull/push) use.
  *  - `http`     — isomorphic-git http plugin; defaults to `riftyGitHttp()`.
- *  - `corsProxy`— CORS proxy base URL; defaults to `getGitCorsProxyUrl()` (D-004).
+ *  - `corsProxy`— CORS proxy base URL; empty disables. Omit for `http.corsProxy` then `getGitCorsProxyUrl()` (D-004).
  *  - `onAuth`   — credential provider for smart-HTTP basic auth.
  *  - `assertPortablePaths` — awaited host policy over a complete worktree
  *    mutation plan. It must throw before Git writes the first worktree byte.
  */
 export interface MakeGitOptions {
+  /** Appended to configuration reads only, never a source for writes. */
+  commandConfig?: string;
   fs: import('./fs-adapter.ts').GitFs;
   dir: string;
   http?: import('./http-plugin.ts').GitHttp;
@@ -266,7 +269,7 @@ export interface DiffEntry {
   binary?: boolean;
   /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */
   lines?: { added: number; deleted: number };
-  /** Bytes before and after, of binary content. */
+  /** Bytes before and after, of binary content; none where only the mode changed. */
   sizes?: [before: number, after: number];
 }
 

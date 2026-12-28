@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
@@ -212,6 +212,50 @@ describe('public caller-pinned dependency snapshot producer', () => {
     expect(control.installArtifactIdentity).toBe(first.installArtifactIdentity);
     expect(requests.every((url) => url.startsWith(registryUrl))).toBe(true);
     expect(requests.some((url) => url.includes('2.1.3'))).toBe(false);
+  });
+  // As `npm ci --ignore-scripts`: core-js alone refused every such project in 0.14.0 (#1861).
+  it('installs packages and a project that have install scripts, and runs none', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rifty-producer-scripts-'));
+    directories.push(root);
+    const scripts = { postinstall: "node -e \"fs.writeFileSync('ran', '')\"" };
+    const scripted = { name: 'scripted', version: '1.0.0', scripts };
+    await mkdir(join(root, 'package'));
+    await writeFile(join(root, 'package/package.json'), JSON.stringify(scripted));
+    execFileSync('tar', ['-czf', join(root, 'scripted.tgz'), '-C', root, 'package']);
+    const tgz = await readFile(join(root, 'scripted.tgz'));
+    const tarball = `${registryUrl}/scripted/-/scripted-1.0.0.tgz`;
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === tarball) return new Response(new Uint8Array(tgz).buffer);
+      throw new Error(`Unexpected producer network ${url}`);
+    });
+    const project = {
+      ...{ name: 'scripts-consumer', version: '1.0.0', dependencies: { scripted: '1.0.0' } },
+      scripts: { postinstall: 'node setup.js', prepare: 'husky' },
+    };
+    const entry = {
+      version: '1.0.0',
+      resolved: tarball,
+      integrity: `sha512-${createHash('sha512').update(tgz).digest('base64')}`,
+      hasInstallScript: true,
+    };
+    const { scripts: _own, ...rootEntry } = project;
+    const { archive } = await producer()({
+      templateId: 'scripts-project',
+      packageJsonText: JSON.stringify(project),
+      packageLockText: JSON.stringify({
+        ...{ name: project.name, version: project.version, lockfileVersion: 3, requires: true },
+        packages: { '': rootEntry, 'node_modules/scripted': entry },
+      }),
+      registryUrl,
+    });
+    await writeFile(join(root, 'snapshot.tar.gz'), archive);
+    execFileSync('tar', ['-xzf', join(root, 'snapshot.tar.gz'), '-C', root]);
+    expect(await readdir(join(root, 'payload/node_modules/scripted'))).toEqual(['package.json']);
+    const lock = JSON.parse(await readFile(join(root, 'payload/package-lock.json'), 'utf8')) as {
+      packages: Record<string, unknown>;
+    };
+    expect(lock.packages['node_modules/scripted']).toEqual(entry);
   });
   it('refuses an unpinned ordinary output even when root request maps match', async () => {
     const produce = producer();

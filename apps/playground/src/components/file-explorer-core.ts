@@ -55,6 +55,14 @@ export type ExplorerEditState =
 export type ExplorerRenameEdit = Extract<ExplorerEditState, { readonly kind: 'rename' }>;
 export type ExplorerCreateEdit = Exclude<ExplorerEditState, ExplorerRenameEdit>;
 
+/** The entry being renamed, or the folder of a new one, is no longer there (not: its folder is closed). */
+export function entryGone(
+  state: ExplorerEditState | null,
+  vfs: { existsSync(path: string): boolean },
+): boolean {
+  return state !== null && !vfs.existsSync(state.kind === 'rename' ? state.path : state.parent);
+}
+
 /** Validate a typed entry name and resolve it under `parent`. */
 export function explorerTargetPath(parent: string, name: string): string {
   const trimmed = name.trim();

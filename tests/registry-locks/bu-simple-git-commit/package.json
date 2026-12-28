@@ -1,0 +1,7 @@
+{
+  "name": "bu-simple-git-commit",
+  "private": true,
+  "dependencies": {
+    "simple-git": "4.3.0"
+  }
+}

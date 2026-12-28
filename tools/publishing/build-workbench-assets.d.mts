@@ -27,13 +27,18 @@ export interface WorkbenchWorkerGraphResult {
       | 'sql-wasm.wasm'
       | 'amaro.wasm'
       | 'node-crypto.wasm'
+      | 'http-parser.wasm'
       | 'zlib.wasm'
       | 'brotli.wasm'
       | 'node-assert.js'
+      | 'node-comparisons.js'
       | 'node-domain.js'
+      | 'node-members.js'
+      | 'node-sockets.js'
       | 'node-glob.js'
       | 'vm-engine.js'
       | 'module-hooks.js'
+      | 'parcel-watcher.js'
       | 'fs-cp.js'
       | 'node-source-map.js',
       string

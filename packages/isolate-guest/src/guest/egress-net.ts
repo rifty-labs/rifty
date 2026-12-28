@@ -1,14 +1,12 @@
 /**
  * The guest's `node:net` (ADR-0557 §6, 2026-11-24): Node v24.16.0's export list in
- * its order; IP grammar, `_normalizeArgs` and the autoselect defaults real
+ * its order; the address classes, IP grammar, `_normalizeArgs` and the autoselect defaults real
  * (Node's `lib/net.js`); sockets, servers and handles named gaps.
  */
 import { Duplex, EventEmitter } from '@riftydev/io';
-import { isIP, isIPv4, isIPv6 } from '@riftydev/net/node-data';
-import { NO_CONNECTION, gap, loudClass, loudFunction, loudMethod, named } from './egress-gaps.ts';
+import { defineAddressClasses, isIP, isIPv4, isIPv6 } from '@riftydev/net/node-data';
+import { NO_CONNECTION, loudClass, loudFunction, named } from './egress-gaps.ts';
 import { validateBoolean, validateInteger } from './node-validators.ts';
-
-const NOT_IN_RIFTY = 'not implemented in the rifty isolate host (Node backs it natively), ADR-0557';
 
 const normalizedArgsSymbol = Symbol('normalizedArgs');
 
@@ -68,43 +66,15 @@ function setDefaultAutoSelectFamilyAttemptTimeout(value: unknown): void {
   autoSelectFamilyAttemptTimeoutDefault = value < 10 ? 10 : value;
 }
 
-/** Node's C++-backed address classes: no network, but no rifty implementation. */
-class BlockList {
-  constructor() {
-    throw gap('net.BlockList', NOT_IN_RIFTY);
-  }
-}
-class SocketAddress {
-  constructor() {
-    throw gap('net.SocketAddress', NOT_IN_RIFTY);
-  }
-}
-function withStatics<C extends object>(C: C, name: string, statics: readonly string[]): C {
-  named(C, name);
-  for (const s of statics)
-    Object.defineProperty(C, s, {
-      value: loudMethod(s, 1, `net.${name}.${s}`, NOT_IN_RIFTY),
-      writable: true,
-      configurable: true,
-    });
-  return C;
-}
-
 export function createNet(): Record<string, unknown> {
   const Server = loudClass('Server', 2, 'net.Server', EventEmitter, NO_CONNECTION);
   const Socket = loudClass('Socket', 1, 'net.Socket', Duplex, NO_CONNECTION);
   const connect = loudFunction('connect', 0, 'net.connect');
-  withStatics(BlockList, 'BlockList', ['isBlockList']);
-  withStatics(SocketAddress, 'SocketAddress', ['isSocketAddress', 'parse']);
   const net: Record<string, unknown> = {
     _createServerHandle: loudFunction('createServerHandle', 5, 'net._createServerHandle'),
     _normalizeArgs: named(normalizeArgs, 'normalizeArgs'),
   };
-  Object.defineProperties(net, {
-    BlockList: { get: () => BlockList, enumerable: true, configurable: true },
-    SocketAddress: { get: () => SocketAddress, enumerable: true, configurable: true },
-  });
-  return Object.assign(net, {
+  return Object.assign(defineAddressClasses(net), {
     connect,
     createConnection: connect,
     createServer: loudFunction('createServer', 2, 'net.createServer', NO_CONNECTION),

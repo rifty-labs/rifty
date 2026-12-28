@@ -19,11 +19,15 @@ export interface Said {
   readonly said: readonly string[];
 }
 
-/** What a command says of the file or of its own: no log path, frames or source header. */
+/**
+ * What a command says of the file or of its own: no log path, frames or source header, nor the brace of
+ * an error's fields: behind its last frame in Node, behind the message where rifty drops its own frames.
+ */
 export function said(exit: number | null, output: string, cwd: string): Said {
   const lines = output.replaceAll('\r', '').replaceAll(cwd, '<cwd>').split('\n');
   const own = /^(?:npm error (?!A complete log)|\w*Error: |ran$|said hi$)/;
-  return { exit, said: lines.filter((line) => own.test(line)) };
+  const told = lines.filter((line) => own.test(line));
+  return { exit, said: told.map((line) => line.replace(/^(\w*Error: .*) \{$/, '$1')) };
 }
 
 /** Node 24.16.0 and npm 11.21.3: each save, then every command. */

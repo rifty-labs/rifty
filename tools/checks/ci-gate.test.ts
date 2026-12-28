@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
@@ -44,12 +48,14 @@ function gate(overrides: Record<string, unknown>): string[] {
     staticQueue: queue ? 'success' : 'skipped',
     build: 'success',
     unit: 'success',
+    packed: 'success',
     e2e: 'success',
     deploy: 'success',
     browserUnit: 'success',
     noCoi: 'success',
     browserFloor: 'success',
     proof: '',
+    browserProof: '',
     testIds: complete(),
     ...overrides,
   });
@@ -65,6 +71,7 @@ describe('CI gate reducer', () => {
       gate({
         code: 'false',
         unit: 'skipped',
+        packed: 'skipped',
         e2e: 'skipped',
         deploy: 'skipped',
         browserUnit: 'skipped',
@@ -90,6 +97,7 @@ describe('CI gate reducer', () => {
         code: 'false',
         lint: 'failure',
         unit: 'skipped',
+        packed: 'skipped',
         e2e: 'skipped',
         deploy: 'skipped',
         browserUnit: 'skipped',
@@ -123,13 +131,14 @@ describe('CI gate reducer', () => {
       code: '',
       changeScope: 'failure',
       unit: 'skipped',
+      packed: 'skipped',
       e2e: 'skipped',
       deploy: 'skipped',
       browserUnit: 'skipped',
       noCoi: 'skipped',
       browserFloor: 'skipped',
     });
-    expect(errors.filter((e: string) => e.includes("expected 'success'"))).toHaveLength(6);
+    expect(errors.filter((e: string) => e.includes("expected 'success'"))).toHaveLength(7);
   });
 
   it('rejects garbage classifier output from a successful job', () => {
@@ -139,13 +148,16 @@ describe('CI gate reducer', () => {
 
   const heavySkipped = {
     unit: 'skipped',
+    packed: 'skipped',
     e2e: 'skipped',
     deploy: 'skipped',
     browserUnit: 'skipped',
     noCoi: 'skipped',
     browserFloor: 'skipped',
   };
+  // the lanes a PR run leaves to the probe, the queue and main (`packed` never to a probe alone)
   const browserSkipped = {
+    packed: 'skipped',
     e2e: 'skipped',
     deploy: 'skipped',
     browserUnit: 'skipped',
@@ -169,7 +181,7 @@ describe('CI gate reducer', () => {
     expect(gate({ ...pr, unit: 'failure' })).toEqual([
       "unit-and-conformance concluded 'failure'; expected 'success'",
     ]);
-    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+    for (const lane of ['packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
       expect(gate({ ...pr, [lane]: 'success' })).toHaveLength(1);
   });
 
@@ -241,7 +253,7 @@ describe('CI gate reducer', () => {
   });
 
   it('fails a probe with a browser lane skipped, failed, cancelled or missing ids, or a static or node job that ran', () => {
-    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+    for (const lane of ['packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
       for (const result of ['skipped', 'failure', 'cancelled', ''])
         expect(gate({ ...probe, [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
     for (const lane of BROWSER_TEST_ID_LANES as string[])
@@ -263,6 +275,7 @@ describe('CI gate reducer', () => {
       gate({
         ...probe,
         code: 'false',
+        packed: 'skipped',
         e2e: 'skipped',
         deploy: 'skipped',
         browserUnit: 'skipped',
@@ -279,7 +292,7 @@ describe('CI gate reducer', () => {
 
   // Every lane the candidate skipped, failed or lost is red: the queue never merges it.
   it('fails a candidate (merge_group) with any lane skipped, failed, cancelled or missing ids', () => {
-    for (const lane of ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+    for (const lane of ['unit', 'packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
       for (const result of ['skipped', 'failure', 'cancelled', ''])
         expect(gate({ [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
     for (const lane of TEST_ID_LANES as string[])
@@ -291,34 +304,35 @@ describe('CI gate reducer', () => {
       ).toBe(true);
     // a candidate run as a PR run (browser lanes off): every browser lane and its ids are red
     const asPr = gate({ ...browserSkipped, testIds: prIds });
-    expect(asPr.filter((e: string) => e.endsWith("expected 'success'"))).toHaveLength(5);
+    expect(asPr.filter((e: string) => e.endsWith("expected 'success'"))).toHaveLength(6);
     expect(asPr.filter((e: string) => e.includes(': no test-ids report'))).toHaveLength(8);
   });
 
   // A push to main: proven by a green merge_group run at its SHA → node + browser skipped;
   // otherwise (no proof, queue off, proof unreadable) the full gate.
+  const proven = { event: 'push', proof: '123', browserProof: '123' };
   it('passes a proven push with node and browser lanes skipped', () => {
-    expect(gate({ event: 'push', proof: '123', ...heavySkipped, testIds: [] })).toEqual([]);
+    expect(gate({ ...proven, ...heavySkipped, testIds: [] })).toEqual([]);
   });
 
   it('fails a proven push whose static stage or build is red', () => {
-    expect(
-      gate({ event: 'push', proof: '123', lint: 'failure', ...heavySkipped, testIds: [] }),
-    ).toEqual(["lint-and-typecheck concluded 'failure'; expected 'success'"]);
-    expect(
-      gate({ event: 'push', proof: '123', build: 'failure', ...heavySkipped, testIds: [] }),
-    ).toEqual(["build concluded 'failure'; expected 'success'"]);
+    expect(gate({ ...proven, lint: 'failure', ...heavySkipped, testIds: [] })).toEqual([
+      "lint-and-typecheck concluded 'failure'; expected 'success'",
+    ]);
+    expect(gate({ ...proven, build: 'failure', ...heavySkipped, testIds: [] })).toEqual([
+      "build concluded 'failure'; expected 'success'",
+    ]);
   });
 
   it('fails an unproven push with any lane skipped: no proof means the full gate', () => {
     expect(gate({ event: 'push' })).toEqual([]);
-    for (const lane of ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+    for (const lane of ['unit', 'packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
       expect(gate({ event: 'push', [lane]: 'skipped' }).length, lane).toBeGreaterThan(0);
     expect(
       gate({ event: 'push', ...heavySkipped, testIds: [] }).filter((e: string) =>
         e.endsWith("expected 'success'"),
       ),
-    ).toHaveLength(6);
+    ).toHaveLength(7);
   });
 
   it('honours a proof only on a classified push to main', () => {
@@ -350,8 +364,161 @@ describe('CI gate reducer', () => {
     ).toBe(true);
   });
 
+  // A candidate whose PR head has a green probe (ADR-0588 correction 2026-12-28): the browser lanes
+  // skip, everything else binds; main's push, its node and packed lanes proven, runs them.
+  const probed = { browserProof: '8', ...browserSkipped, packed: 'success', testIds: prIds };
+  const owed = {
+    event: 'push',
+    proof: '123',
+    unit: 'skipped',
+    packed: 'skipped',
+    testIds: complete().filter((r) => (BROWSER_TEST_ID_LANES as string[]).includes(r.lane)),
+  };
+
+  it('passes a candidate resting on a probe: static, build, node and packed green, browser lanes skipped', () => {
+    expect(gate(probed)).toEqual([]);
+  });
+
+  it('fails a candidate resting on a probe with any lane the probe does not stand for not green', () => {
+    for (const [job, name] of [
+      ['staticQueue', 'static-queue'],
+      ['build', 'build'],
+      ['unit', 'unit-and-conformance'],
+      ['packed', 'packed-consumer'],
+    ] as const)
+      for (const result of ['failure', 'cancelled', 'skipped', ''])
+        expect(gate({ ...probed, [job]: result }), `${name} ${result}`).toContain(
+          `${name} concluded '${result}'; expected 'success'`,
+        );
+    for (const lane of NODE_TEST_ID_LANES as string[])
+      expect(gate({ ...probed, testIds: prIds.filter((r) => r.lane !== lane) }), lane).toEqual([
+        `${lane}: no test-ids report — a shard never ran or did not upload`,
+      ]);
+    // a browser lane that ran beside the probe's stand-in, or was skipped without one
+    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+      expect(gate({ ...probed, [lane]: 'success' }), lane).toHaveLength(1);
+    expect(
+      gate({ ...probed, browserProof: '' }).filter((e: string) => e.endsWith("expected 'success'")),
+    ).toHaveLength(5);
+  });
+
+  it('passes a push whose candidate rested on a probe only with every browser lane green', () => {
+    expect(gate(owed)).toEqual([]);
+    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+      for (const result of ['failure', 'cancelled', 'skipped', ''])
+        expect(gate({ ...owed, [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
+    for (const lane of BROWSER_TEST_ID_LANES as string[])
+      expect(gate({ ...owed, testIds: owed.testIds.filter((r) => r.lane !== lane) }), lane).toEqual(
+        [`${lane}: no test-ids report — a shard never ran or did not upload`],
+      );
+    // the proven lanes do not run twice
+    for (const lane of ['unit', 'packed'])
+      expect(gate({ ...owed, [lane]: 'success' }), lane).toHaveLength(1);
+    expect(gate({ ...owed, lint: 'failure', ...heavySkipped, testIds: [] })).toEqual([
+      "lint-and-typecheck concluded 'failure'; expected 'success'",
+      'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
+    ]);
+  });
+
+  it('honours a browser proof only on a classified candidate, or a push the queue proved', () => {
+    const refused = (o: Record<string, unknown>) =>
+      gate({ ...heavySkipped, testIds: [], browserProof: '8', ...o }).some((e: string) =>
+        e.startsWith("browser proof '"),
+      );
+    for (const event of ['pull_request', 'workflow_dispatch', 'push', ''])
+      expect(refused({ event }), event).toBe(true);
+    for (const event of ['pull_request', 'workflow_dispatch', 'merge_group', ''])
+      expect(refused({ event, proof: '123' }), `${event} beside a queue proof`).toBe(true);
+    for (const browserProof of ['null', 'undefined', '12a', ' 7'])
+      expect(refused({ browserProof }), browserProof).toBe(true);
+    expect(refused({ code: 'false' })).toBe(true);
+    expect(refused({ code: '', changeScope: 'failure' })).toBe(true);
+    // refused: the browser lanes still bind
+    expect(
+      gate({ ...probed, code: '', changeScope: 'failure' }).filter((e: string) =>
+        e.endsWith("expected 'success'"),
+      ),
+    ).toHaveLength(5);
+  });
+
+  // The wiring: ci.yml's env of the gate step, the script's reading of it, its exit code.
+  it("reads every job's own result: the script run as ci.yml runs it names the one that is red", async () => {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+    const step = workflow.slice(workflow.indexOf('      - name: Require every applicable job\n'));
+    const wired = [
+      ...step.matchAll(/^ {10}([A-Z0-9_]+): \$\{\{ needs\.([a-z0-9-]+)\.result \}\}$/gmu),
+    ].map((m) => [m[1] ?? '', m[2] ?? ''] as const);
+    const root = mkdtempSync(join(tmpdir(), 'rifty-ci-gate-'));
+    try {
+      const reports = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
+      for (const [i, r] of reports.entries())
+        writeFileSync(join(root, `${i}.json`), JSON.stringify(r));
+      // a candidate resting on a probe
+      const skipped = [
+        'lint-and-typecheck',
+        'e2e-chromium',
+        'e2e-deploy',
+        'browser-unit-chromium',
+        'no-coi-chromium',
+        'browser-floor-chromium',
+      ];
+      const run = async (red?: string) => {
+        const results = Object.fromEntries(
+          wired.map(([env, job]) => [
+            env,
+            job === red ? 'failure' : skipped.includes(job) ? 'skipped' : 'success',
+          ]),
+        );
+        const env = {
+          PATH: process.env.PATH ?? '',
+          EVENT: 'merge_group',
+          CODE: 'true',
+          PROOF: '',
+          BROWSER_PROOF: '8',
+          TEST_IDS_DIR: root,
+          ...results,
+        };
+        return new Promise<{ code: unknown; errors: string[] }>((ok) =>
+          execFile(
+            'node',
+            ['tools/checks/ci-gate.mjs'],
+            { env, encoding: 'utf8' },
+            (error, stdout) =>
+              ok({
+                code: error ? error.code : 0,
+                errors: stdout.split('\n').filter((l) => l.startsWith('::error::')),
+              }),
+          ),
+        );
+      };
+      expect(await run()).toEqual({ code: 0, errors: [] });
+      expect(wired.map(([, job]) => job)).toHaveLength(11);
+      const runs = await Promise.all(wired.map(async ([, job]) => [job, await run(job)] as const));
+      for (const [job, { code, errors }] of runs) {
+        expect(code, job).toBe(1);
+        const own = [expect.stringContaining(`::error::${job} concluded 'failure'`)];
+        // a dead change-scope admits no skipped lane either: its own line stands among theirs
+        expect(errors, job).toEqual(job === 'change-scope' ? expect.arrayContaining(own) : own);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('names the probe a candidate rests on, and what a push still owes', () => {
+    expect(expectation('merge_group', '', 'true', '', '8')).toContain('browser probe run 8');
+    expect(expectation('merge_group', '', 'true', '', '')).toContain('every lane');
+    expect(expectation('merge_group', '', 'true', '', '')).toContain('no green browser probe');
+    const line = expectation('push', '123', 'true', '', '');
+    expect(line).toContain('merge_group run 123');
+    expect(line).toContain('browser lanes run here');
+    expect(expectation('push', '123', 'true', '', '21')).toContain(
+      'browser lanes passed in run 21',
+    );
+  });
+
   it('says on every event which lanes it expects', () => {
-    expect(expectation('pull_request', '')).toContain('browser lanes run in the merge queue');
+    expect(expectation('pull_request', '')).toContain('browser lanes run in a probe of this head');
     expect(expectation('pull_request', '')).toContain('gh workflow run ci.yml --ref <branch>');
     expect(expectation('workflow_dispatch', '')).toContain('browser probe');
     expect(expectation('workflow_dispatch', '')).toContain(
@@ -385,7 +552,7 @@ describe('CI gate reducer', () => {
 
   it('flags heavy lanes that ran despite red static', () => {
     const errors = gate({ event: 'push', lint: 'failure' });
-    expect(errors.filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(6);
+    expect(errors.filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(7);
   });
 
   it('names the static stage, not a rerun, when the classifier died behind red static', () => {
@@ -433,119 +600,118 @@ describe('CI gate reducer', () => {
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
-  // physical: 972 000 reducer calls (one row before static-queue) ≤ 7.1 s on EPYC 7763 (CI, 14 jobs
-  // since #631 with and without the yield; 2.8 s locally); Xeon 8370C 4.2 s and 9.0 s (run
-  // 47844410634, the sample max: CI ≤ 3.2× local). Now one row per event × lint result, 145 800
-  // calls each: ≤ 2.7 s locally (a merge_group row, or an other event's with lint green: the rows
-  // that check the full test-id list), ≈ 8.6 s at 3.2×, margin ≥ 2.3× under 20 s. A macrotask turn
-  // per 243 lane rows: a sync loop never lets the row's timer fire (Vitest arms it after the body's
-  // sync prefix), so the bound guards the loop's total, not one hanging reducer call.
+  // The reducer reads a job result by equality with 'success'/'skipped': 'failure' and '' are
+  // 'cancelled''s class (3^7 lane rows, not 5^7); the sweep after these rows turns every scalar
+  // of every green through all its raw values. One row per event × lint class × proof pair: the
+  // sync loop yields a macrotask per 2187 lane rows (a sync loop never lets the row's timer fire).
   const results = ['success', 'failure', 'cancelled', 'skipped', ''];
-  // Greens — code true: the event's lane set (+ the proven push); code false: docs-only; only
-  // with the event's static pair: lint green (static-queue skipped), on merge_group the reverse.
-  for (const [event, greensOn] of [
-    ['pull_request', 2],
-    ['merge_group', 2],
-    ['push', 3],
-    ['workflow_dispatch', 1],
-    ['', 2],
-  ] as const)
-    for (const lint of results)
-      it(`is green only for its event's full lane set, a docs-only scope or a proven push: '${event}', lint '${lint}'`, async () => {
-        const staticSkipped = event === 'merge_group' || event === 'workflow_dispatch';
-        const want = lint === (staticSkipped ? 'skipped' : 'success') ? greensOn : 0;
-        // The reducer reads a lane, and static-queue, by equality with 'success'/'skipped':
-        // 'failure' and '' are 'cancelled''s class there (3^5 lane rows, not 5^5).
-        const laneResults = ['success', 'cancelled', 'skipped'];
-        const testIds: Report[] = (TEST_ID_LANES as string[]).map((lane) => ({
-          lane,
-          shard: 1,
-          total: 1,
-          listed: [lane],
-          executed: [lane],
-        }));
-        let greens = 0;
-        for (const proof of ['', '7'])
+  const classes = ['success', 'cancelled', 'skipped'];
+  const lanes = ['unit', 'packed', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'];
+  const laneRows = lanes.reduce<Record<string, string>[]>(
+    (rows, lane) => rows.flatMap((row) => classes.map((c) => ({ ...row, [lane]: c }))),
+    [{}],
+  );
+  const oneShard: Report[] = (TEST_ID_LANES as string[]).map((lane) => ({
+    lane,
+    shard: 1,
+    total: 1,
+    listed: [lane],
+    executed: [lane],
+  }));
+  type Row = Record<string, string>;
+  /** The rule, written apart from the reducer: what each event may rest on. */
+  function allowed(r: Row): boolean {
+    const is = (names: string[], c: string) => names.every((n) => r[n] === c);
+    const node = ['unit', 'packed'];
+    const browser = ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'];
+    const statics =
+      r.event === 'merge_group'
+        ? r.lint === 'skipped' && r.staticQueue === 'success'
+        : r.event === 'workflow_dispatch'
+          ? r.lint === 'skipped' && r.staticQueue === 'skipped'
+          : r.lint === 'success' && r.staticQueue === 'skipped';
+    if (!statics || r.changeScope !== 'success' || r.build !== 'success') return false;
+    if (r.code === 'false')
+      return r.event !== 'workflow_dispatch' && !r.proof && !r.browserProof && is(lanes, 'skipped');
+    if (r.code !== 'true') return false;
+    if (r.event === 'push' && r.proof)
+      return is(node, 'skipped') && is(browser, r.browserProof ? 'skipped' : 'success');
+    if (r.proof) return false;
+    if (r.event === 'merge_group')
+      return is(node, 'success') && is(browser, r.browserProof ? 'skipped' : 'success');
+    if (r.browserProof) return false;
+    if (r.event === 'pull_request')
+      return r.unit === 'success' && is(['packed', ...browser], 'skipped');
+    if (r.event === 'workflow_dispatch')
+      return r.unit === 'skipped' && is(['packed', ...browser], 'success');
+    return is(lanes, 'success');
+  }
+  const verdict = (r: Row) => {
+    const green = evaluateGate({ ...r, testIds: oneShard }).length === 0;
+    if (green !== allowed(r))
+      throw new Error(`gate ${green ? 'green' : 'red'}: ${JSON.stringify(r)}`);
+    return green;
+  };
+  // Greens per proof pair (queue proof, browser proof), with the event's static pair
+  const greensOn: Record<string, Record<string, number>> = {
+    // the event's lanes, or a docs-only scope
+    pull_request: { '|': 2 },
+    merge_group: { '|': 2, '|8': 1 },
+    push: { '|': 2, '7|': 1, '7|8': 1 },
+    workflow_dispatch: { '|': 1 },
+    '': { '|': 2 },
+  };
+  for (const event of Object.keys(greensOn))
+    for (const lint of classes)
+      for (const [proof, browserProof] of [
+        ['', ''],
+        ['7', ''],
+        ['', '8'],
+        ['7', '8'],
+      ] as const)
+        it(`is green only for what its event may rest on: '${event}', lint '${lint}', proofs '${proof}' '${browserProof}'`, async () => {
+          const staticSkipped = event === 'merge_group' || event === 'workflow_dispatch';
+          const want =
+            lint === (staticSkipped ? 'skipped' : 'success')
+              ? (greensOn[event]?.[`${proof}|${browserProof}`] ?? 0)
+              : 0;
+          let greens = 0;
           for (const code of ['true', 'false', '', 'maybe'])
-            for (const changeScope of results)
-              for (const staticQueue of laneResults)
-                for (const build of results) {
+            for (const changeScope of ['success', 'cancelled'])
+              for (const staticQueue of classes)
+                for (const build of classes) {
                   await new Promise<void>((resolve) => setImmediate(resolve));
-                  for (const unit of laneResults)
-                    for (const e2e of laneResults)
-                      for (const deploy of laneResults)
-                        for (const browserUnit of laneResults)
-                          for (const noCoi of laneResults)
-                            for (const browserFloor of laneResults) {
-                              const green =
-                                evaluateGate({
-                                  event,
-                                  code,
-                                  changeScope,
-                                  lint,
-                                  staticQueue,
-                                  build,
-                                  unit,
-                                  e2e,
-                                  deploy,
-                                  browserUnit,
-                                  noCoi,
-                                  browserFloor,
-                                  proof,
-                                  testIds,
-                                }).length === 0;
-                              const allSkipped =
-                                unit === 'skipped' &&
-                                e2e === 'skipped' &&
-                                deploy === 'skipped' &&
-                                browserUnit === 'skipped' &&
-                                noCoi === 'skipped' &&
-                                browserFloor === 'skipped';
-                              const browserSkipped =
-                                e2e === 'skipped' &&
-                                deploy === 'skipped' &&
-                                browserUnit === 'skipped' &&
-                                noCoi === 'skipped' &&
-                                browserFloor === 'skipped';
-                              const browserSuccess =
-                                e2e === 'success' &&
-                                deploy === 'success' &&
-                                browserUnit === 'success' &&
-                                noCoi === 'success' &&
-                                browserFloor === 'success';
-                              const allSuccess = unit === 'success' && browserSuccess;
-                              const lanesOk =
-                                code === 'true'
-                                  ? proof
-                                    ? event === 'push' && allSkipped
-                                    : event === 'pull_request'
-                                      ? unit === 'success' && browserSkipped
-                                      : event === 'workflow_dispatch'
-                                        ? unit === 'skipped' && browserSuccess
-                                        : allSuccess
-                                  : code === 'false' &&
-                                    event !== 'workflow_dispatch' &&
-                                    !proof &&
-                                    allSkipped;
-                              const allowed =
-                                changeScope === 'success' &&
-                                (event === 'merge_group'
-                                  ? lint === 'skipped' && staticQueue === 'success'
-                                  : event === 'workflow_dispatch'
-                                    ? lint === 'skipped' && staticQueue === 'skipped'
-                                    : lint === 'success' && staticQueue === 'skipped') &&
-                                build === 'success' &&
-                                lanesOk;
-                              if (green !== allowed) {
-                                throw new Error(
-                                  `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, staticQueue, build, unit, e2e, deploy, browserUnit, noCoi, browserFloor })}`,
-                                );
-                              }
-                              if (green) greens++;
-                            }
+                  const scope = { event, proof, browserProof, code, changeScope };
+                  for (const row of laneRows)
+                    if (verdict({ ...scope, lint, staticQueue, build, ...row })) greens++;
                 }
-        expect(greens).toBe(want);
-      }, 20_000);
+          expect(greens).toBe(want);
+        }, 20_000);
+
+  it('turns red on any raw result of any one job off a green row', () => {
+    let greens = 0;
+    for (const event of Object.keys(greensOn))
+      for (const pair of ['|', '7|', '|8', '7|8'])
+        for (const code of ['true', 'false'])
+          for (const row of laneRows) {
+            const [proof = '', browserProof = ''] = pair.split('|');
+            const queue = event === 'merge_group';
+            const base: Row = {
+              ...{ event, proof, browserProof, code, changeScope: 'success', build: 'success' },
+              lint: queue || event === 'workflow_dispatch' ? 'skipped' : 'success',
+              staticQueue: queue ? 'success' : 'skipped',
+              ...row,
+            };
+            if (!allowed(base)) continue;
+            greens++;
+            for (const job of ['changeScope', 'build', 'lint', 'staticQueue', ...lanes])
+              for (const result of results)
+                expect(verdict({ ...base, [job]: result }), `${job} ${result}`).toBe(
+                  result === base[job],
+                );
+          }
+    expect(greens).toBe(12);
+  });
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
   // lane consumes its playground-dist and does. Red, cancelled or absent build → red gate.

@@ -109,13 +109,10 @@ describe('node:http.Agent', () => {
     }
   });
 
-  it('the base connection creation called outside a request is loud', () => {
-    expect(() => new http.Agent().createConnection({})).toThrow(
-      notImplemented('http.Agent.createConnection'),
-    );
-    expect(() => new https.Agent().createConnection({})).toThrow(
-      notImplemented('https.Agent.createConnection'),
-    );
+  it('the base connection creation called outside a request is a connect of its own', () => {
+    const missing = expect.objectContaining({ code: 'ERR_MISSING_ARGS' });
+    expect(() => new http.Agent().createConnection({})).toThrow(missing);
+    expect(() => new https.Agent().createConnection({})).toThrow(missing);
   });
 
   it('the loader-local node:http carries the same Agent', () => {

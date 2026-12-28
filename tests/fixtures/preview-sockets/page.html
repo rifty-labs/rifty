@@ -189,6 +189,43 @@
     cut.ws.close(1000.9);
     return [...seen, (await cut.closed).at(-1)];
   }
+  // Which server a socket reaches and the Host and Origin it is told: the page's port, another, nobody's.
+  async function whom() {
+    const [other, nobody] = await (await fetch('/other')).json();
+    const ask = `(url) => new Promise((resolve) => {
+      setTimeout(resolve, 4000, 'nothing');
+      let ws;
+      try { ws = new WebSocket(url); } catch (error) { return resolve(error.name); }
+      const told = [];
+      ws.onmessage = ({ data }) => { told.push(data); ws.close(); };
+      ws.onerror = () => told.push('error');
+      ws.onclose = ({ code }) => resolve([...told, code].join(' '));
+    })`;
+    const secure = location.protocol === 'https:' ? 'wss' : 'ws';
+    const at = [`${secure}://${location.host}/who`, new URL('/who', location.href).href, `ws://localhost:${other}/who`, `${secure}://${location.hostname}:${other}/who`, `${secure}://${location.host}/own`, `ws://localhost:${other}/own`, `ws://localhost:${nobody}/who`, ...(secure === 'ws' ? [`wss://localhost:${other}/who`, `wss://${location.host}/who`] : [])];
+    const seen = {};
+    const run = (0, eval)(ask);
+    seen.page = await Promise.all(at.map(run));
+    const worker = new Worker(URL.createObjectURL(new Blob([`Promise.all(${JSON.stringify(at)}.map(${ask})).then((told) => postMessage(told)); // WebSocket`])));
+    seen.worker = await new Promise((resolve) => { worker.onmessage = ({ data }) => resolve(data); });
+    // Pages with no address of their own.
+    const leaf = await (await fetch('/leaf')).text();
+    const inFrame = async (set) => {
+      const frame = document.createElement('iframe');
+      set(frame);
+      document.body.append(frame);
+      await new Promise((resolve) => { frame.onload = resolve; });
+      const told = new Promise((resolve) => { onmessage = ({ data }) => resolve(data); });
+      frame.contentWindow.postMessage([[...at, '/who'], ask], '*');
+      const got = await told;
+      frame.remove();
+      return got;
+    };
+    seen.srcdoc = await inFrame((frame) => { frame.srcdoc = leaf; });
+    seen.blob = await inFrame((frame) => { frame.src = URL.createObjectURL(new Blob([leaf], { type: 'text/html' })); });
+    seen.opaque = await inFrame((frame) => { frame.src = 'boxed'; });
+    return seen;
+  }
   const four = (target) => {
     const got = [];
     let ready;
@@ -205,14 +242,15 @@
   (async () => {
     const url = `ws://${location.host}/`;
     const result = {};
-    for (const path of ['bye', 'refused', 'busy']) {
+    for (const path of ['bye', 'refused', 'busy', 'late']) {
       const { ws, said, closed } = socket(url + path);
-      if (path === 'busy') said.then(() => ws.close(4002, 'enough'));
+      if (path === 'busy' || path === 'late') said.then(() => ws.close(4002, 'enough'));
       result[path] = await closed;
     }
     const slow = socket(`${url}slow-close`);
     slow.said.then(() => slow.ws.close(4003, 'slow'));
     result['slow close'] = await slow.closed;
+    result.whom = await whom();
     result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
     result.policies = await policies();
     result.about = await about();

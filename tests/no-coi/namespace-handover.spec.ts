@@ -97,7 +97,7 @@ const state = (page: Page) =>
     return { owns: g.holder.sandbox !== null, released: g.released };
   });
 
-test('busy while a command runs, released when idle, taker reads the owner files', async ({
+test('busy while the host keeps its command, released when idle, taker reads the owner files', async ({
   page,
   context,
 }) => {
@@ -119,6 +119,7 @@ test('busy while a command runs, released when idle, taker reads the owner files
       });
       const active = project.run('echo ENTERED && sleep 30');
       g.active = active;
+      g.busy = true;
       active.onOutput(({ chunk }: { chunk: string }) => {
         if (chunk.includes('ENTERED')) entered();
       });
@@ -128,7 +129,7 @@ test('busy while a command runs, released when idle, taker reads the owner files
     expect(await take(taker)).toEqual({ answer: 'busy' });
     expect(await state(owner)).toEqual({ owns: true, released: 0 });
     expect(await state(taker)).toEqual({ owns: false, released: 0 });
-    // The owner's own release() and take() while its flush is pending wait for its refusal.
+    // The owner's own release() and take() get the same answer.
     expect(
       await owner.evaluate(async () => {
         const { holder } = globalThis as unknown as Tab;
@@ -154,6 +155,7 @@ test('busy while a command runs, released when idle, taker reads the owner files
       const { active, holder } = globalThis as unknown as Tab;
       if (active === undefined || holder.sandbox === null) throw new Error('owner lost its turn');
       const { status } = await active.stop();
+      (globalThis as unknown as Tab).busy = false;
       return { read: await holder.sandbox.fs.readFile('/app/src/turn.txt', 'utf8'), status };
     });
     expect(stillRuns.read).toBe('written by the owner');

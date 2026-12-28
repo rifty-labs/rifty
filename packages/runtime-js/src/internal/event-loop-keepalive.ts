@@ -15,15 +15,17 @@ import { realmRecord } from '@riftydev/io';
 import { enqueueMicrotask, runTurn } from '@riftydev/io/internal';
 import {
   beginNodeProcessNaturalExit,
+  dispatchUncaughtException,
   emitProcessBeforeExit,
+  hearNodeProcessFatal,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
-  nodeFatalReportInstalled,
   readNodeProcessTerminal,
-  reportNaturalExitFatal,
+  terminateFatal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 import { DrainedLoop } from './drained-loop.ts';
+import { callNoting } from './throw-place.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
@@ -32,6 +34,8 @@ const reflectApplyPrimordial = Reflect.apply;
 
 interface KeepaliveState {
   refCount: number;
+  /** The same, by Node's name for what holds. */
+  holds: Record<string, number>;
   /** Ticks (or a turn behind them) waiting for their hop (`holdForHop`). */
   tickHops: number;
   onHopsDone: (() => void)[];
@@ -84,6 +88,7 @@ function createKeepaliveState(): KeepaliveState {
     Object.defineProperty(record, KEEPALIVE_STATE, {
       value: {
         refCount: 0,
+        holds: {},
         tickHops: 0,
         onHopsDone: [],
         loop: null,
@@ -116,16 +121,29 @@ export function readByLoop(run: () => void, kept = run): void {
   else loop.read(run, kept);
 }
 
-/** Increment the active-handle count (timer/immediate/import scheduled). */
-export function ref(): void {
-  keepaliveState().refCount += 1;
+/** Increment the active-handle count (timer/immediate/import scheduled). `kind`: as `process.getActiveResourcesInfo()` names it; none for what Node's list leaves out. */
+export function ref(kind?: string): void {
+  const state = keepaliveState();
+  state.refCount += 1;
+  if (kind !== undefined) name(kind, 1);
+}
+
+/** One more, or less, of `kind`, which something else holds the loop for. */
+export function name(kind: string, by: 1 | -1): void {
+  const { holds } = keepaliveState();
+  const held = (holds[kind] ?? 0) + by; // no `Math.max`: every timer comes here, and a program may replace it
+  holds[kind] = held < 0 ? 0 : held;
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
-export function unref(): void {
+export function unref(kind?: string): void {
   const state = keepaliveState();
   if (state.refCount > 0) state.refCount -= 1;
+  if (kind !== undefined) name(kind, -1);
 }
+
+/** Active handles by kind. */
+export const loopHolds = (): Readonly<Record<string, number>> => keepaliveState().holds;
 
 /** Ticks (or a turn behind them) wait for their hop: the drain waits, the loop is not held. */
 export function holdForHop(): () => void {
@@ -375,6 +393,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 export function resetKeepalive(): void {
   const state = keepaliveState();
   state.refCount = 0;
+  state.holds = {};
   state.rejection = null;
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;
@@ -518,12 +537,10 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
                 outcome.origin === 'explicit-exit'
                   ? outcome.reason
                   : (lifecycle?.projectUnhandled(outcome.reason, outcome.origin) ?? outcome.reason);
-              // The isolate's Node report prints a thrown non-Error as itself;
-              // main's text elsewhere.
               reject(
-                nodeFatalReportInstalled() || projected instanceof Error
+                isRiftyProcessExit(projected)
                   ? projected
-                  : new Error(String(projected)),
+                  : (terminateFatal(projected) ?? projected),
               );
             }
           } catch (error) {
@@ -630,6 +647,15 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
 }
 
 /**
+ * `ended`: an error has ended `process`; its entry's evaluation, still unsettled, may never settle.
+ * A host task after it: an entry the error came from has settled.
+ */
+export function onNodeProcessFatal(process: unknown, ended: () => void): void {
+  const { hostSetTimeout } = keepaliveState();
+  hearNodeProcessFatal(process, () => void hostSetTimeout(ended, 0));
+}
+
+/**
  * A kernel child's natural exit. Its parent cuts output, files and status at the exit request, and
  * Node runs every job the `'exit'` listeners queued before it reads `exitCode`: the first host task
  * is behind those jobs, the second behind the `unhandledrejection` one of them left (ADR-0445 rule 7).
@@ -637,12 +663,16 @@ export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {})
  * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
  * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
  */
-export function exitNodeProcessAfterJobs(
-  process: unknown,
-  onFatal?: (error: unknown, status: number) => void,
-): Promise<never> {
+export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
-    beginNodeProcessNaturalExit(process);
+    try {
+      callNoting(beginNodeProcessNaturalExit, undefined, process);
+    } catch (error) {
+      // Node: an uncaught error. One a listener took leaves the exit to go on.
+      const outcome = dispatchUncaughtException(error, 'uncaughtException', process);
+      if (outcome.kind === 'exited') return reject(outcome.signal);
+      if (outcome.kind !== 'handled') return reject(terminateFatal(error, process) ?? error);
+    }
     const state = keepaliveState();
     const { hostSetTimeout } = state;
     const endAfterJobs = (): void => {
@@ -653,7 +683,6 @@ export function exitNodeProcessAfterJobs(
           return;
         }
         try {
-          if (onFatal !== undefined) reportNaturalExitFatal(process, onFatal);
           terminateNodeProcess(process, 0);
         } catch (signal) {
           reject(signal);

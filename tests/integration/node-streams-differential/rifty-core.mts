@@ -157,14 +157,19 @@ const onFatal = (outcome: { kind: string; signal?: { exitCode: number }; error?:
   if (outcome.kind === 'exited') return finish(outcome.signal?.exitCode ?? 1);
   finish(life.terminateFatal(outcome.error, riftyProcess)?.exitCode ?? 1);
 };
+// A tick's or a callback's throw rifty reports itself, as on its hosts; the process then ends here.
+const { ownErrors } = await load('packages/runtime-js/src/internal/throw-place.ts');
+ownErrors(() => {
+  queueMicrotask(() => {
+    const terminal = life.readNodeProcessTerminal(riftyProcess);
+    if (terminal !== null) finish(terminal.exitCode);
+  });
+  return false;
+});
 nodeProcess.on('uncaughtException', (error) =>
   life.isRiftyProcessExit(error)
     ? finish(error.exitCode)
-    : // A tick's throw rifty dispatched itself comes here once more, marked: as in the hosts' trap
-      // (`handleRealmUncaughtError`), no second dispatch.
-      life.takeUndispatchedRethrow(error)
-      ? onFatal({ kind: 'unhandled', error })
-      : onFatal(life.dispatchUncaughtException(error, 'uncaughtException', riftyProcess)),
+    : onFatal(life.dispatchUncaughtException(error, 'uncaughtException', riftyProcess)),
 );
 nodeProcess.on('unhandledRejection', (reason, promise) =>
   life.isRiftyProcessExit(reason)

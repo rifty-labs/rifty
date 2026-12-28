@@ -122,9 +122,12 @@ function getBundledRunner(): string {
   // Beside the bundle that reads them, as every host serves them (ADR-0640).
   for (const file of [
     'node-crypto/generated/node-crypto.wasm',
+    'node-http-parser/generated/http-parser.wasm',
     'zlib-engine/generated/zlib.wasm',
     'zlib-engine/generated/brotli.wasm',
     'builtins/node-domain/generated/node-domain.js',
+    'builtins/node-members/generated/node-members.js',
+    'builtins/node-sockets/generated/node-sockets.js',
     'builtins/node-glob/generated/node-glob.js',
   ])
     copyFileSync(
@@ -144,7 +147,7 @@ function gitHeadSha(): string {
  */
 const PROMOTED = new Set([
   'http.ServerResponse',
-  ...socketObjects.filter((name) => name !== 'http.ClientRequest'),
+  ...socketObjects,
   'process.stdin',
   'process.stdout',
   'process.stderr',
