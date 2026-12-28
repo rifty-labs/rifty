@@ -902,13 +902,14 @@ its members' starts with) plus `capability`, the one that error names:
 | `worker-threads` | `node:worker_threads` (new) | `worker_threads` | `new MessageChannel()` |
 | `npm-install` | `npm.install` | `sandbox.toolchain.install` | `toolchain.install()` |
 | `net` | `toolchain.dev-hmr` | `sandbox.toolchain.startBin` | `toolchain.startBin()` |
+| `net` | `node:net` (new) | `net` | `net.createServer()` |
 | `vm` | `node:vm` (whatever `vmEngine`) | `vm` | `vm.runInNewContext()` |
 | `fetch` | `fetch` (new) | `fetch` | `fetch()` |
 | `readline` | `node:readline` (new) | `readline` | `readline.createInterface()` |
 | `web-streams` | `node:stream/web` (new) | `stream/web` | `new ReadableStream()` |
 | `wasi` | `node:wasi` (new) | `wasi` | `new WASI()` |
 | `zlib` | `node:zlib` (new) | `zlib` | `zlib.gzipSync()` |
-| `shell` | `project.run` (new) | `sandbox.project.run` | `project().run()` |
+| `shell` | `project.run` (new) | `sandbox.project.run` | `project().run()`: its outcome's `error`, the feature in its text |
 | `shell` | `sh` (new; `child_process.spawn` of a file stays `working`) | `sh` | `spawn('sh')`, `exec()` |
 | `shell` | `child_process.execSync` (as above; its command line is sh's) | `sh` | `execSync()` |
 | `git` | `git` (new; names `shell`: `git` is a command of sh) | `child_process.spawn.shell-command` | `spawn('git')` |

@@ -365,7 +365,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `.stdio` without `child-process`), a row stock has `throwing` anyway gains the capability its call
   then names (`child_process.execSync`: `child-process`, else `shell`, whose command line it takes;
   `worker_threads.Worker`, `toolchain.threaded-wasm`: `worker-threads`), each absent capability with no row gets one after stock's
-  (`node:worker_threads`, `fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` and `project.run` without `shell` —
+  (`node:worker_threads`, `node:net` — `toolchain.dev-hmr` may name the page's own refusal —, `fetch`, `node:readline`, `node:stream/web`, `node:wasi`, `node:zlib`, `sh` and `project.run` without `shell` —
   `child_process.spawn` stays `working`, a file runs —, `git`, `npm.native-twins`, `storage.opfs`).
   Each `error` is the call's: `name`, `feature` (a module's: what each member's starts with, ADR-0621
   §3; `twin-catalogue` for a package's twin), `capability` the one that error names, read from the

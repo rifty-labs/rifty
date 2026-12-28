@@ -84,6 +84,7 @@ const ABSENT_ROWS: readonly AbsentRow[] = [
   ['worker-threads', 'node:worker_threads', 'worker_threads'],
   ['npm-install', 'npm.install', 'sandbox.toolchain.install'],
   ['net', 'toolchain.dev-hmr', 'sandbox.toolchain.startBin'],
+  ['net', 'node:net', 'net'],
   ['vm', 'node:vm', 'vm'],
   ['fetch', 'fetch', 'fetch'],
   ['readline', 'node:readline', 'readline'],

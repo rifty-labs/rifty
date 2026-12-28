@@ -1,6 +1,9 @@
 import type { NoCoiCapability } from '@riftydev/runtime-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { toolchainCapabilityReport } from './sandbox-capability-report.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type SandboxCapabilityFeature,
+  toolchainCapabilityReport,
+} from './sandbox-capability-report.ts';
 
 /** On real Workers: `no-coi-capability-report.spec.ts`. Here: the inputs its fixtures do not combine. */
 describe('toolchainCapabilityReport without child-process', () => {
@@ -48,28 +51,43 @@ const ALL: Record<NoCoiCapability, true> = {
 };
 const ids = Object.keys(ALL) as NoCoiCapability[];
 
-it.each(ids)('without %s the report differs from stock: a row of its own', (left) => {
-  const features = (capabilities: readonly NoCoiCapability[]) =>
-    toolchainCapabilityReport({ active: true }, {}, 'host', capabilities).features;
-  const stock = features(ids).map((row) => JSON.stringify(row));
-  const changed = features(ids.filter((id) => id !== left)).filter(
-    (row) => !stock.includes(JSON.stringify(row)),
-  );
-  expect(changed).toContainEqual(
-    expect.objectContaining({
-      status: 'throwing',
-      // git's is the shell's: a command of sh in this build.
-      error: expect.objectContaining({ capability: left === 'git' ? 'shell' : left }),
-    }),
-  );
-});
+const named = (row: SandboxCapabilityFeature) =>
+  row.status === 'throwing' ? row.error.capability : undefined;
+// git's row is the shell's: a command of sh in this build.
+const spoken = (absent: readonly NoCoiCapability[]) =>
+  [...new Set(absent.map((id) => (id === 'git' ? 'shell' : id)))].sort();
 
-it('names every absent capability, where several are absent at once too', () => {
-  const { features } = toolchainCapabilityReport({ active: true }, null, 'host', []);
-  const named = features.flatMap((row) =>
-    row.status === 'throwing' ? [row.error.capability].filter((id) => id !== undefined) : [],
-  );
-  expect([...new Set(named)].sort()).toEqual(ids.filter((id) => id !== 'git').sort());
+const narrow = {
+  active: true,
+  hasOwnScope: true,
+  registration: { scope: 'https://host.test/rifty/' } as ServiceWorkerRegistration,
+};
+/** What the page has beside the composition: each may refuse first in a row an absence shares. */
+const PAGES = [
+  ['a children bridge', { active: true }, {}],
+  ['no children bridge', { active: true }, null],
+  ['a service worker without preview routing', { active: true }, { routesPreview: false }],
+  ['a service worker scope beside the page', narrow, {}],
+] as const;
+
+describe.each(PAGES)('every absent capability is named: %s', (_, sw, bridge) => {
+  beforeEach(() => vi.stubGlobal('location', new URL('https://host.test/app/')));
+  afterEach(() => vi.unstubAllGlobals());
+  const features = (capabilities: readonly NoCoiCapability[]) =>
+    toolchainCapabilityReport(sw, bridge, 'host', capabilities).features;
+
+  it.each(ids)('without %s the rows that change name it, no other', (left) => {
+    const stock = features(ids).map((row) => JSON.stringify(row));
+    const changed = features(ids.filter((id) => id !== left)).filter(
+      (row) => !stock.includes(JSON.stringify(row)),
+    );
+    expect([...new Set(changed.map(named))]).toEqual(spoken([left]));
+  });
+
+  it('without any: each', () => {
+    const all = features([]).map(named);
+    expect([...new Set(all.filter((id) => id !== undefined))].sort()).toEqual(spoken(ids));
+  });
 });
 
 describe('toolchainCapabilityReport: which refusal a row names', () => {
@@ -89,12 +107,7 @@ describe('toolchainCapabilityReport: which refusal a row names', () => {
   // `startBin` refuses on the page, outside the Service Worker's scope, before the owner hears of it.
   it("keeps the page's scope refusal where net is absent too", () => {
     vi.stubGlobal('location', new URL('https://host.test/app/'));
-    const sw = {
-      active: true,
-      hasOwnScope: true,
-      registration: { scope: 'https://host.test/rifty/' } as ServiceWorkerRegistration,
-    };
-    expect(row('toolchain.dev-hmr', sw, {}, 'host', [])).toEqual({
+    expect(row('toolchain.dev-hmr', narrow, {}, 'host', [])).toEqual({
       feature: 'toolchain.dev-hmr',
       status: 'throwing',
       error: { name: 'NotImplementedError', feature: 'sandbox.preview.service-worker-scope' },

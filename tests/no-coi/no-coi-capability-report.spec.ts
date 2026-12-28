@@ -72,6 +72,7 @@ const throwing = (feature: string, errorFeature: string, capability: string): Ro
 });
 const NPM = throwing('npm.install', 'sandbox.toolchain.install', 'npm-install');
 const HMR = throwing('toolchain.dev-hmr', 'sandbox.toolchain.startBin', 'net');
+const NET = throwing('node:net', 'net', 'net');
 const VM = throwing('node:vm', 'vm', 'vm');
 const FETCH = throwing('fetch', 'fetch', 'fetch');
 const READLINE = throwing('node:readline', 'readline', 'readline');
@@ -125,6 +126,7 @@ const ways = {
   'worker_threads.Worker': thread,
   'toolchain.threaded-wasm': thread,
   'node:worker_threads': () => new (require('node:worker_threads').MessageChannel)(),
+  'node:net': () => require('node:net').createServer(),
   'node:vm': () => require('node:vm').runInNewContext('1'),
   'node:wasi': () => new (require('node:wasi').WASI)({ version: 'preview1' }),
   'node:zlib': () => require('node:zlib').gzipSync('x'),
@@ -194,6 +196,7 @@ async function readAndCall(page: Page, workerUrl: string) {
           'worker_threads.Worker',
           'toolchain.threaded-wasm',
           'node:worker_threads',
+          'node:net',
           'node:vm',
           'node:wasi',
           'node:zlib',
@@ -277,9 +280,24 @@ for (const [name, workerUrl, expected] of [
   [
     'the frontend-build set (base, child processes, threads, zlib)',
     fixture('no-coi-frontend-build-worker.ts'),
-    report(NPM, HMR, VM, FETCH, READLINE, STREAMS, WASI, EXEC_SYNC, PROJECT, SH, GIT, TWINS, OPFS),
+    report(
+      NPM,
+      HMR,
+      NET,
+      VM,
+      FETCH,
+      READLINE,
+      STREAMS,
+      WASI,
+      EXEC_SYNC,
+      PROJECT,
+      SH,
+      GIT,
+      TWINS,
+      OPFS,
+    ),
   ],
-  ['stock without net', fixture('no-coi-without-net-worker.ts'), report(HMR)],
+  ['stock without net', fixture('no-coi-without-net-worker.ts'), report(HMR, NET)],
   ['stock without zlib', fixture('no-coi-without-zlib-worker.ts'), report(ZLIB)],
   [
     'the base composition (no installer, shell, git, twins, OPFS)',
