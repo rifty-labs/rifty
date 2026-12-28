@@ -50,8 +50,13 @@ export function leaveRealm(): void {
   leave();
 }
 
-/** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
+/**
+ * Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. Its own
+ * realm it does not outlive, and Node 24.16 keeps an aborted wait in the queue for good, where it
+ * spins with another thread's.
+ */
 export function onRealmDeath(realm: string, over: AbortSignal, died: () => void): void {
+  if (realm === REALM) return;
   locks
     ?.request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
       setTimeout(() => {
