@@ -64,7 +64,7 @@ import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
-import { parseRm, rmRefusal, submoduleRefusal, unlinkAll } from './_git-rm.ts';
+import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -860,10 +860,6 @@ async function writeRepoFile(
   await vfs.writeFile(abs, bytes);
 }
 
-async function removeRepoFile(vfs: Vfs, root: string, filepath: string): Promise<void> {
-  await vfs.rm(normalizePath(joinPath(root, filepath)), { force: true });
-}
-
 async function assertCleanForRevert(g: Git): Promise<void> {
   const dirty = (await strictStatus(g)).filter((e) => e.status !== '111');
   if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
@@ -1010,7 +1006,7 @@ class ApplyPathFailure extends Error {
 }
 
 function patchPath(raw: string): string | null {
-  const token = raw.split('\t', 1)[0]?.trim() ?? '';
+  const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
   if (token === '/dev/null') return null;
   if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
   const stripped = token.startsWith('a/') || token.startsWith('b/') ? token.slice(2) : token;
@@ -1034,7 +1030,8 @@ function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
 }
 
 function parseUnifiedPatch(text: string): PatchFile[] {
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  // CR is data inside a hunk. Strip it only when reading a header.
+  const lines = text.split('\n');
   const files: PatchFile[] = [];
   let current: PatchFile | null = null;
   let i = 0;
@@ -1236,7 +1233,7 @@ function filterPatchFilesForCwd(files: PatchFile[], root: string, cwd: string): 
 }
 
 function diffGitPaths(line: string): string[] | null {
-  const match = /^diff --git\s+(\S+)\s+(\S+)$/.exec(line);
+  const match = /^diff --git\s+(\S+)\s+(\S+)\r?$/.exec(line);
   if (!match) return null;
   try {
     return [patchPath(match[1] as string), patchPath(match[2] as string)].filter(
@@ -1251,7 +1248,7 @@ function filterPatchTextForCwd(text: string, root: string, cwd: string): string 
   const prefix = repoRelativeCwd(root, cwd);
   if (prefix === '') return text;
 
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = text.split('\n');
   const kept: string[] = [];
   let current: string[] | null = null;
   let keepCurrent = true;
@@ -1322,7 +1319,9 @@ async function doApply(
     }
     for (const action of actions) {
       if (action.kind === 'delete') {
-        await removeRepoFile(vfs, root, action.filepath);
+        const files = { vfs, root, cwd: ctx.cwd, disk: commandFileSystem(ctx) };
+        const error = await unlinkTracked(files, action.filepath, false);
+        if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
         await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
       }
