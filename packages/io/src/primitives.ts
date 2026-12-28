@@ -26,6 +26,7 @@ export {
   PREVIEW_LOCALHOST_MARK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,

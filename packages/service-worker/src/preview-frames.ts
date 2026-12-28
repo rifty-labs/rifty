@@ -13,6 +13,7 @@ import {
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   type PreviewOpenerQuestion,
   parsePreviewPath,
 } from '@riftydev/io';
@@ -26,6 +27,8 @@ export interface PreviewFrame {
 interface HistoryEntry {
   readonly url: string;
   readonly key: string;
+  /** The document that tells of it made it. */
+  readonly own?: boolean;
 }
 
 interface KnownClient {
@@ -49,6 +52,9 @@ const LEFT_FOR_MS = 30 * 60_000;
 /** One record: the pages by client id. The SW is stopped after 30 s without an event. */
 const STORE = 'rifty-preview-frames';
 const RECORD = '/rifty-preview-frames.json';
+const PORTS_RECORD = '/rifty-preview-ports.json';
+/** Of the entries of pages' histories, the last ones. */
+const KEEP_PORTS = 1_000;
 
 const PRUNE_ABOVE = 256;
 /** Of the pages that left, the last ones. */
@@ -64,6 +70,8 @@ export class PreviewFrames {
   readonly #scope: ServiceWorkerGlobalScope;
   readonly #previewPrefix: string;
   readonly #known = new Map<string, KnownClient>();
+  /** Of a history entry, by its key: a frame can go from one port of a project to another. */
+  #ports = new Map<string, number>();
   /** What the SW's previous run knew: `clients` lists no page whose leaving started this one. */
   #before = new Map<string, KnownClient>();
   /** The page asked under a token: a child's claim names the token, never a port. */
@@ -124,6 +132,7 @@ export class PreviewFrames {
       const store = await this.#scope.caches.open(STORE);
       const pages = [...this.#known].filter(([, { kind }]) => kind !== 'host');
       await store.put(RECORD, Response.json(pages));
+      await store.put(PORTS_RECORD, Response.json([...this.#ports]));
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages are not kept over a restart', error);
     }
@@ -132,8 +141,11 @@ export class PreviewFrames {
   async #restore(): Promise<void> {
     let pages = new Map<string, KnownClient>();
     try {
-      const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
+      const store = await this.#scope.caches.open(STORE);
+      const record = await store.match(RECORD);
       if (record) pages = new Map(await record.json());
+      const ports = await store.match(PORTS_RECORD);
+      if (ports) this.#ports = new Map([...(await ports.json()), ...this.#ports]);
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
@@ -206,6 +218,7 @@ export class PreviewFrames {
   /** From here on the page itself is asked: what left its frame before it is forgotten. */
   async #arrives(client: Client, entries: readonly HistoryEntry[]): Promise<void> {
     await this.restoring;
+    this.#own(this.#frameOf(client), entries);
     const keys = new Set(entries.map(({ key }) => key));
     for (const [id, { left }] of this.#known)
       if (left?.some(({ key }) => keys.has(key))) this.#known.delete(id);
@@ -217,6 +230,7 @@ export class PreviewFrames {
     await this.restoring;
     const kind = this.#frameOf(client) ?? this.#before.get(client.id)?.kind;
     if (!kind) return;
+    this.#own(kind, left);
     // The last to leave is the last in the map.
     this.#known.delete(client.id);
     this.#known.set(client.id, { kind, at: Date.now(), listens: false, left });
@@ -225,10 +239,44 @@ export class PreviewFrames {
 
   #leftAt(address: string): PreviewFrame | null {
     const bare = address.split('#')[0];
-    for (const page of [...this.#known.values()].reverse())
-      if (page.kind !== 'host' && isBackable(page) && page.left?.some(({ url }) => url === bare))
-        return page.kind;
+    for (const page of [...this.#known.values()].reverse()) {
+      const entry = isBackable(page) && page.left?.find(({ url }) => url === bare);
+      if (page.kind !== 'host' && entry) return this.#frameAt(entry.key, page.kind);
+    }
     return null;
+  }
+
+  #own(frame: PreviewFrame | 'host' | null, entries: readonly HistoryEntry[]): void {
+    if (!frame || frame === 'host') return;
+    for (const { key, own } of entries) if (own) this.#ports.set(key, frame.port);
+    for (const key of [...this.#ports.keys()].slice(0, -KEEP_PORTS)) this.#ports.delete(key);
+  }
+
+  #frameAt(key: unknown, frame: PreviewFrame): PreviewFrame {
+    return { ...frame, port: this.#ports.get(key as string) ?? frame.port };
+  }
+
+  /** The frame `clientId` shows after this navigation: "back" may lead to the page of another port. */
+  after(
+    { clientId, request }: FetchEvent,
+    frame: PreviewFrame,
+  ): PreviewFrame | Promise<PreviewFrame> {
+    const returns = Reflect.get(request, 'isHistoryNavigation') === true;
+    if (!returns || [...this.#ports.values()].every((port) => port === frame.port)) return frame;
+    return this.#returns(clientId, frame);
+  }
+
+  async #returns(clientId: string, frame: PreviewFrame): Promise<PreviewFrame> {
+    const client = this.#known.get(clientId)?.listens && (await this.#scope.clients.get(clientId));
+    if (!client) return frame;
+    const { port1, port2 } = new MessageChannel();
+    const key = await new Promise((resolve) => {
+      port1.onmessage = ({ data }) => resolve(data);
+      setTimeout(resolve, PREVIEW_OPENER_TIMEOUT_MS);
+      client.postMessage({ type: PREVIEW_RETURN_ASK }, [port2]);
+    });
+    port1.close();
+    return this.#frameAt(key, frame);
   }
 
   #portAt(url: string | undefined): number | undefined {

@@ -13,6 +13,7 @@ import {
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
+  PREVIEW_RETURN_ASK,
   buildPreviewPath,
 } from '@riftydev/io/internal/primitives';
 
@@ -58,6 +59,9 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * `navigate`, with what `formdata` changed; its encoding does not. A window opened there, `target="_top"`
  * and the first address of a frame are no navigations of this page.
  *
+ * Two ports of a project share the frame's history, and no address says which entry is whose: a page names
+ * its own ones as it starts and leaves, and where it goes when it goes back (`returns`).
+ *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
  */
@@ -73,11 +77,11 @@ history.replaceState(history.state, '', location.origin + (path.slice(own.length
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 const now = Date.now, later = setTimeout;
-let went, stopped, encoding, seen = [], left = [];
+let went, returns, stopped, encoding, seen = [], left = [];
 let opened = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
-const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
+const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key, own: e.sameDocument })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
@@ -147,6 +151,7 @@ if (local && +(to.port || 80) === ${port}) to.href = location.origin + to.pathna
 const url = bare(to), here = url.startsWith(location.origin + '/');
 if (saves || destination.sameDocument) seen = seen.filter((it) => !known(it).includes(url));
 else went = url;
+if (win === window) returns = destination.key;
 if (!e.cancelable || !(local || (saves && here))) return;
 e.preventDefault();
 const it = stopped = { e, act: () => saves && here ? save({ url, name }) : go(win, here ? to.href : location.origin + own + '/${PREVIEW_LOCALHOST_MARK}' + encodeURIComponent(to), e) };
@@ -214,6 +219,7 @@ addEventListener('pagehide', () => { if (leaving) tell('${PREVIEW_PAGE_LEFT}'); 
 }
 sw.addEventListener('message', (event) => {
 const { type, token, nameless, navigation } = event.data ?? {};
+if (type === '${PREVIEW_RETURN_ASK}') { event.stopImmediatePropagation(); event.ports[0].postMessage(returns); }
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
 Promise.all(children(window).filter((child) => attempt(() => bare(child.location.href) === bare(nameless))).map((child) => new Promise((claimed) => {

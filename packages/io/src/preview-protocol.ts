@@ -141,7 +141,12 @@ export const PREVIEW_ADDRESS_TIMING = 'rifty-preview-address-v1';
 export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
 /** An `about:` child of the asked page → SW: I belong to `token`'s page. */
 export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
-/** Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries`, `url` and `key` of its history. */
+/** SW → page that goes back or forward: the `key` of the entry it goes to, on the transferred port. */
+export const PREVIEW_RETURN_ASK = 'rifty:preview:return/v1';
+/**
+ * Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries` of its history: `url`, `key`, and `own` of
+ * those this document made.
+ */
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
 /** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
