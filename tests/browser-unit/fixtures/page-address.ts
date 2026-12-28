@@ -470,6 +470,39 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
     await popup.close();
   }
 
+  // A page whose CSP refuses our script has the browser's own functions, not those the program's page put
+  // on the blank window before it. Chromium keeps that `Window` for a frame's first page; for a popup's
+  // only without COI.
+  const natives = (target: Frame | Page) =>
+    target
+      .evaluate(() =>
+        location.pathname === '/csp'
+          ? [
+              window.open,
+              HTMLElement.prototype.click,
+              HTMLFormElement.prototype.submit,
+              Document.prototype.open,
+              Document.prototype.write,
+              Document.prototype.writeln,
+            ]
+              .filter((one) => !/native code/.test(String(one)))
+              .map(({ name }) => name)
+          : null,
+      )
+      .catch(() => null);
+  const refused = await popupOf("open('/csp')");
+  await soft.poll(() => natives(refused), { message: 'a window of open(url)' }).toEqual([]);
+  await refused.close();
+  await act(
+    await openFrame(page, `${url}a`, 'program'),
+    "const frame = document.createElement('iframe'); frame.name = 'taken'; frame.src = '/csp'; document.body.append(frame); open('', 'taken')",
+  );
+  await soft
+    .poll(() => natives(frameOf(page, 'program').childFrames()[0] as Frame), {
+      message: "a frame taken by open('', name) before its page",
+    })
+    .toEqual([]);
+
   // One form of a blank window, while its answer is awaited.
   for (const [way, source] of [
     ['a written form', "wrote(open(''), paid.replace('/pay', '/held')).document.forms[0].submit()"],
