@@ -1,12 +1,12 @@
 import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { dirname, normalizePath } from '@riftydev/vfs/internal';
 import type {
+  FsChange,
   FsReadEncoding,
   FsRequest,
   FsResult,
   RuntimeEffects,
   SerializedRuntimeError,
-  ToolchainRecoveryTimes,
 } from './protocol.ts';
 
 export type RuntimeFsFlush = () => Promise<PersistFailureReport | undefined> | Promise<void>;
@@ -15,8 +15,8 @@ export interface WorkerFsRpcDeps {
   readonly fs: FsSync;
   readonly invalidate: () => void;
   readonly flush?: RuntimeFsFlush;
-  /** Answer a change's times: the host keeps a recovery image. */
-  readonly times?: boolean;
+  /** Answer where a change was made: the host keeps a recovery image. */
+  readonly changes?: boolean;
 }
 
 const encoder = new TextEncoder();
@@ -29,7 +29,8 @@ export async function handleWorkerFsRequest(
   let effects: RuntimeEffects | undefined;
   try {
     let apply: (() => void) | undefined;
-    let named: readonly string[] = [];
+    // Where the change is made. A name removed or moved is told apart from what a link there leads to.
+    let at = (): readonly string[] => [];
     switch (request.op) {
       case 'readFile': {
         assertUtf8Encoding(request.encoding);
@@ -70,7 +71,7 @@ export async function handleWorkerFsRequest(
           deps.fs.mkdirSync(dirname(path), { recursive: true });
           deps.fs.writeFileSync(path, data);
         };
-        named = [path];
+        at = () => [realPath(deps.fs, path)];
         break;
       }
       case 'mkdir': {
@@ -78,7 +79,7 @@ export async function handleWorkerFsRequest(
         const path = normalizeRuntimeFsPath(request.path);
         const options = mutationOptions(request.options, ['recursive']);
         apply = () => deps.fs.mkdirSync(path, options);
-        named = [path];
+        at = () => [realPath(deps.fs, path)];
         break;
       }
       case 'rm': {
@@ -86,7 +87,8 @@ export async function handleWorkerFsRequest(
         const path = normalizeRuntimeFsPath(request.path);
         const options = mutationOptions(request.options, ['recursive', 'force']);
         apply = () => deps.fs.rmSync(path, options);
-        named = [path];
+        const real = namePath(deps.fs, path);
+        at = () => [real];
         break;
       }
       case 'rename': {
@@ -94,7 +96,8 @@ export async function handleWorkerFsRequest(
         const sourcePath = normalizeRuntimeFsPath(request.sourcePath);
         const targetPath = normalizeRuntimeFsPath(request.targetPath);
         apply = () => deps.fs.renameSync(sourcePath, targetPath);
-        named = [sourcePath, targetPath];
+        const real = [sourcePath, targetPath].map((path) => namePath(deps.fs, path));
+        at = () => real;
         break;
       }
       case 'flush':
@@ -108,33 +111,47 @@ export async function handleWorkerFsRequest(
       effects = { applied: 'yes', persistence: 'unknown' };
       deps.invalidate();
     }
-    const times = deps.times ? { times: timesOf(deps.fs, named) } : {};
+    const changed = deps.changes && apply !== undefined ? { changed: changeAt(deps.fs, at()) } : {};
     effects = { applied: 'yes', persistence: 'failed' };
     const persistence = await checkedRuntimeFsFlush(deps.flush);
     return request.op === 'writeFile'
-      ? { id: request.id, ok: true, ...times }
-      : { id: request.id, ok: true, value: { applied: 'yes', persistence }, ...times };
+      ? { id: request.id, ok: true, ...changed }
+      : { id: request.id, ok: true, value: { applied: 'yes', persistence }, ...changed };
   } catch (error) {
     return { id: request.id, ok: false, error: serializeRuntimeError(error, effects) };
   }
 }
 
-/** The times of each path left there, and of the directories on the way (links followed). */
-function timesOf(fs: FsSync, paths: readonly string[]): ToolchainRecoveryTimes {
+function realPath(fs: FsSync, path: string): string {
+  try {
+    return fs.realpathSync(path);
+  } catch {
+    // Nothing there: `rm` with `force`, or a rename that is about to fail.
+    return path;
+  }
+}
+
+/** The name itself, the links before it followed. */
+function namePath(fs: FsSync, path: string): string {
+  if (path === '/') return path;
+  return normalizePath(`${realPath(fs, dirname(path))}/${path.slice(path.lastIndexOf('/') + 1)}`);
+}
+
+function changeAt(fs: FsSync, at: readonly string[]): FsChange {
   const times: Record<string, readonly [number, number]> = {};
-  for (const path of paths.flatMap((path) => [path, dirname(path)])) {
-    let at = '/';
-    try {
-      at = fs.realpathSync(path);
-    } catch {
-      // Removed, renamed away, or a link to nothing.
-    }
-    for (; at !== '/' && times[at] === undefined; at = dirname(at)) {
-      const { atime, mtime } = fs.lstatSync(at);
-      if (mtime !== undefined) times[at] = [atime ?? mtime, mtime];
+  for (let path of at) {
+    for (; path !== '/' && times[path] === undefined; path = dirname(path)) {
+      let stat: ReturnType<FsSync['lstatSync']>;
+      try {
+        stat = fs.lstatSync(path);
+      } catch {
+        // Removed or moved away.
+        continue;
+      }
+      if (stat.mtime !== undefined) times[path] = [stat.atime ?? stat.mtime, stat.mtime];
     }
   }
-  return times;
+  return { at, times };
 }
 
 function invalidArgument(message: string): Error {

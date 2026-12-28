@@ -1,0 +1,1 @@
+- After a restart of the Service Worker a frame waits for its port also when no preview page had been open: it got `503 No client to serve preview port <port>` if the page had named another port first (#1831). A port that nobody serves gets that 503 up to 2 s after such a restart, not at once.

@@ -73,6 +73,8 @@ describe('the Workbench owner’s journal', () => {
     expect(() => f.writeRangeSync(bytes('x'), 0)).toThrow(/reserved/);
     expect(() => f.truncateSync(0)).toThrow(/reserved/);
     expect(authority.treeRevision).toBe(revision);
+    f.chmodSync(0o600);
+    expect(authority.statSync(installStampPath('/scratch')).mode).toBe(0o600);
     expect(at(authority, installStampPath('/scratch'))).toBe('claim');
   });
 });
@@ -169,6 +171,8 @@ describe('the SDK’s wrappers', () => {
     claims.write('/project', bytes('claim'), { mkdirTree: true });
     const f = fs.openFileSync(installStampPath('/project'));
     expect(() => f.writeRangeSync(bytes('x'), 0)).toThrow(/reserved/);
+    f.chmodSync(0o600);
+    expect(fs.statSync(installStampPath('/project')).mode).toBe(0o600);
     expect(at(fs, installStampPath('/project'))).toBe('claim');
   });
 });

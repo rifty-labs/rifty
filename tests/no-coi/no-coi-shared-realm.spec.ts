@@ -76,6 +76,43 @@ const getGuest = `for (const name of ${JSON.stringify(NAMES)}) {
 }
 `;
 
+/** The store wherever a program can read one: outside `run`, inside, and after it. */
+const ALS_READS = `const als = new AsyncLocalStorage();
+async function* generator(at) {
+  for (const step of [1, 2]) {
+    console.log(at, 'generator', als.getStore());
+    yield step;
+    await null;
+  }
+}
+const read = async (at) => {
+  const say = (where) => console.log(at, where, als.getStore());
+  say('now');
+  await null;
+  say('await');
+  await Promise.resolve().then(() => say('then'));
+  await new Promise((resolve) => queueMicrotask(() => { say('queueMicrotask'); resolve(); }));
+  await { then(resolve) { say('thenable'); resolve(); } };
+  for await (const step of generator(at)) say('for await');
+  await new Promise((resolve) => setTimeout(() => { say('timer'); resolve(); }));
+};
+let told;
+process.on('unhandledRejection', (e) => { told = e.message + ' ' + als.getStore(); });
+process.on('exit', () => console.log(told));
+als.run('C', async () => { throw new Error('rejected'); });
+read('before').then(() => als.run('B', read, 'in')).then(() => read('after'));
+`;
+/** What a program puts over the wrappers its `AsyncLocalStorage` made, and leaves there. */
+const ALS = "require('node:async_hooks').AsyncLocalStorage;";
+const ALS_REPLACES = {
+  'own-microtask': `${ALS} globalThis.queueMicrotask = (run) => microtask(run);`,
+  'first-microtask': `${ALS} globalThis.queueMicrotask = microtask;`,
+  'dead-microtask': `${ALS} globalThis.queueMicrotask = () => {};`,
+  // As fake timers, put on before the read and taken off after it.
+  'fake-microtask': `globalThis.queueMicrotask = () => {}; ${ALS} globalThis.queueMicrotask = microtask;`,
+  'first-then': `${ALS} Promise.prototype.then = then;`,
+};
+
 const files: Readonly<Record<string, string>> = {
   'later.mjs': typeofRows,
   // ADR-0581: a node that changes Error.prepareStackTrace and then freezes Error.
@@ -212,6 +249,37 @@ require('node:diagnostics_channel').channel('shared-channel').publish('ping');
 // Leave time for a leaked 5 ms interval to print.
 setTimeout(() => { for (const [k, v] of Object.entries(rows)) console.log('L|' + k + ' ' + v); }, 50);
 `,
+  // ADR-0636 §5: an `AsyncLocalStorage` ends with its program, and with it what the program put over its wrappers.
+  'als-leaves.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');
+const als = new AsyncLocalStorage();
+als.enterWith('A');
+globalThis.pendingOfA = new Promise(() => {});
+pendingOfA.then(() => {});
+setInterval(() => {}, 5).unref();
+// Whose a rejection is nothing tells after this call: until the program ends.
+(async () => { function twice() {} function twice() {} })();
+console.log(als.getStore());
+`,
+  'als-reads.cjs': `const { AsyncLocalStorage } = require('node:async_hooks');\n${ALS_READS}`,
+  'als-reads.mjs': `import { AsyncLocalStorage } from 'node:async_hooks';\n${ALS_READS}`,
+  'als-freezes.cjs': `${ALS} Object.freeze(Promise.prototype); console.log('frozen');`,
+  'als-seals.cjs': `const microtask = queueMicrotask;
+${ALS} globalThis.queueMicrotask = microtask; Object.seal(Promise.prototype); console.log('sealed');`,
+  'als-none.cjs': `const { then } = Promise.prototype;
+console.log([then, Promise.resolve].map((own) => own.name + own.length + Function.prototype.toString.call(own).includes('[native code]')));
+console.log(queueMicrotask.name, queueMicrotask.length);
+Promise.resolve('then').then(console.log);
+queueMicrotask(() => console.log('microtask'));
+`,
+  ...Object.fromEntries(
+    Object.entries(ALS_REPLACES).map(([name, replace]) => [
+      `als-${name}.cjs`,
+      `const microtask = queueMicrotask, { then } = Promise.prototype;
+${replace}
+console.log('replaced');
+`,
+    ]),
+  ),
   'get-state.mjs': `import fs from 'node:fs';
 import { inc } from './counter.mjs';
 console.log('L|esmBuiltinMethod ' + fs.readFile.name);
@@ -934,7 +1002,52 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expectSameRealm(runs, label);
 });
 
-// A program's first async context locks `queueMicrotask`, so its realm retires (ADR-0636): a domain is one.
+test('the end of a node leaves no name of the browser’s on the next one’s global', async ({
+  page,
+}) => {
+  const step = evalStep(
+    '-p',
+    "['onerror', 'onunhandledrejection'].map((name) => typeof globalThis[name] + (name in globalThis))",
+  );
+  const [node] = await nativeOracle([step]);
+  const runs = await runRifty(page, [step, step]);
+  const label = JSON.stringify({ node, runs });
+  expect(node!.code, label).toBe(0);
+  expectSameRealm(runs, label);
+  for (const run of runs) expect(run.stdout, label).toBe(node!.stdout);
+});
+
+test('an AsyncLocalStorage a program left entered, or changed, is not the next command’s', async ({
+  page,
+}) => {
+  const steps = [
+    ...['als-leaves.cjs', 'als-reads.cjs', 'als-none.cjs', 'als-leaves.cjs', 'als-reads.mjs'],
+    ...Object.keys(ALS_REPLACES).flatMap((name) => [`als-${name}.cjs`, 'als-reads.cjs']),
+  ].map(file);
+  const native = await nativeOracle(steps);
+  const runs = await runRifty(page, steps);
+  const label = JSON.stringify({ native, runs });
+  expectSameRealm(runs, label);
+  steps.forEach((step, index) => {
+    expectSameStatus(runs[index]!, native[index]!, step, label);
+    expect(runs[index]!.stdout, `${step.line} ${index}`).toBe(native[index]!.stdout);
+  });
+});
+
+for (const locks of ['als-freezes.cjs', 'als-seals.cjs']) {
+  test(`an AsyncLocalStorage works in the next node of a line after ${locks} locked Promise.prototype`, async ({
+    page,
+  }) => {
+    const native = await nativeOracle([locks, 'als-reads.cjs'].map(file));
+    const [run] = await runRifty(page, [{ argv: [], line: `node ${locks}; node als-reads.cjs` }]);
+    expect(run!.exitCode, run!.stderr).toBe(0);
+    expect(run!.stdout).toBe(native.map(({ stdout }) => stdout).join(''));
+    expect(run!.worker).toBe('replaced');
+  });
+}
+
+// A program's first async context, a domain is one, wraps `queueMicrotask`; both end with the program, so all of
+// these run in one realm (ADR-0636 §5).
 test('a domain a program left entered is not the next command’s', async ({ page }) => {
   const again = evalStep(
     '-e',
@@ -958,7 +1071,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       process.on('uncaughtException', (e) => console.log('own ' + e.message));
       setTimeout(() => { throw new Error('later') });`,
     ),
-    // The second to load it, in a realm that keeps none of the first one's hooks.
+    // The second to load it: none of the first one's hooks is left.
     evalStep(
       '-e',
       `console.log(require('events').usingDomains);
@@ -968,9 +1081,15 @@ test('a domain a program left entered is not the next command’s', async ({ pag
       d.on('error', (e) => console.log('caught ' + e.message));
       d.run(() => setTimeout(() => { throw new Error('timer') }));`,
     ),
-    // A program's own `queueMicrotask` is not locked, so this realm stays: two programs of one realm,
-    // as in `node a && node b`, where the first one's end took `process.domain`'s accessor away.
-    evalStep('-e', 'globalThis.queueMicrotask = queueMicrotask'),
+    evalStep(
+      '-e',
+      `const { value, ...flags } = Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask');
+      console.log(flags, value.name);
+      globalThis.queueMicrotask = 1;
+      console.log(queueMicrotask);
+      globalThis.queueMicrotask = value;`,
+    ),
+    // As `node a && node b`: the first one's end took `process.domain`'s accessor away.
     again,
     again,
   ];
@@ -980,7 +1099,7 @@ test('a domain a program left entered is not the next command’s', async ({ pag
   expect(
     runs.map((run) => run.worker),
     label,
-  ).toEqual(['replaced', 'retained', 'retained', 'replaced', ...Array(3).fill('retained')]);
+  ).toEqual(Array(steps.length).fill('retained'));
   expect(native[0]!.stdout, label).toBe('caught timer\ntrue\n');
   steps.forEach((step, index) => {
     expectSameStatus(runs[index]!, native[index]!, step, label);

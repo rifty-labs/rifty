@@ -1,0 +1,11 @@
+import { expect, test } from 'vitest';
+import { sum } from './sum';
+
+interface Row {
+  readonly total: number;
+}
+
+test('is wrong', () => {
+  const row: Row = { total: sum(1, 1) };
+  expect(row).toEqual({ total: 3 });
+});

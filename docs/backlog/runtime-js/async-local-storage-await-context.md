@@ -17,13 +17,17 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
   (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
-  `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` of an HTTP
+  `unhandledRejection` handlers of a promise the program's own `reject` rejected
+  (`runtime-js/new-promise-rejection-context`), of `fs.promises.open` and a `FileHandle`'s methods, of a
+  primitive an async function threw or a throw in its parameters (node-file rows
+  `rejection-store-of-a-thrown-primitive`, `-of-parameters`), and all in the isolate host
+  (`distribution/isolate-host-rejection-reason-copy`) and in a program that made a domain, `'drain'` of an HTTP
   message whose buffer was full (Node: the first writer's);
-- `uncaughtException` handlers of the main process (Node 24.16.0: the store of the callback that threw).
-  Workbench and SDK, 2026-12-25, main 55c70c891 the same: lost after a throw in `setTimeout`,
-  `setInterval`, `setImmediate`, `queueMicrotask`, an `fs` callback; kept after one in `nextTick`. The
-  callback's frame is taken back before the realm's `error` event calls the handlers. Not one line: every
-  scheduler has to leave its frame to that event, or dispatch the throw itself, as the tick queue does;
+- `uncaughtException` handlers of a program that made a domain (`carryDomains` runs callbacks its own
+  way: node-file row `uncaught-store-with-a-domain`), and after a throw in a `'beforeExit'` listener, in
+  `execFile`'s callback, in a child's `'exit'`, in its `'close'` when the pipes were over before it (rows
+  `uncaught-store-of-*`, `uncaught-store-child-exit`), in `'readable'` at the end of a killed child's
+  output (the kernel collects the throw and tells it later): those run with no frame of the call that made them;
 - `'finish'`, the end callback and `'close'` of a response ended while a write of an earlier turn waits
   for the client read `end()`'s store; Node's do too up to 1 MB written, at 8 MB (more than the kernel
   took) the waiting write's, and so do callbacks of later writes;
@@ -41,6 +45,8 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 Limits of the rewrite:
 
+- the text of `runtime.eval`: `evalInRepl` compiles it as it is, `await` in it loses the store (Chromium, 2026-12-27);
+- no-COI, not tested: by the code, a `node:domain` that code of `runtime.eval` made ends with the next program beside it;
 - `enterWith` in a run nothing carries (a `MessagePort` handler): microtasks nothing carries, queued
   earlier in that run, read the entered store, because it is cleared by a microtask of its own;
 - a lazy thenable (a query builder) given to `resolve()` of `new Promise`/`Promise.withResolvers` or
@@ -50,10 +56,13 @@ Limits of the rewrite:
 - a thenable in the array of a `for await`; the disposer of an `await using` once the function has
   resumed, of an `AsyncDisposableStack` after one that suspends, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
   an `await` or a call in a destructuring default of a `for await` head or `catch` parameter;
-- an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some) or an
-  `await using a = x, b = y` (a throw in `y` suspends inside the declaration);
+- an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some);
 - an async function whose top-level function shares its name with a `var`, parameter or function, one in
-  a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one;
+  a block too (0 of 15 754 in this repository's `node_modules`), or that calls `eval` beside one. After a call of it or of the one above, no async function's rejection
+  has a store until the program ends;
+- a promise the engine waits for itself (`Array.fromAsync`, `disposeAsync()`, an async generator's `return()`)
+  that another store rejected: `unhandledRejection` reads that other store (row `rejection-store-where-the-engine-waits`);
+- `await using b = null` after another in one block: one promise job more at its end;
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
 - a `vm` context of the QuickJS engine, after an `await`;

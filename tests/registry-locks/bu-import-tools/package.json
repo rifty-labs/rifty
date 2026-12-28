@@ -5,6 +5,7 @@
     "dotenv": "18.0.10",
     "drizzle-kit": "0.31.11",
     "drizzle-orm": "0.45.4",
+    "esbuild-register": "3.6.0",
     "mocha": "12.0.3",
     "tsx": "4.23.16"
   }

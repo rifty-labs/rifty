@@ -16,15 +16,7 @@ import { commandFileSystem, isWalkErrno } from './_shared.ts';
 import type { EnvPrograms } from './env.ts';
 
 type Git = ReturnType<typeof makeGit>;
-const RUN = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'];
-const COMMIT = [
-  'post-index-change',
-  'pre-commit',
-  'prepare-commit-msg',
-  'commit-msg',
-  'reference-transaction',
-  'post-commit',
-];
+const COMMIT = ['post-index-change', 'reference-transaction'];
 const HOOKS = {
   commit: COMMIT,
   amend: [...COMMIT, 'post-rewrite'],
@@ -60,22 +52,14 @@ export async function warnSkippedHooks(
   g: Git,
   root: string,
   ctx: CommandContext,
-  /** `ran`: the commit ran its own hooks. Without `verify` git runs neither of the two checks. */
-  { ran = false, verify = true } = {},
 ): Promise<void> {
   const { dir, find } = await hooks(g, root, ctx);
-  const skipped = HOOKS[verb]
-    .filter((name) => !(ran && RUN.includes(name)))
-    .filter((name) => verify || (name !== 'pre-commit' && name !== 'commit-msg'))
-    .filter((name) => find(name));
+  const skipped = HOOKS[verb].filter((name) => find(name));
   if (skipped.length === 0) return;
-  const what = ran
-    ? 'rifty does not run these git hooks:'
-    : 'git hooks do not run in rifty: skipped';
-  ctx.stderr.write(`warning: ${what} ${skipped.join(', ')} (${dir})\n`);
+  ctx.stderr.write(`warning: rifty does not run these git hooks: ${skipped.join(', ')} (${dir})\n`);
 }
 
-type Hook = () => Promise<boolean>;
+type Hook = (index?: string) => Promise<boolean>;
 export async function commitHooks(
   g: Git,
   root: string,
@@ -85,18 +69,19 @@ export async function commitHooks(
 ) {
   const { find } = await hooks(g, root, ctx);
   const advise = configBoolean((await g.getConfig('advice.ignoredHook')) ?? 'true') !== false;
-  return (name: string, ...args: string[]): Hook | undefined => {
+  const hook = (name: string, ...args: string[]): Hook | undefined => {
     const file = find(name, advise);
     if (!file) return;
-    return () =>
+    return (index) =>
       runHook('commit', file, root, ctx, programs, args, '', {
-        GIT_INDEX_FILE: ctx.env.GIT_INDEX_FILE ?? '.git/index',
+        GIT_INDEX_FILE: index ?? ctx.env.GIT_INDEX_FILE ?? '.git/index',
         GIT_EDITOR: ':',
         GIT_AUTHOR_NAME: author.name,
         GIT_AUTHOR_EMAIL: author.email,
         GIT_AUTHOR_DATE: `@${dateFormatter('raw')(author)}`,
       });
   };
+  return { hook, has: (name: string) => !!find(name) };
 }
 
 export async function prePushHook(

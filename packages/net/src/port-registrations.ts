@@ -1,3 +1,5 @@
+import type { Inflow } from './pipe.ts';
+
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;
@@ -17,8 +19,26 @@ export const registrations = new Map<number, PortRegistration>();
 
 // Preview bridges dispatch HTTP but cannot establish same-realm readiness.
 export const kPreviewBridge = Symbol('previewBridge');
-/** On the handler of an `http.Server`: it answers requests, and says nothing before one. */
-export const kHttpServer = Symbol('httpServer');
+/**
+ * Lets a client's connection in as a socket of bytes (`net.Server`). Settles once that is told to the
+ * client; `false`: that server closed.
+ */
+export type AcceptConnection = (
+  connection: string,
+  realm: string,
+  from?: ConnectionEnds,
+  inflow?: Inflow,
+) => Promise<boolean>;
+/** The addresses a client connects by, as it has them. */
+export interface ConnectionEnds {
+  readonly address: string;
+  readonly port: number;
+}
+/** On the handler of a port whose server takes bytes. Without it the server answers requests, one at a time. */
+export const kAccept = Symbol('accept');
+/** How `port`'s server in this realm lets connections in; `undefined`: it answers requests. */
+export const acceptOf = (handler: PortHandler): AcceptConnection | undefined =>
+  (handler as { [kAccept]?: AcceptConnection })[kAccept];
 
 /** The page's own calls of a port (`httpGet`, `dispatchToPort`) take its preview's bridge. */
 export function registerPreview(port: number, handler: PortHandler): () => void {
@@ -54,7 +74,9 @@ export interface KeptConnection {
 }
 export const keptConnections = new Set<KeptConnection>();
 
-const holds = new Set<{ hasRef(): boolean }>();
+const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
+/** What the realm had open before its present program. */
+let earlier: ReadonlySet<unknown> | undefined;
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
 export class LoopHandle {
@@ -83,10 +105,10 @@ export class LoopHandle {
 
 /**
  * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
- * `hasRef`: whether it does now.
+ * `hasRef`: whether it does now. `kind`: Node's name for it, '' for what Node has none of.
  */
-export function holdLoop(hasRef: () => boolean = () => true): () => void {
-  const hold = { hasRef };
+export function holdLoop(hasRef: () => boolean = () => true, kind = 'TCPSocketWrap'): () => void {
+  const hold = { hasRef, kind };
   holds.add(hold);
   return () => void holds.delete(hold);
 }
@@ -108,4 +130,43 @@ export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
+}
+
+/** The program's own from here on. */
+export function startProgram(before: ReadonlySet<unknown>): void {
+  earlier = before;
+  turns = new Set();
+}
+
+/** Timers that stand for a turn of Node's loop, which `process.getActiveResourcesInfo()` does not name. */
+let turns = new Set<unknown>();
+export function loopTurn(run: () => void): void {
+  const mine = turns;
+  mine.add(run);
+  setTimeout(() => {
+    mine.delete(run);
+    run();
+  }, 0);
+}
+
+/** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */
+export const clientConnections = new Set<{ readonly timed: boolean }>();
+
+/**
+ * What holds the loop now, as `process.getActiveResourcesInfo()` names it. A `-Timeout` takes away
+ * a timer the program did not make: a connection's, a turn's.
+ */
+export function handleNames(): string[] {
+  const names: string[] = [];
+  for (const hold of holds)
+    if (!earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
+      names.push(hold.kind ?? 'TCPSocketWrap');
+  for (const { timed } of clientConnections) {
+    names.push('TCPSocketWrap');
+    if (timed) names.push('-Timeout');
+  }
+  for (let i = 0; i < turns.size; i++) names.push('-Timeout');
+  for (const { handler, holdsLoop } of registrations.values())
+    if (!earlier?.has(handler) && (holdsLoop?.() ?? true)) names.push('TCPServerWrap');
+  return names;
 }

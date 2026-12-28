@@ -236,10 +236,12 @@ function create(): typeof load {
   Object.defineProperty(prototype.addTrailers, 'name', { value: 'addTrailers' });
   return set;
 }
-function node<T>(id: string, name: string): T {
+/** A module of the generated set, or one it stands on. */
+export function nodeModule(id: string): unknown {
   load ??= create() as NonNullable<typeof load>;
-  return load(id)[name] as T;
+  return bindings[id]?.() ?? load(id);
 }
+const node = <T>(id: string, name: string): T => (nodeModule(id) as Record<string, T>)[name] as T;
 
 export const OutgoingMessage = /* @__PURE__ */ node<
   NodeConstructor<OutgoingMessage, [options?: MessageOptions]>

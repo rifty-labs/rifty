@@ -8,17 +8,21 @@ import {
   registerHttpBuiltinFactory,
   registerHttpExchange,
   registerHttpTls,
+  registerNetHandles,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
+import { clientRequestClass } from './http/client-request-class.ts';
 import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
-import { Socket, connectOptions } from './http/socket.ts';
+import { httpParser } from './http/own-socket.ts';
+import { connectOptions } from './http/socket-peer.ts';
+import { Socket } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { registrations } from './port-registrations.ts';
+import { handleNames, registrations, startProgram } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -42,11 +46,13 @@ export const netBuiltins: BuiltinGroup = {
     // TLS server/socket surface (`createServer`/TLS opts) still throws —
     // ADR-0010 ceiling. Imports always resolve.
     https: () => https,
+    _http_common: () => httpParser().common,
   },
   install() {
     void realmHeld();
     registerHttpBuiltinFactory(guestHttpBuiltins);
     registerHttpExchange(exchangeHttp);
+    registerNetHandles(handleNames);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       return hasIntent(options)
@@ -106,7 +112,7 @@ function guestHttpBuiltins(readEnv: () => Record<string, string | undefined>) {
     // https.js accepts a variadic request, HTTP and both get functions take three arguments.
     const methods = secure
       ? { request: (...args: Args) => request(...args), get }
-      : { request, get };
+      : { request, get, ClientRequest: clientRequestClass(defaultHttp, readEnv) };
     return Object.assign(ns, methods);
   }
   let plain: Namespace | undefined;
@@ -149,23 +155,24 @@ function ownedServer(Base: ServerClass, owner: PortRegistrationOwner): Namespace
   };
 }
 
-function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  // Descriptors, not values: `globalAgent` stays the module's accessor.
-  const local = Object.defineProperties(new ResidentHttp(), Object.getOwnPropertyDescriptors(http));
-  return Object.assign(local, ownedServer(http.Server, owner));
-}
-
-function createOwnedNetBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
-  return { ...net, ...ownedServer(net.Server, owner) };
-}
+/** `module` with its own `Server`. Descriptors, not values: `http.globalAgent` stays an accessor, `net.BlockList` loads a file. */
+const ownedModule = (
+  local: object,
+  module: { Server: unknown },
+  owner: PortRegistrationOwner,
+): Record<string, unknown> =>
+  Object.assign(
+    Object.defineProperties(local, Object.getOwnPropertyDescriptors(module)),
+    ownedServer(module.Server as never, owner),
+  );
 
 /** Loader-local node:http/node:net modules carrying one causal bind owner. */
 export function createNetBuiltinOverrides(
   owner: PortRegistrationOwner,
 ): ReadonlyMap<string, Record<string, unknown>> {
   return new Map([
-    ['node:http', createOwnedHttpBuiltin(owner)],
-    ['node:net', createOwnedNetBuiltin(owner)],
+    ['node:http', ownedModule(new ResidentHttp(), http, owner)],
+    ['node:net', ownedModule({}, net, owner)],
   ]);
 }
 
@@ -175,6 +182,7 @@ export function createNetBuiltinOverrides(
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
+  startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */

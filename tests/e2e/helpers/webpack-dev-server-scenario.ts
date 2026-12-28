@@ -175,7 +175,7 @@ export async function runWebpackDevServerScenario(page: Page): Promise<void> {
   }
   expect(home.contentType).toContain('text/html');
   expect(home.body).toContain('main.js');
-  expect(home.body).toContain('data-rifty-ws-bridge');
+  expect(home.body).not.toContain('data-rifty-ws-bridge');
 
   const iframe = page.locator(`iframe[title="Preview port ${String(PORT)}"]`);
   const frame = page.frameLocator(`iframe[title="Preview port ${String(PORT)}"]`);

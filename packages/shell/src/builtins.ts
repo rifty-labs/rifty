@@ -58,6 +58,7 @@ export function builtinCommands(
     ls,
     cat,
     mkdir,
+    chmod: lazyCommand(async () => (await import('./commands/chmod.ts')).chmod),
     rm,
     grep,
     which: which(resolveCommand),

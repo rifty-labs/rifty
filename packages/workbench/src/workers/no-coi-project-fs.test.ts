@@ -29,6 +29,22 @@ describe('permanent no-COI project filesystem policy', () => {
     expect(decoder.decode(raw.readFileBytesSync('/project/protected/source'))).toBe('restored');
   });
 
+  it("the page's views share the files, not the command's policy or effects", () => {
+    const { raw, project } = setup();
+    project.activate({ root: '/project', readonlyPaths: ['/project/protected'] });
+    const [open, closed] = [project.host(), project.host(['/outside'])];
+    open.writeFileSync('/project/protected/source', encoder.encode('host'));
+    closed.writeFileSync('/project/protected/other', encoder.encode('host'));
+    expect(() => closed.writeFileSync('/outside/file', encoder.encode('bad'))).toThrowError(
+      expect.objectContaining({ code: 'EROFS' }),
+    );
+    expect(project.effects()).toBe('no');
+    expect(() => project.fs.rmSync('/project/protected/source', {})).toThrowError(
+      expect.objectContaining({ code: 'EROFS' }),
+    );
+    expect(decoder.decode(raw.readFileBytesSync('/project/protected/source'))).toBe('host');
+  });
+
   it('rejects readonly mutations before effects, including destructive ancestors', () => {
     const { raw, project } = setup();
     project.activate({ root: '/project', readonlyPaths: ['/project/protected'] });

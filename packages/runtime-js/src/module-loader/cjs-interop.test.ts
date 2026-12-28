@@ -1,4 +1,4 @@
-import { NotImplementedError, registerBuiltin } from '@riftydev/io';
+import { NotImplementedError, fileGetters, registerBuiltin } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createModuleLoader } from './loader.ts';
@@ -252,6 +252,45 @@ describe('common CJS→ESM namespace (ADR-0226 D3)', () => {
     const second = await loader.import(specifier, '/workspace/reloaded.mjs');
     expect(second).not.toBe(first);
     expect(second.default).toBe(secondOuter);
+  });
+
+  it('an import reads a getter that loads a file at the use of its name, another getter at once', async () => {
+    const { loader, vfs } = setup();
+    vfs.loadFixture({
+      '/workspace/use.mjs': `
+import whole, { Filed, other } from 'node:rifty-test-file-getter';
+export { whole, other };
+export const use = () => Filed;
+`,
+    });
+    const reads: string[] = [];
+    let missing = true;
+    const get = () => {
+      reads.push('Filed');
+      if (missing) throw new Error('could not load');
+      return 'filed';
+    };
+    fileGetters.add(get);
+    const outer = Object.defineProperties(
+      {},
+      {
+        Filed: { get, enumerable: true, configurable: true },
+        other: { get: () => reads.push('other'), enumerable: true },
+      },
+    );
+    registerBuiltin('rifty-test-file-getter', () => outer);
+
+    const program = (await loader.import('./use.mjs', ENTRY_ID)) as {
+      whole: object;
+      other: number;
+      use: () => string;
+    };
+    expect(program.whole).toBe(outer);
+    expect(reads).toEqual(['other']);
+    // A file that did not load is asked again.
+    expect(program.use).toThrow('could not load');
+    missing = false;
+    expect(program.use()).toBe('filed');
   });
 
   it("a builtin named as an Object.prototype key is not read as Node's names", async () => {

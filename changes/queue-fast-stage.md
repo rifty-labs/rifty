@@ -1,0 +1,1 @@
+- CI: a merge-queue candidate whose PR head has a green browser probe runs static, build, node and packed only; `main` runs the browser lanes after the merge, one run at a time, and flake-sentry files their first red (ADR-0588 correction 2026-12-28).

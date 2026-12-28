@@ -32,15 +32,12 @@ since ADR-0647; the answer sat in a port no one could read.
    listen, one rifty listener takes the message and gives it to all of them in one turn (ADR-0664): the
    browser would run ticks and promise jobs between them. One alone, each port of rifty's own among them,
    hears the browser's event. The other emitter methods
-   throw by name, and so does a `'close'` listener: Chromium fires no such event.
-6. In the thread, a `'message'` listener on such a port holds it, as Node's: a thread that only
-   listens there would end under a waiting creator. The kept end's `close()` sends one last message, a token
-   only the two ends know, after everything it posted; the thread's end drops it and lets go.
-   A port that had posted here before moves the same way, without a log.
-7. So one end stays here. A listed port whose other end is not known to be in this thread is refused as before
-   (`worker_threads.Worker.transferList.MessagePort`), and so is posting the kept end on
-   (`MessagePort.transfer.kept`): asked in one place, where a port leaves the realm: between two threads nobody would send that last message
-   (`backlog/runtime-js/worker-threads-port-pair-between-two-threads`).
+   throw by name (`'close'`: ADR-0447).
+6. Who hears that an end closed: ADR-0447 §6, since 2026-12-27 for every port `worker_threads` moves (before, a
+   last message with a token only the two ends knew, and one end had to stay here). A port that had posted
+   here before moves the same way, without a log.
+7. The log is of one hop: a thread that passes its end on to a third one closes it, and the kept end reads
+   `….unread` by name; events go on.
 
 ## Alternatives
 

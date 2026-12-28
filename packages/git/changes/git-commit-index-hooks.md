@@ -1,0 +1,1 @@
+- `nextCommit({ …, forHook: true })` supplies the hook's index. If the ref advances and publishing the prepared index fails, `IndexPublicationError` names its recovery file.

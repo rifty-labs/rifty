@@ -4,21 +4,17 @@
  * The loop they report to: `event-loop-keepalive.ts`.
  */
 import { browserGlobals } from '@riftydev/io';
-import { closeTurn, openTurn } from '@riftydev/io/internal';
+import { closeTurn, openTurn, rejectionFrame, runInFrame, runReport } from '@riftydev/io/internal';
 import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   isRiftyProcessExit,
-  leaveNodeProcessFatalReport,
-  nodeFatalReportInstalled,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   takeNodeProcessExitSignal,
-  takeUndispatchedRethrow,
   terminateFatal,
-  terminateFatalToParent,
 } from '../builtins/process-lifecycle-events.ts';
 import {
   awaitDrain,
@@ -26,6 +22,14 @@ import {
   countRejectionEvent,
   recordRejection,
 } from './event-loop-keepalive.ts';
+import {
+  errorOwner,
+  hearThrows,
+  noteRejection,
+  noteThrow,
+  ownErrors,
+  thrownAt,
+} from './throw-place.ts';
 
 /** A kernel child's without `serve: true` (ADR-0152 §4): a net against a hang or a leak, not Node's. */
 const CHILD_DRAIN_CAP_MS = 30_000;
@@ -42,26 +46,48 @@ interface RejectionTarget {
 interface ErrorEventLike {
   readonly error?: unknown;
   readonly message?: unknown;
-  readonly defaultPrevented?: boolean;
   preventDefault?(): void;
+  stopImmediatePropagation?(): void;
 }
 interface ErrorTarget {
+  dispatchEvent?(event: Event): boolean;
   addEventListener(type: 'error', cb: (ev: ErrorEventLike) => void): void;
 }
 
 /**
- * A realm-uncaught error (ADR-0445): process listeners first; unhandled → the
- * eval terminal claim, else the default Worker report. True = cancel the report.
+ * An uncaught error of `target` (the active process): its listeners, then the realm's (ADR-0340),
+ * else the report and the end, here and now (ADR-0445).
  * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
  */
+// No spread: it reads the program's `Array.prototype[Symbol.iterator]`.
+export const endByUncaughtError: typeof endBy = (error, target, guestValue) =>
+  runReport(() => endBy(error, target, guestValue));
+
+function endBy(
+  error: unknown,
+  target?: unknown,
+  guestValue = false,
+): 'handled' | 'ended' | 'not-ours' {
+  const ask = errorOwner();
+  const { kind } = dispatchUncaughtException(
+    error,
+    'uncaughtException',
+    target,
+    guestValue,
+    () => ask?.(error) === true,
+  );
+  if (kind === 'handled') return kind;
+  if (kind === 'no-process' || (kind === 'unhandled' && ask === undefined)) return 'not-ours';
+  if (kind === 'unhandled' && !beginNodeEvalUnhandled(error, 'uncaught-error'))
+    terminateFatal(error, target);
+  return 'ended';
+}
+
+/** A realm-uncaught error. True = cancel the browser's report. */
 export function handleRealmUncaughtError(reason: unknown, guestValue = false): boolean {
   if (!guestValue && takeNodeProcessExitSignal(reason)) return true;
-  if (!takeUndispatchedRethrow(reason)) {
-    const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
-    if (kind === 'handled' || kind === 'exited') return true;
-  }
-  // A worker thread's goes to its parent's 'error' on the exit's port, ahead of the exit.
-  if (terminateFatalToParent(reason) !== null) return true;
+  // Asked just now: a Proxy's trap runs no second time.
+  if (endByUncaughtError(reason, undefined, true) !== 'not-ours') return true;
   return beginNodeEvalUnhandled(reason, 'uncaught-error');
 }
 
@@ -72,7 +98,16 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
  * browser report. An exit signal is never dispatched: the drain carries its code.
  */
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
+  // Its listeners run in the async context it was rejected in, as in Node.
+  const frame = rejectionFrame(promise, reason);
+  return frame === undefined
+    ? unhandled(reason, promise)
+    : (runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean);
+}
+
+function unhandled(reason: unknown, promise: unknown): boolean {
   countRejectionEvent();
+  noteRejection(reason);
   // An exit signal requested its exit when thrown; one that is not this run's
   // terminal belongs to an earlier invocation of a reused process (no-COI) and
   // must not end the current one. Node's exit() never rejects anything.
@@ -81,8 +116,7 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
   if (outcome?.kind === 'handled' || outcome?.kind === 'exited') return true;
   // Node's fatal reason: an `Error` as is, any other value wrapped as
   // `UnhandledPromiseRejection` by the dispatch.
-  const fatalReason =
-    outcome?.kind === 'unhandled' && nodeFatalReportInstalled() ? outcome.error : reason;
+  const fatalReason = outcome?.kind === 'unhandled' ? outcome.error : reason;
   if (beginNodeEvalUnhandled(fatalReason, 'rejection')) return true;
   // No claim: past an eval's drain (a natural exit's 'exit' listeners) it still decorates.
   const fatal =
@@ -98,10 +132,31 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
   return isRiftyProcessExit(reason) || fatal !== null;
 }
 
+/** `target` is asked once more, with an event the program may cancel without the browser's report. */
+function askListeners(target: ErrorTarget, error: unknown): boolean {
+  const { ErrorEvent } = browserGlobals();
+  if (typeof ErrorEvent !== 'function') return false;
+  const event = new ErrorEvent('error', { cancelable: true, error, ...thrownAt(error) });
+  asked = event;
+  try {
+    target.dispatchEvent?.(event);
+  } finally {
+    asked = null;
+  }
+  const { defaultPrevented } = event;
+  // The host's own listener looks later (`@riftydev/kernel` worker-entry): the report is ours.
+  event.preventDefault();
+  return defaultPrevented;
+}
+let asked: ErrorEventLike | null = null;
+
 export function installUnhandledErrorTrap(
   target: ErrorTarget = browserGlobals() as unknown as ErrorTarget,
 ): void {
   target.addEventListener('error', (event) => {
+    if (event === asked || noteThrow(event)) return;
+    // Thrown by a listener of `asked`: the first error's report stands, as in a page.
+    if (asked !== null) return void event.preventDefault?.();
     const reason =
       'error' in event
         ? event.error
@@ -109,13 +164,22 @@ export function installUnhandledErrorTrap(
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
     const turn = openTurn();
+    hearThrows(false);
     try {
-      if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
+      if (!handleRealmUncaughtError(reason)) return;
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
     } finally {
-      closeTurn(turn, true);
+      try {
+        // The ticks run inside this event too: no other one would tell of their throw.
+        closeTurn(turn, true);
+      } finally {
+        hearThrows(true);
+      }
     }
-    leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
   });
+  ownErrors((error) => askListeners(target, error));
+  hearThrows(true);
 }
 
 /**

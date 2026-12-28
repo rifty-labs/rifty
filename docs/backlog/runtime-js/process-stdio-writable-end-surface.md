@@ -26,6 +26,10 @@ REV-12 discovery (2026-09-25) of `runtime-js/reference/worker-threads-stdio-stre
 (evidence §Discoveries): in the parity runner's `child-worker` parent,
 `process.stdout.writable` is `undefined`; Node `true`.
 
+2026-12-26 (from PR #406): `process.stdout`/`stderr` are writable fields; Node's are getters without a setter, so
+`process.stderr = x` is ignored (strict code: `TypeError: Cannot set property stderr of #<process> which has only a getter`).
+The fatal report writes fd 2 either way.
+
 Review discovery (PR #462, 2026-11-25, N2): `process.stdin.setEncoding` (`process-stdin-reader.ts`)
 resolves names by its own `^utf-?8$` test, a third name point beside `normalizeEncoding`: `''` and
 `'nope'` → `NotImplementedError('process.stdin.setEncoding(…)')`; Node v24.16.0 → utf8 and

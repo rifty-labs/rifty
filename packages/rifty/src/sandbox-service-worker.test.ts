@@ -41,7 +41,7 @@ describe('[fault: false-fallback] mountToolchainPreview out-of-band transportErr
 
     const port = 5289;
     let mode: '403' | 'spoof-503' = '403';
-    cleanups.push(mountToolchainPreview(port, 'owner-toolchain'));
+    cleanups.push(mountToolchainPreview(port, 'owner-toolchain').tear);
     // The server is another realm's.
     registerPort(port, async () => {
       if (mode === 'spoof-503') {

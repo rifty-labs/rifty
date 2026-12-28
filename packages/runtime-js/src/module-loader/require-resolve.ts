@@ -37,7 +37,7 @@ export function createRequireResolve(
     validators.validateString(request, 'request');
     if (hooked.active) return hooked.resolveFilename(request, parent, from, options);
     if (isLoaderBuiltin(request)) return request;
-    return resolvedId(resolver, request, from, lookupOf(request, options));
+    return resolvedId(resolver, request, from, lookupOf(request, options), parent);
   }
   function paths(request: string): string[] | null {
     validators.validateString(request, 'request');
@@ -57,9 +57,11 @@ export function resolvedId(
   request: string,
   fromFile: string,
   lookup?: Iterable<string>,
+  requiredBy?: CjsModule,
 ): string {
-  const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
-  if (target.kind === 'builtin') return target.id;
+  const target = resolver.resolvePath(request, { fromFile, esm: false, lookup, requiredBy });
+  // An embedder's own module is loaded by its bare name only.
+  if (target.kind === 'builtin') return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
   return target.canonical ? target.path : resolver.readResolved(target.path).id;
 }
 

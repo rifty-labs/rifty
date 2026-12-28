@@ -63,6 +63,25 @@ export function outOfRange(name: string, range: string, value: unknown): RangeEr
   );
 }
 
+export function assertCount(value: unknown, name: string): void {
+  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
+  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
+  if (value < 0 || value > Number.MAX_SAFE_INTEGER)
+    throw outOfRange(name, `>= 0 && <= ${Number.MAX_SAFE_INTEGER}`, value);
+}
+
+export function assertBoolean(value: unknown, name: string): void {
+  if (typeof value !== 'boolean') throw invalidArgType(`options.${name}`, 'of type boolean', value);
+}
+
+/** `_http_client.js:283`: of the answer's parser. */
+export function checkParserOptions(options: Readonly<Record<string, unknown>>): void {
+  const { maxHeaderSize } = options;
+  if (maxHeaderSize !== undefined) assertCount(maxHeaderSize, 'maxHeaderSize');
+  for (const name of ['insecureHTTPParser', 'joinDuplicateHeaders'])
+    if (options[name] !== undefined) assertBoolean(options[name], name);
+}
+
 export function invalidHttpToken(label: string, name: unknown): TypeError {
   return nodeError(
     new TypeError(`${label} must be a valid HTTP token ["${String(name)}"]`),
@@ -74,7 +93,7 @@ export function isHttpToken(value: string): boolean {
   return TOKEN.test(value);
 }
 
-function headersSent(verb: 'set' | 'remove' | 'append'): Error {
+export function headersSent(verb: 'set' | 'remove' | 'append' | 'render'): Error {
   return nodeError(
     new Error(`Cannot ${verb} headers after they are sent to the client`),
     'ERR_HTTP_HEADERS_SENT',
@@ -194,6 +213,11 @@ export class OutgoingHeaders {
     return [...this.entries.values()].map(([name]) => name);
   }
 
+  /** [name, value] as set: what Node's `_storeHeader` renders. */
+  given(): [string, OutgoingHeaderValue][] {
+    return [...this.entries.values()];
+  }
+
   /** Wire pairs: one pair per array element, values stringified (what Node writes). */
   wire(): [string, string][] {
     const pairs: [string, string][] = [];
@@ -203,6 +227,11 @@ export class OutgoingHeaders {
     }
     return pairs;
   }
+}
+
+/** Arrays of a rendered head, which Node reads at once: the program may change its own later. */
+export function snapshot(value: unknown): unknown {
+  return Array.isArray(value) ? value.map(snapshot) : value;
 }
 
 export function rawHeaderPairs(headers: readonly unknown[]): [string, string][] {

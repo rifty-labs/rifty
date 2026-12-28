@@ -3,6 +3,7 @@
  * owner of the `node:http` module object.
  */
 import { Agent } from './agent.ts';
+import { clientRequestClass } from './client-request-class.ts';
 import { get, httpGlobalAgent, request } from './client.ts';
 import { METHODS, maxHeaderSize } from './methods.ts';
 import {
@@ -23,11 +24,16 @@ export { HttpServer, createServer } from './server.ts';
 export { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 export type { WebSocketBridgeFrame, WebSocketUpgradeSocketOptions } from './upgrade-socket.ts';
 
+const { CloseEvent, MessageEvent } = globalThis;
+/** Its `constructor` is the realm's wrapper once there is one, whatever the program puts on the global. */
+const WebSocketPrototype = globalThis.WebSocket?.prototype;
+
 const http = {
   createServer,
   request,
   get,
   Server: HttpServer,
+  ClientRequest: /* @__PURE__ */ clientRequestClass(httpGlobalAgent.get, undefined),
   IncomingMessage,
   OutgoingMessage,
   ServerResponse,
@@ -42,6 +48,16 @@ const http = {
   },
   set globalAgent(value: unknown) {
     httpGlobalAgent.set(value);
+  },
+  // Node's are the globals too.
+  get WebSocket(): unknown {
+    return WebSocketPrototype?.constructor;
+  },
+  get CloseEvent(): unknown {
+    return CloseEvent;
+  },
+  get MessageEvent(): unknown {
+    return MessageEvent;
   },
 };
 export default http;

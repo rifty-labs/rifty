@@ -136,6 +136,8 @@ its console dropping the line with `bind` replaced, while rifty's prints `1`); `
 → printed `undefined`, Node `arg`. PR #830: timer dispatch uses captured `Reflect.apply` and prints `arg`.
 The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node;
 so do `crashTimer`, `crashTimerZero` and `rejection` in `[file]` since PR #1718 (a file's export names are read before it runs).
+Since #1820 (a CommonJS main starts without that reading) `[file]` is Node's for `Function.prototype.call` in `crash`, `crashZero`
+and for `Object.defineProperty` and the `Set` iterator in `crashTimer`, `crashTimerZero`, `rejection`.
 `poison:crashInTimer/arrayIterator` and `poison:rejection/arrayIterator` in `-e` exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
 shared with the browser realms. Parts of
@@ -418,3 +420,7 @@ Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 14 rows
 `String.prototype.endsWith/includes/slice/split/startsWith` live (`Map.prototype.get`/`delete`, the fd table in a callback's turn, end the run).
 
 A child's whole-file write (`fs.writeChunk` binary, PR #1002, not measured): the request reads `JSON.stringify` (the path), `TextEncoder.prototype.encode`, `DataView.prototype.setFloat64`/`setUint32` and `%TypedArray%.prototype.set` live (was `JSON.stringify`, `String.fromCharCode`, `btoa`); relayed, the parent's decode reads `JSON.parse` too; a guest replacement after load changes or fails the child's `writeFileSync`, Node's write reads none.
+
+2026-12-27 (review of ADR-0703, Chromium, with isolation and without; the same before it): `globalThis.btoa = () => { throw new
+Error('fake') }` breaks `Buffer.from('text').toString('base64')`, a throwing `globalThis.queueMicrotask` breaks
+`child_process.exec`. Node: both work. rifty reads the two off the global at the call.

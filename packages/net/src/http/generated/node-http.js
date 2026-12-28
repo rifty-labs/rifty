@@ -2,12 +2,9 @@
 // Node v24.16.0 lib/{_http_outgoing,_http_incoming}.js whole; lib/{_http_server,_http_common,internal/{http,util}}.js statements read; sources sha256 50f8041b97219716eca6c67b51f32f0a8e3aad19183dc9dc8f9aab7776a2a2b2; esbuild 0.28.0 keepNames. MIT, node.LICENSE.
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
-const PRIMORDIALS = ["Array", "ArrayIsArray", "Date", "MathFloor", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectHasOwn", "ObjectKeys", "ObjectSetPrototypeOf", "ObjectValues", "SafeSet", "Symbol", "SymbolPrototypeGetDescription", "Uint8Array"];
 const BINDINGS = ["buffer", "diagnostics_channel", "events", "internal/abort_controller", "internal/assert", "internal/async_hooks", "internal/constants", "internal/errors", "internal/perf/observe", "internal/streams/state", "internal/timers", "internal/util/debuglog", "internal/util/types", "internal/validators", "stream"];
 const INTERNAL_BINDINGS = ["trace_events"];
 function createNodeHttp(setPrimordials, setInternalBinding, bind, setProcess) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (setPrimordials[PRIMORDIALS[i]] === void 0) throw new TypeError("node-http: no primordial " + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
     "_http_common": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
@@ -2065,6 +2062,5 @@ function createNodeHttp(setPrimordials, setInternalBinding, bind, setProcess) {
 export {
   BINDINGS,
   INTERNAL_BINDINGS,
-  PRIMORDIALS,
   createNodeHttp as default
 };
