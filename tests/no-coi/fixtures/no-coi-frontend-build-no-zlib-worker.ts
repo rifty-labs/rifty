@@ -6,4 +6,4 @@
  */
 import { startFrontendBuildSet } from './no-coi-frontend-build-start.ts';
 
-startFrontendBuildSet(async () => (await import('@riftydev/io')).zlibAbsent, []);
+await startFrontendBuildSet(async () => (await import('@riftydev/io')).zlibAbsent, []);

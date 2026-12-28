@@ -34,19 +34,20 @@ export interface SetShell {
 
 /**
  * `zlib`: the entry's `import()` of the zlib group or of io's root for `zlibAbsent`; `capabilities`:
- * what the entry composes beside the set's own (child processes, threads).
+ * what the entry composes beside the set's own (child processes, threads). An entry awaits it: Rollup
+ * orders the graphs of an entry with a top-level await differently.
  */
 export function startFrontendBuildSet(
   zlib: () => Promise<BuiltinGroup>,
   capabilities: readonly NoCoiCapability[],
   shell?: SetShell,
-): void {
+): Promise<void> {
   // Before the dispatch asks for either stage, so the realm's Resource Timing buffer holds every
   // request it makes: the dev server serves one module per source file, past the default 250 entries.
   performance.setResourceTimingBufferSize(1_000_000);
   // Without the shell, no `import()`: `Promise.all` takes the `undefined` as it is.
   const shellPart = () => shell?.shell().then((module) => module.installProjectShell);
-  startNoCoiWorker({
+  return startNoCoiWorker({
     child: async () => {
       const [{ startFrontendBuildChild }, group, installShell] = await Promise.all([
         import('./no-coi-frontend-build-child.ts'),

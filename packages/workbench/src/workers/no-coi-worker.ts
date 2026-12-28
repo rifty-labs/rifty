@@ -58,9 +58,9 @@ function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
 /**
  * The no-COI Worker's dispatch: a child realm (by its Worker name) runs the
  * child stage, any other the owner. Call it from the Worker entry, which imports nothing else: child
- * realms load the entry too.
+ * realms load the entry too. Settles with the stage, a failure reported.
  */
-export function startNoCoiWorker(stages: NoCoiWorkerStages): void {
+export function startNoCoiWorker(stages: NoCoiWorkerStages): Promise<void> {
   // A rejected import alone is silent outside this realm; a reported error reaches the Worker object.
-  start(stages).catch(reportError);
+  return start(stages).catch(reportError);
 }
