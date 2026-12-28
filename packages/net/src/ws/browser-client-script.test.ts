@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import type { IncomingMessageFromFetch } from '../http/request.ts';
 import { createServer } from '../http/server.ts';
-import { type WebSocketUpgradeSocket, createWebSocketAccept } from '../http/upgrade-socket.ts';
+import { type WebSocketUpgradeSocket, switchingHead } from '../http/upgrade-socket.ts';
 import { webSocketBridgeClientScript } from './browser-client-script.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from './channel.ts';
 import { WebSocketServer } from './in-process.ts';
@@ -688,10 +688,8 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     server.on('upgrade', (request, peer) => {
       const { url, headers } = request as IncomingMessageFromFetch;
       upgrades.push(url);
-      const accept = createWebSocketAccept(String(headers['sec-websocket-key']));
-      (peer as WebSocketUpgradeSocket).write(
-        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
-      );
+      const head = switchingHead(String(headers['sec-websocket-key']), undefined);
+      (peer as WebSocketUpgradeSocket).write(`${head}\r\n\r\n`);
     });
     await new Promise<void>((resolve) => server.listen(port, resolve));
     // The script names its realm by it: a name of its own for each page, which keeps the lock.
