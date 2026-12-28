@@ -3,7 +3,7 @@ area: perf
 status: draft
 title: rifty's npm install over its own installed tree reads 9.58 MB and rewrites files
 created: 2026-12-28
-why: a second `npm install` with nothing to change still reads every package file through the VFS and writes again; npm 11.21.3 over its own tree writes two lockfiles and prints "up to date"
+why: a second `npm install` with nothing to change still reads 9.58 MB through the VFS and writes again; npm 11.21.3 over its own tree (another, 5-package project) writes two lockfiles and prints "up to date"
 user_story: As a developer who types `npm install` again (or whose Run installs again) in a project already installed, I want it to finish without re-reading the tree, but today it reads 9.58 MB and prints "installed 19 package(s)"
 sources:
   - /home/user/rifty-npm-pnpm-research/stamp-removal-2026-12-28/calls/ (probe-calls.ts, four JSON runs, README)
@@ -42,17 +42,18 @@ Phase 2, both commits print `npm: installed 19 package(s)`:
 | bytes via readFileText / fsSync.readFileBytesSync | 153,459 / 95,710 | same |
 
 Phase 1 for scale: 562 calls on both commits, 30,785 / 34,534 bytes via `vfs.readFile`. So phase 2
-reads ~280× the cold install's `vfs.readFile` bytes. Not measured: which reads these are (whole
+reads ~310× (before) / ~280× (at) the cold install's `vfs.readFile` bytes. Not measured: which reads these are (whole
 package files by size suggests a content walk), and npm's counts over the same tree.
 
-npm 11.21.3 over its own tree with nothing to change (fixture `tests/browser-unit/fixtures/npm-two-installers.ts`,
-traced with a preload over `fs`): `mkdir -p <project>`, writes `package-lock.json` and
+npm 11.21.3 over its own tree with nothing to change (another project: the 5-package fixture
+`tests/browser-unit/fixtures/npm-two-installers.ts`, traced with a preload over `fs`,
+`/home/user/rifty-npm-pnpm-research/stamp-removal-2026-12-28/trace/trace-native.txt`): `mkdir -p <project>`, writes `package-lock.json` and
 `node_modules/.package-lock.json`, prints `up to date`.
 
 ## Question
 
-- What does phase 2 read 9.58 MB for, and what does it rewrite (23–26 writes, 4 rm) when nothing
-  changes? Trace per path first.
+- What does phase 2 read 9.58 MB for, and what does it rewrite when nothing
+  changes (`vfs`: 23–26 writes, 4 rm; `fsSync`: 3 writes, 1 rm)? Trace per path first.
 - Should rifty's npm print npm's `up to date` there? Its output is not npm's today on any install;
   decide with `docs/backlog/npm-client/installed-packages-are-fetched-again.md`, whose Next (the
   record decides what is there) may remove the reads.

@@ -4,7 +4,7 @@ status: draft
 title: "A program that moves or removes the entries of `node_modules` gets them all, as over npm's tree"
 created: 2026-12-24
 why: rifty keeps its install record in `node_modules/.rifty-install-stamp.json`; a program sees it, and gets EPERM when it renames, copies or unlinks it
-user_story: As a developer who runs `npm ci` (npm 11.21.3's files) over the tree rifty's npm installed, I want a fresh tree as on Node, but today it fails with EPERM and leaves `node_modules` empty, and the next Run skips the install
+user_story: As a developer who runs `npm ci` (npm 11.21.3's files) over the tree rifty's npm installed, I want a fresh tree as on Node, but today it fails with EPERM and leaves only the record in `node_modules`, a state in which the next Run skips the install
 sources:
   - docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md
   - docs/adr/playground/0261-root-bound-serialized-install-trust-claims-and-non-transferable-claim-ingress.md
@@ -25,7 +25,7 @@ directory>` and moves every entry of the `node_modules` made there. npm leaves
 (the guard keeps a program from writing a record), the tool prints "Failed to move" and goes on: the
 binding is in place, `require('unrs-resolver')` works.
 
-### Removal (2026-12-28, COI Workbench and no-COI SDK, oracle Node 24.16.0 + npm 11.21.3)
+### Removal (2026-12-28, COI Workbench; `npm ci` also no-COI SDK; oracle Node 24.16.0 + npm 11.21.3)
 
 After rifty's `npm install` (5 packages with commands, fixture `tests/browser-unit/fixtures/npm-two-installers.ts`):
 
@@ -42,7 +42,7 @@ After rifty's `npm install` (5 packages with commands, fixture `tests/browser-un
   - (c) `npm ci` itself, both hosts: exit 255, `npm error code EPERM … unlink
     '<here>/node_modules/.rifty-install-stamp.json'` with a stack of rifty internals, `node_modules`
     holds only the record. Node: exit 0, `added 5 packages`.
-- False "installed": the tree emptied by (b) but for the record, `openProject` again
+- False "installed": the state `npm ci` leaves, reached by (b) (all but the record), `openProject` again
   (`persistence: 'required'`, `installOnRun`, vite 7.3.6, lock `bu-vite-7.3.6-dev`): Run skips the
   install, `vite: command not found`, exit 127; `ls -a node_modules` → `.  ..  .rifty-install-stamp.json`.
   An explicit rifty `npm install` there reinstalls. ADR-0307 keeps trust when a program deletes
@@ -52,10 +52,11 @@ Why unlink is EPERM, ADR-0261 §Non-transferable reserved metadata: "Only the in
 may directly create, overwrite, copy to, rename to/from, or change it. External exact-path mutations
 fail before apply with a deterministic `EPERM`-class error"; "Ancestor deletion/reset remains
 supported: the authority durably revokes affected claims before real mutation. Direct access to the
-reserved file is not a Node-parity surface; real Node does not create this Rifty metadata." Deletion
-is not in the list; every mechanism the ADR names is transfer/forgery (`lossy-aggregate`, replay,
-`poisoned-cache`, torn transfer). "Not a Node-parity surface" is not accepted as a reason (manager
-decision, 2026-12-28): a program that removes entries one by one is an ordinary program.
+reserved file is not a Node-parity surface; real Node does not create this Rifty metadata." Unlink
+is refused as an exact-path mutation; no mechanism the ADR names is about deletion: all are
+transfer/forgery (`lossy-aggregate`, replay, `poisoned-cache`, torn transfer). Decision (manager,
+2026-12-28): this is a bug, not a declared ceiling; "not a Node-parity surface" is not a reason, a
+program that removes entries one by one is an ordinary program. The fix amends ADR-0261's clause.
 
 Revocation today has three paths: COI, classification in `package-mutation-executor.ts` →
 `install-stamp-authority` revoke; no-COI, `install-claim-fs.ts` `revokeIn` (recursive `rmSync`,
@@ -68,8 +69,8 @@ makes none.
 
 ## Next
 
-Removal first (owner: the PR-2 thread of 2026-12-28): unlinking the record = revoke, through the
-existing path, then the unlink. Red rows first, both hosts, Node's outcome over npm's tree: `unlinkSync`
+Removal first (owner: the PR-2 thread of 2026-12-28; decided above, with an ADR-0261 amendment):
+unlinking the record = revoke, through the existing path, then the unlink. Red rows first, both hosts, Node's outcome over npm's tree: `unlinkSync`
 / unlink callback / `promises.unlink` / `rmSync` of the file / rm callback / `promises.rm` / rimraf walk
 (a) / contents as ci (b) / `npm ci` (c) / `rm -r node_modules` / `rm -r` of the project / rename of
 `node_modules` / rename of the record (stays EPERM: transfer) / typed `rm` of the record / typed
