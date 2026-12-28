@@ -448,7 +448,7 @@ function defineAgent(): AgentConstructor {
       // We are over limit so we'll add it to the queue.
       this.requests[name] ||= [];
       req[kRequestOptions] = options;
-      req[kRequestScope] = bindFrame((run: () => void) => run());
+      req[kRequestScope] = bindFrame((run: () => void) => run(), true);
       this.requests[name].push(req);
     }
   };

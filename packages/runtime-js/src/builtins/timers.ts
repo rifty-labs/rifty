@@ -372,20 +372,13 @@ class Timeout {
         scope.currentId = timer.#id;
         const turn = openTurn();
         let returned = false;
-        // With a domain made, `run` stands for the frame's change and puts it back itself.
-        const { c: frame, domains } = asyncContext;
         try {
           const args = timer._timerArgs ?? [];
           if (timer._timerArgs === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
-          if (domains) domains.run(frameOf(timer), callback, timer, args);
-          else {
-            asyncContext.c = frameOf(timer);
-            reflectApply(callback, timer, args);
-          }
+          runInFrame(frameOf(timer), callback, timer, args);
           returned = true;
         } finally {
-          if (!domains) asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           try {
@@ -535,20 +528,13 @@ function runImmediate(item: ImmediateItem): void {
   if (callback === null) return;
   const turn = openTurn();
   let returned = false;
-  const { c: previous, domains } = asyncContext;
   try {
     const { child } = item.scope;
     // Inside the frame: the child's `'uncaughtException'` listeners run in it too.
     const run = child && (() => child.invoke(() => reflectApply(callback, item.handle, item.args)));
-    if (domains) domains.run(item.frame, run ?? callback, item.handle, item.args);
-    else {
-      asyncContext.c = item.frame;
-      if (run) run();
-      else reflectApply(callback, item.handle, item.args);
-    }
+    runInFrame(item.frame, run ?? callback, item.handle, item.args);
     returned = true;
   } finally {
-    if (!domains) asyncContext.c = previous;
     item.handle._onImmediate = null;
     closeTurn(turn, returned);
   }

@@ -76,7 +76,7 @@ async function eachChunk(source: ConsumableStream, visit: (chunk: unknown) => vo
   if (typeof (source as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function') {
     // What the source runs on a read runs in the caller's async context (ADR-0636).
     const iterator = (source as AsyncIterable<unknown>)[Symbol.asyncIterator]();
-    const next = bindFrame(() => iterator.next());
+    const next = bindFrame(() => iterator.next(), true);
     const chunks = { next, return: bindFrame(async () => (await iterator.return?.()) ?? {}) };
     for await (const chunk of { [Symbol.asyncIterator]: () => chunks } as AsyncIterable<unknown>)
       visit(chunk);
