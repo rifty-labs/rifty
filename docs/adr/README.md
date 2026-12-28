@@ -167,7 +167,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
+| 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0734 | node --watch is two processes, as in Node; its code is a file |
 
 ### runtime-wasi
 
@@ -211,6 +213,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0705 | A request over a socket of the program's own is written and read by Node's client |
 | 0707 | Programs of a project meet at a port with bytes of any protocol |
 | 0731 | Without a table of ports a listening process holds its port's Web Lock |
+| 0732 | The preview keeps its project's cookies in the host page |
 
 ### service-worker
 
@@ -538,6 +541,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0693 | A port of a startBin program is one its own processes have open |
 | 0694 | A program without isolation has SharedArrayBuffer for one thread |
 | 0706 | The page hears every port its no-COI programs have open |
+| 0720 | The no-COI sandbox's public composition entry |
 
 ## Superseded (removed)
 
@@ -614,8 +618,10 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0294 «Relative resolution and source identity use `filename`» | 0708 / note 2026-12-27 (§Corrections) | the source's name is `filename`; a relative request resolves beside the module |
 | 0387 (unwritten: install scripts) | note 2026-12-28 (§Corrections) | they do not run and refuse nothing, as `npm ci --ignore-scripts` (ADR-0649 has no script host there) |
 | 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
+| 0652 TL;DR «for the rest of the program», §1 (what the file holds) | 0708 / note 2026-12-27 (§Corrections) | the file is also the way of a replaced member of `Module`, and that way goes back |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |
@@ -634,6 +640,7 @@ superseded.
 | 0572 §9 capture outside the guest realm open | 0626 / note 2026-12-21 (§Corrections) | template-layer capture runs solely through load-time primordials over private closure state (`primordials-only.mjs`) |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Decision 1 «`merge_group`: every lane on the candidate», push skips node + browser | note 2026-12-28 (§Corrections) | a green probe of the PR head stands for the candidate's browser lanes; `main` runs them after the merge, one run at a time; packed stays in the queue as `packed-consumer` (user) |
+| 0588 §Decision 1 PR runs static + build + node, no `ready_for_review`; corrections 2026-12-20, 2026-12-28 a probe verdict before the ready mark | note 2026-12-28b (§Corrections) | the ready mark runs every lane and alone carries the required `CI gate`; a draft's gate is `CI draft gate`; the probe is optional (user) |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |

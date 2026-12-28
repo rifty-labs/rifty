@@ -31,7 +31,6 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { noteRejection } from '../internal/throw-place.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
-import { ModuleLoadError } from '../module-loader/errors.ts';
 import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
@@ -58,6 +57,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import type { ModuleTables } from './module.ts';
 import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
@@ -77,6 +77,7 @@ import {
   isRiftyProcessExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
+import { startWatchMode } from './watch-mode/start.ts';
 
 const utf8 = new TextDecoder();
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -276,7 +277,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
-  startNodeProcess(opts.vfs, opts.cwd);
+  const watched = startNodeProcess(opts.vfs, opts.cwd);
   startNodeProcessIpc(process);
   resetCpuTime();
   const options = nodeStartupOptions();
@@ -309,7 +310,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         : { precomputedAnalysis: opts.precomputedAnalysis }),
     });
     try {
-      requirePreloads(runner.loader, opts.cwd);
+      requirePreloads(runner.loader);
       if (module && opts.print) throw cannotPrintEsm();
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
@@ -434,10 +435,17 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     origin = 'unhandledRejection';
     refuseInputType();
   };
+  if (watched !== undefined) {
+    try {
+      return startWatchMode(loader, watched);
+    } catch (error) {
+      return entryFailed(error, 'uncaughtException');
+    }
+  }
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
   try {
-    requirePreloads(loader, opts.cwd);
+    requirePreloads(loader);
     // Found before the `--import` modules run (Node).
     if (opts.kind !== 'worker-eval') {
       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
@@ -449,6 +457,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (imports && !(await preloaded(loader))) return;
   let handled = false;
   const onThrow = (error: unknown) => {
+    if (handled) return;
     entryFailed(error, 'uncaughtException');
     handled = true;
   };
@@ -520,9 +529,11 @@ async function runNodeEvalModule(
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
-function requirePreloads(loader: ModuleLoader, cwd: string): void {
+function requirePreloads(loader: ModuleLoader): void {
   startCpuTime();
-  for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
+  const { preloads } = nodeStartupOptions();
+  if (preloads.length > 0)
+    (loader.require('node:module') as ModuleTables)._preloadModules(preloads);
 }
 
 /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
@@ -615,26 +626,3 @@ function readChecked(loader: ModuleLoader, vfs: FsSync, entryPath: string) {
 
 const cannotPrintEsm = () =>
   nodeError('ERR_EVAL_ESM_CANNOT_PRINT', '--print cannot be used with ESM input');
-
-/** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */
-function requirePreload(loader: ModuleLoader, preload: string, cwd: string): void {
-  try {
-    loader.require(preload, cwd);
-  } catch (err) {
-    if (
-      !(err instanceof ModuleLoadError) ||
-      err.code !== 'MODULE_NOT_FOUND' ||
-      err.specifier !== preload ||
-      err.importer !== cwd
-    ) {
-      throw err;
-    }
-    throw new ModuleLoadError(
-      'MODULE_NOT_FOUND',
-      preload,
-      `Cannot find module '${preload}'\nRequire stack:\n- internal/preload`,
-      'internal/preload',
-      ['internal/preload'],
-    );
-  }
-}

@@ -24,7 +24,7 @@
  * substrate the impossible tools would hit.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { spawn } from './child_process.ts';
+import { execFile, fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 
@@ -131,6 +131,152 @@ describe('a program on stdin without a Worker route', () => {
   it.each([[[]], [['-']], [['-p']]])('%j', (args) => {
     expect(() => spawn('node', args)).toThrow(
       expect.objectContaining({ feature: 'child_process.spawn.eval.same-realm' }),
+    );
+  });
+});
+
+describe('no-COI toolchain without a Service Worker', () => {
+  it.each(['script', 'eval', 'inherit', 'aborted'])(
+    'reports a failed %s launch on the child',
+    async (kind) => {
+      Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+      const signal = new AbortController();
+      if (kind === 'aborted') signal.abort();
+      const child = spawn('node', kind === 'eval' ? ['-e', '0'] : ['child.cjs'], {
+        stdio: kind === 'inherit' ? 'inherit' : 'pipe',
+        signal: signal.signal,
+      });
+      expect(child.pid).toBeUndefined();
+      expect(child.exitCode).toBeNull();
+      const seen: unknown[] = [];
+      for (const name of ['spawn', 'exit', 'error', 'close'])
+        child.on(name, (...args: unknown[]) => seen.push([name, ...args]));
+      signal.abort();
+      await new Promise<void>((resolve) => child.once('close', () => resolve()));
+      expect(seen).toEqual([
+        [
+          'error',
+          expect.objectContaining({
+            name: 'NotImplementedError',
+            feature: 'child_process.spawn.service-worker',
+          }),
+        ],
+        ['close', -38, null],
+      ]);
+      expect(child.exitCode).toBe(-38);
+      expect(Boolean(child.stdout)).toBe(kind !== 'inherit');
+    },
+  );
+  it.each([true, false])('closes the failed fork IPC channel, silent=%s', async (silent) => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = fork('child.cjs', [], { silent });
+    const events: unknown[] = [];
+    expect(child.stdio.map(Boolean)).toEqual([silent, silent, silent, false]);
+    expect(child.pid).toBeUndefined();
+    for (const name of ['spawn', 'error', 'exit', 'close', 'disconnect'])
+      child.on(name, () => events.push([name, child.exitCode, child.connected]));
+    await Promise.all(
+      ['close', 'disconnect'].map(
+        (name) => new Promise<void>((resolve) => child.once(name, () => resolve())),
+      ),
+    );
+    expect(events).toEqual([
+      ['error', -38, true],
+      [silent ? 'disconnect' : 'close', -38, false],
+      [silent ? 'close' : 'disconnect', -38, false],
+    ]);
+  });
+  it('a refused fork takes messages until its failure is told, as Node', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const events: unknown[] = [];
+    const child = fork('child.cjs');
+    child.on('error', (e) => {
+      const { feature, code } = e as { feature?: string; code?: string };
+      events.push(feature ?? code);
+    });
+    child.on('close', () => events.push('close'));
+    child.on('disconnect', () => events.push(['disconnect', child.connected, child.channel]));
+    expect([child.connected, typeof child.channel]).toEqual([true, 'object']);
+    expect(child.send?.({ a: 1 })).toBe(true);
+    expect(child.send?.({ a: 1 }, (e: unknown) => events.push((e as { code?: string }).code))).toBe(
+      true,
+    );
+    await new Promise<void>((resolve) => child.once('disconnect', () => resolve()));
+    expect(events).toEqual([
+      'child_process.spawn.service-worker',
+      'EPIPE',
+      'EPIPE',
+      'close',
+      ['disconnect', false, null],
+    ]);
+    child.disconnect?.();
+    expect(events.at(-1)).toBe('ERR_IPC_DISCONNECTED');
+    expect(child.send?.({ a: 1 }, () => {})).toBe(false);
+  });
+  it.each(['error', 'end'])('a pipe destroyed at %s does not hold the close', async (at) => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = spawn('node', ['child.cjs']);
+    child.on('error', () => at === 'error' && child.stdout.destroy());
+    child.stdout.on('end', () => child.stdout.destroy());
+    expect(await new Promise((resolve) => child.once('close', resolve))).toBe(-38);
+  });
+  it('disconnect() on a refused fork closes its channel once', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = fork('child.cjs');
+    const events: unknown[] = [];
+    child.on('error', () => events.push(['error', child.connected]));
+    child.on('disconnect', () => events.push('disconnect'));
+    child.disconnect?.();
+    expect(child.connected).toBe(false);
+    await new Promise<void>((resolve) => child.once('close', () => resolve()));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(events).toEqual([['error', false], 'disconnect']);
+  });
+  it('execFile reports the same error to its callback and listeners before closing pipes', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const events: unknown[] = [];
+    const child = execFile('node', ['child.cjs'], (e, out, err) =>
+      events.push(['callback', e, out, err]),
+    );
+    child.on('error', (e) => events.push(['error', e]));
+    child.on('close', () => events.push('child'));
+    child.stderr.on('close', () => events.push('stderr'));
+    child.stdout.on('close', () => events.push('stdout'));
+    await new Promise<void>((resolve) => child.stdin.once('close', () => resolve()));
+    const error = expect.objectContaining({ feature: 'child_process.spawn.service-worker' });
+    expect(events).toEqual([
+      ['callback', error, '', ''],
+      ['error', error],
+      'stderr',
+      'child',
+      'stdout',
+    ]);
+  });
+  it('finishes the two pipe sockets before closing the handles', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = spawn('node', ['child.cjs']);
+    const seen: string[] = [];
+    child.on('error', () => seen.push('error'));
+    child.on('close', () => seen.push('close'));
+    for (const slot of ['stdout', 'stderr'] as const)
+      for (const event of ['end', 'finish', 'close'])
+        child[slot].on(event, () => seen.push(`${slot}.${event}`));
+    await new Promise<void>((resolve) => child.stdin.once('close', () => resolve()));
+    expect(seen).toEqual([
+      'error',
+      'stdout.end',
+      'stdout.finish',
+      'stderr.end',
+      'stderr.finish',
+      'stderr.close',
+      'close',
+      'stdout.close',
+    ]);
+  });
+  it('keeps argument validation synchronous', () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    expect(() => spawn('node', ['-e', '0'], { stdio: ['ipc', 'pipe', 'pipe'] })).toThrow(
+      expect.objectContaining({ feature: 'child_process.spawn.stdio' }),
     );
   });
 });

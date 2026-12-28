@@ -1,0 +1,1 @@
+- `net.Socket.name` and `http.ClientRequest.name` read as Node's in the published Workers too (they were `_Socket` and `ClientRequest2`), and a server's side of a connection is a `Socket` (`req.socket.constructor.name`).

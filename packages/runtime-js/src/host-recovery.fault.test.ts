@@ -55,7 +55,12 @@ async function boot(backend: 'opfs' | 'memory') {
   const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain.js' });
   const peer = Peer.latest;
   peer.emit({ type: 'ready' });
-  peer.emit({ type: 'toolchain-ready', protocol: SANDBOX_TOOLCHAIN_PROTOCOL, vfsBackend: backend });
+  peer.emit({
+    type: 'toolchain-ready',
+    protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+    vfsBackend: backend,
+    capabilities: [],
+  });
   await runtime.toolchainReady;
   return { runtime, peer };
 }

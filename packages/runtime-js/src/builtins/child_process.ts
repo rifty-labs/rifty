@@ -384,6 +384,8 @@ function wrapNoCoiChild(
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess {
+  // No process started. Report the named refusal with ENOSYS as the close status.
+  if (remote instanceof NotImplementedError) return failedSpawn(remote, -38, stdio);
   const child = new ChildProcess(childStart, remote.handle, ipc, {
     ...remote,
     expose: stdio.expose,

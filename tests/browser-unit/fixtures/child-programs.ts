@@ -6,7 +6,7 @@ import delivery from '../../../tools/node-parity-runner/cases/child_process/ipc-
 import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
 import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
-import { execFileRows } from '../../../tools/node-parity-runner/cases/child_process/same-realm-exec-file.case.ts';
+import execFile from '../../../tools/node-parity-runner/cases/child_process/same-realm-exec-file.case.ts';
 import spawnBin from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-bin.case.ts';
 import spawnEval from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-eval.case.ts';
 import spawnStart from '../../../tools/node-parity-runner/cases/child_process/spawn-ipc-start.case.ts';
@@ -41,7 +41,7 @@ const CASES: Record<string, ParityCase> = {
   'ipc-delivery-cjs-modes.cjs': deliveryCjsModes,
   'ipc-ends.cjs': ends,
   'fork-overloads.cjs': forkOverloads,
-  'exec-file.cjs': execFileRows(['callback', 'promise', 'refused']),
+  'exec-file.cjs': execFile,
   'unref-lets-go.cjs': unrefLetsGo,
   'builtin-module.cjs': builtinModule,
   'auto-select-family.cjs': autoSelectFamily,

@@ -449,7 +449,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 247 → 248: workers/install-claim-time.ts, one place that keeps the time of node_modules around
     // the install stamp for both of its writers.
     // 248 → 249: workers/no-coi-owner-close.ts, the Worker's close signal, out of no-coi-owner-core.ts (≤ 800).
-    expect(packageProductionFiles).toHaveLength(249);
+    // 249 → 251: glue/npm-npx.ts, the environment of a local npx, loaded by its first call;
+    // glue/npm-commands.ts, what every start loads of it, out of npm-entry.ts (which npm-npx.ts reads).
+    expect(packageProductionFiles).toHaveLength(251);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

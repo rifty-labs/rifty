@@ -1,0 +1,2 @@
+- `nodemailer` and `smtp-server` pass mail between two programs of a project, without TLS. At STARTTLS both ends hear that there is none, and which option does without (`ignoreTLS`, `disabledCommands`).
+- `net.connect({ lookup })` to `localhost` asks the program's own `lookup`, tells `'lookup'` and connects to the address it gives; an HTTP request over that socket waits for it. It was refused as `net.connect.lookup`.

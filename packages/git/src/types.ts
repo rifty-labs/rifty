@@ -168,6 +168,11 @@ export interface PushArgs extends PushTarget {
   force?: boolean;
   /** Ask the remote, send nothing. */
   dryRun?: boolean;
+  /** Run once after discovery, before any write. Call send inside the owner's write guard. */
+  withPrePush?: (
+    refs: readonly Readonly<PushedRef>[],
+    send: () => Promise<PushedRef[]>,
+  ) => Promise<PushedRef[]>;
   onMessage?: (line: string) => void;
 }
 
@@ -349,7 +354,7 @@ export interface CherryPickInput {
   cwd?: string;
 }
 
-export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create';
+export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create' | 'store';
 
 export interface StashEntry {
   index: number;

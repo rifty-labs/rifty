@@ -261,7 +261,10 @@ function moving<T>(transfer: readonly Transferable[], send: (ports: readonly Mov
   return links === undefined ? send([]) : links.move(transfer, portMessageCodec, send);
 }
 
-/** The list is read and checked first (its refusal is Node's first), then the value's clone. */
+/**
+ * The list is read and checked first (its refusal is Node's first), then the value's clone: a sent one
+ * by the port's own admission (`clone-admission.ts`).
+ */
 function sendKernelMessage(
   channel: { send(message: unknown, transfer?: readonly Transferable[]): boolean },
   message: unknown,
@@ -269,7 +272,6 @@ function sendKernelMessage(
   surface: string,
   ports: readonly MovedPort[],
 ): boolean {
-  assertCloneable(message);
   const envelope: Envelope = ports.length === 0 ? [message] : [message, ports];
   try {
     return channel.send(envelope, transfer);

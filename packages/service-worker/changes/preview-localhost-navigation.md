@@ -1,0 +1,2 @@
+- **Added:** a page is sent to another port of the project by its own `http://localhost:<port>` links and forms.
+- **Fixed:** back in a frame that went from one port to another asks the port the page came from (Chromium).

@@ -140,6 +140,38 @@ const failures = Object.fromEntries(
 /** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. */
 const resultOrder = lateMembers('dns', 'getDefaultResultOrder setDefaultResultOrder');
 
+type Resolved = string | { address: string; ttl: number };
+
+/** `localhost`, as c-ares has it without a name server; any other name needs one. */
+function resolveLocal(member: string, hostname: string, options: unknown): Resolved[] {
+  if (hostname !== 'localhost') throw new NotImplementedError(`dns.${member}('${hostname}')`);
+  const address = member.endsWith('4') ? '127.0.0.1' : '::1';
+  return [(options as { ttl?: unknown } | null)?.ttl ? { address, ttl: 0 } : address];
+}
+
+const askServers = (answer: () => void): unknown =>
+  queueRequestTurn(() => admitPool(answer), 'QueryReqWrap');
+
+/** Node's checks and their order (`internal/dns/callback_resolver`, `promises`). */
+const resolver = (member: string, name: string) =>
+  asNode(name, 2, (...args) => {
+    const [hostname, options, callback] = args.length > 2 ? args : [args[0], undefined, args[1]];
+    validators().validateString(hostname, 'name');
+    validators().validateFunction(callback, 'callback');
+    const addresses = resolveLocal(member, hostname as string, options);
+    askServers(
+      bindFrame(forItsProcess(() => (callback as (...args: unknown[]) => void)(null, addresses))),
+    );
+  });
+const promisedResolver = (member: string, name: string) =>
+  asNode(name, 2, (hostname, options): Promise<Resolved[]> => {
+    validators().validateString(hostname, 'name');
+    return new HostPromise((resolve) => {
+      const addresses = resolveLocal(`promises.${member}`, hostname as string, options);
+      askServers(() => resolve(addresses));
+    });
+  });
+
 export const dns = {
   lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
     if (hostname) validators().validateString(hostname, 'hostname');
@@ -166,8 +198,8 @@ export const dns = {
     else askPool(answer);
   },
   resolve: notImpl('dns.resolve'),
-  resolve4: notImpl('dns.resolve4'),
-  resolve6: notImpl('dns.resolve6'),
+  resolve4: resolver('resolve4', 'bound queryA'),
+  resolve6: resolver('resolve6', 'bound queryAaaa'),
   lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
   reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
   ...resultOrder,
@@ -193,8 +225,8 @@ export const dns = {
       });
     },
     resolve: notImpl('dns.promises.resolve'),
-    resolve4: notImpl('dns.promises.resolve4'),
-    resolve6: notImpl('dns.promises.resolve6'),
+    resolve4: promisedResolver('resolve4', 'bound queryA'),
+    resolve6: promisedResolver('resolve6', 'bound queryAaaa'),
     lookupService: asNode('lookupService', 2, (...args) =>
       nodeSockets().promises.lookupService(...args),
     ),
@@ -212,7 +244,10 @@ Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostna
 tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
 
 export const createTls = (): Record<string, unknown> => {
-  const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
+  const late = lateMembers(
+    'tls',
+    'TLSSocket Server SecureContext createSecureContext checkServerIdentity',
+  );
   tlsDefaults.checkServerIdentity = late.checkServerIdentity;
   return {
     createServer: notImpl('tls.createServer'),

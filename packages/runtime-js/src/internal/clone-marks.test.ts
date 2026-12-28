@@ -1,7 +1,13 @@
+import { runInNewContext } from 'node:vm';
 import { realmRecord } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { installCloneAdmission } from './clone-admission.ts';
-import { assertCloneable, isMarkedAsUncloneable, markAsUncloneable } from './clone-marks.ts';
+import {
+  assertCloneable,
+  isMarkedAsUncloneable,
+  markAsUncloneable,
+  markGuestStream,
+} from './clone-marks.ts';
 
 const refused = (fn: () => unknown) =>
   expect(fn).toThrowError(
@@ -58,6 +64,14 @@ describe('assertCloneable', () => {
     refused(() => assertCloneable(new Error('x', { cause: { deep: [tagged] } })));
     refused(() => assertCloneable(tag(new Error('tagged'))));
     expect(() => assertCloneable(tagged)).toThrowError(DOMException);
+  });
+
+  it('a listed stream goes beside a tag that Node does not read', () => {
+    const stream = {};
+    markGuestStream(stream);
+    const message = { date: Object.assign(new Date(5), { tagged: tag({}) }), stream };
+    expect(() => assertCloneable(message, [stream])).not.toThrow();
+    expect(() => assertCloneable(message)).toThrowError(/^Object that needs transfer was found/);
   });
 
   it('spoofed prototypes and tags are ordinary objects (V8 JS_OBJECT_TYPE)', () => {
@@ -162,6 +176,47 @@ describe('assertCloneable', () => {
     refused(() => assertCloneable(graph));
     expect(reads).toBe(0);
     expect(graph.b).toBe(tagged);
+  });
+
+  it('a tag an intrinsic hides is still refused where the clone reaches it', () => {
+    const tagged = tag({});
+    const hides = () => [
+      Object.assign(new Date(5), { tagged }),
+      Object.assign(/x/g, { tagged }),
+      Object.assign(new ArrayBuffer(4), { tagged }),
+      Object.assign(new Number(3), { tagged }),
+      Object.assign(new Error('x'), { tagged }),
+    ];
+    for (const hiding of hides()) {
+      expect(() => assertCloneable({ hiding })).not.toThrow();
+      expect(() => assertCloneable({ hiding: Object.setPrototypeOf(hiding, null) })).not.toThrow();
+    }
+    for (const hiding of hides()) refused(() => assertCloneable({ hiding, tagged }));
+  });
+
+  it('a Map or Set is one by its slot, whatever its prototype and realm', () => {
+    const tagged = tag({});
+    const far = runInNewContext('({ Map, Set, Object })') as {
+      Map: MapConstructor;
+      Set: SetConstructor;
+      Object: ObjectConstructor;
+    };
+    const holders = () => [
+      new Map([['k', tagged]]),
+      new Map([[tagged, 1]]),
+      new Set([tagged]),
+      new far.Map([['k', tagged]]),
+      new far.Set([tagged]),
+    ];
+    for (const holder of holders()) refused(() => assertCloneable({ holder }));
+    for (const proto of [null, Object.prototype, far.Object.prototype, Array.prototype]) {
+      for (const holder of holders())
+        refused(() => assertCloneable([Object.setPrototypeOf(holder, proto)]));
+      refused(() =>
+        assertCloneable(Object.create(proto, { tagged: { value: tagged, enumerable: true } })),
+      );
+    }
+    refused(() => assertCloneable(Object.assign(new far.Object(), { tagged })));
   });
 
   it('ignores non-enumerable, symbol-keyed and inherited reach; cycles terminate', () => {

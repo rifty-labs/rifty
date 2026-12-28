@@ -1,5 +1,5 @@
 import type { VfsMutationGuard } from '@riftydev/vfs';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, VfsError } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { ENV, Repo, native, root } from './_host-git.ts';
@@ -74,6 +74,24 @@ for (const guarded of [false, true])
       expect([result.exitCode, result.stderr]).toEqual([0, 'eof\n']);
     });
   });
+
+it("a hook's stash pop keeps the entry when its own index is not saved [fault: io-error]", async () => {
+  const { shell, outer, hook, fs } = await setup();
+  await shell.run('git stash');
+  fs.writeFileSync('/r/b', encode('new\n'));
+  await shell.run('git add b');
+  const synced: string[] = [];
+  const syncFile = async (path: string) => {
+    synced.push(path);
+    if (/next-index-/.test(path)) throw new VfsError('EIO', path, 'EIO: i/o error');
+  };
+  Object.assign(fs, { syncFile });
+  hook('git stash pop -q; echo "pop $?"; git stash list');
+  const result = await outer.run('git commit -qam next');
+  expect(synced.some((path) => /next-index-/.test(path))).toBe(true);
+  expect(result.stderr).toContain('EIO');
+  expect(result.stderr).toMatch(/pop [1-9]\d*\nstash@\{0\}: /);
+});
 
 it('guard refusal after pre-commit releases the temporary index [fault: torn-state]', async () => {
   let calls = 0;

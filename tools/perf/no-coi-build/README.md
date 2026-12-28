@@ -4,6 +4,11 @@ A page without COOP/COEP opens the sandbox and builds `project/` (Vite 7.3.6, Re
 `@gravity-ui/uikit`, a few frontend libraries; npm's own lockfile) with `vite build`, by two routes.
 Carrier of `docs/backlog/epics/no-coi-composable-sandbox`.
 
+`project/` is also a CI fixture (`tests/integration/packed/no-coi-frontend-build.spec.ts`, `packed` lane:
+probe and merge queue, not the PR run). Any edit to it → re-run
+`tests/no-coi/fixtures/frontend-build-bench-node-dist.mts`; a changed lock → first vendor its new entries
+(`tests/integration/fixtures/registry/no-coi-build/README.md`).
+
 - **snapshot**, the user's route, the one the goal's numbers speak of: the embedder ships the
   project's dependencies as a snapshot. The bench makes it once per `run` as an embedder's CI does:
   `produceDependencySnapshot` of the published `@riftydev/workbench` (its `dist/`, bundled for

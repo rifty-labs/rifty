@@ -433,8 +433,9 @@ describe('createSandbox', () => {
         worker.emit({ type: 'ready' });
         worker.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v9',
+          protocol: 'rifty.sandbox-toolchain/v10',
           vfsBackend: 'opfs',
+          capabilities: [],
         });
       }
       const result = await creating;
@@ -507,8 +508,9 @@ describe('createSandbox', () => {
       worker.emit({ type: 'ready' });
       worker.emit({
         type: 'toolchain-ready',
-        protocol: 'rifty.sandbox-toolchain/v9',
+        protocol: 'rifty.sandbox-toolchain/v10',
         vfsBackend: workerBackend,
+        capabilities: [],
       });
       const sandbox = await creating;
 
@@ -568,8 +570,9 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: [],
     });
     const sandbox = (await creating) as ToolchainSandbox;
     const installing = sandbox.toolchain.install({ cwd: '/dev', registryUrl: '/registry' });
@@ -626,8 +629,9 @@ describe('createSandbox', () => {
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: [],
     });
     await Promise.resolve();
     await Promise.resolve();
@@ -653,7 +657,7 @@ describe('createSandbox', () => {
     sandbox.dispose();
   });
 
-  it('reports the last booted storage while a replacement Worker is still starting', async () => {
+  it('reports the last booted storage and composition while a replacement Worker is still starting', async () => {
     class StorageWorker {
       static instances: StorageWorker[] = [];
       private receive?: (event: MessageEvent<unknown>) => void;
@@ -684,28 +688,35 @@ describe('createSandbox', () => {
     first.emit({ type: 'ready' });
     first.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'memory',
+      capabilities: ['zlib'],
       vfsReason: 'first boot fallback',
     });
     const sandbox = (await creating) as ToolchainSandbox;
     const booted = { backend: 'memory', reason: 'first boot fallback' };
     expect(sandbox.vfs).toEqual(booted);
+    const zlib = () =>
+      sandbox.capabilityReport.features.find(({ feature }) => feature === 'node:zlib')?.status;
+    expect(zlib()).toBeUndefined();
 
     const restarting = sandbox.restart({ preview: { src: '' } });
     const second = StorageWorker.instances[1];
     if (!second) throw new Error('replacement Worker missing');
     // The replacement has not reported storage yet; the last booted report stays readable.
     expect(sandbox.vfs).toEqual(booted);
+    expect(zlib()).toBeUndefined();
 
     second.emit({ type: 'ready' });
     second.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v9',
+      protocol: 'rifty.sandbox-toolchain/v10',
       vfsBackend: 'opfs',
+      capabilities: [],
     });
     await expect(restarting).resolves.toEqual({ unflushedWrites: false, resident: null });
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
+    expect(zlib()).toBe('throwing');
     sandbox.dispose();
     expect(sandbox.vfs).toEqual({ backend: 'opfs' });
   });
@@ -726,8 +737,11 @@ describe('createSandbox', () => {
             this.emit({
               type: 'toolchain-ready',
               protocol:
-                this.generation === 2 && fault === 'boot' ? 'broken' : 'rifty.sandbox-toolchain/v9',
+                this.generation === 2 && fault === 'boot'
+                  ? 'broken'
+                  : 'rifty.sandbox-toolchain/v10',
               vfsBackend: 'memory',
+              capabilities: [],
             } as WorkerMessage);
           });
         }
@@ -882,6 +896,7 @@ describe('createSandbox', () => {
       type: 'toolchain-ready',
       protocol: 'rifty.sandbox-toolchain/v0',
       vfsBackend: 'memory',
+      capabilities: [],
     });
 
     await expect(creating).rejects.toMatchObject({
@@ -1032,8 +1047,9 @@ describe('sandbox.project invocations', () => {
         this.emit({ type: 'ready' });
         this.emit({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v9',
+          protocol: 'rifty.sandbox-toolchain/v10',
           vfsBackend: 'memory',
+          capabilities: [],
         });
       });
     }

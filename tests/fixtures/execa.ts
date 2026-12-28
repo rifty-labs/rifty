@@ -89,6 +89,9 @@ const ipc = {
 
     const late = await execaNode('wait.cjs', { reject: false, timeout: 100 });
     log([late.timedOut, late.signal]);
+
+    const missing = await execa('missing', { ipc: true, reject: false });
+    log([missing.failed, missing.code, missing.exitCode, missing.shortMessage]);
   `,
 };
 
@@ -104,6 +107,7 @@ ready
 ready
 [true,false,null,"SIGTERM",""]
 [true,"SIGTERM"]
+[true,"ENOENT",null,"Command failed with ENOENT: missing\\nspawn missing ENOENT"]
 `;
 
 export const scenarios = [

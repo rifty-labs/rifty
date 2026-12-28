@@ -1,0 +1,1 @@
+- `module-hooks.js` (8 KB gzipped) is also read by a program's `-r` preload, first replaced loading member of `Module` or call of one, changed `module.paths`, and `require.resolve` with options; without the file those calls fail by name.

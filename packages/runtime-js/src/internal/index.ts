@@ -42,7 +42,7 @@ export {
 } from '../builtins/process-lifecycle-events.ts';
 export { ownErrors } from './throw-place.ts';
 export { captureTrapListeners } from './turn-events.ts';
-export { exitNodeProcessAfterJobs, onNodeProcessFatal } from './event-loop-keepalive.ts';
+export { exitNodeProcessAfterJobs, onNodeProcessEnd } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureHeldPorts } from './message-port-ref.ts';
@@ -84,6 +84,7 @@ export type {
 } from '../host.ts';
 export { SANDBOX_TOOLCHAIN_PROTOCOL } from '../protocol.ts';
 export type {
+  NoCoiCapability,
   ToolchainHostMessage,
   ToolchainActivationState,
   ToolchainInstallRequest,
