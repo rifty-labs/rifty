@@ -1,0 +1,1 @@
+- `vm.Script`, `vm.compileFunction` and the runs take `produceCachedData` and `cachedData`; they threw `NotImplementedError`. The browser gives no code cache, so `cachedDataProduced` is `false` and a cache given is `cachedDataRejected: true`. `v8-compile-cache`, and with it eslint 7 and older, starts.

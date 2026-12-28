@@ -135,17 +135,17 @@ function assertScriptOptions(options: ScriptOptions, feature: string, runs = tru
   if (options.filename !== undefined) validateString(options.filename, 'options.filename');
   validateInt32(options.lineOffset, 'options.lineOffset');
   validateInt32(options.columnOffset, 'options.columnOffset');
-  const { produceCachedData = false } = options;
+  const { cachedData, produceCachedData = false } = options;
+  if (cachedData !== undefined && !ArrayBuffer.isView(cachedData))
+    throw new ERR_INVALID_ARG_TYPE(
+      'options.cachedData',
+      ['Buffer', 'TypedArray', 'DataView'],
+      cachedData,
+    );
   validateBoolean(produceCachedData, 'options.produceCachedData');
   validateImportCallback(options);
   if (runs) validateRunOptions(options);
   assertSupportedRunOptions(options, feature);
-  if (options.cachedData !== undefined) {
-    throw new NotImplementedError(`${feature}.cachedData`);
-  }
-  if (produceCachedData) {
-    throw new NotImplementedError(`${feature}.produceCachedData`);
-  }
 }
 
 function refuseImportCallback(options: ScriptOptions, feature: string): void {
@@ -323,6 +323,9 @@ export function runInNewContext(
 
 export class Script {
   readonly #script: CompiledScript;
+  // V8's code cache is out of JS's reach: none given fits, none is made. Node's fields say so.
+  declare cachedDataRejected?: boolean;
+  declare cachedDataProduced?: boolean;
 
   constructor(code: string, options?: VmOptions) {
     const normalized = normalizeOptions(options);
@@ -331,6 +334,12 @@ export class Script {
     const engine = selectEngine();
     if (engine.checkSyntax) engine.checkSyntax(this.#script);
     else refuseImportCallback(normalized, 'vm.Script');
+    if (normalized.cachedData !== undefined) this.cachedDataRejected = true;
+    if (normalized.produceCachedData) this.cachedDataProduced = false;
+  }
+
+  createCachedData(): never {
+    throw new NotImplementedError('vm.Script.createCachedData');
   }
 
   runInThisContext(options?: RunningScriptOptions): unknown {
