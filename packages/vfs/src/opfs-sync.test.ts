@@ -25,6 +25,7 @@ import {
   type PersistFailureReport,
   walkOpfsTree,
 } from './opfs-sync.ts';
+import { VFS_P } from './vfs-nodes.ts';
 
 describe('OpfsFsSync (Node test env)', () => {
   it('isSupported() is false outside a Worker realm with createSyncAccessHandle', () => {
@@ -560,7 +561,7 @@ describe('OpfsFsSync writeFileSync metadata', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('writeFileSync bumps mtime monotonically even when the wall clock does not advance', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    vi.spyOn(VFS_P, 'DateNow').mockReturnValue(1_000);
     const root = buildFakeRoot({
       files: new Map([['/file.txt', { bytes: new Uint8Array([1, 2]) }]]),
       dirs: new Set(['/']),

@@ -10,6 +10,7 @@ import {
 } from '@riftydev/io';
 import {
   clearTimeout,
+  dateNow,
   hostWebSocket,
   queueMicrotask,
   runTurn,
@@ -84,7 +85,7 @@ export function openWebSocketClientUpgrade(
   readonly cleanup: () => void;
 } {
   const wsUrl = toWebSocketUrl(opts.url);
-  const cid = `http-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const key = headerValue(opts.headers, 'sec-websocket-key');
   if (!isValidWebSocketKey(key)) {
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
@@ -272,7 +273,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
     throw new Error('WebSocket client upgrade missing a valid Sec-WebSocket-Key header');
   }
   const protocols = splitHeaderList(headerValue(opts.headers, 'sec-websocket-protocol'));
-  const cid = `http-native-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cid = `http-native-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let opened = false;
   let closed = false;
   const native = new WebSocket(wsUrl, [...protocols]);

@@ -160,13 +160,13 @@ function chdir(dir: string): void {
 
 const monotonicNow = performance.now.bind(performance);
 
-function hrtime(time?: [number, number]): [number, number] {
+export function hrtime(time?: [number, number]): [number, number] {
   const ms = monotonicNow();
   const secs = Math.floor(ms / 1000);
   const ns = Math.floor((ms - secs * 1000) * 1e6);
   if (!time) return [secs, ns];
-  const [s0, n0] = time;
-  return [secs - s0, ns - n0];
+  const passed = ns - time[1];
+  return passed < 0 ? [secs - time[0] - 1, passed + 1e9] : [secs - time[0], passed];
 }
 hrtime.bigint = (): bigint => BigInt(Math.floor(monotonicNow() * 1e6));
 

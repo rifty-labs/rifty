@@ -1,3 +1,4 @@
+import { isDate } from '@riftydev/io/internal';
 /**
  * `utimes` time arguments as Node 24.16.0 turns them into the file's times:
  * `toUnixTimestamp` in JS, then libuv's `uv__fs_to_timespec` (ADR-0029). The
@@ -20,7 +21,7 @@ const MAX_TIME_MS = 9223372036854.775;
  * is a loud ERR_INVALID_ARG_TYPE.
  */
 function toMs(t: number | string | Date): number {
-  if (t instanceof Date) return t.getTime();
+  if (isDate(t)) return t.getTime();
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
   if (typeof t === 'string' && +t == (t as unknown as number)) {
     const n = +t;

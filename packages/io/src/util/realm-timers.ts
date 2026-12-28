@@ -13,7 +13,12 @@ type SetImmediate = (run: () => void) => unknown;
 type Timers = Pick<
   typeof globalThis,
   'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'
-> & { readonly setImmediate?: SetImmediate };
+> & {
+  readonly setImmediate?: SetImmediate;
+  /** `Date.now` and `performance.now` of the machine. */
+  readonly dateNow?: () => number;
+  readonly now?: () => number;
+};
 
 /** `undefined`: as before the installation, for a test that ends its program. */
 export function keepTimers(timers: Timers | undefined): void {
@@ -23,15 +28,19 @@ export function keepTimers(timers: Timers | undefined): void {
 const kept = (): Timers | undefined => existingRealmRecord()?.[KEY] as Timers | undefined;
 const timers = (): Timers => kept() ?? globalThis;
 
-export const setTimeout = ((...args: Parameters<Timers['setTimeout']>) =>
-  timers().setTimeout(...args)) as typeof globalThis.setTimeout;
+// No spread: it reads the array iterator, which a program may replace.
+export const setTimeout = ((run: () => void, ms?: number) =>
+  timers().setTimeout(run, ms)) as typeof globalThis.setTimeout;
 export const clearTimeout: typeof globalThis.clearTimeout = (timer) => timers().clearTimeout(timer);
-export const setInterval = ((...args: Parameters<Timers['setInterval']>) =>
-  timers().setInterval(...args)) as typeof globalThis.setInterval;
+export const setInterval = ((run: () => void, ms?: number) =>
+  timers().setInterval(run, ms)) as typeof globalThis.setInterval;
 export const clearInterval: typeof globalThis.clearInterval = (timer) =>
   timers().clearInterval(timer);
 /** None in a realm of the browser's own, which has no `setImmediate`. */
 export const keptSetImmediate = (): SetImmediate | undefined => kept()?.setImmediate;
+/** The machine's `Date.now()` and `performance.now()`. */
+export const dateNow = (): number => kept()?.dateNow?.() ?? Date.now();
+export const now = (): number => kept()?.now?.() ?? performance.now();
 /** As the global's: the job runs in the async context of the call. */
 export const queueMicrotask = (run: () => void): void =>
   enqueueMicrotask(asyncContext.active ? bindFrame(run) : run);

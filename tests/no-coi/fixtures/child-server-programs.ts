@@ -81,6 +81,10 @@ child.on('message', async (m) => { console.log(m, await ask('/fork')); child.sen
     `for (const where of [globalThis, require('node:timers')])
     for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'])
       where[name] = () => ({ ref() {}, unref() {} });
+  globalThis.queueMicrotask = () => {};
+  Date.now = performance.now = () => 0;
+  require('node:fs').writeFileSync('stamped', '');
+  console.log('stamped', require('node:fs').statSync('stamped').mtimeMs > 0);
   console.log(await ask('/a'), await ask('/b'));
   const answer = await new Promise((done) => {
     const socket = require('node:net').connect(4571, () => socket.write('GET /net HTTP/1.1\\r\\nHost: a\\r\\nConnection: close\\r\\n\\r\\n'));

@@ -20,8 +20,10 @@ export * from './proxy-identity.ts';
 export {
   clearInterval,
   clearTimeout,
+  dateNow,
   keepTimers,
   keptSetImmediate,
+  now,
   queueMicrotask,
   setInterval,
   setTimeout,

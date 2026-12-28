@@ -1,4 +1,5 @@
 /** sort and uniq: byte records in C and C.UTF-8. The separator is never part of a key. */
+import { dateNow, setTimeout } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { CommandContext, StdinReader } from '../types.ts';
 import { type OptionTable, getopt } from './_getopt.ts';
@@ -54,15 +55,15 @@ export function compare(a: Uint8Array, b: Uint8Array): number {
 
 /** To await at each read, record and output: every 50 ms lets a signal in; an aborted line ends here. */
 export function turns(signal: AbortSignal | undefined): () => Promise<void> | undefined {
-  let turned = Date.now();
+  let turned = dateNow();
   const turn = async () => {
     await new Promise((resume) => setTimeout(resume));
-    turned = Date.now();
+    turned = dateNow();
     signal?.throwIfAborted();
   };
   return () => {
     signal?.throwIfAborted();
-    return Date.now() - turned > 50 ? turn() : undefined;
+    return dateNow() - turned > 50 ? turn() : undefined;
   };
 }
 

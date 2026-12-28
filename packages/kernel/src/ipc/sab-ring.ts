@@ -25,6 +25,7 @@
  * `writeReply`. Multi-in-flight pipelining is out of scope per ADR-0011.
  */
 
+import { now } from '@riftydev/io/internal/timers';
 import { SYNC_RPC_PROTOCOL_VERSION, SyncRpcProtocolMismatchError } from './sync-rpc.ts';
 
 // `Atomics.waitAsync` ships in ES2024; lib target is ES2023, so we declare
@@ -49,7 +50,7 @@ function atomicsWaitAsync(ia: Int32Array, i: number, v: number, t: number): Wait
 
 function waitDeadline(timeout: number): number {
   const duration = Number.isNaN(timeout) ? Number.POSITIVE_INFINITY : Math.max(0, timeout);
-  return Number.isFinite(duration) ? performance.now() + duration : Number.POSITIVE_INFINITY;
+  return Number.isFinite(duration) ? now() + duration : Number.POSITIVE_INFINITY;
 }
 
 export const SAB_RING_HEADER_BYTES = 20;
@@ -289,7 +290,7 @@ export class SabRing {
     for (;;) {
       this.assertCallerOwnsLiveRequest();
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
-      const remaining = deadline - performance.now();
+      const remaining = deadline - now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
       const result = Atomics.wait(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
       if (result === 'timed-out') throw new RingTimeoutError(timeout, this.headerState());
@@ -304,7 +305,7 @@ export class SabRing {
     for (;;) {
       this.assertCallerOwnsLiveRequest();
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
-      const remaining = deadline - performance.now();
+      const remaining = deadline - now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
       const pending = atomicsWaitAsync(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
       const result = pending.async ? await pending.value : pending.value;

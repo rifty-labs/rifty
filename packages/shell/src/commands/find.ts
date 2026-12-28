@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { dateNow, setTimeout } from '@riftydev/io/internal';
 import type { FsStat } from '@riftydev/vfs';
 import { DEFAULT_PATH } from '../executable-file.ts';
 import { programDirName, reach, spellings } from '../program-dirs.ts';
@@ -73,7 +74,7 @@ const TURN = 50;
 class Search {
   status = 0;
   private quit = false;
-  private turn = Date.now();
+  private turn = dateNow();
   private pruned = false;
   /** The paths each `-exec … +` has yet to run with. */
   private readonly waiting = new Map<ExecAction, string[]>();
@@ -150,9 +151,9 @@ class Search {
 
   private async visit(file: Found, depth: number): Promise<void> {
     const { depthFirst, minDepth, maxDepth, expression } = this.plan;
-    if (Date.now() - this.turn > TURN) {
+    if (dateNow() - this.turn > TURN) {
       await new Promise((resume) => setTimeout(resume));
-      this.turn = Date.now();
+      this.turn = dateNow();
       if (this.ended) return;
     }
     this.pruned = false;

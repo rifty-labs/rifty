@@ -232,6 +232,16 @@ nothing. `88acf6b21` printed only `headers`. All exited 0. While the
 sink waits on the unref’ed timer, a full queue can stop host pulls
 even though the pipeline still needs the tail.
 
+### The parent's fake clock
+
+A same-realm child finds what a test put over its parent's globals (parity runner, no physical Worker,
+Node v24.16.0 beside it, 2026-12-28, #1889; `main` the same):
+
+- the parent's `Date.now = () => 0`: the child's `Date.now()` is 0. Node: the machine's.
+- the parent's `queueMicrotask = () => {}`: the child's job never runs. Node: it does.
+- `fs.watchFile` in a child that only watches, then writes the file: the child ends with no event.
+  Node: `watch`. No fake clock needed: the poll's timer holds the parent.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.

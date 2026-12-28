@@ -15,9 +15,10 @@ Rifty's timers are not the host's either: they hold the process while they run a
 
 1. `keepTimers` puts the installed timers in the realm's record. `packages/io/src/util/realm-timers.ts` exports functions of the globals' names that call them. In a realm without a program they call the global of now.
 2. `queueMicrotask` there is the engine's, captured on load; the job runs in the async context of the call, as the global's.
-3. What Node takes from the program stays the program's: `fetch` (undici) reads the global timers, `console.time` the program's `process.hrtime`. `Date.now` and `performance.now` of rifty's own readings are captured on load.
-4. biome's `noRestrictedGlobals` refuses the bare names in `net`, `io` and the builtins. `globalThis.setTimeout` says that the global is meant; a comment beside it says why.
-5. `port-registrations.ts` is in a page's bundle and gets the timer from its caller.
+3. What Node takes from the program stays the program's: `fetch` (undici) reads the global timers, `console.time` the program's `process.hrtime`.
+4. The record has the machine's `Date.now` and `performance.now` too (`dateNow`, `now`): for a wait between realms, WASI's clocks. A module that is there before every program captures its own: the stores stamp files so, as the operating system does under Node.
+5. biome's `noRestrictedGlobals` refuses the bare names in `net`, `io`, the builtins, `kernel` and `shell`. `globalThis.setTimeout` says that the global is meant; a comment beside it says why.
+6. A page's start reads `@riftydev/io/internal` and has no program. Its lazy half takes the timers from an entry of their own, `internal/timers`; `port-registrations.ts` is in the start and gets the timer from its caller.
 
 Rejected:
 
@@ -27,4 +28,6 @@ Rejected:
 ## Consequences
 
 - A test that fakes the clock of rifty's own code after `installTimerGlobals` takes the kept timers back (`keepTimers(undefined)`).
-- Proof: parity `http/replaced-timers`, `timers/replaced-readings`; `replaced-clock.spec.ts`; sinon, vitest and supertest in `fake-clocks.spec.ts`.
+- Node's modules take `node:timers` as it is at their first `require`: a program that replaces its members before that has the fake ones in `child_process` and `http`. rifty's keep theirs then too.
+- A same-realm child sees its parent's fake clock: `backlog/runtime-js/child-lifecycle-gaps.md`.
+- Proof: parity `http/replaced-timers`, `timers/replaced-*`, `console/time-asks-hrtime`; `replaced-clock.spec.ts`; sinon, vitest and supertest in `fake-clocks.spec.ts`.

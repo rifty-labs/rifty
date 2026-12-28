@@ -1,9 +1,10 @@
+import { NotImplementedError, loadBuiltin } from '@riftydev/io';
 /**
  * `node:fs` / `node:fs/promises` members past `fs.ts`'s, so the export list is Node v24.16.0's (Linux): each
  * real over what the VFS answers, or a named refusal (`NotImplementedError`), never `undefined`. Parity:
  * `fs/module-export-list`.
  */
-import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import { isDate } from '@riftydev/io/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { at, validatedPath } from './fs-arguments.ts';
@@ -142,7 +143,7 @@ export function _toUnixTimestamp(time: unknown, name = 'time'): number {
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
   if (typeof time === 'string' && +time == (time as unknown as number)) return +time;
   if (typeof time === 'number' && Number.isFinite(time)) return time < 0 ? now() / 1000 : time;
-  if (time instanceof Date) return time.getTime() / 1000;
+  if (isDate(time)) return time.getTime() / 1000;
   throw invalidArgType(`"${name}" argument`, 'an instance of Date or an Time in seconds', time);
 }
 

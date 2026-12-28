@@ -1,1 +1,1 @@
-- A command's abort is seen while the program has a fake clock in place of its timers.
+- `sleep`, `timeout`, `find`, `xargs`, a wait for the repository and a command's abort go on while the program that ran the line has a fake clock in place of its timers.

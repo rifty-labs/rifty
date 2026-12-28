@@ -312,7 +312,7 @@ class SyncChild {
 
     const input = new SyncChildInput(chunks);
     const borrowed = stdin === 'inherit' ? borrowWorkerInput(caller) : null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
     try {
       const child = await start(
         startNode,

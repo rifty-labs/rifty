@@ -68,6 +68,7 @@ import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
+import { hrtime } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
@@ -414,6 +415,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       memoryUsage,
       cpuUsage,
+      hrtime,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       execPath: NODE_PROCESS_IDENTITY.execPath,

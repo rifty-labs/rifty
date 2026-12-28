@@ -1,0 +1,1 @@
+- A file or directory written while the program has a fake `Date` in place gets the machine's time, as in Node: it got the fake one.

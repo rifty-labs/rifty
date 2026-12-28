@@ -1,5 +1,5 @@
 // Each builtin while a program's fake clock stands in place of the timers (`timers`), and of
-// `queueMicrotask` and `Date` too (`all`): Node's own modules keep theirs.
+// `queueMicrotask`, `Date` and `performance.now` too (`all`): Node's own modules keep theirs.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -30,6 +30,7 @@ const server = http
     for (const where of [globalThis, require('node:timers')])
       for (const n of names) where[n] = () => ({ ref() {}, unref() {} });
     if (mode === 'all') {
+      performance.now = () => 0;
       const D = real.Date;
       globalThis.Date = class extends D {
         constructor(...a) {
@@ -73,6 +74,10 @@ const server = http
       let n = 0;
       for await (const e of await fs.promises.opendir(dir)) n++;
       return n;
+    });
+    await t('mtime of a new file', async () => {
+      fs.writeFileSync(path.join(dir, 'new'), 'x');
+      return fresh(fs.statSync(path.join(dir, 'new')).mtimeMs);
     });
     await t('mtime', async () => {
       fs.writeFileSync(f, 'x');
