@@ -104,7 +104,7 @@ export function openWebSocketClientUpgrade(
       const held = (await listened) && (await channelHeld(server));
       if (accepted || closed) return;
       if (held) {
-        post({ type: 'probe', cid });
+        post({ type: 'probe', cid, passed: true });
         ask();
       } else {
         cleanup();
@@ -241,6 +241,7 @@ export function openWebSocketClientUpgrade(
         .flatMap(([name, value]) => [name, headerValueOf(value)]),
       protocols,
       realm: REALM,
+      passed: true,
     });
     ask();
   });

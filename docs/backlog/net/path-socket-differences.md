@@ -32,6 +32,8 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `destroy()`, then `setImmediate(f)` in that turn | `f`, `'close'` | `'close'`, `f` |
 | `connect(path)`, then `process.exit()` or `destroy()` before `'connect'`, another process serves | the server lets it in: the end at once; after an immediate its bytes too | the server hears nothing; at a port too, from the next tick on |
 | `connect()`, `end(bytes)`, then `destroy()` in an immediate | the bytes, the end | the end |
+| at a port, the peer's reset, then in that turn this side's `write` that fits its window, or `end(bytes)` | the callback gets `ECONNRESET`, or `EPIPE` past the peer's end; `'error'` | the callback hears no error, `end` tells `'finish'`; then the same `'error'` |
+| at a port, the peer's `write`, then its reset, then a write of a side that reads, in one turn | the peer's bytes are lost | they come, then the same `'error'` |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |

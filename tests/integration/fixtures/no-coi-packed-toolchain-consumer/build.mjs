@@ -55,6 +55,7 @@ for (const name of [
   'module-hooks.js',
   'parcel-watcher.js',
   'fs-cp.js',
+  'watch-mode.js',
   'node-source-map.js',
 ])
   copyFileSync(new URL(name, files), `dist/${name}`);

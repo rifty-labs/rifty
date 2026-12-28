@@ -26,6 +26,7 @@ class Peer {
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
+      capabilities: [],
     });
   }
 }
@@ -78,6 +79,7 @@ it('rejects a pre-configuration worker before accepting its storage', async () =
     type: 'toolchain-ready',
     protocol: 'rifty.sandbox-toolchain/v3',
     vfsBackend: 'opfs',
+    capabilities: [],
   });
   await rejected;
   expect(peer.terminated).toBe(true);
