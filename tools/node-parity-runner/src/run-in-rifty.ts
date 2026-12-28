@@ -44,6 +44,7 @@ import { installRealmFunction } from '../../../packages/runtime-js/src/module-lo
 import { installConsole } from '../../../packages/runtime-js/src/repl/console.ts';
 import {
   CaseDeadline,
+  IN_REALM_CASE_MS,
   PhysicalWorkerClock,
   type PhysicalWorkerProgress,
   captureCaseWork,
@@ -371,11 +372,6 @@ function childLocalVfsAudit(value: unknown): NodeCliEvalVfsAudit {
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
 const DEFAULT_CASE_TIMEOUT_MS = 30_000;
 const DEFAULT_DRAIN_CAP_MS = 1_000;
-/**
- * An in-realm case: its drain cap and this. Vitest's own 30 s would leave the program running: a test
- * whose case raises the cap to 10 s or more needs a longer timeout of its own.
- */
-const IN_REALM_CASE_MS = 20_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);

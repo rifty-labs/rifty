@@ -114,6 +114,12 @@ export class CaseDeadline {
 }
 
 /**
+ * An in-realm case: its drain cap and this. Vitest's own 30 s would leave the program running: a test
+ * whose case raises the cap to 10 s or more needs a longer timeout of its own.
+ */
+export const IN_REALM_CASE_MS = 20_000;
+
+/**
  * Opened before a case of the shared realm (a Worker ends with its case). The returned step ends its
  * program, its requests, timers and immediates: left there, they went on in the next case's store.
  * What the host itself delivers still comes: a promise (`crypto.subtle`), an `AbortSignal.timeout`, a
