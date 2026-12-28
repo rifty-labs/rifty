@@ -57,8 +57,8 @@ const c: ParityCase = {
       rows.push(await run('enum transformed', lowered, flags('--experimental-transform-types', '--no-warnings')));
       const m = "import { parentPort, workerData, isMainThread } from 'node:worker_threads'; ";
       const send = (value) => 'parentPort.postMessage(' + value + ');';
-      const meta = '[import.meta.url.split("/").pop(), import.meta.main, typeof require, this === undefined, process.argv.slice(1), isMainThread, workerData]';
-      rows.push(await run('module', m + "import dep from './dep.mjs'; await null; " + send('[dep]') + send(meta.replace('this === undefined, ', '')), { workerData: [1] }));
+      const meta = '[import.meta.url.split("/").pop(), import.meta.main, typeof require, process.argv.slice(1), isMainThread, workerData]';
+      rows.push(await run('module', m + "import dep from './dep.mjs'; await null; " + send('[dep]') + send(meta), { workerData: [1] }));
       rows.push(await run('module throw', m + "throw new RangeError('m')"));
       rows.push(await run('module reject', m + "Promise.reject(new Error('mr'))"));
       rows.push(await run('module caught', m + "process.on('uncaughtException', (e, origin) => " + send('[e.message, origin]').slice(0, -1) + "); throw new Error('mc')"));
@@ -68,7 +68,14 @@ const c: ParityCase = {
       rows.push(await run('module echo', m + "parentPort.on('message', (x) => parentPort.postMessage(x + 1)); " + send("'up'"), {}, (worker, message) => (message === 'up' ? worker.postMessage(1) : worker.terminate())));
       rows.push(await run('module preload', m + send('globalThis.PRE'), { execArgv: ['-r', './pre.cjs'] }));
       rows.push(await run('module typed', m + 'const a: number = 2; ' + send('a')));
-      rows.push(await run('module flag', "console.log === 1; " + 'postMessage', { execArgv: ['--input-type=module'] }));
+      // No module syntax: only the flag makes it one.
+      const plain = "import('node:worker_threads').then(({ parentPort }) => parentPort.postMessage([typeof require, process.argv.slice(1)]))";
+      rows.push(await run('module flag', plain, flags('--input-type=module')));
+      rows.push(await run('module flag typed', plain, flags('--input-type=module-typescript')));
+      rows.push(await run('module --import', m + send('globalThis.IMP ?? null'), flags('--import', './imp.mjs')));
+      rows.push(await run('module typed --import', m + 'const a: any = globalThis.IMP; ' + send('a ?? null'), flags('--import', './imp.mjs')));
+      rows.push(await run('module --import throws', m + send("'ran'"), flags('--import', './imp-throws.mjs')));
+      rows.push(await run('script --import', post('globalThis.IMP ?? null'), flags('--import', './imp.mjs')));
       rows.push(await run('echo',
         "const { parentPort } = require('node:worker_threads');" +
         "parentPort.on('message', (m) => { parentPort.postMessage(m * 2); }); parentPort.postMessage('up');",
@@ -83,6 +90,8 @@ const c: ParityCase = {
   `,
   setup: {
     files: {
+      'imp.mjs': "globalThis.IMP = 'imp';\n",
+      'imp-throws.mjs': "throw new Error('preload');\n",
       'dep.mjs': "import { sep } from 'node:path';\nexport default 'esm' + sep;\n",
       'pre.cjs': `globalThis.PRE = ['preload'];
 Promise.resolve().then(() => PRE.push('microtask'));
@@ -92,7 +101,7 @@ process.nextTick(() => PRE.push('tick'));
     },
   },
   kind: 'worker-env',
-  expectedPhysicalWorkers: 39,
+  expectedPhysicalWorkers: 44,
 };
 
 export default c;

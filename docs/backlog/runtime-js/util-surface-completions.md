@@ -19,7 +19,8 @@ All pure-JS, no platform dep. `process.stdout.isTTY=false` (process.ts:102) → 
 | isDeepStrictEqual v9 | ✅ landed for package-tooling: strict Map/Set/typed-array-aware comparison is covered in `tests/conformance/builtins/util.test.ts` | shipped |
 | parseEnv v21.7 | ✅ landed for Vite 8: Node 24 byte-order, UTF-8, multiline-quoted, export-prefix, comment, malformed-input, and ordinary-result-object semantics are parity-pinned | shipped |
 | getCallSites v22.9 | ✅ landed 2026-12-28: parity `util/get-call-sites` | shipped |
-| `convertProcessSignalToExitCode`, `transferableAbortSignal`, `transferableAbortController`, `setTraceSigInt`, `_errnoException`, `_exceptionWithHostPort` | read `undefined` (compat modules.md) | low |
+| `transferableAbortSignal`, `transferableAbortController` | `NotImplementedError` by name since 2026-12-28 | low |
+| `convertProcessSignalToExitCode`, `setTraceSigInt`, `_errnoException`, `_exceptionWithHostPort` | read `undefined` (compat modules.md) | low |
 
 `util.inspect` is Node's own since ADR-0663.
 

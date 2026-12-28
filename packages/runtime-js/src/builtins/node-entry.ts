@@ -279,7 +279,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const watched = startNodeProcess(opts.vfs, opts.cwd);
   resetCpuTime();
   const options = nodeStartupOptions();
-  // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
+  // After `--import` a program runs inside the promise that loads the preloads; an eval Worker's script
+  // loads none (Node), its module loads them in `runNodeEvalModule`.
   const imports = opts.kind !== 'worker-eval' && options.imports.length > 0;
   let origin: UncaughtOrigin = imports ? 'unhandledRejection' : 'uncaughtException';
   if (opts.kind === 'eval') {
@@ -443,6 +444,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   }
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
+  // Node names the source in `argv` but for a stated module.
+  if (opts.kind === 'worker-eval' && options.inputType === 'module')
+    (process as { argv: string[] }).argv.splice(1, 1);
   try {
     requirePreloads();
     // Found before the `--import` modules run (Node).
@@ -465,7 +469,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       const { source } = opts;
       const program = nodeEvalProgram(source, options, true);
       const runner = evalRunner as NodeEvalScriptRunner;
-      if (program.module) return await evaluateNodeEvalModule(runner, program);
+      if (program.module) return await runNodeEvalModule({}, runner, program);
       startCpuTime();
       runner.run(program.source);
       return;
@@ -500,38 +504,32 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
  * launch (ADR-0594: a stalled top-level await ends there); a shared realm waits for it (§7).
  */
 async function runNodeEvalModule(
-  opts: RunNodeEvalEntryOptions,
+  opts: { readonly print?: boolean },
   runner: NodeEvalScriptRunner,
   program: NodeEvalProgram,
 ): Promise<void> {
   if (opts.print) {
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
-  await afterPreloads(runner.loader, () => evaluateNodeEvalModule(runner, program));
-}
-
-/** `-e`'s module source, and an eval Worker's. */
-function evaluateNodeEvalModule(
-  runner: NodeEvalScriptRunner,
-  program: NodeEvalProgram,
-): Promise<void> {
-  const evaluate = async () => {
-    let refusal: string | undefined;
-    try {
-      const text = nodeEvalModule(program);
-      refusal = text.refusal;
-      startCpuTime();
-      await runner.importModule(text.source);
-    } catch (error) {
-      if (refusal !== undefined && error instanceof Error)
-        error.stack = `${refusal}\n\n${error.stack}`;
-      entryFailed(error, 'unhandledRejection');
-    }
-  };
-  const evaluation = evaluate();
-  return isSharedRealm()
-    ? evaluation
-    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });
+  await afterPreloads(runner.loader, () => {
+    const evaluate = async () => {
+      let refusal: string | undefined;
+      try {
+        const text = nodeEvalModule(program);
+        refusal = text.refusal;
+        startCpuTime();
+        await runner.importModule(text.source);
+      } catch (error) {
+        if (refusal !== undefined && error instanceof Error)
+          error.stack = `${refusal}\n\n${error.stack}`;
+        entryFailed(error, 'unhandledRejection');
+      }
+    };
+    const evaluation = evaluate();
+    return isSharedRealm()
+      ? evaluation
+      : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });
+  });
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
