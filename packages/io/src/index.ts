@@ -103,6 +103,7 @@ export {
   deferTask,
   deferTick,
   deferTickThenPool,
+  loopTurns,
   pollEnded,
   setCallbackRunner,
   setPollEnd,

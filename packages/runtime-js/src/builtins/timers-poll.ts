@@ -1,5 +1,5 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
-import { browserGlobals, setPollEnd } from '@riftydev/io';
+import { browserGlobals, loopTurns, setPollEnd } from '@riftydev/io';
 import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -76,7 +76,7 @@ function runAhead(run: () => void): void {
  * timers, since Chromium may bring a long one some ms late, behind a shorter one due after it.
  * `arming`: what `arm` gave the timer; `fires` is told each that fires, while it is armed.
  */
-export function immediatesFirst<T>(
+export function immediatesFirst<T extends object>(
   waiting: ReadonlyMap<number, unknown>,
   runTurn: (id: number) => void,
   timers: () => TimerScope<T>,
@@ -105,7 +105,7 @@ export function immediatesFirst<T>(
     const { armed, dispatch } = timers();
     if (ending === armed) return; // Its immediates come behind the phase too.
     const left: T[] = [];
-    for (const timer of armed) if (inPhase(timer)) left.push(timer);
+    for (const timer of armed) if (inPhase(timer) && !loopTurns.has(timer)) left.push(timer);
     left.sort((a, b) => arming(a).due - arming(b).due);
     let at = 0;
     const endPhase = (): void => {
@@ -127,8 +127,9 @@ export function immediatesFirst<T>(
   return {
     arm: (due: number): Arming => ({ due, nth: ++armings }),
     fires(timer: T): void {
+      if (loopTurns.has(timer) || inPhase(timer)) return;
       // The host may bring a delay of 0 ahead of its ms.
-      if (!inPhase(timer)) phase = { due: Math.max(now(), arming(timer).due), nth: armings };
+      phase = { due: Math.max(now(), arming(timer).due), nth: armings };
     },
   };
 }

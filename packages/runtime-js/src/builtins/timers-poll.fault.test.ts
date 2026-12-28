@@ -238,6 +238,44 @@ it('delays of 0 and 1 are one ms: of one phase, but for a timer armed while it r
   await vi.waitUntil(() => out.includes('of T1'));
 });
 
+// Node has no timer there: a turn's event is one of the poll phase.
+it("a loop turn of rifty's due beside the program's timers is of no phase", async () => {
+  const out: string[] = [];
+  const { setTimeout, setImmediate } = realm.timers;
+  const program = new Promise<void>((done) => {
+    setTimeout(() => {
+      out.push('T1');
+      setImmediate(() => out.push('immediate'));
+      realm.io.pollEnded();
+      done();
+    }, 1);
+  });
+  realm.io.loopTurns.add(setTimeout(() => out.push('turn'), 2));
+  setTimeout(() => out.push('T2'), 3);
+  ahead += 5; // All three are due when T1 runs.
+  await program;
+  while (tasks.length > 0) tasks.shift()?.();
+  expect(out).toEqual(['T1', 'T2', 'immediate']); // The turn is left to the host.
+  await vi.waitUntil(() => out.includes('turn'));
+
+  out.length = 0;
+  const turn = new Promise<void>((done) => {
+    const timer = setTimeout(() => {
+      out.push('turn');
+      setImmediate(() => out.push('immediate'));
+      realm.io.pollEnded();
+      done();
+    }, 1);
+    realm.io.loopTurns.add(timer);
+  });
+  setTimeout(() => out.push('T'), 2);
+  ahead += 5; // T is due too, and its phase has not begun.
+  await turn;
+  while (tasks.length > 0) tasks.shift()?.();
+  await vi.waitUntil(() => out.includes('T'));
+  expect(out).toEqual(['turn', 'immediate', 'T']);
+});
+
 it('an error in a hurried immediate or timer is told as uncaught, and what is behind it runs', async () => {
   const out: string[] = [];
   const { setTimeout, setImmediate } = realm.timers;

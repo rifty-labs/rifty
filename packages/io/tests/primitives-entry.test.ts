@@ -64,6 +64,7 @@ const PROGRAM_ONLY = [
   'listBuiltins',
   'loadBuiltin',
   'loadHttpParser',
+  'loopTurns',
   'markAsUncloneable',
   'markAsUntransferable',
   'markTransferMode',

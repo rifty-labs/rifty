@@ -136,6 +136,17 @@ const c: ParityCase = {
         setTimeout(at('T2'), 6);
         busy(15);
       }, ['T1', 'T2', 'I']));
+      // Other clients connect meanwhile: a turn of theirs is due among the program's timers.
+      const others = http.createServer((req, res) => res.end('ok'));
+      const to = await listening(others);
+      say('destroy() in the first of two due timers, others connect', await destroyed((s, at) => {
+        setTimeout(() => { at('T1')(); setImmediate(at('I')); s.destroy(); }, 5);
+        busy(6);
+        for (let i = 0; i < 4; i++) http.get(to, (res) => res.resume());
+        setTimeout(at('T2'), 3);
+        queueMicrotask(() => process.nextTick(() => queueMicrotask(() => busy(15)))); // Behind their ticks.
+      }, ['T1', 'T2', 'I']));
+      others.close();
       say('destroy() in the second, the first armed a third', await destroyed((s, at) => {
         setTimeout(() => { at('T1')(); setTimeout(at('T3'), 1); busy(5); }, 5);
         setTimeout(() => { at('T2')(); setImmediate(at('I')); s.destroy(); }, 6);

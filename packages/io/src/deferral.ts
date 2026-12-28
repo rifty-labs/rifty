@@ -51,6 +51,8 @@ export function setPollEnd(run: () => void): void {
 }
 /** An event of the loop's poll phase is over: the immediates that wait come ahead of a due timer. */
 export const pollEnded = (): void => endPoll();
+/** Timers of rifty's that stand for a turn of the loop: Node has none there, so its timers phase none. */
+export const loopTurns = new WeakSet<object>();
 
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {

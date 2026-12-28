@@ -1,3 +1,5 @@
+import { loopTurns } from '@riftydev/io';
+
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;
@@ -123,10 +125,11 @@ let turns = new Set<unknown>();
 export function loopTurn(run: () => void): void {
   const mine = turns;
   mine.add(run);
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     mine.delete(run);
     run();
   }, 0);
+  loopTurns.add(Object(timer)); // A page's is a number, a clock the program put in may give anything.
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */
