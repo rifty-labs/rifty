@@ -18,6 +18,9 @@ Workbench terminal, Chromium, 2026-12-23: `node -p "require('fs').existsSync(pro
 Since 2026-12-28 the path is `/usr/local/bin/node`: typed, in a `#!` line and after a sh file's `exec` it starts
 node. What is left is the file.
 
+pnpm 11.5.2 looks for its own `node` on `PATH` (`which`) only under `scripts-prepend-node-path`, and takes a miss as
+"another node": a warning, or one more `PATH` entry.
+
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
 `execPath` before starting it (`which`), or the next machine-files unit.
 
