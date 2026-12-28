@@ -391,6 +391,10 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
     // The page's own address, as React writes it on the button of a server action.
     ["form('<button formaction>b</button>').querySelector('button').click()", 'POST /a'],
     [
+      "const sent = form('<button formmethod=post>b</button>'); sent.method = 'dialog'; sent.querySelector('button').click()",
+      'POST /wrong',
+    ],
+    [
       "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
       'POST /late',
     ],

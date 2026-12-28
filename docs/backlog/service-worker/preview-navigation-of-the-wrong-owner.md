@@ -38,13 +38,13 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a link just clicked, or its menu opened, or a form just sent: the address it had before its own handler
      changed it, and the one the program gives it later: ten seconds;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
-   - a GET form just sent, whatever the query of the host's address: the browser writes the form's, so the path alone
-     counts: ten seconds.
+   - a form just sent, GET or POST, whatever the query of the host's address: the browser writes a GET form's, so the
+     path alone counts: ten seconds.
    - after a blank window of the program went to `mailto:`, or the user chose to stay in it (a `beforeunload` prompt
      looks the same either way), at any address: ten seconds, while the window is open.
    Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
-   other's form uses its evidence up, so one window shows the host's page (by reading). Two of one page are told apart
-   (run: four rounds, COI and no-COI).
+   other's form uses its evidence up, so one window shows the host's page (run: 5 rounds of 6; a second apart, both are right).
+   Two of one page are told apart (run: four rounds, COI and no-COI).
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
    - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
      document: the host's, such a page tells no history;
