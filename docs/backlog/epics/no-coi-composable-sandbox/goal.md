@@ -67,9 +67,9 @@ requests. Artifacts, from sources: `tests/integration/no-coi-set-artifacts.test.
 (`frontend-build-set-capabilities.ts`): the set and the set without zlib emit no source of an uncomposed capability;
 the set with the project command still emits net and the installer (pinned). Not judged: a `packages/<name>/src` file
 no pattern names, a third-party package's further files, git (no pattern); no row over published `dist` or by
-Vite/Rollup (map item 7). Taking one out reds the scenario: only zlib has a row (› "the frontend-build set without
-zlib, Vite's default config: the build fails at zlib.gzip naming the capability, after writing dist, as Node's
-would"); child processes and threads have none.
+Vite/Rollup (map item 7). Taking one out reds the scenario: no row on the scenario's project. zlib has one on
+`vite7-npm` (› "the frontend-build set without zlib, Vite's default config: the build fails at zlib.gzip naming the
+capability, after writing dist, as Node's would"); child processes and threads have none.
 I3 — false: no reading shows it (not measured). The bench has no set, so set against full on one commit: no reading. Against each PR's own base:
 the rule is `tools/perf/no-coi-build/README.md` §"Not slower"; series recorded in the map for #997 (K1), #1034 (S1),
 #1081 (S3) (item 2) and readline's cut (U3, item 7; boot only), not slower; #927 (item 2): fast-4g snapshot apply
@@ -117,7 +117,7 @@ status ready: README §FIT 5 — the scenario on the public composition as an ex
 expected-failure (map item 3's condition): `tests/integration/packed/no-coi-frontend-build.spec.ts`, added with this
 note, run by CI's `packed` step, the scenario's project (the bench's), composition, packages, bundler and `dist`
 (I1). §FIT 6: `## Challenge` (2026-12-17) reused, outcome and route unchanged; the 2026-12-28 decisions choose among
-item 7's forks. §FIT 7: `## Challenge` › final check 2026-12-28, 8 problems, none open. The user's confirmation of
+item 7's forks. §FIT 7: `## Challenge` › final check 2026-12-28, 8 problems, and its second pass, none open. The user's confirmation of
 what the manager took (Decisions) is given: 2026-12-26, «ок».
 Pre-epic reading, as recorded 2026-12-17/18 (the invariants and the map compare with it). Bytes: main 7fc96c152
 (raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha differs from main in no file of packages/). Times: one
@@ -208,6 +208,18 @@ evidence)
 7. agent — I1 called dc553468d0 #1706's head (it is e5977173ca). Fixed above.
 8. agent — "about 20 new subpaths" told the user; ADR-0707 §3–4 named 28 (29 since PR #1874's review). Noted beside
    the weak spot and in ADR-0707.
+
+second pass: 2026-12-28 — the carrier moved to the bench's project and the evidence, ADR-0707 and the map changed after
+the final check, so two fresh read-only reviewers (Claude Opus 5.6, GPT Astra 6.3; PR #1874's review) read all three
+again at b85761bae9. The 8 above: closed. New, all agent's, each checked against its evidence and fixed where it stood:
+
+1. I2 counted zlib's row as the scenario's: it builds `vite7-npm`. Map item 7 now owes all three capabilities a row on
+   the scenario's project.
+2. ADR-0707: a child realm started with another module than the owner's is not caught; `no-coi/git` has no code of its
+   own until the shell composes without git; the rows of absent child processes were not named.
+3. map: item 3 said the snapshot is proven (it is made; `dist` proves it) and "nothing refused" (the install probe is);
+   item 7's requests for `createExecChildCommands` and its service worker's preview routing predated the
+   design's build and #1657.
 
 ## Decisions
 

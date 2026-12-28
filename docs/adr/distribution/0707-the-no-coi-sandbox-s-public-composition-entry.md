@@ -64,18 +64,19 @@ reports are later PRs' (map item 7).
    (`startNoCoiWorker`), `no-coi/owner` (`startNoCoiOwner`), `no-coi/program` (`noCoiProgram`),
    `no-coi/child` (`noCoiChild`), `no-coi/absent` (every absence: io's, shell's exec without sh,
    native twins' child hook), one per Node-stage capability (`no-coi/child-process`, …,
-   `no-coi/git`), native twins' child hook `no-coi/native-twins-child`, owner parts
-   `no-coi/opfs`, `no-coi/npm-install`, `no-coi/project-command`, `no-coi/native-twins`, `no-coi/native-twins-absent`, page part `no-coi/preview`, SW
-   `no-coi/sw` (lifecycle) with parts `no-coi/sw-sync-fs`, `no-coi/sw-preview`. sdk files only
-   re-export; each part is its own tsup entry in workbench / shell / runtime-js / service-worker.
+   `no-coi/git`; the last only once the shell composes without git: until then git is an id, its
+   code in `no-coi/shell`), native twins' child hook `no-coi/native-twins-child`, owner parts
+   `no-coi/opfs`, `no-coi/npm-install`, `no-coi/project-command`, `no-coi/native-twins`,
+   `no-coi/native-twins-absent`, page part `no-coi/preview`, SW `no-coi/sw` (lifecycle) with parts
+   `no-coi/sw-sync-fs`, `no-coi/sw-preview`. sdk files only re-export; each part is its own tsup entry in workbench / shell / runtime-js / service-worker.
    The entries a host imports bare (`frontend-build-worker`, `frontend-build-sw`) are listed in
    `sideEffects`, in the sdk (`false` today) and in the package behind them: else Vite and esbuild
    drop the import and emit an empty worker or service worker.
 5. **Page** (user, 2026-12-28): `createNoCoiSandbox` takes the page's part (`preview`, net's); root
    `createSandbox` does not change.
 6. **Reports** (user, 2026-12-28): the existing Node-feature rows turn `throwing` where their
-   capability is absent (`node:vm`, `toolchain.dev-hmr`, `npm.install`), plus one `throwing` row
-   per absent capability with none (fetch, readline, native-twins, web-streams, zlib, wasi, git,
+   capability is absent (`node:vm`, `toolchain.dev-hmr`, `npm.install`, without child processes
+   `child_process.spawn` and `.stdio`), plus one `throwing` row per absent capability with none (fetch, readline, native-twins, web-streams, zlib, wasi, git,
    opfs, and the shell's `sh`/`exec`: `child_process.spawn` stays `working`, a file runs), the
    capability named in its error; `checkSandboxSupport` takes the list. Stock lists everything:
    its report is unchanged.
@@ -110,10 +111,12 @@ reports are later PRs' (map item 7).
 - shell's own `./exec-commands` entry: a host loading shell's `dist` unbundled gets 2 more files at
   `child-commands`' stage (constraint 2; zlib's precedent, the manager's to accept); bundled, same
   (predicted).
-- Weak spots, as told the user: about 20 new sdk subpaths (§3–4 name 29); "twins" is jargon to an embedder; any
-  other composition means writing four files; a host with `reportCompressedSize: false` pays zlib
-  for nothing; a reload re-applies the snapshot; two page functions for one boot; "is net composed"
-  means knowing which rows net backs. A drift between stage files is caught at Worker start or the
-  first program, not at build; a landing failure comes after ready.
+- Weak spots, as told the user: about 20 new sdk subpaths (§3–4 name 29, `no-coi/git` among them);
+  "twins" is jargon to an embedder; any other composition means writing four files; a host with
+  `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the snapshot; two page
+  functions for one boot; "is net composed" means knowing which rows net backs.
+- A drift between the stage files the owner is handed is caught at Worker start or the first
+  program, not at build; a landing failure comes after ready; a Worker entry that starts its child realm with another module
+  than the owner's `child` is not caught (#1877's ADR-0622 row).
 - Hard to take back: the ids (hosts' code, error texts), the subpath names, the four-stage-file
   contract, the report rows' shape.
