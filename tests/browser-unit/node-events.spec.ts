@@ -16,7 +16,14 @@ import {
   stackHeaderRows,
   suiteFiles,
 } from '../../packages/isolate-host/tests/node-events-suite.ts';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sourceWorkerAssets,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 // Unit E carrier, COI Workbench host (kernel child `node`;
 // ADR-0580): Node v24.16.0's own events tests and the unit's
@@ -44,6 +51,8 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
     workspaceId: 'bu-node-events',
     template: 'hidden-empty',
     persistence: 'ephemeral',
+    // `String(EventEmitter)` is Node's text here; the published Workers lose its whitespace.
+    workerAssets: await sourceWorkerAssets(page),
   });
   const observed: Record<string, SuiteOutcome> = {};
   try {
