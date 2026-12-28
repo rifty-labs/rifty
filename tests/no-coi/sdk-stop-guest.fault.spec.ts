@@ -549,10 +549,18 @@ let n = 0;
 require('node:http').createServer((q, s) => {
   if (q.url !== '/go') return s.end('ok');
   (function write() { fs.writeFile('/res/n.txt', String(++n), write); })();
-  setInterval(() => console.log('TICK'), 50);
+  setInterval(() => console.log('N ' + n), 50);
   s.end('going');
 }).listen(${PORT});`;
-  const observed = await inPage<{ report: unknown; ms: number; side: unknown; printed: number }>(
+  const observed = await inPage<{
+    report: unknown;
+    ms: number;
+    side: unknown;
+    printed: number;
+    inWait: string[];
+    lastSeen: number;
+    disk: string;
+  }>(
     page,
     'kit-stop-nonstop',
     cli,
@@ -561,9 +569,13 @@ require('node:http').createServer((q, s) => {
     ${client('kit-stop-nonstop-client')}
     if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
       throw new Error('not going');
-    while (!out.includes('TICK')) await new Promise((resolve) => setTimeout(resolve, 10));
+    while (!out.some((line) => line.startsWith('N '))) await new Promise((resolve) => setTimeout(resolve, 10));
+    const events = [];
+    sandbox.runtime.on((event) => { if (event.type !== 'stdout') events.push(event.type === 'ports' ? 'ports ' + event.ports.length : event.type); });
     const called = performance.now();
     const waiting = sandbox.stopResident();
+    // What the caller hears in the wait, till a second before its bound.
+    const heard = new Promise((resolve) => setTimeout(() => resolve(events.slice()), ${RESTART_FLUSH_TIMEOUT_MS - 1000}));
     // Its inputs and outputs close at the stop, though it lives on until the bound: what it printed
     // before the stop is in by the liveness bound.
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -571,16 +583,30 @@ require('node:http').createServer((q, s) => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const side = await client.ask(\`${probe(PORT)}\`);
     const report = await waiting;
+    const ms = performance.now() - called;
+    const inWait = await heard;
     void client.dispose();
-    return { report, ms: performance.now() - called, side, printed: out.slice(stopped).length };
+    const lastSeen = Number(out.filter((line) => line.startsWith('N ')).at(-1).slice(2));
+    await sandbox.dispose();
+    const again = await open();
+    const disk = await again.fs.readFile('/res/n.txt', 'utf8');
+    await again.dispose();
+    return { report, ms, side, printed: out.slice(stopped).length, inWait, lastSeen, disk };
     `,
   );
+  console.log(`without a pause: ${JSON.stringify(observed)}`);
   expect(observed).toMatchObject({
     report: { unflushedWrites: true, resident: null },
     side: { fetched: 'failed', bound: 'bound' },
     printed: 0,
+    // Nothing but its ports' end tells of the wait (README, by the 30 s).
+    inWait: ['ports 0'],
   });
   expect(observed.ms).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
+  // Past the bound, what the report's `true` names: every write before the stop is in; those it
+  // made in the wait up to terminate may be lost.
+  expect(observed.disk).toMatch(/^[0-9]+$/);
+  expect(Number(observed.disk)).toBeGreaterThanOrEqual(observed.lastSeen);
 });
 
 /** A forked child that keeps what its parent's end looks like, served on SIDE; it prints `KID`. */
@@ -1044,6 +1070,253 @@ http.createServer((q, s) => {
     printed: '',
   });
 });
+
+/**
+ * Alive in the wait, as on main for the whole flush: it runs, sends (loopback, outside: the request
+ * leaves) and binds (ended again at its death). Unheard: its output never reaches the page, a spawn
+ * never starts (main: both do). Its death runs no listener; an exit or a throw in the wait runs
+ * 'exit' as Node's, never 'beforeExit'.
+ */
+const inWait = (exit: 'ran' | 'not run') => ({
+  heardStop: true,
+  seen: {
+    'fs write': 'done',
+    'console.log': 'done',
+    timer: 'done',
+    microtask: 'done',
+    'fetch loopback': 'done',
+    'fetch outside': 'TypeError: Failed to fetch',
+    'listen new port': 'done',
+    spawn: 'pending',
+    'send to child': 'done',
+  },
+  later: { exit, beforeExit: 'not run' },
+  outside: ['/window'],
+  report: { unflushedWrites: false, resident: null },
+  egress: ['/fetch'],
+  disk: {
+    '/res/window.txt': 'window',
+    '/res/leaf.txt': 'ENOENT',
+    '/res/exit.txt': exit === 'ran' ? 'ran' : 'ENOENT',
+    '/res/beforeExit.txt': 'ENOENT',
+  },
+  printed: '',
+});
+const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
+  ways: inWait('not run'),
+  'process.exit()': inWait('ran'),
+  'an uncaught exception': inWait('ran'),
+};
+
+/** What a program with fs calls in flight at the stop (alive until its first quiet turn) may do then. */
+const WINDOW = {
+  ways: '',
+  'process.exit()': 'process.exit(3);',
+  'an uncaught exception': "setTimeout(() => { throw new Error('boom'); });",
+} as const;
+
+for (const [mode, end] of Object.entries(WINDOW))
+  test(`stopResident(): in the wait before its death (${mode}), the program is alive but unheard`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    // `/arm` begins a chain of writes that runs till its tries are over, so it dies then. They begin
+    // once the page heard the stop's `ports` []: the stop is taken. Begun and read by the debugger,
+    // as the every-way row reads them, not by an input of the program's.
+    const cli = `const fs = require('node:fs');
+const http = require('node:http');
+const { spawn, fork } = require('node:child_process');
+const seen = (globalThis.seen = {});
+const tried = async ([name, way]) => {
+  try {
+    const value = await Promise.race([
+      Promise.resolve().then(way),
+      new Promise((r) => scheduler.postTask(() => r(tried), { delay: 1000 })),
+    ]);
+    seen[name] = value === tried ? 'pending' : 'done';
+  } catch (error) {
+    seen[name] = typeof error?.code === 'string' ? error.code : error?.name + ': ' + error?.message;
+  }
+};
+const ran = (child) => new Promise((resolve, reject) => child.on('error', reject).on('exit', resolve));
+const mark = (name) => () => {
+  seen[name] = 'ran';
+  try { fs.writeFileSync('/res/' + name + '.txt', 'ran'); } catch {}
+};
+process.on('exit', mark('exit'));
+process.on('beforeExit', mark('beforeExit'));
+let kid, n = 0;
+http.createServer((q, s) => {
+  if (q.url !== '/arm') return s.end('ok');
+  fs.writeFileSync('/res/leaf.js', "require('node:fs').writeFileSync('/res/leaf.txt', 'leaf')");
+  kid = fork('/res/kid.js');
+  (function chain() { if (!globalThis.ended) fs.writeFile('/res/chain.txt', String(++n), chain); })();
+  kid.once('message', () => s.end('armed'));
+  globalThis.go = async () => {
+    await Promise.all(Object.entries({
+      'fs write': () => fs.promises.appendFile('/res/window.txt', 'window'),
+      'console.log': () => console.log('WINDOW log'),
+      timer: () => new Promise((r) => setTimeout(r, 10)),
+      microtask: () => new Promise((r) => queueMicrotask(r)),
+      'fetch loopback': () => fetch('http://127.0.0.1:${EGRESS}/fetch'),
+      'fetch outside': () => fetch('https://leak.test/window'),
+      'listen new port': () => new Promise((r, j) => http.createServer().once('error', j).listen(${SIDE}, r)),
+      spawn: () => ran(spawn(process.execPath, ['/res/leaf.js'])),
+      'send to child': () => new Promise((r, j) => kid.send('window', (e) => (e ? j(e) : r()))),
+    }).map(tried));
+    globalThis.over = true;
+    await new Promise((r) => scheduler.postTask(r, { delay: 300 }));
+    ${end}
+    globalThis.ended = true;
+  };
+}).listen(${PORT});`;
+    const outside: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.url().includes('leak.test')) outside.push(new URL(request.url()).pathname);
+    });
+    const heardStop = await page.evaluate(
+      async ({ root, cli, port, egress, hold }) => {
+        const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const open = (namespace: string) =>
+          sdk.createSandbox({
+            requireCrossOriginIsolation: false,
+            serviceWorkerUrl: '/sw.js',
+            storage: { namespace, persistence: 'required' },
+            toolchain: {
+              workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            },
+          });
+        const sandbox = await open('kit-stop-window');
+        const client = await open('kit-stop-window-client');
+        const printed: string[] = [];
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stdout' || event.type === 'stderr') printed.push(event.chunk ?? '');
+        });
+        await sandbox.fs.writeFile(
+          '/res/kid.js',
+          "process.on('message', () => {}); process.send('up');",
+        );
+        await sandbox.fs.writeFile('/res/node_modules/w/cli.js', cli);
+        await sandbox.fs.writeFile(
+          '/res/node_modules/.bin/w',
+          "#!/usr/bin/env node\nimport('../w/cli.js');\n",
+        );
+        await sandbox.toolchain.startBin({
+          cwd: '/res',
+          binPath: '/res/node_modules/.bin/w',
+          args: [],
+          port,
+        });
+        const listening = await client.runtime.eval(`globalThis.hits = [];
+          require('node:http').createServer((q, s) => { hits.push(q.url); s.end('ok'); }).listen(${egress});`);
+        if (!listening.ok) throw new Error('no egress server');
+        if (!(await sandbox.runtime.eval(hold)).ok) throw new Error('native boundary patch failed');
+        if (!(await client.runtime.eval(`await fetch('http://127.0.0.1:${port}/arm')`)).ok)
+          throw new Error('not armed');
+        const stopped = new Promise<void>((resolve) =>
+          sandbox.runtime.on((event: { type: string; ports?: unknown[] }) => {
+            if (event.type === 'ports' && event.ports?.length === 0) resolve();
+          }),
+        );
+        const waiting = sandbox.stopResident();
+        const called = performance.now();
+        const kept = { sandbox, client, printed, waiting, settled: false, ms: 0 };
+        void waiting.finally(() => {
+          kept.settled = true;
+          kept.ms = performance.now() - called;
+        });
+        Object.assign(globalThis, { kept });
+        // Past the liveness bound the stop is taken, its `ports` heard or not.
+        return Promise.race([
+          stopped.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
+        ]);
+      },
+      {
+        root,
+        cli,
+        port: PORT,
+        egress: EGRESS,
+        hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 2500 })));`,
+      },
+    );
+    const old = async () => {
+      for (const worker of page.workers())
+        if (await worker.evaluate(() => 'seen' in globalThis).catch(() => false)) return worker;
+      throw new Error('the old Worker is gone');
+    };
+    const worker = await old();
+    await worker.evaluate(() => {
+      void (globalThis as unknown as { go(): Promise<void> }).go();
+    });
+    const seen = await worker.evaluate(async () => {
+      while (!('over' in globalThis))
+        await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
+      return { ...(globalThis as unknown as { seen: Record<string, string> }).seen };
+    });
+    // Past its end and the chain's: what its death, an exit or a throw ran (its listeners).
+    const later = await worker
+      .evaluate(async () => {
+        await new Promise((r) => scheduler.postTask(r, { delay: 2500 }));
+        const { seen } = globalThis as unknown as { seen: Record<string, string> };
+        return { exit: seen.exit ?? 'not run', beforeExit: seen.beforeExit ?? 'not run' };
+      })
+      .catch(() => 'its Worker is gone');
+    const after = await page.evaluate(
+      async ({ egress }) => {
+        const { kept } = globalThis as unknown as {
+          kept: {
+            sandbox: {
+              dispose(): Promise<unknown>;
+              fs: { readFile(path: string, encoding: 'utf8'): Promise<string> };
+            };
+            client: {
+              dispose(): Promise<unknown>;
+              runtime: {
+                eval(code: string): Promise<{ ok: boolean }>;
+                on(listener: (event: { type: string; chunk?: string }) => void): void;
+              };
+            };
+            printed: string[];
+            waiting: Promise<{ unflushedWrites: boolean }>;
+            settled: boolean;
+            ms: number;
+          };
+        };
+        const told: string[] = [];
+        kept.client.runtime.on((event) => {
+          if (event.type === 'stdout') told.push(event.chunk ?? '');
+        });
+        await kept.client.runtime.eval('console.log(JSON.stringify(hits))');
+        const report = await kept.waiting;
+        const disk: Record<string, string> = {};
+        for (const path of [
+          '/res/window.txt',
+          '/res/leaf.txt',
+          '/res/exit.txt',
+          '/res/beforeExit.txt',
+        ])
+          disk[path] = await kept.sandbox.fs
+            .readFile(path, 'utf8')
+            .catch((error: { code?: string }) => String(error.code));
+        void kept.client.dispose();
+        void kept.sandbox.dispose();
+        return {
+          report,
+          egress: JSON.parse(told.join('')),
+          disk,
+          printed: kept.printed.join(''),
+          ms: Math.round(kept.ms),
+        };
+      },
+      { egress: EGRESS },
+    );
+    const { ms, ...rest } = after;
+    const observed = { heardStop, seen, later, outside, ...rest };
+    console.log(`window ${mode}: ${ms} ms ${JSON.stringify(observed)}`);
+    expect(observed).toEqual(WINDOW_EXPECTED[mode]);
+  });
 
 for (const caller of callers)
   test(`${caller}(): a runBin in flight ends as on main, never as a clean exit`, async ({
