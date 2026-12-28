@@ -28,7 +28,8 @@ import {
   kProxyConfig,
   parseProxyConfigFromEnv,
 } from './proxy-config.ts';
-import { Socket, connectOptions } from './socket.ts';
+import { connectOptions } from './socket-peer.ts';
+import { Socket } from './socket.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
