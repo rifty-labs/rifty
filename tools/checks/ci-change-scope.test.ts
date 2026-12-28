@@ -334,6 +334,7 @@ describe('CI change scope', () => {
     expect(queueStatic.trimEnd().split('\n')).toEqual([
       "    if: github.event_name == 'merge_group'",
       '    runs-on: ubuntu-24.04',
+      '    timeout-minutes: 90 # as change-scope',
       '    outputs:',
       '      process: ${{ steps.scope.outputs.process }}',
       '    steps: *static-steps',
@@ -421,10 +422,15 @@ describe('CI change scope', () => {
       const block = jobBlock(workflow, job);
       expect(block, job).toContain('needs: [change-scope, lint-and-typecheck]');
       expect(block, job).toContain(`${commonBrowser} && ${browser}`);
-      // main's runs go one at a time: a hung job may not hold the next one for GitHub's 6 h
-      expect(block, job).toMatch(/\n {4}timeout-minutes: 90\b/u);
     }
-    expect(jobBlock(workflow, 'e2e-deploy')).toMatch(/\n {4}timeout-minutes: 90\b/u);
+    // main's runs go one at a time: a hung job may not hold the next one for GitHub's 6 h
+    const jobs = [
+      ...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z][a-z0-9-]*):$/gmu),
+    ].map((m) => m[1] ?? '');
+    expect(jobs).toHaveLength(12);
+    for (const job of jobs)
+      expect(jobBlock(workflow, job), job).toMatch(/^ {4}timeout-minutes: 90\b/mu);
+    expect(workflow).not.toMatch(/continue-on-error/u); // a red job is red
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
     );
@@ -581,7 +587,7 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
   const heavy = (j: Job) =>
     isBrowser(j) || (QUEUE_PROOF_JOBS.always as string[]).some((h) => j.name.startsWith(h));
   const probed = green.map((j) => (isBrowser(j) ? { ...j, conclusion: 'skipped' } : j));
-  const run = { id: 7, event: 'merge_group', head_sha: SHA, path: PATH };
+  const run = { id: 7, event: 'merge_group', head_sha: SHA, path: PATH, run_attempt: 1 };
   const prove = (runs: unknown[], jobs: Job[]) =>
     queueProof(runs, async () => jobs, SHA, PATH) as Promise<{ run: number | null; why: string[] }>;
 
@@ -796,7 +802,8 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
     expect(
       (await probing([probe], { 5: probeJobs.filter((j) => j.name !== 'CI probe gate') })).run,
     ).toBeNull();
-    expect((await probing([{ ...probe, run_attempt: 2 }])).run).toBeNull();
+    for (const run_attempt of [2, 3])
+      expect((await probing([{ ...probe, run_attempt }])).run).toBeNull();
   });
 
   it('a red probe of the head is not outvoted by a green one; a cancelled one has no vote', async () => {
@@ -809,6 +816,25 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       expect((await probing(runs, { 5: red, 6: probeJobs })).run).toBeNull();
     const cut = probeJobs.filter((j) => j.name !== 'CI probe gate');
     expect((await probing([probe, second], { 5: cut, 6: probeJobs })).run).toBe(6);
+    // cancelled (a second probe cancels the branch's first) once a lane was red: red all the same
+    for (const conclusion of ['failure', 'timed_out'])
+      expect(
+        (
+          await probing([probe, second], {
+            5: but(cut, 'no-coi-chromium (1)', conclusion),
+            6: probeJobs,
+          })
+        ).run,
+        conclusion,
+      ).toBeNull();
+    expect(
+      (
+        await probing([probe, second], {
+          5: but(cut, 'no-coi-chromium (1)', 'cancelled'),
+          6: probeJobs,
+        })
+      ).run,
+    ).toBe(6);
   });
 
   /**
@@ -852,6 +878,14 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       expect(candidateHead(a.base, b.candidate, root)).toBeNull();
       expect(candidateHead(main, a.head, root)).toBeNull();
       expect(candidateHead(a.base, 'f'.repeat(40), root)).toBeNull();
+      const octopus = git(
+        root,
+        'commit-tree',
+        `${a.candidate}^{tree}`,
+        ...['-m', 'octopus'],
+        ...[a.base, a.head, b.head].flatMap((p) => ['-p', p]),
+      );
+      expect(candidateHead(a.base, octopus, root)).toBeNull();
     }));
 
   it('candidate, live: a green probe of its PR head skips the browser lanes; anything else runs them', () =>
@@ -871,6 +905,11 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
         ['a server that ignores the filter', () => ({ total_count: 1, workflow_runs: [probe] })],
         ['a short page', github([at], { 5: probeJobs }, 101)],
         ['jobs unreadable', github([at], {})],
+        [
+          'a short page of jobs',
+          (url: string) =>
+            url.includes('/jobs?') ? { total_count: 101, jobs: probeJobs } : github([at], {})(url),
+        ],
         ['API down', () => undefined],
       ] as const)
         expect(await liveScope(args, api, root), name).toBe(full);
@@ -929,6 +968,31 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       expect(
         await at(docs, [{ ...push(21, code), event: 'workflow_dispatch' }], { 21: pushJobs }),
       ).toBe(out(12, ''));
+      // a run re-run into green is no reading of main; another workflow's or commit's is not one either
+      for (const other of [
+        { ...push(21, code), run_attempt: 2 },
+        { ...push(21, code), path: '.github/workflows/nightly.yml' },
+      ])
+        expect(await at(docs, [other], { 21: pushJobs }), JSON.stringify(other)).toBe(out(12, ''));
+      expect(
+        await liveScope(
+          ['push', '', docs],
+          (url) =>
+            url.includes('/runs?') && url.includes(code)
+              ? { total_count: 1, workflow_runs: [push(21, 'e'.repeat(40))] }
+              : github(queue, { ...queueJobs, 21: pushJobs })(url),
+          root,
+        ),
+      ).toBe(out(12, ''));
+      // code landed on a tree whose lanes passed: a new tree, owed
+      const next = land('b.ts').candidate;
+      expect(
+        await liveScope(
+          ['push', '', next],
+          github([mg(14, next), ...queue, ...passed], { ...queueJobs, 14: probed, 21: pushJobs }),
+          root,
+        ),
+      ).toBe(out(14, ''));
       // unreadable further back: the queue's proof stands, the browser lanes run
       expect(await at(docs, passed, {})).toBe(out(12, ''));
     }));

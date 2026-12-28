@@ -56,7 +56,11 @@ jobs:
   # downloads chromium only and a failed download fails the install.
   change-scope:
     name: Change scope
+    # Every job: the merge queue's own limit (ruleset check_response_timeout_minutes), ≈ 3× the
+    # slowest shard (29 min). Main's runs go one at a time: a hung job may not hold the next one
+    # for GitHub's 6 h.
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     # actions: read — a push to main reads the `merge_group` run that proved its SHA, a candidate
     # the probe of its PR head
     permissions:
@@ -95,6 +99,7 @@ jobs:
     # a probe runs no static stage: its head's PR run has it
     if: github.event_name != 'merge_group' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     outputs:
       process: ${{ steps.scope.outputs.process }} # `CI gate` requires change-scope's class
     steps: &static-steps
@@ -130,6 +135,7 @@ jobs:
   static-queue:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     outputs:
       process: ${{ steps.scope.outputs.process }}
     steps: *static-steps
@@ -141,6 +147,7 @@ jobs:
     # costs no run. A dead change-scope (no output) runs it: fail open.
     if: ${{ !cancelled() && needs.change-scope.outputs.process != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     steps:
       - uses: actions/checkout@v4 # shallow: no step reads history
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
@@ -179,6 +186,7 @@ jobs:
     # and this condition takes its `skipped` as a go only on merge_group: no node lane there.
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
     # ~66 file-minutes (CI 2026-12-04..06) and isolate-* branches 38.6% of runner-hours:
@@ -256,6 +264,7 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
@@ -310,9 +319,7 @@ jobs:
     # push to main when the candidate rested on the probe (`browser_proof`, ADR-0588).
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
-    # the merge queue's own limit (ruleset check_response_timeout_minutes), ≈ 3× the slowest shard
-    # (29 min): main's runs go one at a time, a hung job would hold the next one for GitHub's 6 h
-    timeout-minutes: 90
+    timeout-minutes: 90 # as change-scope
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
     # inside: one cold boot per machine (the owner starves on concurrent boots — see the
@@ -402,7 +409,7 @@ jobs:
     # together; one setup instead of two). The only heavy lane that waits on `build`.
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # as e2e-chromium
+    timeout-minutes: 90 # as change-scope
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
@@ -511,7 +518,7 @@ jobs:
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # as e2e-chromium
+    timeout-minutes: 90 # as change-scope
     # Sharded across machines, workers:1 inside (one owner boot per machine; concurrent
     # boots starve the owner on shared runners). tools/ci/run-shard.mjs plans by recorded
     # durations (LPT over spec files) — the node-streams carrier is one file among them.
@@ -565,7 +572,7 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # as e2e-chromium
+    timeout-minutes: 90 # as change-scope
     # Sharded as browser-unit-chromium: 78.3 test-min on 2026-12-27 → 4 × ≈ 19.6 (2: 39.2, the
     # candidate's longest job).
     strategy:
@@ -616,7 +623,7 @@ jobs:
     # Real Chromium 108 worker-realm ES2022 floor lane (ADR-0469; manager decision on PR #767).
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.browser_proof == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90 # as e2e-chromium
+    timeout-minutes: 90 # as change-scope
     steps:
       - name: CPU model
         run: lscpu | grep 'Model name' || true
@@ -676,6 +683,7 @@ jobs:
       - no-coi-chromium
       - browser-floor-chromium
     runs-on: ubuntu-24.04
+    timeout-minutes: 90 # as change-scope
     steps:
       - uses: actions/checkout@v4
       # Every shard's executed ids (tools/ci/run-shard.mjs, run-vitest-shard.mjs); none on a withheld run.

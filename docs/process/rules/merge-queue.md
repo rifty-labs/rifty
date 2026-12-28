@@ -44,8 +44,8 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
 - One verdict per head: a head with a `CI probe gate` verdict is not probed again, red
   included (a red stays red: a green second probe beside it, or a re-run one, does not count,
   the candidate runs the browser lanes). No verdict (the run was cancelled before `CI probe gate`
-  concluded) → probe again; a timed-out lane the gate reads red is a red (traps
-  ci-cancelled-vs-timeout).
+  concluded) → probe again, unless one of its jobs was already red: that is the head's red; a
+  timed-out lane the gate reads red is a red (traps ci-cancelled-vs-timeout).
 - A new probe of a branch cancels its unfinished one; a push does not — `gh run cancel` the
   old head's.
 

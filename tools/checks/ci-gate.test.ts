@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
@@ -435,6 +439,70 @@ describe('CI gate reducer', () => {
         e.endsWith("expected 'success'"),
       ),
     ).toHaveLength(5);
+  });
+
+  // The wiring: ci.yml's env of the gate step, the script's reading of it, its exit code.
+  it("reads every job's own result: the script run as ci.yml runs it names the one that is red", async () => {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+    const step = workflow.slice(workflow.indexOf('      - name: Require every applicable job\n'));
+    const wired = [
+      ...step.matchAll(/^ {10}([A-Z0-9_]+): \$\{\{ needs\.([a-z0-9-]+)\.result \}\}$/gmu),
+    ].map((m) => [m[1] ?? '', m[2] ?? ''] as const);
+    const root = mkdtempSync(join(tmpdir(), 'rifty-ci-gate-'));
+    try {
+      const reports = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
+      for (const [i, r] of reports.entries())
+        writeFileSync(join(root, `${i}.json`), JSON.stringify(r));
+      // a candidate resting on a probe
+      const skipped = [
+        'lint-and-typecheck',
+        'e2e-chromium',
+        'e2e-deploy',
+        'browser-unit-chromium',
+        'no-coi-chromium',
+        'browser-floor-chromium',
+      ];
+      const run = async (red?: string) => {
+        const results = Object.fromEntries(
+          wired.map(([env, job]) => [
+            env,
+            job === red ? 'failure' : skipped.includes(job) ? 'skipped' : 'success',
+          ]),
+        );
+        const env = {
+          PATH: process.env.PATH ?? '',
+          EVENT: 'merge_group',
+          CODE: 'true',
+          PROOF: '',
+          BROWSER_PROOF: '8',
+          TEST_IDS_DIR: root,
+          ...results,
+        };
+        return new Promise<{ code: unknown; errors: string[] }>((ok) =>
+          execFile(
+            'node',
+            ['tools/checks/ci-gate.mjs'],
+            { env, encoding: 'utf8' },
+            (error, stdout) =>
+              ok({
+                code: error ? error.code : 0,
+                errors: stdout.split('\n').filter((l) => l.startsWith('::error::')),
+              }),
+          ),
+        );
+      };
+      expect(await run()).toEqual({ code: 0, errors: [] });
+      expect(wired.map(([, job]) => job)).toHaveLength(11);
+      const runs = await Promise.all(wired.map(async ([, job]) => [job, await run(job)] as const));
+      for (const [job, { code, errors }] of runs) {
+        expect(code, job).toBe(1);
+        const own = [expect.stringContaining(`::error::${job} concluded 'failure'`)];
+        // a dead change-scope admits no skipped lane either: its own line stands among theirs
+        expect(errors, job).toEqual(job === 'change-scope' ? expect.arrayContaining(own) : own);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('names the probe a candidate rests on, and what a push still owes', () => {

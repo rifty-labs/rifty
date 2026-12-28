@@ -130,10 +130,13 @@ export async function queueProof(runs, jobsOf, sha, path) {
   return { run: null, why };
 }
 
+const RED = new Set(['failure', 'timed_out']);
+
 /**
  * The green browser probe of `sha` (ADR-0588 correction 2026-12-28): its gate and every browser job
- * succeeded, first attempt. One red verdict on the head and none counts (a red stays red: a second
- * probe is a re-roll); a probe with no verdict (cancelled, unfinished) has no vote.
+ * succeeded, first attempt. One red on the head — a red gate or job, a re-run — and none counts (a
+ * red stays red: a second probe is a re-roll, also one that cancelled the first after its red); a
+ * probe cancelled or unfinished without a red has no vote.
  * @param {Run[]} runs
  * @param {(id: number) => Promise<Job[]>} jobsOf
  * @param {string} sha the PR head
@@ -151,7 +154,7 @@ export async function probeProof(runs, jobsOf, sha, path) {
     if (run.run_attempt !== 1) bad.push(`attempt ${run.run_attempt}`);
     if (bad.length === 0) green ??= run.id;
     else why.push(`probe run ${run.id}: ${bad.join(', ')} not green`);
-    red ||= bad.length > 0 && jobs.some((j) => j.name === PROBE_GATE && j.conclusion !== null);
+    red ||= run.run_attempt !== 1 || jobs.some((j) => RED.has(j.conclusion ?? ''));
   }
   if (green === null && why.length === 0) why.push(`no browser probe of ${sha}`);
   return { run: red ? null : green, why };
@@ -162,7 +165,8 @@ const LOOK_BACK = 20;
 
 /**
  * The run whose green browser lanes stand for a push to main: this SHA's own candidate or push run,
- * or that of an older main commit only documentation away. Main's runs replace one another while
+ * or that of an older main commit only documentation away; first attempt (a re-run into green is no
+ * reading of main). Main's runs replace one another while
  * they wait (ci.yml `concurrency`): a documentation push may be the one left to run the browser
  * lanes a code push before it owed.
  * @param {string} sha
@@ -179,7 +183,7 @@ export async function browserProof(sha, runsOf, jobsOf, path, docsParent) {
   for (let n = 0; at !== null && n < LOOK_BACK; n++) {
     for (const run of await runsOf(at)) {
       if (run.event !== 'merge_group' && run.event !== 'push') continue;
-      if (run.head_sha !== at || run.path !== path) continue;
+      if (run.head_sha !== at || run.path !== path || run.run_attempt !== 1) continue;
       const jobs = await jobsOf(run.id);
       if (notGreen(jobs, ['CI gate', ...QUEUE_PROOF_JOBS.browser]).length === 0) return run.id;
     }
@@ -336,6 +340,9 @@ async function main() {
       return writeResult({ code: true, reason: 'merge_group without base/head: full gate' });
     const scope = classify(base, head, 'merge-queue candidate');
     if (!scope.code) return writeResult(scope);
+    // `static-queue` runs this too, for `process` alone: it holds no token and reads no probe
+    if (!process.env.GITHUB_TOKEN)
+      return writeResult({ ...scope, reason: `${scope.reason}; no token: probe not looked up` });
     const { run, why } = await candidateProbe(base, head);
     const lanes = run === null ? 'browser lanes run here' : 'browser lanes skipped';
     return writeResult({

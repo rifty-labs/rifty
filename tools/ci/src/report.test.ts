@@ -639,6 +639,11 @@ describe('merge queue (ADR-0588)', () => {
     expect(only.incomplete).toEqual([]);
     expect(only.queue.passed).toHaveLength(1);
     w.add({ ...Q(2), head_sha: 'p2' }, ciJobs(10));
+    // a PR run (node lanes, no browser) is no candidate
+    w.add(
+      { head_sha: 'p2' },
+      ciJobs(50).filter((j) => !j.name.startsWith('browser-unit')),
+    );
     const i3 = inv(await report(w), 'I3') as { value: string; caveats: string[] };
     expect(i3.value).toBe('p50 42 min, p90 42 min (n = 1)');
     expect(i3.caveats.join('\n')).toContain(

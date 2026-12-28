@@ -403,6 +403,17 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     ]);
   });
 
+  it('files a red on main under its test id when the same id is red on a commit gone from the API', async () => {
+    const w = world();
+    const { compare } = w.source;
+    w.source.compare = (async (a: string, b: string) =>
+      a === 'p2' || b === 'p2' ? null : compare(a, b)) as typeof compare;
+    w.run('p2', 'b2', 1, unit(X));
+    const r = w.run('m0', 'main', 5, { 'no-coi-chromium (1)': vitest(X) }, { event: 'push' });
+    const c = await go(w, r);
+    expect(c.occurrences.map((o: { title: string }) => o.title)).toEqual([`main red: ${X}`]);
+  });
+
   it('one issue per test: a red on main joins the open one its queue red opened, and the reverse', async () => {
     const w = world();
     w.run('p2', 'b2', 1, unit(X));

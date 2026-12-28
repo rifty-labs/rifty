@@ -157,12 +157,12 @@ export async function collect(source, { repo, to, runId, all, open = () => false
       });
       continue;
     }
-    if ((v.kind === 'other-tree' || v.kind === 'no-reexec') && id !== null) {
+    if ((v.kind === 'other-tree' || onMain) && id !== null) {
       // one issue per test id: the title is only what it was when first filed
       const sig = `test:${id}`;
       const title = `${onMain ? 'main red' : 'flake'}: ${id}`;
       occurrences.push({ ...occ, sig, title, assertion: await assertion(job, id) });
-      const why = v.kind === 'no-reexec' ? 'red on main, its first sighting' : v.why;
+      const why = v.kind === 'other-tree' ? v.why : `red on main (${v.why})`;
       rows.push({ ...base(run, job), what: id, outcome: `filed: ${why}` });
       continue;
     }
