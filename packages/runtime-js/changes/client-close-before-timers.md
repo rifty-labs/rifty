@@ -1,0 +1,1 @@
+- Timers: in Chromium the immediates that wait when an HTTP client's connection ends run ahead of a due timer, as in Node (#1735).

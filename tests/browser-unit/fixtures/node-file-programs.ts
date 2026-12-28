@@ -56,6 +56,8 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import connectionCloseBesideTimersCase from '../../../tools/node-parity-runner/cases/http/connection-close-beside-timers.case.ts';
+import connectionCloseOrderCase from '../../../tools/node-parity-runner/cases/http/connection-close-order.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import {
   axisCover,
@@ -84,6 +86,7 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { connectionCloseThenEndPrograms } from './connection-close-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -491,6 +494,17 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
         "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
     },
     argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  ...connectionCloseThenEndPrograms,
+  {
+    name: 'http-connection-close-beside-timers',
+    files: { 'main.js': connectionCloseBesideTimersCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-connection-close-order',
+    files: { 'main.js': connectionCloseOrderCase.code },
+    argv: ['main.js'],
   },
   {
     name: 'event-loop-utilization',

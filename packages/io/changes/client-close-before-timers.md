@@ -1,0 +1,3 @@
+- `pollEnded` / `setPollEnd`: a package tells the runtime that an event of the loop's poll phase is over (#1735).
+- `deferPending`: a task behind every tick and promise job of the callback that runs, ahead of immediates and timers (#1735).
+- `loopTurns`: callbacks whose timer stands for a turn of the loop, of no timers phase (#1735).
