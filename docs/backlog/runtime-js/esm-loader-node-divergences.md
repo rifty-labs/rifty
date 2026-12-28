@@ -157,6 +157,8 @@ Loud (throws where Node loads, or Node's error under another text):
   builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
   Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
   `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
 - `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).

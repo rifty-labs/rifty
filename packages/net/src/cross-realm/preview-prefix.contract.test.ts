@@ -183,8 +183,15 @@ describe('configured preview prefix — real generated WebSocket client', () => 
       port: 19304,
       prefix: '/sandbox/p/',
       document: '',
-      input: 'ws://localhost:5173/api/socket?token=d',
+      input: 'ws://localhost:19304/api/socket?token=d',
       path: '/api/socket?token=d',
+    },
+    {
+      port: 19308,
+      prefix: '/sandbox/p/',
+      document: '',
+      input: 'ws://preview.local:8080/api/socket?token=f',
+      path: '/api/socket?token=f',
     },
     {
       port: 19305,

@@ -28,6 +28,10 @@ has the order against the caller. Promise jobs queued before a fatal throw also 
 (`Promise.resolve().then(f); throw e`: Node runs none): process.md "Work already queued when
 `process.exit()` runs".
 
+Node's cache of the files `require` found (`stat-cache.ts`) ends with a body no `require` asked for. An `import()` in a module's
+body runs its target inside that body: from the main it ends the main's cache early, from a required module it does not end one a
+thrown body left. Then a file replaced by a directory of its name is `ENOENT`, in Node the directory (review, 2026-12-27).
+
 ## Next
 
 Owner runtime-js module loader. Rows above as a parity case first; then evaluate the target

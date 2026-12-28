@@ -15,6 +15,7 @@ import { beginNodeEvalUnhandled, resetKeepalive } from '../internal/event-loop-k
 import { handleRealmUncaughtError } from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { installConsole } from '../repl/console.ts';
+import { FATAL_TRAILER, formatFatalReport } from './fatal-report.ts';
 import { createRequire } from './module.ts';
 import { parseBinLauncherTarget, runNodeEntry } from './node-entry.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
@@ -310,8 +311,8 @@ describe('runNodeEntry', () => {
       thrown = error;
     }
 
-    expect((thrown as Error).stack).toBe(
-      "[eval]:1\nconst x=1; throw new Error('x')\n           ^\n\nError: x\n    at [eval]:1:18",
+    expect(formatFatalReport(thrown)).toBe(
+      `[eval]:1\nconst x=1; throw new Error('x')\n           ^\n\nError: x\n    at [eval]:1:18\n${FATAL_TRAILER}`,
     );
   });
 
@@ -332,10 +333,8 @@ describe('runNodeEntry', () => {
     }
 
     expect(thrown).toBeInstanceOf(SyntaxError);
-    expect((thrown as Error).stack).toBe(
-      "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n" +
-        '    at JSON.parse (<anonymous>)\n' +
-        '    at [eval]:1:6',
+    expect(formatFatalReport(thrown)).toBe(
+      `SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at [eval]:1:6\n${FATAL_TRAILER}`,
     );
   });
 
@@ -516,11 +515,7 @@ describe('runNodeEntry', () => {
   });
 
   it('reshapes a missing ENTRY into a Node-faithful MODULE_NOT_FOUND (requireStack [], printed form)', async () => {
-    // backlog/runtime-js/node-entry-miss-node-shape: `node ./nope.js` must emit
-    // real Node's multi-line `Error: Cannot find module '<abs>'` + `{ code,
-    // requireStack: [] }` on the child stderr (the kernel worker-entry writes
-    // `err.stack`), NOT rifty's `ModuleLoadError` name + internal frames. The
-    // entry has no requirer, so requireStack is empty (no `Require stack:` block).
+    // Node's text, not rifty's `ModuleLoadError` name. The entry has no requirer: no `Require stack:`.
     const vfs = new MemoryFsSync();
     vfs.mkdirSync('/w', { recursive: true });
 
@@ -535,8 +530,8 @@ describe('runNodeEntry', () => {
     const err = thrown as Error & { code?: string; requireStack?: readonly string[] };
     expect(err.code).toBe('MODULE_NOT_FOUND');
     expect(err.requireStack).toEqual([]);
-    expect(err.stack).toBe(
-      "Error: Cannot find module '/w/nope.js'\n{\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}",
+    expect(formatFatalReport(err)).toBe(
+      `Error: Cannot find module '/w/nope.js' {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n${FATAL_TRAILER}`,
     );
   });
 
@@ -566,14 +561,14 @@ describe('runNodeEntry', () => {
     const err = thrown as Error & { code?: string; requireStack?: readonly string[] };
     expect(err.code).toBe('MODULE_NOT_FOUND');
     expect(err.requireStack).toEqual(['/w/app.js']);
-    expect(err.stack).toBe(
-      "Error: Cannot find module './gone.js'\n" +
-        'Require stack:\n' +
-        '- /w/app.js\n' +
-        '{\n' +
-        "  code: 'MODULE_NOT_FOUND',\n" +
-        "  requireStack: [ '/w/app.js' ]\n" +
-        '}',
+    expect(formatFatalReport(err)).toBe(
+      `Error: Cannot find module './gone.js'
+Require stack:
+- /w/app.js {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [ '/w/app.js' ]
+}
+${FATAL_TRAILER}`,
     );
   });
 

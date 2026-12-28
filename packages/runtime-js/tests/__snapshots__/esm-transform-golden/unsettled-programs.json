@@ -24,5 +24,6 @@
   "tla-frame-operand-end-error/main.mjs": "56b0a4350a2fbb928adf",
   "tla-frame-for-await-close/main.mjs": "c7c83d2c36a314c4d533",
   "tla-frame-for-await-body-await-close/main.mjs": "5ecd2eaacb76976e25c6",
+  "tla-unsettled-after-child/main.mjs": "e904fd36b7e13dab9437",
   "tla-before-exit/main.mjs": "f1d022ecbc3c3b2f1378"
 }

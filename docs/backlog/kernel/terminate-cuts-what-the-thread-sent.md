@@ -37,6 +37,9 @@ Why that frame survives the kill while `b` in `-message` does not is not
 established: before `_closeControl()` the kernel handles `ipc:message` and
 `ipc:error` alike (`process-manager.ts` `_startIpc`); one reading is that a
 thread that finished sealed its control and the cut waits for that seal.
+The reading holds: a thread whose fatal error parked it as `exit()` does (tried in #1726), so posted
+`ipc:error` and sealed no control port, lost `'error'` in this row. So a thread's fatal unwinds, and
+what it had queued may run.
 
 Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"`
 (v24.16.0) — `[kOnExit]` runs `drainMessagePort(this[kPublicPort])` and

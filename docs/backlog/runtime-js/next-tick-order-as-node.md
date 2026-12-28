@@ -179,7 +179,7 @@ once, the immediate first 5/5 another time); `beforeExit` was never emitted then
 the two handled-throw rows are Node races (declared, not
 pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
 after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
-(`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
+(`runtime-js/node-eval-work-queued-at-exit-runs`); an unhandled rejection beside an immediate and a
 timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 ### Who observes it today
@@ -227,7 +227,7 @@ only awaits the tick's effect without comparing order.
 ### `Promise` as a guest sees it
 
 With the patch (E, I, W, S; not D): `Promise.prototype.then.name` `''` (Node `then`), its source
-not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`). Length 2,
+not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`; `node:internal/rifty` on the browser hosts and the isolate). Length 2,
 descriptor, `Symbol.species` subclassing and the receiver `TypeError` are Node's; the patched
 `then` has an own `prototype` and `new then()` throws `TypeError: Method Promise.prototype.then
 called on incompatible receiver [object Object]` (Node: `then is not a constructor`).

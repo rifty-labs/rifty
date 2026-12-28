@@ -30,17 +30,6 @@ if (import.meta.webpackHot) {
 }
 `;
 
-function webpackDevServerAllowedHost(): string {
-  if (typeof globalThis.location === 'undefined') return 'localhost';
-  const { hostname } = globalThis.location;
-  if (hostname.length === 0) {
-    throw new TypeError('webpack-dev-server template requires a browser location hostname');
-  }
-  return hostname;
-}
-
-const WEBPACK_ALLOWED_HOST = webpackDevServerAllowedHost();
-
 const WEBPACK_CONFIG = `const path = require('node:path');
 
 const port = Number(process.env.PORT ?? 5184);
@@ -64,7 +53,6 @@ module.exports = {
   },
   devServer: {
     port,
-    allowedHosts: [${JSON.stringify(WEBPACK_ALLOWED_HOST)}],
     hot: true,
     static: {
       directory: path.resolve(__dirname, 'public'),
@@ -144,7 +132,6 @@ This is an ordinary webpack project:
 - \`npm install\` installs webpack, webpack-cli, webpack-dev-server, and CSS loaders.
 - \`npm run dev\` runs the ordinary \`webpack serve\` package script.
 - \`webpack.config.js\` is an ordinary CommonJS webpack config.
-- The visible dev-server config trusts only the Playground page's exact hostname.
 
 Edit \`src/index.js\` or \`src/styles.css\` and the preview updates through webpack-dev-server's stock HMR client.
 

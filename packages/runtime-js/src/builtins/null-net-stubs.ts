@@ -15,6 +15,7 @@ import {
   noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
+import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -80,6 +81,8 @@ export const dns = {
     resolve6: notImpl('dns.promises.resolve6'),
   },
 };
+
+Object.defineProperty(dns.lookup, kCustomPromisifyArgs, { value: ['address', 'family'] });
 
 export const createTls = (): Record<string, unknown> => ({
   createServer: notImpl('tls.createServer'),
