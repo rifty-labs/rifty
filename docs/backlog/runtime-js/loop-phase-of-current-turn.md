@@ -209,6 +209,27 @@ one program (tests of a server in its own process) and an immediate queued where
 work the client's callback counts on. The server's own `'close'` ahead of its immediates shows with a
 client elsewhere too.
 
+### How late a reply's `end()` may be
+
+2026-12-28 (#1735, parity `http/server-whole-reply-unended`). A reply with `Content-Length: 2` whose two bytes
+are written, then `end()` in the Nth nested immediate. The client leaves on the answer, by itself or by
+`destroy()`: no difference. Node v24.16.0, 18 runs per point, none varied: the last N at which `end()` is ahead
+of the response's `'close'`. rifty in Chromium, both hosts, and in the parity runner (the last column there only):
+
+| the bytes written in | Node | rifty | rifty before #1735, client ends / destroys |
+|---|---|---|---|
+| the request's callback, a promise job of it | 3 | 3 | 3 / 2 |
+| an immediate, a timer | 2 | 3 | 3 / 2 |
+
+rifty counts turns from the client's leaving and cannot tell where the write was. It errs to the side that cuts
+no `end()` Node lets through.
+
+### A throw in an immediate: ticks and jobs of the callback
+
+2026-12-28, found in the review of #1927, before it too. An immediate queues a tick and a promise job, then
+throws; `'uncaughtException'` hears it, a second immediate waits. Node: heard, second immediate, tick, job.
+Chromium, both hosts: heard, tick, job, second immediate.
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and

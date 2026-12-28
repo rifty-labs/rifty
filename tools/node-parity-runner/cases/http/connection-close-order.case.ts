@@ -64,6 +64,36 @@ const c: ParityCase = {
       await at.all('immediate', 'timer');
     }
 
+    // The shutdown comes behind every tick and job of the answer's listeners: they find the connection open,
+    // and what they end the request with is its error.
+    const jobs = (left, run) => (left ? Promise.resolve().then(() => jobs(left - 1, run)) : run());
+    const later = {
+      'a tick': (run) => process.nextTick(run),
+      'a tick, then a job': (run) => process.nextTick(jobs, 1, run),
+      'five jobs': (run) => jobs(5, run),
+      'an immediate': (run) => setImmediate(run),
+    };
+    async function fails(event, when) {
+      const log = [];
+      const server = http.createServer((req, res) => res.end('ok'));
+      const req = http.get({ ...(await listening(server)), agent: false });
+      req.on('error', (error) => log.push('req ' + error.message)).on('close', () => log.push('req close'));
+      req.on('socket', (socket) => {
+        socket.on('finish', () => log.push('finish')).on('error', (error) => log.push('socket ' + error.message));
+        socket.on('close', () => log.push('close'));
+      });
+      req.on('response', (res) => {
+        res.resume().on(event, () => later[when](() => {
+          log.push(req.socket.destroyed ? 'closed' : 'open');
+          req.destroy(new Error('late'));
+        }));
+      });
+      for (let left = 400; left && !log.includes('close'); left--) await wait(5);
+      await wait(5);
+      server.close();
+      return log.join(', ');
+    }
+
     const kept = () => new http.Agent({ keepAlive: true });
     const scenes = [
       ['client', (at) => client(at, false), ['res end', 'res close', 'socket finish']],
@@ -79,6 +109,9 @@ const c: ParityCase = {
           console.log(name + ', at ' + event + ': ' + at.log.join(', '));
         }
       }
+      for (const event of ['end', 'close'])
+        for (const when of Object.keys(later))
+          console.log('destroy(error) in ' + when + ' of res ' + event + ': ' + (await fails(event, when)));
     })();
   `,
 };

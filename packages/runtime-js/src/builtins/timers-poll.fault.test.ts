@@ -90,6 +90,7 @@ it('cleared between the event and its task it never runs', async () => {
   const handle = realm.timers.setImmediate(() => out.push('cleared'));
   realm.timers.setImmediate(() => out.push('kept'));
   realm.io.pollEnded();
+  expect(tasks).toHaveLength(2);
   realm.timers.clearImmediate(handle);
   await settle();
   expect(out).toEqual(['kept']);
@@ -107,6 +108,7 @@ it("another process's event runs nothing of one that ended", async () => {
   child.setImmediate(() => out.push('ended'));
   realm.timers.setImmediate(() => out.push('running'));
   realm.io.pollEnded();
+  expect(tasks).toHaveLength(2);
   retired = true;
   child.retire();
   child.setImmediate(() => out.push('after its end'));
@@ -131,8 +133,8 @@ it("a timer's own event: the rest of its phase runs first, once, whenever the ho
     }, 1);
   });
   // 3 ms apart: two of one ms run in the order they were armed.
-  setTimeout(() => out.push('T3'), 12);
-  setTimeout(() => out.push('T4'), 12);
+  setTimeout(() => out.push('T3'), 12.9);
+  setTimeout(() => out.push('T4'), 12.1); // A delay counts in whole ms.
   const moved = setTimeout(() => out.push('moved'), 9);
   const cleared = setTimeout(() => out.push('cleared'), 9);
   setTimeout(() => {
@@ -191,4 +193,23 @@ it('a timer of the phase that the host brings first runs once', async () => {
   await vi.waitUntil(() => out.length > 0);
   await settle();
   expect(out).toEqual(['T2']);
+});
+
+it('a due timer put off behind a tick runs once, though its phase was ended meanwhile', async () => {
+  const out: string[] = [];
+  const { setTimeout } = realm.timers;
+  const first = new Promise<void>((done) => {
+    setTimeout(() => {
+      realm.io.pollEnded();
+      Promise.resolve().then(() => realm.process.riftyProcess.nextTick(() => out.push('tick')));
+      done();
+    }, 1);
+  });
+  setTimeout(() => out.push('T2'), 5);
+  ahead += 8; // Both are due when the first runs.
+  await first.then(() => {}); // Behind the job.
+  tasks.shift()?.(); // The end of the phase waits for the tick,
+  await new Promise((done) => host.setTimeout(done, 10)); // and so does T2, which the host brings.
+  await settle();
+  expect(out).toEqual(['tick', 'T2']);
 });

@@ -358,7 +358,9 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
-        if (turnMustWait(() => scope.dispatch(timer))) return;
+        const raw = timer.#raw;
+        // Behind the ticks: unless it ran, was cleared or refreshed by then.
+        if (turnMustWait(() => timer.#raw === raw && scope.dispatch(timer))) return;
         dueReads.enter();
         timerFires?.(timer);
         timer.#disarm();

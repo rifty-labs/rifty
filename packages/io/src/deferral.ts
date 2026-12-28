@@ -18,7 +18,7 @@
  */
 import { readBuiltinUncached } from './builtin-registry.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
-import { queueTick, queueTurn } from './util/turn.ts';
+import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
 let isEnding: (owner?: unknown) => boolean = () => false;
@@ -78,6 +78,8 @@ export const deferPool = (run: Run, inCall?: Run): void =>
 /** `owner`: the process the completion is delivered to, where it is not the active one. */
 export const deferTask = (run: Run, owner?: unknown): void =>
   defer(queueTurn, run, loopStopped(owner));
+/** A task libuv runs right behind the poll phase (a connection's shutdown). */
+export const deferPending = (run: Run): void => defer(queuePending, run, loopStopped());
 /** A tick that submits a pool request (a file stream's open, its close), or the reverse. */
 export const deferTickThenPool = (run: Run): void =>
   defer(queueTurn, run, loopStopped() || tickRefused());

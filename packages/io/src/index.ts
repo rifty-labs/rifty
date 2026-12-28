@@ -98,6 +98,7 @@ export {
   admitTask,
   admitTick,
   callProgram,
+  deferPending,
   deferPool,
   deferTask,
   deferTick,

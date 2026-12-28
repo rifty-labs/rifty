@@ -12,6 +12,7 @@ import {
   Duplex,
   type EventEmitter,
   NotImplementedError,
+  deferPending,
   deferTask,
   loadBuiltin,
   pollEnded,
@@ -231,10 +232,10 @@ export class ClientSocket extends HttpSocketStream {
     return false;
   }
 
-  // The shutdown completes behind the response's 'close', in this turn of the loop: with a turn
-  // of its own, a due timer runs before the socket's 'close' (#1735).
+  // The shutdown completes in this turn of the loop: with a turn of its own, a due timer runs before
+  // the socket's 'close' (#1735). Behind its jobs: they still find the connection open.
   override _final(cb: (err?: Error) => void): void {
-    runInFrame(this.#frame, responseTick, undefined, [() => deferTask(cb)]);
+    runInFrame(this.#frame, deferPending, undefined, [cb]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */

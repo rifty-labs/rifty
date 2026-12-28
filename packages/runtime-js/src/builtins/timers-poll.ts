@@ -1,5 +1,5 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
-import { browserGlobals, setPollEnd } from '@riftydev/io';
+import { browserGlobals, primordials, setPollEnd } from '@riftydev/io';
 import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -86,7 +86,7 @@ export function immediatesFirst<T extends ArmedTimer>(
   let phase = 0;
   /** Whose phase is being ended: once for all its events. */
   let ending: ReadonlySet<T> | undefined;
-  const due = (timer: T) => timer._idleStart! + timer._idleTimeout;
+  const due = (timer: T) => timer._idleStart! + primordials.MathTrunc(timer._idleTimeout);
   const immediates = (): void => {
     for (const id of waiting.keys()) {
       if (id <= last) continue;
