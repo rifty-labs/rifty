@@ -74,7 +74,8 @@ export const DD_TRACE_RUNS: readonly (readonly [line: string, output: string])[]
   ['node import.mjs', '6 true true\n'],
   ['node ends.cjs', 'null 2 true\n'],
   ['node order.cjs', 'sent\nECONNREFUSED\nimmediate\nclose\n'],
+  // The first to load dd-trace: it keeps its tracer on `globalThis`, which no-COI commands share.
+  ['node sent.cjs', '200 hello\nPUT /v0.4/traces nodejs web.request http.request /hello\n'],
   ['node metrics.cjs', 'null undefined\nclosed undefined undefined\n'],
   ['node client.cjs', '8.8.8.8 2001:4860:4860::8888\n1.1.1.1 169.254.10.1\ntraced\n'],
-  ['node sent.cjs', '200 hello\nPUT /v0.4/traces nodejs web.request http.request /hello\n'],
 ];
