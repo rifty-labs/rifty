@@ -1,1 +1,0 @@
-- The runtime Worker makes `/workspace` (the first `process.cwd()`) and `/tmp` (`os.tmpdir()`) before it is ready, in the generic and the no-COI toolchain realm. A saved directory is left as it is; a saved file in the place of one is kept and named on stderr.

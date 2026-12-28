@@ -28,6 +28,7 @@ import {
   bindPortRegistrationOwner,
   openHandles,
   portsHoldLoop,
+  refusePorts,
   unregisterPort,
 } from './registry.ts';
 
@@ -39,6 +40,7 @@ import {
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
+  capability: 'net',
   builtins: {
     net: () => net,
     http: () => http,
@@ -180,7 +182,7 @@ export function createNetBuiltinOverrides(
  * The servers and connections one program opens in a realm that runs several, one after another.
  * What the realm had open or was binding before it is not the program's.
  */
-export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
   startProgram(before);
   return {
@@ -196,5 +198,6 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
       }
       return asked || openHandles().some((handle) => !before.has(handle));
     },
+    die: refusePorts,
   };
 }

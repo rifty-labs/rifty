@@ -2,6 +2,76 @@
 
 ## [Unreleased]
 
+- `git -c` passes settings to hooks and their children. `simple-git` 4 can commit with a full object ID. Staged name lists support `--diff-filter` and `-z`. `lint-staged` still stops at `submodule.recurse`. `-c http.corsProxy=…` names the proxy of one command: after `RIFTY_GIT_CORS_PROXY`, before the repository's.
+- `chmod` changes file and directory permissions from the terminal, npm scripts and child processes. A build can run `tsc && chmod +x dist/cli.js`, and `chmod +x .husky/pre-commit` enables a Git hook.
+- Read a file excerpt with `sed -n '1,3p' notes.txt`, filter a stream with `sed '/^#/d'` and stop on a line with `sed '1q'`. Addresses, ranges and `!` also select substitutions. With `-s` each file starts at line one.
+### Fixed
+
+- `git clone`, `fetch`, `pull`, `push` and `ls-remote` honor the command’s `RIFTY_GIT_CORS_PROXY`. An empty value disables the proxy.
+- `git ls-remote <url>` from a subdirectory uses the repository’s saved proxy.
+- Sort files and pipelines with `sort -rnusz`, filter adjacent repeats with `uniq -cduz`, or rank them with `sort notes.txt | uniq -c | sort -rn | head -3`. Both commands previously returned `command not found`.
+- `git commit` of what is staged runs the repository's `pre-commit`, `prepare-commit-msg`, `commit-msg` and `post-commit`, husky's too. They can reject the commit, stage fixes and edit the message. `-n` skips only `pre-commit` and `commit-msg`. With `-a`, `-i`, `-o` or paths the hooks still do not run, and the commit names them.
+- Cleanup scripts can use `trap` for INT and EXIT, inspect `$?` in the action and use `$$` for a per-shell filename. Ctrl-C reaches every shell that waits, inside `( )`, `$( )`, a pipeline or another `sh`. A terminal's `sh -c` now has a PID of its own.
+- After `exec` fails in `sh`, the script's EXIT action runs. At the terminal the line goes on and keeps its traps.
+- `RunOptions.last`: the shell ends with this run, so its EXIT action is part of it.
+- `kill -INT $$` inside `( )` is for the shell it names: the `( )` goes on and runs its EXIT action. A bash `( )` also goes on where its program handled Ctrl-C.
+- At the terminal, Ctrl-C that ends a `$( )` with its program runs no EXIT action of it, as in bash.
+- Ctrl-C while `$( )` is read no longer starts the command it is for, unless the shell has an INT action: `echo "$(…)" > file` leaves the file. In bash `node a.js > "$(…)"` starts nothing even then, and the body of `for f in $(…)` starts after the action.
+- Ctrl-C while the shell itself reads (`. /dev/stdin`, `$(</dev/stdin)`) or `exec` runs a program in `$( )` or `( )` ends that shell. With an INT action bash runs it during `.` and reads `$(<file)` to the end.
+- After Ctrl+C returns status 130, a command left running can no longer write to the terminal or overwrite a redirected file; what `sh -c` or a script runs still can. Cancelling during redirect setup or command loading also prevents a late start, and files not opened yet keep their content.
+- `PWD` and `OLDPWD` are exported variables of a typed line's shell, as in bash: its programs have them, and `unset`, `export -n`, an empty value and `local` count. An inherited `PWD` of another directory is not taken. `cd -` works in a terminal opened again after a `cd`.
+- The shell's async filesystem adapter supports creating and reading symbolic links in its injected namespace.
+- `CommandContext.outputs` and `RunOptions.outputs`: what stdout and stderr are open on: a stream's mode, `/dev/null`, a file by path and `ino`. Replaces `stdoutIsFile`.
+- A redirect behind a host mutation guard writes the chunks that arrive in one turn as one mutation, also when the guard answers in its turn (ADR-0667).
+### Changed
+
+- `git commit`, `status`, `checkout`, `restore` and `reset` take `app/[slug]/page.tsx` as the file of that name. Where the pattern fits another file too, these and `git add` and `git rm` refuse it before they write.
+- `git add` and `git rm` name a pattern (`git add '*.ts'`) as what rifty lacks: `git.add.glob-pathspec`, `git.rm.glob-pathspec`. They said that no file matched.
+- `git log`, `diff` and the verbs above see that `app/[post-id]` fits `app/t` too (to git the range `t-i` is `t`) and refuse it; they gave one of git's two files. So does `git diff --cached` beside a file whose deletion is staged.
+### Added
+
+- `git log` takes `--stat`, `--numstat`, `--shortstat`, `--name-only` and `--name-status`; `git diff` takes `--numstat`, `--shortstat` and `--stat=<width>`.
+
+### Changed
+
+- `git diff` takes `a..b` and `a...b`; a pattern, which it took for a name, it refuses.
+- `git diff --stat` lays out names, numbers and bars as git does, with the sizes of binary files, and goes by the width of the terminal and `COLUMNS`.
+- The lists and counts of `git diff` between two commits show submodules and changes of mode; with a conflict in the index they are refused by name.
+- `pgrep` and `pkill` (procps 4.0.4: `-f -x -i -n -o -P -c -a -l -d -e`, a signal) find processes by name or command line: `pkill -f "node server.js"`, `kill $(pgrep -f vite)`, `pgrep -f x | xargs kill`. Both were `command not found`. Node's process is named `MainThread`, as on Linux with Node 24: `pkill node` matches nothing, `pkill -f node` does.
+- `kill` as a program (`xargs kill`, `env kill`, `spawn('kill', …)`) takes every signal the shell's `kill` takes, with procps' texts; it knew `-USR2` alone.
+- API: `ShellProcesses.list()` gives the table's rows, `JobProcess.runs()` renames a job to the command it became; `createShellChildCommands` takes `processes` in place of `signal`.
+- API: `execBin` gets the file as it was named (`./tool`) as its fourth argument.
+- `CommandContext.replaces` is `'process'` or `'place'` (`exec` in a `sh -c` line): the program takes the signals of the `sh` it stands for.
+### Added
+
+- `git log` takes several revisions and paths, `a...b`, `^a`, `--not`, `@`, `--all`, `--branches`, `--tags`, `--remotes`, `--skip`, `--reverse`, `--first-parent`, `--merges`, `--no-merges`, `--date`, `--decorate`, `-z`, every named `--pretty` style and git's `%` placeholders.
+- `git stash list` takes the options of `git log`.
+
+### Changed
+
+- `git revert` keeps the spaces a subject begins with.
+- Short names in `git log` and `git rev-parse --short` are as long as git's: by `core.abbrev`, the number of objects and the names that begin alike.
+- `git log` and `git show` print the header git prints, with `Date:`. An option that rifty lacks is refused by name.
+- A commit missing from the repository ends `git log` with git's `Could not read <id>` after the commits before it.
+- `npx <package>` starts an installed package by its name, a scoped one too (`npx @tailwindcss/cli`, `npx @11ty/eleventy`): the program npm 11 picks, its errors and exit codes. Before, without npm's image, it was refused as `shell.npx.package-spec`.
+- Ctrl-C and Stop end a command that waits for input in the terminal: `cat`, `wc`, `grep`, `sed`, `head`, `git apply -`, `$(</dev/stdin)`. It prints nothing more, status 130, and what is typed next goes to the next command.
+- `$(</dev/stdin)` reads its input to the end, not its first line.
+- A command added with `registerCommand`: `ctx.stdin.read()` without a signal rejects once `ctx.signal` aborts.
+### Added
+
+- `git merge` and `git pull` take `--ff`, `--no-ff` and `--ff-only`, and `git pull` takes `--rebase` and `--no-rebase`. `merge.ff`, `pull.ff`, `pull.rebase` and `branch.<name>.rebase` are read from `.git/config`.
+
+### Changed
+
+- `git pull` of a branch that has diverged asks how to reconcile it (exit 128), as git does; `git config pull.rebase false` or `--no-rebase` merges. Before, it merged unasked.
+- `git pull` that needs a rebase is refused by name. Before, `pull.rebase` was passed over and it merged.
+- `git cherry-pick` of a change that is already there exits 1. Before, it made an empty commit.
+
+### Fixed
+
+- `git merge` and `git pull` of an annotated tag no ref here has by its name make a merge commit, as git does. Before, the branch moved.
+- `timeout [-s SIGNAL] [-k DURATION] [-p] DURATION command` as GNU coreutils: the program and its children get the signal, status 124 (137 after `KILL`, the command's own with `-p`). In the terminal, npm scripts and `child_process`.
+- `sleep` reads durations as GNU does: `sleep infinity`, `sleep .5`, `sleep 1e1`, and more than 24.8 days.
 - An aborted `sh -c` line, and `xargs`, end by SIGINT as a process does, whatever its programs made of it; an aborted pipeline too, unless its last stage was the one that ran.
 ### Added
 

@@ -5,7 +5,6 @@ title: "@riftydev/workbench — deep browser project sessions"
 created: 2026-06-08
 why: embedders need one package that owns real project lifecycle, files, packages, terminals, and preview; exporting playground controllers would export their coordination burden and keep Vite above the correct seam
 user_story: As a SaaS developer embedding rifty with my own UI, I want to provide project files and call `.run()` on a durable browser project, while Workbench owns the real Node/VFS/PTY lifecycle and exposes no playground or Vite-host internals.
-epic: embeddable-dev-loop
 sources: [ADR-0263, ADR-0273, ADR-0275, ADR-0276, ADR-0264, ADR-0225, ADR-0230, ADR-0267, ADR-0078, ADR-0135, ADR-0185, ADR-0293]
 code: [apps/playground/src/glue, apps/playground/src/orchestration, apps/playground/src/templates, apps/playground/src/workers, packages/kernel/src, packages/runtime-js/src]
 ---
@@ -25,6 +24,14 @@ Vite plugin/query/env dependency inside Workbench.
 PR #136 is an implementation quarry only. Port individual RED tests and useful
 mechanisms onto current `main`; do not refactor or cherry-pick its 391-file
 megacommit.
+
+## User scenario
+
+A Vite host calls `openWorkbench(options)`, opens a `projects.vite(…)` project
+and sets its iframe to `(await run.ready).url` after `project.run()`.
+Saving a document updates the preview through HMR. Closing the active
+project removes its route and workers. After `await workbench.close()`,
+another tab on the same origin can open a Workbench.
 
 ## Observed residual
 

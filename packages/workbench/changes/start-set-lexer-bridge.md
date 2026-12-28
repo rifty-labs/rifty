@@ -1,1 +1,0 @@
-- The no-COI start set is smaller: the CommonJS lexer is JS (ADR-0687).

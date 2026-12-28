@@ -625,6 +625,13 @@ export function createInstallStampAuthority(options: {
       // One full fence per trusted transition. Fence→write microtask window: guarded scope
       // demotes the epoch; closure = trusted-state-authority Contract+RED.
       await settled();
+      // The fence yields: a revocation, or a program's removal of the pending claim, comes first.
+      if (state.epoch !== epoch || state.slug !== identity.slug) return { kind: 'stale' as const };
+      if (
+        io.fsSync &&
+        !isCurrentPendingClaim(state, readStampSync(io.fsSync, identity.root), epoch)
+      )
+        return { kind: 'claim-replaced' as const };
       try {
         await writeRawStamp(io, identity.root, stamp, false);
       } catch (error) {
@@ -672,7 +679,7 @@ export function createInstallStampAuthority(options: {
   };
 
   const revoke = (
-    rawInput: { readonly root: string },
+    rawInput: { readonly root: string; readonly inPlace?: true },
     options: InstallStampTransitionOptions = {},
   ): Promise<void> => {
     const input = { root: canonicalAuthorityRoot(rawInput.root) };
@@ -686,7 +693,12 @@ export function createInstallStampAuthority(options: {
       const prior = await readStamp(io, input.root);
       const restorePrior = (): Promise<void> =>
         restoreStampForTransition(state, transitionId, input.root, prior);
-      await removeStamp(io, input.root);
+      // In place: a claim of an epoch no install holds (none promotes it), or bytes no reader
+      // trusts left as they are; the program's removal takes it.
+      const dead = `${authorityId}:${++epochSequence}`;
+      const pending = prior && pendingInstallStamp(prior, dead, 0, runtimeTier);
+      if (!rawInput.inPlace) await removeStamp(io, input.root);
+      else if (pending) await writeRawStamp(io, input.root, pending, false);
       if (!options.flush) return;
       let report: PersistFailureReport | undefined;
       try {

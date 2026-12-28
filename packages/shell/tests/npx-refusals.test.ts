@@ -49,6 +49,27 @@ it("npm's own npx answers those forms where the host has it; a bin of the projec
   expect((await shell.run('npx hello a')).stdout).toBe('bin /node_modules/.bin/hello a\n');
 });
 
+it("npm's own npx starts in the physical directory, as a process does, with the PWD of the shell", async () => {
+  const { fsSync } = createMemoryFs();
+  fsSync.mkdirSync('/deep/sub', { recursive: true });
+  fsSync.mkdirSync('/deep/node_modules/folder', { recursive: true });
+  fsSync.writeFileSync(
+    '/deep/node_modules/folder/package.json',
+    new TextEncoder().encode('{"name":"folder","directories":{"bin":"bin"}}'),
+  );
+  fsSync.symlinkSync('/deep/sub', '/link');
+  const shell = new Shell({
+    fileSystem: fsSync,
+    npxPackages: async (args, ctx) => {
+      ctx.stdout.write(`${args.join(' ')}: ${ctx.cwd} ${ctx.env.PWD}`);
+      return 0;
+    },
+  });
+  await shell.run('cd /link');
+  for (const args of ['-c probe', '--yes probe', '', 'missing', 'name@1.0.0', 'folder'])
+    expect((await shell.run(`npx ${args}`)).stdout).toBe(`${args}: /deep/sub /link`);
+});
+
 it('applies host command policy to the selected local bin', async () => {
   const { fsSync } = createMemoryFs();
   fsSync.mkdirSync('/node_modules/.bin', { recursive: true });

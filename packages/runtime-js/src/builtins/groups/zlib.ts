@@ -9,6 +9,7 @@ import zlibModule from '../zlib.ts';
  * nor Node's constants table; its absence (`zlibAbsent`) names the 'zlib' capability.
  */
 export const zlibBuiltins: BuiltinGroup = {
+  capability: 'zlib',
   builtins: { zlib: () => zlibModule(processStreams(publicNodeProcess()).zlibCore) },
   install() {
     groupHooks.zlib = zlibModule;

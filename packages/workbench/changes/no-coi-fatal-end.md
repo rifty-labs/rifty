@@ -1,0 +1,1 @@
+- no-COI: `process.exit(n)` while a top-level `await` is open ends the program at once with `n`, as in Node. A program that ended there, by an error, an `exit()` or a signal, no longer prints or writes into the commands that follow it in the line. The next `node` of such a line fails by name (`no-coi.nodeAfterLiveExit`), a command of its own runs.

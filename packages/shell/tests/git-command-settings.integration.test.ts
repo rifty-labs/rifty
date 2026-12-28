@@ -72,6 +72,28 @@ git config core.quotePath
   expect(rifty).toEqual(git);
 });
 
+it('-c names the author of a stash', async () => {
+  const { git, rifty } = await session(
+    (r) => r.write('a.js', 'two\n'),
+    [
+      ['-c', 'user.name=Two', '-c', 'user.email=two@example.invalid', 'stash', '-q'],
+      ['log', '-1', '--format=%an %ae %cn %ce', 'refs/stash'],
+      ['-c', 'user.name=Three', 'stash', 'pop', '-q'],
+    ],
+    '',
+    {
+      GIT_AUTHOR_NAME: undefined,
+      GIT_AUTHOR_EMAIL: undefined,
+      GIT_COMMITTER_NAME: undefined,
+      GIT_COMMITTER_EMAIL: undefined,
+    },
+  );
+  expect(git.said[1]).toMatchObject({
+    out: 'Two two@example.invalid Two two@example.invalid\n',
+  });
+  expect(rifty).toEqual(git);
+});
+
 it('environment settings precede -c, also for log, ignore and status', async () => {
   const { git, rifty } = await session(
     (r) => r.write('untracked', 'x').write('.gitignore', 'UNTRACKED\n'),

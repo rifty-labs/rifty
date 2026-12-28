@@ -363,6 +363,36 @@ git show "$saved^2:b"`,
     });
     expect(rifty).toEqual(git);
   });
+  it(`the hook backs up, resets and restores its own index (${args})`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        changes(r);
+        hook(
+          r,
+          'pre-commit',
+          `set -e
+echo fixed >a
+git add a
+echo later >a
+saved=$(git stash create)
+git stash store -q -m backup "$saved"
+git reset --hard HEAD >/dev/null
+cat a
+git stash apply -q --index "$saved"
+cat a
+git show :a
+git stash drop -q`,
+        );
+      },
+      [
+        ['commit', '-qm', 'outer', ...args],
+        ['status', '--short'],
+        ['stash', 'list'],
+      ],
+    );
+    expect(git.said[0]).toMatchObject({ code: 0, err: 'one\nlater\nfixed\n' });
+    expect(rifty).toEqual(git);
+  });
   it(`nested commit takes the hook's index (${args})`, async () => {
     const { git, rifty } = await session(
       (r) => {
@@ -400,6 +430,7 @@ for (const line of [
   'switch --create topic',
   'stash drop',
   'stash clear',
+  'stash store -m again $(cat .git/refs/stash)',
   'reset HEAD --soft',
   'reset --hard --soft',
   'branch topic',
@@ -417,6 +448,37 @@ for (const line of [
         ['stash', 'list'],
       ],
     );
+    expect(rifty).toEqual(git);
+  });
+
+// The code is 128 in git 2.56, 1 in 2.53 and here.
+for (const line of [
+  'stash create',
+  'stash push -q',
+  'stash apply',
+  'stash apply --index',
+  'stash pop -q',
+  'stash pop --index',
+])
+  it(`git ${line} beside the index of a commit -a is refused and changes nothing`, async () => {
+    const { git, rifty } = await session(
+      (r) => {
+        r.write('b', 'kept\n').git('add', 'b').git('stash');
+        r.write('a', 'two\n');
+        hook(
+          r,
+          'pre-commit',
+          `unset GIT_INDEX_FILE; git ${line} 2>/dev/null || echo refused; exit 1`,
+        );
+      },
+      [
+        ['commit', '-qam', 'outer'],
+        ['show', ':b'],
+        ['status', '--short'],
+        ['stash', 'list'],
+      ],
+    );
+    expect(git.said[0]).toMatchObject({ err: expect.stringMatching(/refused\n$/) });
     expect(rifty).toEqual(git);
   });
 

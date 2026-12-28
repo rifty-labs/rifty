@@ -1,1 +1,0 @@
-- What a `'request'` listener of `http.createServer` throws is uncaught at once, as in Node: before the ticks it queued, its file, line and `^` in the report.

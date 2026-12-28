@@ -118,6 +118,7 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
         assertNoLatchedFailure();
         await inner.writeFile(p, data, opts);
       },
+      sync: (p) => inner.sync?.(p),
       async unlink(p) {
         assertNoLatchedFailure();
         await inner.unlink(p);

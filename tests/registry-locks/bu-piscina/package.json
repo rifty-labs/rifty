@@ -1,0 +1,7 @@
+{
+  "name": "bu-piscina",
+  "private": true,
+  "dependencies": {
+    "piscina": "5.4.0"
+  }
+}

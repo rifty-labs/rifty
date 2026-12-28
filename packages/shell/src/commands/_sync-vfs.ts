@@ -122,6 +122,7 @@ export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
     return file;
   };
   const io = git.promises;
+  const { sync } = io;
   return {
     promises: {
       ...io,
@@ -131,6 +132,7 @@ export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
       lstat: (p) => io.lstat(path(p)),
       unlink: (p) => io.unlink(path(p)),
       rename: (a, b) => io.rename(path(a), path(b)),
+      ...(sync && { sync: (p) => sync(path(p)) }),
     },
   };
 }
