@@ -16,6 +16,7 @@ const c: ParityCase = {
       const p = (x) => log.push(x);
       const server = http.createServer(options, (req, res) => handler(req, res, p));
       setup(server, p);
+      const closed = new Promise((ok) => server.on('connection', (socket) => socket.on('close', ok)));
       await new Promise((ok) => server.listen(0, ok));
       const reply = await new Promise((ok) => {
         const req = http.request({ port: server.address().port, agent: false, method, headers }, (res) => {
@@ -27,7 +28,9 @@ const c: ParityCase = {
         req.on('error', (e) => ok(e.code));
         send(req);
       });
-      await new Promise((ok) => setTimeout(ok, 30));
+      // Every connection here ends by itself; what its close tells comes in ticks behind it.
+      await closed;
+      await new Promise((ok) => setImmediate(ok));
       await new Promise((ok) => server.close(ok));
       console.log(name, '->', reply, '|', log.join(', '));
     };

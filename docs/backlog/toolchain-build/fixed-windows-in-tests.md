@@ -25,11 +25,7 @@ P = `tools/node-parity-runner/cases`, B = `tests/browser-unit`, N = `tests/no-co
 
 | row | window | measured |
 |---|---|---|
-| P/`http/socket-bytes`:152 | `setTimeout(40)` over a `connect` | the same load: 6 red of 59; Node's `'timeout'` is ahead of `'connect'` |
 | P/`http/server-whole-reply-unended`, "a file" | the file's `end()` against the client that leaves | Node alone, 10 at once: `finish, close` 110, `close` 10 of 120; red once in a full run, 0 of 5 alone |
-| P/`crypto/password-hashing`:68 | 200 ms over scrypt's ~21 ms | Node red at /10; the case takes ~500 ms of the 1000 ms drain cap |
-| P/`http/client-pipeline-closed-response`:23 | | rifty red at /20 |
-| P/`http/server-socket-reply`:30 | | rifty red at /20 |
 | B/`fixtures/receive-message-programs`:290 | 60 ms turn | green at /10 (2 of 2), red at /40: the order "held, then timeout" |
 | P/`net/path-socket-flow`:64, P/`fetch/loopback-failures`:45 | | red only at /50, on Node |
 | P/`net/path-socket-edges`, "held write" | 160 ms over a 60 ms timer | green in every run with blocks, Node and rifty |
