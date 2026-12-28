@@ -54,8 +54,8 @@ import {
 } from './child_process-options.ts';
 import {
   type BufferedExecutionCallback,
-  type BufferedExecutionOutput,
   collectChildProcessOutput,
+  definePromisified,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
@@ -633,58 +633,6 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     return child;
   }
 
-  const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
-  type ExecPromiseResult = {
-    readonly stdout: BufferedExecutionOutput;
-    readonly stderr: BufferedExecutionOutput;
-  };
-  type ExecPromise = Promise<ExecPromiseResult> & { child: ChildProcess };
-
-  /** Node's `customPromiseExecFunction`: what `util.promisify(exec)` and `(execFile)` return. */
-  function definePromisified(name: string, original: unknown): void {
-    const invoke = original as (...args: unknown[]) => ChildProcess;
-    const promisified = (...args: unknown[]): ExecPromise => {
-      let resolvePromise!: (value: ExecPromiseResult) => void;
-      let rejectPromise!: (reason: unknown) => void;
-      const promise = new Promise<ExecPromiseResult>((resolve, reject) => {
-        resolvePromise = resolve;
-        rejectPromise = reject;
-      }) as ExecPromise;
-      try {
-        promise.child = invoke(
-          ...args,
-          (
-            error: Error | null,
-            stdout: BufferedExecutionOutput,
-            stderr: BufferedExecutionOutput,
-          ) => {
-            if (error !== null) {
-              Object.assign(error, { stdout, stderr });
-              rejectPromise(error);
-              return;
-            }
-            resolvePromise({ stdout, stderr });
-          },
-        );
-      } catch (error) {
-        // Node's gives a promise past its argument checks: a launch's refusal (an uncomposed shell,
-        // goal I5) is its rejection; argument errors still throw.
-        if (!(error instanceof NotImplementedError)) throw error;
-        rejectPromise(error);
-        // Node's always sets `child`: here its read throws the refusal, by name.
-        Object.defineProperty(promise, 'child', {
-          get() {
-            throw error;
-          },
-          enumerable: true,
-          configurable: true,
-        });
-      }
-      return promise;
-    };
-    Object.defineProperty(promisified, 'name', { value: name });
-    Object.defineProperty(invoke, PROMISIFY_CUSTOM, { enumerable: false, value: promisified });
-  }
   definePromisified('exec', exec);
   definePromisified('execFile', execFile);
 

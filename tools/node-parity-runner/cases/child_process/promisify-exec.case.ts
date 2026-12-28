@@ -22,7 +22,7 @@ const c: ParityCase = {
       const pending = run('node ok.js');
       console.log(typeof pending.child?.pid, Object.keys(pending));
       const done = await pending;
-      console.log(done);
+      console.log(done, Object.hasOwn(run, 'prototype'), (await new run('node ok.js')).stdout);
       const { stdout } = await run('node env.js', { env: { ...process.env, V: 'env' } });
       console.log(JSON.stringify(stdout));
       const raw = await run('node ok.js', { encoding: 'buffer' });
