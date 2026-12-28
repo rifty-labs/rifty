@@ -162,7 +162,7 @@ for (const [name, reason, block] of [
     expect(lines.length).toBe(3);
     for (const line of lines.slice(0, 2)) {
       expect(line).toMatch(
-        /^rifty: module\.registerHooks\(\) could not load module-hooks\.js \(http:\S+\/module-hooks\.js\): /u,
+        /^rifty: node:module could not load module-hooks\.js \(http:\S+\/module-hooks\.js\): /u,
       );
       expect(line).toContain(reason);
       expect(line).toContain('Serve @riftydev/runtime-js/module-hooks.js there, or set');

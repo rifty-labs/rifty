@@ -17,7 +17,7 @@ import {
   prefetchLockTarballs,
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
-import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { registryUpstream, tarballCacheDir } from '../../tools/registry/src/registry-mode.ts';
 import { terminalLineRaw } from '../fixtures/terminal-oracle.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
@@ -52,10 +52,10 @@ const files = {
 async function pnpmTarball(entries: Map<string, Buffer>, scenario: string, version: string) {
   const upstream = registryUpstream({});
   const locks = collectLockTarballs([`tests/registry-locks/${scenario}`], upstream);
-  await prefetchLockTarballs(locks, upstream, TARBALL_CACHE_DIR);
+  await prefetchLockTarballs(locks, upstream, tarballCacheDir(process.env));
   const pnpm = locks.get(`/pnpm/-/pnpm-${version}.tgz`);
   if (!pnpm) throw Error('Missing pnpm fixture lock');
-  const bytes = readCached(TARBALL_CACHE_DIR, pnpm);
+  const bytes = readCached(tarballCacheDir(process.env), pnpm);
   if (!bytes) throw Error('Missing verified pnpm tarball');
   entries.set(`GET ${pnpm.path}`, Buffer.from(bytes));
 }
