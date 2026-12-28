@@ -1,0 +1,1 @@
+- **Changed:** a bundle that asks for no signal's name carries no table of them: the Service Worker's is 275 bytes (gzip) smaller.

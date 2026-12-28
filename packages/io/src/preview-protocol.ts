@@ -141,7 +141,12 @@ export const PREVIEW_ADDRESS_TIMING = 'rifty-preview-address-v1';
 export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
 /** An `about:` child of the asked page → SW: I belong to `token`'s page. */
 export const PREVIEW_CHILD_CLAIM = 'rifty:preview:child/v1';
-/** Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries`, `url` and `key` of its history. */
+/** SW → page that goes back or forward: the `key` of the entry it goes to, on the transferred port. */
+export const PREVIEW_RETURN_ASK = 'rifty:preview:return/v1';
+/**
+ * Page → SW: I answer {@link PREVIEW_OPENER_ASK}; `entries` of its history: `url`, `key`, and `own` of
+ * those this document made.
+ */
 export const PREVIEW_PAGE_LISTENS = 'rifty:preview:listens/v1';
 /** A frame's page that goes → SW, with the same `entries`. */
 export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
@@ -151,6 +156,11 @@ export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
  * link without a name: nothing behind it.
  */
 export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
+/**
+ * Page → SW: the query of `<prefix><port>/` that asks to be redirected to what follows, a neighbour's
+ * `http://localhost:<port>/…`: the SW knows whether the project listens there.
+ */
+export const PREVIEW_LOCALHOST_MARK = '?rifty-localhost=';
 
 export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */

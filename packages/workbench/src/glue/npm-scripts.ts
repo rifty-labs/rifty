@@ -79,8 +79,9 @@ export async function readNpm(
     },
     async findPrefix(named) {
       mapped = at(named ?? given.cwd);
-      if (named !== undefined) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-      else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+      if (named !== undefined) {
+        if (await workspaceAt(deps.vfs, mapped.cwd)) rejectNpmWorkspaces();
+      } else mapped = { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
       return deps.toGuestPath?.(mapped.cwd) ?? mapped.cwd;
     },
   });
@@ -205,8 +206,12 @@ function printNpmHelp(ctx: CommandContext): void {
 type Manifest = Readonly<Record<string, unknown>>;
 
 async function readManifest(vfs: Vfs, cwd: string): Promise<Manifest> {
-  const path = `${cwd}/package.json`;
-  if (!(await vfs.exists(path))) return {};
+  if (!(await vfs.exists(`${cwd}/package.json`))) return {};
+  return readManifestFile(vfs, cwd);
+}
+
+export async function readManifestFile(vfs: Vfs, cwd: string): Promise<Manifest> {
+  const path = `${cwd === '/' ? '' : cwd}/package.json`;
   const text = await vfs.readFileText(path);
   let parsed: unknown;
   try {
@@ -361,14 +366,25 @@ async function runPackageScript(
   return result;
 }
 
-async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
+export async function nearestNpmPrefix(
+  vfs: Vfs,
+  cwd: string,
+  workspace?: (root: string, nearest: string, project: WorkspaceRoot) => boolean,
+): Promise<string> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
-    if (hasPackageJson) await rejectNpmWorkspacesAt(vfs, candidate);
+    // npm exec consults workspace declarations only above the nearest package.
+    if (hasPackageJson && (!workspace || nearest !== null)) {
+      const project = await workspaceAt(vfs, candidate);
+      if (project) {
+        if (!workspace) rejectNpmWorkspaces();
+        if (nearest && workspace(candidate, nearest, project)) return candidate;
+      }
+    }
     if (
       nearest === null &&
       (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
@@ -381,27 +397,26 @@ async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
   }
 }
 
-async function rejectNpmWorkspacesAt(vfs: Vfs, root: string): Promise<void> {
-  const base = root === '/' ? '' : root;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await vfs.readFileText(`${base}/package.json`)) as unknown;
-  } catch {
-    // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
-    return;
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-  const workspaces = (parsed as Record<string, unknown>).workspaces;
-  if (!workspaces) return;
+interface WorkspaceRoot {
+  readonly manifest: Manifest;
+  readonly patterns: readonly string[];
+}
 
-  assertNpmWorkspaceDeclaration(workspaces);
+async function workspaceAt(vfs: Vfs, root: string): Promise<WorkspaceRoot | undefined> {
+  // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
+  const manifest = await readManifestFile(vfs, root).catch(() => undefined);
+  if (!manifest?.workspaces) return;
+  return { manifest, patterns: npmWorkspaceDeclaration(manifest.workspaces) };
+}
+
+function rejectNpmWorkspaces(): never {
   throw new NotImplementedError(
     'npm.workspaces',
     'workspace-aware manifest, lockfile, and lifecycle routing is not implemented',
   );
 }
 
-function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
+function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
   const declaration =
     workspaces !== null &&
     typeof workspaces === 'object' &&
@@ -412,8 +427,12 @@ function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
   if (!Array.isArray(declaration) || declaration.some((pattern) => typeof pattern !== 'string')) {
     throw Object.assign(new TypeError('EWORKSPACESCONFIG: workspaces config expects an Array'), {
       code: 'EWORKSPACESCONFIG' as const,
+      cause: Array.isArray(declaration)
+        ? 'pattern.match is not a function'
+        : 'workspaces config expects an Array',
     });
   }
+  return declaration;
 }
 
 async function npmPrefixMarker(

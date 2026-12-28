@@ -2,6 +2,7 @@
   "no-COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-wrapper": "node",
     "module-interception-main-throws": "node",
     "module-interception-main-throws-in-load": "node",
     "module-interception-clean": {
@@ -26,6 +27,8 @@
     "http-connection-close-then-throw": "node",
     "http-connection-close-beside-timers": "node",
     "http-connection-close-order": "node",
+    "net-raw-close-order": "node",
+    "net-end-then-close": "node",
     "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
@@ -1101,6 +1104,7 @@
   "COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-wrapper": "node",
     "module-interception-main-throws": "node",
     "module-interception-main-throws-in-load": "node",
     "module-interception-clean": "node",
@@ -1119,12 +1123,15 @@
     "http-upload-outlives-client": "node",
     "process-active-child": "node",
     "process-active-socket": "node",
+    "net-end-then-reset": "node",
     "worker-environment-data": "node",
     "dns-result-order-option": "node",
     "http-connection-close-then-exit": "node",
     "http-connection-close-then-throw": "node",
     "http-connection-close-beside-timers": "node",
     "http-connection-close-order": "node",
+    "net-raw-close-order": "node",
+    "net-end-then-close": "node",
     "event-loop-utilization": "node",
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
@@ -1833,6 +1840,7 @@
     },
     "worker-data-transfer-list": "node",
     "worker-data-transfer-list-port": "node",
+    "worker-clone-tagged-graphs": "node",
     "worker-transfer-list-forms": "node",
     "worker-transfer-list-stream": {
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",
