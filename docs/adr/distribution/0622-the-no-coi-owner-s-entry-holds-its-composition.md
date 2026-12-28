@@ -373,8 +373,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   SW-scope refusal stays as it was, it comes first). Stock lists all 14: its report is unchanged.
   `checkSandboxSupport({ capabilities })` (workbench; before any Worker, so the host states it):
   without `vm` `nonCoiVmEngine: 'quickjs'` adds no `wasm` (`wasm: true`, e.g. esbuild-wasm, still
-  does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` a
-  `TypeError` (the owner would refuse that storage); omitted: as before. Not done here: #1657's
+  does); without `opfs` the `opfs` row is `not-applicable` and `persistence: 'required'` throws
+  the owner's refusal of that storage, `StorageCapabilityError` (same code and text); omitted: as before. Not done here: #1657's
   seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
   open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
   `sandbox-capability-report.test.ts` (child processes: no fixture leaves them out).

@@ -779,15 +779,20 @@ test('[fault: corrupt-input] required persistence on a composition without opfs 
       ).supportApi;
       return api.checkSandboxSupport(options).then(
         () => 'resolved',
-        (error: Error) => ({ name: error.name, message: error.message }),
+        (error: Error & { code?: string }) => ({
+          name: error.name,
+          code: error.code,
+          message: error.message,
+        }),
       );
     },
     { probeBaseUrl, persistence: 'required' as const, capabilities: without('opfs') },
   );
+  // `createSandbox`'s refusal of that storage on that composition, class, code and text.
   expect(outcome).toEqual({
-    name: 'TypeError',
-    message:
-      "persistence 'required' needs OPFS storage, which is not in this composition: add the 'opfs' capability",
+    name: 'StorageCapabilityError',
+    code: 'ERR_STORAGE_CAPABILITY',
+    message: "OPFS storage is not in this sandbox: add the 'opfs' capability",
   });
 });
 

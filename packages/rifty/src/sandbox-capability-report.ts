@@ -85,7 +85,7 @@ const ABSENT_ROWS: readonly AbsentRow[] = [
   ['wasi', 'node:wasi', 'wasi'],
   ['zlib', 'node:zlib', 'zlib'],
   ['shell', 'sh', 'sh'],
-  // Until the shell composes without git (ADR-0622): `git` is a command of sh, refused naming it.
+  // Names 'shell', as its call does: git is a command of the shell in this build (until it composes without git, ADR-0622).
   ['git', 'git', 'child_process.spawn.shell-command', 'shell'],
   ['native-twins', 'npm.native-twins', 'twin-catalogue'],
   ['opfs', 'storage.opfs', ''],

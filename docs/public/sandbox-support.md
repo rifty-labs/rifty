@@ -123,12 +123,13 @@ the `wasm` flag. JS eval remains required for the host CJS/REPL path under eithe
 Without `vm` QuickJS never runs: `nonCoiVmEngine: 'quickjs'` makes nothing required. A workload that
 needs WASM for another reason (esbuild-wasm on the frontend-build set) still sets `wasm: true`, and
 WASM stays required for that. Without `opfs` the `opfs` row is `not-applicable` ("OPFS is not used:
-the composition has no 'opfs' capability"), and `persistence: 'required'` throws `TypeError` before
-any probe, as `createSandbox` would refuse that storage with `StorageCapabilityError`. The rows are
+the composition has no 'opfs' capability"), and `persistence: 'required'` throws before any probe
+what `createSandbox` throws for that storage: `StorageCapabilityError` (`ERR_STORAGE_CAPABILITY`). The rows are
 shared: the COI mode reads the same `opfs` row.
 
 On an opened sandbox, `capabilityReport` follows the same list, sent by the owner in its ready
-message: each absent capability's row is `throwing` and names it (`error.capability`); the rows:
+message: each absent capability's row is `throwing` and names it (`error.capability`); the `git`
+row names `shell`, as its call does: git is a command of the shell in this build. The rows:
 [`@riftydev/sdk` README](../../packages/rifty/README.md#capability-report-on-a-no-coi-composition).
 
 SW API presence, private classic/module registration + activation, and actual

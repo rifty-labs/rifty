@@ -32,10 +32,14 @@ export async function checkSandboxSupport(
   if (options.wasm !== undefined && typeof options.wasm !== 'boolean')
     throw new TypeError('wasm must be boolean');
   const opfs = options.capabilities?.includes('opfs') ?? true;
-  // The owner refuses this storage request without the part (`StorageCapabilityError`).
+  // The owner's refusal of this storage, as `createSandbox` gives it (vfs `boot.ts`): no import here.
   if (!opfs && persistence === 'required')
-    throw new TypeError(
-      "persistence 'required' needs OPFS storage, which is not in this composition: add the 'opfs' capability",
+    throw Object.assign(
+      new Error("OPFS storage is not in this sandbox: add the 'opfs' capability"),
+      {
+        name: 'StorageCapabilityError',
+        code: 'ERR_STORAGE_CAPABILITY',
+      },
     );
   const selected = { ...options, persistence };
   const base = new URL(String(options.probeBaseUrl), globalThis.location?.href);
