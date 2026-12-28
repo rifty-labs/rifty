@@ -1,2 +1,0 @@
-- A server listens and closes, and a WebSocket goes out, after the program has put its own `CustomEvent` or `WebSocket` on the global object, as vitest's `environment: 'jsdom'` does.
-- `http.request`, `http.get` and `node:sqlite` take a `URL` of another class (jsdom's), as Node.
