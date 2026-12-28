@@ -17,11 +17,14 @@ Found in the cross-review of PR #1754; the owner realm's part is closed by ADR-0
 no answer (it waits in the first, lands nothing, sees no error; a page busy past the 30 s total bound:
 the Service Worker's relay fails it 30 s in, `child filesystem transport failed (504); mutation outcome
 unknown`), so only a child that does not write keeps serving; a forked one too, its IPC ended at the stop. Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): a child process is not ended at the stop …"
-(`during: { fetched: 'child', bound: 'EADDRINUSE' }`).
+(`during: { fetched: 'child', bound: 'EADDRINUSE' }`). Nor is it only serving: measured in the round-2
+review of PR 1827 (stopResident, ~6 s wait), a child's `fetch` every 100 ms reached another sandbox 56
+times and the outside 56 times past the stop, and its `listen` 3 s in bound a new port.
 
 What would close it: the owner ends its children at the stop, before the barrier, with ADR-0548's
 retention of nested Workers measured by a `page.workers()` row. Kill condition: that row's `during` flips
-to `{ fetched: 'failed', bound: 'bound' }`.
+to `{ fetched: 'failed', bound: 'bound' }`, and a row of a child's requests and `listen` past the stop
+sees none leave and none bind.
 
 ## Challenge
 

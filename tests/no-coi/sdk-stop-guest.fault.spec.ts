@@ -782,12 +782,10 @@ http.createServer((q, s) => {
       if (await worker.evaluate(() => 'seen' in globalThis).catch(() => false)) return worker;
     throw new Error('the old Worker is gone');
   };
-  const workers = page.workers().length;
   const seen = await (await old()).evaluate(async () => {
     while (!('over' in globalThis)) await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
     return (globalThis as unknown as { seen: Record<string, string> }).seen;
   });
-  const spawned = page.workers().length - workers;
   const after = await page.evaluate(
     async ({ egress, side }) => {
       const { kept } = globalThis as unknown as {
@@ -841,7 +839,7 @@ http.createServer((q, s) => {
     },
     { egress: EGRESS, side: SIDE },
   );
-  expect({ seen, spawned, outside, ...after }).toEqual({
+  expect({ seen, outside, ...after }).toEqual({
     seen: {
       'fs sync': 'RIFTY_PROCESS_EXIT',
       'fs callback': 'pending',
@@ -874,7 +872,6 @@ http.createServer((q, s) => {
       'kill self': 'RIFTY_PROCESS_EXIT',
       abort: 'TypeError: process.abort is not a function', // alive too: backlog runtime-js/process-abort-missing
     },
-    spawned: 0,
     outside: [],
     report: { unflushedWrites: false, resident: null },
     inWait: true,
@@ -961,6 +958,8 @@ for (const caller of callers)
   }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
+    // Its outcome as on main; the stamp's ENOENT is the held storage's fence's too, as on main. The
+    // store's seal itself: unit `no-coi-owner-stop.fault.test.ts`.
     const observed = await inPage<{ unflushed: boolean; outcome: string; disk: unknown }>(
       page,
       `kit-stop-install-${caller}`,

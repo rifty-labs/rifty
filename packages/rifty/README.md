@@ -688,8 +688,9 @@ process killed by a signal. From then on it writes nothing (a write in progress 
 call does not return), serves no other realm of the origin, frees its ports, ends its open connections
 (a request it accepted, its own upload), binds and sends nothing, and prints nothing; its child
 processes hear its end as a killed parent's (their input ends, one IPC `disconnect`); a call still pending rejects with `WorkerTerminated`, never with a result its
-end made. Its child processes are not ended until the Worker is: a child's server still answers
-other realms during the wait (backlog `flush-wait-serves-sibling-realms`); a child's write past
+end made. Its child processes are not ended until the Worker is: during the wait a child still
+serves, sends and binds (its server answers other realms, its requests go out, a new `listen`
+holds its port; backlog `flush-wait-serves-sibling-realms`); a child's write past
 the stop waits, unanswered, until the Worker ends (a page busy past the 30 s total bound: it fails
 30 s in, `child filesystem transport failed (504)`), and lands nothing.
 

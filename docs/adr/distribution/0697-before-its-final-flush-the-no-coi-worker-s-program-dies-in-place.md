@@ -59,9 +59,9 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 ## Consequences
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
-- Child-process realms are not ended at the stop: their servers answer the origin's other realms until
-  terminate (declared row; backlog `flush-wait-serves-sibling-realms`, narrowed), a forked one's too (its
-  IPC ended, its server holds it). Their writes land nothing past it.
+- Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
+  send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
+  one too (its IPC ended, its server holds it). Their writes land nothing past it.
 - A guest's loop of host promises (digests back to back) holds the stop's message until it yields: the stop
   is when the Worker takes it; what ran before it is flushed.
 - The owner's hooks are close, abort and end calls that do not throw; the net's end runs before
