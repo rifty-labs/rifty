@@ -26,7 +26,6 @@ P = `tools/node-parity-runner/cases`, B = `tests/browser-unit`, N = `tests/no-co
 | row | window | measured |
 |---|---|---|
 | P/`http/socket-bytes`:152 | `setTimeout(40)` over a `connect` | the same load: 6 red of 59; Node's `'timeout'` is ahead of `'connect'` |
-| `tests/integration/browser-stream-objects`, "socket edges", `server/send/*/finish:*:timer` | a timer of 0 against the peer's FIN | red 2 times beside a full run, 0 of 10 at that load. Node gives two orders (238 and 2 of 240): a cell is dropped when two Node runs differ, and reds when both gave the rare one |
 | P/`http/server-whole-reply-unended`, "a file" | the file's `end()` against the client that leaves | Node alone, 10 at once: `finish, close` 110, `close` 10 of 120; red once in a full run, 0 of 5 alone |
 | P/`crypto/password-hashing`:68 | 200 ms over scrypt's ~21 ms | Node red at /10; the case takes ~500 ms of the 1000 ms drain cap |
 | P/`http/client-pipeline-closed-response`:23 | | rifty red at /20 |
