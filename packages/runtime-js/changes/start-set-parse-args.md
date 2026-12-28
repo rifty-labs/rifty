@@ -1,0 +1,3 @@
+- `util.parseArgs`, `perf_hooks.createHistogram` and `monitorEventLoopDelay` are in `node-members.js` (18 KB gzipped), read by the first call of one: the start bundle is 5 KB gzipped smaller. A call whose file is missing throws, naming it and its URL.
+- A program that replaced built-ins (`Object.defineProperty`, the arrays' iterator) before its first `util.toUSVString`, `util.diff` or other call that opens `node-members.js` no longer fails with "could not load node-members.js"; some of these calls (`getSystemErrorName`, `require('cluster')`, `tls.checkServerIdentity`, `util._extend`) still need them.
+- The functions and classes of `node-members.js` (`MIMEType`, `diff`, `checkServerIdentity`) keep Node's names when a host's bundler minifies the file.
