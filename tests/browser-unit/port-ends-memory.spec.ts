@@ -25,10 +25,11 @@ parentPort.on('message', ({ port, back }) => {
   port.on('close', () => {});
 });\`;
 // \\\`deref\\\` keeps its buffer until the job ends: the collector gets a job of its own.
+// It has no stack to scan there: \\\`gc()\\\` alone takes a stale word on it for a reference.
 const few = async (name) => {
   for (let i = 0; i < 5; i++) {
     await new Promise((done) => setTimeout(done, 20));
-    globalThis.gc();
+    await globalThis.gc({ type: 'major', execution: 'async' });
     await new Promise((done) => setTimeout(done, 0));
   }
   const left = words.filter((one) => one.deref()).length;
@@ -125,12 +126,12 @@ const turn = (ms) => new Promise((done) => setTimeout(done, ms));
     port1.close();
     await once(port1, 'close');
   }
-  // With no stack to scan: a stale word on it keeps what a synchronous collection finds there.
   for (let i = 0; i < 3; i++) {
     await turn(20);
     await globalThis.gc({ type: 'major', execution: 'async' });
   }
-  console.log(words.length, 'pairs,', words.filter((one) => one.deref()).length, 'left');
+  const left = words.filter((one) => one.deref()).length;
+  console.log(\`\${words.length} pairs, \${left} left\`);
   Atomics.store(gate, 0, 1);
   Atomics.notify(gate, 0);
   await thread.terminate();
