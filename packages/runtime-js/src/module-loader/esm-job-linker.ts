@@ -54,7 +54,7 @@ export function collectLinkedJobs(
   out: EsmJob[],
   onCjs?: (file: ResolvedModule) => void,
 ): void {
-  if (seen.has(job)) return;
+  if (seen.has(job) || deps.linked?.(job)) return;
   seen.add(job);
   out.push(job);
   for (const dependency of job.prepared?.dependencies ?? []) {
@@ -149,7 +149,7 @@ function resolveLinkedExport(
 
 /** Every name a module asks of another, its dependencies' first: whose failure V8 tells. */
 function checkNames(job: EsmJob, root: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJob>): void {
-  if (seen.has(job)) return;
+  if (seen.has(job) || deps.linked?.(job)) return;
   seen.add(job);
   const { prepared } = job;
   if (!prepared) return;
@@ -213,7 +213,9 @@ function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
       if (!own || !linked) continue;
       for (const specifier of linked.starSpecifiers) {
         const child = linkedDependencyJob(job, specifier, deps);
-        let childNames: ReadonlySet<string> | undefined = child ? candidates.get(child) : undefined;
+        let childNames: ReadonlySet<string> | undefined = child
+          ? (candidates.get(child) ?? new Set(Object.getOwnPropertyNames(child.record.slots)))
+          : undefined;
         if (!childNames) {
           const dependency = preparedDependency(job, specifier);
           if (!dependency || dependency.resolved.kind === 'esm') continue;

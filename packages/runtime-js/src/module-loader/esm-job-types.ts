@@ -14,6 +14,8 @@ export interface EsmLoaderDeps {
   /** Node `import.meta.main`: whether `id` is the process's entry module. */
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
+  /** Linked and instantiated before with all it imports: no new graph over it walks it again (`vm.Module`). */
+  linked?(job: EsmJob): boolean;
   readonly resolver: Resolver;
   loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string>;

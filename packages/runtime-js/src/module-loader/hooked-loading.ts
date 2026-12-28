@@ -182,7 +182,7 @@ function underConditions<T>(given: unknown, route: 'import' | 'require', run: ()
       given,
       'expected an array',
     );
-  return withConditions(given as readonly string[], run);
+  return withConditions([...(given as readonly string[]), 'default'], run);
 }
 
 const parseUrl = (text: string, base?: string): URL | undefined => {

@@ -296,7 +296,6 @@ describe('node:module', () => {
         rows.push(gap(() => module.require('fs')), module.require('node:fs') === require('fs'));
         delete M._cache.fs;
         rows.push(
-          gap(() => M._resolveFilename('cond', module, false, { conditions: new Set(['custom']) })),
           gap(() => M.prototype._compile.call({}, 'module.exports = 1', '/app/x.js')),
         );
         // Node: ERR_INVALID_ARG_TYPE for a module made before Module.prototype was replaced.
@@ -320,7 +319,6 @@ describe('node:module', () => {
       resolve,
       gap('_cache'),
       true,
-      gap('_resolveFilename.options'),
       gap('prototype._compile'),
       gap('prototype._compile'),
     ]);

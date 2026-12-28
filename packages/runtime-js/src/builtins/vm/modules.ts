@@ -93,7 +93,6 @@ function syntheticWrap(url: string, names: readonly string[], evaluate: () => vo
     explicitNames: new Set(names),
     localExports: names.map((name) => ({ local: name, exported: name })),
     importBindings: [],
-    importRequirements: [],
     namedReexports: [],
     namespaceReexports: [],
     starSpecifiers: [],

@@ -19,11 +19,14 @@ import { requireEsm } from './esm-job.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import {
   baseDirectories,
+  conditionsOf,
   isLookedUpBesideParent,
   lookupOf,
+  pathsOf,
   resolvedId,
 } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
+import { withConditions } from './resolver-profile.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
 
 const { ReflectApply } = primordials;
@@ -159,11 +162,17 @@ function ownFile(own: unknown): string | undefined {
  * `options.paths` replaces the parent for a relative or bare request.
  */
 function resolveModuleFilename(
-  { resolver, vfs }: LoaderModuleSeams,
+  seams: LoaderModuleSeams,
   request: string,
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
+  const { resolver, vfs } = seams;
+  const conditions = conditionsOf(options);
+  if (conditions)
+    return withConditions(conditions, () =>
+      resolveModuleFilename(seams, request, parent, pathsOf(options)),
+    );
   const lookup = lookupOf(request, options);
   const own = dataFilename(parent);
   if (own === GETTER || (own != null && typeof own !== 'string')) {

@@ -30,8 +30,11 @@ const records = new Map<string, WeakRef<ModuleRecord>>();
 const gone = new FinalizationRegistry<string>((id) => records.delete(id));
 let made = 0;
 
+const instantiated = new WeakSet<EsmJob>();
+
 /** All the graph asks of a loader once its modules are prepared; nothing here resolves or loads. */
 const deps = {
+  linked: (job: EsmJob) => instantiated.has(job),
   registry: { get: (id: string) => records.get(id)?.deref() },
 } as unknown as EsmLoaderDeps;
 
@@ -40,8 +43,8 @@ export class ModuleWrap {
   readonly requests: readonly ModuleRequest[];
   readonly hasTopLevelAwait: boolean;
   readonly #job: EsmJob;
-  #instantiated = false;
   #linked: readonly ModuleWrap[] | undefined;
+  #async: boolean | undefined;
   #evaluation: Promise<undefined> | undefined;
 
   constructor(
@@ -68,7 +71,7 @@ export class ModuleWrap {
 
   get status(): ModuleStatus {
     const { phase, cycleRoot } = this.#job;
-    if (phase === 'prepared') return this.#instantiated ? 'linked' : 'unlinked';
+    if (phase === 'prepared') return instantiated.has(this.#job) ? 'linked' : 'unlinked';
     if (phase === 'errored' || cycleRoot?.phase === 'errored') return 'errored';
     // Its cycle is open: V8 is in the synchronous part of the evaluation.
     return cycleRoot ? 'evaluated' : 'evaluating';
@@ -83,7 +86,10 @@ export class ModuleWrap {
   }
 
   get hasAsyncGraph(): boolean {
-    return [...this.#graph()].some(({ hasTopLevelAwait }) => hasTopLevelAwait);
+    this.#async ??= [...this.#graph((module) => module.#async === false)].some(
+      (module) => module.#async ?? module.hasTopLevelAwait,
+    );
+    return this.#async;
   }
 
   /** `modules` in the order of `requests`. */
@@ -98,17 +104,27 @@ export class ModuleWrap {
     };
   }
 
-  #graph(seen = new Set<ModuleWrap>()): ReadonlySet<ModuleWrap> {
-    if (seen.has(this)) return seen;
-    seen.add(this);
-    for (const module of this.#linked ?? []) module.#graph(seen);
+  /** This module and what it imports, in the order V8 meets them, none past one that is `done`. */
+  #graph(done: (module: ModuleWrap) => boolean): ReadonlySet<ModuleWrap> {
+    const seen = new Set<ModuleWrap>();
+    const next: ModuleWrap[] = [this];
+    for (let module = next.pop(); module; module = next.pop()) {
+      if (seen.has(module) || done(module)) continue;
+      seen.add(module);
+      for (const child of [...(module.#linked ?? [])].reverse()) next.push(child);
+    }
     return seen;
+  }
+
+  /** Not instantiated yet. */
+  get #open(): ReadonlySet<ModuleWrap> {
+    return this.#graph((module) => instantiated.has(module.#job));
   }
 
   /** What keeps the graph from being linked, in V8's words. */
   notLinked(): string | undefined {
     if (!this.#linked) return 'module is not linked';
-    for (const module of this.#graph()) {
+    for (const module of this.#open) {
       const [request] = module.requests;
       if (!module.#linked && request)
         return `request for '${request.specifier}' can not be resolved on module '${module.url}' that is not linked`;
@@ -124,7 +140,7 @@ export class ModuleWrap {
       // No code frame on it here, as Node.
       throw error instanceof SyntaxError ? new SyntaxError(error.message) : error;
     }
-    for (const module of this.#graph()) module.#instantiated = true;
+    for (const module of this.#open) instantiated.add(module.#job);
   }
 
   /** A graph with no top-level `await` has run when this returns. */

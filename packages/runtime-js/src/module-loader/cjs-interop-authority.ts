@@ -156,8 +156,9 @@ export function createCjsInteropAuthority(options: {
       const node24 = NODE_NAMES[resolved.id];
       const linked = new Set<string>();
       for (let i = 0; node24 && i < node24.length; i++) linked.add(node24[i] as string);
-      // `process`'s names follow how it was started (IPC); a module of the host's own has no row.
-      const all = !node24 || resolved.id === 'node:process';
+      // `process`'s and `vm`'s names follow how the program was started (IPC, `--experimental-vm-modules`);
+      // a module of the host's own has no row.
+      const all = !node24 || resolved.id === 'node:process' || resolved.id === 'node:vm';
       for (const name of Object.keys(loadBuiltin(resolved.id)))
         if (all || linked.has(name)) names.add(name);
       for (const name of linked) names.add(name);

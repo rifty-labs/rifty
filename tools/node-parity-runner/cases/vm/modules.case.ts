@@ -279,6 +279,27 @@ const graph = async (files) => {
     y.setExport('n', 2);
     return m.namespace.read().join();
   });
+  // Over a part linked before: its names, stars, ambiguous and missing ones.
+  await row('linked before', async () => {
+    const a = ready('export let n = 1; export const both = "a"; export const add = () => ++n; export default 5');
+    const b = ready('export const both = "b"; export const own = 2');
+    const mid = ready('export * from "a"; export * from "b"; export const top = 3', {}, [a, b]);
+    await mid.evaluate();
+    const m = ready('import { add, n } from "mid"; add(); out.push(n); export * from "mid"; export * as mid from "mid"', {}, [mid, mid]);
+    await m.evaluate();
+    return [context.out.splice(0), Object.keys(m.namespace), Object.keys(m.namespace.mid), m.namespace.n, 'both' in m.namespace, m.hasAsyncGraph()];
+  });
+  for (const name of ['both', 'zz', 'default as d'])
+    await row(name + ' of a part linked before', async () => {
+      const [a, b] = [ready('export const both = 1; export default 1'), ready('export const both = 2')];
+      const mid = ready('export * from "a"; export * from "b"', {}, [a, b]);
+      return ready('import { ' + name + ' } from "mid"', { identifier: 'main' }, [mid]).status;
+    });
+  await row('hasAsyncGraph over a part linked before', async () => {
+    const a = ready('await 1');
+    const b = ready('import "a"', {}, [a]);
+    return [b.hasAsyncGraph(), ready('import "b"', {}, [b]).hasAsyncGraph(), ready('import "c"', {}, [ready('')]).hasAsyncGraph()];
+  });
   await row('inspect', () => util.inspect(new S('1', { context: vm.createContext({ a: 1 }), identifier: 'i' })));
   await row('this', () => Object.getOwnPropertyDescriptor(M.prototype, 'status').get.call({}));
   await row('cached data of an evaluated one', async () => { const m = ready('1'); await m.evaluate(); m.createCachedData(); });

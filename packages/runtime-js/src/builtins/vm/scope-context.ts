@@ -8,7 +8,7 @@
 
 import { asyncContext } from '@riftydev/io/internal';
 import { restoreMessage } from '../../internal/error-stack-hook.ts';
-import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
 import { unknownSyntax } from './context-syntax.ts';
@@ -22,7 +22,7 @@ import {
 } from './scope-realm.ts';
 import type { ContextCodeGeneration } from './types.ts';
 
-const { defineProperty, getOwnPropertyDescriptor, isExtensible } = Object;
+const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf, isExtensible } = Object;
 const { deleteProperty, ownKeys, set } = Reflect;
 const define = Reflect.defineProperty;
 
@@ -270,8 +270,14 @@ export class ScopeContext {
           (inner === sandbox || typeof value !== 'function') &&
           !(name in lexicals) &&
           !(name in global)
-        )
-          throw thrownBy(notDefined(name), helper);
+        ) {
+          // Node takes any name for one a proxy has, and V8 looks once it is written.
+          const proxied = hasProxy(sandbox);
+          if (proxied) set(sandbox, name, value);
+          if (!proxied || !getOwnPropertyDescriptor(sandbox, name))
+            throw thrownBy(notDefined(name), helper);
+          return value;
+        }
         if (!context.#assign(name, value, helper)) {
           if (inner === sandbox) throw thrownBy(refusedWrite(inner, name), helper);
           throw thrownBy(
@@ -357,6 +363,14 @@ export class ScopeContext {
       },
     };
   }
+}
+
+/** `object`, or what it inherits from, is a program's `Proxy`. */
+function hasProxy(object: object): boolean {
+  const identity = installedProxyIdentity();
+  for (let at: object | null = object; identity && at; at = getPrototypeOf(at))
+    if (identity.isProxy(at)) return true;
+  return false;
 }
 
 /** V8's error of a write it refuses in strict code, as this module is. */

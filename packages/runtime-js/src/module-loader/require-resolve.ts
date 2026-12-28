@@ -1,10 +1,10 @@
-import { NotImplementedError } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin, nodeModulePaths } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
 import type { CjsModule } from './registry.ts';
+import { type Conditions, withConditions } from './resolver-profile.ts';
 import { type Resolver, isRelativeSpecifier } from './resolver.ts';
 
 const ArrayIsArray = Array.isArray;
@@ -37,6 +37,8 @@ export function createRequireResolve(
     validators.validateString(request, 'request');
     if (hooked.active) return hooked.resolveFilename(request, parent, from, options);
     if (isLoaderBuiltin(request)) return request;
+    const conditions = conditionsOf(options);
+    if (conditions) return withConditions(conditions, () => resolve(request, pathsOf(options)));
     return resolvedId(resolver, request, from, lookupOf(request, options));
   }
   function paths(request: string): string[] | null {
@@ -69,19 +71,35 @@ export function isLookedUpBesideParent(request: string): boolean {
   return request[0] === '.' && (request.length === 1 || request[1] === '.' || request[1] === '/');
 }
 
+interface ResolveFilenameOptions {
+  readonly paths?: unknown;
+  readonly conditions?: unknown;
+}
+
+/** `options.conditions`, a `Set` in place of Node's own list; read as Node reads it, `default` aside. */
+export function conditionsOf(options: unknown): Conditions | undefined {
+  const given = (options as ResolveFilenameOptions | null | undefined)?.conditions;
+  if (!given) return undefined;
+  const conditions = given as { has(name: string): unknown };
+  return {
+    includes(name) {
+      if (name === 'default') return true;
+      if (typeof conditions.has !== 'function')
+        throw new TypeError('conditions.has is not a function');
+      return Boolean(conditions.has(name));
+    },
+  };
+}
+
+export const pathsOf = (options: unknown) => ({ paths: (options as ResolveFilenameOptions).paths });
+
 /**
  * The `options` of `require.resolve` / `Module._resolveFilename`: the directories to search
  * instead of the parent's (`ResolveOptions.lookup`), or undefined for the parent's own.
  * `options.paths` is read as often as Node reads it.
  */
 export function lookupOf(request: string, options: unknown): Iterable<string> | undefined {
-  const given = options as { readonly paths?: unknown; readonly conditions?: unknown } | null;
-  if (given?.conditions) {
-    throw new NotImplementedError(
-      'module._resolveFilename.options',
-      'options.conditions is not read: rifty resolves with its own conditions',
-    );
-  }
+  const given = options as ResolveFilenameOptions | null;
   if (typeof given !== 'object' || given === null) return undefined;
   if (!ArrayIsArray(given.paths)) {
     const { paths } = given;
