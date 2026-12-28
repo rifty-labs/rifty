@@ -11,6 +11,7 @@ import {
 
 const API = 3001;
 const PAGE = 5173;
+const THIRD = 6173;
 const HTTP = "import http from 'node:http';\n";
 const pageServer = `const page = http.createServer((_, res) => {
   res.setHeader('content-type', 'text/html');
@@ -153,9 +154,9 @@ ${api('{}', "parent.kill('SIGKILL')")}`,
   await expect(lists).toHaveText(`[][${API}][${API},${PAGE}][${API}]`);
 });
 
-// The program's own `exit` event may come before the kernel hears of that end.
+// The program's own `exit` event may come before the kernel hears of that end; `third` is started after both.
 for (const [who, next] of [
-  ['another child', "spawn('node', ['page.js', 'second'], { stdio: 'inherit' })"],
+  ['another child', "serve('second', 5173)"],
   ['the program itself', "http.createServer((_, res) => res.end('second')).listen(5173)"],
 ] as const)
   test(`a port that ${who} opens in the exit event of its last server stays listed`, async ({
@@ -163,22 +164,27 @@ for (const [who, next] of [
   }) => {
     await boot(page, {
       '/server.js': `${HTTP}import { spawn } from 'node:child_process';
-const first = spawn('node', ['page.js', 'first'], { stdio: 'inherit' });
+const serve = (...args) => spawn('node', ['page.js', ...args], { stdio: 'inherit' });
+const first = serve('first', ${PAGE});
 first.on('exit', () => { ${next}; });
+first.on('close', () => setImmediate(serve, 'third', ${THIRD}));
 ${api('{}', 'first.kill()')}`,
-      '/page.js': `${HTTP}http.createServer((_, res) => res.end(process.argv[2])).listen(${PAGE});`,
+      '/page.js': `${HTTP}const [text, port] = process.argv.slice(2);
+http.createServer((_, res) => res.end(text)).listen(Number(port));`,
     });
     await showLists(page);
-    const lists = page.locator('#lists');
-    const both = new RegExp(`\\[(${API},${PAGE}|${PAGE},${API})\\]$`);
-    await expect(lists).toHaveText(both);
+    const listed = async () => {
+      const last = (await page.locator('#lists').textContent())?.match(/\[([\d,]*)\]$/)?.[1];
+      return last?.split(',').map(Number).sort();
+    };
+    await expect.poll(listed).toEqual([API, PAGE]);
     await page.evaluate(async (url) => void (await fetch(url)), `/preview/${API}/close`);
-    const answer = () =>
-      page.evaluate(async (url) => (await fetch(url)).text(), `/preview/${PAGE}/`);
-    await expect.poll(answer).toBe('second');
-    await page.waitForTimeout(500); // A late end of the first would take the port now.
-    await expect(lists).toHaveText(both);
-    expect(await answer()).toBe('second');
+    await expect.poll(listed).toEqual([API, PAGE, THIRD]);
+    const answer = await page.evaluate(
+      async (url) => (await fetch(url)).text(),
+      `/preview/${PAGE}/`,
+    );
+    expect(answer).toBe('second');
   });
 
 test('a server nodemon starts again on another port leaves nothing of its first', async ({

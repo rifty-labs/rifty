@@ -135,10 +135,10 @@ test.describe('the preview panel of a program with several servers', () => {
     await start(page, 'page,api');
     await expect(heading(page)).toHaveText('page');
     await shown(page).selectOption(String(API));
-    const answered = page.waitForResponse(`**/preview/${SECOND}/`);
     await open(page, PAGE, 'second');
-    await answered;
-    await page.waitForTimeout(300); // The panel reads the answer.
+    await expect(log(page)).toContainText('second answered');
+    // Asked after the panel, so answered after it.
+    await page.evaluate(async (url) => (await fetch(url)).text(), `/preview/${SECOND}/`);
     await expect(shown(page).locator('option')).toHaveCount(3);
     await expect(shown(page)).toHaveValue(String(API));
   });
