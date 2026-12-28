@@ -105,12 +105,13 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var eventPrefix = ${JSON.stringify(eventPrefix)};
   var openFlag = ${JSON.stringify(openFlag)};
   var lastMessageFlag = ${JSON.stringify(lastMessageFlag)};
+  var notMade = "Failed to construct 'WebSocket': The ";
   function toWsUrl(raw) {
     var url;
     try {
       url = new URL(String(raw), baseUrl());
     } catch (_) {
-      throw makeDomException("Failed to construct 'WebSocket': The URL '" + raw + "' is invalid.", 'SyntaxError');
+      throw makeDomException(notMade + "URL '" + raw + "' is invalid.", 'SyntaxError');
     }
     if (url.protocol === 'http:') url.protocol = 'ws:';
     if (url.protocol === 'https:') url.protocol = 'wss:';
@@ -205,10 +206,10 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     var seen = Object.create(null);
     function add(protocol) {
       if (typeof protocol !== 'string' || !isValidProtocolToken(protocol)) {
-        throw makeDomException("Failed to construct 'WebSocket': The subprotocol '" + String(protocol) + "' is invalid.", 'SyntaxError');
+        throw makeDomException(notMade + "subprotocol '" + String(protocol) + "' is invalid.", 'SyntaxError');
       }
       if (seen[protocol]) {
-        throw makeDomException("Failed to construct 'WebSocket': The subprotocol '" + protocol + "' is duplicated.", 'SyntaxError');
+        throw makeDomException(notMade + "subprotocol '" + protocol + "' is duplicated.", 'SyntaxError');
       }
       seen[protocol] = true;
       return protocol;
@@ -323,6 +324,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       scope.dispatchEvent(new CustomEvent(eventName, { detail: detail }));
     } catch (_) {}
   }
+  var states = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 };
   class RiftyBridgeWebSocket extends EventTarget {
     constructor(rawUrl, protocols) {
       super();
@@ -340,10 +342,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.extensions = '';
       this.binaryType = 'blob';
       this.bufferedAmount = 0;
-      this.CONNECTING = RiftyBridgeWebSocket.CONNECTING;
-      this.OPEN = RiftyBridgeWebSocket.OPEN;
-      this.CLOSING = RiftyBridgeWebSocket.CLOSING;
-      this.CLOSED = RiftyBridgeWebSocket.CLOSED;
+      Object.assign(this, states);
       this.readyState = RiftyBridgeWebSocket.CONNECTING;
       this.onopen = null;
       this.onmessage = null;
@@ -529,10 +528,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__sendPumping = false;
     }
   }
-  RiftyBridgeWebSocket.CONNECTING = NativeWebSocket ? NativeWebSocket.CONNECTING : 0;
-  RiftyBridgeWebSocket.OPEN = NativeWebSocket ? NativeWebSocket.OPEN : 1;
-  RiftyBridgeWebSocket.CLOSING = NativeWebSocket ? NativeWebSocket.CLOSING : 2;
-  RiftyBridgeWebSocket.CLOSED = NativeWebSocket ? NativeWebSocket.CLOSED : 3;
+  Object.assign(RiftyBridgeWebSocket, states);
   give('WebSocket', RiftyBridgeWebSocket);
 
   // A Worker made from a blob whose text names WebSocket runs this first (Vite waits for its server in
@@ -608,8 +604,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   try { blobWorkers = scope.parent !== scope && scope.parent.__riftyBlobWorkers; } catch (_) {}
   if (!blobWorkers || blobWorkers.port !== previewPort) blobWorkers = {
     port: previewPort,
-    // The Service Worker asks whose a Worker is (preview-address-script.ts).
-    started: new Set(),
     withBridge: withBridge,
     drop: function (url) {
       ['classic', 'module'].forEach(function (kind) {
@@ -627,7 +621,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         var url = scope.TrustedScriptURL && args[0] instanceof scope.TrustedScriptURL ? '' : String(args[0]).trim();
         if (/^blob:/i.test(url)) {
           args[0] = blobWorkers.withBridge(url, args[1] && args[1].type === 'module' ? 'module' : 'classic');
-          blobWorkers.started.add(args[0].split('#')[0]);
+          // The Service Worker asks whose a Worker is (preview-address-script.ts), also long after its address
+          // was revoked, and nobody tells when it ends: 65 characters a Worker, until the page goes.
+          blobWorkers[args[0].split('#')[0]] = 1;
         }
         return Reflect.construct(target, args, newTarget);
       }
