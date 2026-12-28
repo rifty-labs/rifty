@@ -89,16 +89,18 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
   const blank = await openBy(frame, '');
   expect(await look(blank), 'a blank window').toBe(NONE);
   await blank.close();
-  // Chromium keeps the blank `Window` for the page that comes. By then the page that opened it is gone, and
+  // Chromium keeps the blank `Window` for the page that comes. By then the page that opened it has gone, and
   // the script has to find the getter there all the same, or a window this page opens is the host's.
+  // Playwright tells of the window once its page is answered.
   const opening = page.context().waitForEvent('page');
   await frame.evaluate(async () => {
     window.open('/held', 'held');
     window.open('', 'held');
     await fetch('/arrived');
   });
+  await frame.goto(new URL('/left', page.url()).href);
+  await frame.evaluate(() => fetch('/release'));
   const first = await opening;
-  await (await openFrame(page, `${url}left`, 'program')).evaluate(() => fetch('/release'));
   await shows(first, '/held');
   const second = await openBy(first, '/second');
   await shows(second, '/second');
