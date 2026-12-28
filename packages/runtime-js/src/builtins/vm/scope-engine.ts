@@ -273,7 +273,12 @@ export const scopeEngine: HostVmEngine = {
     return execute(compiled(script.code, script), contextOf(context), false, importer(script));
   },
   compileFunction(given, names, options, mainLoader, caller, contextEngine) {
-    const { code, params, context, script } = readArguments(given, names, options, mainLoader);
+    const { code, params, context, cache, script } = readArguments(
+      given,
+      names,
+      options,
+      mainLoader,
+    );
     if (context && contextEngine().name !== 'host')
       throw new NotImplementedError('vm.compileFunction.parsingContext');
     maskContextText(originalText);
@@ -282,7 +287,7 @@ export const scopeEngine: HostVmEngine = {
       const made = context
         ? execute(compiled(code, script, params), contextOf(context), false, importModule)
         : compileInMain(code, params, script, importModule);
-      script.referrer = made as (...args: unknown[]) => unknown;
+      script.referrer = Object.assign(made as (...args: unknown[]) => unknown, cache);
       return script.referrer as (...args: unknown[]) => unknown;
     } catch (error) {
       throw unknownBody(code, params, error, script, caller);

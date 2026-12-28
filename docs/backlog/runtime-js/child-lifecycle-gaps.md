@@ -64,6 +64,31 @@ inside the `exit` listener: here `cb` gets `ERR_STREAM_DESTROYED`, Node does not
 A `fork` that cannot start: `error`, `disconnect`, `close` as in Node, but `connected` is already false in
 the `error` listener (Node: true).
 
+2026-12-28, Chromium COI Workbench, after the exit status change. Run
+`fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.
+Record `exitCode/signalCode` in stdin's `end()`, `_destroy()` and `'close'`, and in
+the child's `'exit'`. Worker `_signalEof()` calls `end()` before IPC delivers exit.
+All three stdin observations see null/null, then exit sees 0/null (20/20).
+`spawn('node', ['ok.cjs'])` sees null/null only at `end()` (20/20).
+Node v24.16.0 calls no `end()` and shows 0/null at destruction, exit and stdin close
+for both (20/20 each). Recheck execaNode when [spawn accepts IPC on fd 3](spawn-ipc-stdio-slot.md).
+Separate case on both hosts (20/20): child closes fd 0, writes a ready byte and
+waits for IPC. Parent writes one byte on ready and signals the child in the write
+callback. EPIPE and stdin close see null/null before the child exits.
+
+2026-12-28, Chromium SDK without COI, before and after the exit status change.
+`execa('node', ['-e', 'setInterval(()=>{},1000)'], {timeout: 200})` rejects with
+`signal: 'SIGTERM', timedOut: false` in 5.1.1 and 8.0.1. Node v24.16.0 and COI
+report the same signal with `timedOut: true`, as do 9.6.1 and 10.2.1 on both hosts.
+5 and 8 pass the timeout to `spawn`, then arm their own timer (`lib/kill.js`).
+Trace `child.kill` calls and `exit` (5/5 per version and host). Node and COI:
+spawn timer kills, execa timer kills and rejects, then exit. Without COI:
+spawn timer kills, returns, microtask, exit, rejection with `timedOut: false`.
+The no-COI Worker uses a same-realm process handle. Signal and exit delivery
+run as microtasks (`ChildProcess.kill`, `deferTask`), before the second timer.
+The exit promise's `finally` clears that timer. With only an external timer
+calling `kill()` then settling its promise, it beats exit on all three hosts (5/5).
+
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 
 - Abort a fork with no error listener or a throwing one inside an exit hook.

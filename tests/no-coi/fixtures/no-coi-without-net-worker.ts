@@ -1,11 +1,17 @@
 /// <reference lib="webworker" />
 /**
- * The no-COI toolchain whose child entry leaves out `@riftydev/net`'s builtins (ADR-0621): the
- * child lists `netAbsent` in place of `netBuiltins` (`no-coi-without-net-child.ts`). The owner, the
- * stock one, composes everything. No public composition API yet (map item 7).
+ * The no-COI toolchain composed without `@riftydev/net` (ADR-0621, ADR-0622): the stock owner's
+ * parts, its list less 'net'; the program and the child list `netAbsent` in place of `netBuiltins`
+ * and none of net's parts (`no-coi-without-net-program.ts`, `-child.ts`).
  */
-export {};
+import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+
 declare const self: DedicatedWorkerGlobalScope;
 
-if (self.name === 'rifty-no-coi-node-child/v1') await import('./no-coi-without-net-child.ts');
-else await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+if (self.name === 'rifty-no-coi-node-child/v1')
+  (await import('./no-coi-without-net-child.ts')).start();
+else
+  await startStockOwnerWithout('net', {
+    program: () => import('./no-coi-without-net-program.ts'),
+    childEntry: () => import('./no-coi-without-net-child.ts'),
+  });
