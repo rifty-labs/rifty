@@ -46,8 +46,13 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    11,
-    'The guest’s own `queueMicrotask`, wrapped to keep its frame, and its slot’s name; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, of the frame a caught throw left, the job before the one that adopts a returned promise and the one after (no guest callback)',
+    10,
+    'The guest’s own `queueMicrotask`, wrapped to keep its frame; the capture rifty’s own calls use, the end of a frame set in a run nothing carries, of the frame a caught throw left, the job before the one that adopts a returned promise and the one after (no guest callback)',
+  ],
+  [
+    'packages/io/src/util/async-context-end.ts',
+    1,
+    'the slot’s name of the guest’s own `queueMicrotask`',
   ],
   [
     'packages/io/src/util/async-context-rejections.ts',

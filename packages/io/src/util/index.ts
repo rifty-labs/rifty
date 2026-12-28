@@ -46,3 +46,5 @@ export {
   nativeViewBytes,
 } from './view-bytes.ts';
 export * from './async-context.ts';
+export * from './async-context-domains.ts';
+export * from './async-context-end.ts';

@@ -9,31 +9,8 @@ import {
   told,
 } from './async-context-rejections.ts';
 
+import type { DomainRuns } from './async-context-domains.ts';
 export { enqueueMicrotask };
-
-export interface DomainRuns {
-  /** `runInFrame` that enters the frame's domain too. */
-  readonly run: typeof runInFrame;
-  /** `enterFrame`'s: a store changed, the domain did not. */
-  readonly put: (frame: object | null) => void;
-  /** A `queueMicrotask` callback in the frame of now: a job of its own, over before its error is reported. */
-  readonly microtask: (callback: Callback) => Callback;
-  /** What `AsyncResource` calls of Node's `internal/async_hooks`. */
-  readonly hook: DomainHook;
-}
-/** The callbacks `lib/domain.js` gave `createHook`. */
-export interface DomainCallbacks {
-  init(asyncId: number, type: string, triggerAsyncId: number, resource: object): void;
-  before(asyncId: number): void;
-  after(asyncId: number): void;
-  destroy(asyncId: number): void;
-}
-export interface DomainHook extends DomainCallbacks {
-  /** Always `true`: a hook listens. */
-  on(): boolean;
-  /** `destroy(asyncId)` once `resource` is collected. */
-  register(resource: object, asyncId: number): void;
-}
 
 /**
  * The realm's async context frame: rifty's stand-in for V8's continuation-preserved embedder data.
@@ -86,10 +63,6 @@ const {
 const SymbolAsyncIterator = primordials.SymbolAsyncIterator as symbol;
 const SymbolIterator = primordials.SymbolIterator as symbol;
 const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
-const getOwnPropertyDescriptor =
-  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
-const reflectDefineProperty = primordials.ReflectDefineProperty as typeof Reflect.defineProperty;
-const reflectDeleteProperty = primordials.ReflectDeleteProperty as typeof Reflect.deleteProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
@@ -654,50 +627,7 @@ function carriedThen(then: Callback): Callback {
 }
 
 const asyncGenerator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
-/** What `activateAsyncContext` wraps. */
-const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
-  { target: NativePromise.prototype, name: 'then' },
-  { target: NativePromise, name: 'resolve' },
-  { target: NativePromise, name: 'reject' },
-  { target: NativePromise, name: 'all' },
-  { target: NativePromise, name: 'race' },
-  { target: NativePromise, name: 'any' },
-  { target: NativePromise, name: 'try' },
-  { target: holder, name: 'queueMicrotask' },
-  { target: asyncGenerator, name: 'next' },
-  { target: asyncGenerator, name: 'return' },
-  { target: asyncGenerator, name: 'throw' },
-];
-
 const wrappers = new primordials.SafeWeakMap<object, true>();
-
-/**
- * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage` and puts its slots
- * back as they are now. `false`: one cannot go back, the realm has to go.
- */
-export function captureAsyncContext(): () => boolean {
-  const { active } = cell;
-  const slots: (PropertyDescriptor | undefined)[] = [];
-  for (let i = 0; i < WRAPPED.length; i++) {
-    const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
-    const slot = getOwnPropertyDescriptor(target, name);
-    if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
-    defineProperty(slots, i, { __proto__: null, value: slot } as PropertyDescriptor);
-  }
-  return () => {
-    if (active || !cell.active || cell.evals) return true;
-    cell.active = false;
-    let back = true;
-    for (let i = 0; i < WRAPPED.length; i++) {
-      const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
-      const slot = slots[i];
-      back =
-        (slot ? reflectDefineProperty(target, name, slot) : reflectDeleteProperty(target, name)) &&
-        back;
-    }
-    return back;
-  };
-}
 
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
 export function activateAsyncContext(): void {
