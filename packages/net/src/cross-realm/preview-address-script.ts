@@ -25,12 +25,16 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
- * unless the page cancelled it or stayed; `went`, its last navigation to another document; a frame
+ * unless the page cancelled it or stayed. Its address is the one before the page's handlers, after them
+ * or now: they may change it, and a pager's link names the next page soon after. Two pages may each send a
+ * GET form to one path; the browser writes the query, so the path alone counts, and is not used up. `went`, its last navigation to another document; a frame
  * that names the address and is still blank, or left its blank window for it; `left`, any other blank
  * frame or window of its own that is leaving: only its `beforeunload` tells, without the address, so
- * it is asked last. `watch` covers `about:` children too, they have no script of their own; a frame's
- * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
- * tells of (`open`, a click on a detached link, `form.submit`).
+ * it is asked last. `watch` covers `about:` children and blank windows too, they have no script of their own;
+ * a frame's `load` never reaches the window, so that one is on the document; `submit` and `load` do not leave
+ * a shadow root. It wraps the calls no event tells of (`open`, a click on a detached link, `form.submit`),
+ * `attachShadow`, and those that take every listener off the document (`document.write`): a blank one
+ * written into stays without a script and without the Navigation API, at its opener's address.
  * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's
  * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
  * the page that comes, which has none either if `navigator.serviceWorker` was read before.
@@ -60,19 +64,28 @@ history.replaceState(history.state, '', location.origin + (path.slice(own.length
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 let went, download, seen = [], left = [];
-const watched = new WeakSet();
+let windows = [];
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => Date.now() - it.at < 1e4 && !it.event?.defaultPrevented;
-const add = (url, node, event, form) => { seen = seen.filter(fresh).concat({ url: resolve(url, node), event, form, at: Date.now() }); };
-const addForm = (form, event) => add(event?.submitter?.getAttribute('formaction') || form.getAttribute('action') || form.ownerDocument.URL, form, event, 1);
+const known = (it) => [it.first, it.then, it.read()];
+const add = (read, event, get) => {
+const it = { read, event, get, first: read(), at: Date.now() };
+setTimeout(() => { it.then = read(); });
+seen = seen.filter(fresh).concat(it);
+};
+const addLink = (link, event) => add(() => resolve(link.getAttribute('href'), link), event);
+const addForm = (form, event) => {
+const by = event?.submitter, says = (name) => by?.hasAttribute('form' + name) ? by.getAttribute('form' + name) : form.getAttribute(name);
+add(() => attempt(() => resolve(says('action') || form.ownerDocument.URL, form)), event, () => attempt(() => !/^post$/i.test(says('method'))));
+};
 const isLink = (node) => node.matches?.('a[href],area[href]');
 const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
 const isBlank = (win) => attempt(() => !win.closed && win.location.href === 'about:blank');
-const children = (win) => Array.from(win).filter(isAbout).flatMap((child) => [child, ...children(child)]);
-const leaves = (win) => win.addEventListener('beforeunload', () => { if (isBlank(win)) left.push(win); });
+const stays = ({ win, doc }) => attempt(() => !win.closed && win.document === doc);
+const children = (win) => Array.from(win).filter((child) => isAbout(child) || windows.some((it) => it.win === child && stays(it))).flatMap((child) => [child, ...children(child)]);
 const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
@@ -89,61 +102,67 @@ old();
 host.document.documentElement.append(frame);
 setTimeout(old, ${DOWNLOAD_HEAD_MS});
 };
-const watch = (win) => {
-const doc = win.document;
-if (watched.has(doc)) return;
-watched.add(doc);
-const on = (type, listen, target = win) => target.addEventListener(type, (e) => attempt(() => listen(e)), true);
-const click = (e) => { const link = e.composedPath().find(isLink); if (link) add(link.getAttribute('href'), link, e); };
-on('click', click);
-on('auxclick', click);
-on('contextmenu', click);
-on('submit', (e) => addForm(e.target, e));
-on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); leaves(child); } }, doc);
-on('navigate', (e) => {
+const safe = (listen) => (e) => { attempt(() => listen(e)); };
+const click = safe((e) => { const link = e.composedPath().find(isLink); if (link) addLink(link, e); });
+const inTree = { submit: safe((e) => addForm(e.target, e)), load: safe((e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }) };
+const inWindow = { click, auxclick: click, contextmenu: click, beforeunload: safe(({ currentTarget: win }) => { if (win !== window && (isBlank(win) || !win.navigation.currentEntry)) left.push({ win, doc: win.document }); }) };
+const inNavigation = {
+navigate: safe((e) => {
 const url = bare(e.destination.url);
 const name = e.downloadRequest, saves = typeof name === 'string';
-if (saves || e.destination.sameDocument) seen = seen.filter((it) => it.url !== url);
+if (saves || e.destination.sameDocument) seen = seen.filter((it) => !known(it).includes(url));
 else went = url;
 if (!saves || !url.startsWith(location.origin + '/')) return;
 e.preventDefault();
 const file = download = { url, name, e };
 Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preventDefault: { value: () => { file.off = 1; } } });
-}, win.navigation);
-on('navigateerror', (e) => {
+}),
+navigateerror: safe((e) => {
 const file = download;
 went = download = 0;
 if (!file || file.off || (file.e.eventPhase && (file.off = 1))) return;
 e.stopImmediatePropagation();
 save(file);
-}, win.navigation);
-const wrap = (owner, name, before) => {
+}),
+};
+const listen = (target, listeners) => { for (const type in listeners) target.addEventListener(type, listeners[type], true); };
+const listenAll = (win) => { listen(win, inWindow); listen(win.document, inTree); listen(win.navigation, inNavigation); };
+const wrap = (owner, name, before, after) => {
 const native = owner[name];
 owner[name] = { [name](...args) {
-attempt(() => before(this, args[0]));
+attempt(() => before?.(this, args[0]));
 const made = native.apply(this, args);
-if (made) attempt(() => isBlank(made) && leaves(made));
+attempt(() => after?.(made));
 return made;
 } }[name];
 };
-wrap(win, 'open', (_, url) => { if (url) add(url, doc); });
-wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) add(node.href, node); });
+const watch = (win) => {
+const doc = win.document;
+windows = windows.filter(stays);
+if (windows.some((it) => it.doc === doc)) return;
+windows.push({ win, doc });
+listenAll(win);
+wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to); } }, (made) => { if (isBlank(made)) watch(made); });
+wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
+wrap(win.Element.prototype, 'attachShadow', null, (root) => listen(root, inTree));
+for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, () => listenAll(win));
 };
 const mine = ({ url, newWindow }) => {
 url = bare(url);
 if (url === went) { went = 0; return true; }
-const did = seen.find((it) => fresh(it) && (it.url === url || it.form && it.url?.split('?')[0] === url.split('?')[0]));
+const did = seen.find((it) => fresh(it) && known(it).includes(url));
 if (did) { did.at = 0; return true; }
+if (seen.some((it) => fresh(it) && it.get?.() && known(it).some((to) => to?.split('?')[0] === url.split('?')[0]))) return true;
 const names = (node) => { const to = node.getAttribute('src')?.trim(); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);
 return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
 const take = (at) => at >= 0 && !!left.splice(at, 1);
-left = left.filter(isBlank);
-if (!newWindow && (take(left.findIndex((win) => attempt(() => names(win.frameElement)))) || attempt(() => [window, ...children(window)].some((win) => holds(win.document))))) return true;
-return take(left.findIndex((win) => (win === win.parent) === newWindow));
+left = left.filter(stays);
+if (!newWindow && (take(left.findIndex(({ win }) => attempt(() => names(win.frameElement)))) || attempt(() => [...windows.filter(stays).map(({ win }) => win), ...children(window)].some((win) => holds(win.document))))) return true;
+return take(left.findIndex(({ win }) => (win === win.parent) === newWindow));
 };
 watch(window);
 if (window !== window.parent) {

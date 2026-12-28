@@ -340,6 +340,137 @@ export async function provePopups(page: Page, url: string): Promise<void> {
   }
 }
 
+const FORM = `const add = (parent, html) => {
+  parent.insertAdjacentHTML('beforeend', html);
+  return parent.lastElementChild;
+}; const form = (html, attributes = '') =>
+  add(document.body, '<form method="post" action="/wrong" target="_blank" ' + attributes + '>' + html + '</form>');`;
+const SHADOW = `const host = add(document.body, '<div></div>'), root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = '<form method="post" action="/shadow" target="_blank"><button>b</button></form><iframe></iframe>';`;
+const WRITTEN = `const wrote = (win, html) => { win.document.write(html); return win; };
+  const frame = () => add(document.body, '<iframe name="late"></iframe>').contentWindow;`;
+
+/** An address the page gives while its handlers run, or from a blank document it writes into. */
+export async function proveLateAddresses(page: Page, url: string): Promise<void> {
+  const link = "const link = document.querySelector('#blank'); ";
+  const popups: readonly [act: string, seen: string][] = [
+    [`${link} link.onclick = () => { link.href = '/late'; }; link.click()`, 'GET /late'],
+    [
+      `${link} link.onclick = (e) => { e.stopPropagation(); link.href = '/late'; }; link.click()`,
+      'GET /late',
+    ],
+    // The next page's address, as a pager draws it.
+    [
+      `${link} link.onclick = () => queueMicrotask(() => { link.href = '/next'; }); link.click()`,
+      'GET /blank',
+    ],
+    [
+      "const link = Object.assign(document.createElement('a'), { href: '/wrong', target: '_blank' }); link.onclick = () => { link.href = '/late'; }; link.click()",
+      'GET /late',
+    ],
+    [
+      "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
+      'POST /late',
+    ],
+    ['form(\'<button formaction="">b</button>\').firstChild.click()', 'POST /a'],
+    [`${SHADOW} root.querySelector('button').click()`, 'POST /shadow'],
+    [`${SHADOW} root.querySelector('form').requestSubmit()`, 'POST /shadow'],
+    ["wrote(open(''), '<p>wait').location.href = '/pay'", 'GET /pay'],
+    [
+      "const win = wrote(open(''), '<p>wait'); win.document.close(); setTimeout(() => { win.location.href = '/pay'; }, 300)",
+      'GET /pay',
+    ],
+    ["wrote(open(''), '<a href=\"/pay\">p</a>').document.links[0].click()", 'GET /pay'],
+    [
+      "wrote(open(''), '<form method=post action=/pay></form>').document.forms[0].submit()",
+      'POST /pay',
+    ],
+    [
+      "wrote(open(''), '<form method=post action=/pay><button>').document.forms[0].requestSubmit()",
+      'POST /pay',
+    ],
+  ];
+  const at = (server: string) => ({ seen: `5173 ${server}`, at: server.replace(/.* /, '') });
+  const soft = expect.configure({ soft: true });
+  for (const [source, server] of popups) {
+    const program = await openFrame(page, `${url}a`, 'program');
+    const opened = page.context().waitForEvent('page');
+    await act(program, `${FORM} ${WRITTEN} ${source}`);
+    const popup = await opened;
+    await soft.poll(() => seen(popup).catch(() => null), { message: source }).toEqual(at(server));
+    await popup.close();
+  }
+
+  const frames: readonly [act: string, seen: string][] = [
+    ["wrote(frame(), '<p>wait').location.href = '/pay'", 'GET /pay'],
+    [
+      "wrote(frame(), '<form method=post action=/pay></form>').document.forms[0].submit()",
+      'POST /pay',
+    ],
+    ["wrote(frame(), '<iframe src=/within name=late></iframe>')", 'GET /within'],
+    [
+      `${SHADOW} const blank = root.querySelector('iframe'); blank.name = 'late'; blank.contentWindow.name = 'late'; blank.contentWindow.location.href = '/pay'`,
+      'GET /pay',
+    ],
+  ];
+  for (const [source, server] of frames) {
+    await act(await openFrame(page, `${url}a`, 'program'), `${FORM} ${WRITTEN} ${source}`);
+    await soft
+      .poll(
+        async () =>
+          (await Promise.all(page.frames().map((frame) => seen(frame).catch(() => null)))).some(
+            (one) => one?.seen === at(server).seen && one.at === at(server).at,
+          ),
+        { message: source },
+      )
+      .toBe(true);
+  }
+}
+
+/** Two pages of the program each send a form to one path at the same moment. */
+export async function proveFormsAtOnce(page: Page, url: string): Promise<void> {
+  const context = page.context();
+  for (const method of ['post', 'get'])
+    for (let round = 0; round < 4; round++) {
+      const program = await openFrame(page, `${url}a`, 'program');
+      const before = new Set(context.pages());
+      await program.evaluate(async (method) => {
+        const pages = ['one', 'two'].map((name) => {
+          const frame = document.createElement('iframe');
+          frame.src = `/page-${name}`;
+          document.body.append(frame);
+          return new Promise<Document>((resolve) => {
+            frame.onload = () => resolve(frame.contentDocument as Document);
+          });
+        });
+        const forms = (await Promise.all(pages)).map((page, index) => {
+          const form = page.createElement('form');
+          form.method = method;
+          form.action = method === 'get' ? '/submit' : `/submit?k=${index}`;
+          form.target = '_blank';
+          form.innerHTML = `<input name="k" value="${index}">`;
+          page.body.append(form);
+          return form;
+        });
+        for (const form of forms) form.submit();
+      }, method);
+      const opened = () => context.pages().filter((one) => !before.has(one));
+      const server = (k: number) =>
+        method === 'get' ? `5173 GET /submit?k=${k}` : `5173 POST /submit?k=${k} k=${k}`;
+      await expect
+        .configure({ soft: true })
+        .poll(
+          async () =>
+            (await Promise.all(opened().map((one) => seen(one).catch(() => null))))
+              .map((one) => one?.seen)
+              .sort(),
+          { message: `${method}, round ${round}` },
+        )
+        .toEqual([server(0), server(1)]);
+      for (const popup of opened()) await popup.close();
+    }
+}
+
 /**
  * `Location` with the server's own address, or that of another port of the project: the same answers
  * as on localhost. `otherUrl`: 3000 is served too.
