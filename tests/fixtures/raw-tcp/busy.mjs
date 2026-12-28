@@ -13,6 +13,9 @@ const spin = (ms) => {
 };
 
 if (leave) {
+  // How long a start takes is no part of what is asked here.
+  process.send('ready');
+  await once(process, 'message');
   // It asked whether the port is open, and is done.
   const s = net.connect(Number(port), HOST, () => {
     if (leave === 'stay') s.write('mail', () => process.send('written'));
@@ -123,13 +126,19 @@ if (leave) {
   await s.over;
   await drained(65_536 + sent);
 
-  await a.ask('spin', 1000);
+  // Killed before the server answers: with an answer unread its end would be a reset. So it starts
+  // before the server computes, however long a start takes.
   const doomed = fork(fileURLToPath(import.meta.url), ['', a.port, 'stay']);
+  await once(doomed, 'message');
+  await a.ask('spin', 1000);
+  doomed.send('go');
   await once(doomed, 'message');
   doomed.kill('SIGKILL');
   let last;
+  // An end that never comes is told by the line below, not by a program that hangs.
+  const until = Date.now() + 20_000;
   do last = await a.ask('last');
-  while (!last.startsWith('mail') || !last.endsWith('close'));
+  while (!(last.startsWith('mail') && last.endsWith('close')) && Date.now() < until);
   console.log('its client was killed:', last);
 
   await a.ask('move');
@@ -158,6 +167,8 @@ if (leave) {
   const left = await Promise.all(
     ['destroy', 'end'].map(async (how) => {
       const child = fork(fileURLToPath(import.meta.url), ['', a.port, how]);
+      await once(child, 'message');
+      child.send('go');
       return Promise.race([once(child, 'exit'), soon(5000)]);
     }),
   );
