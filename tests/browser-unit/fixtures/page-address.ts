@@ -392,6 +392,15 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       'POST /pay',
     ],
     ["wrote(open(''), paid + '<script>document.forms[0].submit()</script>')", 'POST /pay'],
+    // The window's own `open`, not its opener's.
+    [
+      'wrote(open(\'\'), \'<script>setTimeout(() => open("/pay", "_self"), 100)</script>\')',
+      'GET /pay',
+    ],
+    [
+      "const { document } = open(''); document.body.append(Object.assign(document.createElement('script'), { text: 'open(\"/pay\", \"_self\")' }))",
+      'GET /pay',
+    ],
     [
       "const win = wrote(open(''), '<p>one'); win.document.close(); wrote(win, paid); win.document.forms[0].requestSubmit()",
       'POST /pay',

@@ -23,23 +23,22 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
  * into every page.
  *
- * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
- * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
- * unless the page cancelled it or stayed. Its address is the one before the page's handlers, after them
- * or now: they may change it, and a pager's link names the next page soon after. `went`, its last navigation to another document; a frame
- * that names the address and is still blank, or left its blank window for it; `left`, any other blank
- * frame or window of its own that is leaving: only its `beforeunload` tells, without the address, so
- * it is asked last. `watch` covers `about:` children and blank windows too, they have no script of their own; a frame's
- * `load` never reaches the window, so that one is on the document; it wraps the three calls no event
- * tells of (`open`, a click on a detached link, `form.submit`), and those that take every listener off the
- * document (`document.write`). The first page of a blank window gets the same `Window`: what `watch` put
- * there ends with its document.
- * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's
- * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
- * the page that comes, which has none either if `navigator.serviceWorker` was read before.
- * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no
- * evidence, and no error in the program. The clock is taken before the program may put a fake one in its place. `object` and `embed` are not looked at: their requests go past
- * the Service Worker (Fetch standard).
+ * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the page did in the
+ * last ten seconds that may open a window: a click, its link's menu or a submit unless the page cancelled it or
+ * stayed. Its address is the one before the page's handlers, after them or now: they may change it, and a pager's
+ * link names the next page soon after. `went`, its last navigation to another document; a frame that names the
+ * address and is still blank, or left its blank window for it; `left`, any other blank frame or window of its own
+ * that is leaving: only its `beforeunload` tells, without the address, so it is asked last. `watch` covers `about:`
+ * children and blank windows too, they have no script of their own; a frame's `load` never reaches the window, so
+ * that one is on the document; it wraps the three calls no event tells of (`open`, a click on a detached link,
+ * `form.submit`), and those that take every listener off the document (`document.write`). The first page of a blank
+ * window gets the same `Window`: what `watch` put there ends with its document. Strict: a bare `open()` of that
+ * window has no `this`, and must not get ours. Only a child at the asker's address is asked to claim itself. A blank
+ * one must not be for another's sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps
+ * its blank window for the page that comes, which has none either if `navigator.serviceWorker` was read before.
+ * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no evidence, and
+ * no error in the program. The clock is taken before the program may put a fake one in its place. `object` and
+ * `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -54,6 +53,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
   return `(() => {
+'use strict';
 const nav = window.navigation, sw = navigator.serviceWorker;
 if (!nav || !sw) return;
 const own = ${JSON.stringify(own)}, path = location.pathname;
@@ -134,12 +134,12 @@ save(file);
 listenAll();
 const wrap = (owner, name, before, after) => {
 const native = owner[name];
-owner[name] = { [name](...args) {
+attempt(() => { owner[name] = { [name](...args) {
 here(() => before?.(this, args[0]));
 const made = native.apply(this, args);
 here(() => after?.(made));
 return made;
-} }[name];
+} }[name]; });
 };
 wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
