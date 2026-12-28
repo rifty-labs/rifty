@@ -337,7 +337,6 @@ function factoryArguments(
     importStatic,
     job.record.slots,
     importStatic,
-    () => rebuildExports(job.record),
     moduleUrl(resolved),
     dirname(resolved.id),
     resolved.id,

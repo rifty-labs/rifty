@@ -193,6 +193,9 @@ const UTF8_ENCODER = new TextEncoder();
 const utf8EncodeFn = TextEncoder.prototype.encode;
 const utf8Encode = (s: string): Uint8Array => apply(utf8EncodeFn, UTF8_ENCODER, [s]);
 const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+// Taken at load too: a program's own `atob`/`btoa`, often written over Buffer, reach no codec.
+const fromBase64 = atob;
+const toBase64 = btoa;
 const taProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
 const taBuffer = Object.getOwnPropertyDescriptor(taProto, 'buffer')?.get as (
   this: Uint8Array,
@@ -277,7 +280,7 @@ function hexToBytes(s: string): Uint8Array {
 function base64ToBytes(s: string, url: boolean): Uint8Array {
   let bin: string;
   try {
-    bin = atob(url ? s.replace(/[-_]/g, (c) => (c === '-' ? '+' : '/')) : s);
+    bin = fromBase64(url ? s.replace(/[-_]/g, (c) => (c === '-' ? '+' : '/')) : s);
   } catch {
     return base64Lenient(s);
   }
@@ -455,7 +458,7 @@ function base64Decode(view: Uint8Array, url: boolean): string {
     for (let i = off; i < end; i++) codes[i - off] = view[i] ?? 0;
     bin += String.fromCharCode.apply(null, codes);
   }
-  const b64 = btoa(bin);
+  const b64 = toBase64(bin);
   return url ? b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : b64;
 }
 

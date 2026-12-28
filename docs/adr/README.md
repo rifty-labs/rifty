@@ -167,6 +167,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0687 | The CommonJS lexer is JS text that answers as Node's own |
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
+| 0708 | A replaced member of Module sends require Node's way |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
 
 ### runtime-wasi
@@ -615,8 +616,10 @@ superseded.
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
+| 0294 «Relative resolution and source identity use `filename`» | 0708 / note 2026-12-27 (§Corrections) | the source's name is `filename`; a relative request resolves beside the module |
 | 0387 (unwritten: install scripts) | note 2026-12-28 (§Corrections) | they do not run and refuse nothing, as `npm ci --ignore-scripts` (ADR-0649 has no script host there) |
 | 0652 §4 (without hooks a URL's query is dropped; `url-instance`) | 0686 / note 2026-12-26 (§Corrections) | one instance per URL everywhere |
+| 0652 TL;DR «for the rest of the program», §1 (what the file holds) | 0708 / note 2026-12-27 (§Corrections) | the file is also the way of a replaced member of `Module`, and that way goes back |
 | 0652 §5 (TypeScript text from a hook is a named gap) | 0680 / note 2026-12-25 (§Corrections) | the loader strips it, as Node does |
 | 0345 «Node v24.0.0 values»; §Consequences «honesty question remains» | note 2026-12-23 (§Corrections) | the claimed release is v24.16.0, the parity oracle; the question is closed |
 | 0164 «impersonation tracks the target (`24.0.0`)», honesty question pending | 0345 / note 2026-12-23 (§Corrections) | the oracle's exact release, v24.16.0 |

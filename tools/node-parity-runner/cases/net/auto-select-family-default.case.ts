@@ -15,5 +15,8 @@ for (const value of [1, undefined, 'true']) show('family', () => setFamily(value
 for (const value of [0, -1, 1, 9, 10, 11, 1.5, NaN, '5', 2 ** 31 - 1, 2 ** 31, undefined]) {
   show('timeout ' + String(value), () => setTimeoutMs(value) + ' ' + timeout());
 }
+// The runner's next case has the same module.
+setFamily(true);
+setTimeoutMs(250);
 `,
 } satisfies ParityCase;

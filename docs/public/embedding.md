@@ -3,8 +3,8 @@
 [Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
 
 Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
-runs the guest install and Vite server and shows the live page. Terminal,
-editor and file tree components are outside this slice.
+shows the guest install, Vite output and live page. Editor and file tree
+components are outside this slice.
 
 ## Serve the runtime
 
@@ -47,7 +47,7 @@ or memoize them. A new options or project object replaces the session.
 Your layout inside the provider stays mounted while the project opens or changes.
 
 ```tsx
-import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { CapabilitiesGate, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -61,13 +61,16 @@ const options: WorkbenchOptions = {
     serviceWorker: { url: '/sw.js', scope: '/' },
     previewProbeTimeoutMs: 30_000,
   },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  packageAcquisition: { installOnRun: true, registryUrl: new URL('/npm-registry/', location.origin).href },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };
 const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
-  files: { '/index.html': '<h1>Hello from rifty</h1>' },
+  files: {
+    '/index.html': '<h1>Hello from rifty</h1>',
+    '/vite.config.js': 'export default { clearScreen: false };',
+  },
 });
 
 export function Workspace() {
@@ -75,6 +78,7 @@ export function Workspace() {
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
       <RiftyProvider options={options} project={project}>
+        <RiftyTerminal className="console" style={{ height: 180 }} />
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -92,9 +96,50 @@ one Workbench can be open across tabs on an origin. Unmounting closes the
 project and releases the claim. A following mount waits for cleanup. React
 cannot await unmount, so close failures go to the console.
 
+For a failed startup, the optional provider callback `onStartupFailureOutput`
+receives the last 2,048 characters of available terminal output, even if
+the view is closed. Treat it as private, untrusted guest text. The example
+displays it alongside the error and clears it on close. Keep it out of logs
+and exception reports. Errors still reach the host boundary.
+
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.
+
+With a registry, set `packageAcquisition.installOnRun: true` to see a cold
+install scroll in the terminal. Otherwise Workbench normally installs before
+the project opens. A trusted saved tree starts Vite directly. The guest's
+`clearScreen: false` keeps npm's last lines visible alongside Vite's URL.
+
+Place one or more terminals anywhere inside the provider. Each lazy-loads
+xterm into a shadow root. No CSS import or xterm worker is needed. Set the
+height via class or style (default 16rem), and set the inherited colors
+`--rifty-terminal-background` and `--rifty-terminal-foreground` before mount.
+Give additional views distinct `aria-label` values.
+
+For a split panel, give the parent a definite height and set
+`style={{ height: '100%' }}` on the terminal. It fills the available width.
+If the layout sizes the panel from its contents, the terminal contributes
+16ch of width and one line for an unresolved percentage height. Use
+`min-inline-size: 0` on a flex or grid panel that must shrink below 16ch.
+
+Each view shows the same running command. The last resized view sets the
+process dimensions. The preview command receives xterm input through a pipe,
+without TTY echo. Ctrl+C and Ctrl+\\ signal the run, so interrupting Vite also
+ends the preview. Tab goes to the guest. Press Escape then Tab or Shift+Tab
+to leave the terminal. The guest still receives Escape.
+
+Unmounting a view leaves the others and the run live. Remounts replay recent
+output. Above one million characters the provider keeps the last 500,000
+and prepends an omission marker. The marker can scroll out of xterm's
+1,000-line scrollback. Guests that send terminal queries can receive
+[extra stdin replies](../backlog/distribution/react-terminal-query-replay.md)
+from split views and replay.
+
+Repeated mounts with xterm 5.5.0 leave one [window resize listener per
+opened view](../backlog/terminal/xterm-resize-listener-after-dispose.md)
+until page unload, even after closing the project. For frequent layout
+changes, keep the view mounted and resize its container.
 
 The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and

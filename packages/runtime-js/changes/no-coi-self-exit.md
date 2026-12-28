@@ -1,1 +1,0 @@
-- `RuntimeEvent`: `exit` has a third `reason`, `exited`, with `exitCode`: the program of `startBin` ended by itself (ADR-0691).
