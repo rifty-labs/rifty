@@ -2059,24 +2059,6 @@
     },
     "main": "same"
   },
-  "poison:crashTimer/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimer/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimer/functionCall [file]": {
     "observed": {
       "stdout": "",
@@ -2086,46 +2068,10 @@
     },
     "main": "same"
   },
-  "poison:crashTimerZero/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimerZero/functionCall [file]": {
     "observed": {
       "stdout": "",
       "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/setIterator [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: si\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/defineProperty [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },

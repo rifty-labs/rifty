@@ -15,7 +15,7 @@ import { dirname } from '@riftydev/vfs/internal';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { packColumns } from './_columns.ts';
 import { colorize } from './_sgr.ts';
-import { commandFileSystem, isWalkErrno, resolve, strerror } from './_shared.ts';
+import { commandFileSystem, isWalkErrno, permString, resolve, strerror } from './_shared.ts';
 
 type ColorMode = 'auto' | 'always' | 'never';
 
@@ -175,17 +175,6 @@ const entrySize = (e: Entry): number => e.stat?.size ?? 0;
 /** A provider that keeps no mode lists the Linux create default (umask 0o022). */
 function modeOf(e: Entry): number {
   return e.stat?.mode ?? (e.isSymbolicLink ? 0o777 : e.isDirectory ? 0o755 : 0o644);
-}
-
-/** `rwxr-xr-x` of `mode`, set-id/sticky as s/S and t/T (`ls -l`, `stat -c %A`). */
-export function permString(mode: number): string {
-  const triplet = (shift: number, special: number, set: string): string => {
-    const bits = (mode >> shift) & 7;
-    const x = (bits & 1) !== 0;
-    const exec = mode & special ? (x ? set : set.toUpperCase()) : x ? 'x' : '-';
-    return `${bits & 4 ? 'r' : '-'}${bits & 2 ? 'w' : '-'}${exec}`;
-  };
-  return triplet(6, 0o4000, 's') + triplet(3, 0o2000, 's') + triplet(0, 0o1000, 't');
 }
 
 const colorKind = (e: Entry) => ({

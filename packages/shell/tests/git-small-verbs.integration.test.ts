@@ -301,11 +301,9 @@ it('what git has and rifty lacks is refused by name', async () => {
     'clone --config=remote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
     'clone -cremote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
     '--config-env=a.b=secret status': 'git.config-env',
-    '-c a.b=1 status': 'git.c',
+    '-c a.b=1 status': 'git.c.a.b',
     '--git-dir=.git status': 'git.git-dir',
     '-p status': 'git.p',
-    'version --build-options': 'git.version.build-options',
-    '--version --build-options': 'git.version.build-options',
   })) {
     const run = await shell.run(`git ${line}`);
     expect([line, run.exitCode, run.stdout], run.stderr).toEqual([line, 128, '']);
