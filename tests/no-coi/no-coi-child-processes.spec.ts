@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { childProgramEntries, childProgramFiles } from '../browser-unit/fixtures/child-programs.ts';
-import { servePublishedAssets } from '../browser-unit/fixtures/published-assets.ts';
 import { childProcessFiles } from './fixtures/child-process-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -67,10 +66,6 @@ const cases: {
   ...['parent.cjs', 'esbuild.cjs', ...childProgramEntries].map((entry) => ({
     entry,
     persistence: 'ephemeral' as const,
-    // Six children at once: from source each asks for some 550 modules, and Chromium refuses a
-    // page's requests past some 1350 outstanding (#1546). A host serves the published Worker. Not in
-    // the title: the row keeps its id, so a red again is #1546's.
-    published: entry === 'channel-ref.cjs',
   })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
@@ -91,7 +86,6 @@ for (const {
   wrapper = false,
   narrow = false,
   guarded = false,
-  published = false,
 } of cases) {
   test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''}${guarded ? ', no Worker from a guest realm' : ''})`, async ({
     page,
@@ -124,24 +118,11 @@ for (const {
         body: JSON.stringify({ version: process.version, entry, ...oracle }),
         contentType: 'application/json',
       });
-      const publishedWorker = published
-        ? (await servePublishedAssets(page, undefined, false)).workers.noCoiToolchain
-        : null;
       await page.goto(
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
       const observed = await page.evaluate(
-        async ({
-          root,
-          files,
-          entry,
-          persistence,
-          relative,
-          wrapper,
-          narrow,
-          guarded,
-          publishedWorker,
-        }) => {
+        async ({ root, files, entry, persistence, relative, wrapper, narrow, guarded }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -151,13 +132,11 @@ for (const {
               : {}),
             storage: { persistence },
             toolchain: {
-              workerUrl:
-                publishedWorker ??
-                (wrapper
-                  ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
-                  : guarded
-                    ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
-                    : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`),
+              workerUrl: wrapper
+                ? `/@fs${root}/tests/no-coi/fixtures/no-coi-toolchain-memory-worker.ts`
+                : guarded
+                  ? `/@fs${root}/tests/no-coi/fixtures/no-coi-guest-worker-guard.ts`
+                  : `${relative ? '.' : ''}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
             },
           });
           Reflect.set(globalThis, 'noCoiChildSandbox', sandbox);
@@ -195,7 +174,6 @@ for (const {
           wrapper,
           narrow,
           guarded,
-          publishedWorker,
         },
       );
       if (narrow) expect(observed.controlled).toBe(false);
