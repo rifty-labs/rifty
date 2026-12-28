@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import type { VfsMutationGuard } from '@riftydev/vfs';
+import { type VfsMutationGuard, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { repositoryTurn } from '../src/repository-lock.ts';
 import { gitHttpBackend, gitHttpBackendAvailable, startGitServer } from './_git-http-server.ts';
 import { ENV, Repo, load, native, root } from './_host-git.ts';
 
@@ -11,6 +12,14 @@ const close: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(close.splice(0).map((stop) => stop()));
 });
+const queue = (): VfsMutationGuard => {
+  let last: Promise<unknown> = Promise.resolve();
+  return (_, apply) => {
+    const turn = last.then(() => apply());
+    last = turn.catch(() => {});
+    return turn;
+  };
+};
 async function setup(body?: string, guard?: VfsMutationGuard, login = false) {
   const dir = join(root, String(++serial));
   const host = new Repo(join(dir, 'host')).mkdir('.').git('init', '-q', '-b', 'main');
@@ -19,10 +28,12 @@ async function setup(body?: string, guard?: VfsMutationGuard, login = false) {
     .git('init', '-q', '--bare', '-b', 'main')
     .git('config', 'http.receivepack', 'true');
   const requests: string[] = [];
+  const during: { request?: () => void } = {};
   const { server, port } = await startGitServer(
     dir,
     (env) => {
       requests.push(env.REQUEST_METHOD!);
+      during.request?.();
       // The same HTTP server can stand behind a CORS proxy.
       return gitHttpBackend({ ...env, PATH_INFO: env.PATH_INFO!.replace(/^\/proxy\/[^/]+/, '') });
     },
@@ -59,6 +70,7 @@ async function setup(body?: string, guard?: VfsMutationGuard, login = false) {
     unrelated,
     url,
     requests,
+    during,
     remote: (ref?: string) => oid(up, ref),
     move: () => {
       host.git('push', '-q', '--no-verify', up.dir, 'third:main');
@@ -136,6 +148,7 @@ describe.skipIf(!gitHttpBackendAvailable())('pre-push over HTTP', () => {
       },
     });
     expect(result.exitCode).toBe(130);
+    expect(result.stderr).not.toContain('failed to push');
     expect(r.requests).toEqual(['GET']);
     expect(r.remote()).toBe(r.a);
     expect((await r.shell.run('git push --no-verify -u origin main')).exitCode).toBe(0);
@@ -157,6 +170,24 @@ describe.skipIf(!gitHttpBackendAvailable())('pre-push over HTTP', () => {
     expect((await r.shell.run('git push origin main')).exitCode).toBe(0);
     expect(r.requests).toEqual(['GET', 'GET', 'POST']);
     expect(turns).toBe(1);
+  });
+  it('push -u waits for another git outside the owner queue [fault: lock-order]', async () => {
+    const guard = queue();
+    const r = await setup(undefined, guard);
+    let sent: () => void = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      sent = resolve;
+    });
+    r.during.request = () => r.requests.at(-1) === 'POST' && sent();
+    // A child's git holds the repository, and its write goes through the same queue.
+    const child = repositoryTurn({ fileSystem: syncMirror(), root: '/r' }, async () => {
+      await arrived;
+      await guard([{ kind: 'write', path: '/r/.git' }], async () => {});
+    });
+    const push = await r.shell.run('git push -u origin main');
+    await child;
+    expect(push.exitCode, push.stderr).toBe(0);
+    expect((await r.shell.run('git config branch.main.remote')).stdout).toBe('origin\n');
   });
   it('a moved tag is resolved again but an explicit object name stays fixed [fault: torn-state]', async () => {
     const r = await setup('git tag -f v1 third && git reset --soft third');

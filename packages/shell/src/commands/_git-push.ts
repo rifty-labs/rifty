@@ -163,19 +163,14 @@ class HookRejected extends Error {}
 
 /** The guard is free while a hook may start another writer. */
 function pushGuard(ctx: CommandContext, root: string, vfs: Vfs) {
-  const fs = commandFileSystem(ctx);
-  const path = joinPath(fs.realpathSync(root), '.git');
-  const dir = fs.realpathSync(path);
+  const path = joinPath(commandFileSystem(ctx).realpathSync(root), '.git');
   return async <T>(apply: () => Promise<T>): Promise<T> => {
     let result: { value: T } | { error: unknown };
     try {
       result = await guardVfsMutations(ctx.mutationGuard, [{ kind: 'write', path }], async () => {
         try {
           ctx.signal?.throwIfAborted();
-          if (
-            (await findRepoRoot(vfs, ctx.cwd)) !== root ||
-            fs.realpathSync(joinPath(root, '.git')) !== dir
-          )
+          if ((await findRepoRoot(vfs, ctx.cwd)) !== root)
             throw new GitUsageError('repository root changed while waiting to push', 128);
           return { value: await apply() };
         } catch (error) {
@@ -225,7 +220,9 @@ async function push(
       input.withPrePush = async (refs, send) => {
         ctx.signal?.throwIfAborted();
         const ran = hook(to, refs);
-        if (ran && !(await ran)) throw new HookRejected();
+        const passed = await ran;
+        ctx.signal?.throwIfAborted();
+        if (passed === false) throw new HookRejected();
         return guard(() => send(!!ran));
       };
     const run = () => g.push(input).catch((error: unknown) => ({ error }));

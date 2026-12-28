@@ -600,8 +600,8 @@ const matrices = [
       ],
       [
         '`git push` with `pre-push`',
-        '✅',
-        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench.',
+        '⚠️',
+        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench. Skipped in silence: a hook that `core.hooksPath` in `~/.gitconfig` or an `[include]`d file names, and `reference-transaction`.',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
