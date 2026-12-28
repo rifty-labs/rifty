@@ -94,8 +94,7 @@ On the live URL:
 
 Cache headers for any host: `public, max-age=31536000, immutable` for the `assets/` files with a hash in their
 name (without it each Node process waits for a round trip per file), `no-cache` for the rest: `index.html`,
-`sw.js`, and in `assets/` `quickjs.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `zlib.wasm`, `brotli.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`,
-`vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`.
+`sw.js`, `snapshots/` and in `assets/` the npm archive, `npm-<version>.bin`.
 
 Any host that can set custom response headers works the same way; the checked-in
 production path is Netlify (`netlify.toml` plus `_headers`).

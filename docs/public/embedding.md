@@ -22,7 +22,7 @@ runs on the host origin. Keep sensitive app data off that origin.
    WASM with their proper MIME types. The workers and the files they read on first use have fixed
    names, and a file that must be revalidated costs a request at every start of a program: serve the
    directory under a path with the release (`/rifty/<version>/`) and give it
-   `Cache-Control: public, max-age=31536000, immutable`. Under a stable path, revalidate.
+   `Cache-Control: public, max-age=31536000, immutable`. Under a stable path revalidate the fixed names.
    QuickJS and the lazy runtime assets load beside their workers. SQLite is
    optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
 2. Use `build.target: 'es2022'` and
