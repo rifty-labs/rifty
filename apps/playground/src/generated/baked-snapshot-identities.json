@@ -1,8 +1,8 @@
 {
   "version": 1,
   "snapshots": {
-    "typescript": "sha256:8c163cd1f276a018c322b8ae9afced3e3e01aa0abc9480a3b6f9ec4aee7714bf",
-    "vite": "sha256:5bfe745f30223552ced395979dddc7f0e0c2c001a1c52709acbbb7d111ceb56f",
-    "vite8": "sha256:d9a09ebacd239a00a54b851881869bac62fadc18733b633f095d6fc3990865ce"
+    "typescript": "sha256:32a52aef2b832d56db34bded368580fc64fddad244edc4475b9e6a0d9915557c",
+    "vite": "sha256:105445e861f6f1aefc1d7a15ab4cb106634218d7d3f2dbd7663c756094663491",
+    "vite8": "sha256:d8cc42e799bf207602f1beaf0fdb6ffe3ce7a4f39619c98e0755c545ec1d1535"
   }
 }

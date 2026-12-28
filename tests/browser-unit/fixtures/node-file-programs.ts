@@ -90,14 +90,23 @@ import {
   eventTargetThroughProxyProgram,
 } from './event-target-programs.ts';
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
+import { fatalReportCoiPrograms, fatalReportPrograms } from './fatal-report-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import {
+  activeChildProgram,
+  activeResourcesProgram,
+  activeSocketProgram,
+  environmentDataProgram,
+  eventLoopUtilizationProgram,
+} from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
+import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -469,6 +478,24 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
   {
+    name: 'process-active-resources',
+    files: { 'main.js': activeResourcesProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'dns-result-order-option',
+    files: {
+      'main.js':
+        "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
+    },
+    argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  {
+    name: 'event-loop-utilization',
+    files: { 'main.js': eventLoopUtilizationProgram },
+    argv: ['main.js'],
+  },
+  {
     // Its own `queueMicrotask` is not locked, so without COI this realm stays for the programs below:
     // each one's domains start where the last one's end left the realm.
     name: 'domain-in-a-kept-realm',
@@ -797,6 +824,35 @@ setTimeout(() => console.log('done'), 10);
     argv: ['main.js'],
   },
   {
+    // What a `node:` module names of the global object is that class, the realm's wrapper too, and
+    // stays it when the program replaces the global one.
+    name: 'global-classes-of-modules',
+    files: {
+      'main.mjs': `import { WebSocket, CloseEvent, MessageEvent } from 'node:http';
+import url, { URLPattern } from 'node:url';
+import threads, { BroadcastChannel, MessagePort } from 'node:worker_threads';
+import { createRequire } from 'node:module';
+const named = { WebSocket, CloseEvent, MessageEvent, URLPattern, BroadcastChannel, MessagePort };
+const { port1 } = new threads.MessageChannel();
+console.log(port1 instanceof MessagePort, port1 instanceof threads.MessagePort);
+port1.close();
+const channel = new BroadcastChannel('names');
+console.log(channel instanceof threads.BroadcastChannel, new URLPattern({ pathname: '/:id' }).test('http://h/a'));
+channel.close();
+const same = (label) => {
+  const require = createRequire(import.meta.url);
+  const modules = { ...require('http'), ...require('url'), ...require('worker_threads') };
+  for (const [name, value] of Object.entries(named))
+    console.log(label, name, typeof value, value === globalThis[name], value === modules[name], Object.keys(url).length > 0);
+};
+same('as loaded');
+for (const name of Object.keys(named)) globalThis[name] = class Other {};
+same('replaced');
+`,
+    },
+    argv: ['main.mjs'],
+  },
+  {
     name: 'event-target-through-proxy',
     files: { 'main.js': eventTargetThroughProxyProgram },
     argv: ['main.js'],
@@ -821,8 +877,24 @@ setTimeout(() => console.log('done'), 10);
 
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportCoiPrograms,
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
+  {
+    name: 'process-active-child',
+    files: { 'main.js': activeChildProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'process-active-socket',
+    files: { 'main.js': activeSocketProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-environment-data',
+    files: { 'main.js': environmentDataProgram },
+    argv: ['main.js'],
+  },
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
@@ -840,6 +912,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'http-upload-outlives-client',
+    files: {
+      'main.js': readFileSync(new URL('upload-outlives-client.cjs', import.meta.url), 'utf8'),
+    },
+    argv: ['main.js'],
+  },
+  {
     // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-other-process',
     files: { 'main.js': cpOtherProcess },
@@ -850,6 +929,8 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 
 /** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...fatalReportPrograms,
+  ...uncaughtContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
@@ -1407,10 +1488,12 @@ export function nodeFileExpected(
   const kept: string[] = [];
   const lines = oracle.stderr.split('\n');
   // A header naming Node's own source (`node:internal/…:N`, line, caret, blank).
-  if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
+  // The blank line leads above a thrown value that is no native Error.
+  if (/^node:\S+:\d+$/u.test(lines[lines[0] === '' ? 1 : 0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
+    const internal =
+      /^\s+at (?:async )?(?:.* \()?(?:node:|\[eval\]-wrapper:)[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
@@ -1431,8 +1514,7 @@ export function nodeFileRoot(parent: string, name: string, oracleRoot: string): 
 }
 
 /**
- * The browser hosts print main's fatal text, which carries rifty's runtime
- * frames at the dev server's URLs (ADR-0445 2026-11-23 rollback): a served
+ * A program's own text can carry rifty's runtime frames at the dev server's URLs: a served
  * runtime location reads `<runtime>/packages/<file>` (port, checkout path and
  * line:column dropped), so a pin holds on every machine.
  */
@@ -1477,13 +1559,6 @@ interface Expectation {
   not: { toEqual(expected: unknown): void };
 }
 
-/**
- * A Node-format report header's first line (`<file>:<line>` alone, unindented). rifty
- * prints none on any host (ADR-0445 2026-11-22): JS cannot read V8's message
- * location, so a printed one could only be inferred.
- */
-export const NODE_HEADER = /^\S+:\d+$/mu;
-
 /** Each racing row's invariant check, by program name (`nodeInvariant` holds its text). */
 const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
   ...tooLate.flatMap((row) =>
@@ -1514,9 +1589,6 @@ export function nodeFileVerdict(
   const label = `${host} ${row.program.name}`;
   const pin = nodeFilePins[host][row.program.name];
   if (pin === undefined) throw new Error(`${label}: no pin in node-file-pins.json`);
-  assert(NODE_HEADER.exec(row.actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(
-    null,
-  );
   // Rows that record Node's line: the live oracle must still print it (a pin says nothing otherwise).
   if (row.program.nodeStdout !== undefined)
     assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(

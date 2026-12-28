@@ -6,6 +6,27 @@
 import { primordials } from '@riftydev/io';
 import { withCode } from '../internal/primordial-error.ts';
 
+export const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
+
+export interface RiftyProcessExitSignal extends Error {
+  readonly code: typeof RIFTY_PROCESS_EXIT;
+  readonly exitCode: number;
+}
+
+export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSignal {
+  try {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
+      typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
+    );
+  } catch {
+    // A guest's value that cannot be read (a revoked Proxy, a throwing getter) is none of ours.
+    return false;
+  }
+}
+
 /** A process exit code is a uint8 (`exit(256)` → 0, `exit(-1)` → 255). */
 export function toUint8ExitCode(n: number): number {
   return ((primordials.MathTrunc(n) % 256) + 256) % 256;

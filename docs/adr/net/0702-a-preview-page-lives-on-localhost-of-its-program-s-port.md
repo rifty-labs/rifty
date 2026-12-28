@@ -3,9 +3,23 @@
 Status: Accepted
 Date: 2026-12-27
 
+> Correction (2026-12-27): HTTP says so too. The Service Worker tells the page whose a request is (port of
+> the client that asks), its referrer, policy, mode and destination; the page composes `Origin`, `Referer`
+> and `Sec-Fetch-*` as Chromium does for two ports of localhost. Whose a navigation is, the browser's
+> `referrer` alone says: its prefix, or a page of the program that is at that address now (asked, 500 ms
+> at most). Not `clientId`, the page it replaces in Chromium; not what pages remember of clicks and forms
+> (ADR-0690 routes by it): two reviews found another's navigation taken for the program's, as an unused
+> memory fits any that comes after. Another site cannot say our address. The host can, from that address:
+> its form passes, it owns the origin, and an app's form on `/` in a host at `/` has to; a link or a frame
+> from there does not. Back through another site a navigation keeps our origin as its `referrer`: a form
+> is told by its `Origin: null`, a link is not, so one that names no more than `/` is nobody's. Author
+> unknown: no address of ours is named; a link or a frame says `Sec-Fetch-Site: none`, a form
+> `cross-site`. A server that lets `none` in lets such a navigation in too, a form not. What stays
+> different: compat "Whose request a server of the preview is told".
+
 > TL;DR: whatever site shows it, a page of the program on port P is a page of `http://localhost:P`. Its
 > sockets say so: `Host`, `Origin` and the port they reach. HTTP says so in `Host` alone yet; `Origin`,
-> `Referer` and `Sec-Fetch-*` are the next change (`service-worker/preview-request-origin`). Replaces
+> `Referer` and `Sec-Fetch-*` came with the next change (Correction). Replaces
 > ADR-0354 §1 and ADR-0355 §4, refines ADR-0189 §2.
 
 ## Context

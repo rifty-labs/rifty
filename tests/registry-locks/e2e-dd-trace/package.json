@@ -1,0 +1,7 @@
+{
+  "name": "e2e-dd-trace",
+  "private": true,
+  "dependencies": {
+    "dd-trace": "6.32.0"
+  }
+}

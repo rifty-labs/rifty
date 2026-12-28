@@ -13,6 +13,7 @@
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
+import { name } from '../internal/event-loop-keepalive.ts';
 import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -23,7 +24,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { pollCallbackQueue } from './timers-poll.ts';
-import { onTimerScopeDispose, timerOwner } from './timers.ts';
+import { nameTimer, onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -109,8 +110,8 @@ function invalidEncoding(value: string): TypeError {
 type ReadEntry = (path: string) => FileSnapshot;
 type WatchReport = readonly [event: WatchEvent, filename: string];
 interface Watched {
-  /** The events since the last call. */
-  take(entry: ReadEntry): WatchReport[];
+  /** What to emit since the last call, a listener's arguments each. */
+  take(entry: ReadEntry): (readonly unknown[])[];
   /** A watched file's own state differs from the one last reported. */
   changed?(entry: ReadEntry): boolean;
 }
@@ -192,6 +193,7 @@ class WatchPoll {
     private readonly interval: number,
   ) {
     this.timer = this.timers.setInterval(() => this.run(), interval / 2);
+    nameTimer(this.timer, undefined); // each watcher has its own name
   }
 
   private run(): void {
@@ -224,7 +226,7 @@ class WatchPoll {
    * As inotify's, a callback for each watcher: its microtasks and its throw come before the next
    * one's. One watcher's own events stay together, as a poll cannot tell their order.
    */
-  private deliver(watcher: FSWatcher, reports: WatchReport[]): void {
+  private deliver(watcher: FSWatcher, reports: (readonly unknown[])[]): void {
     if (reports.length === 0) return;
     const emit = () => {
       // What a throw leaves is due before anything the listener queued.
@@ -259,6 +261,7 @@ export class FSWatcher extends EventEmitter {
   private poll: WatchPoll | null = null;
   private closed = false;
   private detach: (() => void)[] = [];
+  private listed = false;
   /** @internal */
   _refed = true;
   /** @internal */
@@ -270,6 +273,7 @@ export class FSWatcher extends EventEmitter {
   _start(watched: Watched, interval: number, signal?: AbortSignal): void {
     this._watched = watched;
     this.poll = WatchPoll.join(this, interval);
+    this.list();
     this.detach.push(
       onTimerScopeDispose(this.poll.timer, () => {
         this.stop();
@@ -291,7 +295,16 @@ export class FSWatcher extends EventEmitter {
     for (const detach of this.detach.splice(0)) detach();
     this.poll?.leave(this);
     this.poll = null;
+    this.list();
     this._watched = undefined;
+  }
+
+  /** `process.getActiveResourcesInfo()` has one for each watcher; a same-realm child's timers count for it. */
+  private list(): void {
+    const on = this.poll !== null && this._refed && !sameRealmCallbacks();
+    if (on === this.listed) return;
+    this.listed = on;
+    name('FSEventWrap', on ? 1 : -1);
   }
 
   close(): void {
@@ -303,11 +316,13 @@ export class FSWatcher extends EventEmitter {
   ref(): this {
     this._refed = true;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
   unref(): this {
     this._refed = false;
     this.poll?.updateRef();
+    this.list();
     return this;
   }
 }
@@ -668,6 +683,7 @@ export function watchFile(
   if (opts.persistent === false) {
     (entry.timer as { unref?: () => unknown }).unref?.();
   }
+  nameTimer(entry.timer, 'StatWatcher');
   pollers.set(target, entry);
   addPollListener(target, entry, cb);
 }

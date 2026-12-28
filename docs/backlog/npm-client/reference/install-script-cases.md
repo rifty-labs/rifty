@@ -64,7 +64,7 @@ the number of files written.
 | `yarn@1` | preinstall | 0 | 1 | ❌ | `(…)` in the shell, #1064 |
 | `prisma@6` | preinstall | 0 | 0 | ✅ |  |
 | `prisma@7` | preinstall | 0 | install 1 | ❌ | `npm install` fails before scripts, #1045 |
-| `prisma generate` | postinstall | 0, 11 files | 0, 9 files | ❌ | `runtime-js/process-binding-public-modules`: `prisma -v` fails, so the script skips `generate`. Run by hand without `INIT_CWD`, so Node found no schema either |
+| `prisma generate` | postinstall | 0, 11 files | 0, 9 files | ❌ | `prisma -v` failed then (`process.binding`), so the script skipped `generate`. Run by hand without `INIT_CWD`, so Node found no schema either |
 | `root prepare: husky@9, no .git` | prepare | 0 | 1 | ❌ | `spawnSync('git')`: a shell command, not a program file |
 | `root prepare: husky@9, .git` | prepare | 0 | 1 | ❌ | same |
 | `root prepare: husky install@8, .git` | prepare | 0 | 1 | ❌ | same |

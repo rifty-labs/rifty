@@ -264,18 +264,25 @@ export function i3(model) {
   const walls = [];
   /** @type {number[]} green heavy PR runs: full runs before the queue, never a candidate's */
   const prWalls = [];
+  /** @type {number[]} green candidates whose browser lanes a probe stood for: no full run */
+  const probed = [];
   for (const r of model.runs) {
     // the candidate's run is the merge queue's (ADR-0588); a PR run is not one, nor a main push
-    if (!r.gating || !r.heavy || (r.event !== 'pull_request' && r.event !== 'merge_group'))
+    const queue = r.event === 'merge_group';
+    if (!r.gating || !(r.heavy ? queue || r.event === 'pull_request' : queue && r.nodeOnly))
       continue;
     // the run's verdict is its latest in-window attempt's gate: none (cancelled) or red is not green
     const gate = r.attempts.at(-1)?.jobs.find((j) => j.name === GATE_JOB);
     if (gate?.conclusion === 'success' && gate.completed_at)
-      (r.event === 'merge_group' ? walls : prWalls).push(
+      (!r.heavy ? probed : queue ? walls : prWalls).push(
         (ms(/** @type {string} */ (gate.completed_at)) - ms(r.created_at)) / 60_000,
       );
   }
   const p50 = quantile(walls, 0.5);
+  const spread = (/** @type {number[]} */ xs) =>
+    xs.length
+      ? ` (p50 ${quantile(xs, 0.5).toFixed(0)} min, p90 ${quantile(xs, 0.9).toFixed(0)} min)`
+      : '';
   return {
     id: 'I3',
     title: 'green full gate run wall p50 ≤ 25 min, created → CI gate completed',
@@ -284,7 +291,8 @@ export function i3(model) {
     verdict: walls.length === 0 ? 'not computed' : p50 <= I3_MAX_MIN ? 'green' : 'red',
     caveats: [
       "Full run = the candidate's: a `merge_group` (merge queue, ADR-0588) gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation; a queue run's wall excludes its wait in the queue.",
-      `Not candidates, not counted: green heavy \`pull_request\` runs ${prWalls.length}${prWalls.length ? ` (p50 ${quantile(prWalls, 0.5).toFixed(0)} min, p90 ${quantile(prWalls, 0.9).toFixed(0)} min)` : ''}.`,
+      `Not candidates, not counted: green heavy \`pull_request\` runs ${prWalls.length}${spread(prWalls)}.`,
+      `Candidates resting on a browser probe, not counted: ${probed.length}${spread(probed)} — static, build, node and packed only; what I3 should measure for them is the goal owner's call (map Open questions).`,
     ],
     details: [],
     missing: [],

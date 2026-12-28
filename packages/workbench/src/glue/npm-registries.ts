@@ -3,7 +3,7 @@
  * carries (npm-registry-fetch `auth.js`, Arborist `#registryResolved`, 11.21.3). What the registry
  * proxy serves goes through it and carries no key; any other registry is asked from here.
  */
-import { fetchHost } from '@riftydev/io/internal/primitives';
+import { browserGlobals, fetchHost } from '@riftydev/io/internal/primitives';
 import { KeyNotSentError, type PackageRegistry, RegistryClient } from '@riftydev/npm-client';
 import type { Vfs } from '@riftydev/vfs';
 import { NPM_REGISTRY, type NpmContext, type NpmSettings } from './npm-config.ts';
@@ -43,7 +43,7 @@ export function projectRegistry(
 
   const served = [NPM_REGISTRY, home].map((address) => new URL(address).host);
   // The embedder may give a path of the page; a package names the proxy by its whole address.
-  const page = globalThis.location?.href;
+  const page = browserGlobals().location?.href;
   const proxy = page
     ? new URL(connected.baseUrl, page).href.replace(/\/+$/, '')
     : connected.baseUrl;
@@ -104,8 +104,17 @@ export function projectRegistry(
     return addressOf(new URL(url.pathname, registry).href, 'registry');
   };
 
-  const direct = (baseUrl: string, authorization: string | undefined) =>
-    new RegistryClient({
+  /** A key goes only to an address known not to be the proxy's. */
+  const direct = (baseUrl: string, name: string, authorization: string | undefined) => {
+    if (authorization && !byItself) {
+      const at = `${new URL(baseUrl).origin}/`;
+      const reason = 'the address of the registry proxy is unknown';
+      throw new KeyNotSentError(
+        name,
+        `the key of npm's settings for ${at} was not sent: ${reason}`,
+      );
+    }
+    return new RegistryClient({
       baseUrl,
       fetch: (address, init) =>
         fetchHost(address, {
@@ -114,6 +123,7 @@ export function projectRegistry(
           ...(authorization && { headers: { authorization } }),
         }),
     });
+  };
   const explained = (
     error: Error,
     name: string,
@@ -153,7 +163,7 @@ export function projectRegistry(
       const client = isConnected(url)
         ? connected
         : viaProxy === undefined
-          ? direct(url.href.replace(/\/+$/, ''), key)
+          ? direct(url.href.replace(/\/+$/, ''), name, key)
           : new RegistryClient({ baseUrl: viaProxy });
       return await client.getPackument(name, options).catch((error) => {
         throw explained(error, name, url, key, viaProxy);
@@ -167,7 +177,8 @@ export function projectRegistry(
       // An address the connected registry itself names: its client knows the way there.
       const isItsOwn = !key && isConnected(from) && at.href === url.href;
       const viaProxy = isItsOwn ? at.href : proxied(at);
-      const client = viaProxy === undefined ? direct(at.href, key) : connected;
+      const client =
+        viaProxy === undefined ? direct(at.href, options.packageName ?? at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
         throw explained(error, options.packageName ?? at.href, new URL('/', at), key, viaProxy);
       });

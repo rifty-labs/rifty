@@ -102,6 +102,9 @@ export const CODES = [
   'ERR_ZSTD_INVALID_PARAM',
 ];
 
+/** Read, never made: a prefix the web streams' adapter compares with, the client's mark of a proxy's error. */
+const COMPARED = ['ERR__ERROR_', 'ERR_PROXY_TUNNEL'];
+
 /**
  * Of a set's module ids, its bound ids → members read, and the `ERR_*` names of its text: throws where
  * it would run a second copy of {@link INTERNALS} (`own` excepted), or read what the one copy lacks.
@@ -117,8 +120,8 @@ export function checkInternals(label, { ids, bindings, codes, own: allowed = [] 
       ? []
       : (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
   );
-  // `ERR__ERROR_`: a prefix the web streams' adapter compares with, no code.
-  for (const code of codes) if (!CODES.includes(code) && code !== 'ERR__ERROR_') missing.push(code);
+  for (const code of codes)
+    if (!CODES.includes(code) && !COMPARED.includes(code)) missing.push(code);
   if (missing.length)
     throw new Error(
       `${label}: not in tools/publishing/node-internals.mjs: ${missing.sort().join(', ')}; add and run pnpm node-internals:generate`,

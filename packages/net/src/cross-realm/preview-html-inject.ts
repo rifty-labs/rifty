@@ -1,7 +1,7 @@
 /**
  * Generic preview-frame WebSocket bridge injection (ADR-0189).
  *
- * Every `text/html` response crossing the preview-port bridge gets the
+ * Every HTML document a tab or a frame opens through the preview-port bridge gets the
  * self-contained `window.WebSocket` patch head-prepended, so ANY dev tool's
  * stock WS client (vite HMR, webpack HMR, socket.io) reaches the guest server
  * — no per-tool plugin. The script remaps loopback/current-origin WS URLs to
