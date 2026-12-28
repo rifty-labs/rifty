@@ -12,11 +12,14 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-/** A turn takes 20 ms at least, and as long as it likes on a busy machine: a program ends with its last callback. */
+/**
+ * A turn takes 20 ms at least, and as long as it likes on a busy machine: a program ends with its last
+ * callback, and a turn more for one too many.
+ */
 const program = () => {
   let end!: () => void;
   const ended = new Promise<void>((done) => {
-    end = done;
+    end = () => void realm.timers.setImmediate(() => done());
   });
   return { ended, end };
 };
