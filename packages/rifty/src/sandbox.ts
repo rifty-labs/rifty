@@ -422,6 +422,10 @@ async function bootToolchainSandbox(
   let unflushedMarker = false;
   let restarting = false;
   let disposed = false;
+  let tellDisposed!: (landed: false) => void;
+  const disposing = new Promise<false>((resolve) => {
+    tellDisposed = resolve;
+  });
   let generation = 0;
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
   let residentRequest = current.snapshotResidentRequest();
@@ -558,10 +562,12 @@ async function bootToolchainSandbox(
   function disposeSandbox(): Promise<SandboxDisposeReport> {
     if (disposal !== null) return disposal;
     disposed = true;
+    tellDisposed(false);
     const target = current;
     if (pendingWrites > 0) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
-    const flushed = flushBeforeRestart(target, target.close());
+    target.close();
+    const flushed = flushBeforeRestart(target);
     const end = (landed: boolean): SandboxDisposeReport => {
       target.dispose();
       return { unflushedWrites: unflushedMarker || !landed };
@@ -607,7 +613,7 @@ async function bootToolchainSandbox(
       }
       // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
       const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
-      const landed = flushed === true || (await flushed);
+      const landed = flushed === true || (await Promise.race([flushed, disposing]));
       live();
       if (!landed) unflushedMarker = true;
       // After the wait: a startBin answered during it is stopped too.

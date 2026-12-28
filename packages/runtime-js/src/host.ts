@@ -9,6 +9,7 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from './host-project-inputs.ts';
+import { decodeToolchainReady } from './host-toolchain-ready.ts';
 import {
   exactInput,
   validateActivationState,
@@ -133,8 +134,10 @@ export interface ToolchainRuntimeController extends RuntimeController {
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
-  /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned fs only. */
-  close(): RuntimeFs;
+  /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
+  close(): void;
+  /** Its `flush` is the last thing the Worker does: it answers, lets the next one have the storage, and ends. */
+  readonly ending: Pick<RuntimeFs, 'stat' | 'flush'>;
 }
 
 interface PendingEval {
@@ -145,6 +148,8 @@ interface PendingEval {
 type PendingRequest =
   | {
       readonly kind: 'fs';
+      /** One of `ending`'s: `close()` leaves it. */
+      readonly through: boolean;
       resolve(result: FsResult): void;
       reject(err: unknown): void;
     }
@@ -280,25 +285,26 @@ function createRuntimeController(
     return Promise.reject(err);
   }
 
-  function rejectPendingRequests(err: unknown): void {
-    for (const p of pendingRequests.values()) {
+  function rejectPendingRequests(err: unknown, through = true): void {
+    for (const [id, p] of pendingRequests) {
+      if (!through && p.kind === 'fs' && p.through) continue;
       p.reject(err);
+      pendingRequests.delete(id);
     }
-    pendingRequests.clear();
   }
 
-  function rejectPendingCalls(err: unknown): void {
+  function rejectPendingCalls(err: unknown, through = true): void {
     for (const call of pending.values()) {
       call.reject(err);
     }
     pending.clear();
-    rejectPendingRequests(err);
+    rejectPendingRequests(err, through);
   }
 
   function requestFs(request: FsRequest, through = false): Promise<FsResult> {
     if (!worker || (closed && !through)) return notRunning();
     const promise = new Promise<FsResult>((resolve, reject) => {
-      pendingRequests.set(request.id, { kind: 'fs', resolve, reject });
+      pendingRequests.set(request.id, { kind: 'fs', through, resolve, reject });
     });
     try {
       send({ type: 'fs', request }, through);
@@ -752,11 +758,16 @@ function createRuntimeController(
       return residentRequest;
     },
     close() {
-      rejectPendingCalls(workerTerminatedError('Worker was disposed'));
+      rejectPendingCalls(workerTerminatedError('Worker was disposed'), false);
       closed = true;
       handlers.clear();
-      return createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
     },
+    ending: createRuntimeFs((operation) =>
+      requestFs(
+        { ...operation, ...(operation.op === 'flush' ? { last: true } : {}), id: nextId++ },
+        true,
+      ),
+    ),
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
       const backend = await toolchainReady;
@@ -769,31 +780,4 @@ function createRuntimeController(
       activationState = Object.freeze({ ...validated, vfsBackend: backend });
     },
   };
-}
-
-function decodeToolchainReady(value: unknown): 'opfs' | 'memory' | null {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.getPrototypeOf(value) !== Object.prototype ||
-    Object.getOwnPropertySymbols(value).length !== 0
-  ) {
-    return null;
-  }
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).sort().join();
-  if (!/^capabilities,protocol,type,vfsBackend(,vfsReason)?$/.test(keys)) return null;
-  if (Object.values(descriptors).some((descriptor) => !('value' in descriptor))) return null;
-  const frame = value as Record<string, unknown>;
-  const { capabilities } = frame;
-  if (!Array.isArray(capabilities) || capabilities.some((id) => typeof id !== 'string'))
-    return null;
-  if (
-    'vfsReason' in frame &&
-    (frame.vfsBackend !== 'memory' || typeof frame.vfsReason !== 'string')
-  )
-    return null;
-  if (frame.type !== 'toolchain-ready' || frame.protocol !== TOOLCHAIN_PROTOCOL) return null;
-  return frame.vfsBackend === 'opfs' || frame.vfsBackend === 'memory' ? frame.vfsBackend : null;
 }

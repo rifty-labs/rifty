@@ -33,3 +33,8 @@ Calling terminate or reaching a reporting timeout never proves release.
 Existing public no-COI agent hard-stop RED; native busy-Worker replay RED;
 held native acquire deadline/late-close RED. Native held-I/O contention,
 late successful drain, idle/fresh restore and permission refusal remain.
+
+## Corrections (active)
+
+- 2026-12-28 — a Worker that answers its last flush closes its own guard (ADR-0377 correction, same date). The wait
+  here is for one that could not: stuck, or with native I/O under way.

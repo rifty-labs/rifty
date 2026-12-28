@@ -60,7 +60,8 @@ export type FsOperation =
       readonly options?: { readonly recursive?: boolean; readonly force?: boolean };
     }
   | { readonly op: 'rename'; readonly sourcePath: string; readonly targetPath: string }
-  | { readonly op: 'flush' };
+  /** `last`: the Worker frees its storage and ends with the answer; nothing else is asked of it. */
+  | { readonly op: 'flush'; readonly last?: true };
 
 export type FsRequest = FsOperation & { readonly id: number };
 

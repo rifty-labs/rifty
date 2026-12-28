@@ -181,3 +181,37 @@ test('restart while a command runs: what it wrote is saved first, and reported u
   // The Worker answers: no liveness wait.
   expect(value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });
+
+test('restart finds the storage free while the browser still runs the old Worker', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const value = await withSandbox<{ report: unknown; phases: string[]; file: string }, null>(
+    page,
+    'kit-restart-old-thread',
+    null,
+    `
+    // A busy Worker: Chromium runs it on for some 2 s after terminate() (ADR-0428), and what it holds with it.
+    const patched = await sandbox.runtime.eval("new BroadcastChannel('old-thread').onmessage = () => { while (true) {} };");
+    if (!patched.ok) throw new Error('the program did not load');
+    const old = new BroadcastChannel('old-thread');
+    const phases = [];
+    sandbox.runtime.on((event) => {
+      if (event.type === 'progress') phases.push(event.phase);
+      if (event.type !== 'exit') return;
+      // Right before terminate(): the page's turn lasts until the old Worker, if it still runs, is busy.
+      old.postMessage(null);
+      const from = performance.now();
+      while (performance.now() - from < 300);
+    });
+    sandbox.runtime.writeFile('/kept/a.txt', 'kept');
+    const { report } = await restart();
+    return { report, phases, file: await sandbox.fs.readFile('/kept/a.txt', 'utf8') };
+    `,
+  );
+  expect(value).toEqual({
+    report: { unflushedWrites: false, resident: null },
+    phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
+    file: 'kept',
+  });
+});

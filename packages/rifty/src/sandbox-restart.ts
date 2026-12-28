@@ -1,4 +1,3 @@
-import type { RuntimeFs } from '@riftydev/runtime-js';
 import type { ToolchainRuntimeController } from '@riftydev/runtime-js/internal';
 
 export function restartBusyError(): Error {
@@ -12,6 +11,8 @@ export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
+/** One for each Worker: it answers no other. A `dispose()` during a restart waits for the restart's. */
+const flushes = new WeakMap<ToolchainRuntimeController, Promise<boolean>>();
 const crashed = new WeakSet<ToolchainRuntimeController>();
 /** From the sandbox's own `exit` (error) listener, which runs before the caller's: `isReady()` is still true there. */
 export function markCrashed(target: ToolchainRuntimeController): void {
@@ -26,16 +27,15 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
  * Busy (a resident's launch refuses fs) or any rejection = unflushed.
  */
-export function flushBeforeRestart(
-  target: ToolchainRuntimeController,
-  fs: Pick<RuntimeFs, 'stat' | 'flush'> = target.fs,
-): boolean | Promise<boolean> {
+export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  return flushOpfs(fs);
+  const flushed = flushes.get(target) ?? flushOpfs(target.ending);
+  flushes.set(target, flushed);
+  return flushed;
 }
 
-async function flushOpfs(fs: Pick<RuntimeFs, 'stat' | 'flush'>): Promise<boolean> {
+async function flushOpfs(fs: ToolchainRuntimeController['ending']): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));

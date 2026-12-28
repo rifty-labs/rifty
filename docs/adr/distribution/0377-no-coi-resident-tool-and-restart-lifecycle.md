@@ -147,6 +147,12 @@ Candidates:
   date): amid a command `restart()`, `stopResident()` and `dispose()` take the bounded flush too, so what it
   wrote is kept. The report is still `true`: the command ended with unknown effects. Only a
   start-bin launch refuses.
+- 2026-12-28 — the flush of `restart()`, `stopResident()` and `dispose()` is the Worker's last request
+  (`flush`, `last`): landed or failed, with no native write or read under way, the Worker closes its writer
+  guard (ADR-0428), answers and ends its realm, so the next one waits for no thread the browser still
+  runs and the program gets no turn after the answer. With one under way it only answers; `terminate()`
+  frees the guard as before. One such flush for each Worker: a `dispose()` amid a restart awaits the
+  restart's (`ending`, which `close()` leaves).
 
 ## Consequences
 
