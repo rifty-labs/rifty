@@ -22,6 +22,8 @@ function onNode(program: string, ...args: string[]): string {
     for (const [name, body] of Object.entries(files)) writeFileSync(join(cwd, name), body);
     return execFileSync(process.execPath, [program, ...args], {
       cwd,
+      // Not Playwright's `FORCE_COLOR`.
+      env: { PATH: process.env.PATH },
       timeout: 30_000,
       encoding: 'utf8',
     });
