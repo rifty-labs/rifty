@@ -1,4 +1,5 @@
 import { NotImplementedError, type SignalName } from '@riftydev/io';
+import { guestDied } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -21,7 +22,7 @@ import {
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
-  onNodeProcessFatal,
+  onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -173,19 +174,17 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     let evaluating = true;
-    // Killed while suspended there: what is left of it may run before the drain looks.
+    // Ended while suspended there.
     let cutShort = false;
-    // Ends the wait for an entry that never settles; the drain then settles with the terminal.
-    let killed = (): void => {};
     const take = (sent: SignalName): void => {
       // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
       if (isNodeProcessExiting(riftyProcess)) return;
       try {
         kill(riftyProcess.pid, sent);
       } catch {
-        // No listener: the process ended there, as Node's, without `'exit'`.
+        // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
+        // entry suspended there may run before `onNodeProcessEnd` looks.
         cutShort = evaluating;
-        killed();
       }
     };
     const abort = (): void => take('SIGINT');
@@ -206,8 +205,8 @@ export async function runNoCoiProjectCommand(
         // first): ended at its drain, the evaluation could resume in a later run.
         // No `Promise.race` or `.finally`: the program may have replaced them.
         await new HostPromise<void>((resolve, reject) => {
-          killed = resolve;
-          onNodeProcessFatal(riftyProcess, () => {
+          // Ends the wait for an entry that never settles; the drain then settles with the terminal.
+          onNodeProcessEnd(riftyProcess, () => {
             cutShort ||= evaluating;
             resolve();
           });
@@ -278,9 +277,11 @@ export async function runNoCoiProjectCommand(
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        resetNodeProcessExit(riftyProcess);
+        resetNodeProcessExit(riftyProcess, true);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        // Its code may still be resumed: from here on it reaches nothing (ADR-0651's border).
+        if (liveAfterExit) guestDied();
         await hooks.cancelTwins?.();
       }
     }

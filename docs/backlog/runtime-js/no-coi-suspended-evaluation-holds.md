@@ -22,8 +22,8 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
 - never-settling await (`await new Promise(() => {})`, a dependency's): Node prints the warning
   and exits 13; no-COI does not end (the entry's evaluation is awaited before the drain). A
   CommonJS entry's never-settling `import()`: Node 0, no warning; no-COI does not end
-  (by the code; not measured). An `exit(n)` from a timer while such an await is suspended: Node n;
-  no-COI does not end either (a fatal error does end it, 2026-12-27: rows `suspended-throw-*`), as `main` (review round 3, Opus and Sol probes, both trees).
+  (by the code; not measured). An uncaught error, an `exit(n)` or a signal meanwhile ends it as Node
+  (2026-12-28, ADR-0594 §7: `tests/no-coi/no-coi-fatal-end.spec.ts`).
   Rows `tla-unsettled-*`, `tla-exit-*`, `tla-cjs-import-never-settles`, `tla-before-exit` are left
   out of the no-COI `node-file-parity` run (`noCoiNeverEnding`): a hang has no race-free row.
 - an `import()` that settles while a module of its graph stays suspended (it rejects: a sibling
@@ -37,8 +37,10 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
 - await on unref'd work only (`setTimeout(r, 200).unref()`, `AbortSignal.timeout(200)`): Node 13,
   nothing after the await; no-COI runs it and exits 0. Pinned: no-COI `node-file-parity`
   `tla-unref-timer`, `tla-abort-signal-timeout`; `no-coi-shared-realm.spec.ts` rows on
-  `late-entry.mjs` / `late-import.mjs`, the same-line row, `exit()` during the await (project
-  command and `runBin`: the continuation runs before the run ends, status 7; Node 7, nothing after).
+  `late-entry.mjs` / `late-import.mjs`, the same-line row.
+- `runBin` that ended by an error or an `exit(n)` while suspended: the realm goes after the flush, so a
+  continuation due during the flush still writes, and after a flush that fails (the realm stays, for
+  the files) it can write into the next run.
 
 Why not end it as Node on no-COI (PR #735 review round 2, 2026-12-09): ending the run with the
 evaluation suspended lets it resume after the run's end. Same-line repro, `main.mjs` =
@@ -62,7 +64,5 @@ the run; the head with 13 on no-COI resumed it during `sleep` — file written a
 
 D lands (`distribution/no-coi-node-process-realm`): drop `markSharedRealm`, drain from launch as
 the other hosts (`drainProgramEntry`), mark sites again, return the `noCoiNeverEnding` rows to the
-no-COI run as `"node"`, repin the unref'd rows to Node's outcome. First thing D enables: an
-`exit(n)` during a suspended evaluation ends with n and retires that run's realm (Node: n, nothing
-after; review round 3 proposal). RED first: the pinned rows above turn red once a no-COI run ends at
+no-COI run as `"node"`, repin the unref'd rows to Node's outcome. RED first: the pinned rows above turn red once a no-COI run ends at
 its drain.

@@ -24,7 +24,7 @@ import {
   installWebAssemblyStreamingCeilings,
   isFatalExitSignal,
   markSharedRealm,
-  onNodeProcessFatal,
+  onNodeProcessEnd,
   openCommandStdio,
   runNodeEntry,
   takeUnhandledRejection,
@@ -122,7 +122,7 @@ async function runBin(
     // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
     evaluating = true;
     await new HostPromise<void>((resolve, reject) => {
-      onNodeProcessFatal(riftyProcess, resolve);
+      onNodeProcessEnd(riftyProcess, resolve);
       const evaluate = async (): Promise<void> => {
         try {
           await runNodeEntry({
@@ -176,7 +176,7 @@ async function runBin(
       // An evaluation still suspended may resume in a later run.
       settled({ ...restored, retire: restored.retire || open || evaluating });
       // The realm runs on: what the page evaluates next is no part of a process that ended.
-      resetNodeProcessExit(riftyProcess);
+      resetNodeProcessExit(riftyProcess, true);
     }
   }
   return exitCode;

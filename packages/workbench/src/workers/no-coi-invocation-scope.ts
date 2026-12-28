@@ -47,13 +47,13 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const killChildren = (): void => {
     for (const { pid } of children()) globalProcessManager.kill(pid);
   };
-  const clearWork = (): void => {
+  const clearWork = (over = false): void => {
     dropSubmittedIo();
     closeHeldPorts();
-    clearTimersSince(timerBoundary);
+    clearTimersSince(timerBoundary, over);
   };
   return {
-    clearWork,
+    clearWork: () => clearWork(),
     killChildren,
     signalChildren(signal) {
       for (const { pid } of children()) globalProcessManager.signal(pid, signal, true);
@@ -63,7 +63,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
       for (const retire of listenerScopes) retire();
       dropTrapListeners();
       killChildren();
-      clearWork();
+      clearWork(true);
     },
   };
 }
