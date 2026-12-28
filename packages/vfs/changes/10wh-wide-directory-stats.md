@@ -1,0 +1,1 @@
+- Memory VFS directory `stat`, `lstat` and `fstat` now report link counts without scanning the directory on each call.

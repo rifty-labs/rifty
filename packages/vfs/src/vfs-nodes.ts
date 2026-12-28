@@ -297,6 +297,8 @@ export class DirNode {
   parent: DirNode | undefined = undefined;
   name: string | undefined = undefined;
   readonly children: Map<string, Node>;
+  /** Direct directory children, maintained with the map for stat(2). */
+  subdirs = 0;
   sortedDirents: readonly VfsDirentRecord[] | null = null;
   constructor(
     public mtime: number,
@@ -348,10 +350,33 @@ export function isLinkNode(value: unknown): value is LinkNode {
 
 export type Node = FileNode | DirNode | LinkNode;
 
-/** `node` is `dir`'s child `name`: the one way a node gets its place. */
-export function place(dir: DirNode, name: string, node: Node): void {
+/** Rename already checked its replacement. Otherwise the name was free before node creation. */
+export function place(dir: DirNode, name: string, node: Node, replaced?: Node): void {
+  const size = VFS_P.mapSize(dir.children);
   VFS_P.mapSet(dir.children, name, node);
+  if (VFS_P.mapSize(dir.children) !== size) {
+    if (node.kind === 'dir') dir.subdirs++;
+  } else if (!replaced) {
+    // Guest reentry (e.g. Date.now) filled the name. Recount only on this unexpected collision.
+    dir.subdirs = 0;
+    VFS_P.mapForEach(dir.children, (child) => {
+      if (child.kind === 'dir') dir.subdirs++;
+    });
+  }
   dir.sortedDirents = null;
   node.parent = dir;
   node.name = name;
+}
+
+/** Remove the entry just resolved by rm or rename. */
+export function removeChild(dir: DirNode, name: string, child: Node): void {
+  VFS_P.mapDelete(dir.children, name);
+  if (child.kind === 'dir') dir.subdirs--;
+  dir.sortedDirents = null;
+}
+
+export function clearChildren(dir: DirNode): void {
+  VFS_P.mapClear(dir.children);
+  dir.subdirs = 0;
+  dir.sortedDirents = null;
 }
