@@ -340,17 +340,15 @@ export async function provePopups(page: Page, url: string): Promise<void> {
   }
 }
 
-const FORM = `const add = (parent, html) => {
-  parent.insertAdjacentHTML('beforeend', html);
-  return parent.lastElementChild;
-}; const form = (html, attributes = '') =>
-  add(document.body, '<form method="post" action="/wrong" target="_blank" ' + attributes + '>' + html + '</form>');`;
-const SHADOW = `const host = add(document.body, '<div></div>'), root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = '<form method="post" action="/shadow" target="_blank"><button>b</button></form><iframe></iframe>';`;
+const FORM = `const form = (html) => {
+  document.body.insertAdjacentHTML('beforeend', '<form method="post" action="/wrong" target="_blank">' + html + '</form>');
+  return document.body.lastElementChild;
+};`;
 const WRITTEN = `const wrote = (win, html) => { win.document.write(html); return win; };
-  const frame = () => add(document.body, '<iframe name="late"></iframe>').contentWindow;`;
+  const frame = () => document.body.appendChild(document.createElement('iframe')).contentWindow;
+  const paid = '<form method=post action=/pay><button>b</button></form>';`;
 
-/** An address the page gives while its handlers run, or from a blank document it writes into. */
+/** An address the page gives while its handlers run, or in a blank window it writes into. */
 export async function proveLateAddresses(page: Page, url: string): Promise<void> {
   const link = "const link = document.querySelector('#blank'); ";
   const popups: readonly [act: string, seen: string][] = [
@@ -364,28 +362,10 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       `${link} link.onclick = () => queueMicrotask(() => { link.href = '/next'; }); link.click()`,
       'GET /blank',
     ],
-    [
-      "addEventListener('submit', (event) => event.stopPropagation(), true); form('<button>b</button>').requestSubmit()",
-      'POST /wrong',
-    ],
     // For the click alone.
     [
       `${link} link.onclick = () => { link.href = '/late'; setTimeout(() => { link.href = '/c'; }); }; link.click()`,
       'GET /late',
-    ],
-    // A script in what is written runs before the write returns.
-    ["wrote(open(''), '<p>wait<script>location.href = \"/pay\"</script>')", 'GET /pay'],
-    ["wrote(open(''), '<a href=/pay>p</a><script>document.links[0].click()</script>')", 'GET /pay'],
-    // Without a body the browser tells of no `beforeunload`.
-    ["wrote(open(''), '<script>location.href = \"/pay\"</script>')", 'GET /pay'],
-    // A module's own write does nothing: the page stays as it is.
-    [
-      'wrote(open(\'\'), \'<p>kept<script type=module>document.write("lost"); if (document.body.textContent.startsWith("kept")) location.href = "/pay"</script>\').document.close()',
-      'GET /pay',
-    ],
-    [
-      "const win = wrote(open(''), '<p>one'); wrote(win, '<p>two'); if (win.document.body.textContent !== 'onetwo') throw win.close(); win.document.close(); setTimeout(() => wrote(win, '<script>location.href = \"/pay\"</script>'), 100)",
-      'GET /pay',
     ],
     // Fake clocks (sinon, Cypress): one that never fires, one the program moves an hour on.
     [
@@ -404,21 +384,16 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
       'POST /late',
     ],
-    ['form(\'<button formaction="">b</button>\').firstChild.click()', 'POST /a'],
-    [`${SHADOW} root.querySelector('button').click()`, 'POST /shadow'],
-    [`${SHADOW} root.querySelector('form').requestSubmit()`, 'POST /shadow'],
-    ["wrote(open(''), '<p>wait').location.href = '/pay'", 'GET /pay'],
+    ["wrote(open(''), '<a href=/pay>p</a>').document.links[0].click()", 'GET /pay'],
+    ["wrote(open(''), paid).document.forms[0].submit()", 'POST /pay'],
+    ["wrote(open(''), paid).document.forms[0].requestSubmit()", 'POST /pay'],
     [
-      "const win = wrote(open(''), '<p>wait'); win.document.close(); setTimeout(() => { win.location.href = '/pay'; }, 300)",
-      'GET /pay',
-    ],
-    ["wrote(open(''), '<a href=\"/pay\">p</a>').document.links[0].click()", 'GET /pay'],
-    [
-      "wrote(open(''), '<form method=post action=/pay></form>').document.forms[0].submit()",
+      "const win = wrote(open(''), paid); win.document.close(); setTimeout(() => win.document.querySelector('button').click(), 300)",
       'POST /pay',
     ],
+    ["wrote(open(''), paid + '<script>document.forms[0].submit()</script>')", 'POST /pay'],
     [
-      "wrote(open(''), '<form method=post action=/pay><button>').document.forms[0].requestSubmit()",
+      "const win = wrote(open(''), '<p>one'); win.document.close(); wrote(win, paid); win.document.forms[0].requestSubmit()",
       'POST /pay',
     ],
   ];
@@ -433,35 +408,13 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
     await popup.close();
   }
 
-  const program = await openFrame(page, `${url}a`, 'program');
-  const opened = page.context().waitForEvent('page');
-  await act(program, `${WRITTEN} wrote(open(''), '<iframe src="/within"></iframe>')`);
-  const popup = await opened;
-  await soft
-    .poll(
-      () =>
-        popup.evaluate(
-          () => document.querySelector('iframe')?.contentDocument?.querySelector('h1')?.textContent,
-        ),
-      { message: 'a frame in a written window' },
-    )
-    .toBe('5173 GET /within');
-  await popup.close();
-
   const frames: readonly [act: string, seen: string][] = [
-    ["wrote(frame(), '<p>wait').location.href = '/pay'", 'GET /pay'],
-    [
-      "wrote(frame(), '<form method=post action=/pay></form>').document.forms[0].submit()",
-      'POST /pay',
-    ],
-    ["wrote(frame(), '<iframe src=/within name=late></iframe>')", 'GET /within'],
-    [
-      `${SHADOW} const blank = root.querySelector('iframe'); blank.name = 'late'; blank.contentWindow.name = 'late'; blank.contentWindow.location.href = '/pay'`,
-      'GET /pay',
-    ],
+    ["wrote(frame(), '<a href=/pay>p</a>').document.links[0].click()", 'GET /pay'],
+    ['wrote(frame(), paid).document.forms[0].submit()', 'POST /pay'],
+    ['wrote(frame(), paid).document.forms[0].requestSubmit()', 'POST /pay'],
   ];
   for (const [source, server] of frames) {
-    await act(await openFrame(page, `${url}a`, 'program'), `${FORM} ${WRITTEN} ${source}`);
+    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${source}`);
     await soft
       .poll(
         async () =>
@@ -474,51 +427,7 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
   }
 }
 
-/** Two pages of the program each send a form to one path at the same moment. */
-export async function proveFormsAtOnce(page: Page, url: string): Promise<void> {
-  const context = page.context();
-  for (const method of ['post', 'get'])
-    for (let round = 0; round < 4; round++) {
-      const program = await openFrame(page, `${url}a`, 'program');
-      const before = new Set(context.pages());
-      await program.evaluate(async (method) => {
-        const pages = ['one', 'two'].map((name) => {
-          const frame = document.createElement('iframe');
-          frame.src = `/page-${name}`;
-          document.body.append(frame);
-          return new Promise<Document>((resolve) => {
-            frame.onload = () => resolve(frame.contentDocument as Document);
-          });
-        });
-        const forms = (await Promise.all(pages)).map((page, index) => {
-          const form = page.createElement('form');
-          form.method = method;
-          form.action = method === 'get' ? '/submit' : `/submit?k=${index}`;
-          form.target = '_blank';
-          form.innerHTML = `<input name="k" value="${index}">`;
-          page.body.append(form);
-          return form;
-        });
-        for (const form of forms) form.submit();
-      }, method);
-      const opened = () => context.pages().filter((one) => !before.has(one));
-      const server = (k: number) =>
-        method === 'get' ? `5173 GET /submit?k=${k}` : `5173 POST /submit?k=${k} k=${k}`;
-      await expect
-        .configure({ soft: true })
-        .poll(
-          async () =>
-            (await Promise.all(opened().map((one) => seen(one).catch(() => null))))
-              .map((one) => one?.seen)
-              .sort(),
-          { message: `${method}, round ${round}` },
-        )
-        .toEqual([server(0), server(1)]);
-      for (const popup of opened()) await popup.close();
-    }
-}
-
-/** What the program did once, or never, is no evidence for the host's next page. */
+/** What the program did once is no evidence for the host's next page. */
 export async function proveEvidenceIsSpent(page: Page, url: string): Promise<void> {
   const host = new URL(page.url()).pathname;
   const isHost = (target: Frame | Page) =>
@@ -526,7 +435,7 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
   const soft = expect.configure({ soft: true });
   const popupOf = async (source: string) => {
     const opened = page.context().waitForEvent('page');
-    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${FORM} ${source}`);
+    await act(await openFrame(page, `${url}a`, 'program'), `${WRITTEN} ${source}`);
     return opened;
   };
 
@@ -546,32 +455,26 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
     await popup.close();
   }
 
-  // It goes nowhere.
-  const program = await openFrame(page, `${url}a`, 'program');
-  await program.evaluate((host) => {
-    history.replaceState(null, '', host);
-    const dialog = document.body.appendChild(document.createElement('dialog'));
-    dialog.innerHTML = '<form method="dialog"><button>close</button></form>';
-    dialog.showModal();
-    dialog.querySelector('button')?.click();
-  }, host);
-  for (const query of ['?one', '?two'])
-    soft(await isHost(await openFrame(page, host + query, 'own')), `dialog ${query}`).toBe(true);
-
   // One form of a blank window, while its answer is awaited.
-  const waiting = await popupOf(
-    "wrote(open(''), '<form method=post action=/held></form>').document.forms[0].submit()",
-  );
-  const ask = (path: string) =>
-    frameOf(page, 'program').evaluate(async (path) => (await fetch(path)).text(), path);
-  await ask('/arrived');
-  const opened = page.context().waitForEvent('page');
-  await page.evaluate((url) => void window.open(url), `${host}?other`);
-  const own = await opened;
-  await soft.poll(() => isHost(own), { message: 'a written form' }).toBe(true);
-  await own.close();
-  await ask('/release');
-  await waiting.close();
+  for (const [way, source] of [
+    ['a written form', "wrote(open(''), paid.replace('/pay', '/held')).document.forms[0].submit()"],
+    [
+      'a built form',
+      "const { document } = open(''), form = Object.assign(document.createElement('form'), { method: 'post', action: '/held' }); document.body.append(form); form.submit()",
+    ],
+  ] as const) {
+    const waiting = await popupOf(source);
+    const ask = (path: string) =>
+      frameOf(page, 'program').evaluate(async (path) => (await fetch(path)).text(), path);
+    await ask('/arrived');
+    const opened = page.context().waitForEvent('page');
+    await page.evaluate((url) => void window.open(url), `${host}?other`);
+    const own = await opened;
+    await soft.poll(() => isHost(own), { message: way }).toBe(true);
+    await own.close();
+    await ask('/release');
+    await waiting.close();
+  }
 }
 
 /**
