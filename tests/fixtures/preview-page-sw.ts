@@ -41,14 +41,12 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
       const child = Object.assign(document.createElement('iframe'), attributes);
       const loaded = new Promise((resolve) => child.addEventListener('load', resolve));
       document.body.append(child);
-      const before = look(child.contentWindow as Window);
       await loaded;
-      return { before, win: child.contentWindow as Window };
+      return child.contentWindow as Window;
     };
     const start = (win: Window) => Reflect.get(win, 'atStart');
     const nested = await add({ src: '/nested' });
-    const blank = await add({});
-    // Chromium keeps the blank window for the first page that comes.
+    // A blank frame, and the page that comes into it.
     const reused = document.createElement('iframe');
     document.body.append(reused);
     const reusedBlank = look(reused.contentWindow as Window);
@@ -63,42 +61,55 @@ export async function proveAbsent(page: Page, url: string): Promise<void> {
     const inWorker = await new Promise((resolve) => {
       worker.onmessage = ({ data }) => resolve(data);
     });
-    const served = (win: Window) => win.fetch('/api/x').then((r) => r.text());
+    const served = (win: Window) =>
+      win.fetch('/api/x').then(async (r) => (await r.text()).slice(0, 40));
     return {
       start: start(window),
-      nested: start(nested.win),
-      blank: blank.before,
+      nested: start(nested),
       reused: [reusedBlank, start(reused.contentWindow as Window)],
-      // Its own scripts run before anything of ours: compat.
-      srcdoc: [start(srcdoc.win), look(srcdoc.win)],
+      // Its own scripts run before anything of ours, and nobody may look before: a window whose container
+      // was read while blank has no `controller` ever. Compat.
+      srcdoc: [start(srcdoc), look(srcdoc)],
       inWorker,
       served: await Promise.all(
-        [window, nested.win, reused.contentWindow as Window, srcdoc.win].map(served),
+        [window, nested, reused.contentWindow as Window, srcdoc].map(served),
       ),
     };
   });
   expect(seen).toEqual({
     start: NONE,
     nested: NONE,
-    blank: NONE,
     reused: [NONE, NONE],
     srcdoc: ['true', NONE],
     inWorker: false,
     served: Array(4).fill('program /api/x'),
   });
 
-  for (const address of ['', '/opened']) {
+  /** `address` in a window `opener` opens; what the window has at once. */
+  const openBy = async (opener: Frame | Page, address: string) => {
     const opening = page.context().waitForEvent('page');
-    const atOnce = await frame.evaluate((address) => {
-      const win = window.open(address) as Window;
-      return 'serviceWorker' in win.navigator;
-    }, address);
-    const opened = await opening;
-    if (address === '') expect(atOnce).toBe(false);
-    else await expect.poll(() => title(opened).catch(() => '')).toBe('/opened');
-    expect(await look(opened), `a window at "${address}"`).toBe(NONE);
-    await opened.close();
-  }
+    const atOnce = await opener.evaluate(
+      (address) => 'serviceWorker' in (window.open(address) as Window).navigator,
+      address,
+    );
+    expect(atOnce, `a window opened at "${address}"`).toBe(false);
+    return opening;
+  };
+  const shows = async (opened: Page, address: string) => {
+    await expect.poll(() => title(opened).catch(() => '')).toBe(address);
+    expect(await opened.evaluate(() => Reflect.get(window, 'atStart')), address).toBe(NONE);
+  };
+  const blank = await openBy(frame, '');
+  expect(await look(blank), 'a blank window').toBe(NONE);
+  await blank.close();
+  const first = await openBy(frame, '/first');
+  await shows(first, '/first');
+  // Chromium keeps the `Window` it was given blank: the script finds the getter there again, or a window
+  // this page opens would be the host's.
+  const second = await openBy(first, '/second');
+  await shows(second, '/second');
+  await second.close();
+  await first.close();
 
   const tab = await page.context().newPage();
   await tab.goto(new URL(`${url}tab`, page.url()).href);
