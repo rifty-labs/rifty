@@ -568,6 +568,7 @@ export async function proveSentOnWindows(page: Page, url: string): Promise<void>
     ['location', `${waits} win.location.href = '/held'`],
     ['open(url, name)', `${waits} open('/held', 'taken')`],
     ['open(url, name) of a blank one', "open('', 'taken'); open('/held', 'taken')"],
+    ['open(url, name), a number', "open('', 5); open('/held', 5)"],
     ['a link', `${waits} document.body.appendChild(${link}).click()`],
     [
       'a form',
