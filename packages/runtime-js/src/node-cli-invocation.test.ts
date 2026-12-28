@@ -364,7 +364,7 @@ describe('classifyNodeInvocation', () => {
 
   it('an option Node does not know is its usage error; one rifty cannot deliver is named', () => {
     expect(classifyNodeInvocation(['--frobnicate', 'main.js'])).toEqual(badOption('--frobnicate'));
-    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--test']) {
+    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs']) {
       expect(() => classifyNodeInvocation([option, 'main.js'])).toThrow(
         `node.option.${option === '-i' ? '-i' : option.split('=')[0]}`,
       );
@@ -385,6 +385,10 @@ describe('classifyNodeInvocation', () => {
         scriptArgs: [],
         execArgv: [...line, '--', 'a.js'],
       });
+    for (const line of [['--watch'], ['--watch', 'a.test.js'], ['--watch-path=.']])
+      expect(() => classifyNodeInvocation(['--test', ...line])).toThrow(
+        'Not implemented: node.option.--watch (node --test --watch)',
+      );
     expect(() => classifyNodeInvocation(['--watch'])).toThrow(
       'node --watch without a program file',
     );

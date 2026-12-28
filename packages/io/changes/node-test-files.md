@@ -1,0 +1,1 @@
+- `listBuiltins()`, `isBuiltinSpecifier()`: `node:sqlite`, `node:test` and `node:test/reporters` are named with `node:` only, as in Node.

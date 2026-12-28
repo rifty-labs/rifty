@@ -33,6 +33,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   // still carry it (ADR-0616).
   './internal/builtins/base',
   './internal/builtins/child-process',
+  './internal/builtins/node-test',
   './internal/builtins/readline',
   './internal/builtins/vm',
   './internal/builtins/wasi',
@@ -59,6 +60,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './node-members.js',
   './node-sockets.js',
   './node-glob.js',
+  './node-test.js',
   './vm-engine.js',
   './module-hooks.js',
   './parcel-watcher.js',

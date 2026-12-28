@@ -53,7 +53,7 @@ Cost, Chromium on localhost, median of 8 on a loaded machine: `readline` 2.4 ms 
 
 What each file brings:
 - no file served: the module throws by name; Vite does not start without `readline`;
-- embedders copy `.wasm` files today; a `.js` file is one more README line (`node:test` has the same need);
+- embedders copy `.wasm` files today; a `.js` file is one more README line;
 - a document in `pagehide`, or under a policy without sync XHR, and a service worker: the first `require` throws
   by name;
 - the no-COI SDK needs the file only where the entry lists the group; the isolate keeps it inline;

@@ -3,6 +3,7 @@ import type { createChildProcessBuiltin, processCommandIo } from '../builtins/ch
 import type { KernelWorkers } from '../builtins/kernel-workers.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';
 import type zlibModule from '../builtins/zlib.ts';
+import type { ModuleLoader } from '../module-loader/loader.ts';
 
 /**
  * What a builtin group hands to code that runs in realms without it (`builtins/groups`).
@@ -28,6 +29,15 @@ interface GroupHooks {
   loadQuickjs?: () => Promise<unknown>;
   /** Each process's own `node:zlib`: the root one per rebind, a same-realm child's. */
   zlib?: typeof zlibModule;
+  /** `node --test`, and each program's own `node:test`. */
+  nodeTest?: {
+    readonly builtins: Record<string, () => unknown>;
+    main(preloads: () => void): void;
+    /** The program ended, its realm runs on. */
+    end(): void;
+  };
+  /** Of the Node program started last: a runner made for it imports the program's files. */
+  programLoader?: ModuleLoader;
 }
 
 export const groupHooks: GroupHooks = {};

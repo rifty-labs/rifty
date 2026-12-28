@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, isSchemeOnlyBuiltin } from '@riftydev/io';
 import { addBuiltinNames } from './builtin-names.ts';
 import { visibleModule } from './cjs-cache.ts';
 import { lexCjsStaticExports } from './cjs-static-exports.ts';
@@ -62,9 +62,6 @@ export interface CjsInteropAuthority {
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
   syncBuiltinExports(): void;
 }
-
-/** Node 24.16.0's builtins requirable only as `node:<name>`. */
-const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
 
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
@@ -369,7 +366,8 @@ export function createCjsInteropAuthority(options: {
     syncBuiltinExports() {
       for (const id of builtinIds) {
         // Node: only builtins requirable without `node:` (never an embedder's own module).
-        if (SCHEME_ONLY.has(id) || id.slice(5).includes(':')) continue;
+        const name = id.slice(5);
+        if (isSchemeOnlyBuiltin(name) || name.includes(':')) continue;
         const namespace = registry.get(id)?.cjsNamespace;
         if (namespace !== undefined) syncBuiltinNamespace(namespace);
       }

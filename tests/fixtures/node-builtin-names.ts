@@ -78,7 +78,8 @@ for (const [module, list, m] of modules) {
  * it loads, and a namespace made before keeps the old ones, in Node too.
  */
 export function nodeBuiltinNamesProgram(shipped: readonly string[]): Record<string, string> {
-  const modules = shipped.toSorted();
+  // A builtin required only with its scheme is listed with it.
+  const modules = shipped.map((id) => id.replace(/^node:/u, '')).toSorted();
   const files: Record<string, string> = {};
   const rows: string[] = [];
   for (const [i, module] of modules.entries()) {

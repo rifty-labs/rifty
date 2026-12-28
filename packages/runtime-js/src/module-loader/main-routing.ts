@@ -84,6 +84,27 @@ export interface MainClaim {
   readonly onThrow?: ((error: unknown) => void) | undefined;
 }
 
+/**
+ * A main `Module._load` runs. Its throw, one of a replaced `_load` too, is told at once and rejects;
+ * after `--import`, where Node runs it in a promise, it is told in the rejection's first job.
+ */
+export function tellingThrow<T>(
+  run: (onThrow: MainClaim['onThrow']) => T,
+  onThrow: MainClaim['onThrow'],
+): Promise<T> {
+  const told = importsEveryMain() ? undefined : onThrow;
+  const loaded = new Promise<T>((done) => {
+    try {
+      done(run(told));
+    } catch (error) {
+      told?.(error);
+      throw error;
+    }
+  });
+  if (onThrow && !told) void loaded.catch(onThrow);
+  return loaded;
+}
+
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */
 export function markMain(module: CjsModule, { imported }: MainClaim): void {
   if (imported) (module as { parent: unknown }).parent = undefined;

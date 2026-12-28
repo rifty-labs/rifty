@@ -61,6 +61,7 @@ import {
   readMain,
   readsAsEsm,
   requiredMain,
+  tellingThrow,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
@@ -648,7 +649,8 @@ function createModuleLoaderCore(
       reports?.main(found, named);
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
+      const imported = importsEveryMain();
+      pendingMain = { id: resolved.id, onMain, imported, onThrow: imported ? undefined : onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && resolved.kind === 'esm') reports?.mainImported(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
@@ -669,6 +671,8 @@ function createModuleLoaderCore(
           return box.namespace;
         }, settled);
       }
+      // A rejection is told in its first promise job, ahead of any the program's own code waits for.
+      if (onThrow && (imported || resolved.kind === 'esm')) void loaded.catch(onThrow);
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
@@ -681,15 +685,8 @@ function createModuleLoaderCore(
     // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
     const turn = openTurn();
     let returned = false;
-    // Its throw is told at once, one of a replaced `_load` too, and rejects as in `importMain`.
-    const byRequire = async (file: string) => {
-      try {
-        return loadMain(file, { onMain, onThrow });
-      } catch (error) {
-        onThrow?.(error);
-        throw error;
-      }
-    };
+    const byRequire = (file: string) =>
+      tellingThrow((told) => loadMain(file, { onMain, onThrow: told }), onThrow);
     try {
       let loaded: Promise<NamespaceBox>;
       if (nodeModule.runMain(specifier)) loaded = Promise.resolve(boxNamespace({}));
@@ -697,7 +694,7 @@ function createModuleLoaderCore(
         loaded = byRequire(specifier);
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
-        if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
+        if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm, onThrow);
         else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
           loaded = byRequire(main.id);
         else loaded = importMain(() => main, onMain, onEsm, onThrow);

@@ -100,10 +100,19 @@ export function handleRealmUncaughtError(reason: unknown, guestValue = false): b
 export function handleRealmUnhandledRejection(reason: unknown, promise: unknown): boolean {
   // Its listeners run in the async context it was rejected in, as in Node.
   const frame = rejectionFrame(promise, reason);
-  return frame === undefined
-    ? unhandled(reason, promise)
-    : (runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean);
+  if (frame !== undefined)
+    return runInFrame(frame, unhandled, undefined, [reason, promise]) as boolean;
+  lost = true;
+  try {
+    return unhandled(reason, promise);
+  } finally {
+    lost = false;
+  }
 }
+
+let lost = false;
+/** A rejection is told now, and nothing knows its async context (`rejectionFrame`). */
+export const rejectionIsLost = (): boolean => lost;
 
 function unhandled(reason: unknown, promise: unknown): boolean {
   countRejectionEvent();

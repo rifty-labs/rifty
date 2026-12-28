@@ -148,6 +148,7 @@ const SPEC = {
       './node-members.js',
       './node-sockets.js',
       './node-glob.js',
+      './node-test.js',
       './vm-engine.js',
       './module-hooks.js',
       './parcel-watcher.js',
@@ -225,6 +226,10 @@ const SPEC = {
         dev: './src/builtins/node-glob/generated/node-glob.js',
         published: './dist/node-glob.js',
       },
+      './node-test.js': {
+        dev: './src/builtins/node-test/generated/node-test.js',
+        published: './dist/node-test.js',
+      },
     },
     build: 'tsup && node ../../tools/publishing/copy-runtime-files.mjs',
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
@@ -241,6 +246,7 @@ const SPEC = {
       './internal/builtins/base': './src/builtins/groups/base.ts',
       './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
       './internal/builtins/readline': './src/builtins/groups/readline.ts',
+      './internal/builtins/node-test': './src/builtins/groups/node-test.ts',
       './internal/builtins/web-streams': './src/builtins/groups/web-streams.ts',
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',

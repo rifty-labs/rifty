@@ -137,6 +137,7 @@ export {
   noteDnsLookup,
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
+  isSchemeOnlyBuiltin,
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,
