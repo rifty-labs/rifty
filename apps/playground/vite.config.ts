@@ -8,6 +8,7 @@ import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { immutableAssetsPlugin } from './build/immutable-assets-plugin.ts';
 import { npmImagePlugin } from './build/npm-image-plugin.ts';
+import { publishedDevWorkersPlugin } from './build/published-dev-workers-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 import { workbenchWorkersPlugin } from './build/workbench-workers-plugin.ts';
@@ -124,6 +125,8 @@ export default defineConfig({
   plugins: [
     solid(),
     typescriptCjsNames(),
+    // playwright.browser-unit.config.ts sets it.
+    ...(process.env.RIFTY_PUBLISHED_WORKERS === '1' ? [publishedDevWorkersPlugin()] : []),
     workbenchWorkersPlugin(hashedWorkerFiles),
     immutableAssetsPlugin(hashedWorkerFiles),
     rifySwPlugin(),

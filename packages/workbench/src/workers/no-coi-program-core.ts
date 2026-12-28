@@ -13,6 +13,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type NoCoiChildComposition,
   type NodeFetch,
   type RunNodeEntryOptions,
   type ToolchainRequest,
@@ -42,6 +43,7 @@ import { setSyncMirror, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
+import type { Lists } from './no-coi-owner-composition.ts';
 import { runScriptChild } from './npm-script-child.ts';
 
 const HostPromise = Promise;
@@ -49,13 +51,16 @@ const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
-/** What the entry's program module lists (ADR-0616 §3: the entry holds the list). */
+/**
+ * What the entry's program module lists (ADR-0616 §3: the entry holds the list). Each part stated: a
+ * group carries its capability, an absence `absent`, every other part is its field's capability.
+ */
 export interface NoCoiOwnerProgramList {
   readonly builtins: readonly BuiltinGroup[];
-  /** `#!`/PATH exec and `sh` for this realm's child processes. */
-  readonly installShell: () => void;
-  /** Registry route, resident bin, ports. Absent: the list names `netAbsent`. */
-  readonly net?: NoCoiNet;
+  /** `shell`: `#!`/PATH exec and `sh` for this realm's child processes, or exec alone (`absent`). */
+  readonly installShell: (() => void) & { readonly absent?: true };
+  /** `net`: registry route, resident bin, ports. `undefined`: the list names `netAbsent`. */
+  readonly net: NoCoiNet | undefined;
   /**
    * Node's fetch globals (`nodeFetch`), or their absence (`fetchAbsent`): capability `fetch` (cut
    * plan F3, the manager's default, reversible).
@@ -64,6 +69,71 @@ export interface NoCoiOwnerProgramList {
 }
 
 export type NoCoiOwnerProgram = ReturnType<typeof install>;
+
+/** The capabilities with a builtin group in every Node realm. */
+const GROUPS = [
+  'child-process',
+  'worker-threads',
+  'readline',
+  'web-streams',
+  'vm',
+  'wasi',
+  'zlib',
+  'net',
+];
+
+/** 0 nothing (`undefined` is no absence: nothing would refuse by name), 1 the absence, 2 the part. */
+const says = (part: { readonly absent?: true } | undefined) => (part ? (part.absent ? 1 : 2) : 0);
+
+type Mismatch = [capability: string, listed: boolean, realm: string, lists: Lists];
+
+/** What a realm's field lists for a capability; `from`: the field, where a group is the capability's too. */
+type Field = [capability: string, lists: Lists, from?: string];
+
+/** One realm: each group and each field on its own, so a field never answers for a missing group. */
+function disagrees(
+  capabilities: readonly string[],
+  realm: string,
+  parts: Partial<NoCoiOwnerProgramList | NoCoiChildComposition>,
+  fields: Field[],
+): Mismatch | undefined {
+  const groups = new Map<string, Lists>(GROUPS.map((id) => [id, 0]));
+  for (const group of parts.builtins ?? [])
+    if (group?.capability)
+      groups.set(group.capability, ((groups.get(group.capability) ?? 0) | says(group)) as Lists);
+  fields.push(['fetch', says(parts.fetch)], ['shell', says(parts.installShell)]);
+  for (const [id, lists, from] of [...groups, ...fields] as Field[]) {
+    const listed = capabilities.includes(id);
+    if (lists !== (listed ? 2 : 1)) return [id, listed, from ? `${realm}'s ${from}` : realm, lists];
+  }
+}
+
+/** Net's fields have no absence of their own: `undefined` is it, and net's group refuses by name. */
+const net = (from: string, part: unknown): Field => ['net', part ? 2 : 1, from];
+
+/**
+ * At landing, before anything installs (ADR-0622): the program's and the child's parts against the
+ * owner's capabilities, the part where listed, the absence where not. The first that disagrees, for the
+ * owner to name. `child` `null`: its module did not load, which a child reports itself. What a JS host's
+ * module leaves out reads as nothing listed.
+ */
+export function check(
+  capabilities: readonly string[] | undefined,
+  list: NoCoiOwnerProgramList | undefined,
+  child: { readonly composition?: NoCoiChildComposition } | null | undefined,
+): Mismatch | undefined {
+  const ids = capabilities ?? [];
+  const program = list ?? ({} as Partial<NoCoiOwnerProgramList>);
+  const found = disagrees(ids, 'the program module', program, [net('net', program.net)]);
+  if (found || child === null) return found;
+  const parts = child?.composition ?? ({} as Partial<NoCoiChildComposition>);
+  return disagrees(ids, 'the child module', parts, [
+    net('installRegistry', parts.installRegistry),
+    net('portsHoldLoop', parts.portsHoldLoop),
+    net('watchPorts', parts.watchPorts),
+    ['native-twins', says(parts.prepareTwins)],
+  ]);
+}
 
 /** The owner realm becomes a Node realm: in main's order, every module of it evaluated first. */
 export function install(list: NoCoiOwnerProgramList) {

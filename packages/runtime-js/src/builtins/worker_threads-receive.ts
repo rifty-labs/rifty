@@ -4,7 +4,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { messagePortSync } from '../internal/message-port-ref.ts';
+import { messagePortSync, portLinks } from '../internal/message-port-ref.ts';
 import type { PortMessageCodec } from '../internal/message-port-sync.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import type { NodeEntryThreadPort } from './node-entry-runtime-config.ts';
@@ -43,7 +43,8 @@ const codec: PortMessageCodec = {
 
 /** In a thread, before its program gets `workerData`: its posts on these ports are readable there. */
 export function adoptThreadPorts(ports: readonly NodeEntryThreadPort[]): void {
-  for (const { port, ...link } of ports) messagePortSync()?.adopt(port, link, codec);
+  portLinks()?.adopt(ports);
+  for (const { port, log } of ports) if (log !== null) messagePortSync()?.write(port, log, codec);
 }
 
 function decodeMessage(bytes: Uint8Array): unknown {
