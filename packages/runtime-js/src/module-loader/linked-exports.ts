@@ -39,22 +39,25 @@ interface JobIndex {
 }
 
 /** A module's exports by name, as V8 fills them; {@link AMBIGUOUS_EXPORT}: two `export *` disagree. */
-export type ExportTable = ReadonlyMap<string, ExportBinding | typeof AMBIGUOUS_EXPORT>;
+type Names = Map<string, ExportBinding | typeof AMBIGUOUS_EXPORT>;
 
-type Table = Map<string, ExportBinding | typeof AMBIGUOUS_EXPORT>;
-
-/** Of every module a link has met: a later link finds the names as the first one left them, as in V8. */
-const tables = new WeakMap<EsmJob, Table>();
-/** Whose table is final. */
-const finished = new WeakSet<EsmJob>();
+/** By module: a later link finds the names as the first one left them, as in V8. `final`: all of them. */
+export type LinkedExports = Map<EsmJob, { readonly names: Names; final: boolean }>;
 
 /** The export names of the modules one link reaches. */
 export class LinkedExportGraph {
   readonly #deps: EsmLoaderDeps;
+  readonly #tables: LinkedExports;
   readonly #indexes = new Map<EsmJob, JobIndex>();
 
   constructor(deps: EsmLoaderDeps) {
     this.#deps = deps;
+    this.#tables = deps.registry.linkedExports;
+  }
+
+  /** By an earlier link, with all it leads to: the getters stand. */
+  isLinked(job: EsmJob): boolean {
+    return this.#tables.get(job)?.final === true;
   }
 
   dependency(job: EsmJob, specifier: string): Dependency | undefined {
@@ -86,7 +89,7 @@ export class LinkedExportGraph {
   /** Spec ResolveExport: what `import { name }` gets. */
   #resolve(job: EsmJob, name: string, asked: Map<EsmJob, Set<string>>): ExportResolution {
     const index = this.#index(job);
-    const settled = tables.get(job)?.get(name) ?? index.settled.get(name);
+    const settled = this.#tables.get(job)?.names.get(name) ?? index.settled.get(name);
     if (settled && settled !== AMBIGUOUS_EXPORT) return settled;
     const names = asked.get(job) ?? new Set();
     if (names.has(name)) return null;
@@ -116,45 +119,44 @@ export class LinkedExportGraph {
    * The names of `job`'s namespace. V8 (`Module::FetchStarExports`) copies them from table to table and
    * not a disputed one, so a namespace may have a name `import { name }` is refused.
    */
-  tableOf(job: EsmJob): ExportTable {
-    this.#fill(job, new Set());
-    finished.add(job);
-    return tables.get(job) as ExportTable;
+  tableOf(job: EsmJob): Names {
+    const table = this.#fill(job, new Set());
+    table.final = true;
+    return table.names;
   }
 
-  /** Whether the table is final: in a circle only the one asked for is, the next walk adds to the others. */
-  #fill(job: EsmJob, walked: Set<EsmJob>): boolean {
-    if (finished.has(job)) return true;
-    if (walked.has(job)) return false;
+  /** In a circle only the table asked for ends `final`: the next walk adds to the others. */
+  #fill(job: EsmJob, walked: Set<EsmJob>): { readonly names: Names; final: boolean } {
+    let table = this.#tables.get(job);
+    if (table?.final || (table && walked.has(job))) return table;
     walked.add(job);
-    let table = tables.get(job);
     if (!table) {
-      table = new Map();
-      tables.set(job, table);
+      table = { names: new Map(), final: false };
+      this.#tables.set(job, table);
       for (const name of this.#index(job).exports.keys()) {
         const found = this.#resolve(job, name, new Map());
-        if (found !== null) table.set(name, found);
+        if (found !== null) table.names.set(name, found);
       }
     }
     let final = true;
-    const added: Table = new Map();
+    const { names } = table;
+    const added: Names = new Map();
     for (const specifier of job.prepared?.transformed.linkedExports.starSpecifiers ?? []) {
       const target = this.dependency(job, specifier)?.job;
-      if (target && !this.#fill(target, walked)) final = false;
-      for (const [name, found] of target
-        ? (tables.get(target) ?? [])
-        : this.#foreign(job, specifier)) {
+      const star = target && this.#fill(target, walked);
+      if (star?.final === false) final = false;
+      for (const [name, found] of star ? star.names : this.#foreign(job, specifier)) {
         if (name === 'default' || found === null || found === AMBIGUOUS_EXPORT) continue;
-        if ((table.get(name) ?? AMBIGUOUS_EXPORT) !== AMBIGUOUS_EXPORT) continue;
+        if ((names.get(name) ?? AMBIGUOUS_EXPORT) !== AMBIGUOUS_EXPORT) continue;
         const other = added.get(name);
         if (other === undefined) added.set(name, found);
         else if (other !== AMBIGUOUS_EXPORT && other.key !== found.key)
           added.set(name, AMBIGUOUS_EXPORT);
       }
     }
-    for (const [name, found] of added) table.set(name, found);
-    if (final) finished.add(job);
-    return final;
+    for (const [name, found] of added) names.set(name, found);
+    table.final = final;
+    return table;
   }
 
   /** The names of what is no ES module. */
@@ -173,11 +175,10 @@ export class LinkedExportGraph {
       if (dependencies.has(specifier)) continue;
       const record =
         resolved.kind === 'esm' ? this.#deps.registry.get(moduleKey(resolved)) : undefined;
-      dependencies.set(specifier, {
-        specifier,
-        resolved,
-        job: record && currentJob(record, this.#deps),
-      });
+      const job = record && currentJob(record, this.#deps);
+      // Reset, and `require()` of a loaded importer does not load it: the next link asks again.
+      if (!job && resolved.kind === 'esm') this.#deps.registry.linkedExports = new Map();
+      dependencies.set(specifier, { specifier, resolved, job });
     }
     const exports = new Map<string, Request | { readonly local: string }>();
     const linked = job.prepared?.transformed.linkedExports;
