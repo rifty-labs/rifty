@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
 import { httpsSite } from '../https-site.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
-import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // ADR-0706: the page hears which ports its programs have open, once each has a preview.
@@ -286,43 +285,45 @@ for (const caller of ['restart', 'stopResident'] as const)
   test(`no-COI on OPFS, ${caller}(): the program's ports are told gone at its stop, before the flush ends`, async ({
     page,
   }) => {
-    // ADR-0697: its ports go at the stop; the flush, held at the native OPFS boundary, comes after.
+    test.setTimeout(120_000);
+    // ADR-0697: its ports go at the stop. A program that writes without a pause dies at the 30 s bound,
+    // and `exit reset` follows the flush's end at once.
     await open(page, '', `kit-ports-stop-${caller}`);
     const observed = await page.evaluate(
-      async ({ port, caller, replica }) => {
+      async ({ port, caller }) => {
         const { sandbox, next } = Reflect.get(globalThis, 'seen') as Seen;
         try {
-          await sandbox.toolchain.startBin({
+          const { previewUrl } = await sandbox.toolchain.startBin({
             cwd: '/app',
             binPath: '/app/node_modules/.bin/ports',
             args: [String(port)],
             port,
           });
           const up = await next();
-          const held = await sandbox.runtime.eval(
-            `${replica}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 3000 })));`,
-          );
-          if (!held.ok) throw new Error('native boundary patch failed');
-          await sandbox.fs.writeFile('/app/held.txt', 'held');
-          let settled = false;
+          const writing = await (await fetch(`${previewUrl}write`)).text();
           const call =
             caller === 'restart'
               ? sandbox.restart({ preview: { src: '' } })
               : sandbox.stopResident();
-          const waiting = call.finally(() => {
-            settled = true;
-          });
           const gone = await next();
-          const inWait = !settled;
-          await waiting;
-          return { up, gone, inWait };
+          const goneAt = performance.now();
+          const exit = await next();
+          const beforeFlushEnd = performance.now() - goneAt >= 5000;
+          await call;
+          return { up, writing, gone, exit, beforeFlushEnd };
         } finally {
           sandbox.dispose();
         }
       },
-      { port: PORT + 12, caller, replica: nativeReplicaProbeSource },
+      { port: PORT + 12, caller },
     );
-    expect(observed).toEqual({ up: [`${PORT + 12}`, ['main']], gone: ['', []], inWait: true });
+    expect(observed).toEqual({
+      up: [`${PORT + 12}`, ['main']],
+      writing: 'writing',
+      gone: ['', []],
+      exit: ['exit reset', []],
+      beforeFlushEnd: true,
+    });
   });
 
 test('no-COI: each listener hears the ports in order, also where one stops the program', async ({
