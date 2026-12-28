@@ -39,8 +39,8 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for
  * the page that comes, which has none either if `navigator.serviceWorker` was read before.
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no
- * evidence, and no error in the program. `object` and `embed` are not looked at: their requests go past
- * the Service Worker (Fetch standard).
+ * evidence, and no error in the program. The clock is taken before the program may put a fake one in its
+ * place. `object` and `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -63,17 +63,18 @@ const state = nav.currentEntry?.getState();
 history.replaceState(history.state, '', location.origin + (path.slice(own.length) || '/') + location.search + location.hash);
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
+const now = Date.now, later = setTimeout;
 let went, download, seen = [], left = [];
 let windows = [];
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
-const fresh = (it) => Date.now() - it.at < 1e4 && !it.event?.defaultPrevented;
+const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
 const known = (it) => [it.first, it.then, it.read()];
 const add = (read, event, get) => {
-const it = { read, event, get, first: read(), at: Date.now() };
-setTimeout(() => { it.then = read(); });
+const it = { read, event, get, first: read(), at: now() };
+later(() => { it.then = read(); });
 seen = seen.filter(fresh).concat(it);
 };
 const addLink = (link, event) => add(() => resolve(link.getAttribute('href'), link), event);
@@ -89,18 +90,18 @@ const children = (win) => Array.from(win).filter((child) => isAbout(child) || wi
 const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
-const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (Date.now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
+const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
 const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_MARK}';
 const prefix = own.replace(/\\d+$/, '');
 let path = url.slice(location.origin.length);
 if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))) path = own + path;
 frame.style.display = 'none';
 frame.referrerPolicy = 'no-referrer';
-frame.dataset.riftyDownload = Date.now();
+frame.dataset.riftyDownload = now();
 frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name.replace(/\\p{Surrogate}/gu, '\\ufffd')) + mark + path : path + mark);
 old();
 host.document.documentElement.append(frame);
-setTimeout(old, ${DOWNLOAD_HEAD_MS});
+later(old, ${DOWNLOAD_HEAD_MS});
 };
 const safe = (listen) => (e) => { attempt(() => listen(e)); };
 const click = safe((e) => { const link = e.composedPath().find(isLink); if (link) addLink(link, e); });

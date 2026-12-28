@@ -364,6 +364,15 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       `${link} link.onclick = () => queueMicrotask(() => { link.href = '/next'; }); link.click()`,
       'GET /blank',
     ],
+    // Fake clocks (sinon, Cypress): one that never fires, one the program moves an hour on.
+    [
+      `const native = setTimeout; window.setTimeout = () => 0; ${link} link.onclick = () => { link.href = '/late'; native(() => { link.href = '/blank'; }); }; link.click()`,
+      'GET /late',
+    ],
+    [
+      `const now = Date.now() + 36e5; ${link} link.click(); window.Date = class extends Date { static now() { return now; } }`,
+      'GET /blank',
+    ],
     [
       "const link = Object.assign(document.createElement('a'), { href: '/wrong', target: '_blank' }); link.onclick = () => { link.href = '/late'; }; link.click()",
       'GET /late',
