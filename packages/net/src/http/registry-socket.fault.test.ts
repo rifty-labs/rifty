@@ -128,7 +128,8 @@ it('exposes transport readiness without claiming a peer or TLS handshake', async
   for (const name of ['connect', 'ready', 'secureConnect']) s.on(name, () => events.push(name));
   await new Promise((resolve) => s.once('secureConnect', resolve));
   expect(events).toEqual(['connect', 'ready', 'secureConnect']);
-  expect(s).not.toHaveProperty('remoteAddress');
+  expect([s.remoteAddress, s.remotePort, s.localPort]).toEqual([undefined, undefined, undefined]);
+  expect(() => s.address()).toThrow(/address/);
   expect(s).not.toHaveProperty('alpnProtocol');
   expect(() => Reflect.get(s, 'authorized')).toThrow(/authorized/);
   expect(() => Reflect.get(s, 'getPeerCertificate').call(s)).toThrow(/getPeerCertificate/);
