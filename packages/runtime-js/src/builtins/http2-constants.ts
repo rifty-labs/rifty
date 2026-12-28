@@ -25,7 +25,9 @@ export function http2Constants(): Record<string, number | string> {
     const list = StringPrototypeSplit(entries, ' ');
     let last = 0;
     for (let i = 0; i < list.length; i++) {
-      const [name, given] = StringPrototypeSplit(list[i] as string, ':') as [string, string?];
+      const entry = StringPrototypeSplit(list[i] as string, ':');
+      const name = entry[0] as string;
+      const given = entry[1];
       let value: number | string;
       if (prefix === 'HTTP2_HEADER_' || prefix === 'HTTP2_METHOD_') {
         value = StringPrototypeReplaceAll(name, '_', '-');

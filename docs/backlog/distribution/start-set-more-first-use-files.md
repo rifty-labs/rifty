@@ -41,7 +41,7 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | deep equality | gone 2026-12-27 | |
 | `wasi` | 4.8 | |
 | WebSocket preview script | 4.3 (minified 2026-12-26) | |
-| `http2` | 2.8 (2.2 since 2026-12-27) | |
+| `http2` | 2.8 (`http2.constants` 2.1: to a file 2026-12-27, back 2026-12-28) | |
 | `fs.cp` | gone 2026-12-27 | |
 
 Together (upper bound): `readline`+`vm` 23.5; `readline`+`vm`+`wasi`+`http2`+deep equality+`fs.cp`+the preview
@@ -82,9 +82,8 @@ inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, 
 | `v8` serializer | 5.5 | wrappers, a frame each (ADR-0640) |
 | `worker_threads` 4.1, `vm` 3.5, `http2`+`tls`+`dgram` 3.1 | | |
 
-Taken with PR #1729: the table of `http2.constants`, into `node-members.js`. So `import 'http2'` (axios, got) costs one
-synchronous request: 3–7 ms on localhost, the server's answer on a network. Nearly all of it is the request, so a file of
-its own gains nothing; back in the bundle the table is +2112 B gzip. To be looked at again when there is room.
+Not to be taken again: `http2.constants` (ADR-0640, 2026-12-28). Vite and Vitest load `http2` at every start, so its file
+was a request at each: 60 ms of 484 at 50 ms a request.
 
 ## Question
 

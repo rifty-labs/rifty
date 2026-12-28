@@ -47,7 +47,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
-import { createHttp2 } from './null-net-stubs.ts';
+import { Http2ServerRequest, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -630,7 +630,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
-          if (id === 'node:http2') {
+          if (
+            id === 'node:http2' &&
+            loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
+          ) {
             http2 ??= createHttp2();
             return http2;
           }

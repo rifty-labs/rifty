@@ -65,6 +65,8 @@ const NONE = compile(new Map());
 export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
   Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
   forgetBuiltin('cluster');
+  // A key the last program added to its `constants` is not this one's.
+  forgetBuiltin('http2');
 }
 
 /** This realm's startup options; none outside a started Node program. */
