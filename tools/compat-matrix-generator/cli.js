@@ -523,7 +523,7 @@ const matrices = [
       [
         '`corsProxy`',
         '✅',
-        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the command, not the realm’s, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
+        '`clone`, `fetch`, `pull`, `push`, `ls-remote` read `RIFTY_GIT_CORS_PROXY` from the command environment (prefix or terminal `export`, also in `sh -c`, npm scripts and child processes). Empty disables the proxy. If unset, git reads `http.corsProxy` given with `-c`, then that in the repository, then `getGitCorsProxyUrl()` in its realm (D-004). No default. Clone saves the proxy address of the variable, not that of `-c` or the realm, without its login. Supply the variable again for a proxy that requires authentication or it will refuse the next fetch.',
       ],
       [
         'Logins in both proxy and repository URLs',
@@ -539,7 +539,7 @@ const matrices = [
       [
         '`git -c key[=value] …`',
         '⚠️',
-        'Command settings follow repository values, including in hooks and their children. Reads `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. Accepted: `user.name`, `user.email`, `core.abbrev`, `core.hooksPath`, `core.quotePath`, `init.defaultBranch`, `advice.detachedHead`, `advice.ignoredHook`, `advice.nestedTag`, `log.date`, `log.decorate`, `log.abbrevCommit`, `diff.renames`, `diff.renameLimit`, `checkout.guess`, `push.default`, `push.autoSetupRemote`, `merge.ff`, `pull.ff`, `pull.rebase`, and values that ask for what rifty does anyway (`color.ui=never`, `core.pager=cat`, `commit.gpgSign=false`, `gc.auto=0`, `safe.directory`, `core.fsmonitor=false`, `core.longpaths`, an empty `credential.helper` and the like). Any other fails by key, also one rifty reads from `.git/config` in some verbs only. `simple-git` 4.3.0 `commit()` tested in Workbench.',
+        'Command settings follow repository values, including in hooks and their children. Reads `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. Accepted: `user.name`, `user.email`, `core.abbrev`, `core.hooksPath`, `core.quotePath`, `init.defaultBranch`, `advice.detachedHead`, `advice.ignoredHook`, `advice.nestedTag`, `log.date`, `log.decorate`, `log.abbrevCommit`, `diff.renames`, `diff.renameLimit`, `checkout.guess`, `push.default`, `push.autoSetupRemote`, `merge.ff`, `pull.ff`, `pull.rebase`, `http.corsProxy`, and values that ask for what rifty does anyway (`color.ui=never`, `core.pager=cat`, `commit.gpgSign=false`, `gc.auto=0`, `safe.directory`, `core.fsmonitor=false`, `core.longpaths`, an empty `credential.helper` and the like). Any other fails by key, also one rifty reads from `.git/config` in some verbs only. `simple-git` 4.3.0 `commit()` tested in Workbench.',
       ],
       [
         '`lint-staged` 16 and 17',

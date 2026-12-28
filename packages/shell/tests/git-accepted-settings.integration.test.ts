@@ -24,6 +24,8 @@ const VALUES: Record<string, string[]> = {
   'merge.ff': ['false', 'only'],
   'pull.ff': ['only'],
   'pull.rebase': ['false'],
+  // rifty's own: the order of the proxies is in `git-proxy-order.integration.test.ts`.
+  'http.corsproxy': ['http://127.0.0.1:9/p'],
   'color.ui': ['never', 'auto'],
   'branch.autosetupmerge': ['false', 'true', 'simple'],
   'core.autocrlf': ['false'],

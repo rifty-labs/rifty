@@ -53,7 +53,9 @@ const READ = new Set(
   `user.name user.email core.abbrev core.hookspath core.quotepath init.defaultbranch
   advice.detachedhead advice.ignoredhook advice.nestedtag
   log.date log.decorate log.abbrevcommit diff.renames diff.renamelimit
-  checkout.guess push.default push.autosetupremote merge.ff pull.ff pull.rebase`.split(/\s+/),
+  checkout.guess push.default push.autosetupremote merge.ff pull.ff pull.rebase http.corsproxy`.split(
+    /\s+/,
+  ),
 );
 /** The value that asks for what rifty does anyway. */
 const ONLY: Readonly<Record<string, boolean | RegExp>> = {
@@ -107,7 +109,10 @@ export function commandSettings(env: Record<string, string>, options: string[], 
       throw new GitUsageError(`bad boolean config value '${value}' for '${key}'`, 128);
     if (!supported(key, value)) throw new NotImplementedError(`git.c.${key}`);
     if (verb !== 'config') {
-      if (value === undefined && /^(core\.(abbrev|hookspath)|user\.(name|email))$/.test(key))
+      if (
+        value === undefined &&
+        /^(core\.(abbrev|hookspath)|user\.(name|email)|http\.corsproxy)$/.test(key)
+      )
         bad(`missing value for '${key}'`, key);
       if (key === 'core.abbrev') {
         try {
