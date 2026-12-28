@@ -342,6 +342,11 @@ async function assertExtractedWorkbench() {
   if (missingPaths.length > 0) {
     throw new Error(`Packed Workbench source exports are missing: ${missingPaths.join(', ')}`);
   }
+}
+
+// Reads `dist`: after the build.
+async function assertDeclaredValues() {
+  const manifest = await readJson(resolve(workbenchRoot, 'package.json'));
   const missingValues = declaredValuesMissing(
     Object.values(manifest.publishConfig.exports)
       .filter(({ types }) => types !== undefined)
@@ -1394,6 +1399,7 @@ async function main() {
       ['-r', ...buildRoots.flatMap((name) => ['--filter', `${name}...`]), 'run', 'build'],
       { timeoutMs: 600_000 },
     );
+    await assertDeclaredValues();
     const workspaceTarballs = await packPackages(union('workspaceClosure'), tarballRoot);
     const externalTarballs = await packInstalledPackages(
       union('externalClosure'),

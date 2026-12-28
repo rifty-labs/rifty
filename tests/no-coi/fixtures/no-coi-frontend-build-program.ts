@@ -19,6 +19,7 @@ import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 
+// Apart from the groups: sorted in, it would evaluate before them.
 import { installChildCommandExecutor, noCoiNpmImageUrl } from '@riftydev/runtime-js/internal';
 import { createExecChildCommands } from '@riftydev/shell/internal/exec-commands';
 import type { NoCoiOwnerProgramList } from '@riftydev/workbench/internal/no-coi/program';

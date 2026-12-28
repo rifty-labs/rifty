@@ -1,5 +1,5 @@
 // esbuild plugin: Worker entries built as one file (ADR-0622 2026-12-28), in tsup's build of
-// `dist`, the asset builder's `dist/assets` and the playground's. esbuild gives every chunk that
+// `dist` and the asset builder's `dist/assets`. esbuild gives every chunk that
 // holds a file with `export` a static import of its runtime chunk (with CommonJS anywhere in the
 // graph): a request ahead of the entry's own `import()`s, in every realm the entry starts. An
 // entry's static imports are inlined into it and its `import()`s left to the outer build under their

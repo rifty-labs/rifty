@@ -27,7 +27,11 @@ export function declaredValuesMissing(entries) {
       .filter((symbol) => {
         const target =
           symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-        return target.flags & ts.SymbolFlags.Value && !exported.has(symbol.name);
+        return (
+          target.flags & ts.SymbolFlags.Value &&
+          !symbol.declarations?.some(ts.isTypeOnlyExportDeclaration) &&
+          !exported.has(symbol.name)
+        );
       })
       .map(({ name }) => `${types}: ${name}`);
   });

@@ -34,8 +34,10 @@ export function entryFaults(path) {
     .filter(({ kind }) => kind !== 'dynamic-import')
     .map(({ path: target, kind }) => `${kind} ${target}`);
   if (output.exports.length > 0) faults.push(`export ${output.exports.join(', ')}`);
-  for (const { path: target, kind } of output.imports)
-    if (kind === 'dynamic-import' && !existsSync(join(dirname(path), target)))
+  const stages = output.imports.filter(({ kind }) => kind === 'dynamic-import');
+  if (stages.length === 0) faults.push('no import(): it starts neither realm');
+  for (const { path: target } of stages)
+    if (!target.startsWith('./') || !existsSync(join(dirname(path), target)))
       faults.push(`import() of ${target}, not a file of its dist`);
   return faults;
 }

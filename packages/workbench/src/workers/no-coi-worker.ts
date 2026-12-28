@@ -7,11 +7,14 @@ declare const self: DedicatedWorkerGlobalScope;
 // before either stage. `typeof` keeps the name equal to the spawner's at compile time.
 const CHILD_NAME: typeof NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 
-/** A no-COI Worker's two stages: each imports the host's module for its realm and starts it. */
+/**
+ * A no-COI Worker's two stages: each imports the host's module for its realm and starts it. `void`: a
+ * bare `import()`, which alone may start nothing, is a type error.
+ */
 export interface NoCoiWorkerStages {
   /** Ends in `startNoCoiOwner` (stock's module calls it while its graph evaluates). */
-  readonly owner: () => Promise<unknown>;
-  /** Ends in `installNoCoiChildWorker`. `void`: a bare `import()`, which starts no child, is a type error. */
+  readonly owner: () => Promise<void>;
+  /** Ends in `installNoCoiChildWorker`. */
   readonly child: () => Promise<void>;
 }
 
@@ -38,12 +41,9 @@ function installSharedArrayBuffer(): void {
   });
 }
 
-async function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
+function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
   installSharedArrayBuffer();
-  if (self.name === CHILD_NAME) {
-    await child();
-    return;
-  }
+  if (self.name === CHILD_NAME) return child();
   // The runtime Worker picks its storage by this mark when it starts.
   Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
     value: true,
@@ -52,7 +52,7 @@ async function start({ owner, child }: NoCoiWorkerStages): Promise<void> {
     writable: false,
   });
   // The owner fetches what runs a program itself, beside opening (ADR-0620).
-  await owner();
+  return owner();
 }
 
 /**

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, describe, expect, it } from 'vitest';
+import { entryFaults } from '../../tools/checks/no-coi-worker-entry.mjs';
 import {
   ONE_FILE_WORKER_ENTRIES,
   inlineWorkerEntry,
@@ -81,5 +82,26 @@ describe('a Worker entry built as one file', () => {
   it('throws naming an export of the entry', async () => {
     const entry = file('exporting.ts', 'export const start = () => import("./leaf.ts");\n');
     await expect(inlinedEntry(entry)).rejects.toThrow(/export start/u);
+  });
+});
+
+describe('check:no-coi-worker-entry', () => {
+  it('names what a published entry must not do', () => {
+    file('beside.js', '');
+    expect(entryFaults(file('good.js', "import('./beside.js');"))).toEqual([]);
+    expect(entryFaults(file('emptied.js', '1;'))).toEqual(['no import(): it starts neither realm']);
+    expect(
+      entryFaults(
+        file(
+          'bad.js',
+          "import './beside.js'; export const a = 1; import('beside.js'); import('./gone.js');",
+        ),
+      ),
+    ).toEqual([
+      'import-statement ./beside.js',
+      'export a',
+      'import() of beside.js, not a file of its dist',
+      'import() of ./gone.js, not a file of its dist',
+    ]);
   });
 });
