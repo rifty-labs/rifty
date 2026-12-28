@@ -103,7 +103,7 @@ export interface StatOptions {
 }
 
 /** ms (fractional) → ns, exact to the ns the ms value carries. */
-function nsOf(ms: number): bigint {
+export function nsOf(ms: number): bigint {
   const whole = Math.floor(ms);
   return BigInt(whole) * 1_000_000n + BigInt(Math.round((ms - whole) * 1e6));
 }

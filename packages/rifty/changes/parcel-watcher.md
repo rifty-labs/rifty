@@ -1,0 +1,1 @@
+- One more file read on first use, `parcel-watcher.js` (3 KB gzipped): the first `require` of `@parcel/watcher` in a program reads it. Where your bundler does not emit such files, copy it with the others (README "Files read on first use").

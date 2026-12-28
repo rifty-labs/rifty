@@ -21,6 +21,7 @@ const SCRIPTS = [
   'node-members',
   'node-sockets',
   'node-source-map',
+  'parcel-watcher',
   'vm-engine',
 ];
 for (const name of SCRIPTS) writeFileSync(join(dist, `${name}.js`), 'export {};');
@@ -40,6 +41,7 @@ describe('runtime files beside the Worker (packages/rifty/README.md, another bun
       '/worker/node-members.js',
       '/worker/node-sockets.js',
       '/worker/node-source-map.js',
+      '/worker/parcel-watcher.js',
       '/worker/vm-engine.js',
       '/worker/zlib.wasm',
     ]);
