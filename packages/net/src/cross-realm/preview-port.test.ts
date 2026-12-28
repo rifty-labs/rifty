@@ -263,12 +263,22 @@ describe('cross-realm preview — text/html WS bridge injection (ADR-0189)', () 
   );
 
   // A client decodes for itself what it asks for, as beside Node.
-  it.each(['gzip', 'br'])("leaves %s to the page's own httpGet", async (coding) => {
+  it.each([
+    ['text/plain', 'gzip'],
+    ['text/plain', 'br'],
+    ['text/html', 'gzip'],
+    ['text/html', 'br'],
+  ])("leaves %s in %s to the page's own httpGet, as it was sent", async (type, coding) => {
     const coded = gzipSync('one');
-    const headers = { 'content-type': 'text/plain', 'content-encoding': coding };
+    const headers = {
+      'content-type': type,
+      'content-encoding': coding,
+      'content-length': String(coded.byteLength),
+    };
     cleanup.add(serveSiblingRealms(5127, async () => new Response(coded, { headers })));
     const response = await bridgeCrossRealmPreview(5127)(new Request('http://preview.local/'));
     expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject(headers);
     expect(Buffer.from(await response.arrayBuffer())).toEqual(coded);
   });
 

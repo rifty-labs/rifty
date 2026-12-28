@@ -152,7 +152,7 @@ export const httpMatrix = {
     [
       '`httpGet` of the page to a server with a preview',
       '⚠️',
-      "Gets the body as the server sent it, a coded one too, as in Node: the caller decodes. Not Node: `text/html` comes decoded and with the preview's script in it, without `content-encoding` and `content-length`; in `br` or `zstd` it is a 502. The server does not see the request's `accept-encoding`",
+      "Gets the answer as the server sent it, HTML and a coded body too, as in Node: the caller decodes (`packages/net/src/cross-realm/preview-port.test.ts`). Not Node: the server does not see the request's `accept-encoding`",
     ],
     ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
     [
