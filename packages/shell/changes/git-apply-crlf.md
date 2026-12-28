@@ -1,0 +1,1 @@
+- Keep carriage returns in `git apply` patch lines, including from a subdirectory.

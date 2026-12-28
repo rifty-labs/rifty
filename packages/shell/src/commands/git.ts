@@ -1042,7 +1042,7 @@ function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
 }
 
 function parseUnifiedPatch(text: string): PatchFile[] {
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = text.split('\n');
   const files: PatchFile[] = [];
   let current: PatchFile | null = null;
   let i = 0;
@@ -1259,7 +1259,7 @@ function filterPatchTextForCwd(text: string, root: string, cwd: string): string 
   const prefix = repoRelativeCwd(root, cwd);
   if (prefix === '') return text;
 
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = text.split('\n');
   const kept: string[] = [];
   let current: string[] | null = null;
   let keepCurrent = true;
