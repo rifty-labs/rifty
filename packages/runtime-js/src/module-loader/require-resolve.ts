@@ -62,28 +62,34 @@ export function createRequireResolve(
   from: string,
   parent: CjsModule,
 ): RequireResolve {
-  function resolve(request: string, options?: unknown): string {
-    validators.validateString(request, 'request');
-    if (options != null || seams.asked(parent, from, request))
-      return seams.hooks.loading.requireResolve(request, parent, options);
-    if (isLoaderBuiltin(request)) return request;
-    const { resolver } = seams;
-    const target = resolver.resolvePath(request, {
-      fromFile: from,
-      esm: false,
-      byModule: true,
-      requiredBy: parent,
-    });
-    // An embedder's own module is loaded by its bare name only.
-    if (target.kind === 'builtin')
-      return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
-    // A file already loaded under it is not read again (Node's cache wins).
-    return target.canonical ? target.path : resolver.readResolved(target.path).id;
-  }
-  function paths(request: string): string[] | null {
-    validators.validateString(request, 'request');
-    return seams.Module._resolveLookupPaths(request, parent);
-  }
-  resolve.paths = paths;
-  return resolve;
+  // Named by a key: esbuild renames a function that shares its name with one of the bundle's.
+  const { resolve, paths } = {
+    // biome-ignore lint/complexity/useArrowFunction: Node's is a function, with a `prototype`.
+    resolve: function (request: string, options?: unknown): string {
+      validators.validateString(request, 'request');
+      if (options != null || seams.asked(parent, from, request))
+        return seams.hooks.loading.requireResolve(request, parent, options);
+      if (isLoaderBuiltin(request)) return request;
+      const { resolver } = seams;
+      const target = resolver.resolvePath(request, {
+        fromFile: from,
+        esm: false,
+        byModule: true,
+        requiredBy: parent,
+      });
+      // An embedder's own module is loaded by its bare name only.
+      if (target.kind === 'builtin')
+        return isLoaderBuiltin(target.id) ? target.id : target.id.slice(5);
+      // A file already loaded under it is not read again (Node's cache wins).
+      return target.canonical ? target.path : resolver.readResolved(target.path).id;
+    },
+    // biome-ignore lint/complexity/useArrowFunction: Node's is a function, with a `prototype`.
+    paths: function (request: string): string[] | null {
+      validators.validateString(request, 'request');
+      return seams.Module._resolveLookupPaths(request, parent);
+    },
+  };
+  const made = resolve as RequireResolve;
+  made.paths = paths;
+  return made;
 }
