@@ -84,20 +84,22 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   var realm = Math.random().toString(36).slice(2);
   var held = null;
   // Chromium refuses a lock it grants while a debugger pauses the page, as Playwright does at each window
-  // a page opens. No timer runs in the pause: the next one is after it.
+  // a page opens. No timer runs in the pause: the next one is after it. Any other refusal is final:
+  // the promise gives nothing.
   function lock(...request) {
     return navigator.locks.request(...request).catch((error) => {
-      if (error.name !== 'AbortError')
+      // Its text alone tells it: 'The provided callback is no longer runnable.'
+      if (/runnable/.test(error))
         return new Promise((over) => setTimeout(over)).then(() => lock(...request));
     });
   }
   var REALM = ${JSON.stringify(REALM_LOCK_PREFIX)};
   function holdRealm() {
-    return held ??= new Promise((resolve) => {
+    return held ??= new Promise((resolve, reject) => {
       lock(REALM + realm, () => {
         resolve();
         return new Promise(() => {});
-      });
+      }).then(reject);
     });
   }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
@@ -395,7 +397,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         }
         // Not before: a server refuses a socket it is asked of and has not heard of.
         this.__ask(names[names.length - 1]);
-      });
+      }, () => this.__lost());
     }
     // The lock tells whether a server is there, not the clock: one that computes is waited for.
     __ask(name) {
@@ -489,10 +491,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         reason = reason === undefined ? '' : String(reason);
         validateCloseParams(code, reason);
       }
-      if (
-        this.readyState === RiftyBridgeWebSocket.CLOSED ||
-        this.readyState === RiftyBridgeWebSocket.CLOSING
-      ) return;
+      if (this.readyState > RiftyBridgeWebSocket.OPEN) return;
       this.readyState = RiftyBridgeWebSocket.CLOSING;
       var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
       for (var i = 0; i < targets.length; i++) {

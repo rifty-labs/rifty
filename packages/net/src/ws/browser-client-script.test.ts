@@ -806,6 +806,45 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
+  it.each([
+    ['of the page', REALM_LOCK_PREFIX, 1],
+    ['of the server', portChannelNameForPort(9050), 2],
+  ])('ends a socket when the lock %s is refused for good', async (_whose, refused, asked) => {
+    const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9050/' });
+    const real = navigator.locks.request.bind(navigator.locks) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    const locks = vi
+      .spyOn(navigator.locks, 'request')
+      .mockImplementation(((...args: unknown[]) =>
+        String(args[0]).startsWith(refused)
+          ? Promise.reject(new DOMException('Access to the Locks API is denied.', 'SecurityError'))
+          : real(...args)) as typeof navigator.locks.request);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      new Function(webSocketBridgeClientScript({ previewPort: 9050 }))();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const told: string[] = [];
+      const socket = new BrowserWebSocket('ws://localhost:9050/');
+      for (const type of ['open', 'error', 'close'])
+        socket.addEventListener(type, (event) => {
+          told.push(`${type} ${(event as CloseEvent).code ?? ''}`.trim());
+        });
+      for (let i = 0; i < 12; i++) {
+        await vi.advanceTimersByTimeAsync(100);
+        // Real turns: Node grants a lock in one.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(told).toEqual(['error', 'close 1006']);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(locks).toHaveBeenCalledTimes(asked);
+    } finally {
+      vi.useRealTimers();
+      locks.mockRestore();
+      restore();
+    }
+  });
+
   it('takes a frame made of text for a page of the site: it has the origin, not the address', async () => {
     const { win, restore } = installWindow({ href: 'about:srcdoc' });
     win.origin = 'https://rifty.example';
