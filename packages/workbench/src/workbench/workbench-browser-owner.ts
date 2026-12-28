@@ -18,6 +18,7 @@ import {
 import {
   type BrowserPlaygroundPreviewAuthority,
   createBrowserPlaygroundPreviewAuthority,
+  projectPreviews,
 } from './internal/playground-preview-registry.ts';
 import {
   type InspectedPlaygroundProjectDefinition,
@@ -889,7 +890,7 @@ export function startBrowserWorkspaceOwner(
       }),
       terminal,
       createTerminal: openTerminal,
-      previews: transport.previews.registry,
+      previews: projectPreviews(transport.previews.registry),
       closeOwner,
     }) as ProjectSession<TReady>;
   };

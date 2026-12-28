@@ -117,4 +117,21 @@ describe('runPreviewWarmup', () => {
     await expect(runPreviewWarmup(hooks, CFG, () => alive)).resolves.toBe('cancelled');
     expect(hooks.navigate).not.toHaveBeenCalled();
   });
+
+  it('aborts the probe that hangs when the run is cancelled', async () => {
+    let alive = true;
+    let signal: AbortSignal | undefined;
+    const { hooks, fireWake } = makeWorld({
+      probe: vi.fn((given: AbortSignal) => {
+        signal = given;
+        return new Promise<boolean>(() => {});
+      }),
+    });
+    const result = runPreviewWarmup(hooks, CFG, () => alive);
+    await vi.waitFor(() => expect(hooks.wake).toHaveBeenCalled());
+    alive = false;
+    fireWake();
+    await expect(result).resolves.toBe('cancelled');
+    expect(signal?.aborted).toBe(true);
+  });
 });

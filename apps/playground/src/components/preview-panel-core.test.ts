@@ -111,6 +111,7 @@ describe('preview-panel-core', () => {
   it.each([
     [200, 'text/html', true],
     [200, 'TEXT/HTML; charset=utf-8', true],
+    [300, 'text/html', true],
     [404, 'text/html', false],
     [200, 'application/json', false],
     [200, 'text/html-fragment', false],

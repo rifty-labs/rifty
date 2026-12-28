@@ -936,6 +936,36 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.kill();
   });
 
+  it('takes the ports of a process that goes with its parent', async () => {
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('node', workerSpec('node'));
+    if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+    const controls: ProcessListeningControl[] = [];
+    owner.onListeningControl((control) => controls.push(control));
+    installProcessFederation(manager);
+    const init = initOf(worker);
+    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+    const spawn = async (ppid: number): Promise<number> => {
+      const payload = { command: 'node', ppid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      return pid;
+    };
+    const parent = await spawn(owner.pid);
+    const pid = await spawn(parent);
+    await callProcessRpc(caller, 'process.listening', { pid, ports: [3000], previewScope: 'run' });
+
+    await callProcessRpc(caller, 'process.peer-death', { pid: parent, message: 'closed' });
+    expect(manager.signal(pid, null)).toBe('ESRCH');
+    expect(controls).toEqual([
+      { pid, ports: [3000], previewScope: 'run' },
+      { pid, ports: [] },
+    ]);
+    owner.kill();
+  });
+
   it.each(['settle', 'peer-death'] as const)(
     'refuses the ports a process reports after its %s',
     async (terminal) => {

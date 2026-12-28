@@ -131,7 +131,9 @@ async function ask(url: string, host: PreviewAsker, signal: AbortSignal): Promis
       signal,
     });
     if (answered && host.isAlive())
-      host.onAnswer?.(res.ok && /^text\/html\s*(;|$)/i.test(res.headers.get('content-type') ?? ''));
+      host.onAnswer?.(
+        res.status < 400 && /^text\/html\s*(;|$)/i.test(res.headers.get('content-type') ?? ''),
+      );
     return answered;
   } catch {
     return false; // server/SW not ready, or probe aborted — keep polling

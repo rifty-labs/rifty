@@ -136,14 +136,22 @@ export function PreviewPanel(props: {
   // opened, and none of those displaces a page; among equals any newly published server auto-selects. A
   // hand-picked switcher choice survives until its port leaves the live set (then normal rules resume). A
   // removed selection falls back to the last entry. `knownPorts` is the set the previous reconcile chose
-  // from. `initialPort` is a default, never a manual pick.
+  // from; to the page shown, one that opened before it is no news, however late it answers. `initialPort` is
+  // a default, never a manual pick.
   let knownPorts: ReadonlySet<number> = new Set<number>();
+  let opened: readonly number[] = [];
   let manualPort: number | null = null;
   createEffect(() => {
     const live = entries();
     if (manualPort !== null && !live.some((e) => e.port === manualPort)) manualPort = null;
     const candidates = manualPort === null ? previewCandidates(live, answers()) : live;
-    const next = reconcileSelectedPort(candidates, port(), knownPorts, manualPort);
+    const ports = live.map((e) => e.port);
+    opened = [...new Set([...opened.filter((p) => ports.includes(p)), ...ports])];
+    const older = candidates.some((e) => e.port === port())
+      ? opened.slice(0, opened.indexOf(port()))
+      : [];
+    const known = new Set([...knownPorts, ...older]);
+    const next = reconcileSelectedPort(candidates, port(), known, manualPort);
     knownPorts = new Set(candidates.map((e) => e.port));
     if (next !== port()) setPort(next);
   });
@@ -219,15 +227,20 @@ export function PreviewPanel(props: {
     (port) => {
       const entry = untrack(entries).find((candidate) => candidate.port === port);
       let alive = entry !== undefined;
+      let wake: (() => void) | undefined;
       onCleanup(() => {
         alive = false;
+        wake?.(); // a hung request ends with the run
       });
       // Later: the port may be the one shown as this turn ends.
       queueMicrotask(() => {
         if (!alive || entry === undefined) return;
         void runPreviewAsk(entry.url, {
           ...asker(entry),
-          armWake: () => new Promise(() => {}),
+          armWake: () =>
+            new Promise((resolve) => {
+              wake = resolve;
+            }),
           isAlive: () => alive,
         });
       });

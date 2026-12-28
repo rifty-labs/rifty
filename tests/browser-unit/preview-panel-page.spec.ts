@@ -19,6 +19,7 @@ const kinds = {
   page: [${PAGE}, 200, 'text/html'],
   slow: [${PAGE}, 200, 'text/html; charset=utf-8'],
   api: [${API}, 404, 'application/json'],
+  mute: [${API}, 404, 'application/json'],
   second: [${SECOND}, 200, 'text/html'],
 };
 const open = (names) => {
@@ -27,6 +28,7 @@ const open = (names) => {
     http.createServer(async (req, res) => {
       if (req.url.startsWith('/open/')) open(req.url.slice(6));
       else if (name === 'slow') { compile(); await compiled; }
+      else if (name === 'mute') return void console.log('mute asked');
       res.writeHead(status, { 'content-type': type });
       res.end(name === 'api' ? '{}' : '<h1>' + name + '</h1>');
       if (req.url === '/') console.log(name + ' answered');
@@ -85,6 +87,25 @@ test.describe('the preview panel of a program with several servers', () => {
     await expect(page.locator('.rf-preview__frame[data-was]')).toHaveCount(1);
   });
 
+  test('stays on the page while an API that opens later has not answered', async ({ page }) => {
+    await start(page, 'page');
+    await expect(heading(page)).toHaveText('page');
+    const shownOf = await page.evaluateHandle(() => {
+      const switcher = document.querySelector<HTMLSelectElement>('.rf-preview__switcher');
+      const seen = new Set<string | undefined>();
+      const look = () => {
+        seen.add(switcher?.value);
+        requestAnimationFrame(look);
+      };
+      look();
+      return seen;
+    });
+    await open(page, PAGE, 'mute');
+    await expect(log(page)).toContainText('mute asked');
+    await expect(shown(page).locator('option')).toHaveCount(2);
+    expect(await shownOf.evaluate((seen) => [...seen])).toEqual([String(PAGE)]);
+  });
+
   test('goes from an API to the page that opens later', async ({ page }) => {
     await start(page, 'api');
     await expect(shown(page)).toHaveValue(String(API));
@@ -119,6 +140,17 @@ test.describe('the preview panel of a program with several servers', () => {
     await start(page, 'page,api');
     await expect(heading(page)).toHaveText('page');
     await open(page, PAGE, 'second');
+    await expect(heading(page)).toHaveText('second');
+  });
+
+  test('stays on the newer page when the older one answers after it', async ({ page }) => {
+    await start(page, 'slow');
+    await expect(shown(page)).toHaveValue(String(PAGE));
+    await open(page, PAGE, 'second');
+    await expect(heading(page)).toHaveText('second');
+    await expect(log(page)).toContainText('slow answered', { timeout: 20_000 });
+    await expect(shown(page).locator('option')).toHaveCount(2);
+    await expect(shown(page)).toHaveValue(String(SECOND));
     await expect(heading(page)).toHaveText('second');
   });
 });

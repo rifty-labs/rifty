@@ -63,7 +63,10 @@ export async function runPreviewWarmup(
     } finally {
       clearTimeout(cap);
     }
-    if (!isAlive()) return 'cancelled';
+    if (!isAlive()) {
+      ac.abort();
+      return 'cancelled';
+    }
     if (raced === true) {
       reachable = true;
       break;

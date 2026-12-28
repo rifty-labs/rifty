@@ -12,7 +12,7 @@ import {
 const API = 3001;
 const PAGE = 5173;
 const HTTP = "import http from 'node:http';\n";
-const page = `const page = http.createServer((_, res) => {
+const pageServer = `const page = http.createServer((_, res) => {
   res.setHeader('content-type', 'text/html');
   res.end('<h1>page</h1>');
 });
@@ -57,17 +57,34 @@ async function boot(
   });
 }
 
+/** Runs the project; `#lists` holds every list its session gave. */
+async function showLists(page: Page): Promise<void> {
+  await page.evaluate(async (fixtureUrl) => {
+    const fixture = await import(/* @vite-ignore */ fixtureUrl);
+    const { previews, run } = fixture.currentProject();
+    const lists = document.body.appendChild(document.createElement('pre'));
+    lists.id = 'lists';
+    previews.subscribe((next: readonly { readonly port: number }[]) =>
+      lists.append(`[${next.map(({ port }) => port)}]`),
+    );
+    await run().ready;
+  }, sealedWorkbenchFixtureUrl);
+}
+
 test.afterEach(({ page }) => closeOwner(page));
 
 for (const [where, files] of [
-  ['in its process', { '/server.js': HTTP + page + api(`page.listen(${PAGE})`, 'page.close()') }],
+  [
+    'in its process',
+    { '/server.js': HTTP + pageServer + api(`page.listen(${PAGE})`, 'page.close()') },
+  ],
   [
     'in a child process',
     {
       '/server.js': `${HTTP}import { spawn } from 'node:child_process';
 let child;
 ${api("child = spawn('node', ['page.js'], { stdio: 'inherit' })", 'child.kill()')}`,
-      '/page.js': `${HTTP}${page}page.listen(${PAGE});`,
+      '/page.js': `${HTTP}${pageServer}page.listen(${PAGE});`,
     },
   ],
 ] as const)
@@ -102,11 +119,12 @@ ${api("child = spawn('node', ['page.js'], { stdio: 'inherit' })", 'child.kill()'
         const types = await Promise.all(
           list.map(async ({ url }) => (await fetch(url)).headers.get('content-type')),
         );
-        const same = previews.snapshot() === list;
+        const same = JSON.stringify(previews.snapshot()) === JSON.stringify(list);
+        const fields = list.map((entry) => Object.keys(entry).join());
         await fetch(`${ready.url}close`);
         await until(String(api));
         stop();
-        return { ready: ready.port, types, same, lists };
+        return { ready: ready.port, types, same, fields, lists };
       },
       { fixtureUrl: sealedWorkbenchFixtureUrl, api: API },
     );
@@ -114,9 +132,26 @@ ${api("child = spawn('node', ['page.js'], { stdio: 'inherit' })", 'child.kill()'
       ready: API,
       types: ['application/json', 'text/html'],
       same: true,
+      fields: ['port,url', 'port,url'],
       lists: [[], [API], [API, PAGE], [API]],
     });
   });
+
+test('a server that ends with the process that started it leaves the list', async ({ page }) => {
+  await boot(page, {
+    '/server.js': `${HTTP}import { spawn } from 'node:child_process';
+const parent = spawn('node', ['parent.js'], { stdio: 'inherit' });
+${api('{}', "parent.kill('SIGKILL')")}`,
+    '/parent.js':
+      "import { spawn } from 'node:child_process'; spawn('node', ['page.js'], { stdio: 'inherit' });",
+    '/page.js': `${HTTP}${pageServer}page.listen(${PAGE});`,
+  });
+  await showLists(page);
+  const lists = page.locator('#lists');
+  await expect(lists).toHaveText(`[][${API}][${API},${PAGE}]`);
+  await page.evaluate(async (url) => void (await fetch(url)), `/preview/${API}/close`);
+  await expect(lists).toHaveText(`[][${API}][${API},${PAGE}][${API}]`);
+});
 
 test('a server nodemon starts again on another port leaves nothing of its first', async ({
   page,
@@ -131,16 +166,7 @@ test('a server nodemon starts again on another port leaves nothing of its first'
     'nodemon --legacy-watch --no-stdin --no-update-notifier main.js',
     { nodemon: '3.1.14' },
   );
-  await page.evaluate(async (fixtureUrl) => {
-    const fixture = await import(/* @vite-ignore */ fixtureUrl);
-    const { previews, run } = fixture.currentProject();
-    const lists = document.body.appendChild(document.createElement('pre'));
-    lists.id = 'lists';
-    previews.subscribe((next: readonly { readonly port: number }[]) =>
-      lists.append(`[${next.map(({ port }) => port)}]`),
-    );
-    await run().ready;
-  }, sealedWorkbenchFixtureUrl);
+  await showLists(page);
   const lists = page.locator('#lists');
   await expect(lists).toHaveText('[][4397]');
   await writeOwnerFile(page, '/scratch/main.js', server(4396));

@@ -34,7 +34,7 @@ export interface ProjectRun<TReady> {
   close(): Promise<ProcessExit>;
 }
 
-/** Every open port of the project, lowest first within a process. */
+/** The open ports of the project's programs, lowest first within a process. */
 export interface ProjectPreviews {
   snapshot(): readonly PreviewHandle[];
   /** Calls `listener` with the list at once and at each change. */

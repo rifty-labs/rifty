@@ -1,5 +1,6 @@
 import { ClosedHandleError } from '../errors.ts';
-import type { PreviewAdvertisement } from '../preview-readiness.ts';
+import type { PreviewAdvertisement, PreviewHandle } from '../preview-readiness.ts';
+import type { ProjectPreviews } from '../project-session.ts';
 
 export interface BrowserPlaygroundPreview {
   readonly port: number;
@@ -90,6 +91,21 @@ function semanticEntry(entry: PreviewAdvertisement): BrowserPlaygroundPreview {
     url: entry.url,
     label: entry.label,
     source: entry.source,
+  });
+}
+
+const handlesOf = (entries: readonly PreviewHandle[]): readonly PreviewHandle[] =>
+  Object.freeze(entries.map(({ port, url }) => Object.freeze({ port, url })));
+
+/** The registry as a `ProjectSession` gives it: ports and URLs alone. */
+export function projectPreviews(registry: BrowserPlaygroundPreviewRegistry): ProjectPreviews {
+  return Object.freeze({
+    snapshot: () => handlesOf(registry.snapshot()),
+    subscribe(listener: Parameters<ProjectPreviews['subscribe']>[0]) {
+      if (typeof listener !== 'function')
+        throw new TypeError('Preview listener must be a function');
+      return registry.subscribe((entries) => listener(handlesOf(entries)));
+    },
   });
 }
 
