@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# One-time FIRST publish of the rifty packages with a token (the tag's 17: 16
+# One-time FIRST publish of the rifty packages with a token (the tag's 18: 17
 # libs + the @riftydev/eddy service). Do not rerun the unfiltered command on a
 # live scope. Pass --only <filter> for each newly added name, and for the
 # isolate packages' hand draft (they are out of the unfiltered set).
@@ -11,7 +11,7 @@
 # (see docs/public/publishing.md) and every subsequent release is TOKENLESS via
 # .github/workflows/release.yml on a `v*` tag.
 #
-# The publish set = release.yml's: ./packages/* minus @riftydev/isolate-* (15,
+# The publish set = release.yml's: ./packages/* minus @riftydev/isolate-* (16,
 # incl. agent and the sdk umbrella), @riftydev/shadow-registry, and the
 # @riftydev/eddy service (services/eddy). The isolate packages are a manual
 # draft channel until their goal is release-ready (docs/public/publishing.md

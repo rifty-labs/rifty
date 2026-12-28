@@ -12,12 +12,11 @@
  * `event.clientId`. The legacy "first controlled window" path is a defensive
  * fallback for navigation-preload edge cases (and tests simulating fetches
  * without an owning client); each fallback warns once via `console.warn` so
- * misroutes are visible in production. ADR-0046 lands the
- * {@link WorkerOwnerBinding} consumer for A-023 (SW→Worker direct routing);
- * route-preview is the single seam both bindings flow through.
+ * misroutes are visible in production.
  */
 
 import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
+import { downloadUrl } from './preview-download.ts';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
 import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
 import {
@@ -73,8 +72,7 @@ export function forEventSource(request: Request, answer: Response, token: string
  * version, the owner is detected gone mid-wait, or the main thread replies
  * with a `PROTOCOL_VERSION_MISMATCH` error frame.
  *
- * `binding.resolveOwner` handles window vs worker dispatch. `readiness` is the
- * live signal from `binding.subscribeReadiness(scope)` — owned by
+ * `readiness` is the live signal from `binding.subscribeReadiness(scope)` — owned by
  * `createPreviewInterceptor` and shared across every in-flight fetch it handles.
  * `addressOf` is where a redirect to a port of the same owner leads.
  */
@@ -128,7 +126,11 @@ export async function routePreview(
       ? null
       : new Uint8Array(await request.arrayBuffer());
   const requestId = readiness.nextRequestId();
-  const headers = Object.fromEntries(request.headers);
+  const file = downloadUrl(request);
+  const sent = new Headers(request.headers);
+  // The frame that asks for a file sends a document's.
+  if (file) for (const name of ['accept', 'upgrade-insecure-requests']) sent.delete(name);
+  const headers = Object.fromEntries(sent);
   // fetch Request headers never expose content-length (the network layer adds
   // it on the wire); re-derive it from the drained bytes so worker-side body
   // parsers (express.json's typeis.hasBody) see a Node-shaped POST.
@@ -140,10 +142,11 @@ export async function routePreview(
   // scheme on both peers in lockstep.
   const serialised: SerializedRequest = {
     port: match.port,
-    url: `${synthesizePreviewUrl(match.path, match.port)}${new URL(request.url).search}`,
+    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? new URL(request.url)).search}`,
     method: request.method,
     headers,
     body: bodyBytes,
+    browser: { mode: request.mode, destination: file ? '' : request.destination },
   };
 
   const response = await new Promise<Response>((resolve) => {

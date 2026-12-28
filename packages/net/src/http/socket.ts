@@ -12,7 +12,7 @@ import {
   hasPortTable,
   isLoopbackHost,
   loadBuiltin,
-  nodeNetworkLoop,
+  nodeNetwork,
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
@@ -171,7 +171,7 @@ export class Socket extends ClientSocket {
   #preAborted = false;
   #processEnd: AbortSignal | undefined;
   readonly #retire = (): void => void this.destroy();
-  readonly #loop = nodeNetworkLoop();
+  readonly #loop = nodeNetwork()?.loop;
   /** Behind the TLS handshake, as a write from a `'connect'` listener. */
   #secured: (() => void) | undefined;
   declare secureConnecting?: boolean;

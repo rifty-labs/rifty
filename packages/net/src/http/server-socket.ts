@@ -234,21 +234,25 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   setTimeout(msecs: unknown, callback?: () => void): this {
     this.timeout = timerDuration(msecs, 'msecs');
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.timeout !== 0 && !this.destroyed) {
+      this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
+      this.#timer.unref?.();
+    }
     if (callback) {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    ServerSocket.activity(this);
     return this;
   }
 
-  /** Body bytes moved in either direction: the idle timer starts over. `false`: nobody gets them. */
+  /**
+   * Body bytes moved in either direction: the idle timer starts over, in the
+   * async context of its `setTimeout()` (as Node). `false`: nobody gets them.
+   */
   static activity(socket: ServerSocket): boolean {
-    clearTimeout(socket.#timer);
-    if (socket.timeout && !socket.destroyed) {
-      socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
-      socket.#timer.unref?.();
-    }
+    socket.#timer?.refresh?.(); // a fake of the program may have none
     return !socket.destroyed;
   }
 

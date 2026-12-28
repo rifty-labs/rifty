@@ -1,0 +1,109 @@
+# Embed a live Vite preview in React
+
+[Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
+
+Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
+runs the guest install and Vite server and shows the live page. Terminal,
+editor and file tree components are outside this slice.
+
+## Serve the runtime
+
+In an existing React 18+ app install matching releases of
+`@riftydev/workbench` and `@riftydev/react`. The SDK is optional for this view.
+Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
+runs on the host origin. Keep sensitive app data off that origin.
+
+1. Run [copy-assets.mjs](../../apps/embed-example/copy-assets.mjs) before
+   `vite build` or `vite`. It copies the complete Workbench asset directory
+   to `build/public/rifty/` and its service worker to `build/public/sw.js`.
+   The example sets `publicDir` to `build/public`. In an app with an existing
+   public directory, copy to that directory instead. Serve JS and
+   WASM with their proper MIME types. Revalidate stable filenames on upgrades.
+   QuickJS and the lazy runtime assets load beside their workers. SQLite is
+   optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
+2. Use `build.target: 'es2022'` and
+   `optimizeDeps.esbuildOptions.target: 'es2022'`. Serve the host with
+   `Cross-Origin-Opener-Policy: same-origin` and
+   `Cross-Origin-Embedder-Policy: credentialless`. Apply these on the deployed
+   site too. Check popup flows and cross-origin resources on this route.
+   COOP can sever opener references and credentialless strips credentials
+   from cross-origin no-CORS requests.
+3. Reserve `/sw.js`, scope `/`, and `/preview/<port>/`. A root worker can
+   replace another registration in that scope. To coexist, put the app,
+   worker and preview prefix under their own path
+   ([scoped preview](../../packages/workbench/README.md#scoped-preview)).
+4. Provide a [registry proxy](hosting-netlify.md) at `/npm-registry/` for
+   metadata and tarballs. The example forwards that path to the registry
+   origin in `RIFTY_REGISTRY_TARGET` during dev and preview. Set the variable
+   in the server environment. Use your own proxy in production. Optional
+   [Eddy](hosting-eddy.md) goes directly under `packageAcquisition.eddy`
+   with `resolverUrl`, optional `bundleBaseUrl` and `presetPins`.
+
+## Mount in the host
+
+Keep the inputs stable across renders. Put them at module scope on the client
+or memoize them. A new options or project object replaces the session.
+Your layout inside the provider stays mounted while the project opens or changes.
+
+```tsx
+import { CapabilitiesGate, RiftyPreview, RiftyProvider } from '@riftydev/react';
+import { projects, type WorkbenchOptions } from '@riftydev/workbench';
+
+const options: WorkbenchOptions = {
+  deployment: {
+    workers: {
+      owner: '/rifty/owner-worker.js',
+      kernel: '/rifty/kernel-worker.js',
+      node: '/rifty/node-worker.js',
+      devServer: '/rifty/dev-server-worker.js',
+    },
+    serviceWorker: { url: '/sw.js', scope: '/' },
+    previewProbeTimeoutMs: 30_000,
+  },
+  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  storage: { persistence: 'required', namespace: 'embed-example' },
+};
+const project = projects.vite({
+  id: 'embed-vite',
+  viteVersion: '7.3.6',
+  files: { '/index.html': '<h1>Hello from rifty</h1>' },
+});
+
+export function Workspace() {
+  return (
+    <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
+      fallback={<p>This browser or deployment cannot run the project.</p>}>
+      <RiftyProvider options={options} project={project}>
+        <RiftyPreview title="Live preview" className="preview" />
+      </RiftyProvider>
+    </CapabilitiesGate>
+  );
+}
+```
+
+Use a client-only entry with SSR disabled. The [active support probes](sandbox-support.md)
+mount children only on a supported COI verdict. A non-isolated page, failed
+probe or inconclusive report gets your fallback. Use a same-origin directory
+ending in `/` for `probeBaseUrl`. A rejected support check, including invalid
+configuration, reaches the gate's React error boundary. The example also
+wraps the provider for open, install and run failures. Only
+one Workbench can be open across tabs on an origin. Unmounting closes the
+project and releases the claim. A following mount waits for cleanup. React
+cannot await unmount, so close failures go to the console.
+
+Storage above requires persistent project storage in OPFS. Choose
+`{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
+for different initial files in the same persistent namespace.
+
+The iframe appears after Workbench verifies the service-worker route.
+Style it via `className` or `style`. Inherited `--rifty-preview-border` and
+`--rifty-preview-background` override class rules. Inline `style` takes
+precedence. The package adds no global CSS.
+
+## Run the repository example
+
+With dependencies installed, run `pnpm --filter @riftydev/react... build`,
+then `pnpm --filter @riftydev/embed-example build` and
+`pnpm --filter @riftydev/embed-example preview` with the registry target set.
+For the isolated tarball install and Chromium proof using the local registry
+fixture, run `node tests/integration/workbench-packed-consumer.mjs --embed-only`.

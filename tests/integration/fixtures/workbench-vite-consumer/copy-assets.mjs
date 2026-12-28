@@ -25,6 +25,7 @@ for (const name of [
   'node-glob.js',
   'vm-engine.js',
   'module-hooks.js',
+  'fs-cp.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }
