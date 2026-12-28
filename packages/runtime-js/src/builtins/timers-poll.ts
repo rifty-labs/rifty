@@ -1,5 +1,5 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
-import { browserGlobals, loopTurns, setPollEnd } from '@riftydev/io';
+import { browserGlobals, loopTurns, primordials, setPollEnd } from '@riftydev/io';
 import { closeTurn, openTurn, turnMustWait } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
@@ -7,6 +7,7 @@ import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
 const scheduler = (browserGlobals() as { scheduler?: { postTask?: PostTask } }).scheduler;
 const postTask = scheduler?.postTask?.bind(scheduler);
+const { ArrayPrototypePush: push, ArrayPrototypeSort: sort } = primordials;
 
 /**
  * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
@@ -44,7 +45,10 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
   };
 }
 
-/** A timer's due time by Node's clock (ms, whole), and its place among all that were armed. */
+/**
+ * A timer's due time by Node's clock (ms, whole), and its place among all that were armed. A turn of
+ * rifty's own (`loopTurns`) is never due.
+ */
 export interface Arming {
   readonly due: number;
   readonly nth: number;
@@ -76,7 +80,7 @@ function runAhead(run: () => void): void {
  * timers, since Chromium may bring a long one some ms late, behind a shorter one due after it.
  * `arming`: what `arm` gave the timer; `fires` is told each that fires, while it is armed.
  */
-export function immediatesFirst<T extends object>(
+export function immediatesFirst<T>(
   waiting: ReadonlyMap<number, unknown>,
   runTurn: (id: number) => void,
   timers: () => TimerScope<T>,
@@ -105,8 +109,8 @@ export function immediatesFirst<T extends object>(
     const { armed, dispatch } = timers();
     if (ending === armed) return; // Its immediates come behind the phase too.
     const left: T[] = [];
-    for (const timer of armed) if (inPhase(timer) && !loopTurns.has(timer)) left.push(timer);
-    left.sort((a, b) => arming(a).due - arming(b).due);
+    for (const timer of armed) if (inPhase(timer)) push(left, timer);
+    sort(left, (a, b) => arming(a).due - arming(b).due);
     let at = 0;
     const endPhase = (): void => {
       let timer = left[at++];
@@ -125,11 +129,15 @@ export function immediatesFirst<T extends object>(
     runAhead(endPhase);
   });
   return {
-    arm: (due: number): Arming => ({ due, nth: ++armings }),
+    arm: (due: number, run: unknown): Arming => ({
+      due: loopTurns.has(run as object) ? Number.POSITIVE_INFINITY : due,
+      nth: ++armings,
+    }),
     fires(timer: T): void {
-      if (loopTurns.has(timer) || inPhase(timer)) return;
-      // The host may bring a delay of 0 ahead of its ms.
-      phase = { due: Math.max(now(), arming(timer).due), nth: armings };
+      const { due } = arming(timer);
+      if (due === Number.POSITIVE_INFINITY || inPhase(timer)) return;
+      const time = now(); // The host may bring a delay of 0 ahead of its ms.
+      phase = { due: time > due ? time : due, nth: armings };
     },
   };
 }

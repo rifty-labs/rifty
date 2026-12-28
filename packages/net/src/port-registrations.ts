@@ -125,11 +125,12 @@ let turns = new Set<unknown>();
 export function loopTurn(run: () => void): void {
   const mine = turns;
   mine.add(run);
-  const timer = setTimeout(() => {
+  const turn = (): void => {
     mine.delete(run);
     run();
-  }, 0);
-  loopTurns.add(Object(timer)); // A page's is a number, a clock the program put in may give anything.
+  };
+  loopTurns.add(turn); // Not the timer: a clock the program put in may give one of its own.
+  setTimeout(turn, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */

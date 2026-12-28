@@ -277,7 +277,7 @@ class Timeout {
     const delay = zero ? 0 : max(1, ms + stamp - time);
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
-    this.#arming = phases?.arm(stamp + ms);
+    this.#arming = phases?.arm(stamp + ms, this._onTimeout);
     scope.armed.add(this);
     if (this.#held) this.#count(1);
     else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();

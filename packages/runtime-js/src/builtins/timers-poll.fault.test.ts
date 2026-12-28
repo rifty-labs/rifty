@@ -189,12 +189,15 @@ it('a timer that comes late out of its phase brings no later one into it', async
 
 it('a timer of the phase that the host brings first runs once', async () => {
   const out: string[] = [];
-  realm.timers.setTimeout(() => realm.io.pollEnded(), 1);
+  realm.timers.setTimeout(() => {
+    realm.io.pollEnded();
+    out.push(`${tasks.length} task`);
+  }, 1);
   realm.timers.setTimeout(() => out.push('T2'), 5);
   ahead += 8; // Both are due when the first runs.
-  await vi.waitUntil(() => out.length > 0);
+  await vi.waitUntil(() => out.includes('T2'));
   await settle();
-  expect(out).toEqual(['T2']);
+  expect(out).toEqual(['1 task', 'T2']);
 });
 
 it('a due timer put off behind a tick runs once, though its phase was ended meanwhile', async () => {
@@ -203,6 +206,7 @@ it('a due timer put off behind a tick runs once, though its phase was ended mean
   const first = new Promise<void>((done) => {
     setTimeout(() => {
       realm.io.pollEnded();
+      out.push(`${tasks.length} task`);
       Promise.resolve().then(() => realm.process.riftyProcess.nextTick(() => out.push('tick')));
       done();
     }, 1);
@@ -213,7 +217,7 @@ it('a due timer put off behind a tick runs once, though its phase was ended mean
   tasks.shift()?.(); // The end of the phase waits for the tick,
   await new Promise((done) => host.setTimeout(done, 10)); // and so does T2, which the host brings.
   await settle();
-  expect(out).toEqual(['tick', 'T2']);
+  expect(out).toEqual(['1 task', 'tick', 'T2']);
 });
 
 it('delays of 0 and 1 are one ms: of one phase, but for a timer armed while it runs', async () => {
@@ -238,6 +242,31 @@ it('delays of 0 and 1 are one ms: of one phase, but for a timer armed while it r
   await vi.waitUntil(() => out.includes('of T1'));
 });
 
+it("a program's own `sort` and `max` change no order", async () => {
+  const out: string[] = [];
+  const { setTimeout } = realm.timers;
+  const { sort } = Array.prototype;
+  const first = new Promise<void>((done) => {
+    setTimeout(() => {
+      out.push('T1');
+      realm.io.pollEnded();
+      done();
+    }, 1);
+  });
+  setTimeout(() => out.push('T3'), 5);
+  setTimeout(() => out.push('T2'), 3);
+  ahead += 8; // All are due when T1 runs.
+  vi.spyOn(Math, 'max').mockReturnValue(0);
+  vi.spyOn(Array.prototype, 'sort').mockImplementation(function (this: unknown[], by) {
+    return sort.call(this, by).reverse();
+  });
+  await first;
+  while (tasks.length > 0) tasks.shift()?.();
+  vi.mocked(Math.max).mockRestore();
+  vi.mocked(Array.prototype.sort).mockRestore();
+  expect(out).toEqual(['T1', 'T2', 'T3']);
+});
+
 // Node has no timer there: a turn's event is one of the poll phase.
 it("a loop turn of rifty's due beside the program's timers is of no phase", async () => {
   const out: string[] = [];
@@ -250,7 +279,9 @@ it("a loop turn of rifty's due beside the program's timers is of no phase", asyn
       done();
     }, 1);
   });
-  realm.io.loopTurns.add(setTimeout(() => out.push('turn'), 2));
+  const turn = () => out.push('turn');
+  realm.io.loopTurns.add(turn);
+  setTimeout(turn, 2);
   setTimeout(() => out.push('T2'), 3);
   ahead += 5; // All three are due when T1 runs.
   await program;
@@ -259,18 +290,19 @@ it("a loop turn of rifty's due beside the program's timers is of no phase", asyn
   await vi.waitUntil(() => out.includes('turn'));
 
   out.length = 0;
-  const turn = new Promise<void>((done) => {
-    const timer = setTimeout(() => {
+  const event = new Promise<void>((done) => {
+    const first = () => {
       out.push('turn');
       setImmediate(() => out.push('immediate'));
       realm.io.pollEnded();
       done();
-    }, 1);
-    realm.io.loopTurns.add(timer);
+    };
+    realm.io.loopTurns.add(first);
+    setTimeout(first, 1);
   });
   setTimeout(() => out.push('T'), 2);
   ahead += 5; // T is due too, and its phase has not begun.
-  await turn;
+  await event;
   while (tasks.length > 0) tasks.shift()?.();
   await vi.waitUntil(() => out.includes('T'));
   expect(out).toEqual(['turn', 'immediate', 'T']);

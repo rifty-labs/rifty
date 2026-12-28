@@ -139,13 +139,21 @@ const c: ParityCase = {
       // Other clients connect meanwhile: a turn of theirs is due among the program's timers.
       const others = http.createServer((req, res) => res.end('ok'));
       const to = await listening(others);
-      say('destroy() in the first of two due timers, others connect', await destroyed((s, at) => {
+      const connect = (clock) => destroyed((s, at) => {
         setTimeout(() => { at('T1')(); setImmediate(at('I')); s.destroy(); }, 5);
         busy(6);
+        const T2 = setTimeout(at('T2'), 3);
+        setTimeout(at('T3'), 4);
+        clock?.(T2);
         for (let i = 0; i < 4; i++) http.get(to, (res) => res.resume());
-        setTimeout(at('T2'), 3);
         queueMicrotask(() => process.nextTick(() => queueMicrotask(() => busy(15)))); // Behind their ticks.
-      }, ['T1', 'T2', 'I']));
+      }, ['T1', 'T2', 'T3', 'I']);
+      say('destroy() in the first of three, others connect', await connect());
+      const { setTimeout: real } = globalThis;
+      say("the same, the program's clock gives T2 for a timer of 0", await connect((T2) => {
+        globalThis.setTimeout = (run, ms) => { const timer = real(run, ms); return ms === 0 ? T2 : timer; };
+      }));
+      globalThis.setTimeout = real;
       others.close();
       say('destroy() in the second, the first armed a third', await destroyed((s, at) => {
         setTimeout(() => { at('T1')(); setTimeout(at('T3'), 1); busy(5); }, 5);

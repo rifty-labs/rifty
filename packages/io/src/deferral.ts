@@ -17,6 +17,7 @@
  * keeps `queueMicrotask`, listed with its reason (`check:deferrals`).
  */
 import { readBuiltinUncached } from './builtin-registry.ts';
+import { primordials } from './primordials/node-primordials.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
 import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
@@ -51,8 +52,8 @@ export function setPollEnd(run: () => void): void {
 }
 /** An event of the loop's poll phase is over: the immediates that wait come ahead of a due timer. */
 export const pollEnded = (): void => endPoll();
-/** Timers of rifty's that stand for a turn of the loop: Node has none there, so its timers phase none. */
-export const loopTurns = new WeakSet<object>();
+/** Callbacks of rifty's whose timer stands for a turn of the loop: Node has none there, its timers phase neither. */
+export const loopTurns = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<object>();
 
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
