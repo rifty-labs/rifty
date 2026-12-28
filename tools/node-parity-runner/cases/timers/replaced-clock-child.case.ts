@@ -1,10 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 import { WASI_POLL_JS } from '../wasi/poll-guest.ts';
 
-// A process that waits for another one's answer, or for its input, asks no clock of the program's.
+// A process that waits for another one's answer, for its input, or for its own end asks no clock of the program's.
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 1,
+  expectedPhysicalWorkers: 2,
   patchesSharedRealm: true,
   setup: {
     files: {
@@ -19,10 +19,20 @@ export default {
         tell('poll of an open stdin', () => JSON.stringify(poll([{ read: 0 }, { clock: 1, ms: 40 }])));
         process.exit();
       `,
+      'reader.cjs': `
+        performance.now = () => { throw new Error('the fake clock'); };
+        let text = '';
+        process.stdin.setEncoding('utf8').on('data', (part) => { text += part; }).on('end', () => console.log('read', text));
+      `,
     },
   },
   code: `
     const child = require('node:child_process').spawn(process.execPath, ['child.cjs'], { stdio: ['pipe', 'inherit', 'inherit'] });
-    child.on('close', (code, signal) => console.log('child', code, signal));
+    child.on('close', (code, signal) => {
+      console.log('child', code, signal);
+      const reader = require('node:child_process').spawn(process.execPath, ['reader.cjs'], { stdio: ['pipe', 'inherit', 'inherit'] });
+      reader.on('close', (code, signal) => console.log('reader', code, signal));
+      reader.stdin.end('input');
+    });
   `,
 } satisfies ParityCase;
