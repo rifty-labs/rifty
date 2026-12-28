@@ -43,8 +43,7 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   is not taken; `--amend` of a commit with an empty author name passes, git refuses; `.git/index.lock` of another git
   is not looked at; the answers git keeps for a conflict already resolved (`git checkout -m`) are gone from the index;
   where the branch is a symbolic ref to another one, rifty writes over it and git moves the other;
-  with `core.fileMode` `false` a mode set by `git update-index --chmod` goes into a commit by path, with
-  `core.symlinks` `false` a file in place of a link is committed as a file (isomorphic-git writes that `false`
+  with `core.symlinks` `false` a file in place of a link is committed as a file (isomorphic-git writes that `false`
   in `init`, and nothing here reads it);
   a new branch `feat` beside a left directory `.git/refs/heads/feat` is taken for a broken one;
   a fast-forward `merge` with a bad `GIT_AUTHOR_DATE` is refused, though it needs none;

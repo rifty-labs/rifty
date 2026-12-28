@@ -56,7 +56,8 @@ export interface CommitWords {
   readonly committer: GitIdentity;
 }
 
-type Leaf = Pick<TreeEntry, 'mode' | 'oid' | 'type'>;
+/** A file without a mode keeps the one `base` has, 100644 of a new one. */
+type Leaf = Pick<TreeEntry, 'oid' | 'type'> & { readonly mode?: string };
 
 /** `base` with `leaves` put in, or out where one is undefined; undefined for an empty tree. */
 async function treeWith(
@@ -74,7 +75,8 @@ async function treeWith(
   for (const [path, leaf] of leaves) {
     const slash = path.indexOf('/');
     if (slash < 0) {
-      if (leaf !== undefined) entries.set(path, { path, ...leaf });
+      const mode = entries.get(path)?.mode === '100755' ? '100755' : '100644';
+      if (leaf !== undefined) entries.set(path, { path, mode, ...leaf });
       else if (entries.get(path)?.type !== 'tree') entries.delete(path);
       continue;
     }
@@ -222,12 +224,15 @@ export async function nextCommit(
         type: mode === 0o160000 ? 'commit' : 'blob',
       });
   });
+  // With core.fileMode off a commit by path has no mode to go by: a staged one stays staged.
+  const own = (leaf?: Leaf): Leaf | undefined =>
+    track || !leaf?.mode?.startsWith('100') ? leaf : { oid: leaf.oid, type: leaf.type };
   const tree =
     (only
       ? await treeWith(
           repo,
           head?.commit.tree,
-          new Map(take.map(({ filepath }) => [filepath, staged.get(filepath)])),
+          new Map(take.map(({ filepath }) => [filepath, own(staged.get(filepath))])),
         )
       : await treeWith(repo, undefined, staged)) ?? (await git.writeTree({ ...repo, tree: [] }));
   // git reads a commit whose parents were not fetched as having none.
