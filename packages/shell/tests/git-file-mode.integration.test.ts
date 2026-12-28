@@ -435,3 +435,103 @@ for (const line of [
       expect(rifty).toEqual(git);
     },
   );
+
+const stagedBit = (r: Repo) => chmod(r).git('update-index', '--chmod=+x', path);
+const stashed: Record<string, (r: Repo) => unknown> = {
+  'chmod +x': chmod,
+  'chmod +x beside an edit': (r) => chmod(r).write('run', 'edit\n'),
+  'a staged +x': stagedBit,
+  'a staged +x, undone on the disk': (r) => stagedBit(r).chmod(path, 0o644),
+  'a staged +x, then an edit': (r) => stagedBit(r).write(path, 'edit\n'),
+  'a new file staged +x': (r) =>
+    r
+      .write('new', 'new\n')
+      .chmod('new', 0o755)
+      .git('add', 'new')
+      .git('update-index', '--chmod=+x', 'new'),
+};
+for (const track of [true, false])
+  for (const line of [['pop'], ['apply'], ['pop', '--index'], ['apply', '--index']])
+    it.each(Object.entries(stashed))(
+      `core.fileMode=${track}, stash ${line.join(' ')} of %s`,
+      async (name, setup) => {
+        const { git, rifty } = await session(
+          (r) => {
+            r.git('config', 'core.fileMode', String(track));
+            setup(r);
+          },
+          // Nothing to stash: the next one would have no entry.
+          !track && name === 'chmod +x'
+            ? [
+                ['stash', '-q'],
+                ['status', '-s'],
+              ]
+            : [
+                ['stash', '-q'],
+                ['status', '-s'],
+                ['stash', ...line, '-q'],
+                ['status', '-s'],
+                ['diff', '--cached', '--name-status'],
+                ['diff', '--name-status'],
+              ],
+        );
+        // The commits differ in their dates.
+        const { refs: _, said, ...left } = rifty;
+        const { refs: __, said: asked, ...kept } = git;
+        expect(left).toEqual(kept);
+        // Declared in compat: what `stash` itself says on stdout.
+        const answers = (all: unknown[]) =>
+          (all as { line: string[]; out: string }[]).map((one) =>
+            one.line[0] === 'stash' ? { ...one, out: '' } : one,
+          );
+        expect(answers(said)).toEqual(answers(asked));
+      },
+    );
+
+// The disk has the file as HEAD does, the index an edit. A chmod after the stash is no change of it.
+it.each([
+  ['pop', []],
+  ['apply', []],
+  ['apply', ['script.sh']],
+])(
+  'core.fileMode=false, stash %s --index over a chmod, beside edits of %j',
+  async (verb, others) => {
+    const setup = (r: Repo) => {
+      r.git('config', 'core.fileMode', 'false').write('run', 'edit\n').git('add', 'run');
+      r.write('run', 'run\n');
+      for (const file of others) r.write(file, 'edit\n');
+      // Saved by git, which then leaves HEAD's files.
+      r.git('stash', '-q').chmod('run', 0o644);
+    };
+    const { git, rifty } = await session(setup, [
+      ['stash', verb, '--index', '-q'],
+      ['status', '-s'],
+    ]);
+    expect(git.said[0]).toMatchObject({ code: 0 });
+    expect(git.index).toMatch(/100755 .*\trun/);
+    expect(rifty).toEqual(git);
+  },
+);
+
+it('core.fileMode=false, a chmod is no local change where a stash conflicts', async () => {
+  const { rifty } = await session(
+    (r) =>
+      r
+        .git('config', 'core.fileMode', 'false')
+        .rm(path)
+        .git('stash', '-q')
+        .write(path, 'mine\n')
+        .git('commit', '-qam', 'mine')
+        .chmod(path, 0o755),
+    [
+      ['stash', 'apply'],
+      ['status', '-s'],
+    ],
+  );
+  // git leaves a conflict here, which rifty refuses by name.
+  expect(rifty.said[0]).toMatchObject({
+    code: 128,
+    err: 'fatal: Not implemented: git.stash.conflict\n',
+  });
+  expect(rifty.files).toContain('script.sh* mine\n');
+});
