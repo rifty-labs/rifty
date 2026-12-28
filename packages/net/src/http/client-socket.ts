@@ -298,35 +298,55 @@ export class ClientSocket extends HttpSocketStream {
   }
 }
 
-const UNCHECKED: PropertyDescriptor = {
-  enumerable: true,
+const unanswered = (name: string): PropertyDescriptor & ThisType<object> => ({
+  // Copying the socket reads what is enumerable, and in Node throws at no moment.
+  enumerable: false,
   configurable: true,
   get(): never {
     throw new NotImplementedError(
-      'tls.TLSSocket.authorized',
+      `tls.TLSSocket.${name}`,
       'the browser checks the certificate with the request and tells only by its answer; read it once that came',
     );
   },
-};
-/** Node knows from the handshake on; here nobody does until the answer. */
-export function certificateAsked(socket: object): void {
-  if (Object.hasOwn(socket, 'authorized')) Object.defineProperty(socket, 'authorized', UNCHECKED);
-}
-/** The answer came: the browser took the certificate. */
-export function certificateTaken(socket: object): void {
-  if (Object.getOwnPropertyDescriptor(socket, 'authorized')?.get === UNCHECKED.get)
-    Object.defineProperty(socket, 'authorized', {
-      value: true,
+  set(value: unknown) {
+    Object.defineProperty(this, name, {
+      value,
       writable: true,
       enumerable: true,
       configurable: true,
     });
+  },
+});
+const UNANSWERED = /* @__PURE__ */ (() => ({
+  authorized: unanswered('authorized'),
+  authorizationError: unanswered('authorizationError'),
+}))();
+/** Node knows from the handshake on; here nobody does until the answer. */
+export function certificateAsked(socket: object): void {
+  Object.defineProperties(socket, UNANSWERED);
+}
+/** The answer came: the browser took the certificate. */
+export function certificateTaken(socket: object): void {
+  if (socket instanceof TlsExchange) socket.secured();
+  if (Object.getOwnPropertyDescriptor(socket, 'authorized')?.get)
+    Object.assign(socket, { authorized: true, authorizationError: null });
 }
 
-/** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
+/** The browser verifies TLS at fetch: `'secureConnect'` tells that it may ask, as on `tls.connect`'s own socket. */
 export class TlsExchange extends ClientSocket {
-  readonly secureConnecting = false;
+  secureConnecting = true;
   authorized = false;
+  readonly authorizationError = null;
+  /** The handshake as the program sees it: over on a later turn, as in Node. */
+  secures(): void {
+    loopTask(bindFrame(() => this.secured()));
+  }
+  secured(): void {
+    if (!this.secureConnecting || this.destroyed) return;
+    this.secureConnecting = false;
+    certificateAsked(this);
+    this.emit('secureConnect');
+  }
   getPeerCertificate(): never {
     throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
   }

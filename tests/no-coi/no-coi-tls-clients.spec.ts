@@ -7,8 +7,9 @@ test('no-COI: request with strictSSL takes an https answer as in Node', async ({
   const root = process.cwd().replaceAll('\\', '/');
   await serveRegistry(page);
   await page.goto('/no-coi-harness.html');
-  const observed = await page.evaluate(
-    async ({ root, files, line }) => {
+  const { request, pinned, unhandled } = tlsClients;
+  const [asked, checked, ended] = await page.evaluate(
+    async ({ root, files, lines }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -23,18 +24,23 @@ test('no-COI: request with strictSSL takes an https answer as in Node', async ({
           await sandbox.fs.writeFile(`/app/${path}`, body);
         const project = sandbox.project({ root: '/app' });
         const run = async (line: string) => {
-          const { status, exitCode, stdout, stderr } = await project.run(line).completion;
-          return { status, exitCode, stdout, stderr };
+          const { status, exitCode, stdout, stderr, error } = await project.run(line).completion;
+          return { status, exitCode, stdout, stderr, error };
         };
         const install = await run('npm install');
         if (install.exitCode !== 0) throw new Error(JSON.stringify(install));
-        return await run(line);
+        const results = [];
+        for (const line of lines) results.push(await run(line));
+        return results;
       } finally {
         sandbox.dispose();
       }
     },
-    { root, files: tlsClients.files, line: tlsClients.request.line },
+    { root, files: tlsClients.files, lines: [request.line, pinned.line, unhandled.line] },
   );
-  const stdout = tlsClients.request.output;
-  expect(observed).toEqual({ status: 'exited', exitCode: 0, stdout, stderr: '' });
+  const done = { status: 'exited', exitCode: 0, stderr: '' };
+  expect.soft(asked).toEqual({ ...done, stdout: request.output });
+  expect.soft(checked).toEqual({ ...done, stdout: pinned.output });
+  // The SDK's word for a program that a declared gap ended.
+  expect(ended).toMatchObject({ status: 'failed', error: { feature: unhandled.gap } });
 });

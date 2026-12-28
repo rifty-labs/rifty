@@ -251,6 +251,7 @@ export class ClientRequest extends EventEmitter {
         'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
       );
     }
+    if (!supplied && !refusal && socket instanceof TlsExchange) socket.secures();
     // A refused exchange returned unused before assignment cannot be kept alive.
     if (refusal) socket.once('free', () => socket.destroy());
     else if (timeout) socket.setTimeout(timeout);

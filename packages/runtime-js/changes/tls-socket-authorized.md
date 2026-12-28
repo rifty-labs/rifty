@@ -1,0 +1,1 @@
+- A `tls.TLSSocket` a program constructs has `authorizationError` `null`, as in Node.

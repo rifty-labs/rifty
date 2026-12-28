@@ -133,6 +133,7 @@ function peerOf(options: Options, tls: boolean): Peer {
 /** What the browser keeps of its TLS. */
 const TLS_MEMBERS = {
   authorized: false,
+  authorizationError: null,
   getPeerCertificate(): never {
     throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
   },

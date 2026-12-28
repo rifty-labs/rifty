@@ -53,13 +53,14 @@ it('wss: the request socket and the upgraded one are authorized once the server 
       });
       req.on('error', reject);
       req.on('upgrade', (_res, given) => {
-        const { authorized } = req.socket as unknown as { authorized: unknown };
-        const socket = given as { authorized: unknown; encrypted: unknown; destroy(): void };
-        resolve([authorized, socket.authorized, socket.encrypted]);
+        const told = (s: object) =>
+          ['authorized', 'authorizationError'].map((name) => Reflect.get(s, name));
+        const socket = given as { encrypted: unknown; destroy(): void };
+        resolve([told(req.socket as object), told(socket), socket.encrypted]);
         socket.destroy();
       });
     });
-    expect(seen).toEqual([true, true, true]);
+    expect(seen).toEqual([[true, null], [true, null], true]);
   } finally {
     server.closeAllConnections();
     server.close();

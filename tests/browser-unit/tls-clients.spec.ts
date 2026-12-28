@@ -16,7 +16,7 @@ test('request with strictSSL and yarn 1 take an https answer as in Node', async 
   try {
     for (const [path, body] of Object.entries(tlsClients.files))
       await writeOwnerFile(page, `/scratch/${path}`, body);
-    const { request, yarn, installed } = tlsClients;
+    const { request, pinned, unhandled, yarn, installed } = tlsClients;
     const run = async (line: string) => {
       const { exit, out } = await execLine(page, line);
       expect.soft(exit, `${line}\n${out}`).toBe(0);
@@ -24,6 +24,9 @@ test('request with strictSSL and yarn 1 take an https answer as in Node', async 
     };
     await run('npm install');
     expect.soft(await run(request.line)).toBe(request.output);
+    expect.soft(await run(pinned.line)).toBe(pinned.output);
+    const ended = await execLine(page, unhandled.line);
+    expect.soft([ended.exit, ended.out]).toEqual([1, expect.stringContaining(unhandled.gap)]);
     await run(yarn);
     for (const [line, output] of Object.entries(installed))
       expect.soft(await run(line), line).toBe(output);

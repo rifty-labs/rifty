@@ -84,6 +84,7 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
     );
   const Socket = tls ? TlsExchange : ClientSocket;
   const socket = new Socket({ host, port, protocol });
+  if (socket instanceof TlsExchange) socket.secures();
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket;
 }

@@ -249,7 +249,7 @@ export const httpMatrix = {
     [
       'Agent-owned HTTP(S) connections',
       '⚠️',
-      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` or `secureConnect` event. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. No fetch `connect` event; `secureConnect` tells that the page may ask. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
     ],
     [
       'Agent DNS on fetch',
@@ -259,7 +259,7 @@ export const httpMatrix = {
     [
       'TLS observations and overrides on fetch',
       '❌',
-      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized` of a response’s socket, and of an upgraded `wss:` one, is `true` as in Node (`request` with `strictSSL`: `tls-clients.spec.ts`, `no-coi-tls-clients.spec.ts`; `yarn install` of yarn 1 on an isolated page: without isolation it stops at `process.memoryUsage`). Node knows from the handshake on, the browser tells by the answer: before the connection `authorized` is `false`, then, to the answer or in the error without one, it throws `tls.TLSSocket.authorized`; so copying such a socket (`{...socket}`) throws there, printing does not. The mapped npm registry is taken at its host’s word. `authorizationError` is absent (Node: `null`). `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`.',
+      "Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized` of a response’s socket, and of an upgraded `wss:` one, is `true` as in Node (`request` with `strictSSL`: `tls-clients.spec.ts`, `no-coi-tls-clients.spec.ts`; `yarn install` of yarn 1 on an isolated page: without isolation it stops at `process.memoryUsage`). Before 'secureConnect' a TLS socket says `authorized` `false`, `authorizationError` `null`, `secureConnecting` `true`, as in Node. The event tells that the page may ask, not that the certificate was taken: the browser tells that by the answer. From the event to it, and in the error without one, `authorized` and `authorizationError` throw `tls.TLSSocket.<member>` (Node: `true` and `null`, or the reason and no event); `Object.keys` and copies of the socket are without the two then, nothing else throws (every maker and moment against Node: `npm-registry.spec.ts`). A kept connection’s next request has a new socket here (`reusedSocket` `false`), so its fields start again. A program that checks the certificate itself in 'secureConnect' (`getPeerCertificate()`) stops with that gap’s name as an `uncaughtException`. The mapped npm registry is taken at its host’s word. `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`.",
     ],
     [
       'HTTP, HTTPS and SOCKS proxy agents',

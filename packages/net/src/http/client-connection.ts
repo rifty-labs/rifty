@@ -17,7 +17,6 @@ import type { ClientRequest } from './client-request.ts';
 import {
   type ClientSocket,
   TlsExchange,
-  certificateAsked,
   certificateTaken,
   loopTask,
   responseTick,
@@ -128,7 +127,8 @@ export function handoffUpgrade(
     return;
   }
   certificateTaken(socket);
-  if (socket instanceof TlsExchange) Object.assign(upgraded, { encrypted: true, authorized: true });
+  if (socket instanceof TlsExchange)
+    Object.assign(upgraded, { encrypted: true, authorized: true, authorizationError: null });
   socket.emit('agentRemove');
   socket.idle();
   req.emit('upgrade', response, upgraded, head);
@@ -247,7 +247,6 @@ function tickOnSocket(req: ClientRequest, socket: ClientSocket): void {
   socket.on('close', socketCloseListener);
   if (req.timeout !== undefined || req[kAgentTimeout]) listenSocketTimeout(req);
   req.emit('socket', socket);
-  certificateAsked(socket);
 }
 
 /** `_http_client.js:945` */

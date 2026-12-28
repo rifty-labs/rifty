@@ -52,10 +52,21 @@ export const tlsClients = {
     'package.json': read('../registry-locks/bu-tls-clients/package.json'),
     ...registryLockFile('package-lock.json', 'bu-tls-clients'),
     'main.cjs': read('./tls-clients/main.cjs'),
+    'pinned.cjs': read('./tls-clients/pinned.cjs'),
     'clean/package.json': '{"name":"clean","private":true,"dependencies":{"ms":"^2.1.0"}}\n',
     'clean/.yarnrc': `registry "${ORIGIN}"\ndisable-self-update-check true\n`,
   },
-  request: { line: `node main.cjs ${ORIGIN}`, output: 'request 200 ms\nhttps false,true,true\n' },
+  request: { line: `node main.cjs ${ORIGIN}`, output: 'request 200 ms\nhttps true,true\n' },
+  /**
+   * Node reads the fingerprint (`read string`), the browser gives none: a throw in `'secureConnect'`,
+   * which is the program's `uncaughtException`, or its end. The answer comes all the same.
+   */
+  pinned: {
+    line: `node pinned.cjs ${ORIGIN}/ms handled`,
+    output:
+      'uncaught certificate differs\ndiffers 200\nuncaught tls.TLSSocket.getPeerCertificate\nfingerprint 200\n',
+  },
+  unhandled: { line: `node pinned.cjs ${ORIGIN}/ms`, gap: 'tls.TLSSocket.getPeerCertificate' },
   /**
    * COI only: without isolation its `process.memoryUsage()` refuses (compat `process.md`). Its report
    * has times in it: the exit code is what counts.
