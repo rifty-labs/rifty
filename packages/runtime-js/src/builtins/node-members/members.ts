@@ -16,6 +16,7 @@ import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
 import tls from './generated/tls.js';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
+import { missingExportError } from './link-error.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -211,6 +212,7 @@ let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasse
 export const members = {
   cluster: { cluster },
   http2: { constants: HTTP2_CONSTANTS },
+  missingExportError,
   get util() {
     util ??= makeUtil();
     return util;

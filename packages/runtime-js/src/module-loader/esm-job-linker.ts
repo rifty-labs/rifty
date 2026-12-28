@@ -1,3 +1,6 @@
+import { getLineInfo, parse } from 'acorn';
+import { markFatalDecorated } from '../builtins/fatal-report.ts';
+import { missingExportError } from '../builtins/node-members/index.ts';
 import { currentJob, rebuildExports } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
@@ -6,7 +9,7 @@ import {
   type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
-import { missingExportError } from './esm-link-error.ts';
+import { moduleUrl } from './module-url.ts';
 import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
@@ -158,8 +161,17 @@ function checkNames(job: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJob>): void {
       ? resolveLinkedExport(child, imported, deps, new Set())
       : resolveNonEsmExport(job, specifier, imported, deps);
     if (resolution !== null && resolution !== AMBIGUOUS_EXPORT) continue;
-    const dependency = preparedDependency(job, specifier) as PreparedDependency;
-    throw missingExportError(prepared, dependency, imported, resolution === AMBIGUOUS_EXPORT);
+    const error = missingExportError({
+      source: prepared.source,
+      url: moduleUrl(prepared.resolved),
+      specifier,
+      name: imported,
+      fromCjs: preparedDependency(job, specifier)?.resolved.kind === 'cjs',
+      ambiguous: resolution === AMBIGUOUS_EXPORT,
+      acorn: { parse, getLineInfo },
+    });
+    markFatalDecorated(error); // its `stack` has the place
+    throw error;
   }
 }
 
