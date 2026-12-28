@@ -23,13 +23,7 @@ export interface TransformHelperNames {
   readonly importStatic: string;
   readonly slots: string;
   readonly rebuildExports: string;
-  readonly importMeta: string;
-  readonly importMetaUrl: string;
-  readonly metaDirname: string;
-  readonly metaFilename: string;
-  readonly metaMain: string;
   readonly assetPath: string;
-  readonly metaResolve: string;
   readonly runtimeObject: string;
   /** Records the top-level await site the body suspends at (`esm-tla-sites.ts`). */
   readonly topLevelAwait: string;

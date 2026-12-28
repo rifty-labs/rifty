@@ -78,7 +78,19 @@ export function rewriteDirectEvalImportArgument(
     position = edit.end;
   }
   rewritten += source.slice(position);
-  return stringLiteral(rewritten);
+  // Quoted as the source has it, where its text is the string: `Function#toString` shows this one.
+  const quoted = ownQuotes(argument, source);
+  return quoted ? quoted + rewritten + quoted : stringLiteral(rewritten);
+}
+
+function ownQuotes(argument: unknown, value: string): string | undefined {
+  const { type, raw, quasis } = argument as {
+    type: string;
+    raw?: string;
+    quasis?: { value: { raw: string } }[];
+  };
+  if (type === 'Literal') return raw?.slice(1, -1) === value ? raw[0] : undefined;
+  return type === 'TemplateLiteral' && quasis?.[0]?.value.raw === value ? '`' : undefined;
 }
 
 /** Direct eval only: an indirect one cannot see the lexical import helper. */

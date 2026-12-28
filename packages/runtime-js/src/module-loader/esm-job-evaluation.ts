@@ -324,7 +324,7 @@ function factoryArguments(
   const locate = (specifier: string, fromFile: string) =>
     deps.resolver.resolve(specifier, { fromFile, esm: true });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
-  const metaResolve = (specifier: string, ...parent: unknown[]): string => {
+  const resolve = (specifier: string, ...parent: unknown[]): string => {
     if (deps.hooks?.active) return deps.hooks.resolveUrl(`${specifier}`, resolved, parent[0]);
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
@@ -332,18 +332,23 @@ function factoryArguments(
     const dependency = locate(request.specifier, request.from);
     return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
   };
+  const meta = {
+    __proto__: null,
+    // A module that is no file has neither.
+    ...(resolved.url === resolved.id
+      ? {}
+      : { dirname: dirname(resolved.id), filename: resolved.id }),
+    main: deps.isNodeMain?.(moduleKey(resolved)) === true,
+    resolve,
+    url: moduleUrl(resolved),
+  };
   return [
-    dynamicImport,
+    Object.defineProperty(dynamicImport, 'meta', { value: meta }),
     importStatic,
     job.record.slots,
     importStatic,
     () => rebuildExports(job.record),
-    moduleUrl(resolved),
-    dirname(resolved.id),
-    resolved.id,
-    deps.isNodeMain?.(moduleKey(resolved)) === true,
     assetPath,
-    metaResolve,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),
     (site: number, value?: unknown): unknown => {
       job.awaitSite = site;

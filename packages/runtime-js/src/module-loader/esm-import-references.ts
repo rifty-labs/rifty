@@ -395,7 +395,7 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'MetaProperty': {
       const mp = n as unknown as MetaProperty;
       if (mp.meta.name === 'import' && mp.property.name === 'meta') {
-        emit(ctx, mp.start, mp.end, ctx.helpers.importMeta);
+        emit(ctx, mp.start, mp.start + 'import'.length, ctx.helpers.dynamicImport);
       }
       return;
     }

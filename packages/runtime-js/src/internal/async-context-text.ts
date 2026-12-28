@@ -33,12 +33,19 @@ const INSERTED = new RegExp(
     .replace(/(\\\.)?\u00AA/g, (_, dot = '') => `${dot}(?:ª|\\\\u00AA)${dot ? '' : '+'}`),
   'g',
 );
+/** The loader's names for `import` and `Function` (`SourceHelperNames.sourceWord`). */
+const WORD =
+  /(?<![\p{ID_Continue}$])ª+(?:(mport)(?=\s*(?:[(.]|\/[*/]))|unction(?![\p{ID_Continue}$]))/gu;
 const { apply } = Reflect;
 const { replace, includes } = String.prototype;
 /** A function's own text back. */
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
-  return apply(replace, text, [INSERTED, '$1']) as string;
+  const own = apply(replace, text, [INSERTED, '$1']) as string;
+  return apply(replace, own, [
+    WORD,
+    (_: string, tail?: string) => (tail ? 'import' : 'Function'),
+  ]) as string;
 }
 
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;

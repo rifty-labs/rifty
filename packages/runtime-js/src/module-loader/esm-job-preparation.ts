@@ -12,7 +12,6 @@ import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { TransformResult } from './esm-ast.ts';
-import type { TransformHelperNames } from './esm-declaration-plan.ts';
 import type {
   EsmDirectFactory,
   EsmFactory,
@@ -103,12 +102,6 @@ export function finishPreparation(
 
 const urlOf = (resolved: ResolvedModule): string => moduleUrl(resolved);
 
-/** `import.meta` of a module that is no file has neither. */
-const metaPath = (resolved: ResolvedModule, helper: TransformHelperNames): string =>
-  resolved.url === resolved.id
-    ? ''
-    : `dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, `;
-
 /**
  * The module's body, a function made by one of the loader's helpers, which the loader calls: a call
  * in this text would be a frame of the module. As `compileCjsFactory`: the head shares the source's
@@ -127,12 +120,7 @@ function compileEsmBody(
     helper.slots,
     '__resolveStatic',
     helper.rebuildExports,
-    helper.importMetaUrl,
-    helper.metaDirname,
-    helper.metaFilename,
-    helper.metaMain,
     helper.assetPath,
-    helper.metaResolve,
     functionHelper,
     helper.topLevelAwait,
     ...globals,
@@ -141,9 +129,8 @@ function compileEsmBody(
   const scope = embedderScope(body);
   // The last argument: the caller may give one more than `globals` names.
   const names = scope ? 'with(arguments[arguments.length-1])' : '';
-  const meta = `const ${helper.importMeta} = { ${metaPath(resolved, helper)}main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} };`;
   const [holds, held] = HOLDS_COMPILATION;
-  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${meta} ${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
+  const head = `${holds}(function(${params.join(',')}){const ${helper.runtimeObject} = Object; ${names}return (${kind}(){${open}${instantiationBody}${kind === 'async function' ? '' : ' yield;'} ${helper.rebuildExports}(); `;
   const url = urlOf(resolved);
   const name = ownScriptURL(sourceURLOf(url));
   const compilation: Compilation = { text: resolved.source };

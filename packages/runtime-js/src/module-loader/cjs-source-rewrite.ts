@@ -9,7 +9,11 @@ const indexOf: (text: string, search: string, from: number) => number =
 
 export interface SourceHelperNames {
   unique(base: string): string;
-  sameLength(length: number): string;
+  /**
+   * The name for a word the rewrite takes over. As long as the word: columns after it stay the
+   * source's. `Function#toString` gives the word back (`internal/async-context-text.ts`).
+   */
+  sourceWord(word: 'import' | 'Function'): string;
 }
 
 /** `source` with `\u` escapes decoded: an escaped identifier names the same binding. */
@@ -99,19 +103,10 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
       used.add(candidate);
       return candidate;
     },
-    /**
-     * A helper name exactly `length` characters long, absent from `source`: a
-     * rewrite of an identifier that long keeps every column after it (Node's
-     * frames point there).
-     */
-    sameLength(length: number): string {
-      for (let n = 0; ; n += 1) {
-        const candidate = `$r${n.toString(36).padStart(length - 2, '0')}`;
-        if (!used.has(candidate) && !source.includes(candidate)) {
-          used.add(candidate);
-          return candidate;
-        }
-      }
+    sourceWord(word) {
+      let name = `ª${StringPrototypeSlice(word, 1)}`;
+      while (source.includes(name)) name = `ª${name}`;
+      return name;
     },
   };
 }
@@ -140,5 +135,5 @@ export const CHILD_GLOBALS =
 /** The factory's helper parameters: dynamic import, the module's routed `Function`. */
 export function cjsHelperNames(source: string): [string, string] {
   const names = createSourceHelperNames(source);
-  return [names.unique('__riftyDynamicImport'), names.sameLength('Function'.length)];
+  return [names.sourceWord('import'), names.sourceWord('Function')];
 }
