@@ -30,10 +30,12 @@ export interface FetchTarget {
 /**
  * Node's fetch globals on `target` over the host's fetch: Node's, or their absence. `webStreams`: the
  * web streams its bodies take, composed where the realm's list names neither them nor their absence
- * (as base carried them before they were a group).
+ * (as base carried them before they were a group). `absent`: their absence (`fetchAbsent`), as a
+ * composition's check reads it (ADR-0622).
  */
 export type NodeFetch = ((target: FetchTarget, hostFetch: typeof fetch) => void) & {
   readonly webStreams?: BuiltinGroup;
+  readonly absent?: true;
 };
 
 /** Once per target, before guest entry; the host's fetch is captured before `part` installs. */
