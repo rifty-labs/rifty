@@ -1,3 +1,4 @@
+import type { LinkedExports } from './linked-exports.ts';
 import { deleteInstances } from './resolved-module-read.ts';
 import type { ModuleKind } from './resolver.ts';
 
@@ -61,6 +62,8 @@ export function createModuleRecord(id: string, kind: ModuleKind): ModuleRecord {
 
 export class ModuleRegistry {
   private readonly records: Map<string, ModuleRecord> = new Map();
+  /** Of the ES modules linked so far. None outlives a dropped ES module: which of them lead to it is not known. */
+  linkedExports: LinkedExports = new Map();
 
   has(id: string): boolean {
     return this.records.has(id);
@@ -90,6 +93,7 @@ export class ModuleRegistry {
 
   clear(): void {
     this.records.clear();
+    this.linkedExports = new Map();
   }
 
   /**
@@ -113,14 +117,16 @@ export class ModuleRegistry {
    */
   invalidate(id?: string): void {
     if (id === undefined) {
-      this.records.clear();
+      this.clear();
       return;
     }
+    if (this.records.get(id)?.kind === 'esm') this.linkedExports = new Map();
     this.records.delete(id);
   }
 
   /** Drops a file's records: of an ES module, one per URL it was imported by. */
   invalidateFile(id: string): void {
+    this.linkedExports = new Map();
     deleteInstances(this.records, id);
   }
 }

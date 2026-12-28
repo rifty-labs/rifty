@@ -1,0 +1,1 @@
+- `module-hooks.js` is also read by the first CommonJS file loaded after a write to `Module.wrapper` or `Module.wrap`; without the file that load fails by name.

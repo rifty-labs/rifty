@@ -181,6 +181,7 @@ function checkConnections(this: HttpServer): void {
 function defineHttpServer(): HttpServerConstructor {
   const requestStart = lateChannel('http.server.request.start');
   const responseFinish = lateChannel('http.server.response.finish');
+  Object.defineProperty(ServerSocket, 'name', { value: 'Socket', configurable: true });
   function Server(
     this: HttpServer,
     options?: ServerOptions | RequestListener | null,

@@ -98,11 +98,15 @@ export {
   admitTask,
   admitTick,
   callProgram,
+  deferPending,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
+  loopTurns,
+  pollEnded,
   setCallbackRunner,
+  setPollEnd,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {

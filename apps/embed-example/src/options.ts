@@ -11,6 +11,9 @@ export const options: WorkbenchOptions = {
     serviceWorker: { url: '/sw.js', scope: '/' },
     previewProbeTimeoutMs: 30_000,
   },
-  packageAcquisition: { registryUrl: new URL('/npm-registry/', location.origin).href },
+  packageAcquisition: {
+    installOnRun: true,
+    registryUrl: new URL('/npm-registry/', location.origin).href,
+  },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };

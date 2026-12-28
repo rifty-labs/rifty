@@ -1,4 +1,5 @@
 import { NotImplementedError, type SignalName } from '@riftydev/io';
+import { guestDied, isGuestDead } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -21,7 +22,7 @@ import {
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
-  onNodeProcessFatal,
+  onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -162,10 +163,11 @@ export async function runNoCoiProjectCommand(
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
     };
-    const restoreConsole = installConsole({
-      stdout: (chunk) => ctx.stdout.write(chunk),
-      stderr: (chunk) => ctx.stderr.write(chunk),
-    });
+    // The program may have kept its `console.log`.
+    const print = (to: 'stdout' | 'stderr') => (chunk: string) => {
+      if (!isGuestDead()) ctx[to].write(chunk);
+    };
+    const restoreConsole = installConsole({ stdout: print('stdout'), stderr: print('stderr') });
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
@@ -173,19 +175,17 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     let evaluating = true;
-    // Killed while suspended there: what is left of it may run before the drain looks.
+    // Ended while suspended there.
     let cutShort = false;
-    // Ends the wait for an entry that never settles; the drain then settles with the terminal.
-    let killed = (): void => {};
     const take = (sent: SignalName): void => {
       // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
       if (isNodeProcessExiting(riftyProcess)) return;
       try {
         kill(riftyProcess.pid, sent);
       } catch {
-        // No listener: the process ended there, as Node's, without `'exit'`.
+        // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
+        // entry suspended there may run before `onNodeProcessEnd` looks.
         cutShort = evaluating;
-        killed();
       }
     };
     const abort = (): void => take('SIGINT');
@@ -206,8 +206,8 @@ export async function runNoCoiProjectCommand(
         // first): ended at its drain, the evaluation could resume in a later run.
         // No `Promise.race` or `.finally`: the program may have replaced them.
         await new HostPromise<void>((resolve, reject) => {
-          killed = resolve;
-          onNodeProcessFatal(riftyProcess, () => {
+          // Ends the wait for an entry that never settles; the drain then settles with the terminal.
+          onNodeProcessEnd(riftyProcess, () => {
             cutShort ||= evaluating;
             resolve();
           });
@@ -278,9 +278,14 @@ export async function runNoCoiProjectCommand(
         // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        resetNodeProcessExit(riftyProcess);
+        resetNodeProcessExit(riftyProcess, true);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        // Its code may still be resumed: from here on it reaches nothing (ADR-0651's border).
+        if (liveAfterExit) {
+          guestDied();
+          net?.die();
+        }
         await hooks.cancelTwins?.();
       }
     }
@@ -300,7 +305,7 @@ export async function runNoCoiProjectCommand(
     if (liveAfterExit)
       throw new NotImplementedError(
         'no-coi.nodeAfterLiveExit',
-        'an earlier node process in this command exited with a request or an import still pending, which this realm cannot end; run this node as its own command',
+        'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one exit once its work has settled, or use cross-origin isolation, where each process has its own realm',
       );
     if (lostSlot !== null)
       throw new NotImplementedError(

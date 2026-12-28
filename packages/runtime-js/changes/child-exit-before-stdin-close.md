@@ -1,0 +1,1 @@
+- Child processes now expose their exit code or signal before exit cleanup destroys stdin. This fixes execa reporting `ERR_STREAM_PREMATURE_CLOSE` on `echo` and on `node` commands without cross-origin isolation.

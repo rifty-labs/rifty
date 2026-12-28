@@ -93,7 +93,7 @@ const masked = (text: string): string => {
   return lines.join('\n');
 };
 
-test('vitest 3 runs a project in its default pool as in Node, and refuses `threads` by name', async ({
+test('vitest 3 runs a project in its default pool and in `threads` as in Node', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -130,10 +130,12 @@ test('vitest 3 runs a project in its default pool as in Node, and refuses `threa
     // A file waits for a fork: nothing but the pool's `'message'` listener holds the process then.
     const queued = await run('npx vitest run --poolOptions.forks.maxForks=1');
     expect(queued).toEqual({ exit: 1, out: REPORT });
-    const threads = await run('npx vitest run --pool=threads');
-    expect(threads.exit).toBe(1);
-    expect(threads.out).toContain('Not implemented: MessagePort.close-event');
-    expect(threads.out).not.toMatch(/✓|×|[1-9]\d* (passed|failed)/);
+    // tinypool over `worker_threads`: a `MessageChannel` for each run, its ends in two threads.
+    expect(await run('npx vitest run --pool=threads')).toEqual({ exit: 1, out: REPORT });
+    expect(await run('npx vitest run --pool=threads src/sum.test.ts')).toEqual({
+      exit: 0,
+      out: PASSED,
+    });
   } finally {
     await closeOwner(page);
   }

@@ -1,2 +1,0 @@
-- Pass the process PID and SIGINT listener to sh scripts so they can run their own interrupt handler before exiting.
-- An sh script without an INT trap ends on Ctrl-C when it runs another `sh`.

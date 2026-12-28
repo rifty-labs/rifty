@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- The preview shows a page that comes after its limits, four seconds for the document and ninety for a first answer. The panel kept "Preview couldn't load in-frame" or "Dev server didn't come up" over the running page, clicks included, until Reload; now both say what is late and give way when the page comes.
+- **Changed:** the webpack starter has no `allowedHosts`: hot updates work on a deployed site without it
+  (ADR-0702).
+- File explorer: a name being typed stays, with the focus and the caret, when the files change and when the browser refuses the clipboard to "Copy Path"; before, both saved the half-typed name. If its entry is gone, so is the field. F2 begins no second rename while an operation runs, as the buttons and the menu already did not.
+- File explorer: a context menu opened while Duplicate, Paste, an upload, a drag or Copy Path was still running is no longer closed when it ends; each closes its own menu when it starts, also when it is then refused. A folder pasted into itself says why it is refused.
+- `public/sw.js` is no longer in git: each Vite command builds it from `packages/service-worker/src/sw.ts` before the dev server lists `public/` (ADR-0016).
+- The preview shows a program's page at its own address: client-side routers work on first load and after Reload.
+- The starter chooser skips terminal renderer JavaScript. It loads alongside project open, with a visible loading or failure message. Agent commands keep keyboard focus within the terminal pane if it already has focus and leave edits elsewhere alone.
+- The Playground now creates Monaco’s two diff editors on the first comparison, saving work when a project opens. Reopening the active comparison shows the latest changes.
+- Speed up command palette opening, filtering and keyboard navigation in large workspaces. Wrap deep paths so files with the same name stay distinguishable.
+- Baked template snapshots carry the current `esbuild` stand-in; package versions are unchanged (ADR-0675).
 - Ctrl-C and `Ctrl-\` in the dev server's tab reach the program instead of a hard stop.
 - play.rifty.dev serves files with a content hash in their name as `immutable`: a Node process or thread starts from the browser's cache, without asking the server for each kernel file again.
 - Any npm command works in the terminal: `npm ls`, `npm outdated`, `npm view`, `npm create` and others come from npm 11.21.3, downloaded by the first one that needs it. Scripts and tools can start `npm` themselves.

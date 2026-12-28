@@ -187,6 +187,8 @@ export const SCENARIOS = {
     'npx scoped',
   ],
   'npm install over rifty changes nothing': ['rifty install', 'npm install'],
+  // npm ci removes each entry of rifty's tree, its record too, then installs.
+  'npm ci over rifty': ['rifty install', 'npm ci', 'npm run go', 'npm ls'],
   'rifty over npm': [
     'npm install',
     'rifty install later',
