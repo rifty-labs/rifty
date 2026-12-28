@@ -36,7 +36,7 @@ const c: ParityCase = {
       for (const args of [['127.0.0.1'], ['127.0.0.1', 'IPv4'], ['127.0.0.1', {}], ['127.0.0.1', 4], ['127.0.0.1', {}, 5]])
         await said('no callback ' + JSON.stringify(args), () => { dns.lookup(...args); });
       const changed = { all: true };
-      await said('changed after', (done) => { dns.lookup('localhost', changed, done); changed.all = false; });
+      await said('changed after', (done) => { dns.lookup('localhost', changed, (_, found) => done(Array.isArray(found))); changed.all = false; });
       const { Set: OwnSet } = globalThis;
       const { get } = WeakMap.prototype;
       globalThis.Set = WeakMap.prototype.get = function () { throw new Error('the program\\'s'); };

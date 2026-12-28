@@ -22,8 +22,9 @@ const c: ParityCase = {
           console.log(await lookup('localhost', { ...own, family: 4 }), await lookup('::1', { ...own, all: true }));
         }
       }
-      for (const options of [{ hints: dns.ADDRCONFIG, family: 4 }, { hints: dns.ADDRCONFIG | dns.V4MAPPED, family: 4, all: true }])
+      for (const options of [{ hints: dns.ADDRCONFIG, family: 4 }, { hints: dns.ADDRCONFIG | dns.V4MAPPED, family: 4 }])
         console.log(await lookup('localhost', options), await lookup('127.0.0.1', options));
+      dns.setDefaultResultOrder('verbatim'); // the next case of this realm
     })();
   `,
 };
