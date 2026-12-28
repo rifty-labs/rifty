@@ -385,10 +385,18 @@ describe('classifyNodeInvocation', () => {
         scriptArgs: [],
         execArgv: [...line, '--', 'a.js'],
       });
-    for (const line of [['--watch'], ['--watch', 'a.test.js'], ['--watch-path=.']])
+    for (const line of [['--watch'], ['--watch', 'a.test.js']])
       expect(() => classifyNodeInvocation(['--test', ...line])).toThrow(
         'Not implemented: node.option.--watch (node --test --watch)',
       );
+    // Node names each conflict at once.
+    expect(classifyNodeInvocation(['--test', '--watch-path=.', '-i'])).toEqual({
+      kind: 'usageError',
+      message:
+        'node: either --test or --interactive can be used, not both\n' +
+        'node: --watch-path cannot be used in combination with --test\n' +
+        'node: either --watch or --interactive can be used, not both\n',
+    });
     expect(() => classifyNodeInvocation(['--watch'])).toThrow(
       'node --watch without a program file',
     );

@@ -1,6 +1,7 @@
-/** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import type { FsSync } from '@riftydev/vfs';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
+/** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
+import type { EsmJob } from './esm-job-types.ts';
 import type { HookedLoading } from './hooked-loading.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
@@ -13,8 +14,21 @@ import {
 import type { Resolver } from './resolver.ts';
 import type { TypeScriptSources } from './typescript-source.ts';
 
-/** After `--import`, Node hands its ES module loader every main: a module as any other to it. */
-export const importsEveryMain = (): boolean => nodeStartupOptions().imports.length > 0;
+let byRunner = false;
+/** Whether a main that starts now is `node:test`'s first file: no entry of the program, no `Module.runMain`. */
+export const startedByRunner = (): boolean => byRunner;
+/** `run` starts a main for `node:test`, which imports its first file with no parent (`--test-isolation=none`). */
+export function asRunner<T>(run: () => T): T {
+  byRunner = true;
+  try {
+    return run();
+  } finally {
+    byRunner = false;
+  }
+}
+
+/** After `--import`, and from `node:test`, Node's ES module loader has every main: a module as any other to it. */
+export const importsEveryMain = (): boolean => byRunner || nodeStartupOptions().imports.length > 0;
 
 /** Else by name and package type alone: the ES module loader refuses an extension it does not know. */
 export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
@@ -103,6 +117,22 @@ export function tellingThrow<T>(
   });
   if (onThrow && !told) void loaded.catch(onThrow);
   return loaded;
+}
+
+/**
+ * A rejected main's error, in the promise job after Node's throw that Node tells it in: the first, for an
+ * ES module that awaited nothing the third. Parity `process/main-error-turn`.
+ */
+export async function tellRejected(
+  error: unknown,
+  onThrow: (error: unknown) => void,
+  job: EsmJob | undefined,
+): Promise<void> {
+  if (job?.suspended === false) {
+    await null;
+    await null;
+  }
+  onThrow(error);
 }
 
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */

@@ -20,8 +20,11 @@ import {
 import { rejectionIsLost } from '../../internal/realm-error-traps.ts';
 import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
 import { noCoiChildTransport } from '../../ipc/no-coi-child-transport.ts';
+import type { ModuleLoader } from '../../module-loader/loader.ts';
+import { asRunner } from '../../module-loader/main-routing.ts';
 import { validatedPath } from '../fs-arguments.ts';
 import { nodeAssertFile } from '../node-assert/index.ts';
+import { importNodeMain, publishMainModule } from '../node-entry-main.ts';
 import { newGlob } from '../node-glob/index.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { nodeTestOver } from './from-file.ts';
@@ -42,6 +45,10 @@ export function nodeTest(): NodeTest {
       program,
       rejectionIsLost,
       loader: groupHooks.programLoader,
+      importMain: (path) =>
+        asRunner(() =>
+          importNodeMain(groupHooks.programLoader as ModuleLoader, path, path, publishMainModule),
+        ),
       loadBuiltin,
       nodeInternals,
       nodeAssertFile,

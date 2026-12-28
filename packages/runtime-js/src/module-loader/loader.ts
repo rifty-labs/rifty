@@ -61,6 +61,8 @@ import {
   readMain,
   readsAsEsm,
   requiredMain,
+  startedByRunner,
+  tellRejected,
   tellingThrow,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
@@ -627,13 +629,13 @@ function createModuleLoaderCore(
     resolver,
   };
 
+  const entryJob = (resolved: ResolvedModule) => {
+    const record = registry.get(moduleKey(resolved));
+    return record && currentJob(record, deps);
+  };
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's warnings and 13.
   const trackEsmEntry = (resolved: ResolvedModule) =>
-    trackEntryEvaluation(() => {
-      const record = registry.get(moduleKey(resolved));
-      const job = record === undefined ? undefined : currentJob(record, deps);
-      return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
-    });
+    trackEntryEvaluation(() => unsettledTopLevelAwaitWarnings(entryJob(resolved), deps));
   function importMain(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
@@ -663,7 +665,7 @@ function createModuleLoaderCore(
           )
         : deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      if (resolved.kind === 'esm') {
+      if (resolved.kind === 'esm' && !startedByRunner()) {
         const settled = trackEsmEntry(resolved);
         // As Node's `import()`: its `then` export runs once, nothing waits on it (`namespace-box.ts`).
         void loaded.then((box) => {
@@ -671,8 +673,8 @@ function createModuleLoaderCore(
           return box.namespace;
         }, settled);
       }
-      // A rejection is told in its first promise job, ahead of any the program's own code waits for.
-      if (onThrow && (imported || resolved.kind === 'esm')) void loaded.catch(onThrow);
+      if (onThrow && (imported || resolved.kind === 'esm'))
+        void loaded.catch((error) => tellRejected(error, onThrow, entryJob(resolved)));
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
@@ -689,7 +691,8 @@ function createModuleLoaderCore(
       tellingThrow((told) => loadMain(file, { onMain, onThrow: told }), onThrow);
     try {
       let loaded: Promise<NamespaceBox>;
-      if (nodeModule.runMain(specifier)) loaded = Promise.resolve(boxNamespace({}));
+      if (!startedByRunner() && nodeModule.runMain(specifier))
+        loaded = Promise.resolve(boxNamespace({}));
       else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
         loaded = byRequire(specifier);
       } else {

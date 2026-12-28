@@ -200,12 +200,13 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
       found.push('invalid value for --test-isolation');
     either('--test', '--check');
     either('--test', '--eval');
+    either('--test', '--interactive');
+    if (values.has('--watch-path'))
+      found.push('--watch-path cannot be used in combination with --test');
   }
   if (values.get('--watch') === true) {
-    const beside = ['--check', '--eval', '--interactive', '--test-force-exit'].find(
-      (name) => (values.get(name) ?? false) !== false,
-    );
-    if (beside !== undefined) found.push(`either --watch or ${beside} can be used, not both`);
+    for (const beside of ['--check', '--eval', '--interactive', '--test-force-exit'])
+      either('--watch', beside);
   }
   return found.length === 0 ? null : found.join('\nnode: ');
 }

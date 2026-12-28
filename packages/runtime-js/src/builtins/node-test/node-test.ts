@@ -33,6 +33,8 @@ export interface TestHost {
         require(specifier: string, parent: string): unknown;
       }
     | undefined;
+  /** As the program's main, in the ES module loader. */
+  readonly importMain: (path: string) => Promise<unknown>;
   readonly loadBuiltin: (id: string) => Mod | null;
   readonly nodeInternals: (id: 'internal/assert' | 'internal/validators') => unknown;
   /** Node's `node:assert` files, which carry `internal/assert/utils` and `internal/util/colors`. */
@@ -196,13 +198,12 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
   }
 
   const cascadedLoader = {
-    import: async (specifier: unknown, parentURL?: string) =>
-      loader().import(
-        `${specifier}`,
-        parentURL
-          ? (builtin('url').fileURLToPath as (url: string) => string)(parentURL)
-          : `${process.cwd()}/`,
-      ),
+    import: async (specifier: unknown, parentURL?: string) => {
+      const pathOf = builtin('url').fileURLToPath as (url: string) => string;
+      return parentURL === undefined
+        ? host.importMain(pathOf(`${specifier}`))
+        : loader().import(`${specifier}`, pathOf(parentURL));
+    },
   };
   const bindings: Readonly<Record<string, () => unknown>> = {
     async_hooks: () => testScope,
