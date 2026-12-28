@@ -28,10 +28,12 @@ runs on the host origin. Keep sensitive app data off that origin.
    `vite.config.ts` in the app root. Run `node copy-assets.mjs` before
    `vite build` or `vite`. It copies the complete Workbench asset directory
    to `build/public/rifty/` and its service worker to `build/public/sw.js`.
-   The example sets `publicDir` to `build/public`. Reserve `rifty/` and
-   `sw.js` for generated assets. The script replaces both on each run.
-   If you already have a public directory, copy the staged assets to
-   those dedicated paths during your build. Serve JS and
+   Reserve `rifty/` and `sw.js` for generated assets. The script replaces
+   both staged paths on every run. Copy only these two outputs when
+   populating a custom `publicDir`.
+
+   The example sets `publicDir` to `build/public`. In an app with an existing
+   public directory, copy to that directory instead. Serve JS and
    WASM with their proper MIME types. Revalidate stable filenames on upgrades.
    QuickJS and the lazy runtime assets load beside their workers. SQLite is
    optional via `deployment.wasm: { sqlite: '/rifty/sql-wasm.wasm' }`.
@@ -238,8 +240,27 @@ if they must survive a reload.
 
 ## Run the repository example
 
-With dependencies installed, run `pnpm --filter @riftydev/react... build`,
-then `pnpm --filter @riftydev/embed-example build` and
-`pnpm --filter @riftydev/embed-example preview` with the registry target set.
-For the isolated tarball install and Chromium proof using the local registry
-fixture, run `node tests/integration/workbench-packed-consumer.mjs --embed-only`.
+From the repository root with dependencies installed, set
+`RIFTY_REGISTRY_TARGET` in your shell to the origin of the npm registry
+that serves package metadata and tarballs. Both Vite dev and preview
+proxy `/npm-registry/` to this origin.
+
+Build the workspace packages and start the dev server.
+
+```sh
+pnpm --filter @riftydev/react... build
+pnpm --filter @riftydev/embed-example dev
+```
+
+To preview the production build, keep the same registry target and replace
+the dev command with these two commands.
+
+```sh
+pnpm --filter @riftydev/embed-example build
+pnpm --filter @riftydev/embed-example preview
+```
+
+For a self-contained Chromium check, run
+`node tests/integration/workbench-packed-consumer.mjs --embed-only`.
+It installs local tarballs outside the workspace and serves its own registry
+fixture. You can leave `RIFTY_REGISTRY_TARGET` unset for this check.
