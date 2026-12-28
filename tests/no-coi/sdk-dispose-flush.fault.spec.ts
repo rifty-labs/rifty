@@ -78,7 +78,7 @@ function inPage<T>(
 /** Slow storage from now: each native segment write waits `ms` on the host clock (the guest dies at
  * the stop, ADR-0697: its own loop or timers hold nothing). */
 const holdSource = (ms: number) =>
-  `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: ${ms} })));`;
+  `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: ${ms} })));`;
 const hold = (ms: number) =>
   `if (!(await sandbox.runtime.eval(${JSON.stringify(holdSource(ms))})).ok) throw new Error('native boundary patch failed');`;
 

@@ -2,6 +2,16 @@ import { RESTART_FLUSH_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-resta
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
+/** The host's clock in a program's realm, where rifty keeps the browser's names (ADR-0703): the guest's timers die at the stop. */
+const HOST_CLOCK = "globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler";
+interface HostRealm {
+  browserGlobals: {
+    scheduler: {
+      postTask(task: (value?: unknown) => void, options: { delay: number }): Promise<unknown>;
+    };
+  };
+}
+
 // ADR-0697: before the final flush of restart()/stopResident()/dispose() the old Worker's guest dies
 // in place, at its first turn with no fs call in flight. From the stop it serves and reports nothing;
 // past the flush's answer nothing is written, and what the report calls saved is on disk.
@@ -57,7 +67,7 @@ function inPage<T>(page: Page, namespace: string, cli: string, body: string): Pr
       // The OS boundary only: the realm's own code runs as shipped, on the host clock (not the guest's).
       const hold = async (ms: number) => {
         const patched = await sandbox.runtime.eval(
-          `${replica}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: ${ms} })));`,
+          `${replica}\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: ${ms} })));`,
         );
         if (!patched.ok) throw new Error('native boundary patch failed');
       };
@@ -217,7 +227,7 @@ for (const caller of callers)
 const http = require('node:http');
 fs.mkdirSync('/res/out', { recursive: true });
 const big = new Uint8Array(1 << 24);
-const later = () => new Promise((r) => scheduler.postTask(r, { delay: 600 })).then(() => crypto.subtle.digest('SHA-256', big));
+const later = () => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 600 })).then(() => crypto.subtle.digest('SHA-256', big));
 http.createServer((q, s) => {
   if (q.url !== '/arm') return s.end('ok');
   fs.writeFileSync('/res/out/armed.txt', 'armed');
@@ -376,7 +386,7 @@ for (const caller of callers)
     const cli = `const fs = require('node:fs');
 const http = require('node:http');
 fs.mkdirSync('/res/out', { recursive: true });
-const later = () => new Promise((r) => scheduler.postTask(r, { delay: 600 }));
+const later = () => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 600 }));
 const kid = require('node:child_process').fork('/res/kid.js');
 http.createServer((q, s) => {
   if (q.url !== '/arm') return s.end('ok');
@@ -646,7 +656,7 @@ test("stopResident(): its child hears the dead parent's end as a killed parent's
   await page.goto('/no-coi-harness.html');
   // The child is read at the stop and again past 1.5 s after `/arm`, when the dead program has tried
   // its handle's whole IPC surface; its listener keeps what the child still sends it.
-  const cli = `const later = () => new Promise((r) => scheduler.postTask(r, { delay: 1500 }));
+  const cli = `const later = () => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 1500 }));
 const heard = (globalThis.heard = []);
 const kid = require('node:child_process').fork('/res/kid.js', { stdio: ['pipe', 'inherit', 'inherit', 'ipc'] });
 kid.on('message', (m) => heard.push(m));
@@ -762,7 +772,7 @@ require('node:http').createServer((q, s) => {
       kid: KEEPING_KID,
       port: PORT,
       side: SIDE,
-      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 4000 })));`,
+      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 4000 })));`,
     },
   );
   const old = await (async () => {
@@ -778,8 +788,16 @@ require('node:http').createServer((q, s) => {
       heardAtTry: number;
     };
     while (realm.tried === undefined)
-      await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
-    await new Promise((r) => scheduler.postTask(r, { delay: 500 }));
+      await new Promise((r) =>
+        (
+          Reflect.get(globalThis, Symbol.for('rifty.realm.v1')) as HostRealm
+        ).browserGlobals.scheduler.postTask(r, { delay: 20 }),
+      );
+    await new Promise((r) =>
+      (
+        Reflect.get(globalThis, Symbol.for('rifty.realm.v1')) as HostRealm
+      ).browserGlobals.scheduler.postTask(r, { delay: 500 }),
+    );
     return { tried: realm.tried, heardPastTry: realm.heard.length - realm.heardAtTry };
   });
   const after = await page.evaluate(async (side) => {
@@ -847,7 +865,7 @@ const tried = async ([name, way]) => {
   try {
     const value = await Promise.race([
       Promise.resolve().then(way),
-      new Promise((r) => scheduler.postTask(() => r(tried), { delay: 1000 })),
+      new Promise((r) => ${HOST_CLOCK}.postTask(() => r(tried), { delay: 1000 })),
     ]);
     seen[name] = value === tried ? 'pending' : 'done';
   } catch (error) {
@@ -866,7 +884,7 @@ http.createServer((q, s) => {
   channel = new BroadcastChannel('leak');
   try { sqlite = require('node:sqlite'); } catch (error) { sqlite = error; }
   new Promise((r) => stream.once('open', r)).then(() => s.end('armed'));
-  new Promise((r) => scheduler.postTask(r, { delay: 800 })).then(async () => {
+  new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 800 })).then(async () => {
     await Promise.all(Object.entries({
       'fs sync': () => fs.appendFileSync('/res/leak.txt', 'sync'),
       'fs callback': () => called((cb) => fs.appendFile('/res/leak.txt', 'callback', cb)),
@@ -959,7 +977,7 @@ http.createServer((q, s) => {
       cli,
       port: PORT,
       egress: EGRESS,
-      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 2500 })));`,
+      hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 2500 })));`,
     },
   );
   const old = async () => {
@@ -968,7 +986,12 @@ http.createServer((q, s) => {
     throw new Error('the old Worker is gone');
   };
   const seen = await (await old()).evaluate(async () => {
-    while (!('over' in globalThis)) await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
+    while (!('over' in globalThis))
+      await new Promise((r) =>
+        (
+          Reflect.get(globalThis, Symbol.for('rifty.realm.v1')) as HostRealm
+        ).browserGlobals.scheduler.postTask(r, { delay: 20 }),
+      );
     return (globalThis as unknown as { seen: Record<string, string> }).seen;
   });
   const after = await page.evaluate(
@@ -1035,7 +1058,7 @@ http.createServer((q, s) => {
       // Output reaches no one: `printed`.
       'console.log': 'done',
       'console.error': 'done',
-      stderr: 'done',
+      stderr: 'RIFTY_PROCESS_EXIT', // its stream unwinds as `fd 1` (main since the second merge)
       'fd 1': 'RIFTY_PROCESS_EXIT',
       spawn: 'RIFTY_PROCESS_EXIT',
       spawnSync: 'RIFTY_PROCESS_EXIT',
@@ -1136,7 +1159,7 @@ const tried = async ([name, way]) => {
   try {
     const value = await Promise.race([
       Promise.resolve().then(way),
-      new Promise((r) => scheduler.postTask(() => r(tried), { delay: 1000 })),
+      new Promise((r) => ${HOST_CLOCK}.postTask(() => r(tried), { delay: 1000 })),
     ]);
     seen[name] = value === tried ? 'pending' : 'done';
   } catch (error) {
@@ -1173,7 +1196,7 @@ http.createServer((q, s) => {
       'send to child': () => new Promise((r, j) => kid.send('window', (e) => (e ? j(e) : r()))),
     }).map(tried));
     globalThis.over = true;
-    await new Promise((r) => scheduler.postTask(r, { delay: 300 }));
+    await new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 300 }));
     ${end}
     globalThis.ended = true;
   };
@@ -1182,6 +1205,8 @@ http.createServer((q, s) => {
     page.context().on('request', (request) => {
       if (request.url().includes('leak.test')) outside.push(new URL(request.url()).pathname);
     });
+    // Egress is the boundary: the request is seen leaving, then refused at once (no DNS wait).
+    await page.context().route('https://leak.test/**', (route) => route.abort());
     const heardStop = await page.evaluate(
       async ({ root, cli, port, egress, hold }) => {
         const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
@@ -1245,7 +1270,7 @@ http.createServer((q, s) => {
         cli,
         port: PORT,
         egress: EGRESS,
-        hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => scheduler.postTask(r, { delay: 2500 })));`,
+        hold: `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 2500 })));`,
       },
     );
     const old = async () => {
@@ -1259,13 +1284,21 @@ http.createServer((q, s) => {
     });
     const seen = await worker.evaluate(async () => {
       while (!('over' in globalThis))
-        await new Promise((r) => scheduler.postTask(r, { delay: 20 }));
+        await new Promise((r) =>
+          (
+            Reflect.get(globalThis, Symbol.for('rifty.realm.v1')) as HostRealm
+          ).browserGlobals.scheduler.postTask(r, { delay: 20 }),
+        );
       return { ...(globalThis as unknown as { seen: Record<string, string> }).seen };
     });
     // Past its end and the chain's: what its death, an exit or a throw ran (its listeners).
     const later = await worker
       .evaluate(async () => {
-        await new Promise((r) => scheduler.postTask(r, { delay: 2500 }));
+        await new Promise((r) =>
+          (
+            Reflect.get(globalThis, Symbol.for('rifty.realm.v1')) as HostRealm
+          ).browserGlobals.scheduler.postTask(r, { delay: 2500 }),
+        );
         const { seen } = globalThis as unknown as { seen: Record<string, string> };
         return { exit: seen.exit ?? 'not run', beforeExit: seen.beforeExit ?? 'not run' };
       })
@@ -1322,7 +1355,7 @@ http.createServer((q, s) => {
     const { ms, ...rest } = after;
     const observed = { heardStop, seen, later, outside, ...rest };
     console.log(`window ${mode}: ${ms} ms ${JSON.stringify(observed)}`);
-    expect(observed).toEqual(WINDOW_EXPECTED[mode]);
+    expect(observed).toEqual(WINDOW_EXPECTED[mode as keyof typeof WINDOW]);
   });
 
 for (const caller of callers)
@@ -1372,7 +1405,7 @@ for (const caller of callers)
       let outcome = 'pending';
       // Its code resumes after the stop, on the host clock: the guest's own timers die with it.
       sandbox.runtime
-        .eval("console.log('EVAL'); await new Promise((r) => scheduler.postTask(r, { delay: 600 })); console.log('LATE');")
+        .eval("console.log('EVAL'); await new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 600 })); console.log('LATE');")
         .then(
           (result) => { outcome = 'resolved ' + JSON.stringify(result); },
           (error) => { outcome = error.name + ': ' + error.message; },
