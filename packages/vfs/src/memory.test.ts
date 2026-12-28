@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { VfsError } from './errors.ts';
 import { MemoryVfs } from './memory.ts';
 import {
@@ -294,6 +294,15 @@ describe('MemoryFsSync.utimes (ADR-0029)', () => {
 });
 
 describe('MemoryFsSync.statSyncOrNull (ADR-0083)', () => {
+  it('takes the metadata from the same walk that found the file', () => {
+    const { fsSync, backend } = createMemoryFs();
+    fsSync.writeFileSync('/file', Uint8Array.of(1));
+    const probe = vi.spyOn(backend, 'resolve');
+    const strict = vi.spyOn(backend, 'resolveStrict');
+    expect(fsSync.statSyncOrNull('/file')?.size).toBe(1);
+    expect(probe.mock.calls.length + strict.mock.calls.length).toBe(1);
+  });
+
   it('returns a stat for a present file and null for a miss (no throw)', () => {
     const { fsSync } = createMemoryFs();
     fsSync.writeFileSync('/a.txt', new Uint8Array([1, 2, 3]));

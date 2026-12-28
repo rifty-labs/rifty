@@ -114,11 +114,7 @@ export class MemoryFsSync implements FsSync {
   }
 
   statSyncOrNull(path: string): FsStat | null {
-    // One normalize, no throw: exists() gates stat() so a miss returns null
-    // (ADR-0083). The wrapper's statSync normalizes twice (here + via exists);
-    // this path normalizes once.
-    const np = normalizeAbsolute(path);
-    return this.#backend.exists(np) ? this.#backend.stat(np) : null;
+    return this.#backend.statOrNull(normalizeAbsolute(path));
   }
 
   lstatSync(path: string): FsStat {

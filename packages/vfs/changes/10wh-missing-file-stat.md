@@ -1,0 +1,1 @@
+- Memory filesystem `statSyncOrNull` reads metadata in the same path walk that finds an entry.
