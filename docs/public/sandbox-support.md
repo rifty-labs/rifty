@@ -108,7 +108,8 @@ memory storage works too. `skipServiceWorker: true` preserves files, eval and
 ordinary commands. A Node child that needs the missing Service Worker returns without a pid.
 Listen for `error` (`NotImplementedError('child_process.spawn.service-worker')`), then `close`
 (−38, null). There is no `spawn` or `exit` event. Without an error listener the SDK reports the
-unsupported feature and replaces the Worker, keeping project files. The SDK capability
+unsupported feature and replaces the Worker: files from before the command stay, what the program
+itself wrote can be lost. The SDK capability
 report names that prerequisite, and says `toolchain.dev-hmr: degraded` on a page the rifty Service Worker does
 not control: a dev server runs there, its preview does not load. The report is as of the read. If the registration
 succeeded and its Service Worker takes the page only later, children come with the next `restart()` or

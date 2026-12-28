@@ -7,7 +7,7 @@ import {
 } from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
-import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { isSandboxToolchainResidentTransitionActive } from '../internal/sandbox-toolchain-realm.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import {
@@ -58,10 +58,11 @@ function drainNextTicks(): void {
         // request; a fatal error goes to the realm terminal path without a second dispatch.
         nextTickQueue.length = 0;
         drainHead = 0;
-        // A shared toolchain Worker also owns the next command. End only this process.
+        // A command's process ends alone: its toolchain Worker runs the next one. An eval has no
+        // process of its own to end, so its error is the Worker's.
         if (
           outcome.kind === 'unhandled' &&
-          isSandboxToolchainRealm() &&
+          isSandboxToolchainResidentTransitionActive() &&
           terminateFatal(err, target)
         )
           return;

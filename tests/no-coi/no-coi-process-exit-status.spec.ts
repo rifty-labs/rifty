@@ -705,17 +705,17 @@ test('uncaught ticks and missing programs end just the invoking process', async 
       });
       try {
         const project = sandbox.project({ root: '/owner' });
-        await project.fs.writeFile('keep', 'survived');
+        await project.fs.writeFile('keep', 'before');
         const results = [];
         for (const source of [
-          "process.nextTick(()=>{throw Error('tick failed')})",
+          "const fs=require('fs');fs.writeFileSync('fresh','new');fs.writeFileSync('keep','survived');process.nextTick(()=>{throw Error('tick failed')})",
           "require('child_process').spawn('missing-program-487215')",
           "process.on('uncaughtException',e=>console.log(e.message));process.nextTick(()=>{throw Error('caught')})",
         ]) {
           await project.fs.writeFile('entry.cjs', source);
           results.push(await project.run('node entry.cjs').completion);
         }
-        results.push(await project.run('cat keep').completion);
+        results.push(await project.run('cat fresh keep').completion);
         return results;
       } finally {
         await sandbox.dispose();
@@ -734,5 +734,86 @@ test('uncaught ticks and missing programs end just the invoking process', async 
     stderr: expect.stringContaining('ENOENT'),
   });
   expect(outcomes[2]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'caught\n' });
-  expect(outcomes[3]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'survived' });
+  expect(outcomes[3]).toMatchObject({ worker: 'retained', exitCode: 0, stdout: 'newsurvived' });
+});
+
+test('an uncaught tick ends a program suspended at a top-level await', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const outcomes = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/suspended' });
+        const results = [];
+        for (const command of ['missing-program-487215', 'node']) {
+          await project.fs.writeFile(
+            'entry.mjs',
+            `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+writeFileSync('wrote', 'by it');
+const child = spawn('${command}', ['child.cjs']);
+await new Promise((resolve) => child.on('close', resolve));
+console.log('resumed');`,
+          );
+          results.push(await project.run('node entry.mjs; cat wrote').completion);
+        }
+        results.push(await project.run('cat wrote').completion);
+        return results;
+      } finally {
+        await sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(outcomes[0]).toMatchObject({
+    status: 'exited',
+    exitCode: 0,
+    stdout: 'by it',
+    stderr: expect.stringContaining('ENOENT'),
+  });
+  expect(outcomes[1]).toMatchObject({
+    status: 'failed',
+    worker: 'replaced',
+    stdout: '',
+    error: { feature: 'child_process.spawn.service-worker' },
+  });
+  expect(outcomes[2]).toMatchObject({ exitCode: 0, stdout: 'by it' });
+});
+
+test('an uncaught tick of runtime.eval ends the Worker, not silently its process', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const next = await page.evaluate(
+    async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.runtime.eval("process.nextTick(() => { throw Error('evaluated') })");
+        return await sandbox.runtime
+          .eval('await new Promise((resolve) => process.nextTick(resolve))')
+          .then(
+            () => 'ran',
+            (error: Error) => error.message,
+          );
+      } finally {
+        await sandbox.dispose();
+      }
+    },
+    process.cwd().replaceAll('\\', '/'),
+  );
+  expect(next).toMatch(/not running|crashed|terminated/);
 });

@@ -17,12 +17,14 @@ import {
   captureNodeProcessGlobals,
   classifyNodeInvocation,
   exitNodeProcessAfterJobs,
+  hostSetTimeout,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
   nodeInfoText,
   openCommandHttp,
   openCommandStdio,
+  readNodeProcessTerminal,
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -219,6 +221,16 @@ export async function runNoCoiProjectCommand(
             }
           };
           void evaluate();
+          // An uncaught error ended it with its entry suspended: nothing of its own settles that wait.
+          // (`exit()` there: backlog runtime-js/no-coi-suspended-evaluation-holds.)
+          const watch = (): void => {
+            if (!evaluating) return;
+            const terminal = readNodeProcessTerminal(riftyProcess);
+            if (terminal === null || !('cause' in terminal)) return void hostSetTimeout(watch, 0);
+            cutShort = true;
+            resolve();
+          };
+          hostSetTimeout(watch, 0);
         });
       } catch (error) {
         executionFailed = true;

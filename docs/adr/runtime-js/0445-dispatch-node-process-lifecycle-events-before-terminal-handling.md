@@ -283,3 +283,10 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
 - 2026-12-24 — §5: a no-COI command's terminal closes its ports and binds in place; beside a pending
   import/fetch or an open request its status and files stand and the realm is replaced after the
   command (ADR-0418, same date).
+- 2026-12-28 — rule 3 departs for a no-listener `nextTick` throw of a no-COI project command (#1871):
+  `terminateFatal` runs in the tick drain (stderr, status 1), not the default Worker report, whose crash
+  lost the status and the program's last writes. The error is never a global one, so ADR-0340 has nothing
+  to cancel: an `error` listener inside the toolchain Worker does not hear it, as nothing does in Node.
+  Only while a command owns the realm: `runtime.eval`, `runBin`, pages and COI Workers keep rule 3. A
+  program suspended at a top-level await ends there too; its realm is retired after the command. Timers,
+  callbacks and jobs: draft `distribution/no-coi-command-unhandled-rejection-exit`.

@@ -186,6 +186,43 @@ describe('no-COI toolchain without a Service Worker', () => {
       [silent ? 'close' : 'disconnect', -38, false],
     ]);
   });
+  it('a refused fork takes messages until its failure is told, as Node', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const events: unknown[] = [];
+    const child = fork('child.cjs');
+    child.on('error', (e) => {
+      const { feature, code } = e as { feature?: string; code?: string };
+      events.push(feature ?? code);
+    });
+    child.on('disconnect', () => events.push(['disconnect', child.connected, child.channel]));
+    expect([child.connected, typeof child.channel]).toEqual([true, 'object']);
+    expect(child.send?.({ a: 1 })).toBe(true);
+    expect(child.send?.({ a: 1 }, (e: unknown) => events.push((e as { code?: string }).code))).toBe(
+      true,
+    );
+    await new Promise<void>((resolve) => child.once('disconnect', () => resolve()));
+    expect(events).toEqual([
+      'child_process.spawn.service-worker',
+      'EPIPE',
+      'EPIPE',
+      ['disconnect', false, null],
+    ]);
+    child.disconnect?.();
+    expect(events.at(-1)).toBe('ERR_IPC_DISCONNECTED');
+    expect(child.send?.({ a: 1 }, () => {})).toBe(false);
+  });
+  it('disconnect() on a refused fork closes its channel once', async () => {
+    Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
+    const child = fork('child.cjs');
+    const events: unknown[] = [];
+    child.on('error', () => events.push(['error', child.connected]));
+    child.on('disconnect', () => events.push('disconnect'));
+    child.disconnect?.();
+    expect(child.connected).toBe(false);
+    await new Promise<void>((resolve) => child.once('close', () => resolve()));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(events).toEqual([['error', false], 'disconnect']);
+  });
   it('execFile reports the same error to its callback and listeners before closing pipes', async () => {
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
     const events: unknown[] = [];

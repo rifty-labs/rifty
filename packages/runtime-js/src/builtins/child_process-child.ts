@@ -580,7 +580,7 @@ export function failedSpawn(
     exitCode: null as number | null,
     signalCode: null,
     killed: false,
-    connected: stdio?.ipc ?? false,
+    connected: false,
     kill: () => false,
     // No handle holds the loop: Node's ref/unref of a dead handle do nothing.
     ref: () => {},
@@ -588,6 +588,34 @@ export function failedSpawn(
   });
   // A `ChildProcess` as Node's (`instanceof`); its own fields shadow the live child's accessors.
   Object.setPrototypeOf(child, ChildProcess.prototype);
+  const tick = (run: () => void) => (owner as { nextTick(run: () => void): void }).nextTick(run);
+  const closeIpc = (report: (emit: () => void) => void): void => {
+    Object.assign(child, { connected: false, channel: null });
+    report(() => child.emit('disconnect'));
+  };
+  // Node's channel is open until the failure is told: what is sent meets no peer (EPIPE).
+  if (stdio?.ipc)
+    Object.assign(child, {
+      connected: true,
+      channel: parentIpcChannel({ ref() {}, unref() {} }),
+      send: (...args: unknown[]) =>
+        sendNodeIpc(
+          {
+            owner: 'child_process',
+            connected: child.connected,
+            serialization: null,
+            peerClosed: true,
+            post() {},
+            tick,
+            emitError: (error) => child.emit('error', error),
+          },
+          args,
+        ),
+      disconnect() {
+        if (child.connected) closeIpc(tick);
+        else child.emit('error', ipcDisconnected());
+      },
+    });
   const close = (): void => {
     child.emit('close', errno, null);
     stdin?.destroy();
@@ -602,7 +630,7 @@ export function failedSpawn(
   let open = pipes.length;
   // Node drains stdout, then stderr. A collector can destroy either before EOF.
   const flush = () => {
-    const pipe = pipes.findLast((p) => !p.destroyed && !p.writableFinished);
+    const pipe = [stdout, stderr].find((p) => p && !p.destroyed && !p.writableFinished);
     if (pipe) {
       pipe.push(null);
       pipe.resume();
@@ -618,13 +646,10 @@ export function failedSpawn(
     stream.once('finish', flush);
   }
   // The failed launch precedes the first readable tick on its pipes.
-  (owner as { nextTick(run: () => void): void }).nextTick(() => {
+  tick(() => {
     child.exitCode = errno;
     child.emit('error', error);
-    if (child.connected) {
-      child.connected = false;
-      deferTask(() => child.emit('disconnect'));
-    }
+    if (child.connected) closeIpc((emit) => deferTask(emit));
     if (pipes.length === 0) close();
     else flush();
   });
