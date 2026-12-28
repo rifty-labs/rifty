@@ -227,7 +227,7 @@ describe('common CJS→ESM namespace (ADR-0226 D3)', () => {
 
     const collision = await loader.import('./collision.json', ENTRY_ID);
     expect(collision.default).toEqual({ 'module.exports': 'payload' });
-    expect(collision['module.exports']).toBe('payload');
+    expect(Object.keys(collision)).toEqual(['default']);
 
     const text = await loader.import('./message.txt', ENTRY_ID);
     expect(text.default).toBe('v1');

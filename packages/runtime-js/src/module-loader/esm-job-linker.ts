@@ -6,6 +6,7 @@ import {
   type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
+import { missingExportError } from './esm-link-error.ts';
 import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
 export function predeclareLinkedExports(job: EsmJob): void {
@@ -140,14 +141,26 @@ function resolveLinkedExport(
   return starResolution;
 }
 
-function linkedExportSyntaxError(
-  importer: EsmJob,
-  imported: string,
-  sourceId: string,
-): SyntaxError {
-  return new SyntaxError(
-    `The requested module '${sourceId}' does not provide an export named '${imported}' (imported by ${importer.resolved.id})`,
-  );
+/** Every name a module asks of another, its dependencies' first: whose failure V8 tells. */
+function checkNames(job: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJob>): void {
+  if (seen.has(job)) return;
+  seen.add(job);
+  const { prepared } = job;
+  if (!prepared) return;
+  for (const { specifier } of prepared.dependencies) {
+    const child = linkedDependencyJob(job, specifier, deps);
+    if (child) checkNames(child, deps, seen);
+  }
+  const { importRequirements, namedReexports } = prepared.transformed.linkedExports;
+  for (const { specifier, imported } of [...importRequirements, ...namedReexports]) {
+    const child = linkedDependencyJob(job, specifier, deps);
+    const resolution = child
+      ? resolveLinkedExport(child, imported, deps, new Set())
+      : resolveNonEsmExport(job, specifier, imported, deps);
+    if (resolution !== null && resolution !== AMBIGUOUS_EXPORT) continue;
+    const dependency = preparedDependency(job, specifier) as PreparedDependency;
+    throw missingExportError(prepared, dependency, imported, resolution === AMBIGUOUS_EXPORT);
+  }
 }
 
 function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
@@ -195,25 +208,11 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   const candidates = linkedExportCandidates(jobs, deps);
 
   for (const job of jobs) predeclareLinkedExports(job);
+  checkNames(root, deps, new Set());
 
   for (const job of jobs) {
     const linked = job.prepared?.transformed.linkedExports;
     if (!linked) continue;
-
-    for (const requirement of linked.importRequirements) {
-      const child = linkedDependencyJob(job, requirement.specifier, deps);
-      const dependency = preparedDependency(job, requirement.specifier);
-      const resolution = child
-        ? resolveLinkedExport(child, requirement.imported, deps, new Set())
-        : resolveNonEsmExport(job, requirement.specifier, requirement.imported, deps);
-      if (resolution === null || resolution === AMBIGUOUS_EXPORT) {
-        throw linkedExportSyntaxError(
-          job,
-          requirement.imported,
-          child?.resolved.id ?? dependency?.resolved.id ?? requirement.specifier,
-        );
-      }
-    }
 
     for (const local of linked.localExports) {
       const imported = linked.importBindings.find((candidate) => candidate.local === local.local);
@@ -235,17 +234,6 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
 
     for (const reexport of linked.namedReexports) {
       const child = linkedDependencyJob(job, reexport.specifier, deps);
-      const dependency = preparedDependency(job, reexport.specifier);
-      const resolution = child
-        ? resolveLinkedExport(child, reexport.imported, deps, new Set())
-        : resolveNonEsmExport(job, reexport.specifier, reexport.imported, deps);
-      if (resolution === null || resolution === AMBIGUOUS_EXPORT) {
-        throw linkedExportSyntaxError(
-          job,
-          reexport.imported,
-          child?.resolved.id ?? dependency?.resolved.id ?? reexport.specifier,
-        );
-      }
       const nonEsmNamespace = child
         ? undefined
         : primeNonEsmNamespace(job, reexport.specifier, deps);
