@@ -349,7 +349,7 @@ export const httpMatrix = {
     [
       '`node:dns`',
       '⚠️',
-      "`lookup` answers `localhost`, any IP literal and an empty name, with Node's option checks; `lookupService` answers this machine's two addresses, `localhost` and the port as a number. Another name or address there, and every `reverse`, is a `NotImplementedError` in the callback or the promise: the browser resolves names itself and tells no address (parity `dns/addresses`). `resolve` and every `resolve*` check their arguments as Node (parity `dns/resolve-arguments`) and give that error there too, as they would a DNS failure: a program that asks a name to learn whether it is online (browser-sync, is-online) hears that it is not. The error has no `code`. `Resolver`, `setServers` and `getServers` are missing",
+      "`lookup` answers `localhost`, any IP literal and an empty name, with Node's option checks; `lookupService` answers this machine's two addresses, `localhost` and the port as a number. Another name or address there, and every `reverse`, is a `NotImplementedError` in the callback or the promise: the browser resolves names itself and tells no address (parity `dns/addresses`). `resolve` and every `resolve*` check their arguments as Node (parity `dns/resolve-arguments`) and give that error there too, as they would a DNS failure: a program that asks a name to learn whether it is online (browser-sync) hears that it is not. The error has no `code`. `Resolver`, `setServers` and `getServers` are missing",
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],

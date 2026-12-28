@@ -1,6 +1,6 @@
 /**
  * Rifty ceiling, not parity: no DNS server can be asked from a page. The refusal comes where Node's
- * DNS errors come, so a program that asks whether it is online (browser-sync, is-online) hears "no".
+ * DNS errors come, so a program that asks whether it is online (browser-sync) hears "no".
  */
 import { describe, expect, it } from 'vitest';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
