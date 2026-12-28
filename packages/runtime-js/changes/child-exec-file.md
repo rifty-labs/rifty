@@ -1,0 +1,1 @@
+- A child in its parent's realm waits for the program it starts with `execFile` or `util.promisify(execFile)` and gets its answer; it exited with code 0 and lost it. `spawnSync` and `execFileSync` there refuse by name after an `await` too: they looked for the program in the parent's cwd and reported `ENOENT`.

@@ -1,4 +1,8 @@
+import appendFileRmCase from '../../../tools/node-parity-runner/cases/fs/append-file-rm-callbacks.case.ts';
+import argumentsAtCallCase from '../../../tools/node-parity-runner/cases/fs/async-arguments-at-call.case.ts';
+import optionsAtCallCase from '../../../tools/node-parity-runner/cases/fs/async-options-at-call.case.ts';
 import callbackTurnOrderCase from '../../../tools/node-parity-runner/cases/fs/callback-turn-order.case.ts';
+import dirReadTurnsCase from '../../../tools/node-parity-runner/cases/fs/dir-read-turns.case.ts';
 
 // Unit runtime-js/fs-callbacks-io-turn: fs completions in their own loop turn, and the
 // process lifecycle around operations in flight. Node v24.16.0: every printed row
@@ -117,6 +121,26 @@ export const fsIoTurnPrograms = [
   {
     name: 'fs-worker-terminate-in-flight',
     files: { 'main.js': FS_IO_TURN_WORKER_TERMINATE, 'worker.js': FS_IO_TURN_WORKER },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-append-file-rm-callbacks',
+    files: { 'main.js': appendFileRmCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-async-arguments-at-call',
+    files: { 'main.js': argumentsAtCallCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-async-options-at-call',
+    files: { 'main.js': optionsAtCallCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-dir-read-turns',
+    files: { 'main.js': dirReadTurnsCase.code },
     argv: ['main.js'],
   },
 ] as const;

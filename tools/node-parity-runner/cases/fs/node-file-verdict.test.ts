@@ -7,9 +7,16 @@ import {
   type NodeFileOutcome,
   builtinPrograms,
   coiBuiltinPrograms,
+  entryPrograms,
+  fatalPrograms,
   nodeFilePins,
   nodeFileVerdict,
 } from '../../../../tests/browser-unit/fixtures/node-file-programs.ts';
+import {
+  stackHookFatalPrograms,
+  stackHookPrograms,
+  stackHookRealmPrograms,
+} from '../../../../tests/browser-unit/fixtures/stack-hook-programs.ts';
 
 const program = (name: string) => {
   const found = [...builtinPrograms, ...coiBuiltinPrograms].find((p) => p.name === name);
@@ -141,4 +148,20 @@ describe("nodeFileVerdict with Node giving rifty's pinned line", () => {
       });
     expect(verdict).toThrow(/pinned row equals Node/u);
   });
+});
+
+const everyHost = [
+  ...entryPrograms,
+  ...fatalPrograms,
+  ...stackHookPrograms,
+  ...stackHookFatalPrograms,
+  ...stackHookRealmPrograms,
+];
+it.each([
+  ['no-COI', [...everyHost, ...builtinPrograms]],
+  ['COI', [...everyHost, ...builtinPrograms, ...coiBuiltinPrograms]],
+  ['isolate', everyHost],
+] as const)('%s: each pin names a program', (host, programs) => {
+  const names = new Set(programs.map(({ name }) => name));
+  expect(Object.keys(nodeFilePins[host]).filter((name) => !names.has(name))).toEqual([]);
 });
