@@ -171,6 +171,9 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+`runBin` resolves to the program's exit code; its output, the report of an uncaught error included,
+goes to `sandbox.runtime.on`. It rejects with an error the bin threw as it loaded.
+
 If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
@@ -222,16 +225,16 @@ them within 10 s, else `stderr` tells; in memory storage they go with it.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-domain.js`, `node-glob.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`, `brotli.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `node-source-map.js`, `fs-cp.js`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
 ### Files read on first use
 
-Eleven files are read by the first call that needs them, from beside the Worker's own:
+Thirteen files are read by the first call that needs them, from beside the Worker's own:
 `zlib.wasm` (30 KB gzipped, the first compression), `brotli.wasm` (168 KB gzipped, the first Brotli call), `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash), `amaro.wasm` (1 MB gzipped, the first `.ts` file), `node-glob.js` (15 KB gzipped, the first `fs.glob` or
-`path.matchesGlob`), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
+`path.matchesGlob`), `node-assert.js` (12 KB gzipped, the first `require('assert')`), `node-comparisons.js` (6 KB gzipped, the first `assert.deepEqual` or `util.isDeepStrictEqual`), `node-domain.js` (4 KB gzipped, the first `require('domain')`), `node-sockets.js` (5 KB gzipped, the first `net.BlockList` or `net.SocketAddress`), `vm-engine.js` (11 KB gzipped, the first `node:vm` context or script), `module-hooks.js` (6 KB
 gzipped, the first `module.registerHooks()`), `node-source-map.js` (7.5 KB gzipped, the first stack under `--enable-source-maps`) and `fs-cp.js` (4 KB gzipped, the first `fs.cp`). Vite's and webpack's builds emit them there. Another bundler: copy
 them from `@riftydev/runtime-js/dist`, or set `globalThis.__RIFTY_ASSETS_URL` in the
 Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not

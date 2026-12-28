@@ -1,1 +1,0 @@
-- An uncaught `process.nextTick` error in a no-COI project command now prints its stack and exits with status 1. Files the program wrote stay for the next command. A program suspended at a top-level `await` still loses its Worker, as before.

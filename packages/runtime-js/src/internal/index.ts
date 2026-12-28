@@ -1,4 +1,5 @@
-export { createPkgCache, resolveAsFileOrDir } from '../module-loader/resolver.ts';
+export { createPkgCache } from '../module-loader/package-scope.ts';
+export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
 export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
@@ -25,21 +26,23 @@ export { format } from '../builtins/util.ts';
 export { openCommandHttp } from './command-http.ts';
 export { openCommandStdio } from './command-stdio.ts';
 export { awaitsStdin } from '../builtins/stdio-fd-source.ts';
-export { setTickProgram } from '../builtins/next-tick.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
 export {
   beginNodeProcessNaturalExit,
   fatalReportText,
-  installNodeFatalReport,
   fatalStatusAfterReport,
+  isFatalExitSignal,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
-export { exitNodeProcessAfterJobs } from './event-loop-keepalive.ts';
+export { ownErrors } from './throw-place.ts';
+export { captureTrapListeners } from './turn-events.ts';
+export { exitNodeProcessAfterJobs, onNodeProcessFatal } from './event-loop-keepalive.ts';
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
+export { captureHeldPorts } from './message-port-ref.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';

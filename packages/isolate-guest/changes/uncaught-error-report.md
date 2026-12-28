@@ -1,0 +1,1 @@
+- The report of an ES module's uncaught error has the file, the source line and `^` above it. An error `node -e` code made has them where the line is certain; a kept error thrown later showed the line of another `throw`.

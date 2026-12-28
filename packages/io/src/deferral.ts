@@ -28,6 +28,22 @@ export function setProcessEndingProbe(probe: (owner?: unknown) => boolean): void
   isEnding = probe;
 }
 
+let runCallback = (run: Run): void => {
+  try {
+    run();
+  } catch (error) {
+    deferTick(() => {
+      throw error;
+    });
+  }
+};
+/** runtime-js: runs a callback of the program's; its throw is uncaught, told at once. */
+export function setCallbackRunner(runner: (run: Run) => void): void {
+  runCallback = runner;
+}
+/** A callback Node calls from C++: its throw is no failure of the caller. */
+export const callProgram = (run: Run): void => runCallback(run);
+
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
   return !!readBuiltinUncached('process')?._exiting;
