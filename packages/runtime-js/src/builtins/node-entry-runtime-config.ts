@@ -95,6 +95,8 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly source?: string;
   /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
   readonly workerData?: unknown;
+  /** The creator's `setEnvironmentData` entries, cloned as `workerData`. */
+  readonly environmentData?: Map<unknown, unknown>;
   readonly ports?: readonly NodeEntryThreadPort[];
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
@@ -477,6 +479,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'threadId',
         'source',
         'workerData',
+        'environmentData',
         'ports',
         'runtimeBindings',
         'execArgv',
@@ -494,6 +497,9 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     if (source !== undefined && typeof source !== 'string')
       throw new TypeError('node-entry bootstrap launch.source must be a string');
     const workerData = optionalOwnField(record, 'workerData');
+    const environmentData = optionalOwnField(record, 'environmentData') as
+      | Map<unknown, unknown>
+      | undefined;
     const ports = optionalOwnField(record, 'ports') as readonly NodeEntryThreadPort[] | undefined;
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = Object.hasOwn(record, 'execArgv')
@@ -508,6 +514,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       threadId,
       ...(source === undefined ? {} : { source }),
       ...(workerData === undefined ? {} : { workerData }),
+      ...(environmentData === undefined ? {} : { environmentData }),
       ...(ports === undefined ? {} : { ports }),
       ...(runtimeBindings === undefined
         ? {}

@@ -334,7 +334,7 @@ export function installMessagePortReference(
     if (!record.referenced) return;
     record.referenced = false;
     held.delete(record);
-    keepaliveUnref();
+    keepaliveUnref('MessagePort');
   };
   const release = (record: PortRecord): void => {
     record.over = true;
@@ -393,7 +393,7 @@ export function installMessagePortReference(
       if (record.referenced) return;
       record.referenced = true;
       held.add(record);
-      keepaliveRef();
+      keepaliveRef('MessagePort');
     },
     unref(this: unknown): void {
       const record = recordOf(this);

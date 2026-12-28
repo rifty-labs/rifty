@@ -42,6 +42,8 @@ interface KnownClient {
 
 /** A navigation the pages are asked about waits this long, then belongs to the host. */
 export const PREVIEW_OPENER_TIMEOUT_MS = 3_000;
+/** One whose port its address names waits less: only its headers depend on who asks. */
+const PREVIEW_AUTHOR_TIMEOUT_MS = 500;
 
 /** "Back" to a page that left finds its port for this long. */
 const LEFT_FOR_MS = 30 * 60_000;
@@ -58,7 +60,7 @@ const COMMIT_GRACE_MS = 60_000;
 
 const isBackable = ({ left, at }: KnownClient): boolean =>
   left !== undefined && Date.now() - at < LEFT_FOR_MS;
-const isNameless = (client: Client): boolean => !client.url || client.url.startsWith('about:');
+const isNameless = (client: Client): boolean => !client.url || /^(about|blob):/.test(client.url);
 
 export class PreviewFrames {
   readonly #scope: ServiceWorkerGlobalScope;
@@ -178,6 +180,30 @@ export class PreviewFrames {
     return frame;
   }
 
+  /**
+   * The program's page at the navigation's referrer, or null. The browser's word: no other site can say it.
+   * The host can, from that address. A form of its own is let pass, it owns the origin; a link or a frame
+   * is not: a frame loaded again is none of the program's. Two pages at it: `prefer`, a port.
+   */
+  async author({ method, referrer }: Request, prefer: number): Promise<PreviewFrame | null> {
+    await this.restoring;
+    let silent: PreviewFrame | null = null;
+    const clients = await this.#scope.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true,
+    });
+    for (const client of clients) {
+      if (client.url.split('#')[0] !== referrer) continue;
+      const frame = this.#frameOf(client);
+      if (!frame && method === 'GET') return null;
+      // Its CSP blocks the script: it cannot say so itself.
+      if (this.#known.get(client.id)?.listens === false && silent?.port !== prefer) silent = frame;
+    }
+    if (silent?.port === prefer) return silent;
+    const question = { navigation: null, nameless: null, at: referrer };
+    return (await this.#ask(question, PREVIEW_AUTHOR_TIMEOUT_MS, prefer)) ?? silent;
+  }
+
   readonly onMessage = (event: ExtendableMessageEvent): void => {
     const data: Record<string, unknown> = event.data ?? {};
     const source = event.source as Client | null;
@@ -243,8 +269,12 @@ export class PreviewFrames {
     return port === undefined ? null : { port, copiedTopLevel: client.frameType === 'top-level' };
   }
 
-  /** The first page that says yes; null when all say no, or none has by the deadline. */
-  async #ask(question: PreviewOpenerQuestion): Promise<PreviewFrame | null> {
+  /** The first page that says yes, at the port `prefer` if one does; null when none has by the deadline. */
+  async #ask(
+    question: PreviewOpenerQuestion,
+    ms = PREVIEW_OPENER_TIMEOUT_MS,
+    prefer?: number,
+  ): Promise<PreviewFrame | null> {
     const waiting = new Set<string>();
     const pages: { client: Client; frame: PreviewFrame }[] = [];
     for (const client of await this.#scope.clients.matchAll({ type: 'window' })) {
@@ -254,21 +284,24 @@ export class PreviewFrames {
     }
     if (pages.length === 0) return null;
     const tokens: string[] = [];
+    let other: PreviewFrame | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await new Promise<PreviewFrame | null>((resolve) => {
         timer = setTimeout(() => {
           console.warn(
-            `[rifty/service-worker] ${waiting.size} preview page(s) did not answer in ${PREVIEW_OPENER_TIMEOUT_MS} ms; ${
-              question.navigation?.url ?? 'a request of an about: document'
-            } goes to the host`,
+            `[rifty/service-worker] ${waiting.size} preview page(s) did not answer in ${ms} ms; ${
+              question.at
+                ? `a navigation from ${question.at} is not taken for a page's own`
+                : `${question.navigation?.url ?? 'a request of an about: document'} goes to the host`
+            }`,
           );
           // Not waited for again until it answers.
           for (const { client, frame } of pages)
             if (waiting.has(client.id)) this.set(client.id, frame, false);
           void this.save();
-          resolve(null);
-        }, PREVIEW_OPENER_TIMEOUT_MS);
+          resolve(other);
+        }, ms);
         for (const { client, frame } of pages) {
           const token = crypto.randomUUID();
           const { port1, port2 } = new MessageChannel();
@@ -279,8 +312,11 @@ export class PreviewFrames {
             port1.close();
             waiting.delete(client.id);
             this.#listens(client);
-            if (data === true) resolve(frame);
-            else if (waiting.size === 0) resolve(null);
+            if (data === true) {
+              if (frame.port === (prefer ?? frame.port)) resolve(frame);
+              other ??= frame;
+            }
+            if (waiting.size === 0) resolve(other);
           };
           client.postMessage({ type: PREVIEW_OPENER_ASK, token, ...question }, [port2]);
         }

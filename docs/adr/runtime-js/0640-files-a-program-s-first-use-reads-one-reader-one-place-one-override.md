@@ -81,6 +81,15 @@ A network adds one request (63 KB, 26 KB if the host compresses it), once per HT
   printed values as JSON. Read by the first `require('assert')`; `inspect`, the comparison and the error classes are the
   realm's. `assert(x)` quotes the line that ran, which V8 gives Node and no browser API gives: the realm's record of a
   script (ADR-0683, Corrections) has its text too.
+- 2026-12-27 — `http-parser.wasm` (77 KB, 25 KB gzipped): llhttp with Node's `_http_common.js` and the socket half of its
+  `_http_client.js` in the module's `rifty:lib` section, as `node-crypto.wasm` has them (ADR-0705). Read by the first
+  `http.request` over a socket of the program's own or `require('_http_common')`.
+- 2026-12-27 — `node-members.js` (40 KB, 14 KB gzipped): functions of `util`, `dns`, `tls`, `cluster`, `perf_hooks` and
+  `process` few programs call, with Node's `internal/mime`, `internal/util/diff` and `checkServerIdentity`. The module holds
+  a stand-in for each (`node-members/index.ts` `lateMembers`) that opens the file at the first use of any kind, so `name`,
+  `length` and what a class has read as Node's; constants stay in the bundle but
+  `http2.constants` (2.6 KB gzipped), read as `node:http2` is made. Rejected: getters on the module, which a namespace import
+  or a `{ ...util }` opens all at once.
 - 2026-12-27 — `node-sockets.js` (14 KB, 5 KB gzipped): `lib/internal/blocklist.js`, `lib/internal/socketaddress.js` and a
   port of their native address code, read by the first `net.BlockList` or `net.SocketAddress`. These are values, not
   calls, and `import` reads a builtin's names at link: a getter in io's `fileGetters` is read at the use of its name

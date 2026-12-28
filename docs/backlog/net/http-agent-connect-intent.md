@@ -47,10 +47,8 @@ target). Only a working proxy closes this: a refusal of any kind is the next ent
 Direct agents that carry their request options through connect can use fetch
 (Chromium npm registry table). A spread or Object.assign preserves the
 request symbol. Positional and rebuilt options lose it. They can reach
-registered local HTTP servers. External calls without it throw `net.connect`
-or `tls.connect`. A request-bound change of port refuses (`http.Agent.port`).
-A socket the agent opened itself to a host outside is not taken by a request (`net.connect`, `tls.connect`), though it
-carries the program's own bytes there (ADR-0689). Custom lookup addresses, proxy connections and TLS peer facts
+registered local HTTP servers. An external call without it opens a socket the
+request goes into as bytes (ADR-0705). A request-bound change of port refuses (`http.Agent.port`). Custom lookup addresses, proxy connections and TLS peer facts
 remain outside this HTTP transport.
 
 ## Question

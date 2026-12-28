@@ -25,6 +25,10 @@ answers all. In the preview:
 
 The worker knows such a client neither by its address nor by a page that names it.
 
+**`object` and `embed`.** With a page of the program (`<object type="text/html" data="/page">`, `<embed src="/page">`)
+they show the host's own page inside the program; an `iframe` shows the program's (Chromium 148, COI, 2026-12-27).
+Another cause: the Fetch standard sends the requests of `object` and `embed` past the service worker, so nobody is asked.
+
 ## Next
 
 RED first: these ways as rows beside live Node, COI and no-COI. A page that puts its script into the windows it makes

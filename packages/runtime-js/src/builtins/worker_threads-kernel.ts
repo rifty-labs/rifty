@@ -44,9 +44,14 @@ import {
 } from './worker_threads-transfer-list.ts';
 
 /** A kernel message cloned at the call, with what moved into its clone. */
-interface KernelMessage {
-  readonly message: unknown;
+interface KernelMessage<T = unknown> {
+  readonly message: T;
   readonly transfer: readonly Transferable[];
+}
+
+interface ThreadData {
+  readonly workerData?: unknown;
+  readonly environmentData?: Map<unknown, unknown>;
 }
 
 interface ThreadStart {
@@ -81,7 +86,7 @@ export class KernelThread {
   /** Its end was observed (its 'exit' follows, or was refused at the owner's exit). */
   private ended = false;
   /** The structured clone taken at construction, carried to the thread as is. */
-  private workerData: KernelMessage | undefined;
+  private workerData: KernelMessage<ThreadData> | undefined;
   /** The ports it starts with. */
   private ports: readonly NodeEntryThreadPort[] = [];
   private readonly ends: ThreadEnds = new PortEnds();
@@ -94,8 +99,16 @@ export class KernelThread {
     return this.handle !== null && !this.ended;
   }
 
-  /** Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node. */
-  takeWorkerData(value: unknown, transferList: unknown, source?: string): void {
+  /**
+   * Fail before a caller can block in Atomics.wait (no async error reaches it); clone once, as Node,
+   * with the creator's `setEnvironmentData` entries: what both hold stays one object.
+   */
+  takeWorkerData(
+    value: unknown,
+    transferList: unknown,
+    environment: Map<unknown, unknown>,
+    source?: string,
+  ): void {
     const transfer = readConstructorTransferList(transferList);
     // `make-synchronous`: its creator waits next, for a thread that cannot start.
     if (
@@ -104,10 +117,17 @@ export class KernelThread {
       isModuleSource(source)
     )
       throw evalModuleGap();
-    if (value === undefined && transfer.length === 0) return;
+    if (value === undefined && transfer.length === 0 && environment.size === 0) return;
     const peers = transfer.map((item) => keptPeer(item)?.port);
     const { data, ports } = moving(transfer, (ports) => ({
-      data: cloneAtCall(value, transfer, 'worker_threads.Worker.workerData'),
+      data: cloneAtCall<ThreadData>(
+        {
+          ...(value === undefined ? {} : { workerData: value }),
+          ...(environment.size === 0 ? {} : { environmentData: environment }),
+        },
+        transfer,
+        'worker_threads.Worker.workerData',
+      ),
       ports,
     }));
     this.workerData = data;
@@ -130,7 +150,6 @@ export class KernelThread {
         'kernel-backed Worker requires setNodeEntryWorkerUrl(...)',
       );
     }
-    const workerData = this.workerData?.message;
     const entry = buildConfiguredNodeEntryWorkerEntry({
       kind: 'worker-thread',
       outputs: outputsOf(publicNodeProcess()),
@@ -138,7 +157,7 @@ export class KernelThread {
       threadId: thread.threadId,
       ...(thread.source === undefined ? {} : { source: thread.source }),
       // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
-      ...(workerData === undefined ? {} : { workerData }),
+      ...this.workerData?.message,
       ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });
@@ -272,15 +291,15 @@ function sendKernelMessage(
  * Node's clone at the call (`workerData` at `new Worker`, a post to a thread that failed to start): the
  * list moves now — a buffer detaches, a port leaves — and travels on as the clone's own transfer.
  */
-function cloneAtCall(
-  value: unknown,
+function cloneAtCall<T>(
+  value: T,
   transfer: readonly Transferable[],
   surface: string,
-): KernelMessage {
+): KernelMessage<T> {
   assertCloneable(value);
   try {
     const moved = cloneLeaving({ value, transfer }, transfer) as {
-      value: unknown;
+      value: T;
       transfer: Transferable[];
     };
     return { message: moved.value, transfer: moved.transfer };

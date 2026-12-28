@@ -1,0 +1,17 @@
+ws cookies ["a=1","b=2"] Switching Protocols
+ws headers ["Bearer t","https://app.test","localhost:PORT","c=1; d=2","one, two","permessage-deflate; client_max_window_bits"]
+ws sent 5000 back extensions "permessage-deflate"
+401 with a body Unexpected server response: 401 401 Unauthorized {"error":"sign in"} {"scheme":"Bearer"}
+401 without one Unexpected server response: 401 401 Unauthorized  {}
+verifyClient Unexpected server response: 403 403 Forbidden no token {"why":"token"}
+no WebSocket there Unexpected server response: 426 426 Upgrade Required a WebSocket, please {}
+20 KB of headers Unexpected server response: 431 431 Request Header Fields Too Large  {}
+verifyClient let in
+socket.io ["websocket"] websocket ["Bearer io","lobby"]
+socket.io ["polling","websocket"] websocket ["Bearer io","lobby"]
+socket.io refused websocket error Unexpected server response: 400
+graphql-ws graphql-transport-ws
+graphql-ws {"who":"ann"}
+graphql-ws graphql-transport-ws
+graphql-ws {"count":"one"}
+graphql-ws {"count":"two"}

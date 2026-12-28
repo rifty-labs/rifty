@@ -20,6 +20,7 @@ import { comparisons } from './deep-equal/bindings.ts';
 import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { host, lateMembers } from './node-members/index.ts';
 import { createParseArgs } from './perf/parse-args.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 // Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
@@ -406,6 +407,8 @@ const parseArgs = createParseArgs(
   runningEvalSource,
 );
 
+host.deprecate = deprecate;
+
 const util = {
   aborted,
   inspect,
@@ -425,6 +428,10 @@ const util = {
   types: utilTypes,
   TextEncoder: utilTextEncoder,
   TextDecoder: utilTextDecoder,
+  ...lateMembers(
+    'util',
+    '_extend isArray toUSVString getSystemErrorMap getSystemErrorName getSystemErrorMessage diff MIMEType MIMEParams',
+  ),
 };
 /** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */
 export function childUtilModule(process: { argv: unknown }) {

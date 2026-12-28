@@ -55,6 +55,10 @@ export default {
         const blobs = [await require('node:fs').openAsBlob('blob.txt'), await require('node:stream/consumers').blob(require('node:stream').Readable.from(['ab']))];
         return Promise.all(blobs.map((blob) => blob.text()));
       });
+      await row('blob of blobs', () => {
+        const { Blob } = require('node:buffer');
+        return require('node:stream/consumers').buffer(require('node:stream').Readable.from([new Blob(['ab']), 'c'])).then(String);
+      });
       await row('zlib', () => gunzipSync(gzipSync('x')).toString());
       for (const [name, own] of kept) Object.defineProperty(globalThis, name, own);
     })();
