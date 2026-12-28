@@ -20,7 +20,8 @@ terminal, and preview operations.
   stock's entry calls), `owner` (`startNoCoiOwner`, the composition's types),
   `program` (the program core), `shell`, `project-command`, `npm-install`,
   `npm-install-claims`, `native-twins`, and its absence `native-twins-absent`
-  (the owner's `twins` and the child's twin hook).
+  (the owner's `twins` and the child's twin hook). A tsup graph of their own
+  (`tsup.parts.config.ts`): they share no `dist` file with the entries above.
 
 Controllers, owner transports, worker protocols, and `src/internal/*` are not
 public. Browser hosts supply Worker, Service Worker, and WASM URLs; package code

@@ -1,1 +1,0 @@
-- Internal entry `./internal/exec-commands` (`createExecChildCommands`, no public promise). Loaded unbundled, `dist/child-commands.js` fetches 3 files (was 2) and `dist/index.js` 5 (was 4); bundled, the same files as before.
