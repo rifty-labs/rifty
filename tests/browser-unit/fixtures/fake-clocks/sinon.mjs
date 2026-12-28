@@ -9,6 +9,7 @@ process.on('exit', (code) => console.log('exit', code));
 const server = http.createServer(app);
 const port = await listen(server);
 const agent = new http.Agent({ keepAlive: true });
+// Not `nextTick`: with it faked Node's own streams and `http` stop too.
 const clock = sinon.useFakeTimers({ toNotFake: ['nextTick'] });
 setTimeout(() => console.log('the clock moved'), 1);
 console.log(await ask(port, '/get'));
