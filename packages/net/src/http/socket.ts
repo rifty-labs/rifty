@@ -20,6 +20,7 @@ import {
 import { bindFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { AbortController } from '@riftydev/io/internal/web-classes';
+import { checkBlockList } from '../address-classes.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
 import {
   type PortRegistration,
@@ -180,6 +181,11 @@ export class Socket extends ClientSocket {
     for (const key of NO_HANDLE)
       if ((options as Options | null)?.[key] != null)
         throw new NotImplementedError(`net.Socket.${key}`, 'there is no OS socket to adopt');
+    const { blockList } = (options as Options | null) ?? {};
+    if (blockList) {
+      checkBlockList(blockList);
+      throw new NotImplementedError('net.Socket.blockList', 'no address is known here to check');
+    }
     const { allowHalfOpen = false, highWaterMark, readable, writable, signal } = options ?? {};
     super(undefined, { allowHalfOpen, highWaterMark, readable, writable });
     if (signal) this.#listen(signal);
@@ -323,8 +329,8 @@ export class Socket extends ClientSocket {
     const holds = this.#refed && this.#peer !== undefined && !this.used && !this.destroyed;
     if (holds === this.#held) return;
     this.#held = holds;
-    if (holds) this.#loop?.ref();
-    else this.#loop?.unref();
+    if (holds) this.#loop?.ref('TCPSocketWrap');
+    else this.#loop?.unref('TCPSocketWrap');
   }
 
   ref(): this {

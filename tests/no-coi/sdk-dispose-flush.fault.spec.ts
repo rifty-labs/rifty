@@ -13,18 +13,22 @@ const PORT = 5194;
  * `cli`, then runs `body` with `sandbox`, `open` (the same options), `start` (the resident),
  * `read(sandbox, paths)` and `elapsed(promise)`. `body` disposes what it opens.
  */
-function inPage<T>(page: Page, namespace: string, cli: string, body: string): Promise<T> {
+function inPage<T>(
+  page: Page,
+  namespace: string,
+  cli: string,
+  body: string,
+  worker = 'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+): Promise<T> {
   return page.evaluate(
-    async ({ root, namespace, cli, body, port }) => {
+    async ({ root, namespace, cli, body, port, worker }) => {
       const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const open = (extra: Record<string, unknown> = {}) =>
         sdk.createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
           storage: { namespace, persistence: 'required' },
-          toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-          },
+          toolchain: { workerUrl: `/@fs${root}/${worker}` },
           ...extra,
         });
       const sandbox = await open();
@@ -67,7 +71,7 @@ function inPage<T>(page: Page, namespace: string, cli: string, body: string): Pr
         void sandbox.dispose();
       }
     },
-    { root, namespace, cli, body, port: PORT },
+    { root, namespace, cli, body, port: PORT, worker },
   ) as Promise<T>;
 }
 
@@ -456,21 +460,23 @@ for (const caller of ['dispose', 'stopResident', 'restart'] as const)
         return by === undefined ? { fetched, bound } : { fetched: served + ' ' + url, bound, by };
       };
       const before = await probe('before');
-      ${hold(2000)}
-      // The flush waits for these writes' batch, held: the probe is sent and answered within the wait.
+      // The flush of this write waits for the disk until the probe is over.
+      const disk = new BroadcastChannel('disk:${caller}');
+      await new Promise((held) => { disk.onmessage = held; disk.postMessage('hold'); });
       sandbox.runtime.writeFile('/res/one.txt', 'one');
-      sandbox.runtime.writeFile('/res/two.txt', 'two');
       const waiting = ${caller === 'restart' ? "sandbox.restart({ preview: { src: '' } })" : `sandbox.${caller}()`};
       let settled = false;
       void waiting.finally(() => { settled = true; });
       const during = await probe('during');
       const inWait = !settled; // answered within the wait
+      disk.postMessage('release');
       await waiting;
       const after = await probe('after');
       void client.dispose();
       const who = (r) => r.by === undefined ? r : { ...r, by: r.by === before.by ? 'old' : 'relaunched' };
       return { before: who(before), during: who(during), inWait, after: who(after) };
       `,
+      `tests/no-coi/fixtures/sdk-held-disk-worker.ts?disk=${caller}`,
     );
     expect(observed).toEqual({
       before: { fetched: 'served /before', bound: 'EADDRINUSE', by: 'old' },

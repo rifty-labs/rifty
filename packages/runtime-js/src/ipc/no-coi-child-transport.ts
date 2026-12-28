@@ -12,6 +12,7 @@ import {
   isFileCall,
 } from '@riftydev/kernel/internal/rpc';
 import { syncMirror, writeCount } from '@riftydev/vfs/internal';
+import type { SerializedRuntimeError } from '../protocol.ts';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 import { markOwnerUnanswered } from './owner-unanswered.ts';
@@ -277,8 +278,14 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
     }
     const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
     if (reply.ok) return reply.value;
-    const error = reply.error ?? { name: 'Error', message: 'invalid child filesystem error reply' };
-    throw Object.assign(new Error(error.message), error);
+    // Its stack is of the owner's realm.
+    const { stack: _, ...fields } = (reply.error ?? {
+      name: 'Error',
+      message: 'invalid child filesystem error reply',
+    }) as SerializedRuntimeError;
+    const error = Object.assign(new Error(fields.message), fields);
+    if (fields.feature !== undefined) Object.setPrototypeOf(error, NotImplementedError.prototype);
+    throw error;
   };
   return {
     call: (method, payload) => exchange(method, encodeRequest({ method, payload })),

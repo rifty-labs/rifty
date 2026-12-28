@@ -132,9 +132,10 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
     bytes: 3_134_097,
     sha256: '246b62d91ba8acaacd88c5e71b5ec28bf9e66c6aed133b9258a74dbf83a34db6',
   },
-  // ADR-0640: the generated files, as `check:{amaro,node-crypto,zlib-wasm}-drift` pin them.
+  // ADR-0640: the generated files, as `check:{amaro,node-crypto,node-http-parser,zlib-wasm}-drift` pin them.
   'amaro.wasm': generatedPin('typescript'),
   'node-crypto.wasm': generatedPin('node-crypto'),
+  'http-parser.wasm': generatedPin('node-http-parser'),
   // With the section of JS that drives them.
   'zlib.wasm': zlibFile,
   'brotli.wasm': brotli.file,

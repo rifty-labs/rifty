@@ -1,0 +1,1 @@
+- A child's own channels are made by the browser's `MessageChannel`, taken as the module loads: a program's replacement of the global is not asked, and rifty's ports are not counted as the program's.

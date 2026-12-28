@@ -91,9 +91,9 @@ export class ChildProcess extends EventEmitter {
   private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
   /** Its events run in the async context it was started in. */
   readonly #frame = asyncContext.c;
-  readonly #reference = new WorkerReference();
+  readonly #reference = new WorkerReference('ProcessWrap');
   readonly #pipeReferences: WorkerReference[] = [];
-  readonly #ipcReference = new WorkerReference();
+  readonly #ipcReference = new WorkerReference('PipeWrap');
   /** A host program's (a sh's), which is not this process's own code: it goes on when that is dead. */
   #hosted = false;
   #ipcInbox?: NodeIpcInbox;

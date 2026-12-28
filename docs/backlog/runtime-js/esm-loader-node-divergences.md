@@ -157,6 +157,8 @@ Loud (throws where Node loads, or Node's error under another text):
   builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
   Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
   `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
 - `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).
@@ -173,6 +175,11 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
   `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
+- `import('http://…')` that the browser runs, not the loader (2026-12-27, #1776, no-COI toolchain, Chromium 148): in an indirect
+  `eval`, in `vm.runInThisContext`'s text and in `runtime.eval`'s own text it loads the module. The request leaves for the
+  network, and to the page's origin it carries the page's cookies, `HttpOnly` ones too. Node v24.16.0 requests nothing:
+  `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`eval`, `node -e`), `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` (`vm` without
+  `importModuleDynamically`). In a module and in `new Function` the loader has it: the line above, or a loud refusal.
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later

@@ -26,6 +26,12 @@ export const toPage = self.postMessage.bind(self) as (
 ) => void;
 
 let stopped = false;
+// At load, before any post is bound (the boot's, the owner's: ADR-0675 hides the name from programs).
+// Past the stop only fs answers: a result settled by the death (a run's `exit` 0) would lie, and the
+// page's end rejects those calls.
+self.postMessage = ((message: { type?: unknown } | null, transfer?: Transferable[]) => {
+  if (!stopped || message?.type === 'fs-result') toPage(message, transfer);
+}) as typeof self.postMessage;
 let died = false;
 let guest: OwnerGuest | undefined;
 
@@ -48,10 +54,6 @@ let death: Promise<void> | undefined;
 export function stopOwner(store: FsSync): Promise<void> {
   if (death) return death;
   stopped = true;
-  // A result settled by the death (a run's `exit` 0) would lie: the page's end rejects those calls.
-  self.postMessage = ((message: { type?: unknown } | null, transfer?: Transferable[]) => {
-    if (message?.type === 'fs-result') toPage(message, transfer);
-  }) as typeof self.postMessage;
   const seal = store as FsSync & { closeAll(): void };
   if (typeof seal.closeAll !== 'function') throw new TypeError('the realm store has no seal');
   stopNoCoiChildRequests();

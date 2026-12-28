@@ -15,7 +15,7 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type ModuleLoader, createModuleLoader } from './loader.ts';
@@ -850,7 +850,7 @@ describe("the asking module's package.json", () => {
   const drop = {
     'invalidate()': (loader: ModuleLoader) => loader.invalidate(),
     'invalidate(id)': (loader: ModuleLoader) => loader.invalidate('/some/unrelated/id.js'),
-    'forgetAbsent()': (loader: ModuleLoader) => loader.resolver.forgetAbsent(),
+    'forgetProgram()': (loader: ModuleLoader) => loader.resolver.forgetProgram(),
   };
   it.each(Object.entries(drop))('is kept as absent until %s', (_, forget) => {
     const fs = new MemoryFsSync();
@@ -868,13 +868,13 @@ describe("the asking module's package.json", () => {
     expect(ask('/none/a.js', 'none')).toEqual({ n: 1 });
   });
 
-  it('forgetAbsent() keeps what was loaded', () => {
+  it('forgetProgram() keeps what was loaded', () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({ '/app/x.js': 'exports.n = 1' });
     const loader = createModuleLoader(fs);
     const load = () => loader.require('./x.js', '/app/a.js') as { n: number };
     load().n = 2;
-    loader.resolver.forgetAbsent();
+    loader.resolver.forgetProgram();
     expect(load()).toEqual({ n: 2 });
   });
 
@@ -900,5 +900,32 @@ describe("the asking module's package.json", () => {
       '/app/node_modules',
       '/node_modules',
     ]);
+  });
+
+  it('is seen gone by a body still running, for which a file it found is still there', async () => {
+    const { fs } = countingFs();
+    fs.loadFixture({
+      '/app/main.cjs': `
+        exports.had = require('p');
+        dropForTest();
+        exports.has = require('./in/ask.js').ask('p');
+        exports.file = require.resolve('./node_modules/p/a.js');`,
+      '/app/in/ask.js': ASK,
+      '/app/node_modules/p/package.json': '{"exports":"./a.js"}',
+      '/app/node_modules/p/a.js': 'module.exports = "main"',
+      '/app/node_modules/p/index.js': 'module.exports = "index"',
+    });
+    vi.stubGlobal('dropForTest', () => {
+      fs.rmSync('/app/node_modules/p/package.json', {});
+      fs.rmSync('/app/node_modules/p/a.js', {});
+    });
+    try {
+      const main = (await createModuleLoader(fs).import('/app/main.cjs', '/')) as object;
+      expect(main).toMatchObject({
+        default: { had: 'main', has: 'index', file: '/app/node_modules/p/a.js' },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

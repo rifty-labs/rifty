@@ -17,7 +17,7 @@ import { FRAMES, consumer, nodeEval, nodeSequence } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = (name: string) => realpathSync(join(here, '../node_modules', name));
-const HOST_PATH = /file:|node:internal|\/node_modules\/|\.ts:|child\.js/;
+const HOST_PATH = /file:|node:internal(?!\/rifty:)|\/node_modules\/|\.ts:|child\.js/;
 
 /** Run `code` in both `node -e` and `runCode`, asserting identical stdout, stderr, exitCode. */
 async function sameAsNodeEval(code: string): Promise<void> {

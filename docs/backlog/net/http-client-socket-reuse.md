@@ -38,4 +38,4 @@ ceiling, the fetch pool being out of sight?
 
 Owner net. Trigger: a client whose behaviour depends on reuse (`reusedSocket` retry in got/axios on
 `ECONNRESET`). The `http.Agent` unit (ADR-0600) declares the same answer for agents: no pool,
-`reusedSocket` `false`, `freeSockets` empty (parity `http/agent-matrix`).
+`reusedSocket` `false`, `freeSockets` empty (parity `http/agent-matrix`). Sockets of the program's own are pooled (ADR-0705).
