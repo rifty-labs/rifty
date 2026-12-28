@@ -199,6 +199,26 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
       s('--follow', '--diff-filter=A', '--', 's'),
     ],
   ],
+  'the executable bit alone is a change, not a type': [
+    (r) => {
+      commit(r.write('run', 'one line\nanother line\n').write('same', 'x\n'), 'create');
+      commit(r.chmod('run', 0o755), 'bit');
+      commit(r.move('run', 'moved').chmod('moved', 0o644), 'move and bit');
+      commit(r.rm('same').link('moved', 'same'), 'a link');
+      r.chmod('moved', 0o755);
+    },
+    [
+      ['commit', '-qam', 'bit here'],
+      ...['M', 'T', 'MT', 'm', 'R'].map((class_) => s(`--diff-filter=${class_}`, '--name-status')),
+      s('--diff-filter=M', '--numstat'),
+      s('--diff-filter=M', '--stat', '-2'),
+      s('--follow', '--name-status', '--', 'moved'),
+      s('--follow', '--diff-filter=M', '--name-only', '--', 'moved'),
+      s('--follow', '--diff-filter=T', '--', 'moved'),
+      s('--follow', '--diff-filter=AC', '--max-count=1', '--', 'moved'),
+      ['status', '--short'],
+    ],
+  ],
   'follow takes a file that went before one that stayed': [
     (r) => {
       const text = 'a whole line\nanother whole line\none more line\nlast line\n';
