@@ -26,6 +26,7 @@ import {
   terminateFatal,
   terminateNodeProcess,
 } from './process-lifecycle-events.ts';
+import { setDefaultProcessOutputSink } from './process-stdio-writer.ts';
 import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import {
   afterDueTimers,
@@ -37,6 +38,16 @@ import {
 // listener, or called again by a timer that listener scheduled (vitest's
 // onExit `setTimeout(() => process.exit(), 1)`), never re-emits `'exit'` and
 // never sends the kernel a second, different exit request.
+
+// Node has none: the browser's, as the realm trap asks a program's own listeners with it.
+class ErrorEventShim extends Event {
+  readonly error: unknown;
+  constructor(type: string, init: ErrorEventInit) {
+    super(type, init);
+    this.error = init.error;
+  }
+}
+vi.stubGlobal('ErrorEvent', ErrorEventShim);
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
@@ -153,7 +164,7 @@ describe('process.exit re-entry (ADR-0445)', () => {
   for (const mode of ['nested-exit', 'nested-reallyExit', 'queued-exit', 'ordinary'] as const) {
     it(`realm error trap with ${mode} in fatal exit listener`, async () => {
       let seals = 0;
-      const { process, frames, flush } = processWithControl(undefined, () => {
+      const { process, frames, stderr, flush } = processWithControl(undefined, () => {
         seals++;
       });
       const realm = new EventTarget();
@@ -178,9 +189,11 @@ describe('process.exit re-entry (ADR-0445)', () => {
       await queued;
       await flush();
       const nested = mode === 'nested-exit' || mode === 'nested-reallyExit';
-      expect(event.defaultPrevented).toBe(nested);
+      // The process prints its report itself, not the browser.
+      expect(event.defaultPrevented).toBe(true);
+      expect(stderr.join('').split('Error: timer\n')).toHaveLength(nested ? 1 : 2);
       expect(seals).toBe(Number(nested));
-      expect(frames).toEqual(nested ? [{ kind: 'control:self-exit', code: 0 }] : []);
+      expect(frames).toEqual([{ kind: 'control:self-exit', code: nested ? 0 : 1 }]);
     });
   }
 
@@ -300,8 +313,8 @@ describe('process.exit re-entry (ADR-0445)', () => {
     expect(frames.at(-1)).toEqual({ kind: 'control:self-exit', code: 0 });
   });
 
-  it("the host hears a throw of an 'exit' listener's job, with its status, before the exit request", async () => {
-    const { process, frames } = processWithControl();
+  it("a throw of an 'exit' listener's job is reported, and ends the process with its status", async () => {
+    const { process, frames, stderr, flush } = processWithControl();
     const realm = new EventTarget();
     installUnhandledErrorTrap(realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0]);
     const error = new Error('job');
@@ -311,10 +324,10 @@ describe('process.exit re-entry (ADR-0445)', () => {
         realm.dispatchEvent(Object.assign(new Event('error', { cancelable: true }), { error }));
       });
     });
-    const heard: unknown[] = [];
-    const ended = exitNodeProcessAfterJobs(process, (...fatal) => heard.push(fatal, [...frames]));
-    await expect(ended).rejects.toEqual(exitSignal(4));
-    expect(heard).toEqual([[error, 4], []]);
+    await expect(exitNodeProcessAfterJobs(process)).rejects.toEqual(exitSignal(4));
+    await flush();
+    expect(stderr.join('')).toContain('Error: job\n');
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 4 }]);
   });
 
   it("a program dead of a signal still passes the terminal's size on to its children", async () => {
@@ -658,13 +671,8 @@ describe('exit() from a dispatched error', () => {
         await Promise.resolve();
         await Promise.resolve();
         await flush();
-        if (ordering === 'uncanceled-after-exit') {
-          expect(seals).toBe(0);
-          expect(frames).toEqual([]);
-        } else {
-          expect(seals).toBe(1);
-          expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
-        }
+        expect(seals).toBe(1);
+        expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
       });
     }
   }
@@ -801,15 +809,15 @@ describe('in-process process without a control port (ADR-0445)', () => {
   function inProcess(): { readonly process: NodeProcess; readonly stderr: string[] } {
     const process = new NodeProcess();
     const stderr: string[] = [];
-    process.stderr.write = (chunk: string | Uint8Array) => {
-      stderr.push(String(chunk));
-      return true;
-    };
+    setDefaultProcessOutputSink((_fd, bytes) => {
+      stderr.push(new TextDecoder().decode(bytes));
+    });
     setActiveNodeProcessBootstrap(process);
     return { process, stderr };
   }
 
   afterEach(() => {
+    setDefaultProcessOutputSink(null);
     setActiveNodeProcessBootstrap(null);
   });
 

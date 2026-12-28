@@ -38,6 +38,15 @@ else if (shape === 'rejection') void Promise.reject(new Error('rejection'));
 else if (shape === 'called-off') {
   try { process.exit(3); } catch {}
   setTimeout(() => {}, 100);
+} else if (shape === 'thread-fatal') {
+  // The threads fail as their process goes: whoever would end them is gone.
+  for (let i = 0; i < 2; i += 1) {
+    const thread = new Worker(new URL('./fatal.mjs', import.meta.url));
+    await new Promise((resolve) => thread.once('message', resolve));
+    thread.on('error', () => {});
+    thread.postMessage('fail');
+  }
+  process.exit(0);
 } else if (shape === 'in-thread') {
   const mid = new Worker(new URL('./mid.mjs', import.meta.url));
   await new Promise((resolve) => mid.once('exit', resolve));
@@ -46,6 +55,10 @@ else if (shape === 'called-off') {
 `;
 const IDLE = `import { parentPort } from 'node:worker_threads';
 parentPort.on('message', () => {});
+parentPort.postMessage('up');
+`;
+const FATAL = `import { parentPort } from 'node:worker_threads';
+parentPort.on('message', () => { throw new Error('in thread'); });
 parentPort.postMessage('up');
 `;
 const PARK = `import { parentPort } from 'node:worker_threads';
@@ -107,6 +120,7 @@ const SHAPES = {
   uncaught: 1,
   rejection: 1,
   'called-off': 3,
+  'thread-fatal': 0,
   'in-thread': 0,
 } as const;
 
@@ -130,6 +144,7 @@ test('Workers a process ends while it exits go with the process, for every way i
     await writeOwnerFile(page, '/scratch/main.mjs', MAIN);
     await writeOwnerFile(page, '/scratch/idle.mjs', IDLE);
     await writeOwnerFile(page, '/scratch/mid.mjs', MID);
+    await writeOwnerFile(page, '/scratch/fatal.mjs', FATAL);
     const baseline = page.workers();
     for (const [shape, status] of Object.entries(SHAPES)) {
       for (let round = 0; round < ROUNDS; round += 1) {

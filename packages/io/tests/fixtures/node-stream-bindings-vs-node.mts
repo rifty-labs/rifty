@@ -1,11 +1,11 @@
 // In a Node child with --expose-internals: io's shared primordials (what the stream core gets)
 // and binding data against Node's own, printed as JSON for node-stream-bindings.test.ts.
 import { createRequire } from 'node:module';
-import { PRIMORDIALS as ERRORS } from '../../src/internals/generated/node-errors.js';
+import errors from '../../src/internals/generated/sources.json' with { type: 'json' };
 // The object the bindings hand the core (bindings-vs-node.mts observes that it reaches it).
 import nodePrimordials from '../../src/primordials/generated/primordials.js';
 import { primordials as shared } from '../../src/primordials/node-primordials.ts';
-import { PRIMORDIALS as CORE } from '../../src/streams/node/generated/node-streams.js';
+import streams from '../../src/streams/node/generated/sources.json' with { type: 'json' };
 import { ZLIB_CONSTANTS } from '../../src/streams/node/zlib-constants.ts';
 
 const primordials = shared as Readonly<Record<string, unknown>>;
@@ -35,7 +35,7 @@ const objectShape = (o: object) => ({
     ),
   ],
 });
-const rows = [...new Set([...CORE, ...ERRORS])].map((n) => {
+const rows = [...new Set([...streams.primordials, ...errors.primordials])].map((n) => {
   const a = primordials[n];
   const b = node.primordials[n];
   return {

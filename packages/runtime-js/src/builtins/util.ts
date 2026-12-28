@@ -16,7 +16,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
-import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
+import { comparisons } from './deep-equal/bindings.ts';
 import { parseEnv } from './dotenv.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { runNodeCallback } from './node-callback.ts';
@@ -224,7 +224,8 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
 
 /** Node v24.16.0's: `skipPrototype` compares no prototypes; a throwing getter propagates. */
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
-  return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
+  const { isDeepStrictEqual } = comparisons();
+  return isDeepStrictEqual(val1, val2, skipPrototype);
 }
 
 const { Promise: NativePromise } = primordials;

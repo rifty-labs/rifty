@@ -61,7 +61,7 @@ export default {
   for (const args of [[], ['--no-warnings'], ['--no-deprecation'], ['--disable-warning=DEP2']])
     await run([...args, 'deprecate.js']);
   await run(['--throw-deprecation', 'deprecate.js'], { show: () => '' });
-  // Its report: backlog runtime-js/browser-host-realm-uncaught-fatal-report.
+  // Its report heads with a place in Node’s own source.
   await run(['--throw-deprecation', 'warn.js'], { show: () => '' });
   await run(['--trace-warnings', 'warn.js'], { show: (err) => clean(err).match(/^\\(node.*$|^    at .*warn.js.*$/mg) });
 })();
