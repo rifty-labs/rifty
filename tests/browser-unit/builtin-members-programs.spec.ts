@@ -53,9 +53,9 @@ worker.postMessage(2);
   'broken.cjs': `new (require('node:worker_threads').Worker)('let = ;', { eval: true })
   .on('error', (e) => console.log(e.name, e.message)).on('exit', (code) => console.log('exit', code));
 `,
-  // Declared gaps: Node runs both.
-  'gaps.cjs': `const { Worker } = require('node:worker_threads');
-new Worker("import 'node:fs'", { eval: true }).on('error', (e) => console.log(e.feature ?? e.message)).on('exit', (code) => console.log('exit', code));
+  'module-worker.cjs': `const { Worker } = require('node:worker_threads');
+new Worker("import fs from 'node:fs'; import twice from './twice.mjs'; import { parentPort } from 'worker_threads'; await null; parentPort.postMessage([twice(4), typeof fs.readFileSync, typeof require, import.meta.main]);", { eval: true })
+  .on('message', (m) => console.log(m)).on('error', (e) => console.log(e.message)).on('exit', (code) => console.log('exit', code));
 `,
 };
 const LINES = [
@@ -64,6 +64,7 @@ const LINES = [
   'node report.cjs',
   'node worker.cjs',
   'node broken.cjs',
+  'node module-worker.cjs',
 ];
 
 function inNode(): string[] {
@@ -112,14 +113,10 @@ test('v8.serialize, sqlite functions and eval Workers run in the terminal as in 
     {
       fixtureUrl: sealedWorkbenchFixtureUrl,
       programs: PROGRAMS,
-      lines: [...LINES, 'node gaps.cjs'],
+      lines: LINES,
     },
   );
   // The terminal is a TTY, the oracle's pipe is not.
   const plain = (out: string) => stripVTControlCharacters(out).replaceAll('\r', '').trim();
-  const gaps = plain(outs.pop() ?? '').split('\n');
   expect(outs.map(plain)).toEqual(inNode().map(plain));
-  expect(gaps.map((line) => line.replace(/^Not implemented: /u, '').split(' (')[0]).sort()).toEqual(
-    ['exit 1', 'worker_threads.Worker.eval.module'],
-  );
 });

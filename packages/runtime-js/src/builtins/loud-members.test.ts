@@ -45,6 +45,23 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
+  it('util.transferableAbortSignal checks its argument as Node, then both throw by name', () => {
+    const util = loadBuiltin('node:util');
+    const transferable = member(util, 'transferableAbortSignal');
+    expect(() => transferable({})).toThrow(
+      'The "signal" argument must be an instance of AbortSignal. Received an instance of Object',
+    );
+    const { signal } = new AbortController();
+    expectNamedThrow(() => transferable(signal), 'util.transferableAbortSignal');
+    const make = member(util, 'transferableAbortController');
+    expectNamedThrow(() => make(), 'util.transferableAbortController');
+    expect([transferable.name, transferable.length, make.length]).toEqual([
+      'transferableAbortSignal',
+      1,
+      0,
+    ]);
+  });
+
   it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
     expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
     const heapSpaces = member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics');

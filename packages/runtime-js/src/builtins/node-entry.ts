@@ -58,7 +58,7 @@ import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import type { ModuleTables } from './module.ts';
-import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
+import { WORKER_EVAL } from './node-entry-eval-name.ts';
 import {
   importNodeMain,
   importPreloads,
@@ -455,9 +455,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (opts.kind === 'worker-eval') {
       const { source } = opts;
       const program = nodeEvalProgram(source, options, true);
-      if (program.module) throw evalModuleGap();
+      const runner = evalRunner as NodeEvalScriptRunner;
+      if (program.module) return await evaluateNodeEvalModule(runner, program);
       startCpuTime();
-      (evalRunner as NodeEvalScriptRunner).run(program.source);
+      runner.run(program.source);
       return;
     }
     if (checked !== undefined) {
@@ -497,25 +498,31 @@ async function runNodeEvalModule(
   if (opts.print) {
     return entryFailed(cannotPrintEsm(), 'uncaughtException');
   }
-  await afterPreloads(runner.loader, () => {
-    const evaluate = async () => {
-      let refusal: string | undefined;
-      try {
-        const text = nodeEvalModule(program);
-        refusal = text.refusal;
-        startCpuTime();
-        await runner.importModule(text.source);
-      } catch (error) {
-        if (refusal !== undefined && error instanceof Error)
-          error.stack = `${refusal}\n\n${error.stack}`;
-        entryFailed(error, 'unhandledRejection');
-      }
-    };
-    const evaluation = evaluate();
-    return isSharedRealm()
-      ? evaluation
-      : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });
-  });
+  await afterPreloads(runner.loader, () => evaluateNodeEvalModule(runner, program));
+}
+
+/** `-e`'s module source, and an eval Worker's. */
+function evaluateNodeEvalModule(
+  runner: NodeEvalScriptRunner,
+  program: NodeEvalProgram,
+): Promise<void> {
+  const evaluate = async () => {
+    let refusal: string | undefined;
+    try {
+      const text = nodeEvalModule(program);
+      refusal = text.refusal;
+      startCpuTime();
+      await runner.importModule(text.source);
+    } catch (error) {
+      if (refusal !== undefined && error instanceof Error)
+        error.stack = `${refusal}\n\n${error.stack}`;
+      entryFailed(error, 'unhandledRejection');
+    }
+  };
+  const evaluation = evaluate();
+  return isSharedRealm()
+    ? evaluation
+    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY, followed: true });
 }
 
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */

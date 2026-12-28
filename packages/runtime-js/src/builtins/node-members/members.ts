@@ -173,6 +173,7 @@ const share = (idle: number, active: number): Utilization => ({
   utilization: active / (idle + active),
 });
 
+const NO_SIGNAL_TRANSFER = 'the browser moves no AbortSignal to another thread';
 const makeUtil = () => ({
   ...mimeModule(),
   ...diffModule(),
@@ -203,6 +204,14 @@ const makeUtil = () => ({
     'The `util._extend` API is deprecated. Please use Object.assign() instead.',
     'DEP0060',
   ),
+  transferableAbortSignal(signal: unknown): never {
+    if (!(signal instanceof AbortSignal))
+      throw new ERR_INVALID_ARG_TYPE('signal', 'AbortSignal', signal);
+    throw new NotImplementedError('util.transferableAbortSignal', NO_SIGNAL_TRANSFER);
+  },
+  transferableAbortController(): never {
+    throw new NotImplementedError('util.transferableAbortController', NO_SIGNAL_TRANSFER);
+  },
 });
 let util: ReturnType<typeof makeUtil> | undefined;
 let tlsMembers: (ReturnType<typeof identity> & ReturnType<typeof createTlsClasses>) | undefined;
