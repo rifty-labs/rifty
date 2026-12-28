@@ -57,7 +57,7 @@ export function canonicalTransitions(
   const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
     const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
     return raw.mode === 'revoke'
-      ? { mode: 'revoke', root }
+      ? { ...raw, root }
       : { mode: 'demote', project: { ...raw.project, root } };
   });
   const byRoot = new Map<string, PackageMutationTransition>();
@@ -70,7 +70,9 @@ export function canonicalTransitions(
       continue;
     }
     if (existing.mode === 'revoke' || transition.mode === 'revoke') {
-      byRoot.set(root, { mode: 'revoke', root });
+      // A program's own removal of the claim in the batch keeps it for that removal.
+      const inPlace = [existing, transition].some((t) => t.mode === 'revoke' && t.inPlace);
+      byRoot.set(root, { mode: 'revoke', root, ...(inPlace ? { inPlace: true as const } : {}) });
       continue;
     }
     if (existing.project.slug !== transition.project.slug) {

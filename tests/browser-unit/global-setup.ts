@@ -46,6 +46,16 @@ export default async function globalSetup(): Promise<void> {
     // a dep-optimize full-reload of the page (dev-only artifact) — absorb it
     // here (retry once after the reload settles) so specs never lose their
     // evaluate() execution context mid-boot.
+    const notPublished = await page.evaluate(async () => {
+      const url = '/src/browser-unit/workbench-vite-host-assets.ts';
+      const { workbenchViteHostAssets } = await import(/* @vite-ignore */ url);
+      const workers = Object.values(workbenchViteHostAssets.workers as Record<string, unknown>);
+      return workers.map(String).filter((worker) => !worker.includes('/published-workers/'));
+    });
+    if (notPublished.length > 0)
+      throw new Error(
+        `The browser-unit lane runs Workers from sources: ${notPublished.join(', ')}`,
+      );
     const warmOwnerBoot = () =>
       page.evaluate(async (sealedFixtureUrl) => {
         const fixture = await import(/* @vite-ignore */ sealedFixtureUrl);

@@ -1,0 +1,1 @@
+- `node --watch` runs (ADR-0734). It reads a new file beside the Worker, `watch-mode.js` (3.7 KB gzipped): Vite's and webpack's builds emit it, a host that copies the files by name copies this one too.

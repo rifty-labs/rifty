@@ -211,3 +211,79 @@ it('127.0.0.1 has none of the cookies of localhost, and gives it none', async ()
   await vi.waitFor(() => expect(upgrades).toHaveLength(3));
   await vi.waitFor(() => expect(live).toBe(0));
 });
+
+/** The host has passed on what was posted so far, and the server heard it. */
+const hosted = async (cid: string, type: 'open' | 'probe') => {
+  const ofIt = () => answers.filter((f) => f.passed && f.cid === cid && f.type === type).length;
+  const before = ofIt();
+  (type === 'open' ? open : probe)(cid);
+  await vi.waitFor(() => expect(ofIt()).toBe(before + 1));
+  await heard();
+};
+/** What the page script does at a `probe` nobody has answered: at `host` it opens again. */
+const ask = async (cid: string) => {
+  const from = answers.length;
+  probe(cid);
+  await vi.waitFor(() => expect(answers.slice(from)).toContainEqual({ type: 'host', cid }));
+  await hosted(cid, 'open');
+};
+
+it('a host that missed the `open` asks for it at the `probe`', async () => {
+  const cookies = new PreviewCookies();
+  cookies.set('a=1', '/');
+  // Not mounted yet: it hears nothing, as in a pause.
+  open('missed');
+  await heard();
+  cleanups.push(passSockets(PORT, cookies));
+  await vi.waitFor(() => expect(answers).toContainEqual({ type: 'host', cid: '' }));
+  await ask('missed');
+  expect([upgrades, refusals()]).toEqual([['a=1'], []]);
+});
+
+it.each(['refuses', 'drops'])(
+  'a socket the server %s is not opened again by a late `probe`',
+  async (does) => {
+    upgraded = does;
+    cleanups.push(passSockets(PORT, new PreviewCookies()));
+    open('over');
+    await vi.waitFor(() => expect(refusals()).toEqual(['over']));
+    await ask('over');
+    expect([upgrades, live]).toEqual([[undefined], 0]);
+    // The page that missed the refusal hears one.
+    probe('over');
+    await vi.waitFor(() => expect(refusals()).toEqual(['over', 'over']));
+  },
+);
+
+it('a host mounted again gives the cookies it has now, to one connection', async () => {
+  const before = new PreviewCookies();
+  before.set('a=1', '/');
+  const stop = passSockets(PORT, before);
+  open('taken');
+  await vi.waitFor(() => expect(upgrades).toEqual(['a=1']));
+  stop();
+  open('waits');
+  await heard();
+  const now = new PreviewCookies();
+  now.set('a=2', '/');
+  cleanups.push(passSockets(PORT, now));
+  await vi.waitFor(() => expect(answers.filter(({ type }) => type === 'host')).toHaveLength(2));
+  await ask('waits');
+  // Its answer is still on the way: the server has it, and neither opens nor refuses it.
+  await ask('taken');
+  await hosted('taken', 'probe');
+  expect([upgrades, live, refusals()]).toEqual([['a=1', 'a=2'], 2, []]);
+});
+
+it('two hosts that know a socket each pass its `probe` on once, and call no other page', async () => {
+  for (let host = 0; host < 2; host++) cleanups.push(passSockets(PORT, new PreviewCookies()));
+  open('known');
+  const count = (kind: string) => answers.filter(({ type }) => type === kind).length;
+  await vi.waitFor(() => expect(count('open')).toBe(2));
+  const hosts = count('host');
+  probe('known');
+  await vi.waitFor(() => expect(count('probe')).toBeGreaterThanOrEqual(2));
+  // An answer to an answer would come in these turns.
+  for (let turn = 0; turn < 3; turn++) await heard();
+  expect([count('probe'), count('host') - hosts, refusals()]).toEqual([2, 0, []]);
+});

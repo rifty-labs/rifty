@@ -1,1 +1,0 @@
-- The no-COI toolchain reads `node-comparisons.js` (6 KB gzipped) at a program's first deep comparison: serve it with `zlib.wasm` (README, "Files read on first use").

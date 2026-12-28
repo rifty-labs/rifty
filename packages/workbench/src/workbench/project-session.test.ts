@@ -4,6 +4,7 @@ import { createVfsCommitCoordinator } from '../glue/vfs-commit-coordinator.ts';
 import { SnapshotFs } from './internal/snapshot-fs.ts';
 
 import { DirtyProjectDocumentError } from './errors.ts';
+import { createUnusedProjectPreviews } from './project-content.test-fixture.ts';
 import { createProjectContentController } from './project-content.ts';
 import type { ProjectDocumentReadEntry } from './project-documents.ts';
 import {
@@ -232,6 +233,7 @@ function createHarness() {
 
   const session = createProjectSession({
     content: contentFixture.content,
+    previews: createUnusedProjectPreviews('session-contract'),
     runtime,
     terminal: defaultTerminal,
     createTerminal: () =>

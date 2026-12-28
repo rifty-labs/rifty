@@ -74,6 +74,7 @@ export class Dir implements AsyncIterable<Dirent> {
       return;
     }
     this.#queue = [];
+    // Queued in the callback's own turn: a callback waits for the ticks queued before it.
     const settled = (): void =>
       riftyProcess.nextTick(() => {
         const queue = this.#queue ?? [];
@@ -81,14 +82,16 @@ export class Dir implements AsyncIterable<Dirent> {
         for (const op of queue) op();
       });
     ioTurn(() => this.#fill()).then(
-      (more) => {
-        settled();
-        runNodeCallback(cb, null, more ? (this.#buffered.shift() ?? null) : null);
-      },
-      (err) => {
-        settled();
-        runNodeCallback(cb, err as NodeJS.ErrnoException);
-      },
+      (more) =>
+        runNodeCallback(() => {
+          settled();
+          cb(null, more ? (this.#buffered.shift() ?? null) : null);
+        }),
+      (err) =>
+        runNodeCallback(() => {
+          settled();
+          cb(err as NodeJS.ErrnoException);
+        }),
     );
   }
 

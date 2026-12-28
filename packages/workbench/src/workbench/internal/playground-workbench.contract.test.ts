@@ -33,6 +33,7 @@ import {
   type VitePlaygroundPlan,
   openPlaygroundWorkbench,
 } from '../playground.ts';
+import { createUnusedProjectPreviews } from '../project-content.test-fixture.ts';
 import { createProjectContentController } from '../project-content.ts';
 import {
   type InspectedProjectDefinition,
@@ -296,6 +297,7 @@ function createOwnerSession<TReady>(
   };
   const session = createProjectSession({
     content,
+    previews: createUnusedProjectPreviews('playground-contract'),
     runtime,
     terminal,
     createTerminal: () => {
@@ -310,6 +312,7 @@ function createOwnerSession<TReady>(
     documents: session.documents,
     run: () => session.run(),
     terminals: session.terminals,
+    previews: session.previews,
     async close() {
       content.preflightClose();
       await beforeCoreClose();

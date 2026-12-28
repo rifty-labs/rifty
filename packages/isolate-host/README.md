@@ -638,7 +638,7 @@ Not available. Each of these throws `NotImplementedError` naming the API:
 
 - network: `fetch`, `WebSocket`, any network use of `node:http`/`https`/`net`
   (they load with Node's shape; a request, server, socket or an Agent's pool
-  throws when used), `node:tls`/`dgram`/`http2`;
+  throws when used), `node:tls`/`http2`, a `node:dgram` datagram to another machine;
 - web streams, `Request`/`Response`/`Headers`/`FormData`,
   `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream
   and event classes, `URLPattern`, `navigator.locks`,

@@ -36,7 +36,7 @@ express-session, passport, Koa's signed cookies, next-auth, Auth.js and socket.i
    waits, and takes the first `open` it is passed: a port can have two hosts (two sandboxes, two tabs).
    The page waits for its host, as it does for a busy server, and is never let in without its cookies. A
    host mounts a port moments after its `listen`: it calls the channel (`host`), and a page that asked
-   before asks again.
+   before asks again. So it answers the `probe` of a socket it does not know: a debugger's pause loses messages.
 6. `HttpOnly` keeps a cookie from `document.cookie`, no more: every script of the origin can ask the
    server, and hears the channels. The origin is the boundary (trust model).
 7. Names and values are in no error, no `console`, no diagnostics.

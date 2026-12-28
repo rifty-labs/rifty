@@ -5,6 +5,7 @@ import { buildSupportAssets, supportAssets } from '../../tools/publishing/build-
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
+import { publishedDevWorkersPlugin } from './build/published-dev-workers-plugin.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 
@@ -68,6 +69,8 @@ export default defineConfig({
   customLogger: recordDepOptimize(createLogger()),
   plugins: [
     typescriptCjsNames(),
+    // playwright.no-coi.config.ts sets it.
+    ...(process.env.RIFTY_PUBLISHED_WORKERS === '1' ? [publishedDevWorkersPlugin()] : []),
     // The frontend-build set's service worker: no preview routing (map item 6).
     rifySwPlugin({
       served: {
@@ -97,7 +100,8 @@ export default defineConfig({
     // Pre-bundle at the shipped ES2022 floor (ADR-0469), not Vite's es2020 default: esbuild's
     // class-field lowering moves `super()` into Node's `NodeError` `get ["constructor"]()`
     // (generated node:events, ADR-0580) — a SyntaxError in every pre-bundled graph reaching io.
-    esbuildOptions: { target: 'es2022' },
+    // No source maps: 45 of the 69 MB this cache takes per port in every worktree.
+    esbuildOptions: { target: 'es2022', sourcemap: false },
     // A measured host must never reload because Vite discovers a late Worker
     // dependency. Explicit includes below are the only prebundled graph.
     noDiscovery: true,

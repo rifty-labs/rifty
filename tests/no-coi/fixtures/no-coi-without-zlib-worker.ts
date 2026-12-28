@@ -1,11 +1,17 @@
 /// <reference lib="webworker" />
 /**
- * The no-COI toolchain whose child entry leaves out the zlib group (ADR-0616, ADR-0621): the child
- * lists `zlibAbsent` in place of `zlibBuiltins` (`no-coi-without-zlib-child.ts`). The owner, the
- * stock one, composes everything. No public composition API yet (map item 7).
+ * The no-COI toolchain composed without zlib (ADR-0616, ADR-0621, ADR-0622): the stock owner's parts,
+ * its list less 'zlib'; the program and the child list `zlibAbsent` in place of `zlibBuiltins`
+ * (`no-coi-without-zlib-program.ts`, `-child.ts`).
  */
-export {};
+import { startStockOwnerWithout } from './no-coi-stock-without.ts';
+
 declare const self: DedicatedWorkerGlobalScope;
 
-if (self.name === 'rifty-no-coi-node-child/v1') await import('./no-coi-without-zlib-child.ts');
-else await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+if (self.name === 'rifty-no-coi-node-child/v1')
+  (await import('./no-coi-without-zlib-child.ts')).start();
+else
+  await startStockOwnerWithout('zlib', {
+    program: () => import('./no-coi-without-zlib-program.ts'),
+    childEntry: () => import('./no-coi-without-zlib-child.ts'),
+  });

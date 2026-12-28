@@ -1,0 +1,1 @@
+- Add a lazy, scoped Monaco editor with light and dark themes, keyboard navigation, conditional saves and unsaved draft recovery.

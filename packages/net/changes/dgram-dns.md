@@ -1,0 +1,1 @@
+- `socket.connect({ blockList })` connects, as in Node, which reads the option in the constructor alone; it was refused.

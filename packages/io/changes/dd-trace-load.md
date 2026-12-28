@@ -1,1 +1,0 @@
-- `registerNetAddresses`, `netAddresses` (how `net` reaches its address classes) and `fileGetters` (getters an `import` leaves unread until their name is used).
