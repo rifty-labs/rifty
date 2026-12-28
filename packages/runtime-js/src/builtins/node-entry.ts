@@ -447,6 +447,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (imports && !(await preloaded(loader))) return;
   let handled = false;
   const onThrow = (error: unknown) => {
+    if (handled) return;
     entryFailed(error, 'uncaughtException');
     handled = true;
   };

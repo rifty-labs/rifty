@@ -2,6 +2,8 @@
   "no-COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-interception-main-throws": "node",
+    "module-interception-main-throws-in-load": "node",
     "module-interception-clean": {
       "stdout": "main virtual\n",
       "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at Object.<anonymous> (<root>/main.js:7:1) {\n  feature: 'worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
@@ -922,6 +924,8 @@
   "COI": {
     "register-hooks": "node",
     "module-interception": "node",
+    "module-interception-main-throws": "node",
+    "module-interception-main-throws-in-load": "node",
     "module-interception-clean": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",

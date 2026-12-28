@@ -257,6 +257,22 @@ export const entryPrograms: readonly NodeFileProgram[] = [
     files: MODULE_INTERCEPTION_FILES,
     argv: ['app.js'],
   },
+  // A main that a replaced `_load` starts, or none: its error, then ticks, then promise jobs.
+  ...['return _load.apply(this, arguments)', "throw new Error('refused')"].map((body, i) => ({
+    name: `module-interception-main-throws${i === 0 ? '' : '-in-load'}`,
+    files: {
+      'wrap.js': `const M = require('module'), { _load } = M;
+process.on('uncaughtException', (e) => console.log('heard', e.message));
+process.nextTick(() => console.log('preload tick'));
+M._load = function () { ${body}; };
+`,
+      'main.js': `process.nextTick(() => console.log('tick'));
+queueMicrotask(() => console.log('microtask'));
+throw new Error('failed');
+`,
+    },
+    argv: ['-r', './wrap.js', 'main.js'],
+  })),
   {
     name: 'module-interception-clean',
     files: MODULE_INTERCEPTION_CLEAN_FILES,

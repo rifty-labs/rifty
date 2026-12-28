@@ -189,7 +189,7 @@ function createModuleLoaderCore(
       return nodeModule.Module as unknown as HookedLoadingSeams['Module'];
     },
     execute(filename, load, parent, isMain) {
-      if (isMain) pendingMain ??= { id: filename, onMain: mainInstaller ?? publishMainModule };
+      if (isMain) pendingMain ??= { onMain: publishMainModule, ...mainInstaller, id: filename };
       const kind = safeEndsWith(filename, '.json') ? 'json' : 'cjs';
       const held = registry.get(filename);
       try {
@@ -270,12 +270,12 @@ function createModuleLoaderCore(
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
     registerHooks: (given) => hooks.loading.register(given),
   });
-  let mainInstaller: MainClaim['onMain'] | undefined;
+  let mainInstaller: Pick<MainClaim, 'onMain' | 'onThrow'> | undefined;
   /** A record and the hook for ES module text too, `_compile` imports it. */
-  function loadMain(file: string, onMain: MainClaim['onMain']): unknown {
-    mainInstaller = onMain;
+  function loadMain(file: string, installer: NonNullable<typeof mainInstaller>): NamespaceBox {
+    mainInstaller = installer;
     try {
-      return nodeModule.Module._load(file, null, true, undefined);
+      return boxNamespace({ default: nodeModule.Module._load(file, null, true, undefined) });
     } finally {
       mainInstaller = undefined;
     }
@@ -672,16 +672,25 @@ function createModuleLoaderCore(
     // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
     const turn = openTurn();
     let returned = false;
+    // Its throw is told at once, one of a replaced `_load` too, and rejects as in `importMain`.
+    const byRequire = async (file: string) => {
+      try {
+        return loadMain(file, { onMain, onThrow });
+      } catch (error) {
+        onThrow?.(error);
+        throw error;
+      }
+    };
     try {
       let loaded: Promise<NamespaceBox>;
       if (nodeModule.runMain(specifier)) loaded = Promise.resolve(boxNamespace({}));
       else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
-        loaded = Promise.resolve(boxNamespace({ default: loadMain(specifier, onMain) }));
+        loaded = byRequire(specifier);
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
         if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
         else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
-          loaded = Promise.resolve(boxNamespace({ default: loadMain(main.id, onMain) }));
+          loaded = byRequire(main.id);
         else loaded = importMain(() => main, onMain, onEsm, onThrow);
       }
       returned = true;
