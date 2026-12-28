@@ -243,7 +243,7 @@ for (const coi of [false, true]) {
         await sandbox.fs.writeFile(
           '/children/child.cjs',
           `const { execSync, spawnSync } = require('node:child_process');
-for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' })])
+for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' }), () => spawnSync(process.execPath, ['x.cjs'])])
   try { call(); } catch (error) { console.log(error.name, error.feature, error.message.includes('kernelWorkers')); }`,
         );
         const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
@@ -253,8 +253,9 @@ for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cj
       }
     }, root);
     expect(stdout).toBe(
-      'NotImplementedError child_process.execSync false\n' +
-        'NotImplementedError child_process.spawnSync false\n',
+      ['execSync', 'spawnSync', 'spawnSync']
+        .map((form) => `NotImplementedError child_process.${form} false\n`)
+        .join(''),
     );
   });
 }

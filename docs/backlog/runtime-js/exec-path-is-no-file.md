@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`process.execPath` names no file, and the terminal, a `#!` line and a sh file's `exec` do not find it"
+title: "`process.execPath` names no file"
 created: 2026-12-23
-why: "Node's `execPath` is a file a program can stat, resolve or link to; rifty's `/usr/local/bin/rifty` is a name only `child_process` knows: the file system has nothing there"
+why: "Node's `execPath` is a file a program can stat, resolve or link to; rifty's `/usr/local/bin/node` starts, but the file system has nothing there"
 sources: [docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/machine-identity.ts, packages/shell/src/program-dirs.ts]
 ---
@@ -12,15 +12,11 @@ code: [packages/runtime-js/src/builtins/machine-identity.ts, packages/shell/src/
 
 Workbench terminal, Chromium, 2026-12-23: `node -p "require('fs').existsSync(process.execPath)"` →
 `false`; Node v24.16.0 → `true`. The same holds for this machine's other programs (`/bin/sh`,
-`/usr/bin/env`, `/usr/local/bin/node`): lookup finds them by `program-dirs.ts`, `fs` does not
+`/usr/bin/env`): lookup finds them by `program-dirs.ts`, `fs` does not
 (shell.md «Shell file execution», `[ -e … ]`).
 
-Same day, PR #1044 review; Node runs each:
-
-- typed `/usr/local/bin/rifty child.cjs`: 127, `No such file or directory`
-  (`/usr/local/bin/node child.cjs` runs);
-- a file with `#!/usr/local/bin/rifty`: `bad interpreter`, through `spawn` `ENOENT`;
-- `exec "$1" ok.cjs` in a sh file given `process.execPath`: 127, `not found`.
+Since 2026-12-28 the path is `/usr/local/bin/node`: typed, in a `#!` line and after a sh file's `exec` it starts
+node. What is left is the file.
 
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
 `execPath` before starting it (`which`), or the next machine-files unit.

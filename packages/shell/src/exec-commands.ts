@@ -73,7 +73,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
   ): Promise<ChildCommandExit>;
-  /** This machine's programs the runtime itself provides (`ps`, node's path): a shell runs them by name. */
+  /** This machine's programs the runtime itself provides (`ps`): a shell runs them by name. */
   readonly programs: readonly string[];
 }
 

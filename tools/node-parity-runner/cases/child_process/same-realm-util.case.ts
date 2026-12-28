@@ -1,5 +1,5 @@
 /** `node:util` of a child on rifty's same-realm route: warnings and `debuglog` are its own, `exec` keeps its promise form. */
-// The `(Use …)` hint: backlog `process-argv0-in-warning-hint`; after an `await`: `child-lifecycle-gaps`.
+// After an `await`: backlog `child-lifecycle-gaps`.
 import type { ParityCase } from '../../src/types.ts';
 
 const CHILD = `
@@ -40,7 +40,7 @@ const c: ParityCase = {
       child.stdout.on('data', (chunk) => { out += chunk; });
       let err = '';
       child.stderr.on('data', (chunk) => { err += chunk; });
-      child.on('close', (code) => { console.log(code, out, err.replace(/\\(Use .*\\n/g, '').replace(/\\d+/g, 'N').split('\\n').sort().join('\\n')); done(); });
+      child.on('close', (code) => { console.log(code, out, err.replace(/\\d+/g, 'N').split('\\n').sort().join('\\n')); done(); });
     });
     // A code is warned of once a program: each child is one.
     run().then(run);

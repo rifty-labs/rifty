@@ -85,3 +85,8 @@ Sass facade would leave every other Node consumer with the same runtime gap.
     stays a loud throw; the version makes no promise about it.
   - Closes the honesty question this ADR left open: `versions.node` names the Node whose behaviour
     rifty is proven against; `platform: 'rifty'` and `versions.rifty` say that it is not that binary.
+- 2026-12-28 — The program's name is Node's (manager decision, reversible): `argv0` and `title` `node`, `execPath`
+  `/usr/local/bin/node` (were `rifty`, `/usr/local/bin/rifty`). A warning's hint, a usage line and a program that
+  looks for `node` by its `execPath` name a command that exists; no `rifty` command ever did. The path is the one
+  the machine already ran, so the special cases for the old path are gone. `platform`, `arch` and `versions.rifty`
+  stay: a program that asks what it runs on is told.
