@@ -35,10 +35,13 @@ export interface TransformHelperNames {
   readonly topLevelAwait: string;
 }
 
+/** The `imported` of `import * as ns`: no module can export this name, `'*'` it can. */
+export const WHOLE_NAMESPACE = '\ud800';
+
 export interface EsmImportBinding {
   /** The synthesized local namespace variable, e.g. `__m0`. */
   readonly ns: string;
-  /** `'*'` for `import * as ns`, `'default'` for default, or the named binding. */
+  /** {@link WHOLE_NAMESPACE}, `'default'` for default, or the named binding. */
   readonly imported: string;
   readonly specifier: string;
 }
@@ -54,12 +57,9 @@ export interface LinkedLocalExport {
   readonly exported: string;
 }
 
-export interface LinkedImportRequirement {
+export interface LinkedImportBinding {
   readonly specifier: string;
   readonly imported: string;
-}
-
-export interface LinkedImportBinding extends LinkedImportRequirement {
   readonly local: string;
 }
 
@@ -72,7 +72,6 @@ export interface LinkedExports {
   readonly explicitNames: ReadonlySet<string>;
   readonly localExports: readonly LinkedLocalExport[];
   readonly importBindings: readonly LinkedImportBinding[];
-  readonly importRequirements: readonly LinkedImportRequirement[];
   readonly namedReexports: readonly LinkedNamedReexport[];
   readonly namespaceReexports: readonly LinkedNamespaceReexport[];
   readonly starSpecifiers: readonly string[];
@@ -109,7 +108,6 @@ export function planEsmDeclarations(
   const staticImports = new Set<string>();
   const explicitExportNames = new Set<string>();
   const localExports: LinkedLocalExport[] = [];
-  const importRequirements: LinkedImportRequirement[] = [];
   const linkedImportBindings: LinkedImportBinding[] = [];
   const namedReexports: LinkedNamedReexport[] = [];
   const namespaceReexports: LinkedNamespaceReexport[] = [];
@@ -134,7 +132,7 @@ export function planEsmDeclarations(
           `const ${ns} = () => ${helpers.importStatic}(${stringLiteral(sourceLit)});`,
         );
         staticImports.add(sourceLit);
-        collectImportLinks(node, sourceLit, importRequirements, linkedImportBindings);
+        collectImportLinks(node, sourceLit, linkedImportBindings);
       }
       continue;
     }
@@ -209,7 +207,6 @@ export function planEsmDeclarations(
       explicitNames: explicitExportNames,
       localExports,
       importBindings: linkedImportBindings,
-      importRequirements,
       namedReexports,
       namespaceReexports,
       starSpecifiers,
@@ -228,7 +225,7 @@ export const importBindingRead = (binding: EsmImportBinding, text: string): numb
 /** `callee`: `(0, …)`, a call through it passes no receiver, as a call of the binding does. */
 export function renderImportBinding(binding: EsmImportBinding, callee = false): string {
   const open = callee ? '(0, ' : '(';
-  if (binding.imported === '*') return `${open}${binding.ns}())`;
+  if (binding.imported === WHOLE_NAMESPACE) return `${open}${binding.ns}())`;
   if (binding.imported === 'default') return `${open}${binding.ns}().default)`;
   if (/^[A-Za-z_$][\w$]*$/.test(binding.imported)) {
     return `${open}${binding.ns}().${binding.imported})`;
@@ -253,12 +250,15 @@ function collectHoistedDeclaration(node: Program['body'][number], names: Set<str
 function collectImportLinks(
   node: ImportDeclaration,
   sourceLit: string,
-  requirements: LinkedImportRequirement[],
   bindings: LinkedImportBinding[],
 ): void {
   for (const specifier of node.specifiers) {
     if (specifier.type === 'ImportNamespaceSpecifier') {
-      bindings.push({ specifier: sourceLit, imported: '*', local: specifier.local.name });
+      bindings.push({
+        specifier: sourceLit,
+        imported: WHOLE_NAMESPACE,
+        local: specifier.local.name,
+      });
       continue;
     }
     const imported =
@@ -267,7 +267,6 @@ function collectImportLinks(
         : specifier.imported.type === 'Identifier'
           ? specifier.imported.name
           : String(specifier.imported.value ?? '');
-    requirements.push({ specifier: sourceLit, imported });
     bindings.push({ specifier: sourceLit, imported, local: specifier.local.name });
   }
 }
@@ -431,7 +430,11 @@ function handleImportDeclaration(
     if (specifier.type === 'ImportDefaultSpecifier') {
       importedBindings.set(specifier.local.name, { ns, imported: 'default', specifier: spec });
     } else if (specifier.type === 'ImportNamespaceSpecifier') {
-      importedBindings.set(specifier.local.name, { ns, imported: '*', specifier: spec });
+      importedBindings.set(specifier.local.name, {
+        ns,
+        imported: WHOLE_NAMESPACE,
+        specifier: spec,
+      });
     } else {
       const imported =
         specifier.imported.type === 'Identifier'

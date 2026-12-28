@@ -3,6 +3,7 @@ import { visibleModule } from './cjs-cache.ts';
 import { lexCjsStaticExports } from './cjs-static-exports.ts';
 import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, isGap, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
+import { parseJsonModule } from './json-module.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import {
   type CjsModule,
@@ -157,6 +158,8 @@ export function createCjsInteropAuthority(options: {
       // `process`'s names follow how it was started (IPC); a module of the host's own has no row.
       if (!node24 || resolved.id === 'node:process')
         for (const name of Object.keys(loadBuiltin(resolved.id))) names.add(name);
+      // Node's has it once `node:crypto` was loaded before; ours at all times.
+      if (resolved.id === 'node:constants') names.add('defaultCipherList');
       return names;
     }
     if (resolved.kind === 'json' || resolved.kind === 'text') return names;
@@ -268,6 +271,8 @@ export function createCjsInteropAuthority(options: {
       let names: ReadonlySet<string>;
       try {
         names = staticImportNames(resolved);
+        // As Node's translator, which finds no loaded module.
+        if (resolved.kind === 'json') parseJsonModule(resolved.source, resolved.id);
       } catch (error) {
         rejectJob(error);
         return promise;

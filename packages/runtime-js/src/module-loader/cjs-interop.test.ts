@@ -299,6 +299,23 @@ export const use = () => Filed;
     expect(await loader.import('node:toString', ENTRY_ID)).toMatchObject({ answer: 42 });
   });
 
+  // Node: by the order alone (parity `modules/missing-export-name`); refusing it would only break what works.
+  it('defaultCipherList of node:constants links before node:crypto was loaded too', async () => {
+    const { loader, vfs } = setup();
+    registerBuiltin('constants', () => ({ defaultCipherList: 'TLS' }));
+    registerBuiltin('crypto', () => ({}));
+    const [asks, loads] = [
+      "import { defaultCipherList } from 'node:constants';",
+      "import 'node:crypto';",
+    ];
+    vfs.loadFixture({
+      '/before.mjs': `${asks} ${loads} export default defaultCipherList;`,
+      '/after.mjs': `${loads} ${asks} export default defaultCipherList;`,
+    });
+    for (const file of ['/before.mjs', '/after.mjs'])
+      expect(await loader.import(file, ENTRY_ID)).toMatchObject({ default: 'TLS' });
+  });
+
   it("a builtin's Node names link after a guest replaced the intrinsics they are read with", async () => {
     const { loader } = setup();
     registerBuiltin('path', () => ({ sep: '/' }));
