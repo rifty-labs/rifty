@@ -25,10 +25,16 @@ Within the wait the old resident answered other realms and held its port (backlo
    `flush` (30 s total), which the owner answers only past the program's death: one total bound for the
    wait and the flush, the page's; past it the page terminates, `unflushedWrites: true` ("either bound runs
    out"). A runtime Worker with no stop of its own (the generic one) refuses it: unflushed. The owner takes
-   it before its program installs too: that program serves nothing, and dies with the wait.
+   it before its program installs too: that program serves nothing, and dies with the wait. Busy in a
+   start-bin launch, as the stat probe was. Beside a project command (ADR-0418 2026-12-27: fs works
+   then, the flush keeps what the command wrote, the report is `true`) the stop is a liveness answer only:
+   nothing is closed, nothing dies; a death there would cut the command, and a wait would follow its
+   writes.
 2. The owner (`no-coi-owner-stop.ts`), in the turn that takes it:
    - only `fs-result` reaches the page: a result the death settles would lie (a run reads the exit signal
-     as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops;
+     as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops. And the ports it
+     has open (ADR-0706, posted through the page's post bound before the filter): they are true, and so
+     the page hears `[]` (bar a child process's) within the wait, not at its end;
    - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
      it until the realm ends (nested Workers end with it, ADR-0548), or, a page busy past the 30 s total
      bound, gets the Service Worker relay's failure 30 s into it (`child filesystem transport failed

@@ -1,0 +1,3 @@
+- `RuntimeEvent` has `ports`; `spawnToolchainRuntime` takes `onPorts` (ADR-0706).
+- `bootRuntimeWorker` takes `besideCommand`: the files root fs works on while a project command runs (ADR-0418).
+- `handleWorkerFsRequest` answers `changed` (`changes: true`), where a change landed and the times there; was `times` (ADR-0418).

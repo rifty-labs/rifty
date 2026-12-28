@@ -1,4 +1,5 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
+import { type GuestStop, requestStop } from './host-fs.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
@@ -27,6 +28,7 @@ import {
 import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
+  FsChange,
   FsOperation,
   FsRequest,
   FsResult,
@@ -38,7 +40,6 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
-  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -67,6 +68,7 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly httpRegistry?: string;
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
+    readonly onPorts?: (ports: readonly number[]) => void;
   };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
@@ -116,7 +118,7 @@ export interface RuntimeCommandCall {
   stop(force?: true): void;
 }
 
-export interface ToolchainRuntimeController extends RuntimeController {
+export interface ToolchainRuntimeController extends RuntimeController, GuestStop {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
   /** After opening: install what runs a program as it lands; the startup deadline still binds it (ADR-0620). */
   installProgram(): void;
@@ -129,8 +131,6 @@ export interface ToolchainRuntimeController extends RuntimeController {
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
-  /** Its guest dies in place before the final flush (ADR-0697); rejects busy during an owned op. */
-  stopGuest(): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for the returned peer only. */
   close(): Pick<ToolchainRuntimeController, 'fs' | 'stopGuest'>;
 }
@@ -209,9 +209,9 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
+  const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, times);
+    activationState = applyRecoveryFsOperation(known, operation, changed);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -331,13 +331,10 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) recordFsOperation(operation, result.times);
+    if (result.ok) recordFsOperation(operation, result.changed);
     return result;
   });
-  const stopGuest = (through: boolean): Promise<void> =>
-    requestFs({ op: 'stop', id: nextId++ }, through).then((result) => {
-      if (!result.ok) throw deserializeRuntimeError(result.error);
-    });
+  const stop = (through: boolean) => requestStop(requestFs({ op: 'stop', id: nextId++ }, through));
 
   function start(): void {
     if (toolchainMode) startedAt = performance.now();
@@ -444,6 +441,9 @@ function createRuntimeController(
           }
           break;
         }
+        case 'toolchain-ports':
+          if (!closed) opts.onPorts?.(msg.ports);
+          break;
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
@@ -695,7 +695,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeRuntimeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.changed);
         return result.value.fsResult;
       });
     },
@@ -741,7 +741,7 @@ function createRuntimeController(
             ),
           });
     },
-    stopGuest: () => stopGuest(false),
+    stopGuest: () => stop(false),
     snapshotResidentRequest() {
       return residentRequest;
     },
@@ -750,7 +750,7 @@ function createRuntimeController(
       closed = true;
       handlers.clear();
       const fs = createRuntimeFs((operation) => requestFs({ ...operation, id: nextId++ }, true));
-      return { fs, stopGuest: () => stopGuest(true) };
+      return { fs, stopGuest: () => stop(true) };
     },
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');

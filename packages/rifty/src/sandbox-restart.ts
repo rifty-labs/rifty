@@ -24,9 +24,10 @@ export function markCrashed(target: ToolchainRuntimeController): void {
  * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
- * First its guest dies in place (ADR-0697): nothing it runs writes, serves or binds after the
- * answer, which is the liveness probe. Page-side bounds: an unanswered stop = a wedged realm;
- * storage past the total = unflushed. Busy (an owned op refuses fs) or any rejection = unflushed.
+ * First its guest dies in place (ADR-0697): nothing it runs serves or binds after the stop's answer,
+ * which is the liveness probe, nor writes past the flush's. Page-side bounds: an unanswered stop = a
+ * wedged realm; storage past the total = unflushed. Busy (a resident's launch, a project command:
+ * the stop refused) or any rejection = unflushed.
  */
 export function flushBeforeRestart(
   target: ToolchainRuntimeController,

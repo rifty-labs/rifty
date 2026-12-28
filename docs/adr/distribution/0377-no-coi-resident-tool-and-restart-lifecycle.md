@@ -143,8 +143,12 @@ Candidates:
   per-namespace mechanism for one corner); the reopening waits at the writer guard (ADR-0428),
   past its `startupTimeoutMs` a retryable reject, `occupied` or the handshake timeout (README). Only the project replacement keeps
   terminate-first now; "for those paths alone" means that one.
-- 2026-12-27 — ADR-0697: the probe of the three callers is a stop (same bounds, busy as before): the owner's
-  program dies in place, its store takes no new write, its ports end, only fs answers reach the page. The
+- 2026-12-27 — a project command and a `project.fs` call no longer refuse fs (ADR-0418, same
+  date): amid a command `restart()`, `stopResident()` and `dispose()` take the bounded flush too, so what it
+  wrote is kept. The report is still `true`: the command ended with unknown effects. Only a
+  start-bin launch refuses.
+- 2026-12-27 — ADR-0697: the probe of the three callers is a stop (same bounds; busy in a start-bin launch, beside a command only a liveness answer: the command is neither waited for nor killed): the owner's
+  program dies in place, its store takes no new write, its ports end, only fs answers and the ports it has open reach the page. The
   after-flush window of the 2026-12-24 bullet is closed for the owner realm (backlog
   `restart-loses-writes-after-flush-answer` gone); of the 2026-12-27 bullet's declared servers only a child
   process's still answers until terminate (backlog `flush-wait-serves-sibling-realms`, narrowed).

@@ -147,10 +147,12 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
   expect(value.disposedAfterMs).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS + value.probeLateMs / 2);
 });
 
-test('restart while a command is still writing: let go at once, unflushed', async ({ page }) => {
+test('restart while a command runs: what it wrote is saved first, and reported unflushed', async ({
+  page,
+}) => {
   await page.goto('/no-coi-harness.html');
   const value = await withSandbox<
-    { report: unknown; disposedAfterMs: number; settled: boolean; next: unknown },
+    { report: unknown; disposedAfterMs: number; settled: boolean; written: string; next: unknown },
     null
   >(
     page,
@@ -166,15 +168,17 @@ test('restart while a command is still writing: let go at once, unflushed', asyn
     await Promise.race([entrance, active.completion.then(() => { throw new Error('command never entered'); })]);
     const { report, disposedAfterMs } = await restart();
     const settled = await active.completion.then(() => true);
+    const written = await project.fs.readFile('out.txt', 'utf8');
     const next = await project.run('echo after').completion;
-    return { report, disposedAfterMs, settled, next: { status: next.status, stdout: next.stdout, error: next.error === undefined ? undefined : String(next.error) } };
+    return { report, disposedAfterMs, settled, written, next: { status: next.status, stdout: next.stdout, error: next.error === undefined ? undefined : String(next.error) } };
     `,
   );
   expect(value).toMatchObject({
     report: { unflushedWrites: true, resident: null },
     settled: true,
+    written: 'written\n',
     next: { status: 'exited', stdout: 'after\n' },
   });
-  // Busy is answered at once: no liveness wait.
+  // The Worker answers: no liveness wait.
   expect(value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });

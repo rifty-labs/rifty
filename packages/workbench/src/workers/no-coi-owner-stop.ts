@@ -19,6 +19,12 @@ interface OwnerGuest {
   stopGuest(): void;
 }
 
+/** The page's post, bound before a stop's filter: the ports open are told past it too (ADR-0706). */
+export const toPage = self.postMessage.bind(self) as (
+  message: unknown,
+  transfer?: Transferable[],
+) => void;
+
 let stopped = false;
 let died = false;
 let guest: OwnerGuest | undefined;
@@ -43,9 +49,8 @@ export function stopOwner(store: FsSync): Promise<void> {
   if (death) return death;
   stopped = true;
   // A result settled by the death (a run's `exit` 0) would lie: the page's end rejects those calls.
-  const post = self.postMessage.bind(self) as (message: unknown, transfer?: Transferable[]) => void;
   self.postMessage = ((message: { type?: unknown } | null, transfer?: Transferable[]) => {
-    if (message?.type === 'fs-result') post(message, transfer);
+    if (message?.type === 'fs-result') toPage(message, transfer);
   }) as typeof self.postMessage;
   const seal = store as FsSync & { closeAll(): void };
   if (typeof seal.closeAll !== 'function') throw new TypeError('the realm store has no seal');

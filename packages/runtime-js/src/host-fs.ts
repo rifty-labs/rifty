@@ -174,6 +174,18 @@ export function deserializeRuntimeError(
   return Object.assign(result, error);
 }
 
+/** The page's `stop` (ADR-0697): its guest dies in place before the final flush; busy in a resident's
+ * launch; beside a project command only a liveness answer (the command is neither waited for nor killed). */
+export function requestStop(answer: Promise<FsResult>): Promise<void> {
+  return answer.then((result) => {
+    if (!result.ok) throw deserializeRuntimeError(result.error);
+  });
+}
+
+export interface GuestStop {
+  stopGuest(): Promise<void>;
+}
+
 /** One typed client for raw and project-scoped transports. */
 export function createRuntimeFs(
   request: (operation: FsOperation, signal: AbortSignal | undefined) => Promise<FsResult>,

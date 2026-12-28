@@ -87,6 +87,8 @@ export type RuntimeProgramSource =
 export function bootRuntimeWorker(
   source: RuntimeProgramSource,
   opfs: OpfsStorage | undefined,
+  /** What root fs works on beside a project command; `undefined` when none runs. */
+  besideCommand: () => ReturnType<typeof syncMirror> | undefined = () => undefined,
   /** The page's `stop`: this realm's guest dies before its final flush (no-COI owner, ADR-0697);
    * the stop answers at once, what follows it (the flush) waits for that death. */
   stopGuest?: () => Promise<void>,
@@ -281,9 +283,15 @@ export function bootRuntimeWorker(
     // Owned when it arrived: a later op that claims the realm while this waits does not refuse it.
     const owned = isSandboxToolchainResidentTransitionActive();
     await evalTurn();
+    const beside = besideCommand();
+    const fs = beside ?? syncMirror();
+    // The command's `require` keeps what it loaded, as in Node; its end drops the cache.
+    const invalidate = () => {
+      if (beside === undefined) program?.invalidate();
+    };
     switch (msg.type) {
       case 'load-fixture': {
-        if (owned) {
+        if (owned && beside === undefined) {
           post({
             type: 'stderr',
             chunk:
@@ -295,12 +303,14 @@ export function bootRuntimeWorker(
         // Route writes through the active mirror (ADR-0072) so saves land on the
         // wired backend, not a dead memory instance (`loadFixture` is optional on
         // FsSync; memory + OPFS both provide it).
-        const mirror = syncMirror();
-        if (typeof mirror.loadFixture === 'function') {
-          mirror.loadFixture(msg.files);
+        try {
+          fs.loadFixture?.(msg.files);
+        } catch (error) {
+          // Its own answer (the call has none): thrown here, it would end the program that runs.
+          post({ type: 'stderr', chunk: `runtime.writeFile: ${String(error)}\n` });
         }
         // No program yet: no module cache to drop.
-        program?.invalidate();
+        invalidate();
         break;
       }
       case 'eval': {
@@ -339,7 +349,7 @@ export function bootRuntimeWorker(
         break;
       }
       case 'fs': {
-        if (owned) {
+        if (owned && beside === undefined) {
           post({
             type: 'fs-result',
             result: {
@@ -354,6 +364,11 @@ export function bootRuntimeWorker(
           break;
         }
         if (msg.request.op === 'stop') {
+          // Beside a command only a liveness answer: it is not waited for, nor killed (ADR-0697).
+          if (beside !== undefined) {
+            post({ type: 'fs-result', result: { id: msg.request.id, ok: true } });
+            break;
+          }
           const [result, died] = stopped(msg.request.id, stopGuest);
           dead ??= died;
           post({ type: 'fs-result', result });
@@ -371,10 +386,10 @@ export function bootRuntimeWorker(
           break;
         }
         const result = await handleWorkerFsRequest(msg.request, {
-          fs: syncMirror(),
-          invalidate: () => program?.invalidate(),
+          fs,
+          invalidate,
           flush: flushWorkerFs,
-          times: isSandboxToolchainRealm(),
+          changes: isSandboxToolchainRealm(),
         });
         post({ type: 'fs-result', result });
         break;
