@@ -65,6 +65,7 @@ const graph = async (files) => {
     const [first] = m.moduleRequests;
     return [m.moduleRequests.map((r) => ({ ...r, attributes: { ...r.attributes } })), m.dependencySpecifiers, Object.isFrozen(m.moduleRequests), Object.isFrozen(first), m.moduleRequests === m.moduleRequests];
   });
+  await row('attributes in another order', () => make('import "x" with { b: "1", a: "2" }; import "x" with { a: "2", b: "1" }').moduleRequests.map((r) => [r.specifier, Object.keys(r.attributes)]));
   // link.
   await row('status', async () => {
     const m = make('export let a = 1; export const f = () => a++; a');
@@ -193,6 +194,13 @@ const graph = async (files) => {
   await row('ambiguous', () => graph({ main: 'import { q } from "a"', a: 'export * from "b"; export * from "c"', b: 'export let q', c: 'export let q' }));
   await row('status after a missing name', async () => { const link = sources({ main: 'import { q } from "a"', a: '' }); await link('main').link(link).catch(() => {}); return link('main').status; });
   await row('a name of a built module', () => { const m = make('import d from "a"'); m.linkRequests([new Y(['a'], () => {}, { context })]); m.instantiate(); });
+  await row('a sealed namespace', async () => {
+    const a = ready('export let v = 1; export const f = () => 1');
+    await a.evaluate();
+    const y = new Y(['z'], () => {}, { context });
+    const code = 'import * as ns from "a"; import * as y from "y"; for (const t of [() => { ns.extra = 1 }, () => { delete ns.v }, () => { y.extra = 1 }]) try { t(); out.push("done") } catch (e) { out.push(e.message) } for (const n of [ns, y]) out.push(Object.isSealed(n), Reflect.set(n, "extra", 1), Reflect.deleteProperty(n, "f"), Reflect.defineProperty(n, "v", { get: () => 2 })); try { ns.f = 1; out.push("done") } catch (e) { out.push(e.name) } export * from "a"';
+    return [await printed(code, {}, [a, y]), Object.keys(a.namespace), a.namespace.v];
+  });
   // Code of a module.
   await row('strict', () => printed('out.push(typeof this, (function () { return typeof this })()); try { und = 1 } catch (e) { out.push(e.name, e.message) }'));
   await row('own names', async () => { const c = vm.createContext({}); const m = new S('var a = 1; function f() {} let l; class K {}', { context: c }); await m.link(() => {}); await m.evaluate(); return Object.keys(c); });
@@ -215,6 +223,14 @@ const graph = async (files) => {
   await row('import.meta', async () => {
     const seen = await printed('out.push(import.meta.u, Object.getPrototypeOf(import.meta), import.meta === import.meta)', { initializeImportMeta(meta, module) { meta.u = module.identifier; }, identifier: 'M' });
     return seen;
+  });
+  await row('import.meta before its module', async () => {
+    const files = { main: 'import "b"; export function url() { return import.meta.u }', b: 'import { url } from "main"; out.push(url())' };
+    const made = {};
+    const link = (name) => (made[name] ??= make(files[name], { identifier: name, initializeImportMeta(meta, m) { meta.u = m.identifier; } }));
+    await link('main').link(link);
+    await link('main').evaluate();
+    return context.out.splice(0);
   });
   await row('import.meta of none', () => printed('out.push(Reflect.ownKeys(import.meta).length)'));
   await row('no import.meta', async () => { let n = 0; await run('1', { initializeImportMeta() { n++; } }); return n; });
@@ -243,6 +259,13 @@ const graph = async (files) => {
     await d.evaluate();
     const f = vm.compileFunction('return import("k")', [], { parsingContext: context, importModuleDynamically: () => d });
     return (await f()).z;
+  });
+  await row('a function of the same text', async () => {
+    const options = { filename: 'same', parsingContext: context };
+    vm.compileFunction('out.push(typeof module)', ['module'], options)(1);
+    await run('out.push(typeof module)', { identifier: 'same' });
+    vm.compileFunction('out.push(typeof module)', ['module'], options)(1);
+    return context.out.splice(0);
   });
   // SyntheticModule.
   await row('synthetic', async () => {

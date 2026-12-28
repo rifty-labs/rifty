@@ -193,7 +193,7 @@ function compiled(code: string, script: CompiledScript | 'eval', shape?: Shape):
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${shape ? `(${shape})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${shape === 'module' ? shape : shape ? `(${shape})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {

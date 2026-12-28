@@ -1,1 +1,3 @@
 - `vm.SourceTextModule`, `vm.SyntheticModule` and `vm.Module` with `--experimental-vm-modules`: `NODE_OPTIONS=--experimental-vm-modules npx jest` runs ES module tests, Vitest runs with `--pool=vmThreads` and `--pool=vmForks` (ADR-0735). Without the flag they are `undefined`, as in Node. The QuickJS engine refuses a module of a context by name.
+- `require.resolve(name, { conditions })` and `Module._resolveFilename` read `options.conditions`; they were a named refusal.
+- `node:vm`: a strict write to an undeclared name creates it where the context's sandbox is a `Proxy`, as in Node.

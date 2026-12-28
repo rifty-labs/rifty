@@ -41,9 +41,16 @@ function requestsOf({ body }: Program): ModuleRequest[] {
   for (const node of body) {
     if (!('source' in node) || !node.source) continue;
     const specifier = String(node.source.value);
-    const attributes = Object.create(null) as Record<string, string>;
-    for (const { key, value } of node.attributes ?? [])
-      attributes[key.type === 'Identifier' ? key.name : String(key.value)] = String(value.value);
+    const given = (node.attributes ?? []).map(({ key, value }): [string, string] => [
+      key.type === 'Identifier' ? key.name : String(key.value),
+      String(value.value),
+    ]);
+    // In V8's order.
+    given.sort(([a], [b]) => (a < b ? -1 : 1));
+    const attributes = Object.assign(
+      Object.create(null) as Record<string, string>,
+      Object.fromEntries(given),
+    );
     const known = requests.get(specifier);
     if (known && JSON.stringify(known.attributes) !== JSON.stringify(attributes))
       throw new NotImplementedError(

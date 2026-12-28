@@ -440,16 +440,10 @@ function sourceWrap(
 ): ModuleWrap {
   const { transformed, requests } = source;
   const importMeta = Object.create(null) as object;
-  // V8 asks at the first `import.meta`; here as the module starts, if it has one.
-  let asks = initialize !== undefined && transformed.body.includes(transformed.helpers.importMeta);
-  const factory: EsmFactory = (_import, importStatic, slots, _resolve, rebuild) => {
-    const rebuildExports = () => {
-      if (asks) {
-        asks = false;
-        initialize?.(importMeta, script.referrer as object);
-      }
-      rebuild();
-    };
+  const factory: EsmFactory = (_import, importStatic, slots, _resolve, rebuildExports) => {
+    // V8 asks at the first `import.meta`, which a cycle may reach before the module starts.
+    if (transformed.body.includes(transformed.helpers.importMeta))
+      initialize?.(importMeta, script.referrer as object);
     return make(
       ...helperArguments({
         importStatic,

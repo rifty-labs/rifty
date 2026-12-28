@@ -252,8 +252,9 @@ export function requireResult(job: EsmJob): unknown {
   return namespace;
 }
 
-/** Mutate the live namespace in place from the record's export slots. */
+/** Mutate the live namespace in place from the record's export slots; a sealed one has all its names. */
 export function rebuildExports(record: ModuleRecord): void {
+  if (Object.isSealed(record.exports ?? {})) return;
   const namespace = markModuleNamespace(record.exports ?? Object.create(null));
   for (const key of Object.keys(namespace)) delete namespace[key];
   for (const key of Object.keys(record.slots).sort()) {

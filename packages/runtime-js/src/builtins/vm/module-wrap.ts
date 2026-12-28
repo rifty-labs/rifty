@@ -140,7 +140,10 @@ export class ModuleWrap {
       // No code frame on it here, as Node.
       throw error instanceof SyntaxError ? new SyntaxError(error.message) : error;
     }
-    for (const module of this.#open) instantiated.add(module.#job);
+    for (const module of this.#open) {
+      instantiated.add(module.#job);
+      Object.seal(module.namespace);
+    }
   }
 
   /** A graph with no top-level `await` has run when this returns. */

@@ -39,5 +39,6 @@ Vitest's `vmThreads` / `vmForks` start from these classes; without them a test f
 - jest's ES module tests, `jest.unstable_mockModule` and Vitest's vm pools run as in Node; what differs is in
   `docs/public/compat/modules.md` (`node:vm` `host` engine).
 - A gap of the loader's graph is one of `vm.Module` too: a direct `eval` does not see imports.
-- `initializeImportMeta` runs as the module starts, if its text has `import.meta`; V8 calls it at the first read.
+- `initializeImportMeta` runs as the module is instantiated, if its text has `import.meta`; V8 calls it at the first read.
+- A linked namespace is sealed, as V8's: a test that spies on one fails here too. The loader's own namespaces are not.
 - An isolate guest takes no command line, so it never has the flag: `vm.SourceTextModule` is `undefined`, as in Node.
