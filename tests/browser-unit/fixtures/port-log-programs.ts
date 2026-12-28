@@ -170,7 +170,9 @@ if (!isMainThread) {
 /** Reads and events take the messages of one port between them: none twice, none lost, in order. */
 const ORDER = `const { MessageChannel, Worker, receiveMessageOnPort } = require('node:worker_threads');
 const THREAD = "const { parentPort } = require('node:worker_threads'); parentPort.on('message', ({ port, cell, n }) => { port.on('message', ({ from, count }) => { for (let i = 0; i < count; i++) port.postMessage(from + i); Atomics.add(cell, 0, 1); Atomics.notify(cell, 0); }); Atomics.add(cell, 0, 1); Atomics.notify(cell, 0); });";
-const turn = (ms = 30) => new Promise((done) => setTimeout(done, ms));
+const turn = () => new Promise((done) => setTimeout(done, 30));
+/** Until that many came, and a turn more for one too many. */
+const holds = async (list, count) => { for (let i = 0; i < 300 && list.length < count; i++) await turn(); await turn(); };
 (async () => {
   const worker = new Worker(THREAD, { eval: true });
   const open = () => {
@@ -190,10 +192,10 @@ const turn = (ms = 30) => new Promise((done) => setTimeout(done, ms));
   t.fill(6);
   const seen = [['read', t.read()], ['read', t.read()]];
   t.port.on('message', (m) => { seen.push(['heard', m]); if (m === 3) seen.push(['read inside', t.read()]); });
-  await turn();
+  await holds(seen, 6);
   t.fill(3);
   seen.push(['read', t.read()]);
-  await turn();
+  await holds(seen, 9);
   console.log('a listener after a read', seen.join(' '), t.read());
   t.port.close();
 
@@ -202,10 +204,10 @@ const turn = (ms = 30) => new Promise((done) => setTimeout(done, ms));
   const listener = (m) => { first.push(m); if (first.length === 2) t.port.off('message', listener); };
   t.port.on('message', listener);
   t.fill(5);
-  await turn();
+  await holds(first, 2);
   first.push('left', t.read(), t.read());
   t.port.on('message', listener);
-  await turn();
+  await holds(first, 6);
   console.log('a listener that leaves and comes back', first.join(' '), t.read());
   t.port.close();
 
@@ -217,7 +219,7 @@ const turn = (ms = 30) => new Promise((done) => setTimeout(done, ms));
     for (let i = 0; i < round % 3; i++) { const m = t.read(); if (m !== undefined) all.push(m); }
     if (round % 5 === 0) await new Promise((done) => setImmediate(done));
   }
-  await turn(60);
+  await holds(all, 100);
   console.log('mixed', all.length, all.every((m, i) => m === i));
   t.port.close();
   await worker.terminate();
