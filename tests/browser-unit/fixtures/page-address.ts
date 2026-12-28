@@ -662,6 +662,300 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
   }
 }
 
+/** A program names itself and its neighbours by `http://localhost:<port>`, in its pages too. */
+export async function proveLocalhostAddresses(page: Page, url: string): Promise<void> {
+  const own = 'http://localhost:5173';
+  const other = 'http://localhost:3000';
+  const link = (to: string, more = '') =>
+    `const link = document.createElement('a'); link.href = '${to}'; ${more}; document.body.append(link); link.click()`;
+  const form = (to: string, how: string, submit = 'form.requestSubmit(form.lastChild)') =>
+    `const form = document.createElement('form'); form.action = '${to}'; ${how};
+     form.innerHTML = '<textarea name="t">a\\nb</textarea><input name="ü" value="&=+"><button name="by" value="me">s</button>';
+     document.body.append(form); ${submit}`;
+  const sent = 't=a%0D%0Ab&%C3%BC=%26%3D%2B';
+  const post = "form.method = 'post'";
+  const hiding = 'append remove method action submit enctype name getAttribute setAttribute'.split(
+    ' ',
+  );
+  const steps: [act: string, seen: string, at: string][] = [
+    [link(`${own}/x?q=1#h`), '5173 GET /x?q=1', '/x?q=1#h'],
+    [link(`${own}/a?q=1#there`), '5173 GET /a?q=1', '/a?q=1#there'],
+    [link('http://127.0.0.1:5173/x'), '5173 GET /x', '/x'],
+    [link(`${other}/x?q=1#h`), '3000 GET /x?q=1', '/x?q=1#h'],
+    [link(`${other}/preview/5173/x`), '3000 GET /preview/5173/x', '/preview/5173/x'],
+    [`location.href = '${own}/x'`, '5173 GET /x', '/x'],
+    [`location.replace('${other}/x')`, '3000 GET /x', '/x'],
+    [`location.href = '/refresh?to=${encodeURIComponent(`${own}/x`)}'`, '5173 GET /x', '/x'],
+    [`location.href = '/refresh?to=${encodeURIComponent(`${other}/x`)}'`, '3000 GET /x', '/x'],
+    [form(`${own}/x`, ''), `5173 GET /x?${sent}&by=me`, `/x?${sent}&by=me`],
+    [form(`${other}/x?gone`, ''), `3000 GET /x?${sent}&by=me`, `/x?${sent}&by=me`],
+    [form(`${own}/x?q`, post), `5173 POST /x?q ${sent}&by=me`, '/x?q'],
+    [form(`${own}/x`, post, 'form.submit()'), `5173 POST /x ${sent}`, '/x'],
+    [form(`${other}/x`, post), `3000 POST /x ${sent}&by=me`, '/x'],
+    [
+      form(`${other}/x`, `${post}; form.enctype = 'text/plain'`),
+      '3000 POST /x t=a b ü=&=+ by=me',
+      '/x',
+    ],
+    // The program adds a field, sets the encoding as it submits, sends its links to new windows.
+    [
+      form(
+        `${other}/x`,
+        `${post}; document.addEventListener('formdata', (e) => e.formData.append('csrf', 'T'))`,
+      ),
+      `3000 POST /x ${sent}&by=me&csrf=T`,
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.onsubmit = () => { new FormData(form); form.enctype = 'text/plain'; }`,
+      ),
+      '3000 POST /x t=a b ü=&=+ by=me',
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.target = '_self'; document.head.insertAdjacentHTML('beforeend', '<base target="_blank">')`,
+      ),
+      `3000 POST /x ${sent}&by=me`,
+      '/x',
+    ],
+    // Fields that hide the form's own properties and methods.
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.enctype = 'text/plain'`,
+        `form.innerHTML = '${hiding.map((name) => `<input name="${name}" value="1">`).join('')}'; form.requestSubmit()`,
+      ),
+      `3000 POST /x ${hiding.map((name) => `${name}=1`).join(' ')}`,
+      '/x',
+    ],
+    // In a shadow tree only `navigate` tells of the form.
+    [
+      `const root = document.body.attachShadow({ mode: 'closed' });
+       root.innerHTML = '<form method="post" enctype="text/plain" action="${other}/x"><input name="form" value="1 2"></form>';
+       root.firstChild.requestSubmit()`,
+      '3000 POST /x form=1 2',
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.acceptCharset = 'windows-1252'`,
+        `form.insertAdjacentHTML('beforeend', '<input type="hidden" name="_charset_">'); form.submit()`,
+      ),
+      '3000 POST /x t=a%0D%0Ab&%FC=%26%3D%2B&_charset_=windows-1252',
+      '/x',
+    ],
+    [form(`${own}/303`, post), '5173 GET /done', '/done'],
+  ];
+  const at = { seen: '5173 GET /a?q=1', at: '/a?q=1' };
+  const lands = (message: string, there: { seen: string; at: string }) =>
+    expect
+      .poll(
+        async () => {
+          const now = await shown(page, 'program');
+          return now && { ...now, seen: now.seen?.replace(/\s+/g, ' ').trim() };
+        },
+        { message, timeout: 15_000 },
+      )
+      .toEqual(there);
+  // Back and forward between the ports, at one address on both; as many entries as on localhost.
+  // First: Chromium keeps 50.
+  const start = await openFrame(page, `${url}a?q=1`, 'program');
+  const before = await start.evaluate(() => history.length);
+  // To the address the page is at: it loads again, and adds no entry.
+  for (const source of [link(`${own}/a?q=1`), `location.href = '${own}/a?q=1'`]) {
+    await act(start, `window.stale = true; ${source}`);
+    await expect
+      .poll(() => start.evaluate(() => 'stale' in window).catch(() => true), { message: source })
+      .toBe(false);
+    await lands(source, at);
+    expect(await start.evaluate(() => history.length), source).toBe(before);
+  }
+  await act(start, `history.pushState(null, '', '/b'); ${link(`${other}/a?q=1`)}`);
+  const there = { seen: '3000 GET /a?q=1', at: '/a?q=1' };
+  await lands('the other port', there);
+  expect(await frameOf(page, 'program').evaluate(() => history.length)).toBe(before + 2);
+  for (const [source, back] of [
+    [`location.replace('${other}/r')`, { seen: '3000 GET /r', at: '/r' }],
+    [`location.replace('${other}/a?q=1')`, there],
+    ['history.back()', { seen: '5173 GET /b', at: '/b' }],
+    ['history.forward()', there],
+    ['history.go(-2)', at],
+    ['history.go(2)', there],
+  ] as const) {
+    await act(frameOf(page, 'program'), source);
+    await lands(source, back);
+    expect(await frameOf(page, 'program').evaluate(() => history.length), source).toBe(before + 2);
+  }
+  // From a page without the script, and back to it.
+  const json = async () => (await frameOf(page, 'program').locator('body').innerText()).trim();
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(frameOf(page, 'program'), link(`${other}/data.json`));
+  await expect.poll(json).toBe('{"json":true}');
+  await page.evaluate(() => history.back());
+  await lands('back from JSON', at);
+  await page.evaluate(() => history.forward());
+  await expect.poll(json).toBe('{"json":true}');
+
+  for (const [source, server, address] of steps) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(frameOf(page, 'program'), source);
+    await lands(source, { seen: server, at: address });
+  }
+
+  // A file keeps its name, type and bytes.
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(
+    frameOf(page, 'program'),
+    `const form = document.createElement('form'); form.action = '${other}/x'; form.method = 'post';
+     form.enctype = 'multipart/form-data'; form.innerHTML = '<input type="file" name="f"><input type="file" name="none">';
+     const files = new DataTransfer(); files.items.add(new File(['bytes'], 'a.txt', { type: 'text/x' }));
+     form.firstChild.files = files.files; document.body.append(form); form.submit()`,
+  );
+  await expect
+    .poll(async () => (await shown(page, 'program'))?.seen, { timeout: 15_000 })
+    .toMatch(
+      /^3000 POST \/x -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"\s+Content-Type: text\/x\s+bytes\s+\S+\s+Content-Disposition: form-data; name="none"; filename=""\s+Content-Type: application\/octet-stream\s/,
+    );
+
+  // A form into a frame with a page of the program goes as the form says, from the page it is in.
+  const parent = await openFrame(page, `${url}a?q=1`, 'program');
+  await parent.evaluate(
+    (action) =>
+      new Promise<void>((resolve) => {
+        const kid = Object.assign(document.createElement('iframe'), { name: 'kid', src: '/kid' });
+        kid.addEventListener('load', () => resolve(), { once: true });
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          `<form method="post" target="kid" enctype="multipart/form-data" action="${action}"><input type="file" name="f"></form>`,
+        );
+        document.body.append(kid);
+      }),
+    `${other}/up`,
+  );
+  await act(
+    parent,
+    `const form = document.querySelector('[target=kid]'); const files = new DataTransfer();
+     files.items.add(new File(['bytes'], 'a.txt', { type: 'text/x' })); form.firstChild.files = files.files; form.submit()`,
+  );
+  await expect
+    .poll(async () => (await shown(page, 'kid'))?.seen, { timeout: 15_000 })
+    .toMatch(/^3000 POST \/up -+\S+\s+Content-Disposition: form-data; name="f"; filename="a.txt"/);
+  expect(await seen(frameOf(page, 'program'))).toEqual(at);
+
+  // A fragment of its own address loads nothing; a link says whether it names its page.
+  const same = await openFrame(page, `${url}a?q=1`, 'program');
+  await same.evaluate(() => Object.assign(window, { same: true }));
+  await act(same, `location.href = '${own}/a?q=1#'`);
+  await expect.poll(() => same.evaluate(() => location.href.endsWith('#'))).toBe(true);
+  expect(await same.evaluate(() => Reflect.get(window, 'same'))).toBe(true);
+  for (const [more, says] of [
+    ['', true],
+    ["link.rel = 'noreferrer'", false],
+  ] as const) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(frameOf(page, 'program'), link(`${other}/x`, more));
+    await lands(`link ${more}`, { seen: '3000 GET /x', at: '/x' });
+    expect(await frameOf(page, 'program').evaluate(() => document.referrer !== '')).toBe(says);
+  }
+
+  // A file at its own address is saved, as one of its origin; of another port `download` says nothing.
+  await openFrame(page, `${url}a?q=1`, 'program');
+  const saved = page.waitForEvent('download');
+  await act(frameOf(page, 'program'), link(`${own}/x`, "link.download = 'o.txt'"));
+  expect((await saved).suggestedFilename()).toBe('o.txt');
+  expect(await seen(frameOf(page, 'program'))).toEqual(at);
+  await act(frameOf(page, 'program'), link(`${other}/x`, "link.download = 'o.txt'"));
+  await lands('download of another port', { seen: '3000 GET /x', at: '/x' });
+
+  // The program has its say, and hears of no failure of ours.
+  const frame = await openFrame(page, `${url}a?q=1`, 'program');
+  await frame.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    const navigation = Reflect.get(window, 'navigation') as EventTarget;
+    navigation.addEventListener('navigateerror', () => heard.push('error'));
+    navigation.addEventListener('navigate', (event) => {
+      heard.push(`${event.defaultPrevented}`);
+      event.preventDefault();
+      heard.push(`${event.defaultPrevented}`);
+    });
+  });
+  // Rejections are told of in their order: one of ours would come before the program's `end`.
+  await frame.evaluate(
+    (to) =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('unhandledrejection', ({ reason }) => {
+          Reflect.get(window, 'heard').push(String(reason));
+          if (reason === 'end') resolve();
+        });
+        location.href = to;
+        void Promise.reject('end');
+      }),
+    `${own}/x`,
+  );
+  expect(await frame.evaluate(() => Reflect.get(window, 'heard'))).toEqual([
+    'false',
+    'true',
+    'error',
+    'end',
+  ]);
+  expect(await seen(frame)).toEqual(at);
+
+  const files: string[] = [];
+  page.on('download', (file) => files.push(file.suggestedFilename()));
+  for (const no of ['() => false', '(e) => { e.returnValue = false; }'])
+    for (const goes of [link(`${other}/x`), link('/x', "link.download = 'no.txt'")]) {
+      const stays = await openFrame(page, `${url}a?q=1`, 'program');
+      await stays.evaluate(
+        ([no, goes]) =>
+          new Promise((resolve) => {
+            const navigation = Reflect.get(window, 'navigation');
+            navigation.onnavigate = new Function(`return ${no}`)();
+            navigation.onnavigateerror = resolve;
+            new Function(goes as string)();
+          }),
+        [no, goes],
+      );
+      expect(await seen(stays), no).toEqual(at);
+    }
+  expect(files).toEqual([]);
+
+  // It hears of each once: of another port as of another origin, of its own as of its origin, so its router
+  // takes that one over.
+  const { origin } = new URL(page.url());
+  for (const [to, heard, seen] of [
+    [`${other}/x`, [`${other}/x`, false, 'A'], '3000 GET /x'],
+    [`${own}/x`, [`${origin}/x`, true, 'A'], '5173 GET /x'],
+  ] as const) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(
+      frameOf(page, 'program'),
+      `const heard = top.heard = []; navigation.addEventListener('navigate', (e) => { heard.push([e.destination.url, e.canIntercept, e.sourceElement?.tagName]); }); ${link(to)}`,
+    );
+    await lands(to, { seen, at: '/x' });
+    expect(await page.evaluate(() => Reflect.get(window, 'heard')), to).toEqual([heard]);
+  }
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(
+    frameOf(page, 'program'),
+    `navigation.addEventListener('navigate', (e) => { if (e.canIntercept) e.intercept(); }); ${link(`${own}/x`)}`,
+  );
+  await lands('a router', { seen: at.seen, at: '/x' });
+
+  // Nobody in the project listens there: the browser's, as before.
+  for (const target of ['http://localhost:3999/x', 'https://localhost:5173/x']) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    const asked = page.waitForRequest(target);
+    await act(frameOf(page, 'program'), link(target));
+    await asked;
+  }
+}
+
 /** A page that sends no referrer keeps its frames and windows. */
 export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}unsaid`, 'program');
