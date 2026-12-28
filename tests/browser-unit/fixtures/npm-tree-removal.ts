@@ -100,7 +100,8 @@ export const WAYS = {
   contentsPromises:
     "const fs = require('fs'); Promise.all(fs.readdirSync('node_modules').map((n) => fs.promises.rm('node_modules/' + n, { recursive: true, force: true }))).catch((e) => { console.error(e.code); process.exitCode = 1; })",
   // `node` on PATH: an SDK's execPath names no file (docs/backlog/runtime-js/exec-path-is-no-file.md).
-  child: `require('child_process').execFileSync('node', ['-e', ${JSON.stringify(walk)}], { stdio: 'inherit' })`,
+  // Async: no-COI has no sync child (NotImplementedError).
+  child: `require('child_process').spawn('node', ['-e', ${JSON.stringify(walk)}], { stdio: 'inherit' }).on('exit', (c) => { process.exitCode = c; })`,
   rmSync: "require('fs').rmSync('node_modules', { recursive: true, force: true })",
   promises: "require('fs').promises.rm('node_modules', { recursive: true, force: true })",
   callback:
