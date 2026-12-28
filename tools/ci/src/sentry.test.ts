@@ -642,6 +642,31 @@ describe('flake-sentry: a test id red on PR runs only', () => {
     expect(outcome(c, q)).toMatch(/^not filed: red only on trees carrying this diff/);
   });
 
+  // A ready PR's full run stands where the candidate did (ADR-0588 correction 2026-12-28b): no
+  // candidate runs a browser lane, so a flake seen on PR runs alone would hold each of them.
+  const browser = (...ids: string[]) => ({ 'browser-unit-chromium (3)': vitest(...ids) });
+  it("is filed once it is the only red job of a ready PR's full run and red on another tree", async () => {
+    const w = world();
+    const b2 = w.run('p2', 'b2', 1, browser(X));
+    const b1 = w.run('p1', 'b1', 5, browser(X));
+    const c = await go(w, b1, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run).sort()).toEqual([b2, b1]);
+    // alone in the window it stays its PR's
+    const one = world();
+    const own = one.run('p1', 'b1', 5, browser(X));
+    expect((await go(one, own, true)).occurrences).toEqual([]);
+  });
+
+  it('is not filed off full runs with several red jobs: two broken bundles prove each other', async () => {
+    const w = world();
+    const wide = { ...browser(X), 'browser-unit-chromium (4)': vitest('tests/a.spec.ts > other') };
+    w.run('p2', 'b2', 1, wide);
+    const b1 = w.run('p1', 'b1', 5, wide);
+    const c = await go(w, b1, true);
+    expect(c.occurrences).toEqual([]);
+    expect(outcome(c, b1)).toMatch(/^not filed: red on PR runs only/);
+  });
+
   it('is not filed off a PR-caused queue red that no other tree shows', async () => {
     const w = world();
     // PR 5's own break: its PR run and its candidate; nothing else is red on X
