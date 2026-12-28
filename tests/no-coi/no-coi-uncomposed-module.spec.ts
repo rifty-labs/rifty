@@ -8,7 +8,7 @@ import { expect, test } from './fixtures/test.ts';
  * a function member reads as one function by every way in (Node's `name`; `net.Stream` is
  * `net.Socket`, as in Node), and each use (a call, `new`, a data member's read) throws
  * `NotImplementedError` naming the module, the member and the capability. The
- * stock owner beside it still has `node:http`.
+ * owner, composed without net too (ADR-0622: realms agree), reads `http.STATUS_CODES` as its absence.
  * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm, WASI and
  * net in its owner and its child: both realms take `node:vm`, `node:wasi`, `node:http`, `node:net`,
  * `node:https` and throw by name on use; with `vmEngine: 'quickjs'` too, where nothing of the
@@ -29,7 +29,11 @@ const root = process.cwd().replaceAll('\\', '/');
 
 const parent = `
 const http = require('node:http');
-console.log('owner', http.STATUS_CODES[200]);
+try {
+  console.log('owner', http.STATUS_CODES[200]);
+} catch (error) {
+  console.log('owner', error.name, error.message);
+}
 const child = require('node:child_process').fork('./child.mjs', [], { silent: true });
 child.stdout.on('data', (chunk) => process.stdout.write(chunk));
 child.stderr.on('data', (chunk) => process.stderr.write(chunk));
@@ -100,7 +104,7 @@ test('an uncomposed module imports, links by name and throws by name on use', as
     stderr: '',
   });
   expect(result.stdout.split('\n')).toEqual([
-    'owner OK',
+    `owner ${absent('http.STATUS_CODES')}`,
     'linked object true true',
     'read function createServer true true true true connect function',
     'listed true',

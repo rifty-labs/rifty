@@ -40,6 +40,8 @@ import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-con
 import {
   type NoCoiOwnerComposition,
   type NoCoiTwins,
+  compositionError,
+  mismatch,
   refusal,
 } from './no-coi-owner-composition.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
@@ -103,14 +105,19 @@ function fetchProgram(): void {
     composition.program(),
     composition.childEntry().catch(() => {}),
   ]).then(
-    ([module]) => module,
+    ([module, child]) => {
+      // Both realms' parts against the list, before anything installs: a mismatch fails every program.
+      const found = module.check(composition.capabilities, module.list, child?.composition);
+      if (found) throw mismatch(...found);
+      return module;
+    },
     (cause: unknown) => {
       throw programLoadError(cause);
     },
   );
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
-    return module.install();
+    return module.install(module.list);
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
@@ -702,8 +709,14 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     });
 }
 
-/** The composition is the only list of groups and optional parts this core runs with (ADR-0622). */
+/** The composition is the only list of capabilities, groups and parts this core runs with (ADR-0622). */
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
+  // One that disagrees with itself never opens: `createSandbox` rejects with its error.
+  const refused = compositionError(entryComposition);
+  if (refused) {
+    installToolchainCloseSignal()({ error: serializeRuntimeError(refused) });
+    return;
+  }
   composition = entryComposition;
   fetchProgram();
   runtimeWorker = bootRuntimeWorker(

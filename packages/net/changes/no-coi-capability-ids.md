@@ -1,0 +1,1 @@
+- `netBuiltins` (`./internal/builtins`) carries `capability: 'net'`, which a no-COI composition's check reads (ADR-0622).

@@ -12,6 +12,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type NoCoiChildComposition,
   type NodeFetch,
   type RunNodeEntryOptions,
   type ToolchainRequest,
@@ -36,19 +37,23 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
+import type { Lists } from './no-coi-owner-composition.ts';
 import { runScriptChild } from './npm-script-child.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
-/** What the entry's program module lists (ADR-0616 §3: the entry holds the list). */
+/**
+ * What the entry's program module lists (ADR-0616 §3: the entry holds the list). Each part stated: a
+ * group carries its capability, an absence `absent`, every other part is its field's capability.
+ */
 export interface NoCoiOwnerProgramList {
   readonly builtins: readonly BuiltinGroup[];
-  /** `#!`/PATH exec and `sh` for this realm's child processes. */
-  readonly installShell: () => void;
-  /** Registry route, resident bin, ports. Absent: the list names `netAbsent`. */
-  readonly net?: NoCoiNet;
+  /** `shell`: `#!`/PATH exec and `sh` for this realm's child processes, or exec alone (`absent`). */
+  readonly installShell: (() => void) & { readonly absent?: true };
+  /** `net`: registry route, resident bin, ports. `undefined`: the list names `netAbsent`. */
+  readonly net: NoCoiNet | undefined;
   /**
    * Node's fetch globals (`nodeFetch`), or their absence (`fetchAbsent`): capability `fetch` (cut
    * plan F3, the manager's default, reversible).
@@ -57,6 +62,67 @@ export interface NoCoiOwnerProgramList {
 }
 
 export type NoCoiOwnerProgram = ReturnType<typeof install>;
+
+/** The capabilities with a part in every Node realm: the groups', then the lists' fields'. */
+const NODE_REALM = [
+  'child-process',
+  'worker-threads',
+  'readline',
+  'web-streams',
+  'vm',
+  'wasi',
+  'zlib',
+  'net',
+  'fetch',
+  'shell',
+];
+
+/** A realm's capabilities, each its absence (1), its part (2) or both (3): a group's own, a field's. */
+function stated(groups: readonly BuiltinGroup[], fields: [string, unknown][]): Map<string, Lists> {
+  const lists = new Map<string, Lists>();
+  for (const [id, part] of [...groups.map((group) => [group.capability, group]), ...fields])
+    if (typeof id === 'string')
+      lists.set(id, ((lists.get(id) ?? 0) | (!part || (part as Absence).absent ? 1 : 2)) as Lists);
+  return lists;
+}
+type Absence = { readonly absent?: true };
+
+/**
+ * At landing, before anything installs (ADR-0622): the program's and the child's parts against the
+ * owner's capabilities. Each capability a realm has a part for is its part where listed, its absence
+ * where not. The first that disagrees, for the owner to name: capability, listed, realm, what it lists.
+ */
+export function check(
+  capabilities: readonly string[],
+  list: NoCoiOwnerProgramList,
+  child: NoCoiChildComposition | undefined,
+): [string, boolean, string, Lists] | undefined {
+  const fields = (realm: NoCoiOwnerProgramList | NoCoiChildComposition): [string, unknown][] => [
+    ['fetch', realm.fetch],
+    ['shell', realm.installShell],
+  ];
+  const realms: [string, Map<string, Lists>, string[]][] = [
+    ['the program module', stated(list.builtins, [...fields(list), ['net', list.net]]), NODE_REALM],
+  ];
+  if (child)
+    realms.push([
+      'the child module',
+      stated(child.builtins, [
+        ...fields(child),
+        ['net', child.installRegistry],
+        ['net', child.portsHoldLoop],
+        ['net', child.watchPorts],
+        ['native-twins', child.prepareTwins],
+      ]),
+      [...NODE_REALM, 'native-twins'],
+    ]);
+  for (const [realm, lists, ids] of realms)
+    for (const id of new Set([...ids, ...lists.keys()])) {
+      const listed = capabilities.includes(id);
+      const says = lists.get(id) ?? 0;
+      if (says !== (listed ? 2 : 1)) return [id, listed, realm, says];
+    }
+}
 
 /** The owner realm becomes a Node realm: in main's order, every module of it evaluated first. */
 export function install(list: NoCoiOwnerProgramList) {

@@ -407,8 +407,9 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
  * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
  * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
  * (`runBin`), a child's launch, a project command's node (the set with it, `no-coi-frontend-build-command-worker.ts`), and, under an owner
- * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`
- * and the kernel's `twin.prepare` from a child whose own module asks the owner (the stock child).
+ * with net and without the part (`no-coi-base-composition-worker.ts`: the stock program), `startBin`.
+ * A child with twin preparation under an owner without it, whose `twin.prepare` asked the owner, no
+ * longer composes: every program fails at landing (`no-coi-composition-checks.spec.ts`, ADR-0622).
  */
 const NO_TWINS = refusal('twin-catalogue.rollup@4.63.1', 'twin preparation', 'native-twins');
 const BASE_WORKER = 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts';
@@ -509,7 +510,7 @@ test('the frontend-build set without twin preparation: a native package that nee
   expect.soft(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
-test("an owner with net and without twin preparation refuses startBin and a stock child's twin.prepare naming the capability", async ({
+test("an owner with net and without twin preparation refuses startBin and a child's launch naming the capability", async ({
   page,
   browserName,
 }) => {
