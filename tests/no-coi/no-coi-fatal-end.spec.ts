@@ -40,7 +40,8 @@ function rifty(
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
+        // Children need it.
+        serviceWorkerUrl: '/sw.js',
         ...(namespace && { storage: { namespace, persistence: 'required' } }),
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
@@ -243,6 +244,36 @@ test('what it wrote before stands, on disk too; its port goes with it', async ({
     native(files, lines),
   );
   expect(seen[3]?.stdout).toBe('false');
+});
+
+test('such a program starts no child any more; one it left ends with the line, its port too', async ({
+  page,
+}) => {
+  const files = {
+    'starts.mjs': suspended(
+      ENDS.tick,
+      `import('node:child_process').then(({ spawn }) => spawn(process.execPath, ['-e', "require('fs').writeFileSync('late', 'program')"]));`,
+    ),
+    'leaves.mjs': `import { spawn } from 'node:child_process';
+const child = spawn(process.execPath, ['-e', "require('http').createServer((q, s) => s.end('old')).listen(4572, () => console.log('up'))"]);
+await new Promise((resolve) => child.stdout.once('data', resolve));
+console.log('up');
+${ENDS.tick}
+${OPEN}
+`,
+    'next.cjs': `const http = require('http');
+http.createServer((q, s) => s.end('new')).on('error', (e) => console.log(e.code)).listen(4572, () =>
+  http.get({ port: 4572 }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(); })));
+`,
+  };
+  const starts = 'node starts.mjs; echo $?; echo next > late; sleep 1.5; cat late';
+  const seen = await run(page, files, [starts, 'node leaves.mjs; echo $?', 'node next.cjs']);
+  expect(seen.slice(0, 1).map(asNative)).toEqual(native(files, [starts]));
+  // Node leaves the child running, its port taken: compat/process.md, "Handler dispatch and exit status".
+  expect(seen.slice(1).map(asNative)).toEqual([
+    { exitCode: 0, stdout: 'up\n1\n' },
+    { exitCode: 0, stdout: 'new\n' },
+  ]);
 });
 
 test('`runtime.eval` begun before such a command says why it cannot go on', async ({ page }) => {
