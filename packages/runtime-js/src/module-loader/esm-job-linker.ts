@@ -90,11 +90,16 @@ function resolveLinkedExport(
   job: EsmJob,
   name: string,
   deps: EsmLoaderDeps,
-  resolving: Set<string>,
+  resolveSet = new Map<string, Set<EsmJob>>(),
 ): LinkedExportResolution {
-  const key = `${job.record.id}\0${name}`;
-  if (resolving.has(key)) return null;
-  const nextResolving = new Set(resolving).add(key);
+  // ResolveExport shares (module, name) pairs across sibling stars for one lookup.
+  let seen = resolveSet.get(name);
+  if (!seen) {
+    seen = new Set();
+    resolveSet.set(name, seen);
+  }
+  if (seen.has(job)) return null;
+  seen.add(job);
   const linked = job.prepared?.transformed.linkedExports;
   if (!linked) return null;
 
@@ -106,14 +111,14 @@ function resolveLinkedExport(
     if (!child) return resolveNonEsmExport(job, imported.specifier, imported.imported, deps);
     return imported.imported === '*'
       ? `namespace:${child.record.id}`
-      : resolveLinkedExport(child, imported.imported, deps, nextResolving);
+      : resolveLinkedExport(child, imported.imported, deps, resolveSet);
   }
 
   const named = linked.namedReexports.find((candidate) => candidate.exported === name);
   if (named) {
     const child = linkedDependencyJob(job, named.specifier, deps);
     return child
-      ? resolveLinkedExport(child, named.imported, deps, nextResolving)
+      ? resolveLinkedExport(child, named.imported, deps, resolveSet)
       : resolveNonEsmExport(job, named.specifier, named.imported, deps);
   }
 
@@ -130,7 +135,7 @@ function resolveLinkedExport(
   for (const specifier of linked.starSpecifiers) {
     const child = linkedDependencyJob(job, specifier, deps);
     const resolution = child
-      ? resolveLinkedExport(child, name, deps, nextResolving)
+      ? resolveLinkedExport(child, name, deps, resolveSet)
       : resolveNonEsmExport(job, specifier, name, deps);
     if (resolution === AMBIGUOUS_EXPORT) return AMBIGUOUS_EXPORT;
     if (resolution === null) continue;
@@ -204,7 +209,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
       const child = linkedDependencyJob(job, requirement.specifier, deps);
       const dependency = preparedDependency(job, requirement.specifier);
       const resolution = child
-        ? resolveLinkedExport(child, requirement.imported, deps, new Set())
+        ? resolveLinkedExport(child, requirement.imported, deps)
         : resolveNonEsmExport(job, requirement.specifier, requirement.imported, deps);
       if (resolution === null || resolution === AMBIGUOUS_EXPORT) {
         throw linkedExportSyntaxError(
@@ -237,7 +242,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
       const child = linkedDependencyJob(job, reexport.specifier, deps);
       const dependency = preparedDependency(job, reexport.specifier);
       const resolution = child
-        ? resolveLinkedExport(child, reexport.imported, deps, new Set())
+        ? resolveLinkedExport(child, reexport.imported, deps)
         : resolveNonEsmExport(job, reexport.specifier, reexport.imported, deps);
       if (resolution === null || resolution === AMBIGUOUS_EXPORT) {
         throw linkedExportSyntaxError(
@@ -272,7 +277,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
 
     for (const name of candidates.get(job) ?? []) {
       if (linked.explicitNames.has(name)) continue;
-      const resolution = resolveLinkedExport(job, name, deps, new Set());
+      const resolution = resolveLinkedExport(job, name, deps);
       if (resolution === null) continue;
       Reflect.deleteProperty(job.record.slots, name);
       if (resolution === AMBIGUOUS_EXPORT) {
@@ -284,7 +289,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
       }
       const source = linked.starSpecifiers
         .map((specifier) => linkedDependencyJob(job, specifier, deps))
-        .find((child) => child && resolveLinkedExport(child, name, deps, new Set()) === resolution);
+        .find((child) => child && resolveLinkedExport(child, name, deps) === resolution);
       if (source) {
         Object.defineProperty(job.record.slots, name, {
           configurable: true,
