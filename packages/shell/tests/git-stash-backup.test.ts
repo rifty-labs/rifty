@@ -116,7 +116,7 @@ for (const kind of ['staged', 'worktree', 'dirty', 'untracked'])
       else r.write('b', 'mine\n');
       if (kind === 'staged' || kind === 'worktree') r.git('add', 'b');
     }, 'stash apply --quiet --index 0');
-    // Git 2.56 reserves status 1 for merge conflicts. Rifty follows Git 2.53.
+    // Here 1 also of git 2.56: a merge conflict. The rest: see `sameRefusal`.
     expect(pair.git.code).toBe(older || kind === 'worktree' ? 1 : 128);
     expect(pair.rifty).toEqual({ ...pair.git, code: 1 });
   });
@@ -138,6 +138,13 @@ it('two shells store at once without losing either entry or the previous stash',
   expect(lines.pop()).toBe(older);
   expect(lines.sort()).toEqual([one, two].sort());
 });
+
+/** Git 2.56 reserves status 1 for merge conflicts. Rifty follows Git 2.53. */
+const refusal = older ? 1 : 128;
+function sameRefusal({ git, rifty }: Awaited<ReturnType<typeof both>>) {
+  expect(git.code).toBe(refusal);
+  expect(rifty).toEqual({ ...git, code: 1 });
+}
 
 const lines = (kind: string): ((r: Repo) => void) => {
   const only = (r: Repo) =>
@@ -169,12 +176,12 @@ for (const kind of [
 ])
   it(`pop --index: ${kind}`, async () => {
     const pair = await both(lines(kind), 'stash pop --quiet --index 0');
-    expect(pair.rifty).toEqual(pair.git);
+    if (kind === 'the whole index restored') expect(pair.rifty).toEqual(pair.git);
+    else sameRefusal(pair);
   });
 
 it('apply of an unknown object id', async () => {
-  const pair = await both(() => {}, 'stash apply --quiet --index deadbeef');
-  expect(pair.rifty).toEqual(pair.git);
+  sameRefusal(await both(() => {}, 'stash apply --quiet --index deadbeef'));
 });
 
 const lose = (r: Repo, rev: string) => {
@@ -188,13 +195,13 @@ it('a staged version whose object is gone is no backup', async () => {
     lose(r, ':b');
   }, 'stash create');
   expect(pair.git.err).toContain('Cannot save the current index state');
-  expect(pair.rifty).toEqual(pair.git);
+  sameRefusal(pair);
   // Neither does pop put it into the index and forget the stash.
   const pop = await both((r) => {
     r.write('b', 'staged\n').git('add', 'b').write('b', 'work\n').git('stash', 'push');
     lose(r, 'stash^2:b');
   }, 'stash pop --index 0');
-  expect(pop.git.code).toBe(1);
+  expect(pop.git.code).toBe(refusal);
   expect(pop.rifty.code).not.toBe(0);
   for (const key of ['refs', 'index', 'files'] as const)
     expect(pop.rifty[key]).toEqual(pop.git[key]);
@@ -206,7 +213,7 @@ it('pop --index keeps the stash when the index names its lost object already', a
     r.write('b', 'staged\n').git('add', 'b');
     lose(r, ':b');
   }, 'stash pop --index 0');
-  expect(pop.git.code).toBe(1);
+  expect(pop.git.code).toBe(refusal);
   expect(pop.rifty.code).not.toBe(0);
   expect(pop.rifty.refs).toEqual(pop.git.refs);
 });
@@ -224,7 +231,9 @@ for (const [kind, save] of Object.entries({
       }, 'stash pop --quiet --index 0');
       // Git says «Already up to date.» of the worktree here, quiet or not.
       const out = pair.git.out.replace('Already up to date.\n', '');
-      expect(pair.rifty).toEqual({ ...pair.git, out });
+      const git = { ...pair.git, out };
+      if (edited) sameRefusal({ ...pair, git });
+      else expect(pair.rifty).toEqual(git);
     });
 
 it('drop removes a stash that nobody can read any more, and reads no index for it', async () => {
