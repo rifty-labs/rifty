@@ -1,5 +1,5 @@
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, session } from './_host-git.ts';
+import { Repo, base, older, session } from './_host-git.ts';
 
 beforeAll(() => {
   new Repo(base)
@@ -312,6 +312,13 @@ for (const form of ['-a', '-i ../a', '../a', '--amend --only'])
       'd',
     );
     expect(git.said[0]).toMatchObject({ code: 1, err: expect.stringContaining('second: 128') });
+    const said = git.said as { err: string }[];
+    if (older)
+      for (const line of said)
+        line.err = line.err.replace(
+          /repository, e\.g\.\n[\s\S]*?manually to continue\./,
+          'repository, or the lock file may be stale',
+        );
     expect(rifty).toEqual(git);
   });
 

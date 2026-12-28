@@ -12,15 +12,12 @@ import {
 const prefix = (repo: Repository) => `rifty:index:${JSON.stringify(repositoryName(repo))}:`;
 const main = 'index';
 export const alternate = /^next-index-[0-9a-f-]{36}\.lock$/;
+/** git 2.56.1's words; 2.53 has five lines that end with `remove the file manually`. */
 export class IndexLocked extends Error {
   constructor(path: string) {
     super(`Unable to create '${path}.lock': File exists.
 
-Another git process seems to be running in this repository, e.g.
-an editor opened by 'git commit'. Please make sure all processes
-are terminated then try again. If it still fails, a git process
-may have crashed in this repository earlier:
-remove the file manually to continue.`);
+Another git process seems to be running in this repository, or the lock file may be stale`);
   }
 }
 
