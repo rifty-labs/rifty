@@ -13,7 +13,8 @@ it('npm direct HTTP carries 15 concurrent bodies, metadata and tarball with and 
 
 it('npm drains its own queue onto the new listener after losing a pending connection', async () => {
   const { files } = npmDirect();
-  // Rebind the port while the first connect is pending. By number: `listen(0)` draws another (ADR-0671).
+  // Rebind the port while the first connect is pending: it goes out at the next tick, and before that it is
+  // the new server's. By number: `listen(0)` draws another (ADR-0671).
   const code = `
     const http = require('node:http');
     const { Agent } = require('@npmcli/agent');
@@ -21,11 +22,8 @@ it('npm drains its own queue onto the new listener after losing a pending connec
     const open = (name, on = 0) => http.createServer((q,r) => {
       hits.push(name + q.url);
       r.end(q.url);
-    }).listen(on, '127.0.0.1');
-    const original = open('old');
-    const port = original.address().port;
-    const agent = new Agent({maxSockets:1});
-    const call = path => new Promise(resolve => {
+    }).listen(on);
+    const call = (port, agent, path) => new Promise(resolve => {
       let result;
       const req = http.get({host:'127.0.0.1',port,path,agent}, r => {
         let body = '';
@@ -36,22 +34,31 @@ it('npm drains its own queue onto the new listener after losing a pending connec
       req.on('close', () => resolve(result));
     });
     (async () => {
-      const replies = Promise.all(['/first','/two','/three'].map(call));
-      await Promise.resolve();
-      original.close();
-      const replacement = open('new', port);
-      try {
-        console.log(replacement.address().port === port, (await replies).join(','), hits.join(','),
-          agent.totalSocketCount, Object.values(agent.requests).flat().length,
-          Object.values(agent.sockets).flat().length, Object.values(agent.freeSockets).flat().length);
-      } finally { agent.destroy(); replacement.close(); }
+      for (const later of [() => Promise.resolve(), () => new Promise(process.nextTick)]) {
+        const original = open('old');
+        const port = original.address().port;
+        const agent = new Agent({maxSockets:1});
+        const replies = Promise.all(['/first','/two','/three'].map(path => call(port, agent, path)));
+        await later();
+        original.close();
+        const replacement = open('new', port);
+        try {
+          console.log(replacement.address().port === port, (await replies).join(','), hits.splice(0).join(','),
+            agent.totalSocketCount, Object.values(agent.requests).flat().length,
+            Object.values(agent.sockets).flat().length, Object.values(agent.freeSockets).flat().length);
+        } finally { agent.destroy(); replacement.close(); }
+      }
     })();
   `;
   const program = { kind: 'http' as const, code, setup: { files }, drainCapMs: 20_000 };
-  expect((await runInRifty(program)).trim()).toBe(
-    'true ECONNRESET,/two,/three new/two,new/three 0 0 0 0',
-  );
-});
+  const node = await runInNode(program, { timeoutMs: 30_000 });
+  expect(node.trim().split('\n')).toEqual([
+    'true /first,/two,/three new/first,new/two,new/three 1 0 0 1',
+    'true ECONNRESET,/two,/three new/two,new/three 1 0 0 1',
+  ]);
+  // No free socket is kept: docs/backlog/net/http-client-socket-reuse.md.
+  expect(await runInRifty(program)).toBe(node.replaceAll('1 0 0 1', '0 0 0 0'));
+}, 60_000);
 
 it('a direct refusal survives immediate server shutdown and the default npm agent still connects', async () => {
   const { files } = npmDirect();

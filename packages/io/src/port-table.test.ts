@@ -4,11 +4,13 @@ import { Worker } from 'node:worker_threads';
 import { afterEach, expect, it } from 'vitest';
 import {
   type PortTable,
+  bindReadsBytes,
   createPortTable,
   endRun,
   inheritPortTable,
   leavePort,
   ownsPort,
+  portBind,
   portOwner,
   portTableForWorker,
   takePort,
@@ -60,6 +62,37 @@ it('tells which run has a port, while that one lives', () => {
   endRun(a.run);
   expect([portOwner(80), as(a, () => ownsPort(80))]).toEqual([0, false]);
   expect(as(undefined, () => [portOwner(80), ownsPort(80)])).toEqual([0, true]); // No table.
+});
+
+it('a port that a client connects from is taken, and nobody answers there', () => {
+  createPortTable();
+  const a = start();
+  const b = start();
+  expect(as(a, () => takePort(80, 'client'))).toBe(true);
+  expect([portOwner(80), as(a, () => ownsPort(80))]).toEqual([0, false]);
+  expect([as(a, () => takePort(80)), as(b, () => takePort(80, 'client'))]).toEqual([false, false]);
+  as(a, () => leavePort(80)); // As a server: it has none here.
+  expect(as(b, () => takePort(80))).toBe(false);
+  as(a, () => leavePort(80, true));
+  expect(as(b, () => takePort(80, 'client'))).toBe(true);
+  endRun(b.run);
+  expect(as(a, () => takePort(80))).toBe(true);
+});
+
+it('tells one `listen` of a run from the next, and whether its server reads bytes', () => {
+  createPortTable();
+  const a = start();
+  as(a, () => takePort(80));
+  const first = portBind(80);
+  expect(portBind(80)).toBe(first);
+  as(a, () => leavePort(80));
+  expect(portBind(80)).toBe(0);
+  as(a, () => takePort(80, 'bytes'));
+  expect(portBind(80)).not.toBe(first);
+  expect([bindReadsBytes(first), bindReadsBytes(portBind(80))]).toEqual([false, true]);
+  expect(portOwner(80)).toBe(a.run);
+  endRun(a.run);
+  expect(portBind(80)).toBe(0);
 });
 
 it('is marked dead once, by whoever knows first', () => {
