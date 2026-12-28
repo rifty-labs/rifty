@@ -2,7 +2,8 @@
  * TypeScript modules as a file a program's first use reads (ADR-0640): `entry` and what it imports, by
  * the pinned esbuild, names kept, as a script over `host` and `module`. `host` names what it shares
  * with the bundle, by the module each is imported from; `globals`, the built-ins it takes from there
- * too: a program may have replaced its own before the file is read. Beside it `asset-url.ts`, its URL.
+ * too: a program may have replaced its own before the file is read; `copies`, stateless modules of other
+ * directories it carries itself, so the bundle's start does not. Beside it `asset-url.ts`, its URL.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -22,7 +23,15 @@ const fromHost = (host) => ({
 });
 
 /** `entry` as the body of a function over `host` and `module`. */
-export async function hostScript({ name, entry, exported, host, sourceURL, globals = [] }) {
+export async function hostScript({
+  name,
+  entry,
+  exported,
+  host,
+  sourceURL,
+  globals = [],
+  copies = [],
+}) {
   const source = fileURLToPath(new URL(`../../packages/runtime-js/src/${entry}`, import.meta.url));
   const directory = dirname(source);
   const { outputFiles, metafile } = await build({
@@ -48,7 +57,7 @@ export async function hostScript({ name, entry, exported, host, sourceURL, globa
     plugins: [fromHost(host)],
   });
   const outside = Object.keys(metafile.inputs).filter(
-    (path) => !path.startsWith('host:') && dirname(path) !== '.',
+    (path) => !path.startsWith('host:') && dirname(path) !== '.' && !copies.includes(path),
   );
   if (outside.length > 0)
     throw new Error(`${name} would carry a second copy of ${outside.join(', ')}: add to HOST`);

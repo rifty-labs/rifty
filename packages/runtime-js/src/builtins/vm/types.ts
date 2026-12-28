@@ -35,6 +35,8 @@ export interface CompiledScript {
 /** The `host` engine, which also compiles functions outside any context. */
 export interface HostVmEngine extends VmEngine {
   createGlobal(codeGeneration?: ContextCodeGeneration): ContextObject;
+  /** `vm.Module` and its two kinds, which `--experimental-vm-modules` gives `node:vm`. */
+  modules(contextEngine: () => VmEngine): Readonly<Record<string, unknown>>;
   /** `vm.compileFunction`, its arguments' checks included; `mainLoader`: `USE_MAIN_CONTEXT_DEFAULT_LOADER`; `caller`: whose callers a `SyntaxError`'s stack starts at. */
   compileFunction(
     code: unknown,

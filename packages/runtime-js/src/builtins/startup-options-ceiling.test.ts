@@ -191,8 +191,8 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     await withParentProcess(async (parent) => {
       const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
       // What only a whole process takes hides nothing after it.
-      parent.env.NODE_OPTIONS = '--use-system-ca --experimental-vm-modules';
-      const line = ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented\n'];
+      parent.env.NODE_OPTIONS = '--use-system-ca --experimental-shadow-realm';
+      const line = ['rifty: --experimental-shadow-realm: ShadowRealm is not implemented\n'];
       await workerError(() => new Worker('/worker.cjs', { env: { ...parent.env } }));
       expect(told.mock.calls.map(([text]) => text)).toEqual(line);
       await workerError(() => new Worker('/worker.cjs'));

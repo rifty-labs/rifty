@@ -16,7 +16,7 @@ export interface NodeStartupOptions {
   readonly conditions: readonly string[];
   /** `--experimental-import-meta-resolve`: `import.meta.resolve` honours its parent. */
   readonly importMetaResolve: boolean;
-  /** `--experimental-vm-modules`: `import()` in `node:vm` code calls its `importModuleDynamically`. */
+  /** `--experimental-vm-modules`: `vm.Module`, and `import()` in `node:vm` code calls its `importModuleDynamically`. */
   readonly vmModules: boolean;
   /** `--enable-source-maps`: `process.sourceMapsEnabled` at the start. */
   readonly sourceMaps: boolean;
@@ -65,6 +65,7 @@ const NONE = compile(new Map());
 export function installNodeStartupOptions(values: NodeCommandLine['values']): void {
   Object.defineProperty(realmRecord, RECORD, { value: compile(values), configurable: true });
   forgetBuiltin('cluster');
+  forgetBuiltin('vm');
 }
 
 /** This realm's startup options; none outside a started Node program. */

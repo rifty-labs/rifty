@@ -36,7 +36,6 @@ export interface NodeOption {
  * fails where the program asks for it, a limit rifty does not hold.
  */
 const RUNS_WITHOUT: Readonly<Record<string, string>> = {
-  'vm.SourceTextModule is not implemented': 'experimental-vm-modules',
   'gc is not defined': 'expose-gc',
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
@@ -84,7 +83,7 @@ const NAMES: Record<NodeOptionType, string> = {
   bool: `tls-max-v1.3 use-env-proxy experimental-addon-modules trace-env allow-addons.
     trace-promises force-context-aware. disable-sigusr1. allow-wasi. trace-tls permission
     allow-inspector. preserve-symlinks-main allow-child-process. allow-worker.
-    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types*
+    experimental-vm-modules* inspect-brk report-on-signal inspect-wait experimental-transform-types*
     track-heap-objects. enable-source-maps* test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof

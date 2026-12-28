@@ -59,10 +59,7 @@ export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map
     'node --enable-source-maps --cpu-prof --cpu-prof-dir=prof app.js',
     ['rifty: --cpu-prof: no profile is written yet'],
   ],
-  [
-    'NODE_OPTIONS=--experimental-vm-modules node app.js',
-    ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented'],
-  ],
+  ['NODE_OPTIONS=--experimental-vm-modules node app.js', []],
   ['node --expose-gc app.js', ['rifty: --expose-gc: gc is not defined']],
   // A process's own setting is not the next one's: on no-COI both run in one realm.
   [

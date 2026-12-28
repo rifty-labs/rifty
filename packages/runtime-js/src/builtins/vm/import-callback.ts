@@ -8,6 +8,7 @@ import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
 import { readActiveNodeProcess } from '../process-bootstrap-identity.ts';
 import { isModuleNamespaceObject } from '../util-types.ts';
+import { moduleWraps } from './module-wrap.ts';
 import type { CompiledScript } from './types.ts';
 
 const CallbackMissing = nodeError(
@@ -20,7 +21,7 @@ const CallbackMissingFlag = nodeError(
   'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG',
   () => 'A dynamic import callback was invoked without --experimental-vm-modules',
 );
-const NotModule = nodeError(
+export const NotModule = nodeError(
   Error,
   'ERR_VM_MODULE_NOT_MODULE',
   () => 'Provided module is not an instance of Module',
@@ -28,22 +29,30 @@ const NotModule = nodeError(
 
 export type Importer = (specifier: unknown, options?: unknown) => Promise<unknown>;
 
-const warned = new WeakSet<object>();
+const warned = new Map<string, WeakSet<object>>();
+/** Node's warning on a feature's first use, once a program. */
+export function warnExperimental(feature: string): void {
+  const process = programProcess();
+  const programs = warned.get(feature) ?? new WeakSet();
+  if (programs.has(process)) return;
+  warned.set(feature, programs.add(process));
+  process.emitWarning(
+    `${feature} is an experimental feature and might change at any time`,
+    'ExperimentalWarning',
+  );
+}
 
-/** The program's own `import()`, from the script's file, or its working directory where that names none. */
-function mainImporter(filename = ''): Importer {
-  const process = (readActiveNodeProcess() ?? globalThis.process) as {
+const programProcess = () =>
+  (readActiveNodeProcess() ?? globalThis.process) as {
     cwd(): string;
     emitWarning(text: string, type: string): void;
   };
+
+/** The program's own `import()`, from the script's file, or its working directory where that names none. */
+function mainImporter(filename = ''): Importer {
+  const process = programProcess();
   return async (specifier, options) => {
-    if (!warned.has(process)) {
-      warned.add(process);
-      process.emitWarning(
-        'vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time',
-        'ExperimentalWarning',
-      );
-    }
+    warnExperimental('vm.USE_MAIN_CONTEXT_DEFAULT_LOADER');
     const from = readRuntimeGlobal('importFrom');
     if (from && filename.startsWith('/')) return from(filename)(specifier, options);
     if (from && filename.startsWith('file:'))
@@ -68,8 +77,10 @@ export function importer(script: CompiledScript | undefined): Importer {
     if (!nodeStartupOptions().vmModules) throw new CallbackMissingFlag();
     const args = [name, script?.referrer, attributes, 'evaluation'];
     const module: unknown = await Reflect.apply(callback, undefined, args);
-    // Node's other answer, a `vm.Module`, no program can have here.
-    if (!isModuleNamespaceObject(module)) throw new NotModule();
-    return module;
+    if (isModuleNamespaceObject(module)) return module;
+    if (!moduleWraps.has(module as object)) throw new NotModule();
+    const made = module as { status: string; error: unknown; namespace: object };
+    if (made.status === 'errored') throw made.error;
+    return made.namespace;
   };
 }

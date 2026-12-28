@@ -19,7 +19,7 @@ interface FunctionArguments {
 
 const { validateString, validateObject, validateBoolean, validateStringArray } = validators;
 
-function validateInt32(value: unknown, name: string): asserts value is number {
+export function validateInt32(value: unknown, name: string): asserts value is number {
   if (typeof value !== 'number') throw new ERR_INVALID_ARG_TYPE(name, 'number', value);
   if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
   if (value !== (value | 0)) throw outOfRange(name, '>= -2147483648 && <= 2147483647', value);

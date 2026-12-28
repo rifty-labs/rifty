@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { asyncContext, noteBuiltInPrototype } from '@riftydev/io/internal';
-import { parse } from 'acorn';
+import { Parser, getLineInfo, parse, tokTypes, tokenizer } from 'acorn';
 import {
   addMessageRewrite,
   restoreMessage,
@@ -13,13 +13,20 @@ import {
   setSourceColumn,
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
-import { outOfRange } from '../../internal/node-received.ts';
+import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
 import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { URLConstructor, fileURLToPathPosix } from '../../internal/posix-file-url.ts';
 import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { readRuntimeGlobal } from '../../internal/worker-globals.ts';
+import { markOf } from '../../module-loader/async-context-rewrite.ts';
+import { transformEsm } from '../../module-loader/esm-ast.ts';
+import { evaluateAsyncJob, instantiateAsyncGraph } from '../../module-loader/esm-job-evaluation.ts';
+import { linkPreparedGraph } from '../../module-loader/esm-job-linker.ts';
+import { createEsmJob } from '../../module-loader/esm-job-state.ts';
+import { collectRoutingEdits } from '../../module-loader/function-construct-sites.ts';
 import { dynamicImportAttributes } from '../../module-loader/import-attributes.ts';
+import { createModuleRecord } from '../../module-loader/registry.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { readActiveNodeProcess } from '../process-bootstrap-identity.ts';
@@ -35,7 +42,11 @@ const host = {
   NotImplementedError,
   asyncContext,
   noteBuiltInPrototype,
+  Parser,
+  getLineInfo,
   parse,
+  tokTypes,
+  tokenizer,
   HostFunction,
   addMessageRewrite,
   restoreMessage,
@@ -45,6 +56,7 @@ const host = {
   ERR_INVALID_ARG_TYPE,
   validators,
   outOfRange,
+  invalidArgValue,
   nodeStartupOptions,
   readRuntimeGlobal,
   URLConstructor,
@@ -55,6 +67,15 @@ const host = {
   runtimeProxy,
   installedProxyIdentity,
   rewriteScript,
+  // `vm.Module` over the loader's own graph.
+  markOf,
+  transformEsm,
+  collectRoutingEdits,
+  createModuleRecord,
+  createEsmJob,
+  linkPreparedGraph,
+  instantiateAsyncGraph,
+  evaluateAsyncJob,
   maskContextText,
   maskSource,
   unmaskSource,
@@ -79,6 +100,7 @@ export const scopeEngine: HostVmEngine = {
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
   createGlobal: (codeGeneration) => engine().createGlobal(codeGeneration),
   run: (script, context) => engine().run(script, context),
+  modules: (contextEngine) => engine().modules(contextEngine),
   compileFunction: (...args) => engine().compileFunction(...args),
   disposeContext: (context) => loaded?.disposeContext(context),
 };

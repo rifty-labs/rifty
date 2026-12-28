@@ -22,7 +22,7 @@ fork/Worker compiler of ADR-0449 (three flags, all else a named gap) and the sh 
    supports: honoured, accepted without effect (engine tuning, caches, a browser's own TLS store), gap.
    A gap stops the program only where running on would change its result without a word (`--import`,
    `--lite-mode`; `--inspect-brk` waits in Node). A missing diagnostic (`--enable-source-maps`,
-   `--inspect`, `--cpu-prof`), a feature whose own use fails (`--experimental-vm-modules`) and a limit
+   `--inspect`, `--cpu-prof`), a feature whose own use fails (`--expose-gc`) and a limit
    rifty does not hold (`--max-http-header-size`) are named once on stderr and the program runs: `NODE_OPTIONS=--enable-source-maps node dist/server.js` and
    `NODE_OPTIONS=--experimental-vm-modules jest` are ordinary lines.
    `node-command-line.test.ts` compares it with live Node.

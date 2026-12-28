@@ -123,9 +123,7 @@ it('runs without what no program loses silently, and says which option asked for
     '--cpu-prof: no profile is written yet',
     '--trace-gc: nothing is traced yet',
   ]);
-  expect(undelivered([], '--experimental-vm-modules')).toEqual([
-    '--experimental-vm-modules: vm.SourceTextModule is not implemented',
-  ]);
+  expect(undelivered([], '--experimental-vm-modules')).toEqual([]);
   expect(undelivered(['--expose_gc'])).toEqual(['--expose-gc: gc is not defined']);
   // Taking one back leaves another that misses the same.
   expect(undelivered(['--trace-exit', '--trace-gc-verbose', '--no-trace-exit'])).toEqual([
@@ -154,6 +152,6 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered(['--enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
   // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(74);
+  expect(missing).toHaveLength(73);
   for (const option of missing) expect(option.support).toBe('gap');
 });

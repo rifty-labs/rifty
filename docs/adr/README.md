@@ -168,6 +168,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0692 | Brotli of node:zlib is Node's own codec, in a file the first stream reads |
 | 0701 | A poll of fs.watch asks how often the store was written |
 | 0730 | @parcel/watcher gets rifty's own binding over the poll of fs.watch |
+| 0735 | Modules of node:vm run on the loader's own graph |
 
 ### runtime-wasi
 

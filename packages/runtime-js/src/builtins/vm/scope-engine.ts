@@ -31,6 +31,8 @@ import {
 import { checkSyntax, unknownSyntax } from './context-syntax.ts';
 import { IMPORT, PREFIX, originalMessage, originalText } from './context-text.ts';
 import { type Importer, importer } from './import-callback.ts';
+import { type ModuleSource, moduleSource } from './module-source.ts';
+import { type CompileModule, moduleClasses } from './modules.ts';
 import { RUNNER_NAMES, ScopeContext, UNINITIALISED, helperSource } from './scope-context.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
 import type {
@@ -52,7 +54,11 @@ interface Compiled {
   readonly columns: Columns;
   readonly code: string;
   readonly run: (...args: unknown[]) => unknown;
+  readonly module: ModuleSource | undefined;
 }
+
+/** What the text of a script is: `code` itself, the body of a function of these parameters, an ES module. */
+type Shape = readonly string[] | 'module' | undefined;
 
 addMessageRewrite(originalMessage);
 
@@ -134,21 +140,23 @@ function newContext(sandbox?: object, codeGeneration?: ContextCodeGeneration): S
 const PARAMETERS = Object.values(RUNNER_NAMES).join();
 const SCOPE = `${PREFIX}w`;
 
-/** `params`: `code` is the body of a function, the value of the script. */
-function compile(
-  code: string,
-  script: CompiledScript | undefined,
-  params?: readonly string[],
-): Compiled {
-  const head = params ? functionHead(params) : '';
-  const { source: text, shifts, mark } = rewriteScript(params ? `${head}${code}\n})` : code, true);
+/** With a `shape` the value of the script is a function. */
+function compile(code: string, script: CompiledScript | undefined, shape?: Shape): Compiled {
+  const module = shape === 'module' ? moduleSource(code, true) : undefined;
+  const params = module ? undefined : (shape as readonly string[] | undefined);
+  const head = module?.head ?? (params ? functionHead(params) : '');
+  const {
+    source: text,
+    shifts,
+    mark,
+  } = module ?? rewriteScript(params ? `${head}${code}\n})` : code, true);
   let source: ContextSource;
   try {
-    if (params) source = rewriteContextFunction(text, mark);
+    if (shape) source = rewriteContextFunction(text, mark);
     else source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
   } catch (error) {
     // `compileFunction` asks the engine itself.
-    throw params ? error : unknownSyntax(code, error, script);
+    throw shape ? error : unknownSyntax(code, error, script);
   }
   const columns = { text: code, edits: source.columns, shifts: Int32Array.from(shifts) };
   const url = script && placed(columns, script, head.length);
@@ -160,6 +168,7 @@ function compile(
   return {
     source,
     columns,
+    module,
     code: url === undefined ? source.code : `${source.code}\n//# sourceURL=${url}`,
     run: new HostFunction(
       SCOPE,
@@ -180,15 +189,11 @@ const memo = new Map<string, Map<string, Compiled>>();
 const MEMO_LIMIT = 16 << 20;
 let memoSize = 0;
 
-function compiled(
-  code: string,
-  script: CompiledScript | 'eval',
-  params?: readonly string[],
-): Compiled {
+function compiled(code: string, script: CompiledScript | 'eval', shape?: Shape): Compiled {
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${shape ? `(${shape})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {
@@ -196,7 +201,7 @@ function compiled(
     memo.set(code, known);
     return hit;
   }
-  const made = compile(code, script === 'eval' ? undefined : script, params);
+  const made = compile(code, script === 'eval' ? undefined : script, shape);
   if (known) known.set(key, made);
   else memo.set(code, new Map([[key, made]]));
   memoSize += weight(code);
@@ -251,6 +256,26 @@ function compileInMain(
   return mainFunction(source, url, importModule, columns);
 }
 
+/** Without a `context` the module runs in the program's own global scope. */
+const compileModule: CompileModule = (script, context) => {
+  maskContextText(originalText);
+  const importModule = importer(script);
+  if (context) {
+    const made = compiled(script.code, script, 'module');
+    const make = execute(made, contextOf(context), false, importModule) as () => unknown;
+    return { source: made.module as ModuleSource, importModule, make };
+  }
+  const source = moduleSource(script.code, false);
+  const columns = {
+    text: script.code,
+    edits: new Int32Array(),
+    shifts: Int32Array.from(source.shifts),
+  };
+  const url = placed(columns, script, source.head.length, MAIN_HEAD_LENGTH);
+  const make = mainFunction(source.source, url, importModule, columns);
+  return { source, importModule, make };
+};
+
 export const scopeEngine: HostVmEngine = {
   name: 'host',
   checkSyntax(script) {
@@ -288,6 +313,7 @@ export const scopeEngine: HostVmEngine = {
       throw unknownBody(code, params, error, script, caller);
     }
   },
+  modules: (contextEngine) => moduleClasses(contextEngine, compileModule),
   disposeContext(context) {
     contexts.delete(context);
   },

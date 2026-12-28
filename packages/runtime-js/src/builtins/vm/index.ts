@@ -14,6 +14,7 @@ import {
   setScriptFrames,
 } from '../../internal/error-stack-hook.ts';
 import { invalidArgValue, outOfRange } from '../../internal/node-received.ts';
+import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../../internal/node-validators.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
@@ -386,5 +387,9 @@ const vmModule = {
   runInNewContext,
   runInThisContext,
 };
+
+/** `node:vm` of a program: its flag decides, before its code runs, whether there are modules. */
+export const vmBuiltin = (): object =>
+  nodeStartupOptions().vmModules ? { ...vmModule, ...scopeEngine.modules(selectEngine) } : vmModule;
 
 export default vmModule;

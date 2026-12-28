@@ -79,10 +79,8 @@ export default {
   },
   code: `${RUN_NODE}
 (async () => {
-  // rifty also says there that it has no \`vm.SourceTextModule\`.
-  const show = (text) => clean(text).replace(/^rifty: --experimental-vm-modules: .*\\n/m, '');
-  await run(['main.cjs'], { show });
-  await run(['--experimental-vm-modules', 'main.cjs'], { show });
+  await run(['main.cjs']);
+  await run(['--experimental-vm-modules', 'main.cjs']);
 })();
 `,
 } satisfies ParityCase;

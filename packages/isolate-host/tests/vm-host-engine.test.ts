@@ -11,6 +11,11 @@ describe('vm, host engine: the isolate equals node -e', () => {
     ['vm/host-async-context', asyncContext],
     ['vm/host-frames', frames],
     ['vm/host-live-context', liveContext],
+    // No command line reaches a guest, so nor does `--experimental-vm-modules`.
+    [
+      'vm.Module',
+      { code: "console.log(Object.keys(require('vm')).filter((name) => /Module/.test(name)))" },
+    ],
   ])('%s', { timeout: 60_000 }, async (_name, { code }) => {
     const node = await nodeEval(code);
     const guest = await runCode(code);

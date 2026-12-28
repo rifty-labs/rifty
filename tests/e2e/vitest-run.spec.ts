@@ -355,22 +355,18 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       expect(result.output).not.toMatch(/Tests\s+2 passed/u);
     }
 
-    for (const environment of ['jsdom', 'happy-dom']) {
-      const dom = await run(page, `vitest run --environment=${environment}`, 180_000);
-      expect(dom.exitCode, dom.output).toBe(0);
-      expect(dom.output).toMatch(/Tests\s+2 passed/u);
+    for (const option of [
+      '--environment=jsdom',
+      '--environment=happy-dom',
+      '--pool=vmThreads',
+      '--pool=vmForks',
+    ]) {
+      const delivered = await run(page, `vitest run ${option}`, 180_000);
+      expect(delivered.exitCode, delivered.output).toBe(0);
+      expect(delivered.output).toMatch(/Tests\s+2 passed/u);
+      expect(delivered.output).not.toContain('rifty:');
     }
     await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
-    await expectCeiling(
-      'vitest run --pool=vmThreads',
-      'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
-      'TypeError: SourceTextModule is not a constructor',
-    );
-    await expectCeiling(
-      'vitest run --pool=vmForks',
-      'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
-      'TypeError: SourceTextModule is not a constructor',
-    );
 
     const browserConfig = writeFile('vitest.config.ts', [
       "import { defineConfig } from 'vitest/config';",
