@@ -1,0 +1,1 @@
+- ES modules that export many imported names look each up once when preparing their bindings.
