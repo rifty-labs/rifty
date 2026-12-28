@@ -20,6 +20,9 @@ binding is in place, `require('unrs-resolver')` works.
 A project without packages gets a `node_modules` with the record and `.package-lock.json`; npm 11.21.3
 makes none.
 
+Closed (2026-12-28, PR 1866): `chmod` of the record, so `chmod -R u+w .` works after an install. It
+changes no byte of the record and keeps the install trusted. Write, rename, copy, remove and utimes stay EPERM.
+
 ## Next
 
 Either the record lives outside the tree, or a program does not see it. The guard's reason stays: a
