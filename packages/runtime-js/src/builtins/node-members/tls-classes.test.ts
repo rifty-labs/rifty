@@ -1,9 +1,10 @@
-import { Duplex, loadBuiltin } from '@riftydev/io';
+import { Duplex, loadBuiltin, registerHttpTls } from '@riftydev/io';
 import { expect, it } from 'vitest';
 import '../index.ts';
 
-const { TLSSocket } = loadBuiltin('tls') as unknown as {
+const { TLSSocket, createSecureContext } = loadBuiltin('tls') as unknown as {
   TLSSocket: new (socket: unknown, options?: object) => Duplex;
+  createSecureContext: (options?: object) => object;
 };
 
 it('the server side of a STARTTLS refuses by name and closes the socket under it', async () => {
@@ -14,4 +15,13 @@ it('the server side of a STARTTLS refuses by name and closes the socket under it
   expect(error).toMatchObject({ feature: 'tls.TLSSocket.isServer' });
   await closed;
   expect(under.destroyed).toBe(true);
+});
+
+it('createSecureContext asks the check of a net registered after the file was read', () => {
+  expect(() => createSecureContext()).toThrow('tls.createSecureContext');
+  const asked: object[] = [];
+  registerHttpTls(Object, (options) => asked.push(options));
+  const options = {};
+  expect(createSecureContext(options)).toHaveProperty('context');
+  expect(asked).toEqual([options]);
 });

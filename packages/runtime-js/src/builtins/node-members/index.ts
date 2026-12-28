@@ -21,13 +21,10 @@ import type { members as contents } from './members.ts';
 export const host: Record<string, unknown> = {
   NO_OWN_TLS,
   NotImplementedError,
-  // Net's, as `netHandles`; the file reads it as it opens.
-  get checkSecureContext() {
-    return checkSecureContext;
-  },
   deferTick,
   loadBuiltin,
-  // `netHandles` is bound as `node:net` is registered.
+  // Net's, bound as it is registered: a program may have opened the file before.
+  checkSecureContext: (options: Record<string, unknown>) => checkSecureContext(options),
   netHandles: () => netHandles(),
   primordials,
   loopTime,

@@ -10,6 +10,7 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import { NotImplementedError } from './errors.ts';
 import type { HttpParserFile, HttpParserHost } from './http-parser-file.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
@@ -143,10 +144,12 @@ export const NO_OWN_TLS =
 
 export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
 /** Throws what Node's `tls.createSecureContext` does of its options. */
-export let checkSecureContext: ((options: Record<string, unknown>) => void) | undefined;
+export let checkSecureContext = (_options: Record<string, unknown>): void => {
+  throw new NotImplementedError('tls.createSecureContext');
+};
 export function registerHttpTls(
   connect: NonNullable<typeof connectHttpTls>,
-  check: NonNullable<typeof checkSecureContext>,
+  check: typeof checkSecureContext,
 ): void {
   connectHttpTls = connect;
   checkSecureContext = check;

@@ -117,10 +117,6 @@ export function createTlsClasses(): Record<string, unknown> {
     });
   }
 
-  const check = (options: Record<string, unknown>): void => {
-    if (!checkSecureContext) throw new NotImplementedError('tls.createSecureContext');
-    checkSecureContext(options);
-  };
   /** Holds nothing of its options: a connection it is given to refuses by name. */
   function SecureContext(
     this: unknown,
@@ -129,14 +125,14 @@ export function createTlsClasses(): Record<string, unknown> {
     minVersion?: unknown,
     maxVersion?: unknown,
   ): unknown {
-    check({ secureProtocol, secureOptions, minVersion, maxVersion });
+    checkSecureContext({ secureProtocol, secureOptions, minVersion, maxVersion });
     const self = this instanceof SecureContext ? this : Object.create(SecureContext.prototype);
     return Object.assign(self, { context: nativeContext() });
   }
   function createSecureContext(options?: unknown): unknown {
     if (options && (typeof options !== 'object' || Array.isArray(options)))
       throw new ERR_INVALID_ARG_TYPE('options', 'object', options);
-    check((options || {}) as Record<string, unknown>);
+    checkSecureContext((options || {}) as Record<string, unknown>);
     return Object.assign(Object.create(SecureContext.prototype), { context: nativeContext() });
   }
 
