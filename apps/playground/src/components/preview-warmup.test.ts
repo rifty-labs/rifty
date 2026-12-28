@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runPreviewWarmup } from './preview-warmup.ts';
+import { type PreviewWarmupHooks, runPreviewWarmup } from './preview-warmup.ts';
 
 const CFG = {
   warmupTimeoutMs: 90_000,
@@ -131,6 +131,18 @@ describe('runPreviewWarmup', () => {
       const result = runPreviewWarmup(slowServer(5_000), CFG, () => true);
       await vi.advanceTimersByTimeAsync(110_000);
       await expect(result).resolves.toBe('live');
+    });
+
+    it('one that refuses at once for an hour, then needs a second, gets it', async () => {
+      const back = CFG.warmupTimeoutMs + 3_600_000;
+      const slow: PreviewWarmupHooks = slowServer(1_000);
+      const start = Date.now();
+      const probe = vi.fn(async (signal: AbortSignal) =>
+        Date.now() - start < back ? false : slow.probe(signal),
+      );
+      const result = runPreviewWarmup({ ...slow, probe }, CFG, () => true);
+      await vi.advanceTimersByTimeAsync(back + 10_000);
+      await expect(Promise.race([result, 'still waits'])).resolves.toBe('live');
     });
 
     it('a silent one gets ever fewer probes', async () => {

@@ -62,9 +62,6 @@ export async function runPreviewWarmup(
       late = true;
       hooks.late('unreachable');
     }
-    // An abort does not reach the server: it answers a probe given up too. So one that takes longer
-    // than the cap gets its time, and one that is silent does not gather probes without end.
-    if (late) capMs *= 2;
     // ONE wake arm per iteration, shared by the probe race AND the interval
     // sleep below — two arms would leave a gap (probe settled, sleep not yet
     // awaited) where an announce resolves an abandoned promise and is lost.
@@ -79,6 +76,9 @@ export async function runPreviewWarmup(
     } finally {
       clearTimeout(cap);
     }
+    // Out of time. An abort does not reach the server: it answers a probe given up too. So one that
+    // takes longer than the cap gets its time, and a silent one does not gather probes without end.
+    if (late && ac.signal.aborted) capMs *= 2;
     if (raced === WAKE) ac.abort();
     if (!isAlive()) return 'cancelled';
     if (raced === true) break;
