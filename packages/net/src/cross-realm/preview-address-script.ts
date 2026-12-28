@@ -231,7 +231,7 @@ return made;
 attempt(() => { owner[name] = ours; });
 if (win !== window) on('pagehide', (e) => { if (!e.persisted && owner[name] === ours) Object.defineProperty(owner, name, was); });
 };
-wrap(win, 'open', (_, url, name) => { if (url) { const to = resolve(url, doc); add(() => to, doc).name = name; } }, (made) => { if (isBlank(made)) watch(made); });
+wrap(win, 'open', (_, url, name) => { if (url) { const to = resolve(url, doc); add(() => to, doc).name = typeof name === 'number' ? '' + name : name; } }, (made) => { if (isBlank(made)) watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, listenAll);
