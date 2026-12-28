@@ -17,6 +17,10 @@ directory>` and moves every entry of the `node_modules` made there. npm leaves
 (the guard keeps a program from writing a record), the tool prints "Failed to move" and goes on: the
 binding is in place, `require('unrs-resolver')` works.
 
+Removal is no longer part of it: `unlink`/`rm` of the record, or of a tree holding it, revokes the
+claim and succeeds as on Node (ADR-0261 correction 2026-12-28). Left: the record is seen, and it
+cannot be moved or copied.
+
 A project without packages gets a `node_modules` with the record and `.package-lock.json`; npm 11.21.3
 makes none.
 

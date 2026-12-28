@@ -73,6 +73,13 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   overwrite, copy to, rename to/from, or change it. External exact-path
   mutations fail before apply with a deterministic `EPERM`-class error; they
   never report success after silently dropping a requested file operation.
+
+  > Corrected (2026-12-28): a program's removal of the claim (`unlink`/`rm` of
+  > it, or a recursive `rm` of a tree holding it) is allowed: it is that root's
+  > revocation, proven durable before the removal applies (COI: the guarded
+  > mutation's FIFO slot; no-COI: `InstallClaimFs`, ordered on the replica). A
+  > missing claim answers ENOENT, as Node. Create, overwrite, write, copy to,
+  > rename to/from stay `EPERM`. Page HostCommit removal stays `EPERM`.
 - The shared owner mutation seam owns one recursive ingress policy. It plans
   the actual source-to-target mapping before mutation and covers Shell,
   runtime `fs.*`, page VFS/HostCommit, git worktree writes, project operations,
@@ -102,6 +109,11 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
 - Ancestor deletion/reset remains supported: the authority durably revokes
   affected claims before real mutation. Direct access to the reserved file is
   not a Node-parity surface; real Node does not create this Rifty metadata.
+
+  > Corrected (2026-12-28): narrowed. A program's removal of the reserved file
+  > is a Node-parity surface: a rimraf walk, `npm ci`'s per-entry removal and
+  > `fs.rm` of `node_modules` leave the tree Node leaves, and the root is not
+  > trusted after. Its other direct access stays outside parity.
 - Project Save/export and dependency-snapshot bake exclude claims at every
   depth. Archive/snapshot consumers validate the complete mapping before any
   write and reject claim-bearing ingress; dependency-snapshot rejection falls
@@ -276,3 +288,5 @@ This supersedes ADR-0194 only for its learned-pin 30-minute hard-TTL clause.
 ## Corrections (active)
 
 2026-09-10 — ADR-0415 supersedes only the reach/saved-open clauses named there; other decisions remain active.
+
+2026-12-28 — a program's removal of a claim is its durable revocation (inline corrections under Non-transferable reserved metadata).
