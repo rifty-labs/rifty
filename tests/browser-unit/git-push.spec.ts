@@ -4,7 +4,17 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  writeOwnerFile,
+} from './fixtures.ts';
 import { GIT_TEST, gitServer } from './git-server.ts';
 
 // Readings: git 2.53.0 on Linux, 2026-12-24, against the same repository.
@@ -65,6 +75,91 @@ test('git push from the terminal to a real git server', async ({ page }) => {
     expect(refused.exit).toBe(1);
     expect(refused.out).toContain(' ! [rejected]        main -> main (fetch first)\nerror: failed');
     expect(host('rev-parse', 'main')).toBe(theirs);
+  } finally {
+    await closeOwner(page);
+    server.close();
+    rmSync(projects, { recursive: true, force: true });
+  }
+});
+
+test('Husky pre-push runs npm test before any objects leave the Workbench', async ({ page }) => {
+  test.setTimeout(180_000);
+  const projects = mkdtempSync(join(tmpdir(), 'rifty-husky-push-'));
+  const up = join(projects, 'up.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', up]);
+  execFileSync('git', ['-C', up, 'config', 'http.receivepack', 'true']);
+  const refs = () =>
+    execFileSync('git', ['-C', up, 'for-each-ref', '--format=%(refname) %(objectname)'], {
+      encoding: 'utf8',
+    });
+  const server = gitServer(projects);
+  const requests: string[] = [];
+  server.on('request', (req) => {
+    if (req.method !== 'OPTIONS') requests.push(req.method!);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `https://git.test:${(server.address() as AddressInfo).port}/up.git`;
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'husky-push',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    npmImageUrl: '/assets/npm.bin',
+  });
+  const run = async (line: string) => {
+    const { exit, out } = await execLine(page, line);
+    return { exit, out: out.replaceAll('\r\n', '\n') };
+  };
+  try {
+    const files = {
+      ...registryLockFile('package-lock.json', 'bu-child-sync'),
+      'package.json': JSON.stringify({
+        name: 'bu-child-sync',
+        private: true,
+        scripts: { test: 'node test.cjs' },
+        dependencies: { husky: '9.1.7', shelljs: '0.10.0' },
+      }),
+      '.npmrc': 'update-notifier=false\naudit=false\nprogress=false\n',
+      'test.cjs': `const {execFileSync}=require('node:child_process');
+execFileSync('git',['config','test.nested','yes']);
+console.log('checked '+execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim());
+if(require('node:fs').existsSync('reject'))process.exitCode=3;`,
+    };
+    for (const [path, text] of Object.entries(files))
+      await writeOwnerFile(page, `/scratch/${path}`, text);
+    const setup = await run(
+      `npm install --ignore-scripts && git remote add origin ${url} && git add package.json && git commit -qm first && node_modules/.bin/husky && touch reject`,
+    );
+    expect(setup.exit, setup.out).toBe(0);
+    const head = (await run('git rev-parse HEAD')).out.trim();
+    const hook = (s: string) => writeOwnerFile(page, '/scratch/.husky/pre-push', s);
+    await hook('echo "$1 $2"\ncat\nnpm test\n');
+    const rejected = await run('git push -u origin main');
+    expect(rejected.exit, rejected.out).toBe(1);
+    expect(rejected.out).toContain(
+      `origin ${url}\nrefs/heads/main ${head} refs/heads/main ${'0'.repeat(40)}\n`,
+    );
+    expect(rejected.out).toContain(`checked ${head}`);
+    expect(rejected.out).toContain('husky - pre-push script failed (code 3)');
+    expect(requests).toEqual(['GET']);
+    expect(refs()).toBe('');
+    await hook('echo holding\nsleep 30\n');
+    const stopped = await execLineKeys(page, 'git push origin main', [
+      { after: 'holding', key: '\x03' },
+    ]);
+    expect(stopped.exit, stopped.out).toEqual({ code: null, signal: 'SIGINT' });
+    expect(refs()).toBe('');
+    expect(requests).toEqual(['GET', 'GET']);
+    await hook('npm test\n');
+    const sent = await run('rm reject && git push -u origin main');
+    expect(sent.exit, sent.out).toBe(0);
+    expect(sent.out).toContain(`checked ${head}`);
+    expect(refs()).toBe(`refs/heads/main ${head}\n`);
+    expect((await run('git config test.nested')).out).toBe('yes\n');
   } finally {
     await closeOwner(page);
     server.close();
