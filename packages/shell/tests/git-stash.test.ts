@@ -125,8 +125,8 @@ it('unsupported options fail before consuming a stash or resetting an edit', asy
   write('last', 'local');
   const before = await run('stash', 'list');
   for (const args of [
-    ['apply', '--index'],
-    ['pop', '--index'],
+    ['apply', '--unknown'],
+    ['drop', '--index'],
     ['push', '--include-untracked'],
     ['push', 'last'],
   ]) {
