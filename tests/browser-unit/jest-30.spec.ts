@@ -33,6 +33,8 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
   expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
 });
 
+type Workbench = typeof import('./fixtures/sealed-playground-workbench.ts');
+
 /** One pair of a module and its test: which of them ran is all a list of files decides. */
 const pair = (name: string) => ({
   [`${name}.js`]: 'module.exports = 1;\n',
@@ -95,9 +97,7 @@ function watchInNode(cwd: string): Promise<{ exit: unknown; text: string }> {
 const watchInWorkbench = (page: Page): Promise<{ exit: unknown; text: string }> =>
   page.evaluate(
     async ({ url, line, written }) => {
-      const { currentProject } = (await import(url)) as typeof import(
-        './fixtures/sealed-playground-workbench.ts',
-      );
+      const { currentProject } = (await import(url)) as Workbench;
       const { files, terminals } = currentProject();
       const terminal = terminals.open();
       let text = '';
