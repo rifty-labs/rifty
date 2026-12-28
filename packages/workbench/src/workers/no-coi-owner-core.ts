@@ -103,11 +103,11 @@ function fetchProgram(): void {
   // module too, or the first child waits for the network; if it fails, that child reports it.
   const fetched = Promise.all([
     composition.program(),
-    composition.childEntry().catch(() => {}),
+    composition.childEntry().catch(() => null),
   ]).then(
     ([module, child]) => {
       // Both realms' parts against the list, before anything installs: a mismatch fails every program.
-      const found = module.check(composition.capabilities, module.list, child || undefined);
+      const found = module.check(composition.capabilities, module.list, child);
       if (found) throw mismatch(...found);
       return module;
     },

@@ -80,47 +80,50 @@ const says = (part: { readonly absent?: true } | undefined) => (part ? (part.abs
 
 type Mismatch = [capability: string, listed: boolean, realm: string, lists: Lists];
 
+/** What a realm's field lists for a capability; `from`: the field, where a group is the capability's too. */
+type Field = [capability: string, lists: Lists, from?: string];
+
 /** One realm: each group and each field on its own, so a field never answers for a missing group. */
 function disagrees(
   capabilities: readonly string[],
   realm: string,
   parts: Partial<NoCoiOwnerProgramList | NoCoiChildComposition>,
-  fields: [string, Lists][],
+  fields: Field[],
 ): Mismatch | undefined {
   const groups = new Map<string, Lists>(GROUPS.map((id) => [id, 0]));
   for (const group of parts.builtins ?? [])
-    if (group.capability)
+    if (group?.capability)
       groups.set(group.capability, ((groups.get(group.capability) ?? 0) | says(group)) as Lists);
   fields.push(['fetch', says(parts.fetch)], ['shell', says(parts.installShell)]);
-  for (const [id, lists] of [...groups, ...fields]) {
+  for (const [id, lists, from] of [...groups, ...fields] as Field[]) {
     const listed = capabilities.includes(id);
-    if (lists !== (listed ? 2 : 1)) return [id, listed, realm, lists];
+    if (lists !== (listed ? 2 : 1)) return [id, listed, from ? `${realm}'s ${from}` : realm, lists];
   }
 }
 
 /** Net's fields have no absence of their own: `undefined` is it, and net's group refuses by name. */
-const net = (part: unknown): [string, Lists] => ['net', part ? 2 : 1];
+const net = (from: string, part: unknown): Field => ['net', part ? 2 : 1, from];
 
 /**
  * At landing, before anything installs (ADR-0622): the program's and the child's parts against the
  * owner's capabilities, the part where listed, the absence where not. The first that disagrees, for the
- * owner to name. No `child`: its module did not load, which a child reports itself. What a JS host's
+ * owner to name. `child` `null`: its module did not load, which a child reports itself. What a JS host's
  * module leaves out reads as nothing listed.
  */
 export function check(
   capabilities: readonly string[] | undefined,
   list: NoCoiOwnerProgramList | undefined,
-  child: { readonly composition?: NoCoiChildComposition } | undefined,
+  child: { readonly composition?: NoCoiChildComposition } | null | undefined,
 ): Mismatch | undefined {
   const ids = capabilities ?? [];
   const program = list ?? ({} as Partial<NoCoiOwnerProgramList>);
-  const found = disagrees(ids, 'the program module', program, [net(program.net)]);
-  if (found || !child) return found;
-  const parts = child.composition ?? ({} as Partial<NoCoiChildComposition>);
+  const found = disagrees(ids, 'the program module', program, [net('net', program.net)]);
+  if (found || child === null) return found;
+  const parts = child?.composition ?? ({} as Partial<NoCoiChildComposition>);
   return disagrees(ids, 'the child module', parts, [
-    net(parts.installRegistry),
-    net(parts.portsHoldLoop),
-    net(parts.watchPorts),
+    net('installRegistry', parts.installRegistry),
+    net('portsHoldLoop', parts.portsHoldLoop),
+    net('watchPorts', parts.watchPorts),
     ['native-twins', says(parts.prepareTwins)],
   ]);
 }

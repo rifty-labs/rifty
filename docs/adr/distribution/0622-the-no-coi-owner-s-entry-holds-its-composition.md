@@ -307,7 +307,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   owner's `install`, `projectCommand`, `opfs` and of net's fields, whose refusal is somebody else's;
   of `fetch`, `installShell`, `twins`, `prepareTwins` it is nothing listed, since their absence is
   what refuses by name. Each field stated, so a part left out is a compile error where TypeScript
-  sees it; a JS host's that disagrees with the list, or lists nothing, is a named `TypeError`. Two moments, one implementation each, no new request, `import()` or await:
+  sees it; a JS host's part that disagrees with the list, or is not there, is a named `TypeError`
+  (its `program` must hand a program module: without the core's `check` nothing checks). Two moments,
+  one implementation each, no new request, `import()` or await:
   - before ready (`compositionError`, the owner's start graph): the requires table — `net` needs
     `fetch` (net's http is built on Node's fetch classes), `fetch` needs `web-streams` (its bodies),
     `git` needs `shell` (a shell command), and `shell` "in this build includes" `git` only until the
@@ -319,14 +321,15 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   - at landing (the program core's `check`, in the `Promise.all` that already holds the program
     module and the child's): the program's groups, `installShell`, `net`, `fetch`, and the child's
     groups, `installShell`, `fetch`, net's three, `prepareTwins`, against the list, each group and
-    each field on its own (a field never answers for a missing group); an id the realm
-    has no part for (`git`, `npm-install`, `opfs` in both, `native-twins` in the program) is not
-    checked there. A mismatch fails every program (`runBin`, `project.run`, `eval`) with the same
-    named `TypeError`; base file ops still work. Checked is the module `childEntry` loads: one
-    without a `composition` is named, one that did not load is not checked (the child that needs it
-    reports it), and a Worker entry that starts its child realm with another module is not seen. The program module now exports its `list` beside the
-    core's `install` and `check` (re-exported: the check's code is in the runner chunk, the owner only
-    formats its result with `mismatch`); the child module its `composition` beside `startNoCoiChild()`.
+    each field on its own (a field never answers for a missing group; net's are named, `the child
+    module's watchPorts`); an id the realm has no part for (`git`, `npm-install`, `opfs` in both,
+    `native-twins` in the program) is not checked there. A mismatch fails every program (`runBin`,
+    `startBin`, `project.run`, `eval`) with the same named `TypeError`; base file ops still work.
+    Checked is the module `childEntry` loads: one without a `composition` is named, one that did not
+    load is not checked (the child that needs it reports it), and a Worker entry that starts its child
+    realm with another module is not seen. The program module now exports its `list` beside the core's
+    `install` and `check` (the check's code is in the runner chunk, the owner only formats its result
+    with `mismatch`); the child module its `composition` beside `startNoCoiChild()`.
   The declared list stays (manager, 2026-12-28): 10 of the 14 ids have no owner part to derive them
   from. Fixtures: the set states its list (`['child-process', 'worker-threads']` + `zlib` or not, +
   `shell`, `git` with the project command), its shell's and twins' absences tagged; the base
@@ -336,9 +339,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   net while its child had none, now has none either, so its owner line reads `http.STATUS_CODES` as
   net's absence (the closed way in, "owner with net, child without", is a landing row). A stock
   child's `twin.prepare` beside a set owner without twins is closed the same way (landing row).
-  Rows: `tests/no-coi/no-coi-composition-checks.spec.ts`, `no-coi-program-core.test.ts`. Not here: the list in the ready message,
-  `capabilityReport` / `checkSandboxSupport` following it, any public name; an unknown id in a JS
-  host's list is not refused. Stock, bench `--runs 0` (6b65f4ab06 → cd80ad534f, both
+  Rows: `tests/no-coi/no-coi-composition-checks.spec.ts`, `no-coi-program-core.test.ts`. Not here:
+  the list in the ready message, `capabilityReport` / `checkSandboxSupport` following it, any public
+  name; an unknown id in a JS host's list is not refused. Stock, bench `--runs 0` (6b65f4ab06 → cd80ad534f, both
   routes, memory and OPFS): same files and names at every stage (22 / 51, install 68 / child 21), npm
   requests 0 / 167, start set +1096 B min / +426 gzip (the requires table and the owner-part check
   +806, the stock list +156, the owner's call +134), until built +2006 / +853 (the landing check

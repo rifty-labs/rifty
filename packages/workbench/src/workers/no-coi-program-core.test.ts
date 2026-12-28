@@ -73,14 +73,27 @@ describe('the program and child modules against the capabilities (ADR-0622)', ()
     );
   });
 
-  it.each([
-    ['program', { net: undefined }, {}],
-    ['child', {}, { installRegistry: undefined }],
-    ['child', {}, { portsHoldLoop: undefined }],
-    ['child', {}, { watchPorts: undefined }],
-  ])("each of net's fields is read: %s %o %o", (realm, program, child) => {
-    expect(landed(STOCK, program, child)).toBe(
-      `capability 'net' is in the composition, but the ${realm} module lists its absence: add its part`,
+  it.each(
+    list.builtins.flatMap(({ capability }) => (capability ? [capability as NoCoiCapability] : [])),
+  )('a group left out is named: %s', (id) => {
+    const why = `capability '${id}' is in the composition, but the`;
+    expect(landed(STOCK, noGroup(id))).toBe(`${why} program module ${NEITHER}: add its part`);
+    expect(landed(STOCK, {}, noGroup(id))).toBe(`${why} child module ${NEITHER}: add its part`);
+    // As a JS host's group read off a module that has no such export.
+    const hole = groups((group) => [group.capability === id ? (undefined as never) : group]);
+    expect(landed(STOCK, hole)).toBe(`${why} program module ${NEITHER}: add its part`);
+  });
+
+  it("each of net's fields is read, and named: its group agrees, so the realm does list the part", () => {
+    const why = "capability 'net' is in the composition, but the";
+    const absent = 'lists its absence: add its part';
+    expect(landed(STOCK, { net: undefined })).toBe(`${why} program module's net ${absent}`);
+    for (const field of ['installRegistry', 'portsHoldLoop', 'watchPorts'])
+      expect(landed(STOCK, {}, { [field]: undefined })).toBe(
+        `${why} child module's ${field} ${absent}`,
+      );
+    expect(landed(without('net'), absence('net', netAbsent))).toBe(
+      "capability 'net' is not in the composition, but the program module's net lists its part: add it to the composition",
     );
   });
 
@@ -100,7 +113,8 @@ describe('the program and child modules against the capabilities (ADR-0622)', ()
   it('a module without its export is named, a child module that did not load is not checked', () => {
     expect(check(STOCK, list, {})).toEqual(['child-process', true, 'the child module', 0]);
     expect(check(STOCK, undefined, {})).toEqual(['child-process', true, 'the program module', 0]);
-    expect(check(STOCK, list, undefined)).toBeUndefined();
+    expect(check(STOCK, list, undefined)).toEqual(check(STOCK, list, {}));
+    expect(check(STOCK, list, null)).toBeUndefined();
   });
 
   it('a part beside its absence, and a group of no listed capability', () => {

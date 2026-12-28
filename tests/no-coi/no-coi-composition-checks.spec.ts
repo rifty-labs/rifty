@@ -80,6 +80,15 @@ async function landed(page: Page, name: string) {
         const again = await sandbox.toolchain
           .runBin({ cwd: '/app', binPath: '/app/node_modules/.bin/one', args: [] })
           .then(({ exitCode }: { exitCode: number }) => ({ exitCode }), failure);
+        // Its refusal leaves the Worker open, as a program that did not load does.
+        const startBin = await sandbox.toolchain
+          .startBin({
+            cwd: '/app',
+            binPath: '/app/node_modules/.bin/one',
+            args: [],
+            port: 5173,
+          })
+          .then(() => 'started', failure);
         const command = await sandbox.project({ root: '/app' }).run('node one.cjs').completion;
         const evaluated = await sandbox.runtime.eval('1 + 1');
         // Base file ops.
@@ -92,6 +101,7 @@ async function landed(page: Page, name: string) {
         return {
           runBin,
           again,
+          startBin,
           command: { status: command.status, error: command.error && failure(command.error) },
           evaluated: { ok: evaluated.ok, error: evaluated.ok ? undefined : evaluated.error },
           kept,
@@ -112,7 +122,7 @@ for (const [name, message] of [
     mismatch('zlib', true, 'the child module', 'neither its part nor its absence', 'its part'),
   ],
   [
-    'child-no-composition',
+    'child-not-returned',
     mismatch(
       'child-process',
       true,
@@ -144,6 +154,7 @@ for (const [name, message] of [
     expect(result, JSON.stringify(result)).toMatchObject({
       runBin: error,
       again: error,
+      startBin: error,
       command: { status: 'failed', error },
       evaluated: { ok: false, error: { name: 'TypeError', message } },
       kept: 'kept',
