@@ -269,7 +269,7 @@ const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? te
 /** `loadedBy`: by {@link memo}, the file `require`'s short way loaded for a request. */
 export function createHookedLoading(
   seams: HookedLoadingSeams,
-  loadedBy: Map<string, string>,
+  loadedBy: Pick<Map<string, string>, 'get' | 'delete'>,
 ): HookedLoading {
   const { vfs, resolver, typeScript } = seams;
   const hooks = new ModuleHookChains();
