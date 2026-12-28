@@ -1,0 +1,1 @@
+- `http://[::]:<port>`, `[::ffff:0.0.0.0]` and `localhost.` reach the project's server, from a program and from a page in the preview (its `WebSocket`, links, forms and redirects); they asked the machine the browser runs on. A refused connection names the address asked for (`0.0.0.0`, `127.0.0.2`, `::`), not `127.0.0.1`.

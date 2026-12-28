@@ -16,8 +16,10 @@ flattened to an object, a server process's death unseen.
 ## Decision
 
 1. **One exchange.** `exchangeWithPort` (net) serves `http.request` and `fetch`: the registry, a
-   sibling realm, `ECONNREFUSED`. Every spelling of loopback (`localhost`, `127.0.0.0/8`,
-   `0.0.0.0`, `::1`, mapped IPv4) names the project; `*.localhost` does not. `fetch` gets it through io's seam
+   sibling realm, `ECONNREFUSED`. Every spelling of loopback (`localhost`, `localhost.`, `127.0.0.0/8`,
+   `0.0.0.0`, `::1`, `::`, mapped IPv4) names the project: one expression in io, `loopbackHost`, which the
+   script of a preview page takes too. `*.localhost` does not: it is the one name by which a program
+   reaches the user's machine, and Node's own answer to it depends on the machine's resolver. `fetch` gets it through io's seam
    (`registerHttpExchange`): runtime-js imports no net, and an entry without net names the
    capability (ADR-0622).
 2. **undici's algorithm, not ours.** Generated beside the class graph (ADR-0541), over its

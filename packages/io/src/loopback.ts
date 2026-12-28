@@ -2,27 +2,18 @@
  * A guest's loopback is the project's port registry (ADR-0180). net owns it and `node:http`'s
  * transport; Node's fetch (runtime-js, which cannot import net) sends through what net registers here.
  */
+import { loopbackHost } from './loopback-host.ts';
+import { isIPv6 } from './util/ip-address.ts';
 
-const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
+// Before a program replaces it.
+const { URL } = globalThis;
 
-// Whole 127.0.0.0/8 block is loopback (Node connects any 127.x.y.z locally).
+/** Of a host as a program wrote it: IPv6 has many spellings, with brackets or without. */
 export function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  if (LOOPBACK_HOSTS.has(lower)) return true;
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice('::ffff:'.length);
-    if (/^127(\.\d{1,3}){3}$/.test(mapped)) return true;
-    const parts = mapped.split(':');
-    if (parts.length === 2) {
-      const hi = Number.parseInt(parts[0] ?? '', 16);
-      const lo = Number.parseInt(parts[1] ?? '', 16);
-      if (Number.isInteger(hi) && Number.isInteger(lo)) {
-        const firstOctet = (hi >> 8) & 0xff;
-        return firstOctet === 127;
-      }
-    }
-  }
-  return /^127(\.\d{1,3}){3}$/.test(lower);
+  const literal = hostname.replace(/^\[(.*)\]$/, '$1');
+  // No URL has a zone.
+  const host = isIPv6(literal) ? new URL(`http://[${literal.split('%')[0]}]`).hostname : hostname;
+  return loopbackHost.test(host);
 }
 
 /** `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. */

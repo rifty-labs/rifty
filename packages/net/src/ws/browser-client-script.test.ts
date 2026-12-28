@@ -943,28 +943,33 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('bridges the full loopback family like the http server predicate (127/8, [::1], 0.0.0.0)', async () => {
+  it('bridges every host that is the project itself, by the rule of a request (loopbackHost)', async () => {
     const { win, restore } = installWindow({
       hostname: 'rifty.example',
       pathname: '/preview/9044/',
     });
     const peer = ackingPeer(9054);
+    const urls = [
+      'localhost',
+      'localhost.',
+      '127.0.0.5',
+      '0.0.0.0',
+      '[::1]',
+      '[::]',
+      '[::ffff:0:0]',
+    ].map((host) => `ws://${host}:9054/a`);
 
     try {
       const script = webSocketBridgeClientScript({ previewPort: 9044 });
       expect(() => new Function(script)()).not.toThrow();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
 
-      for (const url of ['ws://127.0.0.5:9054/a', 'ws://[::1]:9054/b', 'ws://0.0.0.0:9054/c']) {
+      for (const url of urls) {
         const ws = new BrowserWebSocket(url);
         await expect(openOrClose(ws), url).resolves.toBe('open');
         ws.close();
       }
-      expect(peer.opens.map((f) => f.url)).toEqual([
-        'ws://127.0.0.5:9054/a',
-        'ws://[::1]:9054/b',
-        'ws://0.0.0.0:9054/c',
-      ]);
+      expect(peer.opens.map((f) => f.url)).toEqual(urls);
     } finally {
       peer.close();
       restore();

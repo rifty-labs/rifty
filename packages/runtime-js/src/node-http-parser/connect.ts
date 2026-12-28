@@ -268,7 +268,7 @@ export function createConnect({
   const connect: HttpParserFile['connect'] = (given, asks, tls, peerOf, askLookup, dial) => {
     const socket = given as Socket;
     const options = asks as Options;
-    const { lookup } = options;
+    const { family, lookup } = options;
     try {
       peerOf(options, !!tls);
     } catch (error) {
@@ -416,9 +416,11 @@ export function createConnect({
     if (version || typeof lookup !== 'function') {
       // The page resolves names.
       nextTick(() => {
-        const address = host === 'localhost' ? '127.0.0.1' : host;
-        if (host !== address && socket.connecting) socket.emit('lookup', null, address, 4, host);
-        go(address, version || 4);
+        const own = !version && isLoopbackHost(host);
+        const kind = version || (own && (family === 6 || family === 'IPv6') ? 6 : 4);
+        const address = own ? (kind === 6 ? '::1' : '127.0.0.1') : host;
+        if (own && socket.connecting) socket.emit('lookup', null, address, kind, host);
+        go(address, kind);
       });
       return;
     }

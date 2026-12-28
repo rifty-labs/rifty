@@ -14,7 +14,7 @@ Beside Node 24.16.0, `http` and `net` alike:
 
 | Server | Client | Node | rifty |
 |---|---|---|---|
-| `listen(0, '127.0.0.1')` | `::1`, or `localhost` with `family: 6` | `ECONNREFUSED` | connects |
+| `listen(0, '127.0.0.1')` | `::1`, `::`, or `localhost` with `family: 6` | `ECONNREFUSED` | connects |
 | `listen(0, '::1')` | `127.0.0.1`, or `localhost` with `family: 4` | `ECONNREFUSED` | connects |
 
 A port has one owner whatever its host: the registry and the port table (ADR-0671) key by port and keep

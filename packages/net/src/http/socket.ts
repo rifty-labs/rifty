@@ -45,7 +45,7 @@ import {
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
-import { askPort, portAnswers } from './exchange.ts';
+import { askPort, loopbackAddress, portAnswers } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -401,20 +401,20 @@ export class Socket extends ClientSocket {
    */
   #dialPort(peer: Peer): void {
     const { port, url } = peer;
-    let { address } = peer;
+    let { address, asked } = peer;
     const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
-      const reset = connectError('ECONNRESET', -104, address, port);
+      const reset = connectError('ECONNRESET', -104, asked, port);
       const bytes = pipe && !this.used && this.#readsBytes !== false;
       const same = this.#server
         ? localServer(port) === this.#server
         : !hasPortTable() || portBind(port) === this.#holder;
-      if (!this.#server && !this.#holder) this.destroy(connRefusedError(address, port));
+      if (!this.#server && !this.#holder) this.destroy(connRefusedError(asked, port));
       else if (!same) this.destroy(reset);
       else if (this.destroyed && !bytes) return;
       else if (!this.#place(address, port))
-        this.destroy(connectError('EADDRNOTAVAIL', -99, address, port));
+        this.destroy(connectError('EADDRNOTAVAIL', -99, asked, port));
       else {
         const { local } = this.#ends as SocketEnds;
         const connection = connectionName();
@@ -468,11 +468,12 @@ export class Socket extends ClientSocket {
       resolve = done;
     });
     const found = (at: string): void => {
-      if (submitted) return void this.destroy(connectError('EALREADY', -114, address, port));
+      if (submitted) return void this.destroy(connectError('EALREADY', -114, asked, port));
       this.#asks = false;
       this.#hold();
-      address = at;
-      this.#peer = { ...peer, address };
+      asked = at;
+      address = /^[0:.]+$/.test(at) ? loopbackAddress(at) : at; // Of no machine: the kernel's own.
+      this.#peer = { ...peer, address, asked };
       submit();
       loopTask(go);
       resolve();
@@ -501,7 +502,7 @@ export class Socket extends ClientSocket {
 
   /** Where the `ClientRequest` that took it goes. */
   route() {
-    const { address, port } = this.#peer as Peer;
+    const { asked: address, port } = this.#peer as Peer;
     if (!this.#server) return { kind: 'refused' as const, address, port };
     if (registrations.get(port) !== this.#server) return;
     return { kind: 'local' as const, port };
@@ -734,9 +735,9 @@ export class Socket extends ClientSocket {
           authority: url,
           send: (request) => this.#send(peer, request),
           upgrade: async (asked) => {
-            const { address, port } = peer;
-            if (kind === 'loopback') await this.#still(port);
-            return openUpgrade(kind === 'loopback' ? port : undefined, { ...asked, address });
+            if (kind === 'loopback') await this.#still(peer.port);
+            const port = kind === 'loopback' ? peer.port : undefined;
+            return openUpgrade(port, { ...asked, address: peer.asked });
           },
           lost: (error) => lost(kind, error),
           refusal: (feature) => refusal(peer, feature),
@@ -764,20 +765,20 @@ export class Socket extends ClientSocket {
     if (!same) throw connResetException('socket hang up');
   }
 
-  async #send({ address, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
+  async #send({ asked, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
     const { method, path, signal } = request;
     if (kind === 'loopback') {
-      const asked = {
+      const sent = {
         ...request,
         url: path.startsWith('/') ? url.origin + path : url.href,
         target: path,
       };
       if (this.#server) {
-        this.#asked = asked;
-        return askHandler(this.#server.handler, asked);
+        this.#asked = sent;
+        return askHandler(this.#server.handler, sent);
       }
       await this.#still(port);
-      return askPort(port, address, asked, () => this.#refed);
+      return askPort(port, asked, sent, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
     const headers = request.headers as [string, string][];

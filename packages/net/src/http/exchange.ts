@@ -3,6 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
@@ -25,10 +26,16 @@ import { fetchHttp } from './registry-route.ts';
 // one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
 export const CROSS_REALM_PROBE_MS = 500;
 
-/** The address of a loopback host; `family`: the one its name is looked up to. */
+/** The address of a loopback host; `family`: the one a name is looked up to. */
 export function loopbackAddress(hostname: string, family?: unknown): string {
-  const six = hostname.includes(':') || (hostname === 'localhost' && dnsFamily(family) === 6);
+  const six = hostname.includes(':') || (dnsFamily(family) === 6 && !isIP(hostname));
   return six ? '::1' : '127.0.0.1';
+}
+
+/** The one a refusal names: as it was asked for, `::` too. */
+export function askedAddress(host: string, family?: unknown): string {
+  const literal = host.replace(/^\[|\]$/g, '');
+  return isIP(literal) ? literal : loopbackAddress(host, family);
 }
 
 /** `claimWon`, and its server is bound: that takes a tick. */
@@ -73,7 +80,7 @@ export const exchangeHttp: HttpExchange = async (request) => {
   const { url, method, headers, body, signal } = request;
   const target = new URL(url);
   if (isLoopbackUrl(target))
-    return exchangeWithPort(Number(target.port || 80), loopbackAddress(target.hostname), request);
+    return exchangeWithPort(Number(target.port || 80), askedAddress(target.hostname), request);
   const response = await fetchHttp(url, {
     method,
     headers: headers as [string, string][],
