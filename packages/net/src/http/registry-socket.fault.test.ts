@@ -162,13 +162,13 @@ it('the end of an incomplete request cannot dispatch', async () => {
   expect(hits).toHaveLength(before);
 });
 
-it('a ClientRequest cannot adopt a standalone socket', async () => {
+it('a ClientRequest over a standalone socket needs the parser file', async () => {
   const before = hits.length;
   const socket = open();
   const closed = new Promise((resolve) => socket.once('close', resolve));
   const request = https.get({ host, port: 443, createConnection: () => socket });
   const refused = new Promise((resolve) => request.once('error', resolve));
-  expect(await refused).toMatchObject({ feature: 'tls.connect' });
+  expect(await refused).toMatchObject({ feature: 'http.HTTPParser' });
   expect(await closed).toBe(false);
   expect(hits).toHaveLength(before);
 });

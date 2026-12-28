@@ -1,4 +1,4 @@
-import { enqueueMicrotask } from '@riftydev/io/internal';
+import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -326,9 +326,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         } catch (error) {
           // Only this process's terminal is control flow. Guest errors can have any shape.
           if (life.terminal !== null && life.terminal === error) return;
-          const outcome = dispatchUncaughtException(error, 'uncaughtException', childProcess, true);
-          if (outcome.kind === 'unhandled') terminateFatal(error, childProcess);
-          if (outcome.kind === 'no-process') throw error;
+          runReport(() => {
+            const outcome = dispatchUncaughtException(
+              error,
+              'uncaughtException',
+              childProcess,
+              true,
+            );
+            if (outcome.kind === 'unhandled') terminateFatal(error, childProcess);
+            if (outcome.kind === 'no-process') throw error;
+          });
         } finally {
           lifecycleWake();
         }

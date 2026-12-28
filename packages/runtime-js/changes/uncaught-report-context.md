@@ -1,0 +1,1 @@
+- `AsyncLocalStorage`: `uncaughtException`, `uncaughtExceptionMonitor`, `setUncaughtExceptionCaptureCallback` and a fatal error's `'exit'` listeners read the store of the callback that threw (a timer, an immediate, a microtask, an `fs`, `crypto`, stream or `http` callback), as in Node. It was `undefined`: an error tracker such as Sentry lost the request's scope.

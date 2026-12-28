@@ -10,6 +10,9 @@ code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtim
 
 ## Context
 
+Since ADR-0675 and ADR-0703 no program's global has `addEventListener` or `onerror`, as in Node: choice (a) below holds
+for every realm but a page and a sandbox without `toolchain`.
+
 PR #421 external review, round 4: observed by the review, not reproduced here
 (no browser run in this capture). Below is code reading of
 `event-loop-keepalive.ts` with the ADR-0445 2026-11-23 rollback applied (the

@@ -1,4 +1,5 @@
-import { Duplex, NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import type { Duplex as DuplexClass } from '@riftydev/io';
 
 /** Node's internal class of a stream under TLS; http2-wrapper (got) takes it off a socket's handle as it loads. */
 class JSStreamSocket {
@@ -43,9 +44,9 @@ const REFUSED = [
 /**
  * `tls.TLSSocket` constructs over a stream, as code reading its handle at load needs. A browser
  * realm has no TLS of its own: reading, writing or waiting for the handshake refuses by name.
- * Built when the module is first asked for: a host may bind its stream classes after this file.
  */
 export function createTlsClasses(): Record<string, unknown> {
+  const { Duplex } = loadBuiltin('stream') as unknown as { Duplex: typeof DuplexClass };
   class TLSSocket extends Duplex {
     readonly encrypted = true;
     readonly authorized = false;

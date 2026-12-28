@@ -42,7 +42,13 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    `QueuedRequest`).
 5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
    async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
-   as in Node.
+   as in Node. Where programs run one after another in one realm (no-COI) the wrappers end with the program, and
+   these slots are again what they were at its start (`captureAsyncContext`; Corrections, 2026-12-27); after one
+   that is locked the Worker is replaced, and a wrapper locked in place serves the rest of the shell line. Two programs never overlap there: a pipeline's stages run one after another,
+   `&` is refused, `xargs` runs one, an npm script runs inside its line or in a child Worker. What an ended program
+   still has pending in the browser (`AbortSignal.timeout`) runs on beside the next
+   (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`). Code of `runtime.eval` lives
+   beside programs, so after an eval the wrappers stay on for the realm's life.
 6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's
    text in the generated `node:events` set (ADR-0580), over an `async_context_frame` binding that
    reads and writes the cell.
@@ -71,6 +77,7 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | a server's `'close'` | the last exchange to end, or the caller of `close()` when no connection is open; nobody while one is: an answer being written or just given, an upgraded socket, one of a raw `net.Server` | none |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
 | a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
+| an uncaught error: `uncaughtException`, its monitor, a capture callback, the report, a fatal's `'exit'` | the innermost callback rifty called that the error left (`runInFrame`): its report runs in that frame (`runReport`), nothing else does. A callback run for a caller that may catch (Node's `runInAsyncScope`: a queued request given its socket) is that caller's throw. Forgotten when the error is caught, the next callback starts or the job ends (2026-12-27) | a program that made a domain: no store. An unhandled rejection: no store. A callback that called `enterWith` itself: what it entered, where Node takes that back first (`queueMicrotask`, an `http` response) |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
@@ -126,3 +133,11 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
 - Guard: parity `async_hooks/*`, `http/async-local-storage*`; unit `async-context-rewrite.test.ts`; opt-in
   `integration/async-context-rewrite` (random programs and test262, with and without the rewrite);
   Chromium `e2e/async-local-storage`, `no-coi/no-coi-async-local-storage`.
+
+## Corrections
+
+- 2026-12-27 — §5: before, the first `AsyncLocalStorage` of a no-COI program cost its Worker: the wrapper of
+  `queueMicrotask`, no own name of the global then, was a slot that could not go. Since ADR-0703 §4 it can, so the
+  Worker stays and the wrappers are taken off. Measured in Chromium 148, a program after one with a store against the same
+  in a realm without: left on, `then` +60 %, `for await` over an async generator +65 %, `await` +20–40 %; taken off, `then`
+  the same, `await` +7 %, the generator loop +24 % (13 ns a step). `no-coi-shared-realm.spec.ts`.

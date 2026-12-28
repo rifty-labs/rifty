@@ -127,6 +127,7 @@ const SCRIPTS = [
   'node-comparisons.js',
   'node-domain.js',
   'node-glob.js',
+  'node-members.js',
   'node-sockets.js',
   'vm-engine.js',
   'module-hooks.js',

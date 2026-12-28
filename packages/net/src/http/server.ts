@@ -36,7 +36,7 @@ import {
   servedRequests,
 } from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import { invalidArgType, outOfRange } from './client-headers.ts';
+import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
 import {
   IncomingMessage,
@@ -77,17 +77,6 @@ const OPTIONS: readonly (readonly [name: string, check: (value: unknown, name: s
     ['joinDuplicateHeaders', assertBoolean],
     ['rejectNonStandardBodyWrites', assertBoolean],
   ];
-
-function assertCount(value: unknown, name: string): void {
-  if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
-  if (!Number.isInteger(value)) throw outOfRange(name, 'an integer', value);
-  if (value < 0 || value > Number.MAX_SAFE_INTEGER)
-    throw outOfRange(name, `>= 0 && <= ${Number.MAX_SAFE_INTEGER}`, value);
-}
-
-function assertBoolean(value: unknown, name: string): void {
-  if (typeof value !== 'boolean') throw invalidArgType(`options.${name}`, 'of type boolean', value);
-}
 
 const kMessages = Symbol('messages');
 const kConnections = Symbol('connections');

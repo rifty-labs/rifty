@@ -2,7 +2,7 @@
  * `amaro.wasm`: the type stripper Node v24.16.0 carries (`deps/amaro`, swc), one file read by the
  * first TypeScript a program runs (ADR-0680). Its `rifty:lib` section is amaro's own JS.
  */
-import { type AssetFile, atLoad, loadAsset } from '../internal/asset-file.ts';
+import { type AssetFile, atLoad, loadAsset, wasmLibrary } from '../internal/asset-file.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { amaroAssetUrl } from './generated/asset-url.ts';
 
@@ -16,8 +16,6 @@ type TransformSync = (
   options: AmaroOptions,
 ) => { readonly code: string; readonly map?: string };
 
-const { Module } = WebAssembly;
-const { customSections } = Module;
 const HostTextDecoder = TextDecoder;
 const HostTextEncoder = TextEncoder;
 const FILE: AssetFile = {
@@ -33,16 +31,9 @@ let transformSync: TransformSync | undefined;
 /** Loads the file on the first call; a failure is not kept: the next call reads again. */
 export function amaro(): TransformSync {
   transformSync ??= loadAsset(FILE, (bytes) => {
-    const wasmModule = new Module(bytes);
-    const [lib] = customSections(wasmModule, 'rifty:lib');
-    if (lib === undefined) throw new Error('not the amaro module');
+    const [wasmModule, js] = wasmLibrary(bytes);
     const module = { exports: {} as { transformSync: TransformSync } };
-    const evaluate = new HostFunction(
-      'module',
-      'require',
-      'wasmModule',
-      new HostTextDecoder().decode(lib),
-    );
+    const evaluate = new HostFunction('module', 'require', 'wasmModule', js);
     evaluate(
       module,
       () => ({ TextDecoder: HostTextDecoder, TextEncoder: HostTextEncoder }),
