@@ -652,6 +652,14 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
       `3000 POST /x ${hiding.map((name) => `${name}=1`).join(' ')}`,
       '/x',
     ],
+    // In a shadow tree only `navigate` tells of the form.
+    [
+      `const root = document.body.attachShadow({ mode: 'closed' });
+       root.innerHTML = '<form method="post" enctype="text/plain" action="${other}/x"><input name="form" value="1 2"></form>';
+       root.firstChild.requestSubmit()`,
+      '3000 POST /x form=1 2',
+      '/x',
+    ],
     [
       form(
         `${other}/x`,
@@ -678,6 +686,15 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   // First: Chromium keeps 50.
   const start = await openFrame(page, `${url}a?q=1`, 'program');
   const before = await start.evaluate(() => history.length);
+  // To the address the page is at: it loads again, and adds no entry.
+  for (const source of [link(`${own}/a?q=1`), `location.href = '${own}/a?q=1'`]) {
+    await act(start, `window.stale = true; ${source}`);
+    await expect
+      .poll(() => start.evaluate(() => 'stale' in window).catch(() => true), { message: source })
+      .toBe(false);
+    await lands(source, at);
+    expect(await start.evaluate(() => history.length), source).toBe(before);
+  }
   await act(start, `history.pushState(null, '', '/b'); ${link(`${other}/a?q=1`)}`);
   const there = { seen: '3000 GET /a?q=1', at: '/a?q=1' };
   await lands('the other port', there);
@@ -788,13 +805,24 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
       heard.push(`${event.defaultPrevented}`);
     });
   });
-  await frame.evaluate((to) => {
-    location.href = to;
-  }, `${own}/x`);
+  // Rejections are told of in their order: one of ours would come before the program's `end`.
+  await frame.evaluate(
+    (to) =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('unhandledrejection', ({ reason }) => {
+          Reflect.get(window, 'heard').push(String(reason));
+          if (reason === 'end') resolve();
+        });
+        location.href = to;
+        void Promise.reject('end');
+      }),
+    `${own}/x`,
+  );
   expect(await frame.evaluate(() => Reflect.get(window, 'heard'))).toEqual([
     'false',
     'true',
     'error',
+    'end',
   ]);
   expect(await seen(frame)).toEqual(at);
 

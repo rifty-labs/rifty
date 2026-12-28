@@ -141,7 +141,9 @@ const { navigationType: history, formData, info, destination } = e, doc = (from?
 if (!formData) {
 const link = make(doc, 'a', [['href', url], ...how]);
 if (from && history === 'push' && (from.win !== win || link.relList.contains('noreferrer') || link.referrerPolicy)) return clickLink.call(link);
-return win.navigation.navigate(url, { history, info, state: destination.getState() });
+const { committed } = win.navigation.navigate(url, { history: url === win.location.href ? 'auto' : history, info, state: destination.getState() });
+committed.catch(() => {});
+return;
 }
 const form = make(doc, 'form', [['method', 'post'], ['action', url], ...how]), root = doc.documentElement;
 sending = { form, formData, charset: how.charset ?? 'UTF-8' };
@@ -177,7 +179,7 @@ on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
 const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
 const mine = local && +(to.port || 80) === ${port}, by = e.sourceElement, found = local ? sourceOf(bare(to)) : undefined;
-const from = !by || found?.by === by ? found : { by, form: e.formData && (by.form ?? by), win, go };
+const from = !by || found?.by === by ? found : { by, form: e.formData && (Element.prototype.matches.call(by, 'form') ? by : by.form), win, go };
 if (mine) to.href = base + to.href.slice(to.href.indexOf('/', 7));
 const name = e.downloadRequest ?? (mine ? attribute(from?.by, 'download') : null), saves = name !== null;
 const url = bare(to), here = url.startsWith(location.origin + '/');
