@@ -62,6 +62,10 @@ timer host callback runs nothing then (Node's `listOnTimeout`), so the first sha
 a timer due before an unhandled rejection is reported (shape 3: the report comes on a later turn,
 `late-unhandled-rejection-drain`).
 
+2026-12-27 (#1820): a sandbox's CommonJS file that throws at its top level reports that error, though a tick, microtask
+or `'data'` listener it queued throws too (exit differential `late:throws/*:throw:* [file]`, pins dropped). `-e` was Node's
+there already; a queued `exit()` is as above.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

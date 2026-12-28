@@ -41,7 +41,6 @@ interface Row {
   // still runs in that realm, or fails during stdio setup on a frozen process.
   residue?: string | 'frozen';
   seed?: string;
-  sharedIntrinsic?: true;
   runBinStdin?: string;
   /** The second program of a line is refused by name (`no-coi.nodeAfterLiveExit`). */
   refusedInLine?: true;
@@ -74,8 +73,7 @@ const rows: Row[] = [
     read: "console.log(process.listenerCount('exit'))",
   },
   {
-    name: 'descriptor fields inherited at exit (declared CJS namespace failure)',
-    sharedIntrinsic: true,
+    name: 'descriptor fields inherited at exit',
     change: "process.on('exit', () => { Object.prototype.value = 1; delete process._exiting });",
     read: 'console.log(process._exiting)',
   },
@@ -282,6 +280,7 @@ for (const row of rows) {
         },
       );
       const label = JSON.stringify({ node: process.version, native, observed });
+<<<<<<< 0a371d11a23b40991d26960f82a5b0fe0476ba30
       const worker = row.residue !== undefined ? 'replaced' : 'retained';
       if (row.sharedIntrinsic) {
         // As on main, Object.prototype.value breaks the CJS namespace getter after
@@ -297,6 +296,10 @@ for (const row of rows) {
           mode === 'line' ? [last] : [{ ...native[0], worker }, last],
         );
       } else if (mode === 'line') {
+=======
+      const worker = row.residue ? 'replaced' : 'retained';
+      if (mode === 'line') {
+>>>>>>> f32f9e0b81
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
