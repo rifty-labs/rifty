@@ -171,6 +171,7 @@ export interface Primordials {
   readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
   readonly FunctionPrototype: object;
+  readonly FunctionPrototypeToString: (fn: unknown) => string;
   readonly JSONStringify: (value: unknown) => string;
   readonly MathTrunc: (n: number) => number;
   readonly Number: (value: unknown) => number;

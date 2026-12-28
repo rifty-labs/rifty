@@ -22,6 +22,7 @@ import {
   gotoHarness,
   readOwnerFile,
   sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
   writeOwnerFile,
 } from './fixtures.ts';
 import {
@@ -1027,6 +1028,8 @@ test('Vite 7 config graph and dependency optimizer use real esbuild over owner V
     starter: 'real-vite',
     hiddenEmptyBoot: false,
     persistence: 'preferred' as const,
+    // `aliasRequests` and the wasm ledger read module requests.
+    workerAssets: await sourceWorkerAssets(page),
   };
   let ownerOpen = false;
   await bootOwner(page, bootOptions);
@@ -1290,6 +1293,8 @@ test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite'
   const esmResultPath = '/direct-esm-result.json';
   const bootOptions = {
     workspaceId: 'bu-esbuild-direct-contract',
+    // `aliasRequests` and the wasm ledger read module requests.
+    workerAssets: await sourceWorkerAssets(page),
     persistence: 'preferred' as const,
     plan: {
       kind: 'node-cli' as const,
@@ -1618,6 +1623,8 @@ for (const ordinary of [false, true]) {
     requests.length = 0;
     await bootOwner(page, {
       workspaceId: 'bu-vite8-empty-esbuild-plan',
+      // `aliasRequests` and the wasm ledger read module requests.
+      workerAssets: await sourceWorkerAssets(page),
       persistence: 'ephemeral',
       plan: {
         ...(ordinary ? { kind: 'npm-dev-server' as const } : { kind: 'vite' as const, port: 5174 }),

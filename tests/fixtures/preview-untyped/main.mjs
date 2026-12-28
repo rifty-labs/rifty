@@ -147,6 +147,9 @@ const cases = {
   'text cut': cut('Report'),
   'undecided cut': cut(' <!doc'),
   'nothing, cut': cut(''),
+  // Known by their first bytes: shown, as far as they came.
+  'xml cut': cut('<?xml version="1.0"?><a>one</a>'),
+  'png, then a break': cut(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)),
 };
 
 let go = () => {};

@@ -10,6 +10,7 @@ editor and file tree components are outside this slice.
 
 In an existing React 18+ app install matching releases of
 `@riftydev/workbench` and `@riftydev/react`. The SDK is optional for this view.
+`@riftydev/react` is not on npm yet: until it is, run the repository example below.
 Use a dedicated HTTPS origin or localhost for cooperative code. Guest content
 runs on the host origin. Keep sensitive app data off that origin.
 

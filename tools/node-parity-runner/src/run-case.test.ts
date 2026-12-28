@@ -29,3 +29,18 @@ it('preserves both failures when an accessor-backed global also leaks', async ()
     globalThis.Buffer = original;
   }
 });
+
+it("takes a case's listeners for fatal errors off the runner's process", async () => {
+  const counts = () =>
+    ['uncaughtException', 'unhandledRejection'].map((event) => process.listenerCount(event));
+  const before = counts();
+  const result = await runCase('listeners', {
+    code: `
+      process.on('uncaughtException', () => {});
+      process.once('unhandledRejection', () => {});
+      console.log(process.listenerCount('uncaughtException') > 0);
+    `,
+  });
+  expect(result).toMatchObject({ match: true, nodeStdout: 'true' });
+  expect(counts()).toEqual(before);
+});

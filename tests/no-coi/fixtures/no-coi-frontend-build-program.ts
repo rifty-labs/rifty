@@ -3,7 +3,8 @@
  * processes, threads, zlib, the absences of readline, web streams, vm, WASI and net (so no `net` part), child processes'
  * exec without the shell, Node's fetch's absence, and what the item 5 cut has not taken out yet. Each cut deletes its line,
  * or puts its absence group there, here and in the set's child module
- * (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, comes from the set's entry.
+ * (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, and the shell where the set has
+ * it, come from the set's entry.
  */
 import {
   type BuiltinGroup,
@@ -22,10 +23,15 @@ import {
   noCoiNpmImageUrl,
 } from '../../../packages/runtime-js/src/internal/index.ts';
 import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
-import { install as installProgram } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
+import type { NoCoiOwnerProgramList } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
 
-export function install(zlib: BuiltinGroup) {
-  return installProgram({
+export { check, install } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
+
+export function list(
+  zlib: BuiltinGroup,
+  shell: NoCoiOwnerProgramList['installShell'] | undefined,
+): NoCoiOwnerProgramList {
+  return {
     builtins: [
       baseBuiltins,
       childProcessBuiltins,
@@ -38,11 +44,17 @@ export function install(zlib: BuiltinGroup) {
       netAbsent,
     ],
     // No shell (row 5): a file still execs; `sh` and sh's commands refuse naming 'shell'.
-    installShell: () =>
-      installChildCommandExecutor(
-        createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+    installShell:
+      shell ??
+      Object.assign(
+        () =>
+          installChildCommandExecutor(
+            createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+          ),
+        { absent: true } as const,
       ),
+    net: undefined,
     // No Node fetch (cut U1): its globals are stand-ins naming 'fetch'.
     fetch: fetchAbsent,
-  });
+  };
 }

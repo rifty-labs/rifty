@@ -1,0 +1,1 @@
+- The preview shows nothing of a text without a `Content-Type` that breaks before 1024 bytes, as from localhost: it could show those bytes.

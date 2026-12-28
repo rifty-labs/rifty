@@ -1,20 +1,26 @@
 /** `listen` where the processes of a project share a table of ports (ADR-0671). */
 import { once } from 'node:events';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   createPortTable,
   endRun,
   inheritPortTable,
   leavePort,
+  portBind,
   portOwner,
   portTableForWorker,
   realmRecord,
   takePort,
 } from '@riftydev/io';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { request } from '../http/client.ts';
 import { createServer } from '../http/server.ts';
+import net from '../net.ts';
+import type { Inflow, PipeFrame } from '../pipe.ts';
+import { kAccept } from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import { portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
+import { portName, postOnce, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
 import { holdChannel } from './realm-life.ts';
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
@@ -134,4 +140,185 @@ it('a thread that runs on past its process does not answer for a port that is an
   await expect(answer).rejects.toMatchObject({ code: 'ECONNRESET' });
   expect(served).toBe(0);
   stop();
+});
+
+/** A server of bytes in another process: greets, and closes. `heard`: what each client sent early. */
+const greeter = (heard: PipeFrame[][]) =>
+  Object.assign(() => new Response(), {
+    [kAccept]: async (connection: string, _realm: string, _from: unknown, inflow?: Inflow) => {
+      const frames: PipeFrame[] = [];
+      heard.push(frames);
+      inflow?.take((frame) => {
+        frames.push(frame);
+        if ('moved' in frame) inflow.stop();
+      });
+      postOnce(connection, { accept: 'another realm' });
+      postOnce(connection, { data: new TextEncoder().encode('220 hello') });
+      postOnce(connection, { end: true });
+      return true;
+    },
+  });
+/** A connection to a server of this realm, as another process has it. */
+const dial = async (port: number) => {
+  const socket = net.connect(port);
+  // As the kernel's backlog has it.
+  await once(socket as never, 'connect');
+  return socket;
+};
+
+it('a server that has the port but did not hear a socket yet lets it in once, with what it wrote', async () => {
+  takePort(3008, 'bytes');
+  const socket = await dial(3008);
+  const greeting = once(socket as never, 'data');
+  // Before the server answers: the kernel has it.
+  await new Promise<void>((resolve) => void socket.write('early', () => resolve()));
+  const heard: PipeFrame[][] = [];
+  const stop = serveSiblingRealms(3008, greeter(heard));
+  expect(String((await greeting)[0])).toBe('220 hello');
+  await once(socket.end() as never, 'finish');
+  const sent = [[{ data: new TextEncoder().encode('early') }, { moved: true }]];
+  await vi.waitFor(() => expect(heard).toEqual(sent));
+  stop();
+});
+
+it('a server that let a client in keeps nothing of what that one sent before', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  takePort(3011, 'bytes');
+  const socket = await dial(3011);
+  for (const byte of [1, 2, 3]) socket.write(Buffer.alloc(65_536, byte));
+  const kept: WeakRef<Uint8Array>[] = [];
+  const hear = (frame: PipeFrame): void =>
+    void ('data' in frame && kept.push(new WeakRef(frame.data)));
+  let inflow: Inflow | undefined;
+  const accept = async (connection: string, _realm: string, _from: unknown, given?: Inflow) => {
+    // The client's first words are behind its knock.
+    await new Promise((resolve) => setTimeout(resolve));
+    inflow = given;
+    given?.take(hear);
+    postOnce(connection, { accept: 'another realm' });
+    return true;
+  };
+  const stop = serveSiblingRealms(
+    3011,
+    Object.assign(() => new Response(), { [kAccept]: accept }),
+  );
+  await vi.waitFor(() => expect(kept).toHaveLength(3));
+  await vi.waitFor(() => {
+    collect();
+    expect(kept.filter((ref) => ref.deref())).toEqual([]);
+  });
+  inflow?.stop();
+  socket.destroy();
+  stop();
+});
+
+it('a server slower than the client’s question has the connection once', async () => {
+  takePort(3010, 'bytes');
+  const beside = new BroadcastChannel(portName(3010));
+  // Twice: what the first one is answered has come back by then.
+  let questions = 0;
+  const asked = new Promise<void>((resolve) => {
+    beside.onmessage = ({ data }) => void ('probe' in data && ++questions === 2 && resolve());
+  });
+  const heard: PipeFrame[][] = [];
+  const { [kAccept]: accept } = greeter(heard);
+  const slow: typeof accept = async (...args) => {
+    await asked;
+    return accept(...args);
+  };
+  const stop = serveSiblingRealms(
+    3010,
+    Object.assign(() => new Response(), { [kAccept]: slow }),
+  );
+  // A second word of the first one would be heard before the next client's.
+  for (const nth of [1, 2]) {
+    const socket = await dial(3010);
+    await once(socket as never, 'data');
+    expect(heard).toHaveLength(nth);
+    socket.destroy();
+  }
+  beside.close();
+  stop();
+});
+
+it('a server that does not let a client in keeps nothing of it, and closes its channel', async () => {
+  const closed = vi.spyOn(BroadcastChannel.prototype, 'close');
+  const answers = [
+    () => new Response(),
+    Object.assign(() => new Response(), { [kAccept]: async () => false }),
+    Object.assign(() => new Response(), { [kAccept]: () => Promise.reject(new Error('mine')) }),
+  ];
+  const uncaught = new Promise((resolve) =>
+    process.prependOnceListener('uncaughtException', resolve),
+  );
+  const others = process.listeners('uncaughtException').slice(1);
+  for (const other of others) process.off('uncaughtException', other);
+  for (const [nth, handler] of answers.entries()) {
+    const port = 3020 + nth;
+    takePort(port, 'bytes'); // What the client read; an `http.Server` may have it by now.
+    const stop = serveSiblingRealms(port, handler);
+    const socket = await dial(port);
+    socket.write('x');
+    const [error] = await once(socket as never, 'error');
+    expect(error).toMatchObject({ code: 'ECONNRESET' });
+    closed.mockClear();
+    stop();
+    expect(closed).toHaveBeenCalledOnce();
+  }
+  expect(await uncaught).toMatchObject({ message: 'mine' });
+  for (const other of others) process.on('uncaughtException', other);
+  closed.mockRestore();
+});
+
+for (const [name, change] of [
+  ['another process takes the port', () => endRun(runs.pop())],
+  ['its server listens there anew', () => leavePort(3009)],
+] as const)
+  it(`${name} as a socket knocks: the connection is reset, the next one goes to who listens now`, async () => {
+    if (name.startsWith('another')) runs.push(inAnother(() => takePort(3009, 'bytes')));
+    else takePort(3009, 'bytes');
+    const socket = await dial(3009);
+    socket.write('x');
+    change();
+    takePort(3009, 'bytes');
+    const heard: PipeFrame[][] = [];
+    const stop = serveSiblingRealms(3009, greeter(heard));
+    const [error] = await once(socket as never, 'error');
+    expect(error).toMatchObject({ code: 'ECONNRESET', syscall: 'read' });
+    expect(heard).toEqual([]);
+    const next = await dial(3009);
+    expect(String((await once(next as never, 'data'))[0])).toBe('220 hello');
+    next.destroy();
+    stop();
+  });
+const runs: (number | undefined)[] = [];
+
+it('a knock that was on its way to the listener before is not for the one that hears it', async () => {
+  takePort(3011, 'bytes');
+  const before = portBind(3011);
+  leavePort(3011);
+  takePort(3011, 'bytes');
+  const heard: string[] = [];
+  const accept = async (connection: string) => heard.push(connection) > 0;
+  const stop = serveSiblingRealms(
+    3011,
+    Object.assign(() => new Response(), { [kAccept]: accept }),
+  );
+  const channel = new BroadcastChannel(portName(3011));
+  for (const bind of [before, portBind(3011)])
+    channel.postMessage({ connection: `to ${bind}`, realm: 'other', from: {}, early: false, bind });
+  await vi.waitFor(() => expect(heard).toContain(`to ${portBind(3011)}`));
+  expect(heard).toHaveLength(1);
+  channel.close();
+  stop();
+});
+
+it('a client gives its port back as it closes', async () => {
+  takePort(3012, 'bytes');
+  const socket = await dial(3012);
+  const { localPort } = socket as unknown as { localPort: number };
+  expect(takePort(localPort)).toBe(false);
+  socket.destroy();
+  expect(takePort(localPort)).toBe(true);
 });

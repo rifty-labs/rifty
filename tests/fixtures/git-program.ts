@@ -26,6 +26,25 @@ const env = { ...process.env,
   fs.writeFileSync(hook, '#!/bin/sh\\necho fixed >extra; git add extra\\n');
   await git('commit', '--allow-empty', '-m', 'checked');
   console.log('committed', JSON.stringify(await git('show', 'HEAD:extra')));
+  fs.writeFileSync('extra','edit\\n');
+  fs.writeFileSync(hook, '#!/bin/sh\\ngit diff --cached --name-only; exit 3\\n');
+  try { await git('commit', '-am', 'blocked'); }
+  catch (error) { console.log('all', JSON.stringify([error.code, error.stderr, await git('show', ':extra')])); }
+  fs.writeFileSync(hook, '#!/bin/sh\\necho formatted >extra; git add extra\\n');
+  fs.writeFileSync('.git/hooks/prepare-commit-msg', '#!/bin/sh\\necho prepared >>"$1"\\n', {mode:0o755});
+  fs.writeFileSync('.git/hooks/commit-msg', '#!/bin/sh\\necho checked >>"$1"\\n', {mode:0o755});
+  fs.writeFileSync('.git/hooks/post-commit', '#!/bin/sh\\ngit show :extra\\n', {mode:0o755});
+  const made = await run('git', ['commit','-qam','release'], {env});
+  console.log('all',JSON.stringify([made.stderr,await git('show','HEAD:extra'),await git('log','-1','--format=%s')]));
+  fs.writeFileSync('extra','late\\n');
+  fs.writeFileSync(hook, '#!/bin/sh\\ntouch .git/started; sleep 5\\n');
+  const slow = spawn('git', ['commit','-qam','killed'], {env, stdio:'ignore'});
+  const ended = new Promise((resolve) => slow.on('exit', (code, signal) => resolve(signal)));
+  while (!fs.existsSync('.git/started')) await new Promise((resolve) => setTimeout(resolve, 20));
+  slow.kill();
+  const signal = await ended;
+  await git('add', 'extra');
+  console.log('killed', signal, JSON.stringify([await git('show', ':extra'), await git('log','-1','--format=%s')]));
   const child = spawn('cat', ['note one.txt', '-']);
   child.stdout.on('data', (chunk) => console.log('cat', JSON.stringify(String(chunk))));
   child.on('close', (code) => console.log('close', String(code)));
@@ -38,6 +57,9 @@ log "release \"1.0\" $HOME\n"
 sh "release \"1.0\" $HOME\n"
 rejected 1
 committed "fixed\n"
+all [1,"extra\n","fixed\n"]
+all ["formatted\n","formatted\n","release prepared checked\n"]
+killed SIGTERM ["late\n","release prepared checked\n"]
 cat "note\n"
 close 0
 `;

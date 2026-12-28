@@ -18,7 +18,8 @@ import { requestWithAgent } from './http/client.ts';
 import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { httpParser } from './http/own-socket.ts';
-import { Socket, connectOptions } from './http/socket.ts';
+import { connectOptions } from './http/socket-peer.ts';
+import { Socket } from './http/socket.ts';
 import https from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
 import { handleNames, registrations, startProgram } from './port-registrations.ts';
@@ -38,6 +39,7 @@ import {
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 
 export const netBuiltins: BuiltinGroup = {
+  capability: 'net',
   builtins: {
     net: () => net,
     http: () => http,

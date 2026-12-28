@@ -97,6 +97,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
@@ -105,6 +106,7 @@ import {
   eventLoopUtilizationProgram,
 } from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
 import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
@@ -900,6 +902,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...portBetweenThreadsPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
@@ -931,6 +934,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 export const fatalPrograms: readonly NodeFileProgram[] = [
   ...fatalReportPrograms,
   ...uncaughtContextPrograms,
+  ...rejectionContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
@@ -1156,7 +1160,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // The guest's Buffer names (isolate guest bundle; the browser carriers run the dev server).
+    // The guest's Buffer names (isolate guest bundle; browser-unit runs the published Workers).
     name: 'throw-in-buffer-method',
     files: {
       'main.js':
