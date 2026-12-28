@@ -118,9 +118,10 @@ navigations. See ADR-0409 and the packed consumer's `sandbox/` entry.
 ## Several servers in one project
 
 `run().ready` resolves with the first port proved to answer, whatever it answers: of a page and an API opened
-by one `npm run dev`, usually the API's, as it opens first; of two opened at once, the lower port. It does
-not wait for a page: a project of an API alone would wait for nothing. (A `node-server` Playground plan is
-ready at its own `port` alone.) The host that shows a page chooses it from `session.previews`, every open port as `ready` gives one (`{ port, url }`):
+by one `npm run dev`, usually the API's, as it opens first; of two one process opens at once, the lower. It
+does not wait for a page: a project of an API alone would wait for nothing. The host that shows a page chooses
+it from `session.previews`, every open port as `ready` gives one (`{ port, url }`). A `node-server` Playground
+plan is ready at its own `port` and lists it alone.
 
 ```js
 const stop = session.previews.subscribe((previews) => {
