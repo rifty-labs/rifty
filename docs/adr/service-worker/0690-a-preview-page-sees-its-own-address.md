@@ -82,7 +82,7 @@ Measured, Chromium 148 (COI and not) and Firefox 150:
   the script cancels it at `navigate`, after the program had its say, and goes itself. To its own port by
   this origin; to another by `<prefix><own port>/?rifty-localhost=…`, which the SW answers with a 307 there:
   one rule with a server's redirect, method and body kept, one entry of history. A form goes again from the
-  data `navigate` has. Such an address leads to a loopback host only: anybody can write it.
+  data `navigate` has. The program hears one `navigate` of the two. Such an address leads to a loopback host only: anybody can write it.
 - **Back between ports**: the frame's history holds pages of both, no address says whose. A page names its own
   entries (`sameDocument`) as it starts and leaves, the SW keeps port by key (`rifty-preview-ports`, the last
   1000). On a history navigation, and only if two ports are known, it asks the page that goes for the key.

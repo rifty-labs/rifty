@@ -53,7 +53,8 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * `go`, the same way: a navigation to `http://localhost:<port>` is one to the preview of that port. Its own
  * port is this page's origin; of another one the SW tells (`preview-redirect.ts`). A form's data comes with
  * `navigate`, with what `formdata` changed; its encoding does not. A window opened there, `target="_top"`
- * and the first address of a frame are no navigations of this page.
+ * and the first address of a frame are no navigations of this page. The program hears one `navigate` of the
+ * two: to its own port the second, of its own origin, which its router may take over; to another the first.
  *
  * Two ports of a project share the frame's history, and no address says which entry is whose: a page names
  * its own ones as it starts and leaves, and where it goes when it goes back (`returns`).
@@ -112,6 +113,7 @@ old();
 host.document.documentElement.append(frame);
 later(old, ${DOWNLOAD_HEAD_MS});
 };
+const marked = location.origin + own + '/${PREVIEW_LOCALHOST_MARK}';
 const submitForm = HTMLFormElement.prototype.submit;
 const go = (win, url, { navigationType, formData }) => {
 if (!formData) return win.location[navigationType === 'replace' ? 'replace' : 'assign'](url);
@@ -154,9 +156,11 @@ const url = bare(to), here = url.startsWith(location.origin + '/');
 if (saves || destination.sameDocument) seen = seen.filter((it) => !known(it).includes(url));
 else went = url;
 if (win === window) returns = destination.key;
+if (url.startsWith(marked)) return e.stopImmediatePropagation();
 if (!e.cancelable || !(local || (saves && here))) return;
 e.preventDefault();
-const it = stopped = { e, act: () => saves && here ? save({ url, name }) : go(win, here ? to.href : location.origin + own + '/${PREVIEW_LOCALHOST_MARK}' + encodeURIComponent(to), e) };
+if (here && !saves) e.stopImmediatePropagation();
+const it = stopped = { e, act: () => saves && here ? save({ url, name }) : go(win, here ? to.href : marked + encodeURIComponent(to), e) };
 Object.defineProperties(e, { defaultPrevented: { get: () => !!it.off }, preventDefault: { value: () => { it.off = 1; } } });
 }, win.navigation);
 on('navigateerror', (e) => {
