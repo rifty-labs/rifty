@@ -4,6 +4,7 @@
  * event loop, whichever file added it. Only events the browser delivers in a task of their own
  * (`isDelivered`). A receiver that stands for an `EventTarget` (a `Proxy`, an heir) works as in Node.
  */
+import { browserGlobals } from '@riftydev/io';
 import {
   closeTurn,
   installedProxyIdentity,
@@ -141,14 +142,14 @@ export function captureTrapListeners(): () => void {
   const outer = traps;
   const own: unknown[][] = [];
   traps = own;
-  const realm = globalThis as unknown as Record<string, unknown>;
+  const realm = browserGlobals() as unknown as Record<string, unknown>;
   const before = TRAPS.map((key) => realm[key]);
   return () => {
     traps = outer;
     // Its options may have changed since.
     for (const [type, listener] of own)
       for (const capture of [false, true])
-        apply(globalThis.removeEventListener, globalThis, [type, listener, capture]);
+        apply(realm.removeEventListener as NativeMethod, realm, [type, listener, capture]);
     TRAPS.forEach((key, index) => {
       realm[key] = before[index];
     });

@@ -106,8 +106,9 @@ export interface NodeNetworkFetch {
   /** Tells the program which headers of its WebSocket upgrade stay behind. */
   readonly upgradeHeaders?: (url: string, headers: Readonly<Record<string, string>>) => void;
   readonly loop?: {
-    ref(): void;
-    unref(): void;
+    /** `kind`: as `process.getActiveResourcesInfo()` names it. */
+    ref(kind: string): void;
+    unref(kind: string): void;
     /** Capture at socket creation in a reused command realm. */
     readonly processEnd?: AbortSignal;
   };

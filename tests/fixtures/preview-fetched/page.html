@@ -1,0 +1,264 @@
+<!doctype html><html><head></head><body><script type="module">
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const bytes = async (answer) => [...new Uint8Array(await answer.arrayBuffer())].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+const HEADERS = ['content-type', 'content-length', 'content-encoding', 'etag'];
+const seen = async (answer) => [answer.status, ...HEADERS.map((name) => answer.headers.get(name)), await bytes(answer)];
+
+/** Of one address: `fetch`, `HEAD`, `XMLHttpRequest`. */
+const asked = async (name) => {
+  const url = `/answer?name=${name}`;
+  const xhr = new XMLHttpRequest();
+  xhr.open('GET', url);
+  const loaded = new Promise((resolve) => { xhr.onloadend = resolve; });
+  xhr.send();
+  await loaded;
+  return {
+    fetch: await seen(await fetch(url)),
+    head: await seen(await fetch(url, { method: 'HEAD' })),
+    xhr: [xhr.status, ...HEADERS.map((header) => xhr.getResponseHeader(header)), xhr.responseText],
+  };
+};
+
+const parts = async () => {
+  const reader = (await fetch('/parts')).body.getReader();
+  const text = async () => new TextDecoder().decode((await reader.read()).value);
+  const first = await Promise.race([text(), wait(5_000).then(() => 'nothing before the end')]);
+  await fetch('/rest');
+  return first;
+};
+
+const frame = (attributes = {}) => Object.assign(document.createElement('iframe'), attributes);
+const shown = (element, root = document.body) => { root.append(element); return element; };
+const old = async () => { const element = shown(frame()); await wait(50); return element; };
+const blob = (html) => URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+const write = (target, html) => { target.open(); target.write(html); target.close(); };
+const host = () => shown(document.createElement('div'));
+
+/** Ways to a document of a text. */
+const ways = {
+  'srcdoc, then shown': (html) => { shown(frame({ srcdoc: html })); },
+  'shown, then srcdoc': (html) => { shown(frame()).srcdoc = html; },
+  'srcdoc of a frame that is there': async (html) => { (await old()).srcdoc = html; },
+  'srcdoc in markup': (html) => { host().innerHTML = `<p><iframe srcdoc="${html.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe></p>`; },
+  'srcdoc in a shadow root': (html) => { shown(frame({ srcdoc: html }), host().attachShadow({ mode: 'closed' })); },
+  'srcdoc in a srcdoc': (html) => {
+    addEventListener('message', ({ data, source }) => { if (data === 'html?') source.postMessage(html); });
+    shown(frame({ srcdoc: `<!doctype html><body><script>
+      onmessage = ({ data, source }) => {
+        if (source !== parent) return parent.postMessage(data, '*');
+        const child = document.createElement('iframe');
+        child.srcdoc = data;
+        document.body.append(child);
+      };
+      parent.postMessage('html?', '*');
+    <\/script>` }));
+  },
+  'blob:, then shown': (html) => { shown(frame({ src: blob(html) })); },
+  'blob: of a frame that is there': async (html) => { (await old()).src = blob(html); },
+  'srcdoc after a page of the server': async (html) => {
+    const element = frame({ src: '/empty' });
+    const loaded = new Promise((resolve) => { element.onload = resolve; });
+    shown(element);
+    await loaded;
+    element.srcdoc = html;
+  },
+  'srcdoc, shown again': async (html) => {
+    const element = shown(frame({ srcdoc: '<p>first' }));
+    await wait(100);
+    element.contentWindow.stop();
+    element.srcdoc = html;
+  },
+  'a document that writes itself': (html) => {
+    const element = shown(frame());
+    element.contentWindow.html = html;
+    write(element.contentDocument, '<script>onload = () => { const text = html; document.open(); document.write(text); document.close(); };<\/script>');
+  },
+  'write at once': (html) => write(shown(frame()).contentDocument, html),
+  'write to a frame that is there': async (html) => write((await old()).contentDocument, html),
+  'write, then srcdoc': async (html) => { const element = shown(frame()); write(element.contentDocument, 'x'); await wait(50); element.srcdoc = html; },
+  'write to a frame by its number': (html) => { shown(frame()); write(window[window.length - 1].document, html); },
+  'write to a window': (html) => write(open('').document, html),
+  'blob: in a window': (html) => { open(blob(html)); },
+};
+const said = async (go) => {
+  const told = new Promise((resolve) => {
+    addEventListener('message', function listen({ data, source }) {
+      if (data === 'html?') return;
+      removeEventListener('message', listen);
+      if (source.opener === window) source.close();
+      resolve(data);
+    });
+  });
+  await go();
+  return Promise.race([told, wait(5_000).then(() => 'nothing')]);
+};
+const documents = async (html) => {
+  const result = {};
+  for (const [name, way] of Object.entries(ways)) result[name] = await said(() => way(html));
+  return result;
+};
+
+const hears = (view) => new Promise((resolve) => {
+  const socket = new view.WebSocket(`ws://${location.host}/ws`);
+  socket.onmessage = ({ data }) => resolve(data);
+  socket.onerror = () => resolve('error');
+});
+
+/** A page of the same server gets the window of the empty document: what is in it stays, put there once. Then it loads again, and is written over. */
+const once = async () => {
+  const element = frame({ src: '/empty' });
+  const load = () => new Promise((resolve) => { element.onload = resolve; });
+  const loaded = load();
+  shown(element);
+  await null;
+  const view = element.contentWindow;
+  const { WebSocket } = view;
+  await loaded;
+  const same = [view.document.title, view.WebSocket === WebSocket, view.WebSocket.prototype === WebSocket.prototype];
+  const again = load();
+  view.location.reload();
+  await again;
+  const reloaded = await hears(view);
+  write(view.document, '<p>over');
+  return { same, reloaded, over: await hears(view) };
+};
+
+/** Windows opened in one task. */
+const together = (html) => new Promise((resolve) => {
+  const told = [];
+  const end = () => { removeEventListener('message', listen); clearTimeout(late); resolve(told); };
+  const listen = ({ data, source }) => { source.close(); if (told.push(data) === 3) end(); };
+  const late = setTimeout(end, 5_000);
+  addEventListener('message', listen);
+  for (let i = 0; i < 3; i++) open(blob(html));
+});
+
+/** The parent makes a socket in an empty frame. */
+const empty = () => said(() => {
+  const { contentWindow } = shown(frame());
+  new contentWindow.WebSocket(`ws://${location.host}/ws`).onmessage = ({ data }) => postMessage(data);
+});
+
+/** A page of a server, whose WebSocket is its own: Chromium gives it the window of the empty document before it, bridge and all, or a new one. */
+const whose = async () => {
+  const go = {
+    frame: (url) => { shown(frame({ src: url })); },
+    window: (url) => { open(url); },
+    'frame, address later': async (url) => { (await old()).src = url; },
+    'frame, replaced later': async (url) => { (await old()).contentWindow.location.replace(url); },
+    'frame, srcdoc before': async (url) => {
+      const element = shown(frame({ srcdoc: 'x' }));
+      await null;
+      element.removeAttribute('srcdoc');
+      element.src = url;
+    },
+    'window, address later': async (url) => { const view = open(''); await wait(0); view.location = url; },
+    'window, blob: before': (url) => { open(blob('x')).location = url; },
+  };
+  const all = ['/whose', '/to-other'].flatMap((path) => Object.keys(go).map((name) => [`${name} ${path}`, name, path]));
+  const without = ['/guarded', '/drawn', '/to-other/guarded', '/to-other/drawn'].flatMap((path) => ['frame', 'window'].map((name) => [`${name} ${path}`, name, path]));
+  for (const [way, name, path] of [...all, ...without]) {
+    await go[name](new URL(`${path}?way=${encodeURIComponent(way)}`, location.href).href);
+    await wait(100);
+  }
+  let came = {};
+  for (let i = 0; i < 50 && Object.keys(came).length < 3 * all.length + without.length; i++) {
+    await wait(100);
+    came = await (await fetch('/came')).json();
+  }
+  return came;
+};
+
+/** What a program sees of frames, its own and another site's. */
+const dom = async () => {
+  const errors = [];
+  const listen = (event) => { errors.push(event.message ?? String(event.reason)); };
+  addEventListener('error', listen);
+  addEventListener('unhandledrejection', listen);
+  const why = (run) => { try { return run(); } catch (error) { return `${error.name}: ${error.message}`; } };
+  const apart = frame();
+  const own = shown(frame());
+  const foreign = shown(frame({ src: 'data:text/html,<p>foreign' }));
+  const boxed = shown(frame({ srcdoc: '<p>boxed', sandbox: 'allow-scripts' }));
+  const still = shown(frame({ srcdoc: '<p>still', sandbox: 'allow-same-origin' }));
+  await wait(300);
+  const shape = () => {
+    const { value, ...rest } = Object.getOwnPropertyDescriptor(window, 'open');
+    return [value.name, value.length, rest, 'prototype' in value];
+  };
+  const seen = {
+    apart: [apart.contentWindow, apart.contentDocument],
+    own: [own.contentWindow === window[window.length - 4], own.contentDocument instanceof own.contentWindow.Document, own.contentWindow instanceof own.contentWindow.Window, own.contentWindow instanceof Window,
+      own.contentDocument.childNodes.length, own.contentDocument.documentElement.outerHTML, Object.keys(own.contentWindow).filter((name) => /rifty/i.test(name))],
+    others: [foreign, boxed].map((element) => [element.contentDocument, typeof element.contentWindow, element.contentWindow.length, why(() => element.contentWindow.document)]
+      .map((it) => String(it).replaceAll(location.origin, 'ORIGIN'))),
+    still: still.contentDocument.body.innerHTML,
+    open: shape(),
+    refused: [why(() => open.call({}, '')), why(() => open('http://['))],
+  };
+  own.remove();
+  seen.removed = [own.contentWindow, own.contentDocument];
+  await wait(50);
+  removeEventListener('error', listen);
+  removeEventListener('unhandledrejection', listen);
+  return { ...seen, errors };
+};
+
+/** A page whose policy comes behind the preview's script, and holds for its frames: it goes on. */
+const strict = () => said(() => { shown(frame({ src: '/strict' })); });
+
+/** Nobody has the window of this one. */
+const alone = (html) => {
+  const channel = new BroadcastChannel('child');
+  const told = new Promise((resolve) => { channel.onmessage = ({ data }) => resolve(data); });
+  shown(Object.assign(document.createElement('a'), { href: blob(html), target: '_blank' })).click();
+  return Promise.race([told, wait(5_000).then(() => 'nothing')]).finally(() => channel.close());
+};
+
+/** A page loaded ahead of its navigation. */
+const ahead = (markup) => said(async () => {
+  const element = frame({ src: '/empty' });
+  const there = new Promise((resolve) => { element.onload = resolve; });
+  shown(element);
+  await there;
+  const inner = element.contentDocument;
+  const made = inner.importNode(document.createRange().createContextualFragment(markup), true).firstChild;
+  const loaded = new Promise((resolve) => { made.onload = resolve; });
+  inner.head.append(made);
+  await loaded;
+  element.contentWindow.location.href = new URL('/child?ahead', location.href);
+});
+
+/** One address: shown and asked for in turn, with what the browser keeps of it. */
+const kept = async (caching) => {
+  const url = `/child?${caching}`;
+  const show = () => said(() => { shown(frame({ src: url })); });
+  const ask = async (cache = 'default') => {
+    const answer = await fetch(url, { cache });
+    return [answer.status, answer.headers.get('content-length'), (await answer.text()) === plain];
+  };
+  return [await ask(), await show(), await ask(), await ask('no-cache'), await show(), await ask('force-cache')];
+};
+
+const answers = {};
+for (const name of await (await fetch('/names')).json()) answers[name] = await asked(name);
+const fetched = await (await fetch('/child')).text();
+const plain = await (await fetch('/plain')).json();
+globalThis.result = {
+  answers,
+  parts: await parts(),
+  fetched: await documents(fetched),
+  once: await once(),
+  together: await together(fetched),
+  empty: await empty(),
+  whose: await whose(),
+  dom: await dom(),
+  strict: await strict(),
+  alone: await alone(fetched),
+  ahead: {
+    prefetch: await ahead('<link rel="prefetch" href="/child?ahead">'),
+    preload: await ahead('<link rel="preload" as="fetch" crossorigin href="/child?ahead">'),
+  },
+  kept: { fresh: await kept('fresh'), checked: await kept('checked') },
+};
+</script></body></html>

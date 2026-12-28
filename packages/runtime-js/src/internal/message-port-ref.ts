@@ -293,7 +293,7 @@ export function installMessagePortReference(
     if (!record.referenced) return;
     record.referenced = false;
     held.delete(record);
-    keepaliveUnref();
+    keepaliveUnref('MessagePort');
   };
   const release = (record: PortRecord): void => {
     record.over = true;
@@ -328,7 +328,7 @@ export function installMessagePortReference(
       if (record.referenced) return;
       record.referenced = true;
       held.add(record);
-      keepaliveRef();
+      keepaliveRef('MessagePort');
       // One that came by `adopt` lets go when it hears its pair's end: a stopped port hears nothing.
       if (record.peer.port === record.port) apply(startPort, record.port, []);
     },

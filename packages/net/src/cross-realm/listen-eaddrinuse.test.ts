@@ -1,46 +1,31 @@
 /**
- * Cross-realm `EADDRINUSE` at `listen()` (ADR-0186) — the LISTEN integration,
- * in-process. A sibling realm is simulated by a raw `BroadcastChannel` that
- * answers any `claim` for the port with `claim-deny` (exactly what a real
- * owner's answerer does). The two-real-realm hop is the browser e2e
- * (`tests/e2e/cross-realm-listen-eaddrinuse.spec.ts`).
+ * `listen()` of a port another realm has (ADR-0731). Both realms are this one: the owner is what every
+ * bound port has, without its entry here. Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`.
  */
 
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { openProgramNet } from '../builtins.ts';
 import http from '../http/index.ts';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, listPorts, unregisterPort } from '../registry.ts';
-import { channelNameFor } from '../ws/channel.ts';
-import * as portClaims from './port-claim.ts';
-import { __resetPortClaims } from './port-claim.ts';
+import { serveSiblingRealms } from './loopback.ts';
+import { isPortClaimed, releasePort } from './port-claim.ts';
+import { holdPort } from './realm-life.ts';
 
-/** A raw deny-answerer standing in for a sibling realm that already owns `port`. */
-function siblingOwner(port: number): BroadcastChannel {
-  const channel = new BroadcastChannel(
-    channelNameFor(`ws://port-claim.local:${port}/__rifty_claim`),
-  );
-  channel.addEventListener('message', (event) => {
-    const frame = (event as MessageEvent).data as { type?: string; port?: number; id?: string };
-    if (frame.type === 'claim' && frame.port === port) {
-      channel.postMessage({
-        type: 'claim-deny',
-        port,
-        id: frame.id,
-      });
-    }
-  });
-  return channel;
+/** A sibling realm that already serves `port`. */
+function siblingOwner(port: number): { close(): void } {
+  return { close: serveSiblingRealms(port, () => new Response('sibling')) };
 }
 
 afterEach(() => {
-  vi.useRealTimers();
-  __resetPortClaims();
-  for (const port of listPorts()) unregisterPort(port);
+  for (const port of listPorts()) {
+    releasePort(port);
+    unregisterPort(port);
+  }
 });
 
-describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
+describe('listen() cross-realm EADDRINUSE (ADR-0731)', () => {
   it('emits a Node-shaped EADDRINUSE and does not keep the port when a sibling realm owns it', async () => {
     const port = 7411;
     const sibling = siblingOwner(port);
@@ -89,19 +74,15 @@ describe('listen() cross-realm EADDRINUSE (ADR-0186)', () => {
 
   it('a request waiting for a bind its program ended in is one left open', async () => {
     const program = openProgramNet();
-    const windowMs = portClaims.getDefaultClaimWindowMs();
-    onTestFinished(() => {
-      portClaims.setDefaultClaimWindowMs(windowMs);
-      program.end();
-    });
-    portClaims.setDefaultClaimWindowMs(60_000); // past the test's own limit: a slow machine cannot settle the bind
+    onTestFinished(() => void program.end());
+    onTestFinished(holdPort(7424)); // Of a realm that computes: the bind waits for it.
     createServer().listen(7424);
     const asking = http.get('http://127.0.0.1:7424').on('error', () => {});
     onTestFinished(() => void asking.destroy());
     await new Promise<void>((sent) => asking.once('finish', () => sent()));
     // The timer that takes the request to the bind was set before 'finish'; this one fires after it.
     await new Promise((asked) => setTimeout(asked, 0));
-    expect(portClaims.isPortClaimed(7424)).toBe(true);
+    expect(isPortClaimed(7424)).toBe(true);
     expect(program.end()).toBe(true);
   });
 

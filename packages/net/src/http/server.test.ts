@@ -19,7 +19,7 @@ import { openProgramNet } from '../builtins.ts';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
-import { portChannelNameForPort } from '../ws/channel.ts';
+import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
 import type { ServerResponse } from './node-messages.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -134,7 +134,7 @@ describe('HttpServer.listen — options-object overload (Q-2026-05-30-101)', () 
       listened = true;
     });
     // The port registers synchronously (intra-realm fast-path is unchanged); the
-    // callback/`'listening'` are gated on the cross-realm bind-claim (ADR-0186),
+    // callback/`'listening'` are gated on the cross-realm bind-claim (ADR-0731),
     // so await the callback rather than a fixed microtask count.
     await new Promise<void>((resolve) => s.listen({ port: 4097 }, () => resolve()));
     expect(listPorts()).toContain(4097);
@@ -379,7 +379,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       socket.send('remap-ok');
     });
     httpServer.listen({ port });
-    // 'listening' is gated on the async cross-realm bind-claim (ADR-0186) —
+    // 'listening' is gated on the async cross-realm bind-claim (ADR-0731) —
     // the upgrade channel subscribes only after it; a microtask is not enough.
     await new Promise<void>((resolve) => httpServer.on('listening', () => resolve()));
 
@@ -393,7 +393,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       cid: 'remap-cid-1',
       url: 'ws://localhost:5273/ws',
       protocols: [],
-      origin: 'http://localhost:5273',
+      headers: ['Origin', 'http://localhost:5273'],
     });
     await waitFor(() =>
       seen.some((frame) => frame.type === 'msg' && String(frame.data) === 'remap-ok'),
@@ -454,6 +454,77 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     server.close();
   });
 
+  it('takes a second `open` of one attempt for the first', async () => {
+    const server = createServer();
+    const asked: unknown[] = [];
+    server.on('upgrade', (req, socket) => {
+      asked.push((req as { headers: Record<string, unknown> }).headers['x-try']);
+      (socket as { write(text: string): void }).write('HTTP/1.1 401 No\r\n\r\n');
+    });
+    await listenOn(server, 4122);
+    const channel = new BroadcastChannel(portChannelNameForPort(4122));
+    const seen: string[] = [];
+    channel.addEventListener('message', (event) =>
+      seen.push((event as MessageEvent<{ type: string }>).data.type),
+    );
+    for (const attempt of ['1', '2']) {
+      const headers = ['X-Try', attempt];
+      channel.postMessage({ type: 'open', cid: 'twice', url: 'ws://localhost:4122/', headers });
+    }
+    channel.postMessage({ type: 'close', cid: 'twice', from: 'client', code: 1006 });
+    channel.postMessage({ type: 'probe', cid: 'twice' });
+    // The probe is answered last: after the client's `close` the attempt is nobody's.
+    await waitFor(() => seen.includes('close'));
+    expect(asked).toEqual(['1']);
+    expect(seen).toEqual(['accept', 'reply', 'close']);
+    channel.close();
+    server.close();
+    server.closeAllConnections();
+  });
+
+  it('gives a client one answer where two servers hear its port', async () => {
+    const peer = new BroadcastChannel(portChannelNameForPort(4123));
+    peer.addEventListener('message', (event) => {
+      const { type, cid } = (event as MessageEvent<{ type: string; cid: string }>).data;
+      if (type !== 'open') return;
+      const answer = (text: string) =>
+        peer.postMessage({ type: 'reply', cid, data: new TextEncoder().encode(text) });
+      answer('HTTP/1.1 401 No\r\nContent-Length: 2\r\n\r\n');
+      peer.postMessage({ type: 'open-ack', cid, protocol: '' });
+      answer('no');
+    });
+    // Listens by the address, not by the port, as `BridgedWebSocketServer` does.
+    const other = new BroadcastChannel(channelNameFor('ws://localhost:4123/chat'));
+    const told: string[] = [];
+    other.addEventListener('message', (event) =>
+      told.push((event as MessageEvent<{ type: string }>).data.type),
+    );
+    const heard: string[] = [];
+    await new Promise<void>((resolve) => {
+      const request = httpDefault.get({
+        port: 4123,
+        path: '/chat',
+        headers: {
+          connection: 'Upgrade',
+          upgrade: 'websocket',
+          'sec-websocket-key': 'AQIDBAUGBwgJCgsMDQ4PEA==',
+        },
+      });
+      request.on('upgrade', () => heard.push('upgrade'));
+      request.on('response', (response: unknown) => {
+        const res = response as { on(event: string, listener: (data: unknown) => void): void };
+        heard.push('response');
+        res.on('data', (data) => heard.push(String(data)));
+      });
+      request.on('close', () => resolve());
+    });
+    expect(heard).toEqual(['response', 'no']);
+    await waitFor(() => told.length > 1);
+    expect(told).toEqual(['open', 'close']);
+    other.close();
+    peer.close();
+  });
+
   it('propagates real ws terminate() to the bridged client', async () => {
     const { WebSocketServer } = requireFromHere('ws') as {
       WebSocketServer: RealWsServerCtor;
@@ -487,7 +558,9 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
   it('counts an upgraded connection and lets a response refuse the upgrade (@fastify/websocket)', async () => {
     const server = createServer();
     const heads: unknown[] = [];
+    let upgraded: { destroy(): void } | undefined;
     server.on('upgrade', (req, socket) => {
+      upgraded = socket as { destroy(): void };
       const res = new httpDefault.ServerResponse(req as never);
       res.assignSocket(socket as never);
       server.getConnections((_error, count) => heads.push(count));
@@ -501,9 +574,13 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     );
     expect(code).toBe(1006);
     expect(heads).toEqual([1, 'finish', true]);
-    server.getConnections((_error, count) => heads.push(count));
+    // Node's count too: an upgraded socket is the program's, and it closed nothing.
+    const connections = () =>
+      new Promise((resolve) => server.getConnections((_error, count) => resolve(count)));
+    expect(await connections()).toBe(1);
+    upgraded?.destroy();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(heads.at(-1)).toBe(0);
+    expect(await connections()).toBe(0);
   });
 
   it('lets the real ws server choose the accepted subprotocol', async () => {

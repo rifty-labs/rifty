@@ -40,11 +40,10 @@ function npmProject(name: string, version: string) {
 }
 type NpmProject = ReturnType<typeof npmProject>;
 
-// Declared residual: `@napi-rs/canvas` is a native module (not a goal), so pdfjs warns that it did not
-// load; it then finds the guest's browser `DOMMatrix`/`Path2D` (Node: undefined; backlog:
-// runtime-js/guest-browser-only-globals) and needs no polyfill.
+// Declared residual: `@napi-rs/canvas` is a native module (not a goal), so pdfjs warns that it did not load
+// and that it has no `ImageData` and `Path2D`, as in Node without that package (`DOMMatrix`: compat process.md).
 const NO_NATIVE_CANVAS =
-  /^Warning: Cannot load "@napi-rs\/canvas" package: "Error: (?:Failed to load|Cannot find) native binding[^\n]*\n/;
+  /^Warning: Cannot load "@napi-rs\/canvas" package: "Error: (?:Failed to load|Cannot find) native binding[^\n]*\n(?:Warning: Cannot polyfill `(?:ImageData|Path2D)`, rendering may be broken\.\n)+/;
 
 // Native and rifty install through the lane's registry route.
 async function nativeRun(registry: string, project: NpmProject, name: string, script: string) {
