@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { vi } from 'vitest';
@@ -921,4 +921,93 @@ it.each([
 ])('git apply refuses what git guesses: %s', async (_, patch, cwd) => {
   const { ours } = await applied(patch, cwd);
   expect(ours).toMatchObject({ code: 128, changed: [] });
+});
+
+it('git apply below a directory does not pass over a renamed file with a quoted name', async () => {
+  const change = (r: Repo) =>
+    r.write('pkg/имя', 'text\n').git('add', '-A').git('commit', '-qm', 'name');
+  const made = await session(
+    (r) => change(r).git('mv', 'pkg/имя', 'pkg/новое'),
+    [['diff', '--cached']],
+  );
+  const patch = (made.git.said[0] as { out: string }).out;
+  expect(patch).toContain('rename from "pkg/');
+  const { git, rifty } = await session(
+    (r) => change(r).write('p', patch),
+    [['apply', '../p']],
+    'pkg',
+  );
+  expect(git.files).toContain('pkg/новое text\n');
+  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.path') }]);
+  expect(rifty.files).toContain('pkg/имя text\n');
+});
+
+it.each([
+  [
+    'a patch in the text of a broken one outside',
+    `${withHead('a/f', 'b/f')}--- a/f\n+++ b/f\n@@ -1,9 +1,9 @@\n x\n\n${edit('a/src/f', 'b/src/f')}`,
+    'pkg',
+  ],
+  ['a time after a space', made('b/n 2020-01-01 00:00:01.000000000 +0000'), ''],
+  [
+    'a new submodule',
+    `${withHead('a/n', 'b/n')}new file mode 160000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+Subproject commit ${'1'.repeat(40)}\n`,
+    '',
+  ],
+  [
+    'a new link',
+    `${withHead('a/n', 'b/n')}new file mode 120000\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+f\n`,
+    '',
+  ],
+])('git apply writes nothing for %s', async (_, patch, cwd) => {
+  const { ours } = await applied(patch, cwd);
+  expect(ours).toMatchObject({ code: 128, changed: [] });
+});
+
+it('git apply keeps the bytes far from the change', async () => {
+  const lines = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join('');
+  const text = (head: number[], last: string) =>
+    Buffer.concat([Buffer.from([...head, 10]), Buffer.from(lines), Buffer.from(last)]);
+  const heads = { bom: [0xef, 0xbb, 0xbf, 0x61], cp1251: [0xcf, 0xf0, 0xe8], utf8: [0xd0, 0x9f] };
+  const write = (r: Repo, name: string, bytes: Buffer) => writeFileSync(join(r.dir, name), bytes);
+  for (const [name, head] of Object.entries(heads)) {
+    const start = (r: Repo) => write(r, name, text(head, 'one\n'));
+    const patch =
+      `${withHead(`a/${name}`, `b/${name}`)}--- a/${name}\n+++ b/${name}\n@@ -11,3 +11,3 @@\n line 9\n line 10\n line 11\n`
+        .replace('-11,3 +11,3', '-12,3 +12,3')
+        .replace(' line 9\n', '')
+        .concat('-one\n+two\n');
+    const { git, rifty } = await session(
+      (r) => {
+        start(r);
+        r.git('add', '-A').write('p', patch);
+      },
+      [
+        ['apply', 'p'],
+        ['add', name],
+      ],
+    );
+    expect(git.said).toMatchObject([{ code: 0 }, { code: 0 }]);
+    if (name === 'cp1251') {
+      expect(rifty.said[0]).toMatchObject({
+        code: 128,
+        err: expect.stringContaining('git.apply.'),
+      });
+      expect(rifty.index).toBe((await session(start, [['add', name]])).git.index);
+    } else expect(rifty).toEqual(git);
+  }
+});
+
+it('git apply refuses a patch that is not UTF-8', async () => {
+  const patch = Buffer.concat([
+    Buffer.from(made('b/n').replace('+n\n', '+')),
+    Buffer.from([0xcf, 0xf0, 10]),
+  ]);
+  const { git, rifty } = await session(
+    (r) => writeFileSync(join(r.dir, 'p'), patch),
+    [['apply', 'p']],
+  );
+  expect(git.said).toMatchObject([{ code: 0 }]);
+  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.') }]);
+  expect(rifty.files.filter((file) => file.startsWith('n '))).toEqual([]);
 });

@@ -42,6 +42,8 @@ const refusal = (why: string) => new NotImplementedError(`git.apply.${why}`);
 /** git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`. */
 function nameOf(raw: string, bare: boolean): string | null {
   const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
+  // A time after a space is none of the name.
+  if (bare && !raw.includes('\t') && / \d\d:\d\d:\d\d/.test(token)) throw refusal('path');
   if (token === '/dev/null') return null;
   const at = token.indexOf('/');
   if (token.startsWith('"') || isAbsolute(token) || (at < 0 && !bare)) throw refusal('path');
@@ -112,6 +114,8 @@ function sectionsOf(text: string): Section[] {
       lines[i + 1]?.startsWith('+++ ') &&
       (!current?.named || lines[i + 2]?.startsWith('@@ '));
     if (names) {
+      // A patch in the text of what could not be read, or another file: not to be told apart.
+      if (current?.named && current.refused !== undefined) throw refusal(current.refused);
       const file: Section = !current || current.named ? start() : current;
       file.named = true;
       const plain = file.head === undefined;
@@ -140,7 +144,10 @@ function sectionsOf(text: string): Section[] {
     if (sole) {
       current.sole = sole[1] as 'new' | 'deleted';
       if (sole[1] === 'new' && sole[2] === '100755') current.exec = true;
+      // A link, a submodule.
+      if (!/^100(644|755)$/.test(sole[2] as string)) current.refused = 'mode';
     } else if (moved) {
+      if (moved[2]?.startsWith('"')) throw refusal('path');
       current.moved = [...(current.moved ?? []), moved[2] as string];
       if (/^(rename|copy) to /.test(line)) current.refused = moved[1] as string;
     } else if (/^(old|new) mode /.test(line)) current.refused = 'mode';

@@ -978,9 +978,13 @@ class ApplyPathFailure extends Error {
   }
 }
 
-function assertTextFile(bytes: Uint8Array): void {
-  for (let i = 0; i < Math.min(bytes.byteLength, 8000); i++) {
-    if (bytes[i] === 0) throw new NotImplementedError('git.apply.binary');
+/** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
+function patchableText(bytes: Uint8Array): string {
+  if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new NotImplementedError('git.apply.encoding');
   }
 }
 
@@ -1053,9 +1057,7 @@ async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<Ap
     if (file.oldPath !== null && !exists)
       throw new ApplyPathFailure(`${target}: No such file or directory`);
     const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
-    assertTextFile(currentBytes);
-    const current = new TextDecoder().decode(currentBytes);
-    const next = applyHunks(current, file.hunks, target);
+    const next = applyHunks(patchableText(currentBytes), file.hunks, target);
     if (file.newPath === null) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
@@ -1088,14 +1090,10 @@ async function readApplySource(
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
-    const bytes = await vfs.readFile(path);
-    assertTextFile(bytes);
-    return new TextDecoder().decode(bytes);
+    return patchableText(await vfs.readFile(path));
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  const merged = await readAllStdin(ctx);
-  assertTextFile(merged);
-  return new TextDecoder().decode(merged);
+  return patchableText(await readAllStdin(ctx));
 }
 
 async function doApply(
