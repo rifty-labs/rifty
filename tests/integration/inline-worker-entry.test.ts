@@ -1,0 +1,47 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  ONE_FILE_WORKER_ENTRIES,
+  inlinedEntry,
+} from '../../tools/publishing/inline-worker-entry.mjs';
+
+/**
+ * A Worker entry built as one file (`tools/publishing/inline-worker-entry.mjs`, ADR-0622
+ * 2026-12-28): its static imports inlined, its `import()`s left as written; what it inlines may
+ * import nothing, or the outer build's graph would be copied into the entry.
+ */
+const dir = mkdtempSync(join(tmpdir(), 'inline-worker-entry-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const file = (name: string, text: string) => {
+  writeFileSync(join(dir, name), text);
+  return join(dir, name);
+};
+
+describe('a Worker entry built as one file', () => {
+  it("stock's no-COI entry: the dispatch inline, no import, no export, the two import()s as written", async () => {
+    const [entry] = ONE_FILE_WORKER_ENTRIES;
+    const { contents } = await inlinedEntry(resolve(entry!));
+    const code = contents.replace(/\/\/# sourceMappingURL=.*$/mu, '');
+    expect(code).toContain('rifty-no-coi-node-child/v1');
+    expect(code).not.toMatch(/^\s*(?:import|export)\b/mu);
+    expect(
+      [...code.matchAll(/import\(\s*["']([^"']+)["']\s*\)/gu)].map(([, path]) => path),
+    ).toEqual(['./no-coi-toolchain-owner.ts', './no-coi-child-entry.ts']);
+  });
+
+  it('throws naming a static input that imports a module', async () => {
+    file('leaf.ts', 'export const leaf = 1;\n');
+    file('middle.ts', "import { leaf } from './leaf.ts';\nexport const middle = () => leaf;\n");
+    const entry = file('entry.ts', "import { middle } from './middle.ts';\nmiddle();\n");
+    await expect(inlinedEntry(entry)).rejects.toThrow(
+      /inlines only modules that import nothing.*middle\.ts/u,
+    );
+  });
+
+  it('throws naming an export of the entry', async () => {
+    const entry = file('exporting.ts', 'export const start = () => import("./leaf.ts");\n');
+    await expect(inlinedEntry(entry)).rejects.toThrow(/export start/u);
+  });
+});

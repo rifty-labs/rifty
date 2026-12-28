@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 /**
- * The packed stock no-COI Worker entry (`packages/workbench/dist/no-coi-toolchain-worker.js`)
- * imports nothing statically and exports nothing; its `import()`s are files of the same `dist`
- * (ADR-0622 2026-12-28). A static import or an export puts a host's esbuild runtime chunk in the
- * entry's closure whenever the host's graph holds CommonJS: one request ahead of the owner's and the
- * child's `import()`, a file the bench's stage totals do not show (it is fetched in the start set
- * either way). Reads `build:libs`' output.
+ * Stock's no-COI Worker entry, as published, imports nothing statically and exports nothing; its
+ * `import()`s are files beside it (ADR-0622 2026-12-28): in `dist` (what a host bundles: a static
+ * import or an export there puts the host's esbuild runtime chunk in the entry's closure whenever the
+ * host's graph holds CommonJS) and in `dist/assets` (the graph built from sources, where that chunk is
+ * already an import). Either is a request ahead of the owner's and the child's `import()`, which the
+ * bench's stage totals do not show (the file is fetched in the start set either way). Reads
+ * `build:libs`' output.
  */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildSync } from 'esbuild';
 
-const ENTRY = 'packages/workbench/dist/no-coi-toolchain-worker.js';
+const ENTRIES = [
+  'packages/workbench/dist/no-coi-toolchain-worker.js',
+  'packages/workbench/dist/assets/no-coi-toolchain-worker.js',
+];
 
 /** @returns {string[]} what the file at `path` does that a Worker entry built like stock's must not. */
 export function entryFaults(path) {
@@ -36,10 +40,13 @@ export function entryFaults(path) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const faults = entryFaults(ENTRY);
-  if (faults.length > 0) {
-    console.error(`${ENTRY}:\n${faults.map((fault) => `  ${fault}`).join('\n')}`);
-    process.exit(1);
+  let failed = false;
+  for (const entry of ENTRIES) {
+    const faults = entryFaults(entry);
+    if (faults.length > 0) {
+      failed = true;
+      console.error(`${entry}:\n${faults.map((fault) => `  ${fault}`).join('\n')}`);
+    } else console.log(`${entry}: no static import, no export`);
   }
-  console.log(`${ENTRY}: no static import, no export`);
+  if (failed) process.exit(1);
 }
