@@ -87,6 +87,7 @@ export async function routePreview(
   transportErrorToken: string,
   addressOf: PreviewAddressOf,
   from: number | undefined,
+  credentials: RequestCredentials,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -166,6 +167,7 @@ export async function routePreview(
       from,
       referrer: request.referrer,
       policy: request.referrerPolicy,
+      credentials,
     },
   };
 

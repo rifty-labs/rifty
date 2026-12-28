@@ -57,6 +57,11 @@ too, to that origin, to its other ports and to the rest of its domain; in a sand
 `node:net` send none. As a second defence the site's server checks the `Origin` of
 each `WebSocket` handshake.
 
+A program's own cookies in the preview are kept by your page, in its memory: a login holds until your page
+is reloaded. The program is sent none of your site's cookies by a preview request. `HttpOnly` there hides a
+cookie from `document.cookie` only: scripts of your origin can reach what the preview can, so treat it as
+one origin with your page.
+
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
 [`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.

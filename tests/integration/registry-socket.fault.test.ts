@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
+import { promisify } from 'node:util';
 import { Client } from 'undici-pnpm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NODE_NETWORK_FETCH, connectHttpTls, realmRecord } from '../../packages/io/src/index.ts';
@@ -154,9 +157,15 @@ it.each([
 it('keep-alive holds one loop reference and cancels only the active exchange', async () => {
   const expected = await pair(net.connect(port, local), '/one', host);
   const baseline = activeRefs();
+  // libuv's connect request holds the loop past `unref()`: Node hears 'connect', then exits.
+  const unheld = `require('net').connect(${port}, '${local}', () => console.log('connect')).unref()`;
+  const node = await promisify(execFile)(process.execPath, ['-e', unheld], { timeout: 10_000 });
+  expect(node.stdout).toBe('connect\n');
   const socket = registry(443, host);
   expect(activeRefs()).toBe(baseline + 1);
   socket.unref().unref();
+  expect(activeRefs()).toBe(baseline + 1);
+  await once(socket, 'connect');
   expect(activeRefs()).toBe(baseline);
   socket.ref().ref();
   const before = signals.length;

@@ -66,12 +66,15 @@ export {
 } from './page-memory.ts';
 export {
   type PortTable,
+  type PortUse,
+  bindReadsBytes,
   createPortTable,
   endRun,
   hasPortTable,
   inheritPortTable,
   leavePort,
   ownsPort,
+  portBind,
   portOwner,
   portTableForWorker,
   takePort,

@@ -21,6 +21,8 @@ hard containment.
   page's site. A site with a login opens rifty on a separate site, another registrable domain:
   [SDK README](../../packages/rifty/README.md#requirements-read-this-first), measured in
   [compat http](compat/http.md), "External WebSocket client egress".
+- The cookies of a program in the preview are kept by the page that shows it, one store per project. Their
+  `HttpOnly` hides them from `document.cookie`, not from other scripts of the origin: the origin is the boundary.
 
 ## Current operator controls
 

@@ -96,5 +96,6 @@ it('a socket connects once', () => {
   const socket = new Socket().connect(443, 'outside.test');
   socket.destroy();
   expect(() => socket.connect(443, 'outside.test')).toThrow(/net\.Socket\.connect/);
-  expect(() => new Socket().connect('/tmp/a.sock')).toThrow(/net\.Socket\.connect\.path/);
+  // No host, no file system with names.
+  expect(() => new Socket().connect('/tmp/a.sock')).toThrow(/net\.connect\.path/);
 });
