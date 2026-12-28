@@ -382,8 +382,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   seam (net composed beside a SW without preview routing) stays named at `startBin`, not refused at
   open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
   `sandbox-capability-report.test.ts`, `check-sandbox-support.test.ts` (its refusal is the storage owner's).
-  Bytes (#1877 → this, clean trees, stock bench `--runs 0` and the set's, #1877's method): file
-  names same at every stage and in each entry's static closure, npm requests and `dist` as before;
-  page +1,176 min / +372 gzip (report table +1,008, host decoder +141, `sandbox.ts` +26), toolchain
-  Worker +29 / 0 (the list in ready), sw 0, child +1 (the version string); packed `main` +1,174 /
-  +391 (25,068 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
+  Bytes (`main` + #1877 → this, clean trees): file names same in each entry's static closure, stock
+  and set; page +1,707 min / +500 gzip (all in `page.js`, most of it the report table), toolchain
+  Worker +29 / +2 (the list in ready), sw 0, program and child +1 (the version string); packed `main`
+  +1,705 / +511 (25,276 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
