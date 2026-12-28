@@ -198,6 +198,25 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     expect(api.comments.at(-1)?.body).toMatch(/Reopened/);
   });
 
+  it("the fix's own push run reopens the issue its merge closed: GitHub creates the two seconds apart, in either order", async () => {
+    // 2026-12: of 22 pairs within 5 s, 15 runs were created no later than the close, 12 in its second
+    const at = (seconds: number) =>
+      new Date(Date.parse(h(10)) + seconds * 1000).toISOString().replace('.000Z', 'Z');
+    for (const [created, state] of [
+      [at(0), 'open'],
+      [at(-5), 'open'],
+      [at(-300), 'closed'], // an earlier merge's run: its tree predates the fix
+    ] as const) {
+      const api = issuesApi();
+      await fileOccurrences([occ(h(30))], api.store, opts());
+      await api.store.update(1, { state: 'closed' });
+      api.issue(0).closed_at = h(10);
+      const push = { branch: 'main', event: 'push', run: 81, created };
+      await fileOccurrences([occ(h(9), push)], api.store, opts());
+      expect(api.issue(0).state, created).toBe(state);
+    }
+  });
+
   it('a closed nightly issue reopens on a scheduled red on main created after the close', async () => {
     const api = issuesApi();
     const n = {
