@@ -135,10 +135,11 @@ const FRAMES = {
   'length short': ['Content-Length', '2'],
   'length long': ['Content-Length', '9'],
   'length and chunked': ['Content-Length', '4', 'Transfer-Encoding', 'chunked'],
-  'length 0': ['Content-Length', '0'],
   'length and a wide space': ['Content-Length', '4\u00a0'],
   gzip: ['Transfer-Encoding', 'gzip'],
   'gzip, chunked': ['Transfer-Encoding', 'gzip, chunked'],
+  'x-chunked, chunked': ['Transfer-Encoding', 'x-chunked, chunked'],
+  'chunked and a tab': ['Transfer-Encoding', 'chunked\t'],
   'chunked, gzip': ['Transfer-Encoding', 'chunked, gzip'],
   'chunked twice': ['Transfer-Encoding', 'chunked', 'Transfer-Encoding', 'chunked'],
 };
@@ -146,6 +147,8 @@ for (const [name, headers] of Object.entries(FRAMES))
   await ask(`frame ${name}`, { method: 'POST', headers: ['Host', 'h', ...headers], body: 'body' });
 const short = { method: 'POST', headers: { 'Content-Length': 2 } };
 await ask('frame length short in parts', { ...short, parts: ['bo', 'dy'], act: { late: true } });
+const none = { method: 'POST', headers: { 'Content-Length': 0 } };
+await ask('frame length 0', { ...none, body: 'body', act: { late: true } });
 await ask('frame length met', { ...short, parts: ['bo', undefined], act: { late: true } });
 const bare = { setDefaultHeaders: false, headers: { Host: 'h' } };
 await ask('frame no defaults', { method: 'POST', ...bare, body: 'body' });

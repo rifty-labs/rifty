@@ -9,13 +9,7 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import {
-  NotImplementedError,
-  hasPortTable,
-  isLoopbackHost,
-  nodeNetwork,
-  portOwner,
-} from '@riftydev/io';
+import { hasPortTable, isLoopbackHost, nodeNetwork, portOwner } from '@riftydev/io';
 import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
@@ -39,6 +33,7 @@ import { CROSS_REALM_PROBE_MS, askPort, loopbackAddress } from './exchange.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import { Socket } from './socket.ts';
+import { strict } from './strict-tools.ts';
 
 export { ClientRequest, transportDecodedHeaders };
 
@@ -129,14 +124,6 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 /** The no-COI tier's mark on its realms (`runtime-js` `sandbox-toolchain-realm.ts`). */
 const NO_COI_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 
-/** Longer than a client that goes on without it does: the AWS SDK waits 6 s. */
-const CONTINUE_MS = 10_000;
-const NO_CONTINUE =
-  "a browser tells of no 100, and the program waits for 'continue' to send its body";
-
-const refusedOutside = (feature: string, reason: string): Error =>
-  new NotImplementedError(`http.request.${feature}`, reason);
-
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
   let route = out.socket instanceof Socket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
@@ -197,7 +184,15 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const response = await refused;
     if (response) return { response };
   }
-  if (out.method === 'CONNECT') throw refusedOutside('method', 'no tunnel is opened');
+  const { method } = out;
+  const outside = route.kind === 'fetch';
+  // No tunnel, and what a browser never sends.
+  if (
+    method === 'CONNECT' ||
+    (outside &&
+      (/^TRAC[EK]$/.test(method) || (out.body !== null && (method === 'GET' || method === 'HEAD'))))
+  )
+    throw (await strict()).outsideRefusal(method);
   if (route.kind !== 'fetch') {
     // Not bound in this realm: a sibling's port, or refused.
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
@@ -205,10 +200,6 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     return { response: await askPort(route.port, address, sent) };
   }
   checkTarget(out.target);
-  if (out.method === 'TRACE' || out.method === 'TRACK')
-    throw refusedOutside('method', `a browser sends no ${out.method}`);
-  if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD'))
-    throw refusedOutside('body', `a browser sends no body with ${out.method}`);
   const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {
     method: out.method,
     headers: out.headers as [string, string][],
@@ -220,13 +211,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   }
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
-  const waits = headers.expect
-    ? setTimeout(() => {
-        if (!out.begun() && req.listenerCount('continue') > 0)
-          out.socket.destroy(refusedOutside('expect', NO_CONTINUE));
-      }, CONTINUE_MS)
-    : undefined;
-  const response = await fetchHttp(out.url, init).finally(() => clearTimeout(waits));
+  const waits =
+    headers.expect &&
+    (await strict()).awaitContinue(
+      () => !out.begun() && req.listenerCount('continue') > 0,
+      (error) => out.socket.destroy(error),
+    );
+  const response = await fetchHttp(out.url, init).finally(() => waits && clearTimeout(waits));
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 

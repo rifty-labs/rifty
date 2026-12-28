@@ -12,7 +12,6 @@ import {
   Buffer,
   NotImplementedError,
   callProgram,
-  deferTask,
   deferTick,
   openHostBroadcastChannel,
   rootStreamTick,
@@ -39,15 +38,9 @@ import {
   servedRequests,
 } from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import {
-  assertBoolean,
-  assertCount,
-  invalidArgType,
-  outOfRange,
-  parseError,
-} from './client-headers.ts';
+import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
-import { headError, maxHeaderSize } from './methods.ts';
+import { isRareHead, maxHeaderSize } from './methods.ts';
 import {
   IncomingMessage,
   type OutgoingMessage,
@@ -60,6 +53,8 @@ import {
 import { connectionReset } from './reply.ts';
 import { receive, responseAbortedError } from './request.ts';
 import { ServerSocket, refuseForeignSocket, socketOnError } from './server-socket.ts';
+import { strict } from './strict-tools.ts';
+import type { EmitRequest } from './strict.ts';
 import {
   type WebSocketBridgeFrame,
   WebSocketUpgradeSocket,
@@ -298,9 +293,7 @@ function defineHttpServer(): HttpServerConstructor {
     });
     socket.on('drain', () => drained(socket._httpMessage));
     const { target } = request;
-    const malformed =
-      target === undefined ? undefined : headError(request.method, target, request.headers);
-    const exchange = async (): Promise<PortAnswer> => {
+    const exchange = async (malformed?: Error, emit?: EmitRequest): Promise<PortAnswer> => {
       let reply: Promise<PortAnswer> | undefined;
       try {
         if (malformed) {
@@ -315,9 +308,12 @@ function defineHttpServer(): HttpServerConstructor {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
             excess: () =>
-              deferTask(() => {
-                if (!socket.destroyed) socketOnError.call(socket, excessError(request));
-              }),
+              void strict().then(
+                ({ excessError }) => {
+                  if (!socket.destroyed) socketOnError.call(socket, excessError(request.headers));
+                },
+                (error) => socket.destroy(error),
+              ),
           });
           const res = new ServerResponse(req, {
             highWaterMark: socket.writableHighWaterMark,
@@ -356,9 +352,7 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
-          callProgram(() =>
-            target === undefined ? this.emit('request', req, res) : emitRequest(this, req, res),
-          );
+          callProgram(() => (emit ? emit(this, req, res) : this.emit('request', req, res)));
         }
       } catch (err) {
         // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
@@ -370,7 +364,14 @@ function defineHttpServer(): HttpServerConstructor {
       socket.destroy();
       throw connectionReset();
     };
-    return new Promise((resolve) => emitConnection(this, socket, () => resolve(runTurn(exchange))));
+    const serve = async (): Promise<PortAnswer> => {
+      if (target === undefined || !isRareHead(request.method, target, request.headers))
+        return runTurn(exchange);
+      const { headError, emitRequest } = await strict();
+      const malformed = headError(request.method, target, request.headers);
+      return runTurn(() => exchange(malformed, emitRequest));
+    };
+    return new Promise((resolve) => emitConnection(this, socket, () => resolve(serve())));
   };
 
   return Server as unknown as HttpServerConstructor;
@@ -388,29 +389,6 @@ function drained(msg: OutgoingMessage | null): void {
   if (!msg || !flags || msg.finished || !flags[kNeedDrain] || msg.writableLength !== 0) return;
   flags[kNeedDrain] = false;
   msg.emit('drain');
-}
-
-/** `_http_server.js` `parserOnIncoming`, once there is a response. */
-function emitRequest(server: HttpServer, req: IncomingMessage, res: ServerResponse): void {
-  const { expect, host } = req.headers;
-  const refuse = (status: number, headers?: readonly string[]): void => {
-    res.writeHead(status, headers);
-    res.end();
-  };
-  if (server.requireHostHeader && host === undefined) refuse(400, ['Connection', 'close']);
-  else if (expect === undefined) server.emit('request', req, res);
-  else if (/(?:^|\W)100-continue(?:$|\W)/i.test(String(expect))) {
-    res._expect_continue = true;
-    if (server.emit('checkContinue', req, res)) return;
-    res.writeContinue();
-    server.emit('request', req, res);
-  } else if (!server.emit('checkExpectation', req, res)) refuse(417);
-}
-
-function excessError({ headers }: PortRequest): Error {
-  return connectionHasToken(headerIn(headers, 'connection'), 'close')
-    ? parseError('Data after `Connection: close`', 'HPE_CLOSED_CONNECTION')
-    : parseError('Invalid method encountered', 'HPE_INVALID_METHOD');
 }
 
 /** `emitCloseNT` */
@@ -543,13 +521,12 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       connection.close();
     });
     const owned = Object.assign(socket, { server });
-    emitConnection(server, socket, () => {
+    const upgrade = (malformed?: Error): void => {
       if (socket.destroyed) return;
       if (headerOverflow(target, rawHeaders, server.maxHeaderSize || maxHeaderSize)) {
         socketOnError.call(owned, headerOverflowError());
         return;
       }
-      const malformed = frame.target && headError(frame.method ?? 'GET', target, []);
       if (malformed) {
         socketOnError.call(owned, malformed);
         return;
@@ -567,6 +544,15 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       req.complete = true;
       // Its last listener left at 'connection'.
       if (!server.emit('upgrade', req, socket, Buffer.alloc(0))) socket.destroy();
+    };
+    emitConnection(server, socket, () => {
+      const method = frame.method ?? 'GET';
+      if (!frame.target || !isRareHead(method, target, [['host', '']])) upgrade();
+      else
+        void strict().then(
+          ({ headError }) => upgrade(headError(method, target, [])),
+          (error) => socket.destroy(error),
+        );
     });
   };
 

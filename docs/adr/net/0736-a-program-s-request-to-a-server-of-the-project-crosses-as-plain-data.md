@@ -21,6 +21,10 @@ TRACE and a body on GET were refused, a `205` lost its body, `1xx` had nowhere t
    another address. Dots the browser resolves go out resolved, as before: a server answers both alike (RFC 3986
    §6.2.2.3), and a refusal would fail working programs. `Expect` is refused after 10 s without a `100`, and only if the program waits
    for it: the AWS SDK goes on by itself after 6 s.
+4. **Rare heads are judged by a file of their own.** The start bundle asks one question of a request, `isRareHead`: an
+   ordinary method, an origin-form target, a `Host`, at most one plain length or `chunked`, no `Expect`. What fails it, a raw
+   `net.Server`'s answer and the refusals to the outside go to `http/strict.ts`, an `import()` as `wire.ts` is: the
+   exchange is asynchronous, so nothing needs a synchronous read. 1.5 KB gzipped at start instead of 2.4.
 
 Rejected: Node's client and server over a byte pipe (`net/http-bytes-between-programs`): a new connection each costs
 more than the exchange, and it did not run without COI.

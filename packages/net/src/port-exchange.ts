@@ -70,13 +70,8 @@ function requestOf({ url, method, headers, body, signal }: PortRequest): Request
 
 /** Refuses a target a browser would ask for as another one. Dots it resolves, and characters it percent-encodes, are its own. */
 export function checkTarget(target: string): void {
-  if (!target.startsWith('/'))
-    throw new NotImplementedError(
-      'http.request.path',
-      "the request target is not a path (a proxy agent's absolute form); fetch sends only origin-form",
-    );
-  // Cut off, and in the path turned into `/`: another address.
-  if (/^[^?]*\\|#/.test(target))
+  // `#` is cut off, `\\` in the path turned into `/`: another address.
+  if (/^[^/]|^[^?]*\\|#/.test(target))
     throw new NotImplementedError('http.request.path', `a browser would not ask for ${target}`);
 }
 

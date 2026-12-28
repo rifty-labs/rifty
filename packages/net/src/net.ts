@@ -18,7 +18,6 @@ import {
   takePort,
   unpooledConcat,
   unpooledCopy,
-  unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers, Response } from '@riftydev/io/internal/web-classes';
@@ -41,13 +40,14 @@ import {
   peerEOF,
   responseTick,
 } from './http/client-socket.ts';
-import { Reply } from './http/reply.ts';
 import { connectOptions } from './http/socket-peer.ts';
 import { Socket, type SocketEnds } from './http/socket.ts';
+import { strict } from './http/strict-tools.ts';
+import type { RawExchange } from './http/strict.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
-import { type PortAnswer, type PortRequest, headerIn, portHandler } from './port-exchange.ts';
+import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';
 import { type AcceptConnection, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
@@ -583,54 +583,31 @@ function defineServer(): ServerConstructor {
       bridgeHold.get(request)?.();
     };
     this[kFramed].add(unhold);
-    // A program's client reads the answer as Node's parser does.
-    const framed =
-      request.target === undefined
-        ? undefined
-        : new Reply(request.method, 64 * 1024, {
-            whole: () => {},
-            gone: () => socket.destroy(),
-            interim: request.interim,
-          });
-    let refusal: unknown;
     // Resolve from a 'response' event, else read the answer from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
-      socket.on('write', (chunk) => {
-        if (!framed) return writes.push(chunk as Uint8Array);
-        try {
-          if (!refusal) framed.write(chunk as Uint8Array);
-        } catch (err) {
-          // What this client cannot take is its error: the server wrote it rightly.
-          refusal = err;
-          socket.destroy();
-        }
-      });
+      socket.on('write', (chunk) =>
+        raw ? raw.write(chunk as Uint8Array) : writes.push(chunk as Uint8Array),
+      );
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
       const settle = () => resolve(socket.writableEnded ? writes : []);
       socket.once('finish', settle);
       socket.once('close', settle);
     });
+    let raw: RawExchange | undefined;
     try {
+      // A program's client reads the answer as Node's parser does.
+      if (request.target !== undefined)
+        raw = (await strict()).rawExchange(request, () => socket.destroy());
       await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
       // Feed raw request bytes through the socket for the HTTP server to parse.
       const headers: string[] = [];
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
       const u = new URL(request.url);
       const head = `${request.method} ${request.target ?? u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
-      runTurn(() =>
-        socket.push(framed ? unpooledFromString(head, 'latin1') : UTF8_ENCODER.encode(head)),
-      );
-      const upload = request.body?.getReader();
-      const chunked =
-        framed && /\bchunked\s*$/i.test(headerIn(request.headers, 'transfer-encoding') ?? '');
-      const feed = (bytes: Uint8Array): void =>
-        runTurn(() => {
-          if (chunked) socket.push(UTF8_ENCODER.encode(`${bytes.byteLength.toString(16)}\r\n`));
-          socket.push(bytes);
-          if (chunked) socket.push(UTF8_ENCODER.encode('\r\n'));
-        });
+      runTurn(() => socket.push(raw ? raw.head(head) : UTF8_ENCODER.encode(head)));
+      const upload = (raw ?? request).body?.getReader();
       const over = new Promise<undefined>((resolve) => {
         for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
       });
@@ -641,9 +618,9 @@ function defineServer(): ServerConstructor {
           while (upload) {
             const next = await Promise.race([upload.read(), over]);
             if (!next || next.done) break;
-            if (next.value.byteLength > 0) feed(next.value);
+            const { value } = next;
+            if (value.byteLength > 0) runTurn(() => socket.push(value));
           }
-          if (chunked) runTurn(() => socket.push(UTF8_ENCODER.encode('0\r\n\r\n')));
           const left = (): void => peerEOF(socket);
           if (request.signal.aborted) left();
           else request.signal.addEventListener('abort', left, { once: true });
@@ -654,12 +631,10 @@ function defineServer(): ServerConstructor {
         }
       })();
       const reply = await response;
-      if (broke || refusal) throw broke ?? refusal;
+      if (broke) throw broke;
       void fed.then(() => peerEOF(socket));
-      if (!framed || !Array.isArray(reply))
-        return Array.isArray(reply) ? framedReply(reply) : reply;
-      framed.end();
-      return framed.response;
+      if (!Array.isArray(reply)) return reply;
+      return raw ? raw.end() : framedReply(reply);
     } finally {
       this[kFramed].delete(unhold);
       connection.close();

@@ -617,7 +617,7 @@ export class Wire {
     // A raw `net.Server` of the project ends its connection with its one answer.
     const ends = own && headerIn(shown, 'connection') === null;
     const coded = headerIn(shown, 'transfer-encoding') ?? '';
-    const chunked = !empty && told === null && (!own || /\bchunked\s*$/i.test(coded));
+    const chunked = !empty && told === null && (!own || /(?:^|\W)chunked(?:$|\W)/i.test(coded));
     const last =
       close || ends || connection.includes('close') || (own && !empty && told === null && !chunked);
     if (!own) {

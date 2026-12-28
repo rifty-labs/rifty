@@ -29,7 +29,8 @@ Differs from Node now, and would not then (review of ADR-0736):
 - a GET flushed (`flushHeaders()`) and not ended is at its server only with `end()`: until then a body may come;
 - `destroy()` in an `'information'` listener drops the heads that came with that one;
 - `writeContinue(cb)`: in one process the client's `'continue'` comes before `cb`;
-- of a raw answer: bytes past its end, lines ended by LF alone, what follows a `100` of HTTP/1.0 are not refused.
+- of a raw answer: bytes past its end, lines ended by LF alone, what follows a `100` of HTTP/1.0 are not refused; a `101` of HTTP/1.0 is no `'upgrade'`;
+- rows `net.connect` refuses by name for its framing are `400` or served.
 
 ## Question
 
