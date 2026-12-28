@@ -440,12 +440,12 @@ function createModuleLoaderCore(
       },
       staticAttributes: importAttributesOf,
       resolveUrl: (specifier: string, importer: ResolvedModule, parent: unknown): string =>
-        hooks.loading.resolveImport(
+        hooks.loading.metaResolve(
           specifier,
           parent !== undefined && nodeStartupOptions().importMetaResolve
             ? `${parent}`
             : moduleUrl(importer),
-        ).url,
+        ),
     },
     isNodeMain: (id: string): boolean => id === mainEsm,
     claimMain(id: string): MainClaim | undefined {

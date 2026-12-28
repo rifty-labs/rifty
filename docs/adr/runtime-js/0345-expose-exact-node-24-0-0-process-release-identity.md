@@ -85,3 +85,7 @@ Sass facade would leave every other Node consumer with the same runtime gap.
     stays a loud throw; the version makes no promise about it.
   - Closes the honesty question this ADR left open: `versions.node` names the Node whose behaviour
     rifty is proven against; `platform: 'rifty'` and `versions.rifty` say that it is not that binary.
+- 2026-12-28 — `versions.openssl` (manager decision): `3.5.6` where `node-crypto.wasm` loads, that Node's own
+  OpenSSL (ADR-0630); no key in the isolate guest, which has no such file. So the constant is one for each host.
+  The number is read from the built wasm (`generate-node-crypto.mjs`), so it moves with it. Consumer: `ssh2`
+  `install.js`, which takes its first digit for `node-gyp` and died of a TypeError without it.

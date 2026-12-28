@@ -32,6 +32,7 @@ import {
   registeredExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
+import { createFindPackageJSON } from './find-package-json.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
@@ -146,6 +147,8 @@ export interface HookedLoading extends LoadingMembers {
     parentURL: string | undefined,
     attributes?: ImportAttributes,
   ): HookResolveResult;
+  /** `import.meta.resolve`: what is not there has its URL. */
+  metaResolve(specifier: string, parentURL: string): string;
   /** `require.resolve`. */
   requireResolve(request: string, parent: CjsModule, options: unknown): string;
   /** `source` with what a written `Module.wrapper` or `Module.wrap` adds. */
@@ -550,6 +553,17 @@ export function createHookedLoading(
       importStep,
     );
 
+  function metaResolve(specifier: string, parentURL: string): string {
+    try {
+      return resolveImport(specifier, parentURL).url;
+    } catch (error) {
+      const { code, url } = Object(error);
+      if (url && (code === 'ERR_MODULE_NOT_FOUND' || code === 'ERR_UNSUPPORTED_DIR_IMPORT'))
+        return url;
+      throw error;
+    }
+  }
+
   function importHooked(
     specifier: string,
     parentURL: string | undefined,
@@ -662,11 +676,25 @@ export function createHookedLoading(
     register: (given) => hooks.register(given),
     import: importHooked,
     resolveImport,
+    metaResolve,
     _load: load,
     _resolveFilename,
     _findPath,
     _resolveLookupPaths,
     load: loadModule,
+    findPackageJSON: createFindPackageJSON(
+      seams,
+      parseUrl,
+      (text) => {
+        throw new ERR_INVALID_URL(text);
+      },
+      (specifier, parentURL) =>
+        importStep(specifier, {
+          parentURL,
+          importAttributes: NO_ATTRIBUTES,
+          conditions: defaultConditions('import'),
+        }).url,
+    ),
     requireResolve(request, parent, options) {
       const { url, filename } = resolveCjs(request, parent, false, options ?? {});
       return url === request && url.startsWith('node:') ? url : filename;

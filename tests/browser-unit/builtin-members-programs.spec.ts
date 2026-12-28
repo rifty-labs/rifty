@@ -53,6 +53,27 @@ worker.postMessage(2);
   'broken.cjs': `new (require('node:worker_threads').Worker)('let = ;', { eval: true })
   .on('error', (e) => console.log(e.name, e.message)).on('exit', (code) => console.log('exit', code));
 `,
+  // A bundled browser build keeps what these read: a call's place, the thread, the wasm's own version.
+  'process.cjs': `const { getCallSites } = require('node:util'), { basename } = require('node:path');
+function named() { return getCallSites(1)[0]; }
+const { functionName, scriptName, lineNumber, column } = named();
+console.log(functionName, basename(scriptName), lineNumber, column);
+console.log(process.versions.openssl, basename(require('node:module').findPackageJSON('./process.cjs', __filename)));
+// A bundler that renames a function renames it for the program.
+for (const [of, names] of [[process, 'abort ref unref constrainedMemory availableMemory resourceUsage threadCpuUsage'], [require('node:crypto'), 'X509Certificate'], [require('node:util'), 'getCallSites'], [require('node:module'), 'findPackageJSON']])
+  console.log(names.split(' ').map((name) => of[name].name + '/' + of[name].length).join(' '));
+new (require('node:worker_threads').Worker)("try { process.abort(); } catch (e) { console.log(e.name, e.code, e.message); }", { eval: true })
+  .on('exit', (code) => {
+    console.log('thread', code);
+    require('node:child_process').spawn(process.execPath, ['-e', 'process.abort()'], { stdio: 'ignore' })
+      .on('close', (...end) => {
+        console.log('child', ...end);
+        // The kernel knows the signal is caught (signal-exit listens to SIGIOT).
+        require('node:child_process').spawn(process.execPath, ['-e', "for (const name of ['SIGABRT', 'SIGIOT', 'exit']) process.on(name, () => console.log(name)); process.abort()"], { stdio: ['ignore', 'inherit', 'ignore'] })
+          .on('close', (...end) => console.log('caught', ...end));
+      });
+  });
+`,
   // Declared gaps: Node runs both.
   'gaps.cjs': `const { Worker } = require('node:worker_threads');
 new Worker("import 'node:fs'", { eval: true }).on('error', (e) => console.log(e.feature ?? e.message)).on('exit', (code) => console.log('exit', code));
@@ -64,12 +85,14 @@ const LINES = [
   'node report.cjs',
   'node worker.cjs',
   'node broken.cjs',
+  'node process.cjs',
 ];
 
 function inNode(): string[] {
   const cwd = mkdtempSync(join(tmpdir(), 'builtin-members-'));
   try {
-    for (const [name, text] of Object.entries(PROGRAMS)) writeFileSync(join(cwd, name), text);
+    for (const [name, text] of Object.entries({ ...PROGRAMS, 'package.json': '{}' }))
+      writeFileSync(join(cwd, name), text);
     return LINES.map((line) =>
       execFileSync(process.execPath, line.split(' ').slice(1), { cwd, encoding: 'utf8' }),
     );
@@ -78,7 +101,7 @@ function inNode(): string[] {
   }
 }
 
-test('v8.serialize, sqlite functions and eval Workers run in the terminal as in Node', async ({
+test('v8.serialize, sqlite functions, eval Workers and rare process members run in the terminal as in Node', async ({
   page,
 }) => {
   await gotoHarness(page);

@@ -9,10 +9,13 @@ import {
   primordials,
 } from '@riftydev/io';
 import { loopTime } from '@riftydev/io/internal';
+import { errorSites } from '../../internal/error-stack-hook.ts';
 import { loopHolds } from '../../internal/event-loop-keepalive.ts';
+import { nodeStartupOptions } from '../../internal/node-startup-options.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { inspect } from '../../repl/inspect.ts';
+import { cpuUsage } from '../cpu-usage.ts';
 import { nodeMembersOver } from './from-file.ts';
 import type { members as contents } from './members.ts';
 
@@ -27,11 +30,14 @@ export const host: Record<string, unknown> = {
   netHandles: () => netHandles(),
   primordials,
   loopTime,
+  errorSites,
   loopHolds,
+  nodeStartupOptions,
   ERR_INVALID_ARG_TYPE,
   nodeError,
   validators,
   inspect,
+  cpuUsage,
 };
 
 type Members = typeof contents;

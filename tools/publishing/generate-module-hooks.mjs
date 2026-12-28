@@ -16,7 +16,7 @@ const HOST = {
   '../internal/node-received.ts': ['invalidArgValue'],
   '../internal/node-startup-options.ts': ['nodeStartupOptions'],
   '../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],
-  '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath'],
+  '../internal/posix-file-url.ts': ['URLConstructor', 'fileURLFromResolvedPath', 'isNodeUrl'],
   './cjs-cache.ts': ['CJS_CACHE_MISS', 'visibleModule'],
   './cjs.ts': ['compileCjsSource', 'registeredExtension'],
   './errors.ts': ['ModuleLoadError'],
@@ -24,7 +24,6 @@ const HOST = {
   './import-url.ts': ['fileUrlToVfsPath'],
   './json-module.ts': ['parseJsonModule'],
   './module-url.ts': ['filenameToUrl', 'mainImporter'],
-  './not-found-errors.ts': ['cannotFind', 'requireStackOf'],
   './resolved-module-read.ts': ['isTextFile', 'isTypeScriptFile', 'nodeExtname', 'packageTypeOf'],
   './resolver-profile.ts': ['withConditions'],
 };

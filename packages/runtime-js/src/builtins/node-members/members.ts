@@ -9,11 +9,13 @@ import { loopHolds } from '../../internal/event-loop-keepalive.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../../internal/node-validators.ts';
 import { inspect } from '../../repl/inspect.ts';
 import { deprecate } from '../util.ts';
+import { createGetCallSites } from './call-sites.ts';
 import { cluster } from './cluster.ts';
 import utilDiff from './generated/internal-diff.js';
 import mime from './generated/internal-mime.js';
 import myersDiff from './generated/internal-myers-diff.js';
 import tls from './generated/tls.js';
+import { processMembers } from './process-members.ts';
 import { systemErrors } from './system-errors.ts';
 import { createTlsClasses } from './tls-classes.ts';
 
@@ -165,6 +167,7 @@ const share = (idle: number, active: number): Utilization => ({
 const makeUtil = () => ({
   ...mimeModule(),
   ...diffModule(),
+  getCallSites: createGetCallSites(codes.ERR_OUT_OF_RANGE),
   getSystemErrorName(err: unknown): string {
     return systemError(err, 0);
   },
@@ -222,7 +225,16 @@ export const members = {
       return util1 ? share(idle - util1.idle, active - util1.active) : share(idle, active);
     },
   },
+  /** `node-crypto.wasm` has no C++ of it. */
+  crypto: {
+    X509Certificate: class {
+      constructor(_buffer: unknown) {
+        throw new NotImplementedError('crypto.X509Certificate');
+      }
+    },
+  },
   process: {
+    ...processMembers,
     getActiveResourcesInfo(): string[] {
       const holds = loopHolds();
       const of = (kind: string, but = 0) =>
