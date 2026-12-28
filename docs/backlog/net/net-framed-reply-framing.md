@@ -22,7 +22,7 @@ Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637), an
 |---|---|---|
 | writes the reply and ends | the body | the body |
 | writes it by its `Content-Length`, leaves the socket open | the body | no answer; as on main before |
-| writes it, destroys the socket | the body | `ECONNRESET` |
+| writes it, destroys the socket | the body | `fetch` and the preview: `ECONNRESET` |
 | `Transfer-Encoding: chunked`, `3\r\nbad\r\n0\r\n\r\n` | `bad` | `fetch` and the preview: the framing too |
 | `100`/`103` before the reply | passes | `fetch`: `RangeError`, the preview: 502 |
 | calls `socket.setTimeout(100, …)` on the socket of an `http.get` | the timeout | `TypeError: … is not a function` |

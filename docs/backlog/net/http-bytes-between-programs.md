@@ -24,6 +24,13 @@ connection each, 0.17 / 0.07 on a kept one):
 
 Without COI the measurement did not end: a bare `net.Server` of another process answered no bytes within 40 s.
 
+Differs from Node now, and would not then (review of ADR-0736):
+
+- a GET flushed (`flushHeaders()`) and not ended is at its server only with `end()`: until then a body may come;
+- `destroy()` in an `'information'` listener drops the heads that came with that one;
+- `writeContinue(cb)`: in one process the client's `'continue'` comes before `cb`;
+- of a raw answer: bytes past its end, lines ended by LF alone, what follows a `100` of HTTP/1.0 are not refused.
+
 ## Question
 
 What does no-COI lack for bytes between processes, and does a kept connection pay for a second HTTP stack at start?

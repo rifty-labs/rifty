@@ -11,6 +11,7 @@ import {
 } from '@riftydev/io';
 import { type PortAnswer, type PortHead, headerIn, isInterim } from '../port-exchange.ts';
 import { isHttpToken, parseError } from './client-headers.ts';
+import { framingError } from './methods.ts';
 
 export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
@@ -34,12 +35,15 @@ export function refuseHead(head: string, program: boolean): void {
   );
 }
 
+const VERSION = /^HTTP\/(?:0\.9|1\.[01]|2\.0) /;
+
 const latin1 = (bytes: Uint8Array): string => bytesToString(bytes, 'latin1');
 
 function badStatusLine(line: string): Error {
   if (!line.startsWith('HTTP/'))
     return parseError('Expected HTTP/, RTSP/ or ICE/', 'HPE_INVALID_CONSTANT');
-  const reason = / \d{4}/.test(line) ? 'Invalid response status' : 'Invalid status code';
+  if (!VERSION.test(line)) return parseError('Invalid HTTP version', 'HPE_INVALID_VERSION');
+  const reason = / \d{3}/.test(line) ? 'Invalid response status' : 'Invalid status code';
   return parseError(reason, 'HPE_INVALID_STATUS');
 }
 
@@ -135,6 +139,8 @@ export class Reply {
     let rest = bytes;
     if (this.#framing === 'head') {
       rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
+      // Node's parser passes line ends before a head.
+      if (this.#hooks.interim) while (rest[0] === 13 || rest[0] === 10) rest = rest.subarray(1);
       let end = -1;
       // By bytes: a body in the same piece may be long.
       do end = rest.indexOf(13, end + 1);
@@ -165,7 +171,8 @@ export class Reply {
   end(): void {
     if (this.#framing === 'done') return;
     if (this.#left === Number.POSITIVE_INFINITY) this.#done();
-    else if (this.#head && !latin1(this.#head).startsWith('HTTP/')) this.#refuse(badStatusLine(''));
+    else if (this.#head && !'HTTP/'.startsWith(latin1(this.#head.subarray(0, 5))))
+      this.#refuse(badStatusLine(''));
     else this.#fail(connectionReset());
   }
 
@@ -196,8 +203,10 @@ export class Reply {
     const { interim } = this.#hooks;
     refuseHead(head, !!interim);
     const [statusLine = '', ...lines] = head.split('\r\n');
-    const [, code, statusText = ''] = /^HTTP\/1\.\d (\d{3})(?: (.*))?$/.exec(statusLine) ?? [];
-    if (!code) {
+    // fetch's client takes `200OK`, Node's parser does not.
+    const [, code, statusText = ''] =
+      (interim ? /^\S+ (\d{3})(?: (.*))?$/ : /^HTTP\/1\.\d (\d{3}) ?(.*)$/).exec(statusLine) ?? [];
+    if (!code || (interim && !VERSION.test(statusLine))) {
       this.#refuse(badStatusLine(statusLine));
       return false;
     }
@@ -207,8 +216,16 @@ export class Reply {
       const colon = Math.max(0, line.indexOf(':'));
       return [line.slice(0, colon), line.slice(colon + 1).replace(/^[\t ]+|[\t ]+$/g, '')];
     });
-    if (headers.some(([name, value]) => !isHttpToken(name) || /[\0\r\n]/.test(value))) {
-      this.#refuse(parseError('Invalid header token', 'HPE_INVALID_HEADER_TOKEN'));
+    const badName = headers.some(([name]) => !isHttpToken(name));
+    const badValue = interim ? /[^\t -~\x80-\xff]/ : /[\0\r\n]/;
+    if (badName || headers.some(([, value]) => badValue.test(value))) {
+      const reason = badName || !interim ? 'Invalid header token' : 'Invalid header value char';
+      this.#refuse(parseError(reason, 'HPE_INVALID_HEADER_TOKEN'));
+      return false;
+    }
+    const misframed = interim && framingError(headers, true);
+    if (misframed) {
+      this.#refuse(misframed);
       return false;
     }
     if (interim && isInterim(status)) {
@@ -220,7 +237,7 @@ export class Reply {
     this.#dropped = none || (!interim && status === 205);
     this.#answer.resolve({ status, statusText, headers, body: this.#dropped ? null : this.#body });
     if (none) this.#done();
-    // As a browser reads them: chunked wins, a bad length is none (Node's client refuses both).
+    // As a browser reads them: chunked wins, a bad length is none.
     else if (/(^|,)\s*chunked$/i.test(headerIn(headers, 'transfer-encoding') ?? ''))
       this.#framing = 'chunked';
     else {

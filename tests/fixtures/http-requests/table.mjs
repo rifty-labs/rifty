@@ -40,7 +40,7 @@ const errorOf = ({ name, code, message }) =>
 
 async function ask(
   name,
-  { act, limit = 2_000, onContinue, body, write, flushed, ...options } = {},
+  { act, limit = 2_000, onContinue, body, write, parts, flushed, ...options } = {},
 ) {
   if (outside && !/^(path|method|body|status|expect)/.test(name)) return;
   const told = await new Promise((done) => {
@@ -98,7 +98,10 @@ async function ask(
         Object.assign(req, flushed);
       }
       if (write) req.write(body);
-      if (!onContinue) req.end(write ? undefined : body);
+      if (parts) {
+        req.write(parts[0]);
+        setTimeout(() => req.end(parts[1]), 50);
+      } else if (!onContinue) req.end(write ? undefined : body);
     } catch (error) {
       over(`throws ${errorOf(error)}`);
     }
@@ -132,10 +135,18 @@ const FRAMES = {
   'length short': ['Content-Length', '2'],
   'length long': ['Content-Length', '9'],
   'length and chunked': ['Content-Length', '4', 'Transfer-Encoding', 'chunked'],
+  'length 0': ['Content-Length', '0'],
+  'length and a wide space': ['Content-Length', '4\u00a0'],
   gzip: ['Transfer-Encoding', 'gzip'],
+  'gzip, chunked': ['Transfer-Encoding', 'gzip, chunked'],
+  'chunked, gzip': ['Transfer-Encoding', 'chunked, gzip'],
+  'chunked twice': ['Transfer-Encoding', 'chunked', 'Transfer-Encoding', 'chunked'],
 };
 for (const [name, headers] of Object.entries(FRAMES))
   await ask(`frame ${name}`, { method: 'POST', headers: ['Host', 'h', ...headers], body: 'body' });
+const short = { method: 'POST', headers: { 'Content-Length': 2 } };
+await ask('frame length short in parts', { ...short, parts: ['bo', 'dy'], act: { late: true } });
+await ask('frame length met', { ...short, parts: ['bo', undefined], act: { late: true } });
 const bare = { setDefaultHeaders: false, headers: { Host: 'h' } };
 await ask('frame no defaults', { method: 'POST', ...bare, body: 'body' });
 // Outside, what the browser never tells is refused after 10 s.
@@ -195,6 +206,8 @@ const answered = {
   'Content-Encoding': 'x',
 };
 await ask('answer headers', { act: { status: 200, headers: answered } });
+const gzip = { status: 200, headers: { 'Transfer-Encoding': 'gzip' } };
+await ask('answer gzip', { act: gzip });
 await ask('answer trailers', { act: { status: 200, trailers: { 'X-T': 't' } } });
 await ask('answer information', { act: { status: 200, info: true } });
 await ask('answer length 304', { act: { status: 304, headers: { 'Content-Length': 9 } } });
@@ -216,15 +229,21 @@ const handshake = {
   'Sec-WebSocket-Version': 13,
   'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
 };
-for (const path of ['/a#b', '/a\\b', '/a/../b'])
+for (const path of ['/a#b', '/a\\b', '/a/../b', '?x'])
   await ask(`handshake ${path}`, { path, headers: handshake });
 
 // A `net.Server` that answers by bytes.
-const RAW = ['early', 'chunks', 'cut', 'status 99', 'status 1000', 'status abc', 'header name'];
+const RAW =
+  'early,chunks,trailers,upgrade,cut,length twice,status 99,status 1000,status abc,status 200OK,header name,header control,line ends first,version 2.0,version 1.9,HT,smtp,text';
 const rawly = { port: rawPort };
-for (const name of [...RAW, 'smtp', 'text'])
+for (const name of RAW.split(','))
   await ask(`raw ${name}`, { ...rawly, path: `/${encodeURIComponent(name)}` });
-await ask('raw written', { ...rawly, method: 'POST', body: 'body', write: true });
+const upload = { ...rawly, method: 'POST', body: 'body', write: true };
+await ask('raw written', { ...upload, headers: { 'X-Case': 'caf\u00e9' } });
+await ask('raw written, chunked and a space', {
+  ...upload,
+  headers: ['Host', 'h', 'Transfer-Encoding', 'chunked '],
+});
 const waits = { Expect: '100-continue', 'Content-Length': 4 };
 const patient = { ...rawly, path: '/expect', method: 'POST', body: 'body' };
 await ask('raw expect', { ...patient, headers: waits, onContinue: true });
@@ -238,6 +257,7 @@ const BYTES = {
   absolute: `GET http://far.test/x HTTP/1.1\r\nHost: h\r\n${close}\r\n`,
   star: `OPTIONS * HTTP/1.1\r\nHost: h\r\n${close}\r\n`,
   expect: `POST / HTTP/1.1\r\nHost: h\r\n${close}Expect: 100-continue\r\nContent-Length: 4\r\n\r\nbody`,
+  'answer gzip': `GET / HTTP/1.1\r\nHost: h\r\n${close}x-do: ${JSON.stringify(gzip)}\r\n\r\n`,
   'without Host': `GET / HTTP/1.1\r\n${close}\r\n`,
   two: `GET /1 HTTP/1.1\r\nHost: h\r\n\r\nGET /2 HTTP/1.1\r\nHost: h\r\n${close}\r\n`,
 };

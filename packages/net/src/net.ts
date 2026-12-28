@@ -18,6 +18,7 @@ import {
   takePort,
   unpooledConcat,
   unpooledCopy,
+  unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers, Response } from '@riftydev/io/internal/web-classes';
@@ -591,12 +592,20 @@ function defineServer(): ServerConstructor {
             gone: () => socket.destroy(),
             interim: request.interim,
           });
+    let refusal: unknown;
     // Resolve from a 'response' event, else read the answer from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
-      socket.on('write', (chunk) =>
-        framed ? framed.write(chunk as Uint8Array) : writes.push(chunk as Uint8Array),
-      );
+      socket.on('write', (chunk) => {
+        if (!framed) return writes.push(chunk as Uint8Array);
+        try {
+          if (!refusal) framed.write(chunk as Uint8Array);
+        } catch (err) {
+          // What this client cannot take is its error: the server wrote it rightly.
+          refusal = err;
+          socket.destroy();
+        }
+      });
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
       const settle = () => resolve(socket.writableEnded ? writes : []);
@@ -610,10 +619,12 @@ function defineServer(): ServerConstructor {
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
       const u = new URL(request.url);
       const head = `${request.method} ${request.target ?? u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
-      runTurn(() => socket.push(UTF8_ENCODER.encode(head)));
+      runTurn(() =>
+        socket.push(framed ? unpooledFromString(head, 'latin1') : UTF8_ENCODER.encode(head)),
+      );
       const upload = request.body?.getReader();
       const chunked =
-        framed && /\bchunked$/i.test(headerIn(request.headers, 'transfer-encoding') ?? '');
+        framed && /\bchunked\s*$/i.test(headerIn(request.headers, 'transfer-encoding') ?? '');
       const feed = (bytes: Uint8Array): void =>
         runTurn(() => {
           if (chunked) socket.push(UTF8_ENCODER.encode(`${bytes.byteLength.toString(16)}\r\n`));
@@ -643,7 +654,7 @@ function defineServer(): ServerConstructor {
         }
       })();
       const reply = await response;
-      if (broke) throw broke;
+      if (broke || refusal) throw broke ?? refusal;
       void fed.then(() => peerEOF(socket));
       if (!framed || !Array.isArray(reply))
         return Array.isArray(reply) ? framedReply(reply) : reply;

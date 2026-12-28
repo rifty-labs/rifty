@@ -314,7 +314,10 @@ function defineHttpServer(): HttpServerConstructor {
           receive(req, request, {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
-            excess: () => deferTask(() => socketOnError.call(socket, excessError(request))),
+            excess: () =>
+              deferTask(() => {
+                if (!socket.destroyed) socketOnError.call(socket, excessError(request));
+              }),
           });
           const res = new ServerResponse(req, {
             highWaterMark: socket.writableHighWaterMark,
@@ -544,6 +547,11 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       if (socket.destroyed) return;
       if (headerOverflow(target, rawHeaders, server.maxHeaderSize || maxHeaderSize)) {
         socketOnError.call(owned, headerOverflowError());
+        return;
+      }
+      const malformed = frame.target && headError(frame.method ?? 'GET', target, []);
+      if (malformed) {
+        socketOnError.call(owned, malformed);
         return;
       }
       const req = new server[kMessages].IncomingMessage(socket);

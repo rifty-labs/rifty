@@ -13,7 +13,7 @@ import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } fro
 import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
 import { Headers } from '@riftydev/io/internal/web-classes';
 import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
-import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
+import { type ClientSocket, HttpSocketStream, loopTask } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 
 /**
@@ -153,6 +153,7 @@ async function pipeBodyStream(
   let left = hooks.length ?? Number.POSITIVE_INFINITY;
   // A head that tells of no body: whether bytes follow it, a read tells.
   let peek = hooks.excess !== undefined && hooks.length === undefined;
+  let ended = false;
   if (peek) left = 0;
   const parked = hooks.reader ?? (target as Parked);
   if (body === null) {
@@ -235,6 +236,19 @@ async function pipeBodyStream(
       if (!hooks.request?.signal.aborted) parked[demand]?.();
     },
   );
+  const refuse = (excess: () => void): void => {
+    terminal = 'cancelled';
+    void reader.cancel().catch(() => {});
+    excess();
+  };
+  /** Bytes came after the last one its head told of. */
+  const passed = async (): Promise<boolean> => {
+    for (;;) {
+      const next = await reader.read().catch(() => undefined);
+      if (!next || next.done) return false;
+      if (next.value?.byteLength) return true;
+    }
+  };
   try {
     while ((left > 0 || peek) && !terminal && (!target.destroyed || detached())) {
       peek = false;
@@ -253,15 +267,13 @@ async function pipeBodyStream(
         void reader.cancel().catch(() => {});
         return;
       }
-      if (result.done) break;
+      if (result.done) {
+        ended = true;
+        break;
+      }
       const { value } = result;
       left -= value?.byteLength ?? 0;
-      if (left < 0 && hooks.excess) {
-        terminal = 'cancelled';
-        void reader.cancel().catch(() => {});
-        hooks.excess();
-        return;
-      }
+      if (left < 0 && hooks.excess) return refuse(hooks.excess);
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -281,8 +293,17 @@ async function pipeBodyStream(
       onClose();
       return;
     }
+    const { excess } = hooks;
+    const more = excess && !ended ? passed() : undefined;
+    if (more) {
+      terminal = 'eof';
+      // What its client wrote along with the last byte is here before the end is told.
+      const turn = new Promise<undefined>((resolve) => loopTask(() => resolve(undefined)));
+      if (await Promise.race([more, turn])) return refuse(excess as () => void);
+    }
     runInFrame(frame, onComplete, undefined, []);
     if (!target.destroyed) push(null);
+    if (more && (await more)) refuse(excess as () => void);
   } catch (err) {
     if (!target.destroyed) {
       const fail = (): void => {

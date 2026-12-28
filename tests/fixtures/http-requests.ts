@@ -56,6 +56,9 @@ const ANSWERED = '200 "OK" connection|keep-alive|transfer-encoding';
 /** What differs from Node on the way to a server of the project. */
 export const PROJECT: Record<string, string> = {
   'method CONNECT': refused('http.request.method'),
+  // The same from a `net.Server`: its client hears it.
+  'raw trailers': refused('http.ServerResponse.addTrailers'),
+  'raw upgrade': refused('http.ServerResponse.status.101'),
   'answer trailers': 'Error ECONNRESET socket hang up',
   // By name at its server: an upgrade needs a connection of bytes.
   'answer upgrade': 'Error ECONNRESET socket hang up',
@@ -65,14 +68,14 @@ export const PROJECT: Record<string, string> = {
   'fetch GET dots': `${ANSWERED} "GET ~ /b?q=%27x%27 ~ ${FETCHED}|sec-fetch-mode=cors|user-agent=node|x-case=V ~ "`,
   'fetch POST': `${ANSWERED} "POST ~ / ~ ${FETCHED}|content-length=4|content-type=text/plain;charset=UTF-8|sec-fetch-mode=cors|user-agent=node|x-two=1, 2 ~ body"`,
   'fetch raw early': 'RangeError init["status"] must be in the range of 200 to 599, inclusive.',
-  'fetch raw names': `200 "OK" content-length "[\\"x-case\\",\\"0\\\\r\\\\n\\\\r\\\\n\\"]"`,
+  'fetch raw names': `200 "OK" content-length "[\\"x-case: V\\",\\"0\\\\r\\\\n\\\\r\\\\n\\"]"`,
 };
 
 /** Without COI a handshake reaches no other process. */
 export const NO_COI_OTHER: Record<string, string> = {
   ...PROJECT,
   ...each(
-    ['handshake /a#b', 'handshake /a\\b', 'handshake /a/../b'],
+    ['handshake /a#b', 'handshake /a\\b', 'handshake /a/../b', 'handshake ?x'],
     refused('http.ClientRequest.upgrade'),
   ),
 };

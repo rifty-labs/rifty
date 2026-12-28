@@ -76,7 +76,11 @@ export function headError(
   return wrong ? parseError(wrong, 'HPE_INVALID_URL') : framingError(headers);
 }
 
-function framingError(headers: Iterable<readonly [string, string]>): Error | undefined {
+/** `response`: it may come in any coding, to the end of its connection. */
+export function framingError(
+  headers: Iterable<readonly [string, string]>,
+  response = false,
+): Error | undefined {
   let length: string | undefined;
   let coding: string | undefined;
   const bad = (reason: string, header = 'CONTENT_LENGTH'): Error =>
@@ -87,17 +91,20 @@ function framingError(headers: Iterable<readonly [string, string]>): Error | und
         return parseError('Duplicate Content-Length', 'HPE_UNEXPECTED_CONTENT_LENGTH');
       if (coding !== undefined)
         return bad("Content-Length can't be present with Transfer-Encoding");
-      length = value.trim();
+      length = value.replace(/^[\t ]+|[\t ]+$/g, '');
       if (!length) return bad('Empty Content-Length');
       if (!/^\d+$/.test(length)) return bad('Invalid character in Content-Length');
       if (Number(length) > Number.MAX_SAFE_INTEGER) return bad('Content-Length overflow');
     } else if (/^transfer-encoding$/i.test(name)) {
       if (length !== undefined)
         return bad("Transfer-Encoding can't be present with Content-Length", 'TRANSFER_ENCODING');
-      coding = value;
+      coding = coding === undefined ? value : `${coding},${value}`;
     }
   }
-  return coding === undefined || /(?:^|,)\s*chunked\s*$/i.test(coding)
+  // Once, and last.
+  return response ||
+    coding === undefined ||
+    /^(?:(?!\bchunked\b).)*(?<=^|,)\s*chunked\s*$/i.test(coding)
     ? undefined
     : bad('Request has invalid `Transfer-Encoding`', 'TRANSFER_ENCODING');
 }
