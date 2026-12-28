@@ -190,13 +190,6 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
     util: { getCallerLocation },
   };
 
-  /** Every `t.assert` is built with these two in it: the refusal is the call's. */
-  class SnapshotManager {
-    createAssert = (): AnyFunction => refused('node:test.assert.snapshot');
-    createFileAssert = (): AnyFunction => refused('node:test.assert.fileSnapshot');
-    writeSnapshotFiles(): void {}
-  }
-
   const cascadedLoader = {
     import: async (specifier: unknown, parentURL?: string) => {
       const pathOf = builtin('url').fileURLToPath as (url: string) => string;
@@ -207,7 +200,7 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
   };
   const bindings: Readonly<Record<string, () => unknown>> = {
     async_hooks: () => testScope,
-    vm: () => ({ runInNewContext: refused('node:test.mock.module') }),
+    vm: () => ({ ...builtin('vm'), runInNewContext: refused('node:test.mock.module') }),
     'internal/abort_controller': () => ({ AbortController, AbortSignal }),
     'internal/assert': () => host.nodeInternals('internal/assert'),
     'internal/assert/utils': () => host.nodeAssertFile('internal/assert/utils'),
@@ -248,11 +241,6 @@ export function openTest(create: CreateNodeTest, host: TestHost): NodeTest {
     }),
     'internal/test_runner/reporter/rerun': () => ({
       reportReruns: refused('node --test-rerun-failures'),
-    }),
-    'internal/test_runner/snapshot': () => ({
-      SnapshotManager,
-      setDefaultSnapshotSerializers: refused('node:test.snapshot.setDefaultSnapshotSerializers'),
-      setResolveSnapshotPath: refused('node:test.snapshot.setResolveSnapshotPath'),
     }),
     'internal/timers': () => ({ TIMEOUT_MAX }),
     'internal/url': () => ({

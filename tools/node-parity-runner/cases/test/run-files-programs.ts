@@ -163,6 +163,18 @@ test('parent', async (t) => {
 });
 `,
 };
+/** Prints what it wrote when it ends; read back, one of the two is another. */
+const SNAPSHOT = {
+  'reporter.cjs': REPORTER,
+  'snap.js': `const { test } = require('node:test');
+test('kept', (t) => { t.assert.snapshot({ a: '\`\${1}' }); t.assert.fileSnapshot([1], 'made/list.json'); });
+test('another', (t) => t.assert.snapshot('new'));
+process.on('exit', () => { for (const path of ['snap.js.snapshot', 'made/list.json']) console.log(require('node:fs').readFileSync(path, 'utf8')); });
+`,
+  'snap.js.snapshot':
+    'exports[`another 1`] = `\n"old"\n`;\n\nexports[`kept 1`] = `\n{\n  "a": "\\`\\${1}"\n}\n`;\n',
+  'made/list.json': '[\n  1\n]',
+};
 const REPORTED = '--test-reporter=./reporter.cjs';
 
 /** One command each, on every browser host. */
@@ -184,6 +196,12 @@ export const commandPrograms = [
     files: HELD_FILES,
     argv: [REPORTED, `${name}.js`],
   })),
+  {
+    name: 'node-test-snapshots-updated',
+    files: SNAPSHOT,
+    argv: [REPORTED, '--test-update-snapshots', 'snap.js'],
+  },
+  { name: 'node-test-snapshots-read', files: SNAPSHOT, argv: [REPORTED, 'snap.js'] },
   // Pinned on no-COI: this page has no rifty Service Worker, so no child process.
   { name: 'node-test-process-per-file', files: FILES, argv: ['--test', REPORTED] },
 ];

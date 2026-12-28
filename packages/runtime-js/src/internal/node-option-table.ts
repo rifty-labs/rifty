@@ -46,7 +46,6 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'the browser decides TLS versions and ciphers': `tls-min-v1.0 tls-min-v1.1 tls-min-v1.2
     tls-min-v1.3 tls-max-v1.2 tls-max-v1.3 tls-cipher-list`,
   'mock.module of node:test is not implemented': 'experimental-test-module-mocks',
-  'snapshots of node:test are not implemented': 'test-update-snapshots',
   'no debugger can attach yet': `inspect experimental-network-inspection
     experimental-worker-inspection experimental-storage-inspection
     experimental-inspector-network-resource`,
@@ -97,7 +96,7 @@ const NAMES: Record<NodeOptionType, string> = {
     build-snapshot! print!* interactive! test-force-exit!* inspect-brk-node! help!^*
     experimental-network-inspection! test!* completion-bash!^ v8-options!^*
     experimental-test-module-mocks! experimental-test-coverage!* prof-process!
-    test-update-snapshots! experimental-default-config-file! check!*
+    test-update-snapshots!* experimental-default-config-file! check!*
     experimental-worker-inspection! experimental-storage-inspection! version!^* debug-brk!`,
   'bool+': `experimental-detect-module force-async-hooks-checks. strip-types*
     experimental-sqlite require-module network-family-autoselection. deprecation*

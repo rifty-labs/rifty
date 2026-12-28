@@ -1055,22 +1055,8 @@
     "node-test-lost-two": "node",
     "node-test-lost-stranger": "node",
     "node-test-lost-ended": "node",
-    "node-test-held-one": "node",
-    "node-test-held-several": {
-      "stdout": "test:fail 1 waits\ntest:pass 1 passes\ntest:plan 1 2\ntest:fail 0 at once 1\ntest:fail 1 waits\ntest:pass 1 passes\ntest:plan 1 2\ntest:fail 0 at once 2\ntest:pass 0 the next one\ntest:plan 0 3\ntest:diagnostic 0 Error: A resource generated asynchronous activity after the test ended. This activity created the error \"Error: held\" which triggered an unhandledRejection event, caught by the test runner.\ntest:diagnostic 0 Error: A resource generated asynchronous activity after the test ended. This activity created the error \"Error: held\" which triggered an unhandledRejection event, caught by the test runner.\ntest:diagnostic 0 tests 5\ntest:diagnostic 0 suites 2\ntest:diagnostic 0 pass 3\ntest:diagnostic 0 fail 2\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "node-test-held-ended": {
-      "stdout": "test:pass 0 ends first\ntest:fail 0 the next one  late\ntest:plan 0 2\ntest:diagnostic 0 tests 2\ntest:diagnostic 0 suites 0\ntest:diagnostic 0 pass 1\ntest:diagnostic 0 fail 1\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "node-test-held-parent": {
-      "stdout": "test:fail 1 child  of the parent\ntest:plan 1 1\ntest:fail 0 parent\ntest:plan 0 1\ntest:diagnostic 0 tests 2\ntest:diagnostic 0 suites 0\ntest:diagnostic 0 pass 0\ntest:diagnostic 0 fail 2\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
+    "node-test-snapshots-updated": "node",
+    "node-test-snapshots-read": "node",
     "node-test-process-per-file": {
       "stdout": "",
       "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (node --test runs each file in its own process, which needs the rifty Service Worker on this page; node --test --test-isolation=none runs all files in one) {\n  feature: 'child_process.spawn.service-worker'\n}\n\nNode.js v24.16.0\n",
@@ -2267,24 +2253,11 @@
     "node-test-lost-two": "node",
     "node-test-lost-stranger": "node",
     "node-test-lost-ended": "node",
-    "node-test-held-one": "node",
-    "node-test-held-several": {
-      "stdout": "test:fail 1 waits\ntest:pass 1 passes\ntest:plan 1 2\ntest:fail 0 at once 1\ntest:fail 1 waits\ntest:pass 1 passes\ntest:plan 1 2\ntest:fail 0 at once 2\ntest:pass 0 the next one\ntest:plan 0 3\ntest:diagnostic 0 Error: A resource generated asynchronous activity after the test ended. This activity created the error \"Error: held\" which triggered an unhandledRejection event, caught by the test runner.\ntest:diagnostic 0 Error: A resource generated asynchronous activity after the test ended. This activity created the error \"Error: held\" which triggered an unhandledRejection event, caught by the test runner.\ntest:diagnostic 0 tests 5\ntest:diagnostic 0 suites 2\ntest:diagnostic 0 pass 3\ntest:diagnostic 0 fail 2\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "node-test-held-ended": {
-      "stdout": "test:pass 0 ends first\ntest:fail 0 the next one  late\ntest:plan 0 2\ntest:diagnostic 0 tests 2\ntest:diagnostic 0 suites 0\ntest:diagnostic 0 pass 1\ntest:diagnostic 0 fail 1\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
-    "node-test-held-parent": {
-      "stdout": "test:fail 1 child  of the parent\ntest:plan 1 1\ntest:fail 0 parent\ntest:plan 0 1\ntest:diagnostic 0 tests 2\ntest:diagnostic 0 suites 0\ntest:diagnostic 0 pass 0\ntest:diagnostic 0 fail 2\ntest:diagnostic 0 cancelled 0\ntest:diagnostic 0 skipped 0\ntest:diagnostic 0 todo 0\n",
-      "stderr": "",
-      "exitCode": 1
-    },
+    "node-test-snapshots-updated": "node",
+    "node-test-snapshots-read": "node",
     "node-test-process-per-file": "node",
     "node-test-files": "node",
+    "node-test-snapshots": "node",
     "node-test-refused": {
       "stdout": "$ node --test --test-isolation=none --experimental-test-coverage t.js\n1\n\n✔ ok\nℹ Warning: Code coverage could not be enabled. NotImplementedError: Not implemented: node --experimental-test-coverage\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms <ms>\n\n\n$ node snapshot.js\n1\n\n✔ ok\n✖ snapshot\n✖ file snapshot\n✖ serializers\n✖ snapshot path\nℹ tests 5\nℹ suites 0\nℹ pass 1\nℹ fail 4\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms <ms>\n\n✖ failing tests:\n\ntest at snapshot.js:3:1\n✖ snapshot\n  NotImplementedError: Not implemented: node:test.assert.snapshot\n      at TestContext.<anonymous> (<cwd>/snapshot.js:3:34)\n    feature: 'node:test.assert.snapshot'\n  }\n\ntest at snapshot.js:4:1\n✖ file snapshot\n  NotImplementedError: Not implemented: node:test.assert.fileSnapshot\n      at TestContext.<anonymous> (<cwd>/snapshot.js:4:39)\n    feature: 'node:test.assert.fileSnapshot'\n  }\n\ntest at snapshot.js:5:1\n✖ serializers\n  NotImplementedError: Not implemented: node:test.snapshot.setDefaultSnapshotSerializers\n      at TestContext.<anonymous> (<cwd>/snapshot.js:5:36)\n    feature: 'node:test.snapshot.setDefaultSnapshotSerializers'\n  }\n\ntest at snapshot.js:6:1\n✖ snapshot path\n  NotImplementedError: Not implemented: node:test.snapshot.setResolveSnapshotPath\n      at TestContext.<anonymous> (<cwd>/snapshot.js:6:38)\n    feature: 'node:test.snapshot.setResolveSnapshotPath'\n  }\n\n\n$ node run.js\n1\n\nNotImplementedError: Not implemented: node --test --watch\nNotImplementedError: Not implemented: node --test-rerun-failures\nWarning: Code coverage could not be enabled. NotImplementedError: Not implemented: node --experimental-test-coverage\n\n\n$ node --experimental-test-module-mocks --no-warnings module.js\n1\n\n✖ module\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms <ms>\n\n✖ failing tests:\n\ntest at module.js:2:1\n✖ module\n  NotImplementedError: Not implemented: node:test.mock.module\n      at TestContext.<anonymous> (<cwd>/module.js:2:29)\n    feature: 'node:test.mock.module'\n  }\n\nstderr: rifty: --experimental-test-module-mocks: mock.module of node:test is not implemented\n$ node --test-update-snapshots --test-name-pattern=^snapshot$ snapshot.js\n1\n\n✖ snapshot\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms <ms>\n\n✖ failing tests:\n\ntest at snapshot.js:3:1\n✖ snapshot\n  NotImplementedError: Not implemented: node:test.assert.snapshot\n      at TestContext.<anonymous> (<cwd>/snapshot.js:3:34)\n    feature: 'node:test.assert.snapshot'\n  }\n\nstderr: rifty: --test-update-snapshots: snapshots of node:test are not implemented\n--test-rerun-failures=r.json Not implemented: node.option.--test-rerun-failures (node --test-rerun-failures=r.json: rifty cannot deliver what this option changes)\n--watch Not implemented: node.option.--watch (node --test --watch)\n",
       "stderr": "",
