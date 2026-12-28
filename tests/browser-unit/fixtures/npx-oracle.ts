@@ -43,6 +43,8 @@ export const cases = [
   "sh -c 'npx probe'",
   'npm run inner',
   'node shell.cjs',
+  'node direct.cjs',
+  'node link-own.cjs && cd own-link && npx probe',
   'cd sub && npx probe',
   'cd own && npx probe',
   'cd bash && npx probe',
@@ -57,7 +59,7 @@ export const files: Record<string, string> = {
   }),
   '.npmrc': 'ignore-scripts=true\n',
   'own/package.json': '{"name":"own","version":"2.0.0"}',
-  'bash/package.json': '{"name":"bash"}',
+  'bash/package.json': '{"name":"bash","config":{"a-b":true}}',
   'bash/.npmrc': 'script-shell=/bin/bash\n',
   'sub/keep': '',
   'settings/package.json': '{"name":"settings"}',
@@ -97,6 +99,8 @@ export const files: Record<string, string> = {
     '{"name":"@local/cli","version":"1.0.0","bin":{"probe":"probe.js"}}',
   'node_modules/.bin/probe': "#!/usr/bin/env node\nimport('../../probe.cjs');\n",
   'shell.cjs': `require('node:child_process').exec('npx probe', (err, out) => { if(err) throw err; process.stdout.write(out) })`,
+  'direct.cjs': `require('node:child_process').execFile('npx', ['probe'], { cwd: 'own' }, (err, out) => { if(err) throw err; process.stdout.write(out) })`,
+  'link-own.cjs': "require('node:fs').symlinkSync('own','own-link')",
   'probe.cjs': `const env = process.env;
 const row = {cwd:process.cwd()};
 for(const key of Object.keys(env)){

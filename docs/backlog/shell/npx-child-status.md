@@ -29,6 +29,9 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
   anywhere: npm exits 1, rifty runs the program.
 - Two members of one name: npm exits 1, rifty runs the program. A directory of
   the pattern with `node_modules` and no package.json counts as a member.
+- A member whose package.json is not JSON: npm exits 1 in every member, rifty
+  runs the program. With `packages/**` a package inside a member's
+  `node_modules` counts as a member.
 - `omit=dev`: npm sets `NODE_ENV=production`. A `user-agent` setting reaches
   npm's child. In a terminal npm sets `COLOR=1`. rifty does none of these, nor
   under `npm run`.

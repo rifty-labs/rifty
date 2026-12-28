@@ -53,7 +53,7 @@ import { type ShellCompletionResult, createShellCompleter } from './language-ser
 import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
-import { physicalCwd, programDirName } from './program-dirs.ts';
+import { programDirName } from './program-dirs.ts';
 import { Runner, type RunnerHost } from './runner.ts';
 import {
   DASH_KEYWORDS,
@@ -282,10 +282,11 @@ export class Shell {
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           () => this.activeFileSystem(),
           () => syncVfs(this.activeFileSystem()),
+          (given) => inherited(given, false, () => this.activeFileSystem()),
           this.execBin,
           this.assertCommand,
           this.npxOptions,
-        )(args, { ...ctx, cwd: physicalCwd(this.activeFileSystem(), ctx.cwd) });
+        )(args, ctx);
       });
   }
 

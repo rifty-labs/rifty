@@ -12,7 +12,9 @@ export type NpxContext = (
   bin: string,
   binDir: string | undefined,
   noInstall: boolean,
-) => Promise<Pick<CommandContext, 'cwd' | 'env'> | number>;
+) => Promise<Started | number>;
+
+type Started = Pick<CommandContext, 'cwd' | 'env'>;
 
 /** A package's name alone: no version, no path, no URL. */
 const PACKAGE_NAME = /^(?:@[^/@:\\]+\/)?[^./@:\\][^/@:\\]*$/u;
@@ -59,13 +61,15 @@ function packageBin(name: string, bins: Readonly<Record<string, string>>): strin
 }
 
 /**
- * Local npm exec subset; resolution and execution keep their existing owners. `ctx.cwd` is physical.
+ * Local npm exec subset; resolution and execution keep their existing owners. `asSh`: the cwd and
+ * environment a sh started with these has, npm's sh being what starts the program.
  * Loaded by the first `npx`: an import of the shell's own modules here would split its first chunk.
  */
 export function npx(
   resolveBin: (name: string, cwd: string) => CommandResolution,
   fileSystem: () => FsSync,
   asyncFileSystem: () => Vfs,
+  asSh: (given: Started) => Started,
   execute: BinExecutor | undefined,
   assertCommand: ShellOptions['assertCommand'],
   { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
@@ -83,13 +87,14 @@ export function npx(
     const name = args[index++];
     if (!name) return other('shell.npx.interactive', args, ctx);
     const argv = args.slice(index);
+    const { cwd } = asSh({ cwd: ctx.cwd, env: {} });
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
     let selected: CommandResolution = bare
-      ? resolveBin(name, ctx.cwd)
+      ? resolveBin(name, cwd)
       : { kind: 'miss', reason: 'bare' };
     if (selected.kind !== 'file') {
-      const found = installedPackage(fileSystem(), name, ctx.cwd);
+      const found = installedPackage(fileSystem(), name, cwd);
       if (found === undefined) {
         if (bare) assertCommand?.(name, argv);
         const spec = !bare && !PACKAGE_NAME.test(name);
@@ -106,7 +111,7 @@ export function npx(
         return 1;
       }
       bin = own;
-      selected = resolveBin(bin, ctx.cwd);
+      selected = resolveBin(bin, cwd);
     }
     // The program's name, whichever way it was asked for.
     assertCommand?.(bin, argv);
@@ -118,17 +123,13 @@ export function npx(
       ctx.stderr.write(`${bin}: cannot execute ${selected.path}: no Node executor configured\n`);
       return 126;
     }
-    if (!npxContext) return execute(selected.path, argv, ctx);
     // npm prepends the bin directory only on a direct hit, before package-name lookup.
     const binDir = name === bin ? dirname(selected.path) : undefined;
-    const script = await npxContext(
-      asyncFileSystem(),
-      ctx,
-      bin,
-      binDir,
-      args[0] === '--no-install',
-    );
+    const noInstall = args[0] === '--no-install';
+    const script = npxContext
+      ? await npxContext(asyncFileSystem(), { ...ctx, cwd }, bin, binDir, noInstall)
+      : { cwd, env: ctx.env };
     if (typeof script === 'number') return script;
-    return execute(selected.path, argv, { ...ctx, ...script });
+    return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
   };
 }

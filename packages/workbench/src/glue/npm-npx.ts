@@ -73,9 +73,8 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
       workspace?.manifest ?? (await readManifestFile(vfs, config.localPrefix).catch(() => ({}))),
     binDir,
   });
-  // sh corrects a `PWD` that names another directory; the caller's named `ctx.cwd`.
-  if (cwd !== ctx.cwd) env.PWD = cwd;
-  // npm's sh drops environment entries it cannot import as variables.
-  for (const key of Object.keys(env)) if (!/^[A-Za-z_]\w*$/.test(key)) delete env[key];
+  // dash drops environment entries it cannot import as variables, bash passes them on.
+  if (!/bash$/.test(String(shell)))
+    for (const key of Object.keys(env)) if (!/^[A-Za-z_]\w*$/.test(key)) delete env[key];
   return { cwd, env };
 };
