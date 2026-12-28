@@ -9,6 +9,7 @@ import {
   PREVIEW_ADDRESS_TIMING,
   PREVIEW_CHILD_CLAIM,
   PREVIEW_DOWNLOAD_MARK,
+  PREVIEW_LOCALHOST_MARK,
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
@@ -52,6 +53,11 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * comes when every listener of the program has had its chance to cancel; ours is not the program's to
  * see. One that comes while they still run is of a navigation the program starts: that ends the download.
  *
+ * `go`, the same way: a navigation to `http://localhost:<port>` is one to the preview of that port. Its own
+ * port is this page's origin; of another one the SW tells (`preview-redirect.ts`). A form's data comes with
+ * `navigate`, with what `formdata` changed; its encoding does not. A window opened there, `target="_top"`
+ * and the first address of a frame are no navigations of this page.
+ *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
  */
@@ -67,7 +73,7 @@ history.replaceState(history.state, '', location.origin + (path.slice(own.length
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 const now = Date.now, later = setTimeout;
-let went, download, seen = [], left = [];
+let went, stopped, encoding, seen = [], left = [];
 let opened = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
@@ -86,6 +92,7 @@ const addForm = (form, event) => {
 const by = event?.submitter, doc = form.ownerDocument;
 const says = (name) => by?.hasAttribute('form' + name) ? by.getAttribute('form' + name) : form.getAttribute(name);
 const sends = (method) => method.test(says('method') ?? '');
+encoding = says('enctype');
 add(() => attempt(() => sends(/^dialog$/i) ? undefined : resolve(says('action') || doc.URL, form)), doc, event, () => attempt(() => !sends(/^post$/i)));
 };
 const isLink = (node) => node.matches?.('a[href],area[href]');
@@ -109,27 +116,48 @@ old();
 host.document.documentElement.append(frame);
 later(old, ${DOWNLOAD_HEAD_MS});
 };
+const submitForm = HTMLFormElement.prototype.submit;
+const go = (win, url, { navigationType, formData }) => {
+if (!formData) return win.location[navigationType === 'replace' ? 'replace' : 'assign'](url);
+const doc = win.document, form = doc.createElement('form');
+form.method = 'post';
+form.action = url;
+form.enctype = encoding ?? '';
+for (const [name, value] of formData) {
+const input = doc.createElement('input'), file = typeof value !== 'string';
+input.type = file ? 'file' : 'hidden';
+input.name = name;
+if (!file) input.value = value;
+else if (value.name || value.size) { const files = new DataTransfer(); files.items.add(value); input.files = files.files; }
+form.append(input);
+}
+doc.documentElement.append(form);
+submitForm.call(form);
+form.remove();
+};
 const click = (e) => { const link = e.composedPath().find(isLink); if (link) addLink(link, e); };
 const submit = (e) => addForm(e.target, e);
 const inTree = { load: (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); } };
 const inWindow = { click, auxclick: click, contextmenu: click, submit, beforeunload: ({ currentTarget: win }) => { if (win !== window && (isBlank(win) || !win.navigation.currentEntry)) left.push(win.document); } };
 const inNavigation = {
-navigate: (e) => {
-const url = bare(e.destination.url);
-const name = e.downloadRequest, saves = typeof name === 'string';
-if (saves || e.destination.sameDocument) seen = seen.filter((it) => !known(it).includes(url));
+navigate: (e, win) => {
+const { downloadRequest: name, destination } = e, saves = typeof name === 'string', to = new URL(destination.url);
+const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
+if (local && +(to.port || 80) === ${port}) to.href = location.origin + to.pathname + to.search + to.hash;
+const url = bare(to), here = url.startsWith(location.origin + '/');
+if (saves || destination.sameDocument) seen = seen.filter((it) => !known(it).includes(url));
 else went = url;
-if (!saves || !url.startsWith(location.origin + '/')) return;
+if (!e.cancelable || !(local || (saves && here))) return;
 e.preventDefault();
-const file = download = { url, name, e };
-Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preventDefault: { value: () => { file.off = 1; } } });
+const it = stopped = { e, act: () => saves && here ? save({ url, name }) : go(win, here ? to.href : location.origin + own + '/${PREVIEW_LOCALHOST_MARK}' + encodeURIComponent(to), e) };
+Object.defineProperties(e, { defaultPrevented: { get: () => !!it.off }, preventDefault: { value: () => { it.off = 1; } } });
 },
 navigateerror: (e) => {
-const file = download;
-went = download = 0;
-if (!file || file.off || (file.e.eventPhase && (file.off = 1))) return;
+const it = stopped;
+went = stopped = 0;
+if (!it || it.off || (it.e.eventPhase && (it.off = 1))) return;
 e.stopImmediatePropagation();
-save(file);
+it.act();
 },
 };
 const listen = (target, listeners) => { for (const type in listeners) target.addEventListener(type, listeners[type], true); };
@@ -138,7 +166,7 @@ const doc = win.document;
 if (watched.has(doc)) return;
 watched.add(doc);
 const here = (act) => { if (doc.defaultView) attempt(act); };
-const heard = (listeners) => Object.fromEntries(Object.entries(listeners).map(([type, hear]) => [type, (e) => here(() => hear(e))]));
+const heard = (listeners) => Object.fromEntries(Object.entries(listeners).map(([type, hear]) => [type, (e) => here(() => hear(e, win))]));
 const all = [[win, heard(inWindow)], [doc, heard(inTree)], [win.navigation, heard(inNavigation)]], inRoot = heard({ ...inTree, submit });
 const listenAll = () => { for (const [target, listeners] of all) listen(target, listeners); };
 const wrap = (owner, name, before, after) => {

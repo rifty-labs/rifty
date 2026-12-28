@@ -151,6 +151,11 @@ export const PREVIEW_PAGE_LEFT = 'rifty:preview:left/v1';
  * link without a name: nothing behind it.
  */
 export const PREVIEW_DOWNLOAD_MARK = '#rifty-download=';
+/**
+ * Page → SW: the query of `<prefix><port>/` that asks to be redirected to what follows, a neighbour's
+ * `http://localhost:<port>/…`: the SW knows whether the project listens there.
+ */
+export const PREVIEW_LOCALHOST_MARK = '?rifty-localhost=';
 
 export interface PreviewOpenerQuestion {
   /** A navigation of a browsing context without an address of its own: did you start it? */
