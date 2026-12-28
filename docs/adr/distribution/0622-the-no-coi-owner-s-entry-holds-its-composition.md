@@ -350,3 +350,40 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   memory, same pair): same files per stage (20 / 33 / 11; without zlib 20 / 32 / 11), before ready
   +1059 / +426 (without zlib +1052 / +418), until built +2036 / +905 (+2021 / +894), 62 emitted files
   as base; `dist` equal to Node's.
+- 2026-12-28 — item 7, package homes: every no-COI part a composition imports has an entry, all
+  internal (no public promise): workbench `internal/no-coi/{worker,owner,program,shell,project-command,
+  npm-install,npm-install-claims,native-twins,native-twins-absent}`, shell `internal/exec-commands`
+  (`createExecChildCommands`), service-worker `internal/{sw-lifecycle,sw-sync-fs,sw-preview}`
+  (`installPreviewRouting`: net's part, what `./sw` composed inline). Fixtures import package
+  specifiers only (`no-coi-fixture-imports.test.ts`). Twin preparation's absence is one module for both
+  realms (`no-coi-twin-preparation-absent.ts`, was a test fixture): the owner's `twins` and the child's
+  hook take it from `native-twins-absent`, a bundler emits it once. The Worker dispatch (child name,
+  `SharedArrayBuffer`, storage mark, the owner's import) is one, `startNoCoiWorker({ owner, child })`;
+  stock's entry and the set's start module call it. Bare effect entries (worker and SW scripts, builtin
+  registrations) are in `sideEffects` from sources as from `dist` (#1740's cause;
+  `effect-entries.test.ts`; a package root is not one: imported for its names).
+  Stock's entry stays one file: esbuild gives a chunk holding a file with `export` a static import of
+  its runtime chunk wherever the graph has CommonJS, one request ahead of both graphs in every realm,
+  and stage totals do not show it (the bench read equal with it). `tools/publishing/inline-worker-entry.mjs`
+  (one esbuild plugin; tsup, the asset builder, the playground's build) inlines the listed entries'
+  static imports, which must import nothing (else a named throw), and leaves their `import()`s to the
+  outer build; inner options: `bundle`, `format: 'esm'`, `sourcemap: 'inline'` (the outer map names
+  the sources by their own paths). Row: `check:no-coi-worker-entry` (build stage: `dist` and
+  `dist/assets` entry, no static import, no export). The child's `import()` first: the order base's
+  bundler met the two graphs in. A host that builds the dispatch from `internal/no-coi/worker` without
+  the plugin pays the runtime chunk: esbuild 2 files before either graph (entry 1,599 B + 544), Vite 5
+  1 file (2,904 B); the published set's Worker entry has to be built the way stock's is.
+  Unbundled `dist` (dev, a host serving files): entry 1 file as base; owner 8 → 9, program 5 → 6, twin
+  rules and native twins 2 → 3, shell `child-commands` 2 → 3, `sw.js` 2 → 6: a module a new entry shares
+  with an old one becomes a chunk of its own. Not homed (manager, 2026-12-28): net's owner value and
+  the stock child's inline parts (map item 7).
+  Stock, bench `--runs 0` (7d0c64ece7 → cc0dc22314, both routes, memory and OPFS): same files per stage
+  (22 / 51, install 68 / child 21), names differ by renames only (`native-twins`, `npm-install`,
+  `npm-install-claims`), npm 0 / 167, start set +15 B min / −90 gzip, until built +14 / −103 (install
+  −105), child +63 / −28; `dist` equal to Node's. Per closure, packed `dist` through the bench consumer:
+  entry 1 file (656 → 721 B, no import), owner 12 (−71: the owner module in a `dist` chunk shared with
+  `internal/no-coi/owner`), child 14 (−2), SW 1 (+17); `dist/assets` from sources: 184 files, same
+  names, entry 845 → 954 B, owner 11 and child 14 files byte-equal, `sw.js` +83; playground: 245
+  files, same hashed names, `sw.js` +89 only. Set (stand report's method, snapshot · memory, 7d0c64ece7
+  → 192cd07401): same files per stage (20 / 33 / 11; without zlib 20 / 32 / 11), before ready +76 / +39,
+  until built +67 / +227, child +55 / +208, 62 emitted files as base; `dist` equal to Node's.
