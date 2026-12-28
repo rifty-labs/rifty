@@ -1,1 +1,1 @@
-- Keep carriage returns in `git apply` patch lines, including from a subdirectory.
+- Preserve carriage returns in `git apply` hunks, including patches saved with CRLF throughout. Deleting the last file removes empty directories up to the working directory.
