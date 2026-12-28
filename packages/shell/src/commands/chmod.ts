@@ -171,19 +171,22 @@ export const chmod: ShellCommand = async (args, ctx) => {
       link = !!own.isSymbolicLink;
       const traverse = operand && traversal === 'H';
       skip = link && !(follow ?? (!recursive || traverse));
-      if (skip) {
+      if (skip && !traverse) {
         entries.push({ name, skip: true });
-        if (!recursive || !traverse) continue;
+        continue;
       }
       const stat = link ? fs.statSync(path) : own;
-      if (!skip) entries.push({ name, path });
+      entries.push(skip ? { name, skip } : { name, path });
       if (recursive && stat.isDirectory && (!link || traverse)) {
         for (const child of [...fs.readdirSync(path)].reverse())
           pending.push({ name: childName(name, child.name), operand: false });
       }
     } catch (error) {
       if (!(error instanceof VfsError)) throw error;
-      if (skip) continue;
+      if (skip && error.code === 'ENOENT') {
+        entries.push({ name, skip });
+        continue;
+      }
       const message =
         link && error.code === 'ENOENT'
           ? `cannot operate on dangling symlink ${quote(name)}`

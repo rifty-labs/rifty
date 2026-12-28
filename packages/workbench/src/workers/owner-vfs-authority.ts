@@ -197,7 +197,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   openFileSync(path: string): OpenFile {
     return layeredFile(this.#fs.openFileSync(path), {
       change: (at, kind, run) => {
-        this.#claimGuard.assertWrites([at]);
+        this.#claimGuard[kind === 'chmod' ? 'assertAdmitted' : 'assertWrites']([at]);
         this.#assertRevisionAvailable();
         const done = run();
         this.#recordMutation([at], [], [], [], kind === 'write' ? [at] : []);

@@ -331,6 +331,27 @@
       { "f": "755" }
     ],
     [
+      ["-v", "-h", "755", "loop", "f"],
+      1,
+      "'loop' could not be accessed\nmode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\n",
+      "chmod: cannot access 'loop': Too many levels of symbolic links\n",
+      { "f": "755" }
+    ],
+    [
+      ["-Rv", "-h", "755", "loop", "broken"],
+      1,
+      "'loop' could not be accessed\nneither symbolic link 'broken' nor referent has been changed\n",
+      "chmod: cannot access 'loop': Too many levels of symbolic links\n",
+      {}
+    ],
+    [
+      ["-RPv", "755", "loop"],
+      0,
+      "neither symbolic link 'loop' nor referent has been changed\n",
+      "",
+      {}
+    ],
+    [
       ["-v", "755", "--", "-dash"],
       0,
       "mode of '-dash' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)\n",

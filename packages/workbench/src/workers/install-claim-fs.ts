@@ -49,8 +49,8 @@ export function createInstallClaimFs(raw: FsSync): {
     },
     openFileSync: (path) =>
       layeredFile(raw.openFileSync(path), {
-        change: (at, _kind, run) => {
-          guard.assertPaths([at]);
+        change: (at, kind, run) => {
+          if (kind !== 'chmod') guard.assertPaths([at]);
           return run();
         },
       }),
