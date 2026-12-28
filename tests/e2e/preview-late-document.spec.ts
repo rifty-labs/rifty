@@ -14,15 +14,18 @@ import {
 
 /**
  * `/send` answers the document held last on its port, `/drop` closes its connection. 4302 answers its
- * page to no one, the panel's probe included, until `/wake`: then to all who asked.
+ * page to no one, the panel's probe included, until `/wake`: then to all who asked. The picture
+ * in 4301's page never comes.
  */
 const SERVER = `
 const http = require('http');
-const page = '<!doctype html><title>late</title><button onclick="this.textContent = 1">0</button>';
 for (const port of [4300, 4301, 4302]) {
+  const page = '<!doctype html><title>late</title><button onclick="this.textContent = 1">0</button>' +
+    (port === 4301 ? '<img src="/hangs">' : '');
   let held, asleep = port === 4302 && [];
   http.createServer((req, res) => {
     const html = () => res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+    if (req.url === '/hangs') return;
     if (req.url === '/send') held.writeHead(200, { 'content-type': 'text/html' }).end(page);
     if (req.url === '/drop') held.destroy();
     if (req.url === '/wake') asleep = asleep.forEach((answer) => answer());
@@ -101,9 +104,12 @@ test('a page that comes after the panel’s limits is shown, one of another port
   await show(4301);
   await expect(pill).toHaveAttribute('data-phase', 'starting');
   await held(4301);
+  // The page is there and its picture still loads: that is enough.
   await ask(page, 4301, '/send');
   await expect(pill).toHaveAttribute('data-phase', 'live');
   await expect(overlay).toHaveCount(0);
-  await frame(4301).locator('button').click();
-  await expect(frame(4301).locator('button')).toHaveText('1');
+  const button = frame(4301).locator('button');
+  await button.click();
+  await expect(button).toHaveText('1');
+  expect(await button.evaluate((node) => node.ownerDocument.readyState)).toBe('interactive');
 });

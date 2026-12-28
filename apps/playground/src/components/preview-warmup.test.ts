@@ -191,33 +191,37 @@ describe('runPreviewWarmup', () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  /** The commit wait has run out; only the frame's `load` is left to tell of the document. */
+  /** The commit wait has run out. From then on each look is a turn of its own. */
   async function lateWorld() {
     const page = { committed: false, alive: true };
-    const world = makeWorld({ committed: vi.fn(() => page.committed) });
+    let clock = 0;
+    const world = makeWorld({
+      now: () => clock,
+      committed: vi.fn(() => page.committed),
+      sleep: vi.fn((ms: number) => {
+        clock += ms;
+        return new Promise<void>((done) => setTimeout(done));
+      }),
+    });
     const result = runPreviewWarmup(world.hooks, CFG, () => page.alive);
     await vi.waitFor(() => expect(world.hooks.late.mock.calls).toEqual([['error']]));
     return { ...world, page, result };
   }
 
-  it('a navigation that has not committed in time is late, not over: its document makes it live', async () => {
-    const { hooks, fireWake, page, result } = await lateWorld();
-    const slept = hooks.sleep.mock.calls.length;
+  it('a navigation that has not committed in time is late, not over: its document makes it live, loaded or not', async () => {
+    const { hooks, page, result } = await lateWorld();
     page.committed = true;
-    fireWake();
     await expect(result).resolves.toBe('live');
     expect(hooks.navigate).toHaveBeenCalledTimes(1);
-    expect(hooks.sleep).toHaveBeenCalledTimes(slept); // the load told, not a poll
   });
 
   it('a late load that is not the document leaves it late, and is told once', async () => {
     const { hooks, fireWake, page, result } = await lateWorld();
     const checks = hooks.committed.mock.calls.length;
     fireWake();
-    await vi.waitFor(() => expect(hooks.committed).toHaveBeenCalledTimes(checks + 1));
+    await vi.waitFor(() => expect(hooks.committed.mock.calls.length).toBeGreaterThan(checks + 2));
     expect(hooks.late).toHaveBeenCalledTimes(1);
     page.committed = true;
-    fireWake();
     await expect(result).resolves.toBe('live');
   });
 

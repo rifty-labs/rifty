@@ -15,7 +15,7 @@
  *  2. NAVIGATE the frame after an upstream response, then confirm the document
  *     committed — checked immediately and on every wake/interval tick. One that
  *     has not by the deadline is `late('error')`, not the end: a slow server's document
- *     still comes, and the frame's `load` (a wake) tells of it. Distinct from `unreachable`
+ *     still comes, and counts before its `load`, which may never end. Distinct from `unreachable`
  *     so the UI never claims "the route responds" without an observed upstream response.
  */
 export interface PreviewWarmupHooks {
@@ -92,13 +92,11 @@ export async function runPreviewWarmup(
   const commitDeadline = hooks.now() + cfg.commitTimeoutMs;
   while (isAlive()) {
     if (hooks.committed()) return 'live';
-    if (hooks.now() >= commitDeadline) break;
+    if (!late && hooks.now() >= commitDeadline) {
+      late = true;
+      hooks.late('error');
+    }
     await Promise.race([hooks.sleep(cfg.commitIntervalMs), hooks.wake()]);
-  }
-  if (isAlive()) hooks.late('error');
-  while (isAlive()) {
-    await hooks.wake();
-    if (isAlive() && hooks.committed()) return 'live';
   }
   return 'cancelled';
 }

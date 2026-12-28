@@ -21,7 +21,7 @@ class FakeFrame implements PreviewFrameLike {
   onLoad: (() => void) | null = null;
   readonly srcWrites: string[] = [];
   constructor(private readonly log: string[]) {}
-  addEventListener(_type: 'load', listener: () => void): void {
+  addEventListener(_type: 'load', listener: () => void, _options: { once: boolean }): void {
     this.onLoad = listener;
   }
   get src(): string {
