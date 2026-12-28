@@ -19,7 +19,7 @@ import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { TlsExchange, loopTask } from './client-socket.ts';
+import { TlsExchange, connected, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import {
@@ -296,6 +296,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
       let error = refusal;
       if (!error) {
         if (isLoopbackHost(exchange.host) && localServer(exchange.port)) {
+          connected.add(socket);
           socket.emit('connect');
           return;
         }

@@ -100,6 +100,9 @@ export function peerEOF(socket: Duplex): void {
   socket.read(0);
 }
 
+/** Sockets whose `'connect'` is out, until the writes that waited for it are told. */
+export const connected = new WeakSet<object>();
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   loopTurn(() => deferTask(run));

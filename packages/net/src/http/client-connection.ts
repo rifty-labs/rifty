@@ -18,6 +18,7 @@ import {
   type ClientSocket,
   TlsExchange,
   certificateTaken,
+  connected,
   loopTask,
   refusesTls,
   responseTick,
@@ -342,12 +343,15 @@ type WriteCallback = (err?: Error) => void;
 /** The write completions of a request's socket: held while it connects. */
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
+  #socket: ClientSocket | null = null;
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
   add(callback: WriteCallback): void {
+    // With nothing waiting, what a `'connect'` listener writes is its caller's own.
+    if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
     if (this.#held) this.#held.push(callback);
     else deferTask(callback);
   }
@@ -359,6 +363,8 @@ export class SocketWrites {
    * handshake was over: that connection stood.
    */
   connect(socket: ClientSocket): void {
+    if (this.#socket) return;
+    this.#socket = socket;
     const take = (): WriteCallback[] => {
       const writes = this.#held ?? [];
       this.#held = null;
@@ -374,6 +380,7 @@ export class SocketWrites {
     socket.prependOnceListener('close', lost);
     socket.once('close', onClose);
     loopTask(() => {
+      connected.delete(socket);
       if (socket.destroyed) return;
       socket.off('close', lost);
       socket.off('close', onClose);
