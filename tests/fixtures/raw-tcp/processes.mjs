@@ -72,6 +72,8 @@ if (role === 'server') {
   // Gone at once, and heard.
   net.connect(Number(port), HOST).unref().write('note');
 } else if (role === 'idle') {
+  // What a lookup waits for holds the process, not its socket.
+  net.connect({ port: Number(port), host: 'localhost', lookup() {} });
   // An idle time of no connection holds no process.
   for (const s of [new net.Socket(), net.connect(Number(port), HOST), net.connect(Number(port))])
     s.setTimeout(20_000, () => {})

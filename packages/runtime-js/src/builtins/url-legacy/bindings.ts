@@ -119,8 +119,10 @@ const processFacade = {
   },
 };
 
+export const toASCII = createToASCII(hostOf);
+
 const BINDINGS: Readonly<Record<string, unknown>> = {
-  encoding_binding: { toASCII: createToASCII(hostOf) },
+  encoding_binding: { toASCII },
   url: { format: formatURL },
   url_pattern: {},
   // Node walks the caller's stack to emit DEP0169 for code outside `node_modules`. rifty has no

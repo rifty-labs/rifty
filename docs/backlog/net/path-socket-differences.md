@@ -53,6 +53,10 @@ At a port (ADR-0707), 2026-12-27, the rows above on errors, order and fake timer
 | no-COI: `http.get({ createConnection: () => net.connect(port) })` to a bare `net.Server` of another process that keeps the connection | the response | waits for the connection's end (`net/net-framed-reply-framing`); over a connected socket as in Node |
 | `net.connect(port)`, then `server.close()` in a timer of 0 to 2 ms, one process | the client is let in and served | `connect ECONNRESET`: letting it in takes a few turns |
 | a client that writes on after its server's process was killed | the end mostly, `read ECONNRESET` at times | `read ECONNRESET`: a death carries no time, so what went out after it counts as unread |
+| `connect` to `::1` where a server listens on `127.0.0.1`, or the other way round | `ECONNREFUSED` | connects: a port has one server, whatever its address |
+| a `lookup` that gives several addresses where nobody listens | `AggregateError` `ECONNREFUSED` of all | `connect ECONNREFUSED` of the first IPv4 one |
+| a `lookup` that gives an IPv4 address as family 6 | `connect EINVAL` | connects |
+| `'lookup'` of a socket without a `lookup` of its own; `'connectionAttempt'` of any | come | do not |
 | a second `connect()` on one `net.Socket` | connects anew | `NotImplementedError` `net.Socket.connect` |
 
 ## Next
