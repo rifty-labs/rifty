@@ -25,12 +25,14 @@ directory>` and moves every entry of the `node_modules` made there. npm leaves
 binding is in place, `require('unrs-resolver')` works.
 
 Removal is done (PR 1870, ADR-0261 correction 2026-12-28): `unlink`/`rm` of the record, or of a tree
-holding it, revokes the claim and succeeds as on Node, both hosts; `npm ci` (npm 11.21.3's files) over
+holding it, revokes the claim and succeeds as on Node, both hosts (WASI `path_unlink_file`:
+`backlog/runtime-wasi/wasi-unlink-of-install-record-unproven`); `npm ci` (npm 11.21.3's files) over
 rifty's tree leaves Node's tree and output, no record (`tests/{browser-unit,no-coi}/npm-two-installers.spec.ts`).
 Left:
 
 - the record is seen (`readdir` of `node_modules`);
 - rename or copy *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind;
+- a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same
   removal takes it; a HostCommit carries no such removal (ADR-0261 correction's list).
@@ -42,20 +44,23 @@ Closed (2026-12-28, PR 1866): `chmod` of the record. Write, rename, copy and uti
 
 ### Hosts differ: a pending record removed mid-install
 
-A program removes the record while rifty's own install of that root is past its demote (pending
-record, epoch E), before its promote:
+A program removes the record, or `node_modules` holding it, while rifty's own install of that root
+is past its demote (pending record, epoch E), before its promote:
 
 - no-COI: `InstallClaimFs.rmSync` removes the pending record (there the record is the claim; the
-  authority's epoch stays E). The install's `promote` finds epoch E, no record, the tree there:
-  re-materialises the same pending E (`install-stamp-authority.ts` `promote`, written for project
-  restore) and ends **trusted**.
+  authority's epoch stays E). The install's `promote` finds epoch E, no record, a `node_modules`
+  there (whatever the install wrote after the removal): re-materialises the same pending E
+  (`install-stamp-authority.ts` `promote`, written for project restore) and ends **trusted** — over
+  a partial tree too, when the program removed `node_modules` (a package missing, Run skips the
+  install).
 - COI: the removal is a guarded mutation of the root; it waits for the install's FIFO slot, then
   revokes what it promoted: **untrusted** (`install-record-removal.fault.test.ts`
   `[concurrent-same-key]`).
 
-Node has no record, so no Node outcome tells them apart; the no-COI end trusts a tree whose record a
-program removed after the install wrote it. Fix: the no-COI removal ends epoch E too, or promote's
-re-materialise tells a restore from a removal. Acceptance: that sequence, both hosts, ends untrusted.
+The no-COI end trusts a tree a program changed after the install wrote it; removing `node_modules`
+shows on Node's terms: a package is missing and Run does not install it. Fix: the no-COI removal ends
+epoch E too, or promote's re-materialise tells a restore from a removal. Acceptance: both removals
+(the record, `node_modules` recursively) mid-install, both hosts, end untrusted.
 
 ## Next
 

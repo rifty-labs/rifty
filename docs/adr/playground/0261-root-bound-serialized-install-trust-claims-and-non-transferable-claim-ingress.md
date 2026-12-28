@@ -120,7 +120,9 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   > Corrected (2026-12-28): narrowed. A program's removal of the reserved file
   > is a Node-parity surface: a rimraf walk, `npm ci`'s per-entry removal and
   > `fs.rm` of `node_modules` leave the tree Node leaves, and the root is not
-  > trusted after. Its other direct access stays outside parity.
+  > trusted after (no-COI, removed while the root's own install runs: trusted,
+  > `backlog/npm-client/install-record-visible-in-node-modules`). Its other
+  > direct access stays outside parity.
 - Project Save/export and dependency-snapshot bake exclude claims at every
   depth. Archive/snapshot consumers validate the complete mapping before any
   write and reject claim-bearing ingress; dependency-snapshot rejection falls

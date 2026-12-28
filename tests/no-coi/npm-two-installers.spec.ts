@@ -119,7 +119,7 @@ test('one node_modules, two installers in the SDK: each goes on as npm over its 
     native,
     (_name, line, before) => line.startsWith('rifty ') || (before && line !== 'npm ci'),
   );
-  // No record after `npm ci`: nothing tells rifty the tree is installed (stampTrusted reads it).
+  // The record itself, apart: trust is read from it (a Run after this: npm-tree-removal-reopen.spec.ts).
   expect(rifty['npm ci over rifty']![1]!.tree[RECORD], 'npm ci').toBeUndefined();
 });
 
