@@ -1,0 +1,149 @@
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, native, session } from './_host-git.ts';
+
+beforeAll(() => {
+  new Repo(base)
+    .mkdir('.')
+    .git('init', '-qb', 'main')
+    .write('packages/a/file', 'first\n')
+    .write('packages/b/file', 'other\n')
+    .git('add', '.')
+    .git('commit', '-qm', 'base')
+    .git('tag', '-m', 'note', 'start')
+    .git('branch', 'feature')
+    .git('commit', '--allow-empty', '-qm', 'main')
+    .git('switch', '-q', 'feature')
+    .git('commit', '--allow-empty', '-qm', 'feature');
+});
+
+const mb = (...args: string[]) => ['merge-base', ...args];
+const oid = (name: string) => native(base, ['rev-parse', name]).out.trim();
+
+it('finds the fork, peels tags, and answers ancestry with just the exit code', async () => {
+  const { rifty, git } = await session(
+    (r) => r.git('pack-refs', '--all'),
+    [
+      mb('main', 'HEAD'),
+      mb('--all', 'start', '@'),
+      mb('HEAD', 'HEAD'),
+      mb(oid('HEAD').slice(0, 8), 'main~'),
+      mb('--is-ancestor', 'start', 'HEAD'),
+      mb('--is-ancestor', 'HEAD', 'start'),
+      mb('--is-ancestor', 'main', 'HEAD'),
+      mb('--is-ancestor', 'HEAD', 'HEAD'),
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('reports missing objects, non-commits and invalid invocations', async () => {
+  const { rifty, git } = await session(
+    (r) => r,
+    [
+      mb('missing', 'HEAD'),
+      mb('HEAD', 'other'),
+      mb('--is-ancestor', 'HEAD~9', 'main'),
+      mb('1'.repeat(40), 'HEAD'),
+      mb(oid('HEAD:packages/a/file'), 'HEAD'),
+      mb('HEAD'),
+      mb('--is-ancestor', 'main'),
+      mb('--is-ancestor', 'main', 'HEAD', 'start'),
+      mb('--unknown', 'HEAD', 'main'),
+      mb('--is-ancestor', '--all', 'main', 'HEAD'),
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('prints one or all best bases after cross merges', async () => {
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .git('branch', 'other', 'HEAD')
+        .git('merge', '-qm', 'left', 'main')
+        .git('switch', '-q', 'main')
+        .git('merge', '-qm', 'right', 'other'),
+    [mb('feature', 'main'), mb('--all', 'feature', 'main'), mb('main', 'feature', '-a')],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('stops at shallow boundaries even with the common parent on disk', async () => {
+  const { rifty, git } = await session(
+    (r) => r.write('.git/shallow', `${oid('main')}\n`),
+    [
+      mb('main', 'HEAD'),
+      mb('--all', 'HEAD', 'main'),
+      mb('--is-ancestor', 'start', 'main'),
+      mb('main~', 'HEAD'),
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('has no output for unrelated histories', async () => {
+  const { rifty, git } = await session(
+    (r) => r.git('checkout', '-q', '--orphan', 'unrelated').git('commit', '-qm', 'new'),
+    [mb('main', 'HEAD'), mb('--all', 'main', 'HEAD'), mb('--is-ancestor', 'HEAD', 'main')],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('lists paths from the root against the worktree, including edits outside cwd', async () => {
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .write('packages/a/file', 'edit\n')
+        .write('packages/b/file', 'staged\n')
+        .git('add', 'packages/b/file')
+        .write('packages/b/file', 'other\n')
+        .write('.changeset/new.md', 'added\n')
+        .git('add', '.changeset/new.md')
+        .write('untracked', 'no\n'),
+    [
+      ['rev-parse', '--show-cdup'],
+      ['diff', '--name-only', '--no-relative', oid('HEAD~')],
+    ],
+    'packages/b',
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('refuses other modes and more than two tips by name', async () => {
+  const { rifty } = await session(
+    (r) => r,
+    [
+      mb('--fork-point', 'main'),
+      mb('--octopus', 'main', 'HEAD'),
+      mb('--independent', 'HEAD'),
+      mb('main', 'HEAD', 'start'),
+    ],
+  );
+  expect(rifty.said).toMatchObject(
+    ['fork-point', 'octopus', 'independent', 'args'].map((name) => ({
+      code: 128,
+      out: '',
+      err: expect.stringContaining(`git.merge-base.${name}`),
+    })),
+  );
+});
+
+it('checks arity before resolving an unborn HEAD', async () => {
+  const { rifty, git } = await session(
+    (r) => r.git('checkout', '-q', '--orphan', 'empty'),
+    [mb('HEAD'), mb('HEAD', 'main')],
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('reads the branch point in pre-commit while the index is locked', async () => {
+  const { rifty, git } = await session(
+    (r) =>
+      r
+        .write('.git/hooks/pre-commit', '#!/bin/sh\ngit merge-base main HEAD\n')
+        .chmod('.git/hooks/pre-commit', 0o755)
+        .write('packages/a/file', 'next\n'),
+    [['commit', '-am', 'next']],
+  );
+  expect(rifty).toEqual(git);
+});

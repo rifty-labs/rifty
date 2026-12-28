@@ -59,6 +59,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   listNamed: 'reads',
   unmergedPaths: 'reads',
   mergeBase: 'reads',
+  mergeBases: 'reads',
   statusSkips: 'reads',
   ignored: 'reads',
   diff: 'reads',

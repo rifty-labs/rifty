@@ -47,7 +47,7 @@ import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
-import { onlyMergeBase } from './merge-base.ts';
+import { mergeBases, onlyMergeBase } from './merge-base.ts';
 import { EMPTY_TREE, cherryPick, mergeRef, pullInto } from './merge.ts';
 import { moveEntries } from './move-entry.ts';
 import { firstUnmatched, named, pathspecMatch } from './pathspec.ts';
@@ -188,6 +188,7 @@ export interface Git {
   move(moves: readonly (readonly [from: string, to: string])[]): Promise<void>;
   /** Paths a conflict left unmerged in the index. */
   unmergedPaths(): Promise<string[]>;
+  mergeBases(oneOid: string, twoOid: string): Promise<string[]>;
   /** What `git diff one...two` starts from. */
   mergeBase(one: string, two: string): Promise<string>;
   /** True only when `status()` provably skips repo-relative `path`. */
@@ -636,6 +637,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),
+    mergeBases: (one, two) => mergeBases(repo, one, two),
     async mergeBase(one, two) {
       const [a, b] = [await resolveRevision(one), await resolveRevision(two)];
       return onlyMergeBase(repo, a, b, `${one}...${two}`);

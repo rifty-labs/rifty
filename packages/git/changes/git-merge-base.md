@@ -1,0 +1,1 @@
+- `mergeBases(oneOid, twoOid)` returns all best common ancestors of two commits, respecting shallow boundaries.

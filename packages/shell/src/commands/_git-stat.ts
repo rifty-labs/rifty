@@ -265,6 +265,7 @@ export function diffOptions(beforeDash: string[]) {
   for (let t = beforeDash.shift(); t !== undefined; t = beforeDash.shift()) {
     const [, name = '', value] = /^--([^=]*)(?:=(.*))?$/s.exec(t) ?? [];
     if (t === '--cached' || t === '--staged') staged = true;
+    else if (t === '--no-relative') continue;
     else if (t === '-z') z = true;
     else if (name === 'diff-filter') {
       const spec = value ?? beforeDash.shift();

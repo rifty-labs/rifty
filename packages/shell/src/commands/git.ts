@@ -53,6 +53,7 @@ import { globalOptions, refuseOtherRepository, version } from './_git-global.ts'
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
+import { doMergeBase } from './_git-merge-base.ts';
 import {
   type MergeFlags,
   renderMergeError,
@@ -1661,6 +1662,7 @@ const REPO_VERBS = new Set([
   'rm',
   'mv',
   'merge',
+  'merge-base',
   'cherry-pick',
   'revert',
   'apply',
@@ -2081,6 +2083,8 @@ async function runGit(
         return doMv(g, args, portableCtx, root, mapPathspec);
       case 'merge':
         return doMerge(g, args, ctx);
+      case 'merge-base':
+        return doMergeBase(g, args, ctx);
       case 'cherry-pick':
         return doCherryPick(g, args, ctx);
       case 'revert':

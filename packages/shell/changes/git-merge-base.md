@@ -1,0 +1,1 @@
+- Support `git merge-base` for two commits, including `--all` and `--is-ancestor`, and `git diff --no-relative` for Changesets status.
