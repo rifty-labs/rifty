@@ -26,7 +26,7 @@ import {
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
-import { hostSetTimeout, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { noteRejection } from '../internal/throw-place.ts';
@@ -240,6 +240,8 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 /** Node's `readStdin` (`internal/process/execution`): the program is fd 0 up to its end. */
 function readStdinProgram(): Promise<string> {
   const { stdin } = globalThis.process;
+  // The loop turns now: what came before fd 0 is read first.
+  startNodeProcessIpc(globalThis.process, true);
   return new PromisePrimordial((resolve, reject) => {
     let source = '';
     stdin.setEncoding('utf8');
@@ -249,8 +251,7 @@ function readStdinProgram(): Promise<string> {
     stdin.once('error', reject);
     stdin.on('end', () => {
       stdin.removeListener('error', reject);
-      // IPC that came meanwhile is read before the program runs: a turn for messages, one for the end.
-      hostSetTimeout(() => hostSetTimeout(() => resolve(source)));
+      resolve(source);
     });
   });
 }

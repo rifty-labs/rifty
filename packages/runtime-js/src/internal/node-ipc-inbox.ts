@@ -39,12 +39,14 @@ export class NodeIpcInbox {
   /** `process`: hold the reads until the program starts, or listens (a raw port runs no program entry). */
   holdForProgram(): void {
     this.#unread = [];
-    const firstTurn = (): void => {
-      hostSetTimeout(() => {
-        const reads = this.#unread ?? [];
-        this.#unread = null;
-        for (const read of reads) read();
-      }, 0);
+    const release = (): void => {
+      const reads = this.#unread ?? [];
+      this.#unread = null;
+      for (const read of reads) read();
+    };
+    const firstTurn = (now?: boolean): void => {
+      if (now) release();
+      else hostSetTimeout(release, 0);
     };
     Object.defineProperty(this.#target, PROGRAM_STARTS, { value: firstTurn });
     this.#target.on('newListener', (event) => {
@@ -67,10 +69,11 @@ export class NodeIpcInbox {
     });
   }
 
-  peerDisconnected(disconnect: () => void): void {
+  /** `now`: no program runs yet, only the ticks before it (a preload's listeners) come first. */
+  peerDisconnected(disconnect: () => void, now?: boolean): void {
     this.#peerClosed = true;
     // Node reads the end apart: the messages before it, and what their listeners queue, run first.
-    this.#read(() => hostSetTimeout(disconnect, 0));
+    this.#read(() => (now ? this.#tick(disconnect) : hostSetTimeout(disconnect, 0)));
   }
 
   /** This end disconnected: what was not read or not listened for is lost. */
@@ -91,9 +94,12 @@ export class NodeIpcInbox {
   }
 }
 
-/** Called as the program's entry starts evaluating: its first loop turn is the next macrotask. */
-export function startNodeProcessIpc(process: object | undefined): void {
+/**
+ * Called as the program's entry starts evaluating: its first loop turn is the next macrotask, or `now`
+ * for one that is still to be read from fd 0.
+ */
+export function startNodeProcessIpc(process: object | undefined, now?: boolean): void {
   if (process === undefined) return;
   const starts = Reflect.get(process, PROGRAM_STARTS);
-  if (typeof starts === 'function') (starts as () => void)();
+  if (typeof starts === 'function') (starts as (now?: boolean) => void)(now);
 }

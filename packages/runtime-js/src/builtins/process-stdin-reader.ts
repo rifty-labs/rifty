@@ -40,6 +40,8 @@ interface InputHandle {
 export interface NodeStdin extends EventEmitter {
   isTTY: boolean;
   fd: number;
+  /** The installed stream's; the bare emitter before it has none. */
+  readonly readableEnded?: boolean;
   setEncoding(encoding?: string | null): NodeStdin;
   resume(): NodeStdin;
   pause(): NodeStdin;

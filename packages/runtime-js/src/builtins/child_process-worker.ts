@@ -438,7 +438,8 @@ export function resolveWorkerStdio(
   return {
     ipc,
     expose: [inPlan.expose, outPlan.expose, errPlan.expose],
-    slots: Math.max(3, stdio.length),
+    // Node skips holes.
+    slots: Math.max(3, stdio.filter(() => true).length),
     ...(inPlan.source === undefined ? {} : { stdin: inPlan.source }),
     ...(outPlan.target === undefined ? {} : { stdout: outPlan.target }),
     ...(errPlan.target === undefined ? {} : { stderr: errPlan.target }),

@@ -15,14 +15,16 @@ console.log('up');
 
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 8,
   cwd: '/project',
   setup: {
     files: {
       'project/start-ipc.cjs': kid,
       'project/start-ipc.mjs': kid,
       'project/pre.cjs':
-        "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m));",
+        "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m, process.connected)); process.stdin.once('end', () => console.log('end', process.connected));",
+      // The program runs in the turn that ends fd 0.
+      'project/exit.cjs': "process.stdin.once('end', () => setImmediate(() => process.exit(7)));",
     },
   },
   code: `
@@ -38,6 +40,12 @@ const source = require('node:fs').readFileSync('start-ipc.cjs', 'utf8');
     child.disconnect();
     await new Promise(resolve => child.stdout.once('end', resolve));
     console.log(args.length, args[0], JSON.stringify(out));
+  }
+  for (const stdio of ['pipe', ['pipe','pipe','pipe','ipc']]) {
+    const child = spawn(process.execPath, ['-r', './exit.cjs', '-'], { stdio });
+    child.stdout.on('data', d => console.log('exit', String(d)));
+    child.stdin.end("console.log('main')");
+    console.log(await new Promise(resolve => child.once('close', resolve)));
   }
   const child = spawn(process.execPath, ['-'], { stdio: ['pipe','pipe','pipe','ipc'] });
   let out = '';
