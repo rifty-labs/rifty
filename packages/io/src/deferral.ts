@@ -44,6 +44,14 @@ export function setCallbackRunner(runner: (run: Run) => void): void {
 /** A callback Node calls from C++: its throw is no failure of the caller. */
 export const callProgram = (run: Run): void => runCallback(run);
 
+let endPoll = (): void => {};
+/** runtime-js: its `immediatesFirst`. */
+export function setPollEnd(run: () => void): void {
+  endPoll = run;
+}
+/** An event of the loop's poll phase is over: the immediates that wait come ahead of a due timer. */
+export const pollEnded = (): void => endPoll();
+
 /** io's own streams only: Node's `nextTick` queues nothing now. */
 export function tickRefused(): boolean {
   return !!readBuiltinUncached('process')?._exiting;

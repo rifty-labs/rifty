@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { isWorker, primordials, resistingOnceOptions } from '@riftydev/io';
+import { isWorker, primordials, resistingOnceOptions, setPollEnd } from '@riftydev/io';
 import {
   type InspectOptions,
   asyncContext,
@@ -18,6 +18,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
+import { immediatesFirst } from './timers-poll.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -568,6 +569,8 @@ if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
+  const timersPhase = () => dueReads.left((sameRealmCallbacks()?.timers ?? root).armed);
+  setPollEnd(immediatesFirst(immediates, runImmediateTurn, timersPhase));
 }
 
 function queueImmediate(

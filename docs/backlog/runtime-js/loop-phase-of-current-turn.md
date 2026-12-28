@@ -181,7 +181,14 @@ row varied:
 | an immediate | close, timer, immediate | timer, close, immediate |
 | a timer, a promise job | immediate, close, timer | close, immediate, timer |
 
-A client's connection that ends by itself has Node's order (parity `http/connection-close-order`).
+Chromium, both hosts, 12 runs, no row varied: `destroy()`, then the immediate, in a promise job: `close,
+timer, immediate`. In an immediate, the other immediate queued ahead of `destroy()`: `immediate, close, timer`
+(Node: `close, timer, immediate`).
+
+A client's connection that ends by itself has Node's order, in Chromium too (parity `http/connection-close-order`,
+`http/connection-close-beside-timers`): there `immediatesFirst` (`timers-poll.ts`) runs the immediates that
+wait at the end of a connection's event ahead of the timers. Other poll events (fs, messages, `fs.watch`)
+do not call it: the tables above stand.
 
 On the server the reply reaches a client of the same program in the turn that ended it, where Node
 needs the next poll. `res.end('ok', () => setImmediate(…))`, 10 runs each, no row varied, the same with

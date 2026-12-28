@@ -102,7 +102,9 @@ export {
   deferTask,
   deferTick,
   deferTickThenPool,
+  pollEnded,
   setCallbackRunner,
+  setPollEnd,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {

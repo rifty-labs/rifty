@@ -11,6 +11,8 @@ export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number
   let waiting: { readonly time: number; readonly reads: (() => void)[] } | null = null;
   /** Timer callbacks running: what waits comes after one's turn closed (its ticks ran). */
   let running = 0;
+  /** When the last callback started: the timers due then are its phase's. */
+  let phase = 0;
   const settle = (): void => {
     if (waiting === null || running > 0) return;
     const { time, reads } = waiting;
@@ -31,6 +33,12 @@ export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number
     /** A timer fires: `ran` once its callback and its turn are done. */
     enter(): void {
       running++;
+      phase = now();
+    },
+    /** Node's timers phase is on: `timers`, a process's, still has one that was due in it. */
+    left(timers: ReadonlySet<ArmedTimer>): boolean {
+      for (const timer of timers) if (timer._idleStart! + timer._idleTimeout <= phase) return true;
+      return false;
     },
     ran(): void {
       running--;

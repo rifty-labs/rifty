@@ -14,6 +14,7 @@ import {
   NotImplementedError,
   deferTask,
   loadBuiltin,
+  pollEnded,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
@@ -110,6 +111,7 @@ export function handleCompletion(run: () => void): void {
     | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
+  pollEnded();
 }
 
 /** HTTP owns the wire. Only the message can write through fetch. */

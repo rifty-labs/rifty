@@ -43,3 +43,34 @@ export function pollCallbackQueue(): (run: () => void, holds?: boolean) => void 
     );
   };
 }
+
+/**
+ * @internal An event of the poll phase is over: Node runs the immediates that wait, then the timers.
+ * Here each is a message, and Chromium runs a due timer ahead of a message posted after it. So each in
+ * `waiting` gets a `user-blocking` task too, in their order; its message then finds nothing to run.
+ * In the timers phase nothing: Node ends that first.
+ */
+export function immediatesFirst(
+  waiting: ReadonlyMap<number, unknown>,
+  runTurn: (id: number) => void,
+  timersPhase: () => boolean,
+): () => void {
+  let last = 0;
+  return () => {
+    if (!postTask || timersPhase()) return;
+    for (const id of waiting.keys()) {
+      if (id <= last) continue;
+      last = id;
+      postTask(
+        () => {
+          try {
+            runTurn(id);
+          } catch (error) {
+            browserGlobals().reportError(error); // A task's throw would be a rejection.
+          }
+        },
+        { priority: 'user-blocking' },
+      );
+    }
+  };
+}

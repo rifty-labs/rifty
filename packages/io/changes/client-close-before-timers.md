@@ -1,0 +1,1 @@
+- `pollEnded` / `setPollEnd`: a package tells the runtime that an event of the loop's poll phase is over (#1735).
