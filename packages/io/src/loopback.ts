@@ -16,9 +16,12 @@ export function isLoopbackHost(hostname: string): boolean {
   return loopbackHost.test(host);
 }
 
-/** `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. */
+/**
+ * `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. A URL has written its host
+ * out already: the service worker asks this alone, and carries no `isIPv6`.
+ */
 export function isLoopbackUrl(url: URL): boolean {
-  return url.protocol === 'http:' && isLoopbackHost(url.hostname);
+  return url.protocol === 'http:' && loopbackHost.test(url.hostname);
 }
 
 export interface HttpExchangeRequest {
