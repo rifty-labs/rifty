@@ -1,0 +1,1 @@
+- `produceDependencySnapshot` works again for projects with a package that has an install script (`core-js`; 0.14.0 refused them with `npm-client.lifecycle.install`), and now for a project with install scripts of its own (`prepare`). The scripts do not run, as with `npm ci --ignore-scripts`.
