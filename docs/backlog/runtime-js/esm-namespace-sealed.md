@@ -28,15 +28,17 @@ project's own file is spied on in both (Vite makes that object).
 
 ## Tried
 
-`Object.seal(record.exports)` in `finishEvaluation`, not for merging:
+`main` 46cdb4f126, 2026-12-28: `Object.seal(record.exports)` in `finishEvaluation`, not for merging.
 
-- The only writer it broke is the loader: `rebuildExports` runs again on a finished module (3 unit tests and many
-  `modules/` parity cases: `Cannot delete property … of [object Module]`). With an early return for a sealed namespace:
-  523 of 523 loader unit tests, all 139 `modules/` parity cases.
-- The `vi.spyOn` program above: Node's result and its messages, for the package and for `node:path`.
-- A project under jest 30, `vite build`, Vite's dev server and its page: pass. `vi.mock` under Vitest 3 and 4, default pool:
-  results as before.
-- 11 000 modules: +1.0 ms with 1 export each, +2.0 ms with 5, +5.3 ms with 50. Reading an export costs the same.
+- Alone it breaks the loader's own second `rebuildExports` of a finished module (`Cannot delete property … of
+  [object Module]`): 5 of 532 loader unit tests, 5 of 150 `modules/` parity cases. Such a rebuild follows a link that
+  failed (`import { nope }` of a module already run, then its next `import()`) and `invalidate()`.
+- With `rebuildExports` leaving a sealed namespace as it is: all 150 parity cases, and the failed link above. 3 unit tests
+  still fail, all in `loader-invalidate.test.ts`: after a changed file is loaded again, a finished `export *` over it has
+  to get the new names. Node has no such reload; a sealed object cannot take them.
+- Programs, the same build: the `vi.spyOn` one gives Node's result and messages; `vi.mock` of a project's file under
+  Vitest 3 and 4, a project under jest 30, Vite's dev server and its page pass as unsealed.
+- Price, a script in Node over plain objects: 11 000 namespaces +1 ms with 1 export each, +2 ms with 5, +5 ms with 50.
 - Then as Node: `isSealed`, `isExtensible`, `defineProperty`. Still not: the descriptor (a getter), `freeze`, and the
   silent write, add and delete: module code is sloppy (`esm-module-code-sloppy-mode`).
 
@@ -44,5 +46,10 @@ Neighbours: `esm-namespace-brand` (what tells a namespace), `builtin-esm-namespa
 
 ## Next
 
-Parity case first: the table above. Seal where evaluation ends; no second rebuild of a finished namespace.
-Open: a module whose evaluation threw, and one asked for while it still runs (Node: sealed from the link on).
+Parity case first: the table above, the failed link, a module that threw (Node: sealed too) and one asked for while it
+runs (Node: not extensible; `isSealed` is a `ReferenceError` until each export has a value).
+
+## Question
+
+What does `invalidate()` do with a finished namespace that must get another set of names: a new object (programs keep the
+old one), or no seal in a host that reloads?
