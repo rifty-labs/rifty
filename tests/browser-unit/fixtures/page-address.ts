@@ -364,6 +364,10 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       `${link} link.onclick = () => queueMicrotask(() => { link.href = '/next'; }); link.click()`,
       'GET /blank',
     ],
+    [
+      "addEventListener('submit', (event) => event.stopPropagation(), true); form('<button>b</button>').requestSubmit()",
+      'POST /wrong',
+    ],
     // Fake clocks (sinon, Cypress): one that never fires, one the program moves an hour on.
     [
       `const native = setTimeout; window.setTimeout = () => 0; ${link} link.onclick = () => { link.href = '/late'; native(() => { link.href = '/blank'; }); }; link.click()`,
@@ -409,6 +413,21 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
     await soft.poll(() => seen(popup).catch(() => null), { message: source }).toEqual(at(server));
     await popup.close();
   }
+
+  const program = await openFrame(page, `${url}a`, 'program');
+  const opened = page.context().waitForEvent('page');
+  await act(program, `${WRITTEN} wrote(open(''), '<iframe src="/within"></iframe>')`);
+  const popup = await opened;
+  await soft
+    .poll(
+      () =>
+        popup.evaluate(
+          () => document.querySelector('iframe')?.contentDocument?.querySelector('h1')?.textContent,
+        ),
+      { message: 'a frame in a written window' },
+    )
+    .toBe('5173 GET /within');
+  await popup.close();
 
   const frames: readonly [act: string, seen: string][] = [
     ["wrote(frame(), '<p>wait').location.href = '/pay'", 'GET /pay'],

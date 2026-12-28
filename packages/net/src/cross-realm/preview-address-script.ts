@@ -65,7 +65,8 @@ if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 const now = Date.now, later = setTimeout;
 let went, download, seen = [], left = [];
-let windows = [];
+let opened = [];
+const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
 const attempt = (read) => { try { return read(); } catch {} };
@@ -85,8 +86,8 @@ add(() => attempt(() => resolve(says('action') || form.ownerDocument.URL, form))
 const isLink = (node) => node.matches?.('a[href],area[href]');
 const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
 const isBlank = (win) => attempt(() => !win.closed && win.location.href === 'about:blank');
-const stays = ({ win, doc }) => attempt(() => !win.closed && win.document === doc);
-const children = (win) => Array.from(win).filter((child) => isAbout(child) || windows.some((it) => it.win === child && stays(it))).flatMap((child) => [child, ...children(child)]);
+const stays = (doc) => !!doc?.defaultView;
+const children = (win) => Array.from(win).filter((child) => isAbout(child) || attempt(() => watched.has(child.document))).flatMap((child) => [child, ...children(child)]);
 const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
@@ -105,8 +106,9 @@ later(old, ${DOWNLOAD_HEAD_MS});
 };
 const safe = (listen) => (e) => { attempt(() => listen(e)); };
 const click = safe((e) => { const link = e.composedPath().find(isLink); if (link) addLink(link, e); });
-const inTree = { submit: safe((e) => addForm(e.target, e)), load: safe((e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }) };
-const inWindow = { click, auxclick: click, contextmenu: click, beforeunload: safe(({ currentTarget: win }) => { if (win !== window && (isBlank(win) || !win.navigation.currentEntry)) left.push({ win, doc: win.document }); }) };
+const submit = safe((e) => addForm(e.target, e));
+const inTree = { load: safe((e) => { const child = e.target.contentWindow; if (child && isAbout(child)) watch(child); }) };
+const inWindow = { click, auxclick: click, contextmenu: click, submit, beforeunload: safe(({ currentTarget: win }) => { if (win !== window && (isBlank(win) || !win.navigation.currentEntry)) left.push(win.document); }) };
 const inNavigation = {
 navigate: safe((e) => {
 const url = bare(e.destination.url);
@@ -139,14 +141,13 @@ return made;
 };
 const watch = (win) => {
 const doc = win.document;
-windows = windows.filter(stays);
-if (windows.some((it) => it.doc === doc)) return;
-windows.push({ win, doc });
+if (watched.has(doc)) return;
+watched.add(doc);
 listenAll(win);
-wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to); } }, (made) => { if (isBlank(made)) watch(made); });
+wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to); } }, (made) => { if (!isBlank(made)) return; opened = opened.filter((it) => stays(it.deref())).concat(new WeakRef(made.document)); watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
 wrap(win.HTMLFormElement.prototype, 'submit', (form) => addForm(form));
-wrap(win.Element.prototype, 'attachShadow', null, (root) => listen(root, inTree));
+wrap(win.Element.prototype, 'attachShadow', null, (root) => listen(root, { ...inTree, submit }));
 for (const name of ['open', 'write', 'writeln']) wrap(win.Document.prototype, name, null, () => listenAll(win));
 };
 const mine = ({ url, newWindow }) => {
@@ -162,8 +163,8 @@ return names(node) && (!node.contentWindow || isBlank(node.contentWindow));
 });
 const take = (at) => at >= 0 && !!left.splice(at, 1);
 left = left.filter(stays);
-if (!newWindow && (take(left.findIndex(({ win }) => attempt(() => names(win.frameElement)))) || attempt(() => [...windows.filter(stays).map(({ win }) => win), ...children(window)].some((win) => holds(win.document))))) return true;
-return take(left.findIndex(({ win }) => (win === win.parent) === newWindow));
+if (!newWindow && (take(left.findIndex((doc) => attempt(() => names(doc.defaultView.frameElement)))) || attempt(() => [window, ...opened.flatMap((it) => it.deref()?.defaultView ?? [])].flatMap((win) => [win, ...children(win)]).some((win) => holds(win.document))))) return true;
+return take(left.findIndex(({ defaultView: win }) => (win === win.parent) === newWindow));
 };
 watch(window);
 if (window !== window.parent) {
