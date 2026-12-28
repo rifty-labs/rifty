@@ -2,7 +2,6 @@ import { vfsToGitFs } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync, Vfs } from '@riftydev/vfs';
 import { absoluteWalkPath, assertLinkTarget, linkView, syncMirror } from '@riftydev/vfs/internal';
-import { alternate } from '../index-lock.ts';
 import type { CommandContext } from '../types.ts';
 
 const enc = new TextEncoder();
@@ -106,6 +105,9 @@ export function syncVfs(namespace: FsSync): Vfs {
   views.set(namespace, vfs);
   return vfs;
 }
+
+/** The name of an index lent to a hook. */
+export const alternate = /^next-index-[0-9a-f-]{36}\.lock$/;
 
 /** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
 export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
