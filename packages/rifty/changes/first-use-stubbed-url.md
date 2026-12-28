@@ -1,0 +1,1 @@
+- README, "Files read on first use": where webpack's `__webpack_public_path__` has to be set for them.
