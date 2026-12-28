@@ -10,6 +10,16 @@ const EXPECTED_DEV_EXPORTS = {
   './dev-server-worker': './src/workers/dev-server-child-bootstrap.ts',
   './typescript-worker': './src/workers/ts-lsp-worker-entry.ts',
   './no-coi-toolchain-worker': './src/workers/no-coi-toolchain-worker.ts',
+  // The no-COI parts a composition imports: internal, no public promise (ADR-0622 2026-12-28).
+  './internal/no-coi/worker': './src/workers/no-coi-worker.ts',
+  './internal/no-coi/owner': './src/workers/no-coi-owner-core.ts',
+  './internal/no-coi/program': './src/workers/no-coi-program-core.ts',
+  './internal/no-coi/shell': './src/workers/no-coi-project-shell.ts',
+  './internal/no-coi/project-command': './src/workers/no-coi-project-command.ts',
+  './internal/no-coi/npm-install': './src/workers/no-coi-toolchain-install.ts',
+  './internal/no-coi/npm-install-claims': './src/workers/no-coi-install-claims.ts',
+  './internal/no-coi/native-twins': './src/workers/no-coi-twin-preparation.ts',
+  './internal/no-coi/native-twins-absent': './src/workers/no-coi-twin-preparation-absent.ts',
 } as const;
 
 const EXPECTED_PUBLISHED_EXPORTS = Object.fromEntries(
@@ -43,7 +53,7 @@ async function readManifest(): Promise<WorkbenchManifest> {
 }
 
 describe('@riftydev/workbench package surface', () => {
-  it('publishes exactly the root, Playground companion, and six worker entries', async () => {
+  it('publishes exactly the root, Playground companion, six worker entries and the no-COI parts', async () => {
     const manifest = await readManifest();
 
     expect(manifest.name).toBe('@riftydev/workbench');
@@ -70,7 +80,7 @@ describe('@riftydev/workbench package surface', () => {
     ]);
   });
 
-  it('does not expose source or internal subpaths', async () => {
+  it('does not expose source subpaths, nor internal ones but the no-COI parts', async () => {
     const manifest = await readManifest();
     const subpaths = [
       ...Object.keys(manifest.exports),
@@ -78,6 +88,10 @@ describe('@riftydev/workbench package surface', () => {
     ];
 
     expect(subpaths.some((subpath) => subpath.startsWith('./src/'))).toBe(false);
-    expect(subpaths.some((subpath) => subpath.includes('/internal'))).toBe(false);
+    expect(
+      subpaths.filter(
+        (subpath) => subpath.includes('/internal') && !subpath.startsWith('./internal/no-coi/'),
+      ),
+    ).toEqual([]);
   });
 });
