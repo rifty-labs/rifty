@@ -15,7 +15,7 @@
     "url": "https://github.com/rifty-labs/rifty/issues"
   },
   "keywords": ["rifty", "browser", "webcontainer", "wasi", "wasm"],
-  "sideEffects": ["./dist/worker-entry.js"],
+  "sideEffects": ["./src/worker-entry.ts", "./dist/worker-entry.js"],
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",
