@@ -188,7 +188,7 @@ function compiled(
   const key =
     script === 'eval'
       ? 'eval'
-      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? ''}`;
+      : `${script.lineOffset ?? 0}/${script.columnOffset ?? 0}/${params ? `(${params})` : '-'}${script.filename ?? 'evalmachine.<anonymous>'}`;
   const known = memo.get(code);
   const hit = known?.get(key);
   if (hit && known) {

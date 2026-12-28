@@ -8,7 +8,8 @@ import { runCase } from './run-case.ts';
 import type { CaseRun, ParityCase } from './types.ts';
 
 const here = new URL('..', import.meta.url);
-const casesDir = new URL('cases/', here);
+// The runner's own test gives another directory.
+const casesDir = process.argv[3] ? pathToFileURL(`${process.argv[3]}/`) : new URL('cases/', here);
 
 async function walk(dir: URL): Promise<string[]> {
   const out: string[] = [];
@@ -49,6 +50,15 @@ const filter = process.argv[2];
 const files = filter ? allFiles.filter((f) => f.includes(filter)) : allFiles;
 console.log(`node-parity-runner: ${files.length} case(s)${filter ? ` matching '${filter}'` : ''}`);
 
+let ran = 0;
+// Whatever ends the process before the last case: a file that does not load, a listener that swallows
+// the error, `process.exit(0)`.
+process.on('exit', () => {
+  if (ran === files.length) return;
+  console.error(`run cut short: ${ran} of ${files.length} case(s)`);
+  process.exitCode = 1;
+});
+
 let failures = 0;
 for (const file of files) {
   const rel = file.replace(`${fileURLToPath(casesDir)}`, '');
@@ -67,6 +77,7 @@ for (const file of files) {
       console.log(`    rifty:  ${JSON.stringify(result.riftyStdout)}`);
     }
   }
+  ran++;
 }
 
 if (failures > 0) {
