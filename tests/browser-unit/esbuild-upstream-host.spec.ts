@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  readOwnerFile,
+  sourceWorkerAssets,
+} from './fixtures.ts';
 
 test('COI instant Vite snapshot runs upstream esbuild without loading the generated runtime', async ({
   page,
@@ -16,6 +23,8 @@ test('COI instant Vite snapshot runs upstream esbuild without loading the genera
     template: 'vite',
     setup: 'instant',
     persistence: 'ephemeral',
+    // No request for one module proves nothing about a bundle.
+    workerAssets: await sourceWorkerAssets(page),
   });
   try {
     const build = await execLine(page, 'npx vite build');

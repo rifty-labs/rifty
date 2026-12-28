@@ -24,15 +24,13 @@ export async function inWorkbench<T>(
     url,
     unpack,
     registryUrl,
-    workerAssets,
-  }: Awaited<ReturnType<typeof setup>> & Pick<BootOwnerOptions, 'registryUrl' | 'workerAssets'>,
+  }: Awaited<ReturnType<typeof setup>> & Pick<BootOwnerOptions, 'registryUrl'>,
   run: (node: (args: string, expectedExit?: number) => Promise<Output>) => Promise<T>,
 ) {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'npm-express',
     registryUrl,
-    workerAssets,
     registryOrigin: origin,
     template: 'hidden-empty',
     persistence: 'ephemeral',
