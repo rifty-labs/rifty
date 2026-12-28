@@ -174,7 +174,7 @@ export function listenPath(
     // libuv's: a missing directory is no permission.
     throw listenError(code === 'EEXIST' ? 'EADDRINUSE' : code === 'ENOENT' ? 'EACCES' : code, path);
   }
-  const release = holdLoop(holding, 'PipeServerWrap');
+  const release = holdLoop(holding, 'PipeWrap');
   listeners.set(id, { onConnection, release });
   return () => {
     release();
