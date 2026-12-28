@@ -27,23 +27,23 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the page did in the
  * last ten seconds that may open a window: a click, its link's menu or a submit unless the page cancelled it or
- * stayed. Its address is the one before the page's handlers, after them or now: they may change it, and a pager's
- * link names the next page soon after. `went`, its last navigation to another document; a frame that names the
- * address and is still blank, or left its blank window for it; `left`, any other frame or window of its own it made
- * blank, written into or not, that is leaving: only its `beforeunload` tells, without the address, so it is asked
- * last, counts while the document is still there, and ten seconds at most (`mailto:` asks nobody). One leaving is one
- * answer: an address given with a window's `name` spends that window's. `watch` covers `about:` children and blank
- * windows too, they have no script of their own; a frame's `load` never reaches the window, so that one is on the
- * document; it wraps the three calls no event tells of (`open`, a click on a detached link, `form.submit`), and those
- * that take every listener off the document (`document.write`). The first page of a blank window gets the same
- * `Window`: what `watch` put there ends with its document, and `pagehide` puts back the functions that were there
- * before: our script may not run in that page. Strict: a bare `open()` of that window has no `this`, and must not get
- * ours. Only a child at the asker's address is asked to claim itself. A blank one must not be for another's sake:
- * Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for the page that
- * comes, which has none either if `navigator.serviceWorker` was read before. Evidence is taken by `attempt`: what we
- * cannot read (a form with a field named `ownerDocument`) is no evidence, and no error in the program. The clock is
- * taken before the program may put a fake one in its place. `object` and `embed` are not looked at: their requests go
- * past the Service Worker (Fetch standard).
+ * stayed. Its address is the one before the page's handlers, after them or now: they may change it, and a pager's link
+ * names the next page soon after. `went`, its last navigation to another document; a frame that names the address and
+ * is still blank, or left its blank window for it; `left`, any other frame or window of its own it made blank, written
+ * into or not, that is leaving: it has no `currentEntry`, so no `navigate`, and its `beforeunload` tells no address:
+ * it is asked last, counts while the document is still there, and ten seconds at most (`mailto:` asks nobody, nor a
+ * window the user stays in). One leaving is one answer: an address with a target spends that window's. `watch` covers
+ * `about:` children and blank windows too, they have no script of their own; a frame's `load` never reaches the
+ * window, so that one is on the document; it wraps the three calls no event tells of (`open`, a click on a detached
+ * link, `form.submit`), and those that take every listener off the document (`document.write`). The first page of a
+ * blank window gets the same `Window`: what `watch` put there ends with its document, and `pagehide` puts back the
+ * functions that were there before: our script may not run in that page. Strict: a bare `open()` of that window has no
+ * `this`, and must not get ours. Only a child at the asker's address is asked to claim itself. A blank one must not be
+ * for another's sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window
+ * for the page that comes, which has none either if `navigator.serviceWorker` was read before. Evidence is taken by
+ * `attempt`: what we cannot read (a form with a field named `ownerDocument`) is no evidence, and no error in the
+ * program. The clock is taken before the program may put a fake one in its place. `object` and `embed` are not looked
+ * at: their requests go past the Service Worker (Fetch standard).
  *
  * `hide`: the page has no `navigator.serviceWorker`, as in a browser without service workers. There is one per scope,
  * the preview's: `register()` would fail or hand the page that one, `unregister()` take the preview away. First of all,
@@ -101,13 +101,13 @@ const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries()
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
 const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
-const known = (it) => [it.first, it.then, it.read()];
-const add = (to, doc, by, event, form) => {
-const read = () => attempt(to);
-const it = { read, win: doc.defaultView, by, event, form, go, name: attribute(by, 'formtarget') ?? attribute(form ?? by, 'target'), first: read(), at: now() };
+const told = (it) => [it.first, it.then ?? it.first, it.read()];
+const known = (it) => told(it).map(({ url }) => url);
+const add = (to, doc, by, event, form, name) => {
+const read = () => ({ url: attempt(to), name: by ? attribute(by, 'formtarget') ?? attribute(form ?? by, 'target') ?? attribute(doc.querySelector('base[target]'), 'target') : name });
+const it = { read, win: doc.defaultView, by, event, form, go, first: read(), at: now() };
 later(() => { it.then = read(); });
 seen = seen.filter(fresh).concat(it);
-return it;
 };
 const attribute = (node, name) => node ? Element.prototype.getAttribute.call(node, name) : null;
 const addLink = (link, event) => add(() => resolve(attribute(link, 'href'), link), link.ownerDocument, link, event);
@@ -191,7 +191,7 @@ e.stopImmediatePropagation();
 for (const [name, value] of sending.formData) e.formData.append(name, name === '_charset_' && value === 'UTF-8' ? sending.charset : value);
 });
 on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); hide(child); } }, doc);
-if (win !== window) on('beforeunload', () => { left.push({ win, doc, at: now() }); });
+if (win !== window) on('beforeunload', () => { if (!win.navigation?.currentEntry) left.push({ win, doc, at: now() }); });
 on('navigate', (e) => {
 const { destination } = e, to = new URL(destination.url);
 const local = to.origin !== location.origin && to.protocol === 'http:' && /^(localhost|127(\\.\\d+){3}|0\\.0\\.0\\.0|\\[::1])$/.test(to.hostname);
@@ -242,7 +242,7 @@ return made;
 attempt(() => { owner[name] = ours; });
 if (win !== window) on('pagehide', (e) => { if (!e.persisted && owner[name] === ours) Object.defineProperty(owner, name, was); });
 };
-wrap(win, 'open', (_, url, name) => { if (url) { const to = resolve(url, doc); add(() => to, doc).name = typeof name === 'number' ? '' + name : name; } }, (made, url) => {
+wrap(win, 'open', (_, url, name) => { if (url) { const to = resolve(url, doc); add(() => to, doc, 0, 0, 0, typeof name === 'number' ? '' + name : name); } }, (made, url) => {
 if (!isBlank(made)) return;
 const known = watched.has(made.document);
 watch(made);
@@ -258,7 +258,7 @@ url = bare(url);
 if (url === went) { went = 0; return true; }
 const take = (at) => at >= 0 && !!left.splice(at, 1);
 const did = seen.find((it) => fresh(it) && leads(it, url));
-if (did) { did.at = 0; take(left.findIndex(({ win }) => win === did.win || did.name && attempt(() => win.name) === did.name)); return true; }
+if (did) { did.at = 0; take(left.findIndex(({ win }) => win === did.win || told(did).some(({ name }) => name && attempt(() => win.name) === name))); return true; }
 const names = (node) => { const to = node.getAttribute('src')?.trim(); return to && resolve(to, node) === url; };
 const holds = (root) => [...root.querySelectorAll('*')].some((node) => {
 if (!/^i?frame$/.test(node.localName)) return node.shadowRoot && holds(node.shadowRoot);

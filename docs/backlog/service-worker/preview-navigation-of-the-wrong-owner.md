@@ -24,8 +24,11 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    | any, from a document without a `body`: `document.open()` alone, a `<script>` alone without `close()` | one | none, only `pagehide` |
    | `mailto:` | none | one: evidence of nothing, item 2 |
 
-   A script's `submit()` and `requestSubmit()` there are the program's. Nor is a form or a blank `iframe` in a shadow
-   root: `submit` and `load` do not leave it.
+   A `srcdoc` frame and one given `src='about:blank'` again have a `navigation.currentEntry`: `navigate` tells the
+   address, and their `beforeunload` is no evidence.
+
+   A script's `submit()` and `requestSubmit()` there are the program's. A form or a blank `iframe` in a
+   shadow root is not: `submit` and `load` do not leave it.
    Also a frame that a page whose CSP blocks inline scripts adds (`<iframe src="/inside">`), where that page is not its
    frame's first document: nobody answers for it (seen in the review of t3/preview-script-documents; the code is main's).
 2. The host's navigation goes to the program, at exactly the same address:
@@ -37,7 +40,8 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
    - a GET form just sent, whatever the query of the host's address: the browser writes the form's, so the path alone
      counts: ten seconds.
-   - after a blank window of the program went to `mailto:`, at any address: ten seconds, while the window is open.
+   - after a blank window of the program went to `mailto:`, or the user chose to stay in it (a `beforeunload` prompt
+     looks the same either way), at any address: ten seconds, while the window is open.
    Two programs, two ports, each with a form to one path (`/search`) sent at the same moment: a page asked about the
    other's form uses its evidence up, so one window shows the host's page (by reading). Two of one page are told apart
    (run: four rounds, COI and no-COI).
