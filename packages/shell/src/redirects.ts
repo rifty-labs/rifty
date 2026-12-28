@@ -15,11 +15,12 @@ import {
 import type { RunnerHost } from './runner.ts';
 import type { Redirect, Word } from './script-tree.ts';
 import { Exit, type State } from './shell-state.ts';
+import type { ProcessExit } from './types.ts';
 
 /** A redirect failed, its diagnostic written: the command does not start. */
 export class RedirectFailed {
-  /** `status`: a word of it failed, not the opening. */
-  constructor(readonly status?: number) {}
+  /** `exit`: a word of it failed, not the opening. */
+  constructor(readonly exit?: ProcessExit) {}
 }
 
 /** A command's descriptors, and the numbers its redirects changed: `2>&2` changes none. */
@@ -39,7 +40,10 @@ export class Redirects {
     this.bash = host.dialect === 'bash';
   }
 
-  /** Apply redirects in order, each target opened before the command starts. */
+  /**
+   * Apply redirects in order, each target opened before the command starts. `forked`: the process
+   * of the command, which reads their words and alone dies of a key.
+   */
   async open(
     redirects: readonly Redirect[],
     state: State,
@@ -50,12 +54,16 @@ export class Redirects {
   ): Promise<Redirected> {
     const own = new Map(fds);
     try {
-      const changed = await this.apply(redirects, own, state, fds, at, whole, forked);
+      const apply = () => this.apply(redirects, own, state, fds, at, whole, forked);
+      const changed = await (forked ? state.fork(forked, apply) : apply());
       this.host.redirected?.(redirects, own);
       return { fds: own, changed };
     } catch (error) {
       // A diagnostic can be in a file this list opened.
-      if (error instanceof RedirectFailed) await this.settle(own, state);
+      if (error instanceof RedirectFailed) {
+        await this.settle(own, state);
+        if (forked && error.exit) state.waited(error.exit);
+      }
       throw error;
     }
   }
@@ -107,7 +115,9 @@ export class Redirects {
       const goesOn = forked !== undefined || (op === '<<' && !this.bash);
       const read = (reading: Promise<string>): Promise<string> =>
         reading.catch((error: unknown) => {
-          throw goesOn && error instanceof Exit ? new RedirectFailed(error.code) : error;
+          throw error instanceof Exit && (forked || (goesOn && !error.by))
+            ? new RedirectFailed(error.exit)
+            : error;
         });
       if (op === '<<' || op === '<<<') {
         const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));

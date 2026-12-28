@@ -1,9 +1,9 @@
 /** What the shell says of a command it cannot start, and its status. */
+import type { Call } from './builtin.ts';
 import type { MissReason } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { resolve } from './commands/_shared.ts';
 import { writerOf } from './fds.ts';
-import type { Call } from './runner.ts';
 
 /** Package managers that get a directed npm nudge instead of `command not found`. */
 const PACKAGE_MANAGERS = new Set(['yarn', 'pnpm', 'bun']);

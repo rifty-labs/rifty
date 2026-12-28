@@ -84,7 +84,7 @@ Theme (not a checklist):
   teardown + VFS snapshot/restore).
 - **Runs real-ish projects.** Knock down the high-frequency runtime walls that steer ordinary npm
   code into hard failures (zlib, plausible `platform`/`arch`, fd-fs + `cp`/`mkdtemp`, http loopback);
-  previews that don't hang (streaming preview frames, SW→Worker direct routing); off-main-thread heavy
+  previews that don't hang (streaming preview frames); off-main-thread heavy
   guests + worker pools. The first-15-minute Node CLI path includes real Node 24 CommonJS eval
   identity: `node -e/-p` uses the physical supervised child with entryless argv, detached `[eval]`
   module identity, cwd resolution, ordered stdio, preview, signals, and exact shell status.

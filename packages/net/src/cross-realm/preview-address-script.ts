@@ -8,11 +8,15 @@
 import {
   PREVIEW_ADDRESS_TIMING,
   PREVIEW_CHILD_CLAIM,
+  PREVIEW_DOWNLOAD_MARK,
   PREVIEW_OPENER_ASK,
   PREVIEW_PAGE_LEFT,
   PREVIEW_PAGE_LISTENS,
   buildPreviewPath,
 } from '@riftydev/io/internal/primitives';
+
+/** A server's head comes within five minutes (ADR-0688); a frame gone before it ends its download. */
+const DOWNLOAD_HEAD_MS = 6 * 60_000;
 
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
@@ -32,6 +36,13 @@ import {
  * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`)
  * costs the program nothing.
  *
+ * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
+ * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
+ * neither sees it nor forbids it by a CSP, and may leave: then the next download removes the frame, as
+ * Chromium runs no timer a page that is gone has set, on the host's window neither. `navigateerror`
+ * comes when every listener of the program has had its chance to cancel; ours is not the program's to
+ * see. One that comes while they still run is of a navigation the program starts: that ends the download.
+ *
  * A page that leaves its frame tells its history: "back" from another site finds no page to ask. One
  * whose frame is removed gets no `beforeunload`. A page that loads tells it too: its frame is back.
  */
@@ -46,7 +57,7 @@ const state = nav.currentEntry?.getState();
 history.replaceState(history.state, '', location.origin + (path.slice(own.length) || '/') + location.search + location.hash);
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
-let went, seen = [], left = [];
+let went, download, seen = [], left = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
@@ -60,6 +71,22 @@ const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
 const isBlank = (win) => attempt(() => !win.closed && win.location.href === 'about:blank');
 const children = (win) => Array.from(win).filter(isAbout).flatMap((child) => [child, ...children(child)]);
 const leaves = (win) => win.addEventListener('beforeunload', () => { if (isBlank(win)) left.push(win); });
+const save = ({ url, name }) => {
+let host = window;
+while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
+const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (Date.now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
+const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_MARK}';
+const prefix = own.replace(/\\d+$/, '');
+let path = url.slice(location.origin.length);
+if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))) path = own + path;
+frame.style.display = 'none';
+frame.referrerPolicy = 'no-referrer';
+frame.dataset.riftyDownload = Date.now();
+frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name.replace(/\\p{Surrogate}/gu, '\\ufffd')) + mark + path : path + mark);
+old();
+host.document.documentElement.append(frame);
+setTimeout(old, ${DOWNLOAD_HEAD_MS});
+};
 const watch = (win) => {
 const doc = win.document;
 if (watched.has(doc)) return;
@@ -73,10 +100,21 @@ on('submit', (e) => addForm(e.target, e));
 on('load', (e) => { const child = e.target.contentWindow; if (child && isAbout(child)) { watch(child); leaves(child); } }, doc);
 on('navigate', (e) => {
 const url = bare(e.destination.url);
-if (e.destination.sameDocument) seen = seen.filter((it) => it.url !== url);
+const name = e.downloadRequest, saves = typeof name === 'string';
+if (saves || e.destination.sameDocument) seen = seen.filter((it) => it.url !== url);
 else went = url;
+if (!saves || !url.startsWith(location.origin + '/')) return;
+e.preventDefault();
+const file = download = { url, name, e };
+Object.defineProperties(e, { defaultPrevented: { get: () => !!file.off }, preventDefault: { value: () => { file.off = 1; } } });
 }, win.navigation);
-on('navigateerror', () => { went = 0; }, win.navigation);
+on('navigateerror', (e) => {
+const file = download;
+went = download = 0;
+if (!file || file.off || (file.e.eventPhase && (file.off = 1))) return;
+e.stopImmediatePropagation();
+save(file);
+}, win.navigation);
 const wrap = (owner, name, before) => {
 const native = owner[name];
 owner[name] = { [name](...args) {

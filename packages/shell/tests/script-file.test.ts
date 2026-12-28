@@ -34,8 +34,8 @@ it.each([
   ['echo "$1"', null],
   // Its own words, status 2: the process runs and says them.
   ['if true; then echo hi', null],
-  ['if false; then trap x 0; fi', 'shell.builtin'],
-  ['v=$(echo ok; while true; do echo $$; done)', 'shell.special-parameter'],
+  ['if false; then umask 022; fi', 'shell.builtin'],
+  ['v=$(echo ok; while true; do echo $-; done)', 'shell.special-parameter'],
   ['case x in y) sleep 1 &\n;; esac', 'shell.background'],
 ])('preflights the entire executable before effects in %s', (tail, diagnostic) => {
   for (const head of [

@@ -57,6 +57,7 @@ export function mountPlaygroundPreviewBridge(
         method: req.method,
         headers: req.headers,
         body: req.body ?? null,
+        browser: req.browser,
       });
     } else {
       const headers = new Headers(req.headers);
