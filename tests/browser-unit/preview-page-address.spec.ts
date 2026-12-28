@@ -29,6 +29,7 @@ import {
   provePageStart,
   provePopups,
   proveRedirects,
+  proveRestartedWorkerWaits,
   proveReturn,
   proveRouters,
 } from './fixtures/page-address.ts';
@@ -84,6 +85,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
   try {
     const url = await serve(page, 'node server.mjs 5173', 5173);
     const otherUrl = await serve(page, 'node server.mjs 3000', 3000);
+    await test.step('SW restart', () => proveRestartedWorkerWaits(page, url, otherUrl));
     await test.step('start', () => provePageStart(page, url));
     await test.step('navigations', () => proveNavigations(page, url));
     await test.step('frames, workers', () => proveFramesAndWorkers(page, url, otherUrl));

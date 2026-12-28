@@ -80,6 +80,56 @@ export async function stopServiceWorker(page: Page): Promise<void> {
   await session.detach();
 }
 
+/**
+ * Before any page of a program was open: the SW starts again and a frame asks for a port that the
+ * host, naming its ports one by one, has not named yet (#1831).
+ */
+export async function proveRestartedWorkerWaits(
+  page: Page,
+  url: string,
+  otherUrl: string,
+): Promise<void> {
+  // Held from before the stop: whichever frame starts the SW again, it is not the other port's.
+  const holding = await page.evaluateHandle(
+    ([port, otherPort]) => {
+      const send = ServiceWorker.prototype.postMessage;
+      const held: (() => void)[] = [];
+      let onName = (): void => {};
+      ServiceWorker.prototype.postMessage = function (this: ServiceWorker, ...frame: unknown[]) {
+        const { type, ports } = frame[0] as { type?: string; ports?: number[] };
+        const names = type === 'rifty:preview:ready' ? ports?.[0] : undefined;
+        const go = (): void => Reflect.apply(send, this, frame);
+        if (names === otherPort) {
+          held.push(go);
+          return;
+        }
+        go();
+        if (names === port) onName();
+      } as typeof send;
+      return {
+        named: () =>
+          new Promise<void>((resolve) => {
+            onName = resolve;
+          }),
+        letGo() {
+          ServiceWorker.prototype.postMessage = send;
+          for (const go of held) go();
+        },
+      };
+    },
+    [url, otherUrl].map((at) => Number(/(\d+)\/$/.exec(at)?.[1])),
+  );
+  await stopServiceWorker(page);
+  await holding.evaluate((holding) => holding.named());
+  const opened = openFrame(page, otherUrl, 'other');
+  // After the frame is in: time for it to ask. The answer that nobody serves the port takes 1 ms.
+  await holding.evaluate((holding) => void setTimeout(() => holding.letGo(), 250));
+  expect(await seen(await opened)).toEqual({
+    seen: '3000 GET /',
+    at: '/',
+  });
+}
+
 export async function proveNavigations(page: Page, url: string): Promise<void> {
   const steps: readonly [act: string, seen: string, at: string][] = [
     ['location.reload()', '5173 GET /a/b?q=1', '/a/b?q=1#h'],

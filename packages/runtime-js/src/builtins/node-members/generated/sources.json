@@ -1,0 +1,13 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "574186a14d049d3d9767027d24bd13bbc0c443354a758a0a7a0ea02ebc9033ae",
+  "sources": {
+    "lib/internal/mime.js": "f34ca40f84cc35a00e0065d4a776bfc740f9ab132d94fe02367eb05fe469ed4a",
+    "lib/internal/util/diff.js": "a83310ac63406ef953c2b2440817d4771fc79af5985d2254618591fdf9735752",
+    "lib/internal/cluster/worker.js": "b2f541fa9db2bc0c4c182b9253383c5459aaac2bb4d19a7baa11df94ea5ee044",
+    "lib/internal/assert/myers_diff.js": "811f14c9c9f0a85b39cc2925dc351f9ce6d0ce0f4e0426802c72e5bf0d905ea6",
+    "lib/tls.js": "e55394df74b790fe54c378cd05e2c45c161984948b8a0da05c1a0c1d2277839c",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  }
+}

@@ -179,6 +179,7 @@ export class PathSocket extends Duplex {
         this.connecting ||
         this.#blocked !== undefined ||
         (this.#ref && this.#wants && !this._readableState.ended),
+      'PipeWrap',
     );
     const channel = openHostBroadcastChannel(this.#name);
     this.#channel = channel;
@@ -553,7 +554,7 @@ export function listenPath(
     // libuv's: a missing directory is no permission.
     throw listenError(code === 'EEXIST' ? 'EADDRINUSE' : code === 'ENOENT' ? 'EACCES' : code, path);
   }
-  const release = holdLoop(holding);
+  const release = holdLoop(holding, 'PipeServerWrap');
   listeners.set(id, { onConnection, release });
   return () => {
     release();

@@ -10,6 +10,7 @@ import {
   NotImplementedError,
   loadBuiltin,
   normalizeEncoding,
+  tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
 import { checkBlockList } from '../address-classes.ts';
@@ -116,7 +117,8 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row(
     'checkServerIdentity',
     'tls',
-    (_, o) => 'checkServerIdentity' in o,
+    // Node's own is the default: the page fetch checks the name so.
+    (v, o) => 'checkServerIdentity' in o && v !== tlsDefaults.checkServerIdentity,
     (v, o) => 'checkServerIdentity' in o && fn(v, 'options.checkServerIdentity'),
   ),
   // internal/tls/wrap.js:1729 default 1024, :1739 validateNumber(min 1)
@@ -147,19 +149,35 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     },
   ),
   // internal/tls/common.js:87 toV
-  row('minVersion', 'ctx', given, (v) => version(v, 'minimum')),
-  row('maxVersion', 'ctx', given, (v) => version(v, 'maximum')),
+  // The defaults (`tls.DEFAULT_*`) ask for nothing the page fetch does not do.
+  row(
+    'minVersion',
+    'ctx',
+    (v) => given(v) && v !== 'TLSv1.2',
+    (v) => version(v, 'minimum'),
+  ),
+  row(
+    'maxVersion',
+    'ctx',
+    (v) => given(v) && v !== 'TLSv1.3',
+    (v) => version(v, 'maximum'),
+  ),
   // internal/tls/common.js:90 validateInteger (:107 ORs a bit in first)
   row('secureOptions', 'ctx', truthy, (v, o) => {
     if (v && !o.honorCipherOrder) int(v, 'secureOptions', -(2 ** 53 - 1), 2 ** 53 - 1);
   }),
   // internal/tls/secure-context.js:156 validateString, :165 processCiphers (list: OpenSSL's)
-  row('ciphers', 'ctx', truthy, (v) => {
-    if (v == null) return;
-    str(v, 'options.ciphers');
-    const list = ((v as string) || 'x').split(':');
-    if (list.every((c) => c === '')) argValue('options.ciphers', list);
-  }),
+  row(
+    'ciphers',
+    'ctx',
+    (v) => truthy(v) && v !== tlsDefaults.ciphers,
+    (v) => {
+      if (v == null) return;
+      str(v, 'options.ciphers');
+      const list = ((v as string) || 'x').split(':');
+      if (list.every((c) => c === '')) argValue('options.ciphers', list);
+    },
+  ),
   // internal/tls/secure-context.js:180, :186, :190 (PEM: OpenSSL's)
   row('ca', 'ctx', truthy, (v) => v && each(v, 'options.ca')),
   row('allowPartialTrustChain', 'ctx', truthy),
@@ -198,7 +216,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
   row(
     'ecdhCurve',
     'ctx',
-    (v) => v !== undefined,
+    (v) => v !== undefined && v !== 'auto',
     (v) => v !== undefined && str(v, 'options.ecdhCurve'),
   ),
   // internal/tls/secure-context.js:254, :261 (PEM: OpenSSL's)
@@ -433,11 +451,12 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     (v, o) => v != null && named(o),
     (v, o) => v != null && named(o) && fn(v, 'options.lookup'),
   ),
-  // net.js:1430 `hints || 0` → dns.js lookup validateNumber, validateHints (flags: the OS's)
+  // net.js:1430 `hints || 0` → dns.js lookup validateNumber, validateHints (flags: the OS's).
+  // ADDRCONFIG (32): the browser's own resolver asks so.
   row(
     'hints',
     'both',
-    (v, o) => !!v && named(o),
+    (v, o) => !!((v as number) & ~32) && named(o),
     (v, o) => {
       if (!v || !named(o) || o.lookup) return;
       num(v, 'options.hints');

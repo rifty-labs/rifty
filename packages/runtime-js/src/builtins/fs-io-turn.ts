@@ -20,12 +20,14 @@ import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
+import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts';
 
 // Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
 const PromisePrimordial = Promise;
 export const { apply } = Reflect;
 const { add: setAdd, delete: setDelete } = Set.prototype;
+/** Node's name for a request (`process.getActiveResourcesInfo()`). */
+const FS_REQUEST = 'FSReqCallback';
 
 /** What an operation did, told apart by its own `kind`, never by a property's presence. */
 export type Outcome<T> =
@@ -100,7 +102,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
         } catch (error) {
           reject(error);
         }
-      });
+      }, FS_REQUEST);
     });
     // An exit joins the pool. An abort and a drop only cancel outstanding turns.
     const end = (drop?: true): void => {
@@ -112,7 +114,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
         else run(true);
       }
     };
-    const turn = setImmediate(owner ? () => owner.run(run) : run);
+    const turn = queueRequestTurn(owner ? () => owner.run(run) : run, FS_REQUEST);
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
     apply(setAdd, inFlight, [end]);
   });
@@ -130,11 +132,11 @@ export function stillInFlight(later: Promise<void>): Promise<void> {
     const release = (): boolean => {
       if (!apply(setDelete, inFlight, [release])) return false;
       if (owner) owner.wake();
-      else unref();
+      else unref(FS_REQUEST);
       return true;
     };
     apply(setAdd, inFlight, [release]); // a child's loop counts this set
-    if (!owner) ref();
+    if (!owner) ref(FS_REQUEST);
     later.then(
       () => release() && resolve(),
       (error: unknown) => release() && reject(error),

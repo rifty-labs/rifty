@@ -85,7 +85,7 @@ export interface NoCoiChildComposition {
   readonly installRegistry: ((config: string) => void) | undefined;
   readonly fetch: NodeFetch;
   readonly portsHoldLoop: (() => boolean) | undefined;
-  /** Hands `tell` the ports this realm has open, at every change: the owner waits for them. */
+  /** Hands `tell` the ports this realm has open, as they change: the owner waits for them. */
   readonly watchPorts: ((tell: (ports: readonly number[]) => void) => void) | undefined;
   /** Each launch's twin substitution: twin preparation's or its absence; `undefined`: none. */
   readonly prepareTwins:

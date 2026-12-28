@@ -48,6 +48,8 @@ export interface AsyncContextCell {
   c: object | null;
   /** Set by the first `AsyncLocalStorage`: until then every frame is `null`. */
   active: boolean;
+  /** An eval of the embedder ran: its code lives beside every program after it, so none ends that. */
+  evals: boolean;
   /** Once the program made a `node:domain` (`carryDomains`). */
   domains?: DomainRuns;
   /** The frame of the callback that threw last, until the next one or the next job (`runInFrame`). */
@@ -84,6 +86,10 @@ const {
 const SymbolAsyncIterator = primordials.SymbolAsyncIterator as symbol;
 const SymbolIterator = primordials.SymbolIterator as symbol;
 const defineProperty = primordials.ObjectDefineProperty as typeof Object.defineProperty;
+const getOwnPropertyDescriptor =
+  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
+const reflectDefineProperty = primordials.ReflectDefineProperty as typeof Reflect.defineProperty;
+const reflectDeleteProperty = primordials.ReflectDeleteProperty as typeof Reflect.deleteProperty;
 const setPrototypeOf = primordials.ReflectSetPrototypeOf as typeof Reflect.setPrototypeOf;
 const getPrototypeOf = primordials.ObjectGetPrototypeOf as typeof Object.getPrototypeOf;
 const captureStackTrace = primordials.ErrorCaptureStackTrace as typeof Error.captureStackTrace;
@@ -401,6 +407,7 @@ if (holder.ª === undefined) {
     },
     c: null,
     active: false,
+    evals: false,
     id: 1,
     n: 0,
     s: State,
@@ -634,11 +641,60 @@ function carriedThen(then: Callback): Callback {
       : then(promise, onFulfilled, onRejected);
 }
 
+const asyncGenerator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
+/** What `activateAsyncContext` wraps. */
+const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
+  { target: NativePromise.prototype, name: 'then' },
+  { target: NativePromise, name: 'resolve' },
+  { target: NativePromise, name: 'reject' },
+  { target: NativePromise, name: 'all' },
+  { target: NativePromise, name: 'race' },
+  { target: NativePromise, name: 'any' },
+  { target: NativePromise, name: 'try' },
+  { target: holder, name: 'queueMicrotask' },
+  { target: asyncGenerator, name: 'next' },
+  { target: asyncGenerator, name: 'return' },
+  { target: asyncGenerator, name: 'throw' },
+];
+
+const wrappers = new primordials.SafeWeakMap<object, true>();
+
+/**
+ * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage` and puts its slots
+ * back as they are now. `false`: one cannot go back, the realm has to go.
+ */
+export function captureAsyncContext(): () => boolean {
+  const { active } = cell;
+  const slots: (PropertyDescriptor | undefined)[] = [];
+  for (let i = 0; i < WRAPPED.length; i++) {
+    const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
+    const slot = getOwnPropertyDescriptor(target, name);
+    if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
+    defineProperty(slots, i, { __proto__: null, value: slot } as PropertyDescriptor);
+  }
+  return () => {
+    if (active || !cell.active || cell.evals) return true;
+    cell.active = false;
+    let back = true;
+    for (let i = 0; i < WRAPPED.length; i++) {
+      const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
+      const slot = slots[i];
+      back =
+        (slot ? reflectDefineProperty(target, name, slot) : reflectDeleteProperty(target, name)) &&
+        back;
+    }
+    return back;
+  };
+}
+
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  const define = (target: object, name: string, value: unknown): void => {
+  const define = (target: object, name: string, value: object): void => {
+    // Locked in place by a program before this one: it serves until the realm goes.
+    if (wrappers.has((target as Record<string, object>)[name] as object)) return;
+    wrappers.set(value, true);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
   warm();
@@ -680,7 +736,7 @@ export function activateAsyncContext(): void {
           // biome-ignore lint/style/noArguments: rest parameters and a spread read the program's iterator.
           return rejectedHere(apply(native, this, arguments as unknown as unknown[]));
         },
-      }[name],
+      }[name] as Callback,
     );
   };
   here('reject');
@@ -702,7 +758,6 @@ export function activateAsyncContext(): void {
       },
     }.queueMicrotask,
   );
-  const generator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
   // The engine awaits a `return()`'s value where the generator is suspended at a `yield`, and only
   // there within the call: read by a promise's `constructor`, the one step of it a program sees.
   let awaited = false;
@@ -739,9 +794,9 @@ export function activateAsyncContext(): void {
     }
   };
   const carry = (name: 'next' | 'return' | 'throw'): void => {
-    const native = generator[name] as Callback;
+    const native = asyncGenerator[name] as Callback;
     define(
-      generator,
+      asyncGenerator,
       name,
       {
         [name](this: unknown, value: unknown) {
@@ -762,7 +817,7 @@ export function activateAsyncContext(): void {
             calling = outer;
           }
         },
-      }[name],
+      }[name] as Callback,
     );
   };
   carry('next');

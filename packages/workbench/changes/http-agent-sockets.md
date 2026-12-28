@@ -1,0 +1,1 @@
+- The assets hold `http-parser.wasm` (25 KB gzipped), read by the first `http.request` over a socket of the program's own or `require('_http_common')`: copy it with the others (ADR-0705).

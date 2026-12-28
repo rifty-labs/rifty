@@ -97,6 +97,13 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import {
+  activeChildProgram,
+  activeResourcesProgram,
+  activeSocketProgram,
+  environmentDataProgram,
+  eventLoopUtilizationProgram,
+} from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
 import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
@@ -471,6 +478,24 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
   ...openFilePrograms,
+  {
+    name: 'process-active-resources',
+    files: { 'main.js': activeResourcesProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'dns-result-order-option',
+    files: {
+      'main.js':
+        "const dns = require('node:dns');\nconsole.log(dns.getDefaultResultOrder());\ndns.promises.setDefaultResultOrder('ipv6first');\nconsole.log(dns.getDefaultResultOrder());\n",
+    },
+    argv: ['--dns-result-order=ipv4first', 'main.js'],
+  },
+  {
+    name: 'event-loop-utilization',
+    files: { 'main.js': eventLoopUtilizationProgram },
+    argv: ['main.js'],
+  },
   {
     // Its own `queueMicrotask` is not locked, so without COI this realm stays for the programs below:
     // each one's domains start where the last one's end left the realm.
@@ -856,6 +881,21 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...fatalReportCoiPrograms,
   ...nextTickCoiNodeFilePrograms,
   ...openFileCoiPrograms,
+  {
+    name: 'process-active-child',
+    files: { 'main.js': activeChildProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'process-active-socket',
+    files: { 'main.js': activeSocketProgram },
+    argv: ['main.js'],
+  },
+  {
+    name: 'worker-environment-data',
+    files: { 'main.js': environmentDataProgram },
+    argv: ['main.js'],
+  },
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,
@@ -870,6 +910,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'http-upload-outlives-client',
+    files: {
+      'main.js': readFileSync(new URL('upload-outlives-client.cjs', import.meta.url), 'utf8'),
+    },
     argv: ['main.js'],
   },
   {
