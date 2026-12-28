@@ -436,6 +436,11 @@ for (const line of [
     },
   );
 
+// Declared in compat: what `stash` itself says on stdout.
+const answers = (all: unknown[]) =>
+  (all as { line: string[]; out: string }[]).map((one) =>
+    one.line[0] === 'stash' ? { ...one, out: '' } : one,
+  );
 const stagedBit = (r: Repo) => chmod(r).git('update-index', '--chmod=+x', path);
 const stashed: Record<string, (r: Repo) => unknown> = {
   'chmod +x': chmod,
@@ -479,11 +484,6 @@ for (const track of [true, false])
         const { refs: _, said, ...left } = rifty;
         const { refs: __, said: asked, ...kept } = git;
         expect(left).toEqual(kept);
-        // Declared in compat: what `stash` itself says on stdout.
-        const answers = (all: unknown[]) =>
-          (all as { line: string[]; out: string }[]).map((one) =>
-            one.line[0] === 'stash' ? { ...one, out: '' } : one,
-          );
         expect(answers(said)).toEqual(answers(asked));
       },
     );
@@ -509,7 +509,7 @@ it.each([
     ]);
     expect(git.said[0]).toMatchObject({ code: 0 });
     expect(git.index).toMatch(/100755 .*\trun/);
-    expect(rifty).toEqual(git);
+    expect({ ...rifty, said: answers(rifty.said) }).toEqual({ ...git, said: answers(git.said) });
   },
 );
 

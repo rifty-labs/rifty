@@ -250,7 +250,8 @@ export async function stashChanges(
         if (path === '.') return;
         if (await same(base, target)) {
           if (stagedDirs.has(path)) return;
-          if (staged.has(path) && index && work && !(await same(work, index))) stale.push(path);
+          if (staged.has(path) && index && work && !(await same(index, work, track)))
+            stale.push(path);
           return null;
         }
         if ((await base?.type()) === 'tree' || (await target?.type()) === 'tree') {
@@ -280,7 +281,7 @@ export async function stashChanges(
             if (
               (await index?.type()) === 'blob' &&
               (await work?.type()) === 'blob' &&
-              !(await same(work, index))
+              !(await same(index, work, track))
             ) {
               dirty.push(path);
               return null;
