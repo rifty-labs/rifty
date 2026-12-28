@@ -301,7 +301,7 @@ for (const [name, end] of Object.entries({
   ...ENDS,
   throw: "throw new Error('left');",
   exit: 'process.exit(3);',
-}).filter(([name]) => name !== 'signal' && name !== 'timer')) {
+})) {
   test(`what \`runtime.eval\` left ends no line (${name})`, async ({ page }) => {
     const seen = await rifty(page, {}, [
       {
@@ -312,8 +312,9 @@ for (const [name, end] of Object.entries({
       { line: 'echo next' },
     ]);
     expect(seen.map((one) => one.stdout)).toEqual(['ok', 'done\n', 'ok', 'next\n']);
-    // Node's REPL reports the error and goes on; an `exit()` says nothing.
-    if (name === 'exit') expect(seen[1]?.stderr).not.toContain('Error');
+    // Node's REPL reports the error and goes on. An `exit()` or a signal says nothing: it ends the
+    // REPL there, and here no program.
+    if (name === 'exit' || name === 'signal') expect(seen[1]?.stderr).not.toContain('Error');
     else expect(JSON.stringify(seen[1])).toMatch(/Error: (x|left)/);
   });
 }
