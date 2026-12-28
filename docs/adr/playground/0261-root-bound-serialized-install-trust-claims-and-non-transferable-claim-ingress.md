@@ -82,9 +82,11 @@ bytes stable next-day. Bounded stale reuse remains safe and unchanged.
   > looks first still finds it; a call that never reaches the removal leaves it
   > there, untrusted. no-COI: `InstallClaimFs`, ordered on the replica). The
   > tree's time is kept, as on Node where no claim was written. A missing claim
-  > answers ENOENT, as Node. Create, overwrite, write, copy to, rename to/from
-  > (a move to another mount too) stay `EPERM`, and so does a removal resolved
-  > inside a contents scope (`git rm`). Page HostCommit removal stays `EPERM`.
+  > answers ENOENT, as Node. Its mode bits are a program's too (`chmod`,
+  > `fchmod`; PR 1866). Everything else stays `EPERM`: create, overwrite, write
+  > (by path or by a file opened on it, truncate), copy to, rename to/from (a
+  > move to another mount too), a link or directory at it, utimes, a removal
+  > resolved inside a contents scope (`git rm`), and page HostCommit removal.
 - The shared owner mutation seam owns one recursive ingress policy. It plans
   the actual source-to-target mapping before mutation and covers Shell,
   runtime `fs.*`, page VFS/HostCommit, git worktree writes, project operations,

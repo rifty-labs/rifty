@@ -25,7 +25,8 @@ A project without packages gets a `node_modules` with the record and `.package-l
 makes none.
 
 Closed (2026-12-28, PR 1866): `chmod` of the record, so `chmod -R u+w .` works after an install. It
-changes no byte of the record and keeps the install trusted. Write, rename, copy, remove and utimes stay EPERM.
+changes no byte of the record and keeps the install trusted. Write, rename, copy and utimes stay EPERM;
+removal revokes the claim (above).
 
 ## Next
 
