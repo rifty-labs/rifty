@@ -3,21 +3,20 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { extractTarGz } from '../../../packages/npm-client/src/unpacker.ts';
 import { produceDependencySnapshot } from '../../../packages/workbench/src/glue/dep-snapshot-producer.ts';
-import { lockText, manifestText, tree } from './frontend-build-project.ts';
+import { type VendoredProject, projects } from './frontend-build-project.ts';
 
 const REGISTRY = 'https://registry.test';
 type Manifest = { name: string; version: string; dist?: Record<string, unknown> };
 
 /**
- * The scenario's dependency snapshot: rifty's producer, profile frozen, over the vendored lock. The
- * registry is the vendored archives, SRI-checked: packuments from each archive's own manifest;
- * esbuild-wasm 0.28.0 (the no-COI recipe's) with its original registry answer. Packages rifty never
- * downloads answer as the real registry does, metadata only: esbuild 0.28.0, which rifty picks again
- * for the lock's 0.28.2, and its platform packages; the twin's `@napi-rs/lzma-linux-x64-gnu`;
- * `fsevents` (`rollup-companions/provenance.json`). Anything else answers 404, as an absent package.
- * `produce`: the producer, from sources unless a caller hands the published one (the packed spec).
+ * A project's vendored registry at `origin`: `project.registry`'s archives (`provenance.json`),
+ * SRI-checked, packuments from each archive's own manifest; esbuild-wasm 0.28.0 (the no-COI recipe's)
+ * with its original registry answer. Packages rifty never downloads answer as the real registry does,
+ * metadata only: esbuild 0.28.0, which rifty picks again for the locks' 0.28.2, and its platform
+ * packages; the twin's `@napi-rs/lzma-linux-x64-gnu`; `fsevents` (`rollup-companions/provenance.json`).
+ * Anything else answers 404, as an absent package. `path`: the request's, percent-decoded.
  */
-export async function bake(out: string, produce = produceDependencySnapshot) {
+export async function vendoredRegistry(project: VendoredProject, origin: string) {
   const tarballs = new Map<string, Buffer>();
   const packuments = new Map<string, { versions: Record<string, unknown> }>();
   const serve = (manifest: Manifest, body: Buffer, url: string, integrity: string) => {
@@ -28,10 +27,11 @@ export async function bake(out: string, produce = produceDependencySnapshot) {
     const doc = packuments.get(manifest.name) ?? { versions: {} };
     doc.versions[manifest.version] = {
       ...manifest,
-      dist: { ...manifest.dist, tarball: REGISTRY + path, integrity },
+      dist: { ...manifest.dist, tarball: origin + path, integrity },
     };
     packuments.set(manifest.name, doc);
   };
+  const tree = project.registry;
   const provenance: Record<string, { archive: string; integrity: string; url: string }> =
     JSON.parse(await readFile(new URL('provenance.json', tree), 'utf8'));
   for (const item of Object.values(provenance)) {
@@ -44,15 +44,13 @@ export async function bake(out: string, produce = produceDependencySnapshot) {
       item.integrity,
     );
   }
-  const wasm = new URL('../rollup-companions/packages/esbuild-wasm-0.28.0', tree);
-  const manifest = JSON.parse(await readFile(`${fileURLToPath(wasm)}.json`, 'utf8'));
-  serve(
-    manifest,
-    await readFile(`${fileURLToPath(wasm)}.tgz`),
-    manifest.dist.tarball,
-    manifest.dist.integrity,
+  const companions = new URL(
+    '../../integration/fixtures/registry/rollup-companions/',
+    import.meta.url,
   );
-  const companions = new URL('../rollup-companions/', tree);
+  const wasm = fileURLToPath(new URL('packages/esbuild-wasm-0.28.0', companions));
+  const manifest = JSON.parse(await readFile(`${wasm}.json`, 'utf8'));
+  serve(manifest, await readFile(`${wasm}.tgz`), manifest.dist.tarball, manifest.dist.integrity);
   const { packages, metadata } = JSON.parse(
     await readFile(new URL('provenance.json', companions), 'utf8'),
   ) as Record<'packages' | 'metadata', { file: string; integrity: string }[]>;
@@ -67,11 +65,7 @@ export async function bake(out: string, produce = produceDependencySnapshot) {
     doc.versions[answer.version] = answer;
     packuments.set(answer.name, doc);
   }
-
-  const priorFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const path = decodeURIComponent(url.slice(REGISTRY.length));
+  return (path: string): Response => {
     const tarball = tarballs.get(path);
     if (tarball) return new Response(tarball.slice());
     const name = path.slice(1);
@@ -79,11 +73,28 @@ export async function bake(out: string, produce = produceDependencySnapshot) {
     if (doc) return Response.json({ name, 'dist-tags': {}, ...doc });
     return new Response('{"error":"Not found"}', { status: 404 });
   };
+}
+
+/**
+ * A project's dependency snapshot: rifty's producer, profile frozen, over its vendored registry.
+ * `produce`: the producer, from sources unless a caller hands the published one (the packed spec).
+ */
+export async function bake(
+  out: string,
+  project: VendoredProject = projects['vite7-npm'],
+  produce = produceDependencySnapshot,
+) {
+  const answer = await vendoredRegistry(project, REGISTRY);
+  const priorFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    return answer(decodeURIComponent(url.slice(REGISTRY.length)));
+  };
   try {
     const produced = await produce({
       templateId: 'frontend-build',
-      packageJsonText: manifestText,
-      packageLockText: lockText,
+      packageJsonText: project.manifestText,
+      packageLockText: project.lockText,
       registryUrl: REGISTRY,
       profile: 'frozen',
     });
@@ -94,10 +105,12 @@ export async function bake(out: string, produce = produceDependencySnapshot) {
   }
 }
 
-// `<out> [producer module URL]`: a module exporting `produceDependencySnapshot`.
+// `<out> [project] [producer module URL]`: a `projects` key; a module exporting `produceDependencySnapshot`.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const producer = process.argv[3];
+  const [out = 'snapshot.tar.gz', name = 'vite7-npm', producer] = process.argv.slice(2);
+  const project = projects[name as keyof typeof projects];
+  if (project === undefined) throw new Error(`unknown project ${name}`);
   const produce =
     producer === undefined ? undefined : (await import(producer)).produceDependencySnapshot;
-  console.log(JSON.stringify(await bake(process.argv[2] ?? 'snapshot.tar.gz', produce)));
+  console.log(JSON.stringify(await bake(out, project, produce)));
 }

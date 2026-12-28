@@ -1,7 +1,7 @@
 /**
  * A host on published packages composing the frontend-build set (epic no-coi-composable-sandbox,
  * ADR-0707): its page, `worker.ts` and `sw.ts`, nothing else of rifty's. The scenario's steps are the
- * host's; the spec hands it the snapshot's id and the project, and reads what it saw.
+ * host's; the spec hands it the snapshot's id and the project (path → base64), and reads what it saw.
  */
 import { createNoCoiSandbox } from '@riftydev/sdk/no-coi/page';
 
@@ -45,8 +45,11 @@ Object.assign(globalThis, {
         templateId: 'frontend-build',
       },
     });
-    for (const [path, text] of Object.entries(input.files))
-      await sandbox.fs.writeFile(`${cwd}/${path}`, text);
+    for (const [path, base64] of Object.entries(input.files)) {
+      const at = `${cwd}/${path}`;
+      await sandbox.fs.mkdir(at.slice(0, at.lastIndexOf('/')), { recursive: true });
+      await sandbox.fs.writeFile(at, Uint8Array.fromBase64(base64));
+    }
     const { exitCode } = await sandbox.toolchain.runBin({
       cwd,
       binPath: `${cwd}/node_modules/.bin/vite`,

@@ -7,14 +7,17 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { inputs, manifestText, sources } from '../../no-coi/fixtures/frontend-build-project.ts';
+import { benchFiles, benchInputs } from '../../no-coi/fixtures/frontend-build-project.ts';
 
 /**
  * The goal's scenario on the public composition (epic no-coi-composable-sandbox, README §FIT 5,
  * ADR-0707): a host on published packages (`fixtures/no-coi-frontend-build-consumer`, installed from
  * the packed tarballs by `workbench-packed-consumer.mjs`), bundled by its own Vite, served without
  * COOP/COEP, composes the frontend-build set, applies the snapshot the published producer makes of the
- * vendored Vite 7 lock, writes the sources, `runBin vite build`: `dist/` byte-equal to Node's.
+ * scenario's project (the bench's, `tools/perf/no-coi-build/project`: React, TypeScript,
+ * `@gravity-ui/uikit`, Vite 7; its lock from the vendored `registry/no-coi-build`), writes the
+ * project's files, `runBin vite build`: `dist/` byte-equal to Node's
+ * (`frontend-build-bench-node-dist.mts`, the same registry).
  *
  * Expected to fail (`test.fail`) until the set is published: today the host's build cannot resolve
  * `@riftydev/sdk/no-coi/*`. Playwright passes the inversion on any failure, so the mark is set only on
@@ -32,7 +35,10 @@ const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const refusal = (feature: string, what: string, capability: string) =>
   `Not implemented: ${feature} (${what} is not in this sandbox: add the '${capability}' capability)`;
 const node = JSON.parse(
-  readFileSync(resolve(repoRoot, 'tests/no-coi/fixtures/frontend-build-node-dist.json'), 'utf8'),
+  readFileSync(
+    resolve(repoRoot, 'tests/no-coi/fixtures/frontend-build-bench-node-dist.json'),
+    'utf8',
+  ),
 ) as { inputs: Record<string, string>; dist: Record<string, string> };
 
 function run(command: string, args: string[], cwd: string): Promise<string> {
@@ -64,12 +70,14 @@ async function freePort(): Promise<number> {
 /** Each step says how it ended: an expected failure passes, so the log is the evidence. */
 async function step<T>(name: string, body: () => Promise<T>): Promise<T> {
   return test.step(name, async () => {
+    const start = performance.now();
+    const took = () => `${Math.round(performance.now() - start)} ms`;
     try {
       const value = await body();
-      console.log(`[${name}] done`);
+      console.log(`[${name}] done, ${took()}`);
       return value;
     } catch (error) {
-      console.log(`[${name}] ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`[${name}] ${took()}: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
   });
@@ -81,11 +89,13 @@ test.afterEach(() => {
 });
 
 // A timeout is not the expected failure (Playwright counts it `timedOut`): a hang reds the lane.
-test('the frontend-build set from published packages, bundled by the page, builds the Vite project from its snapshot as Node does', async ({
+test('the frontend-build set from published packages, bundled by the page, builds the scenario React project from its snapshot as Node does', async ({
   page,
 }) => {
   test.setTimeout(600_000);
-  expect(node.inputs, 'inputs changed: re-run frontend-build-node-dist.mts').toEqual(inputs());
+  expect(node.inputs, 'inputs changed: re-run frontend-build-bench-node-dist.mts').toEqual(
+    benchInputs(),
+  );
   const vite = resolve(consumer, 'node_modules/.bin/vite');
 
   await step('host build (vite build)', () =>
@@ -105,8 +115,15 @@ test('the frontend-build set from published packages, bundled by the page, build
       const baker = resolve(repoRoot, 'tests/no-coi/fixtures/frontend-build-snapshot.ts');
       const printed = await run(
         process.execPath,
-        ['--import', 'tsx', baker, out, producer],
+        ['--import', 'tsx', baker, out, 'no-coi-build', producer],
         repoRoot,
+      );
+      // What the producer substituted or skipped, by name.
+      console.log(
+        printed
+          .split('\n')
+          .filter((line) => line.startsWith('npm: '))
+          .join('\n'),
       );
       // Served beside the host's build, as an embedder serves its snapshot.
       await writeFile(
@@ -164,9 +181,10 @@ test('the frontend-build set from published packages, bundled by the page, build
             }>;
           }
         ).frontendBuild(input),
-      { snapshotId, files: { 'package.json': manifestText, ...sources } },
+      { snapshotId, files: benchFiles },
     ),
   );
+  console.log(`[scenario] rifty's stderr:\n${result.stderr}`);
   await step('dist and composition', async () => {
     expect(errors).toEqual([]);
     expect(result.crossOriginIsolated).toBe(false);
