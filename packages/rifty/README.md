@@ -184,6 +184,27 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
+Every port a program of the sandbox opens is told, one of a process it started too, so a project
+command has a preview as well:
+
+```ts
+sandbox.runtime.on((event) => {
+  if (event.type !== 'ports') return;
+  const web = event.ports.find(({ port }) => port === 3000);
+  if (web) previewIframe.src = web.previewUrl;
+});
+project.run('npm run dev');
+```
+
+`ports` holds all that are open now, on each change, and each `previewUrl` is routed by then. It is empty after a
+restart, `stopResident()`, `dispose()` or the program's end. Subscribe before the program starts: there is no
+replay. Where `startBin` refuses for want of a preview, the event does not come; where
+`toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
+Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
+
+A program's page is a page of `http://localhost:<port>` for its server, whatever site you are (ADR-0702): a dev server
+that checks `Host` or the `Origin` of a socket needs no setting.
+
 A bin that ends later, by itself, takes its Worker with it, as a process its port and connections:
 
 ```ts
@@ -403,7 +424,7 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
     if (isBusy()) return 'busy'; // the host's own turn
     sandbox = null; // nothing new starts on it
     try {
-      await owned.fs.flush(); // refuses busy only during a project command
+      await owned.fs.flush(); // refuses busy only while a resident starts
     } catch (error) {
       const kind = sandboxErrorKind(error);
       if (kind !== undefined) {
@@ -480,10 +501,10 @@ finishes, then release; a loop that never yields holds the namespace, and this t
 later calls, until its page goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
 
 The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
-only while a project command (`project.run`, its `npm install` included), a `project.fs`
-call or a resident's launch runs; not during `toolchain.install`, `runBin`,
-`runtime.eval` or a running resident from `startBin`: release kills what awaits I/O or
-timers there (the taker starts its own resident).
+only while a resident starts; not during a project command (`project.run`, its
+`npm install` included), `toolchain.install`, `runBin`, `runtime.eval` or a running
+resident from `startBin`: release kills what awaits I/O or timers there (the taker
+starts its own resident).
 Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
 back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
 answers; ending ownership with `release()`; the UI of a tab that released
@@ -649,13 +670,18 @@ when the ended program left a request, a WebSocket or an import open, or when it
 not ended within one second. A Worker whose thread does not answer within that second (a
 `while (true)` loop, a long synchronous step) is replaced at once: what the program wrote
 since the last completed command is lost in memory storage and `effects` is unknown; what
-the host wrote through `sandbox.fs` and `project.fs` stays.
+the host wrote through `sandbox.fs` and `project.fs` stays. A file the program made goes
+with it, also one the host has renamed: what the new name had before is back.
 A never-admitted invocation (busy Worker, invalid input) reports `failed` even
 after Stop. Failed or unknown persistence of a settled command is also reported
 as `unflushedWrites` by the next `restart`.
 Recovery never replays a command or promises rollback. Memory recovery uses the
 retained image; unknown effects can be lost. Concurrent finite operations reject
-busy. Project methods alongside a resident bin reject resident-concurrency.
+busy. `sandbox.fs`, `runtime.writeFile` and `project.fs` go on beside a command: its
+`readonlyPaths` and `effects.applied` are not theirs (`persistence` is of the storage, so a
+host's write it did not take fails the command too), `project.fs` keeps to its own project's,
+and what the program has `require`d stays as loaded. A `runtime.eval` there is refused.
+Project methods alongside a resident bin reject resident-concurrency.
 
 To return from preview to project commands, call `await sandbox.stopResident()`.
 It replaces the Worker using the same recovery owner as restart, clears resident
@@ -671,12 +697,11 @@ running resident bin's, one whose `fsync` returned), and only then replace the W
 Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
 most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
-reports a failed write, a project command, a `startBin` launch or a `project.fs` call
-still owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
-`'exited'`, also when called from that listener): neither waits for those, both replace it at once (a
+reports a failed write, a project command still runs, a `startBin` launch
+owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
+`'exited'`, also when called from that listener): neither waits for the last two, both replace it at once (a
 project command whose program holds the Worker's thread, a synchronous loop, answers nothing: the
-1 s bound), now
-reporting `true` where they reported `false`. Memory storage (`ephemeral`, or the
+1 s bound). Memory storage (`ephemeral`, or the
 `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
 before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
 the bounds, unless refused as busy when it arrived (then it never applied); past them
@@ -699,7 +724,7 @@ the Worker is let go, `cancelled` if `run.stop()` was called on it; a
 relaunch), or with a rejecting `beforeStart` callback's own error),
 preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
 Worker is let go only once its files are on disk, with the bounds, exceptions and window of
-`restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` write in flight at the
+`restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` or `project.fs` write in flight at the
 call, or a `beforeStart` fs kept and called past it, counts, though nothing may be lost). Until the promise settles the guest's servers still
 answer the origin's other realms (another sandbox, another tab) and keep their ports, as during
 the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog

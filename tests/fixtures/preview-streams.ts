@@ -32,6 +32,11 @@ export const previewStreamsInNode = (browser: Browser, query: string) =>
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
 export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
+/** Node's, but for a page without an origin (a sandboxed frame): the preview refuses it (compat). */
+export const previewSocketsInPreview = (node: unknown) => {
+  const { whom, ...rest } = node as { whom: Record<string, string[]> };
+  return { ...rest, whom: { ...whom, opaque: whom.opaque?.map(() => 'error 1006') } };
+};
 
 type Seen = [status: number, headers: string, body: string | null] | string;
 /** What Node gives, and where the preview differs from it. */

@@ -38,8 +38,10 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
   return { d, reg };
 }
 
+/** To the end of the turn: the ports are told there. */
 async function settle(times = 8): Promise<void> {
   for (let i = 0; i < times; i++) await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('runNodeProgramLifecycle', () => {
@@ -103,8 +105,10 @@ describe('runNodeProgramLifecycle', () => {
     await settle();
     expect(d.postListening).toHaveBeenLastCalledWith([3000]);
     reg.close(3000);
+    await settle();
     expect(d.postListening).toHaveBeenLastCalledWith([]);
     reg.listen(3001);
+    await settle();
     expect(d.postListening).toHaveBeenLastCalledWith([3001]);
   });
 
@@ -144,13 +148,17 @@ describe('runNodeProgramLifecycle', () => {
       fakeRegistry([3000]),
     );
     await expect(runNodeProgramLifecycle(d)).rejects.toThrow('late');
+    await settle();
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
     expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
   it('an unref()ed server is reported, and the drained process exits', async () => {
-    const { d } = deps({ portsHoldLoop: () => false }, fakeRegistry([3000]));
+    const { d } = deps(
+      { portsHoldLoop: () => false, awaitDrain: vi.fn(() => settle()) },
+      fakeRegistry([3000]),
+    );
     await runNodeProgramLifecycle(d);
     expect(d.postListening).toHaveBeenCalledWith([3000]);
     expect(d.exitNaturally).toHaveBeenCalledOnce();
