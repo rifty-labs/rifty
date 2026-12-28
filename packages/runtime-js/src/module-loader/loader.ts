@@ -193,15 +193,14 @@ function createModuleLoaderCore(
       if (isMain) pendingMain ??= { onMain: publishMainModule, ...mainInstaller, id: filename };
       const kind = safeEndsWith(filename, '.json') ? 'json' : 'cjs';
       const held = registry.get(filename);
-      // Beside an ES module: the one `import` made of this file, or `_compile` will.
-      const beside = held?.kind === 'esm' || (!hooks.active && readsAsEsm(filename, vfs, resolver));
       try {
+        // Beside an ES module, made by `import` or by `_compile` to come, and what an `import` holds.
+        const esm = held?.kind === 'esm' || (!hooks.active && readsAsEsm(filename, vfs, resolver));
         return executeCjs(
           { id: filename, kind, source: '', packageRoot: null, hooked: false },
           {
             ...deps,
-            // The module an `import` holds keeps its record.
-            registry: beside || held?.cjsNamespace ? customJsRegistry : registry,
+            registry: esm || held?.cjsNamespace ? customJsRegistry : registry,
             extensions: Object.assign(Object.create(null), { '.js': load }),
             nodeModulePaths: () => undefined,
           },
