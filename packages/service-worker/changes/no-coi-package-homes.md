@@ -1,0 +1,1 @@
+- Internal entries (no public promise): `./internal/sw-lifecycle`, `./internal/sw-sync-fs`, `./internal/sw-preview` (`installPreviewRouting`), the parts `./sw` composes. A bare `import '@riftydev/service-worker/sw'` is kept by a bundler from sources too (`sideEffects` names `./src/sw.ts`). Loaded unbundled, `dist/sw.js` fetches 6 files (was 2); bundled, one.

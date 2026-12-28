@@ -173,7 +173,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     let snapshotRoute = null;
     if (name === 'toolchain') {
       const route = outputsOf(
-        /\/@riftydev\/workbench\/dist\/no-coi-(?:snapshot-application|saved-toolchain|twin-preparation)-/u,
+        /\/@riftydev\/workbench\/dist\/(?:no-coi-(?:snapshot-application|saved-toolchain)-|internal\/no-coi\/native-twins\.js$)/u,
       );
       if (route.length !== 3) throw new Error('Missing toolchain snapshot route outputs');
       snapshotRoute = [...closure(route)].map((path) => servedPath(path));
@@ -244,12 +244,12 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         ),
       )
       .map(([path]) => servedPath(path));
-    const entryOf = (prefix) =>
+    const entryOf = (file) =>
       Object.entries(result.metafile.outputs).find(([, output]) =>
-        output.entryPoint?.includes(`/@riftydev/workbench/dist/${prefix}-`),
+        output.entryPoint?.includes(`/@riftydev/workbench/dist/${file}`),
       );
-    const installEntry = entryOf('no-coi-toolchain-install');
-    const savedEntry = entryOf('no-coi-saved-toolchain');
+    const installEntry = entryOf('internal/no-coi/npm-install.js');
+    const savedEntry = entryOf('no-coi-saved-toolchain-');
     if (name === 'toolchain' && install.length === 0)
       throw new Error('Missing install machinery provenance');
     const shellInputs = new Set();

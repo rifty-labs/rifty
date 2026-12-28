@@ -11,12 +11,12 @@ and build time; the package itself never publishes the generated JS.
 
 ### Composition — the SW's parts
 
-`sw.ts` (`./sw`) composes three parts: the lifecycle and ping (`sw-lifecycle.ts`:
-install/activate/claim, `SW_CLAIM`, `SW_PING`), preview routing
-(`createPreviewInterceptor`, net's part) and the sync-fs bridge child processes need
-(`installSyncFsInterceptor`, ADR-0539). A composition without preview routing calls the
-lifecycle and the sync-fs bridge alone (the frontend-build set's
-`tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`; no package entry yet); its PONG carries
+`sw.ts` (`./sw`) composes three parts, each an internal entry (no public promise): the
+lifecycle and ping (`./internal/sw-lifecycle`: install/activate/claim, `SW_CLAIM`, `SW_PING`),
+preview routing (`./internal/sw-preview`, `installPreviewRouting`, net's part) and the sync-fs
+bridge child processes need (`./internal/sw-sync-fs`, `installSyncFsInterceptor`, ADR-0539). A
+composition without preview routing calls the lifecycle and the sync-fs bridge alone (the
+frontend-build set's `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`); its PONG carries
 no prefix and no transport-error token. Each composition states its parts in the sync-fs
 handshake answer (`parts`); `connectSyncFsBridge` reads `routesPreview`, true for an answer
 without `parts` (an SW from before them); the no-COI page refuses `startBin` when it is false.

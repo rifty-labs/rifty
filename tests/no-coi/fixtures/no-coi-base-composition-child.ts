@@ -13,7 +13,7 @@ export const composition: NoCoiChildComposition = {
   ...(command ? {} : { installShell: execOnly }),
   prepareTwins: Object.assign(
     async () =>
-      (await import('@riftydev/workbench/internal/no-coi/native-twins-absent-child')).twinsAbsent,
+      (await import('@riftydev/workbench/internal/no-coi/native-twins-absent')).twinsAbsent,
     {
       absent: true,
     } as const,

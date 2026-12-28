@@ -56,8 +56,7 @@
     "./internal/no-coi/npm-install": "./src/workers/no-coi-toolchain-install.ts",
     "./internal/no-coi/npm-install-claims": "./src/workers/no-coi-install-claims.ts",
     "./internal/no-coi/native-twins": "./src/workers/no-coi-twin-preparation.ts",
-    "./internal/no-coi/native-twins-absent": "./src/workers/no-coi-twin-preparation-absent.ts",
-    "./internal/no-coi/native-twins-absent-child": "./src/workers/no-coi-twin-absence.ts"
+    "./internal/no-coi/native-twins-absent": "./src/workers/no-coi-twin-preparation-absent.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -133,10 +132,6 @@
       "./internal/no-coi/native-twins-absent": {
         "types": "./dist/internal/no-coi/native-twins-absent.d.ts",
         "import": "./dist/internal/no-coi/native-twins-absent.js"
-      },
-      "./internal/no-coi/native-twins-absent-child": {
-        "types": "./dist/internal/no-coi/native-twins-absent-child.d.ts",
-        "import": "./dist/internal/no-coi/native-twins-absent-child.js"
       }
     }
   },
