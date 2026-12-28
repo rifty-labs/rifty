@@ -10,7 +10,8 @@ export async function boot(
   owner?: string,
   persistence: 'required' | 'preferred' | 'ephemeral' = 'required',
 ) {
-  const url = '/src/browser-unit/workbench-vite-host-assets.ts';
+  // A fault owner is a source module: it needs the source kernel's module instances.
+  const url = `/src/browser-unit/workbench-vite-host-assets.ts${owner ? '?source' : ''}`;
   const { workbenchViteHostAssets: assets } = await import(/* @vite-ignore */ url);
   workbench = await openPlaygroundWorkbench({
     deployment: {

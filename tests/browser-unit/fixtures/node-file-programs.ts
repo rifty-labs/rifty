@@ -97,6 +97,7 @@ import {
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
 import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
+import { portBetweenThreadsPrograms } from './port-between-threads-programs.ts';
 import {
   activeChildProgram,
   activeResourcesProgram,
@@ -901,6 +902,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...portBetweenThreadsPrograms,
   ...receiveMessagePrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
@@ -1158,7 +1160,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // The guest's Buffer names (isolate guest bundle; the browser carriers run the dev server).
+    // The guest's Buffer names (isolate guest bundle; browser-unit runs the published Workers).
     name: 'throw-in-buffer-method',
     files: {
       'main.js':

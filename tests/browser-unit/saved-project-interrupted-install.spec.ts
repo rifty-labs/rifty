@@ -47,7 +47,8 @@ for (const boundary of ['before', 'after'] as const) {
       boundary: 'before' | 'after';
     }) => {
       const sdkUrl = '/src/browser-unit/workbench-playground-entry.ts';
-      const assetsUrl = '/src/browser-unit/workbench-vite-host-assets.ts';
+      // The fault owner is a source module: it needs the source kernel's module instances.
+      const assetsUrl = `/src/browser-unit/workbench-vite-host-assets.ts${input.ownerModuleUrl ? '?source' : ''}`;
       const sdk = (await import(/* @vite-ignore */ sdkUrl)) as typeof Companion;
       const { workbenchViteHostAssets: assets } = (await import(
         /* @vite-ignore */ assetsUrl
