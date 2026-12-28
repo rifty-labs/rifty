@@ -379,6 +379,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   open (map item 7). Rows: `no-coi-capability-report.spec.ts`, `sandbox-support.spec.ts`,
   `sandbox-capability-report.test.ts` (child processes: no fixture leaves them out).
   Bytes (#1877 → this, clean trees, stock bench `--runs 0` and the set's, #1877's method): file
-  names same at every stage, npm requests and `dist` as before; page +1,176 min / +391 gzip (report
-  table +1,008, host decoder +141, `sandbox.ts` +26), toolchain Worker +29 / +5 (the list in ready),
-  sw 0, child +1 (the version string); `checkSandboxSupport`'s refusal stays in workbench support.
+  names same at every stage and in each entry's static closure, npm requests and `dist` as before;
+  page +1,176 min / +372 gzip (report table +1,008, host decoder +141, `sandbox.ts` +26), toolchain
+  Worker +29 / 0 (the list in ready), sw 0, child +1 (the version string); packed `main` +1,174 /
+  +391 (25,068 / 26,000 gzip); `checkSandboxSupport`'s refusal stays in workbench support.
