@@ -404,7 +404,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   +89; its listeners in base's order, the preview prefix and token computed after the sync-fs
   listener, neither observable).
   Cost: each graph has its own copy of what it uses (workbench 74 sources in both, shell 4, SW 14):
-  unpacked workbench +1.37 MB (js +360 KB, maps +951 KB, d.ts +62 KB), tarball +345 KB; shell +67 /
+  unpacked workbench +1.39 MB (js +363 KB, maps +961 KB, d.ts +62 KB), tarball +348 KB; shell +67 /
   +16 KB; service-worker +204 / +53 KB. No check caps a package's size.
   Two copies in one realm: a composition takes every workbench and SW value from the parts' graph;
   stock's stage modules are no entries and stock's Worker entry exports nothing
