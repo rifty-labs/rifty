@@ -369,7 +369,7 @@ export function bootRuntimeWorker(
         });
         const last = msg.request.op === 'flush' && msg.request.last === true;
         const freed = last && storage?.release?.() === true;
-        post({ type: 'fs-result', result });
+        post({ type: 'fs-result', result, ...(freed ? { ended: true } : {}) });
         // The program gets no turn with a storage that is no longer its own.
         if (freed) endRealm();
         break;

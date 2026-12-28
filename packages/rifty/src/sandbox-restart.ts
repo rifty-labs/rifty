@@ -11,8 +11,6 @@ export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
 
-/** One for each Worker: it answers no other. A `dispose()` during a restart waits for the restart's. */
-const flushes = new WeakMap<ToolchainRuntimeController, Promise<boolean>>();
 const crashed = new WeakSet<ToolchainRuntimeController>();
 /** From the sandbox's own `exit` (error) listener, which runs before the caller's: `isReady()` is still true there. */
 export function markCrashed(target: ToolchainRuntimeController): void {
@@ -30,28 +28,29 @@ export function markCrashed(target: ToolchainRuntimeController): void {
 export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs') return true;
   if (!target.isReady() || crashed.has(target)) return false;
-  const flushed = flushes.get(target) ?? flushOpfs(target.ending);
-  flushes.set(target, flushed);
-  return flushed;
+  return flushOpfs(target.ending);
 }
 
-async function flushOpfs(fs: ToolchainRuntimeController['ending']): Promise<boolean> {
+async function flushOpfs(ending: ToolchainRuntimeController['ending']): Promise<boolean> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number) =>
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
     // Cheapest answer that proves the message loop runs; a resident's launch refuses it as busy.
-    const probe = fs.stat('/').then(
-      () => true,
+    const probe = ending.stat('/').then(
+      () => 'answers' as const,
       () => false,
     );
-    if (!(await Promise.race([probe, after(RESTART_LIVENESS_TIMEOUT_MS)]))) return false;
-    const flush = fs.flush().then(
+    // Its last answer may be an earlier call's (a restart cut by this disposal): it speaks for this one too.
+    const { ended } = ending;
+    const alive = await Promise.race([ended, probe, after(RESTART_LIVENESS_TIMEOUT_MS)]);
+    if (alive !== 'answers') return alive;
+    const flush = ending.flush().then(
       (receipt) => receipt.persistence === 'flushed',
       () => false,
     );
-    return await Promise.race([flush, total]);
+    return await Promise.race([ended, flush, total]);
   } finally {
     for (const timer of timers) clearTimeout(timer);
   }

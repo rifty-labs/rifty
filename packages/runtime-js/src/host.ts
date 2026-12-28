@@ -136,8 +136,11 @@ export interface ToolchainRuntimeController extends RuntimeController {
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
-  /** Its `flush` is the last thing the Worker does: it answers, lets the next one have the storage, and ends. */
-  readonly ending: Pick<RuntimeFs, 'stat' | 'flush'>;
+  /** What lets the Worker go. Its `flush` may be the last thing it does: then `ended` has the answer. */
+  readonly ending: Pick<RuntimeFs, 'stat' | 'flush'> & {
+    /** Once the Worker ended itself: whether all it held is on disk. */
+    readonly ended: Promise<boolean>;
+  };
 }
 
 interface PendingEval {
@@ -148,8 +151,6 @@ interface PendingEval {
 type PendingRequest =
   | {
       readonly kind: 'fs';
-      /** One of `ending`'s: `close()` leaves it. */
-      readonly through: boolean;
       resolve(result: FsResult): void;
       reject(err: unknown): void;
     }
@@ -194,6 +195,10 @@ function createRuntimeController(
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;
   let closed = false; // close(): every caller sees the Worker gone
+  let tellEnded!: (landed: boolean) => void;
+  const ended = new Promise<boolean>((resolve) => {
+    tellEnded = resolve;
+  });
   let pageMemory: PageMemory | undefined;
   let childWorkerUrl = opts.workerUrl;
   let nextId = 1;
@@ -285,26 +290,25 @@ function createRuntimeController(
     return Promise.reject(err);
   }
 
-  function rejectPendingRequests(err: unknown, through = true): void {
-    for (const [id, p] of pendingRequests) {
-      if (!through && p.kind === 'fs' && p.through) continue;
+  function rejectPendingRequests(err: unknown): void {
+    for (const p of pendingRequests.values()) {
       p.reject(err);
-      pendingRequests.delete(id);
     }
+    pendingRequests.clear();
   }
 
-  function rejectPendingCalls(err: unknown, through = true): void {
+  function rejectPendingCalls(err: unknown): void {
     for (const call of pending.values()) {
       call.reject(err);
     }
     pending.clear();
-    rejectPendingRequests(err, through);
+    rejectPendingRequests(err);
   }
 
   function requestFs(request: FsRequest, through = false): Promise<FsResult> {
     if (!worker || (closed && !through)) return notRunning();
     const promise = new Promise<FsResult>((resolve, reject) => {
-      pendingRequests.set(request.id, { kind: 'fs', through, resolve, reject });
+      pendingRequests.set(request.id, { kind: 'fs', resolve, reject });
     });
     try {
       send({ type: 'fs', request }, through);
@@ -443,6 +447,7 @@ function createRuntimeController(
           break;
         }
         case 'fs-result': {
+          if (msg.ended) tellEnded(msg.result.ok);
           const p = pendingRequests.get(msg.result.id);
           if (p?.kind === 'fs') {
             pendingRequests.delete(msg.result.id);
@@ -758,16 +763,19 @@ function createRuntimeController(
       return residentRequest;
     },
     close() {
-      rejectPendingCalls(workerTerminatedError('Worker was disposed'), false);
+      rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;
       handlers.clear();
     },
-    ending: createRuntimeFs((operation) =>
-      requestFs(
-        { ...operation, ...(operation.op === 'flush' ? { last: true } : {}), id: nextId++ },
-        true,
+    ending: {
+      ...createRuntimeFs((operation) =>
+        requestFs(
+          { ...operation, ...(operation.op === 'flush' ? { last: true } : {}), id: nextId++ },
+          true,
+        ),
       ),
-    ),
+      ended,
+    },
     async restoreToolchainState(state) {
       const validated = validateActivationState(state, 'toolchain restore activation state');
       const backend = await toolchainReady;

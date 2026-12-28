@@ -409,7 +409,7 @@ const sandbox = await opening; // Still waits for actual readiness.
 before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready (what runs a
 program loads after it: Headerless toolchain).
 Native contention adds waiting-for-storage-writer with its cause before admission: another
-owner's, or an old Worker's that let go of nothing before it was terminated (stuck, or with a write under way).
+owner's, or an old Worker's that let go of nothing before it was terminated (stuck, or with a write or read under way).
 Generic mode has no toolchain handshake phase.
 
 Snapshot progress uses operation=snapshot and its existing request id (scoped to
@@ -752,7 +752,7 @@ Code still running during the flush (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
 ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked. With the
 answer the Worker ends itself and frees the storage for the next one, or, with a later write
-under way, is terminated. A call still pending rejects with `WorkerTerminated`, and a write made
+or a read under way, is terminated. A call still pending rejects with `WorkerTerminated`, and a write made
 from the flush request to that end (up to the 30 s bound when storage is
 slow) may be lost without counting in `unflushedWrites` (backlog
 `restart-loses-writes-after-flush-answer`).

@@ -186,15 +186,20 @@ test('restart finds the storage free while the browser still runs the old Worker
   page,
 }) => {
   await page.goto('/no-coi-harness.html');
-  const value = await withSandbox<{ report: unknown; phases: string[]; file: string }, null>(
+  const value = await withSandbox<
+    { report: unknown; phases: string[]; file: string; answered: string[] },
+    null
+  >(
     page,
     'kit-restart-old-thread',
     null,
     `
     // A busy Worker: Chromium runs it on for some 2 s after terminate() (ADR-0428), and what it holds with it.
-    const patched = await sandbox.runtime.eval("new BroadcastChannel('old-thread').onmessage = () => { while (true) {} };");
+    const patched = await sandbox.runtime.eval("const page = new BroadcastChannel('old-thread'); page.onmessage = () => { page.postMessage('a turn'); while (true) {} };");
     if (!patched.ok) throw new Error('the program did not load');
     const old = new BroadcastChannel('old-thread');
+    const answered = [];
+    old.onmessage = ({ data }) => answered.push(data);
     const phases = [];
     sandbox.runtime.on((event) => {
       if (event.type === 'progress') phases.push(event.phase);
@@ -206,12 +211,13 @@ test('restart finds the storage free while the browser still runs the old Worker
     });
     sandbox.runtime.writeFile('/kept/a.txt', 'kept');
     const { report } = await restart();
-    return { report, phases, file: await sandbox.fs.readFile('/kept/a.txt', 'utf8') };
+    return { report, phases, file: await sandbox.fs.readFile('/kept/a.txt', 'utf8'), answered };
     `,
   );
   expect(value).toEqual({
     report: { unflushedWrites: false, resident: null },
     phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
     file: 'kept',
+    answered: [], // the program got no turn after the Worker's answer
   });
 });

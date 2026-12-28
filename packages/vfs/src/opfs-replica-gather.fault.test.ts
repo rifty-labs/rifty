@@ -821,6 +821,7 @@ describe('replica batch gathering on the real clock (ADR-0643)', () => {
     disk.commits[1]?.fail(new Error('EIO'));
     expect((await failing).total).toBe(1);
     expect(fs.release()).toBe(true);
+    expect(freed).toHaveBeenCalledTimes(1);
   });
 });
 
