@@ -25,7 +25,6 @@
  * `writeReply`. Multi-in-flight pipelining is out of scope per ADR-0011.
  */
 
-import { now } from '@riftydev/io/internal/timers';
 import { SYNC_RPC_PROTOCOL_VERSION, SyncRpcProtocolMismatchError } from './sync-rpc.ts';
 
 // `Atomics.waitAsync` ships in ES2024; lib target is ES2023, so we declare
@@ -47,6 +46,9 @@ function atomicsWaitAsync(ia: Int32Array, i: number, v: number, t: number): Wait
   }
   return (Atomics as unknown as AtomicsWithWaitAsync).waitAsync(ia, i, v, t);
 }
+
+/** A program may put a clock of its own over the global's later. */
+const now = /* @__PURE__ */ performance.now.bind(performance);
 
 function waitDeadline(timeout: number): number {
   const duration = Number.isNaN(timeout) ? Number.POSITIVE_INFINITY : Math.max(0, timeout);

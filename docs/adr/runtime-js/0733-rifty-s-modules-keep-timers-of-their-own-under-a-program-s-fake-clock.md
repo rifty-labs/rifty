@@ -16,7 +16,7 @@ Rifty's timers are not the host's either: they hold the process while they run a
 1. `keepTimers` puts the installed timers in the realm's record. `packages/io/src/util/realm-timers.ts` exports functions of the globals' names that call them. In a realm without a program they call the global of now.
 2. `queueMicrotask` there is the engine's, captured on load; the job runs in the async context of the call, as the global's.
 3. What Node takes from the program stays the program's: `fetch` (undici) reads the global timers, `console.time` the program's `process.hrtime`.
-4. The record has the machine's `Date.now` and `performance.now` too (`dateNow`, `now`): for a wait between realms, WASI's clocks. A module that is there before every program captures its own: the stores stamp files so, as the operating system does under Node.
+4. The record has the machine's `Date.now` and `performance.now` too (`dateNow`, `now`): for WASI's clocks, the shell's turns, a request's limit. A module that is there before every program captures its own: the ring between two realms, the stores. These stamp files so, as the operating system does under Node.
 5. biome's `noRestrictedGlobals` refuses the bare names in `net`, `io`, the builtins, `kernel` and `shell`. `globalThis.setTimeout` says that the global is meant; a comment beside it says why.
 6. A page's start reads `@riftydev/io/internal` and has no program. Its lazy half takes the timers from an entry of their own, `internal/timers`; `port-registrations.ts` is in the start and gets the timer from its caller.
 
