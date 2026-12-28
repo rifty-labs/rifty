@@ -15,12 +15,24 @@ export default {
         console.log(throwIfNoEntry, error.code, error.message);
       }
     }
-    fs.writeFileSync('file', '');
-    try {
-      fs.watch('file/none', { throwIfNoEntry: false });
-    } catch (error) {
-      console.log(error.code);
+    for (const throwIfNoEntry of [undefined, true, null, false, 0, 'x']) {
+      try {
+        const watcher = fs.watch('none', { recursive: true, throwIfNoEntry });
+        console.log('recursive', throwIfNoEntry, watcher.constructor.name);
+      } catch (error) {
+        const { code, message, syscall, path, filename } = error;
+        const text = [code, message, syscall, path, filename].join(' ');
+        console.log('recursive', throwIfNoEntry, text.replace(/\\/\\S*\\/none/g, '<cwd>/none'));
+      }
     }
+    fs.writeFileSync('file', '');
+    for (const recursive of [false, true])
+      try {
+        fs.watch('file/none', { recursive, throwIfNoEntry: false });
+        console.log('no error');
+      } catch (error) {
+        console.log(error.code);
+      }
     (async () => {
       const seen = [];
       const watcher = fs.watch('late', { throwIfNoEntry: false }, (event) => seen.push(event));

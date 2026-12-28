@@ -105,6 +105,7 @@ const scenarios = {
       ['broken.cjs', 'let = ;'],
       ['throws.cjs', "throw new Error('no')"],
       ['module.mjs', 'export default ;'],
+      ['typed.ts', 'const x: = 1;'],
     ]) {
       fs.writeFileSync(file, bad);
       fs.writeFileSync('main.cjs', `require('./${file}'); console.log('> mended');`);
@@ -143,7 +144,17 @@ setInterval(() => {}, 1e3); console.log('> up');`;
     await until('> up');
     console.log('its own exit code', await stop('SIGINT'));
     watch(['--watch', '--watch-kill-signal=NOPE', 'own.cjs']);
-    console.log(`no such signal ${await until('Unknown signal: NOPE')}`);
+    const refusal = 'TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: NOPE';
+    console.log(`no such signal ${await until(refusal)}`);
+    for (const args of [[], ['--watch-preserve-output']]) {
+      fs.writeFileSync('colour.cjs', '');
+      const env = { ...process.env, FORCE_COLOR: '1' };
+      watch(['--watch', ...args, 'colour.cjs'], { env });
+      await until('Completed');
+      await edit('colour.cjs', ' ', 'Completed');
+      await stop('SIGTERM');
+      console.log(JSON.stringify(out));
+    }
   },
   /** `--watch-path`, env files, stdin, a watcher that is itself a fork. */
   async options() {
@@ -155,6 +166,13 @@ setInterval(() => {}, 1e3); console.log('> up');`;
     await edit('src/deep/x.txt', '2', 'Completed');
     await edit('src/new.txt', '1', 'Completed');
     console.log(`watch-path\n${said()}`, await stop('SIGTERM'));
+
+    watch(['--watch-path=absent', 'path.cjs']);
+    console.log(`absent ${await until('Completed')}`);
+    watcher.kill('SIGKILL');
+    watch(['--watch', 'path.cjs', '--env-file=absent']);
+    const [code] = await new Promise((done) => watcher.once('close', (...how) => done(how)));
+    console.log(`no env file: ${code} ${out.replace(/^.*node: /, '')}`);
 
     fs.writeFileSync('.env', 'V=1');
     // Node 24.16 aborts when it closes the watcher of a file that was not there.
@@ -185,7 +203,11 @@ setInterval(() => {}, 1e3); console.log('> up');`;
       "process.on('message', (text) => process.send('re ' + text)); console.log('> up');",
     );
     out = '';
-    watcher = fork('./talk.cjs', { execArgv: ['--watch'], silent: true });
+    watcher = fork('./talk.cjs', {
+      execArgv: ['--watch'],
+      silent: true,
+      env: { ...process.env, WATCH_REPORT_DEPENDENCIES: '1' },
+    });
     watcher.stdout.on('data', take);
     watcher.on('message', (message) =>
       take(`> ${JSON.stringify(message).replaceAll(__dirname, '')}\n`),

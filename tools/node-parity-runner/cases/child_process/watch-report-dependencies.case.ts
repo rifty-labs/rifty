@@ -38,6 +38,34 @@ const FILES = {
     'import {createRequire} from "module";const r=createRequire(import.meta.url);r("./two");r("./one")',
   '/project/ts.ts': 'import {x} from "./n.ts";const y:number=x;console.log(y)',
   '/project/detected.js': 'import "./b.mjs"',
+  '/project/sub/start.cjs':
+    "require.resolve('dep');require.resolve('dep');require('dep');require('dep/in');try{require('dep/no')}catch{}",
+  '/project/sub/node_modules/other/index.js': '1',
+  '/project/node_modules/dep/in/index.js': '1',
+  '/project/node_modules/ex/package.json':
+    '{"name":"ex","exports":{".":"./i.js","./gone":"./gone.js"}}',
+  '/project/node_modules/ex/i.js': '1',
+  '/project/node_modules/nomain/package.json': '{"main":"./x.js"}',
+  '/project/ex.cjs': "for(const x of ['ex','ex/no','ex/gone','nomain'])try{require(x)}catch{}",
+  '/project/ex.mjs':
+    "for(const x of ['ex','ex/no','ex/gone','nomain','dep/no','@s/p/q','#no'])await import(x).catch(()=>{})",
+  '/project/url.mjs':
+    "for(const x of [new URL('./gone.mjs',import.meta.url),'./missing.mjs?q=1','./sp%20ace.mjs#h','./lib','./lib/','/abs/no.mjs','data:text/x,1','https://x.y/z'])await import(x).catch(()=>{})",
+  '/project/slash.cjs':
+    "for(const x of ['./missing/','./missing','./lib','./lib/','/abs/no','.','./'])try{require(x)}catch{}",
+  '/project/bad.ts': 'const x: = 2',
+  '/project/enum.mts': 'enum A{B}',
+  '/project/badts.cjs':
+    "for(let i=0;i<2;i++)try{require('./bad.ts')}catch{};try{require('./enum.mts')}catch{}",
+  '/project/badts.mjs': "import './bad.ts'",
+  '/project/badts2.mjs':
+    "await import('./enum.mts').catch(()=>{});await import('./bad.ts').catch(()=>{});await import('./bad.ts').catch(()=>{})",
+  '/project/cache.mjs':
+    "import {createRequire} from 'module';const r=createRequire(import.meta.url);await import('./one.js');r('./one.js');delete r.cache[r.resolve('./one.js')];await import('./one.js');r('./one.js');r('./one.js')",
+  '/project/env.mjs':
+    "await import('./b.mjs');delete process.env.WATCH_REPORT_DEPENDENCIES;await import('./one.js');const {createRequire}=await import('module');createRequire(import.meta.url)('./two.js')",
+  '/project/late.cjs':
+    "process.env.WATCH_REPORT_DEPENDENCIES='';import('./b.mjs').then(()=>require('./one.js'))",
 };
 const ENTRIES = [
   'req.cjs',
@@ -55,6 +83,17 @@ const ENTRIES = [
   'own.cjs',
   'query.mjs',
   'create.mjs',
+  'sub/start.cjs',
+  'ex.cjs',
+  'ex.mjs',
+  'url.mjs',
+  'slash.cjs',
+  'badts.cjs',
+  'badts.mjs',
+  'badts2.mjs',
+  'cache.mjs',
+  'env.mjs',
+  'late.cjs',
 ];
 
 export default {

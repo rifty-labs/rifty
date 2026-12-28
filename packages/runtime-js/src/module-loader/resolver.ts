@@ -754,6 +754,7 @@ function resolveExported(
   const targetPath = joinPath(pkgDir, target);
   const exactTarget = resolveExactPackageTarget(vfs, targetPath);
   if (exactTarget !== null) return exactTarget;
+  if (importedFrom !== null) throw new ERR_MODULE_NOT_FOUND(targetPath, importedFrom, true);
   throw new ModuleLoadError(
     'MODULE_NOT_FOUND',
     specifier,

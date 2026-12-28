@@ -16,6 +16,7 @@ import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
+import { validateBoolean } from './fs-arguments.ts';
 import { toNodeFsError } from './fs-errors.ts';
 import { followedPath, pathToString } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
@@ -39,7 +40,7 @@ export interface WatchOptions {
   encoding?: string;
   /** abort signal */
   signal?: AbortSignal;
-  /** Falsy: a missing target is a watcher that never reports, not ENOENT. */
+  /** Falsy: a missing target is a watcher that never reports, not ENOENT; with `recursive` the other way round, as Node. */
   throwIfNoEntry?: boolean;
 }
 
@@ -436,6 +437,10 @@ export function watch(
     throw invalidEncoding(enc);
   }
 
+  const { throwIfNoEntry } = opts;
+  if (opts.recursive && throwIfNoEntry != null)
+    validateBoolean(throwIfNoEntry, 'options.throwIfNoEntry');
+
   let target = '';
   const watcher = new FSWatcher();
 
@@ -447,11 +452,18 @@ export function watch(
     target = followedPath(path);
     own = snapshotOf(syncMirror().statSync(target));
   } catch (err) {
+    // On Linux Node's own recursive watcher takes a missing target unless told not to throw.
+    if (opts.recursive) {
+      const at = resolve(pathToString(path));
+      const missing = toNodeFsError(err, 'stat', at) as NodeJS.ErrnoException;
+      if (throwIfNoEntry !== false || missing.code !== 'ENOENT') return watcher;
+      throw Object.assign(missing, { filename: at });
+    }
     // Node's `uvException`: an empty path is no `path` property (an empty Buffer's message still
     // quotes it, a string's does not).
     const empty = pathToString(path) === '';
     const error = toNodeFsError(err, 'watch', empty && typeof path === 'string' ? undefined : path);
-    const quiet = opts.throwIfNoEntry !== undefined && !opts.throwIfNoEntry;
+    const quiet = throwIfNoEntry !== undefined && !throwIfNoEntry;
     if (quiet && (error as { code?: unknown }).code === 'ENOENT') return watcher;
     if (empty) Reflect.deleteProperty(error as object, 'path');
     throw error;

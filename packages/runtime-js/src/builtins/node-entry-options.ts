@@ -49,12 +49,14 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
   // An embedder's own process was not started for this program: none of its options apply.
   const process = exitStateOf(current) === null ? undefined : current;
   const execArgv = process?.execArgv ?? [];
+  // A watcher's end in `--` and its program (`classifyNodeInvocation`), which nobody typed there.
+  const typed = execArgv.at(-2) === '--' ? execArgv.slice(0, -2) : execArgv;
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
   const worker = readNodeEntryBootstrapIfPresent()?.launch.kind === 'worker-thread';
   const files = worker
     ? {}
-    : readStartupEnvFiles(vfs, cwd, [...execArgv, ...(process?.argv?.slice(1) ?? [])], (text) =>
+    : readStartupEnvFiles(vfs, cwd, [...typed, ...(process?.argv?.slice(1) ?? [])], (text) =>
         process?.stderr?.write(text),
       );
   const refused = typeof files === 'string' ? files : null;
@@ -80,7 +82,12 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
   // Node runs a Worker's program whatever `--check` says.
   installNodeStartupOptions(
     worker ? new Map([...values].filter(([name]) => name !== '--check')) : values,
-    env.WATCH_REPORT_DEPENDENCIES ? (worker ? 'thread' : 'process') : undefined,
+    // A watcher loads no module of a program.
+    env.WATCH_REPORT_DEPENDENCIES && program === undefined
+      ? worker
+        ? 'thread'
+        : 'process'
+      : undefined,
   );
   startSourceMaps(nodeStartupOptions().sourceMaps);
   // A Worker's own were told where it was made, its parent's by the parent.

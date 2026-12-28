@@ -237,7 +237,8 @@ function createModuleLoaderCore(
     detachedRequire: (from) => detachedRequire(from),
     loadBuiltin: loadBuiltinForLoader,
     deps: () => deps,
-    requested: (from, request) => reports?.requested(from, request),
+    requested: (parent, request) =>
+      reports?.requested(`${(parent as { path?: unknown }).path}`, request),
     loadMain: (file) => loadMain(file, publishMainModule),
     importMain: (file) => {
       const main = esmMainOf(file, resolver);
@@ -403,8 +404,7 @@ function createModuleLoaderCore(
   const importedCjsDeps = (resolved: ResolvedModule) => {
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
-    const { published } = pendingMain?.id === resolved.id ? deps : cjsInterop;
-    const own = { ...deps, registry: target, published };
+    const own = { ...deps, registry: target };
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.

@@ -5,6 +5,7 @@ import type { ModuleReports, ReportedLoader } from '../builtins/watch-mode/modul
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { moduleLookupPaths } from './cjs.ts';
 import { moduleUrl } from './module-url.ts';
+import { createPkgCache, readPackageJson } from './package-scope.ts';
 
 type Send = Parameters<ReturnType<typeof watchModeFromFile>['reportModules']>[1];
 
@@ -25,12 +26,19 @@ export function moduleReports(
           (loadBuiltin('node:worker_threads').parentPort as { postMessage: Send }).postMessage(
             message,
           );
+  const isDirectory = (path: string) => vfs.statSyncOrNull(path)?.isDirectory === true;
   const own: ReportedLoader = {
     ...loader,
     urlOf: moduleUrl,
     dirname,
-    lookups: (directory) =>
-      moduleLookupPaths(`${directory}/_`).filter((path) => vfs.statSyncOrNull(path)?.isDirectory),
+    isDirectory,
+    lookups: (directory) => moduleLookupPaths(`${directory}/_`).filter(isDirectory),
+    manifest(directory) {
+      const file = `${directory}/package.json`;
+      return vfs.statSyncOrNull(file)?.isFile
+        ? readPackageJson(vfs, createPkgCache(), file)
+        : undefined;
+    },
   };
   return watchModeFromFile().reportModules(own, send, reportsModules === 'process');
 }

@@ -14,7 +14,7 @@ export interface WatchHost {
   readonly path: typeof import('node:path');
   readonly url: typeof import('node:url');
   readonly util: typeof import('node:util');
-  readonly signals: Readonly<Record<string, number>>;
+  readonly killSignal: NodeJS.Signals;
   readonly process: NodeJS.Process;
   /** The line's options and `argv` past them, the program as it was typed. */
   readonly values: NodeCommandLine['values'];
@@ -23,7 +23,7 @@ export interface WatchHost {
 }
 
 export function runWatchMode(host: WatchHost): void {
-  const { childProcess, path, process, values, command, colorize } = host;
+  const { childProcess, path, process, killSignal, values, command, colorize } = host;
   const color = (code: string) => (colorize ? `\u001b${code}` : '');
   const blue = color('[34m');
   const green = color('[32m');
@@ -33,7 +33,6 @@ export function runWatchMode(host: WatchHost): void {
   const list = (name: string) => (values.get(name) as readonly string[] | undefined) ?? [];
   const say = (text: string) => process.stdout.write(text);
 
-  const killSignal = validSignal(host, (values.get('--watch-kill-signal') as string) ?? 'SIGTERM');
   const watchedPaths = list('--watch-path').map((given) => path.resolve(given));
   const filter = watchedPaths.length === 0;
   const name = host.util.inspect(command.join(' '));
@@ -115,17 +114,11 @@ export function runWatchMode(host: WatchHost): void {
     });
 }
 
-/** Node's `convertToValidSignal` of a name. */
-function validSignal({ signals }: WatchHost, given: string): NodeJS.Signals {
-  const name = given.toUpperCase();
-  if (Object.hasOwn(signals, name)) return name as NodeJS.Signals;
-  throw Object.assign(new TypeError(`Unknown signal: ${given}`), { code: 'ERR_UNKNOWN_SIGNAL' });
-}
-
+/** Node takes the hyphen only: a child of `--watch_path` is a watcher too, and so on without end. */
 function withoutWatchOptions(execArgv: readonly string[]): string[] {
   const kept: string[] = [];
   for (let index = 0; index < execArgv.length; index++) {
-    const arg = execArgv[index] as string;
+    const arg = (execArgv[index] as string).replace(/^--watch_path/, '--watch-path');
     // The program's name is behind it (`classifyNodeInvocation`).
     if (arg === '--') break;
     if (arg === '--watch' || arg.startsWith('--watch=')) continue;

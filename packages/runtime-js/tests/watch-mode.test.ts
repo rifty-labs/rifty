@@ -1,12 +1,43 @@
 /** The watcher (`builtins/watch-mode/`) over Node's own modules: the program is a real Node process. */
 import * as childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
-import { constants, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as url from 'node:url';
 import * as util from 'node:util';
 import { expect, it } from 'vitest';
 import { runWatchMode } from '../src/builtins/watch-mode/watch-program.ts';
+
+/** Node leaves the underscore in the child's line, and each child starts a watcher more. */
+it.each([[['--watch_path=src']], [['--watch_path', 'src']], [['--watch-path', 'src', '--watch']]])(
+  'a child of %j does not watch',
+  (options) => {
+    const lines: unknown[] = [];
+    const child = new EventEmitter();
+    runWatchMode({
+      childProcess: {
+        ...childProcess,
+        spawn: ((...args: unknown[]) => lines.push(args[1]) && child) as never,
+      },
+      fs: { ...fs, watch: (() => new EventEmitter()) as never },
+      path,
+      url,
+      util,
+      killSignal: 'SIGTERM',
+      process: {
+        execArgv: [...options, '-r', './p.cjs', '--', 'a.js'],
+        execPath: 'node',
+        env: {},
+        on: () => {},
+      } as never,
+      values: new Map([['--watch-path', ['src']]]),
+      command: ['a.js', 'x'],
+      colorize: false,
+    });
+    expect(lines).toEqual([['-r', './p.cjs', 'a.js', 'x']]);
+  },
+);
 
 it('30 edits leave one process of the program and one watcher a file', async () => {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'rifty-watch-mode-'));
@@ -52,7 +83,7 @@ it('30 edits leave one process of the program and one watcher a file', async () 
     path,
     url,
     util,
-    signals: constants.signals,
+    killSignal: 'SIGTERM',
     process: {
       execArgv: [],
       env,

@@ -19,7 +19,7 @@ fresh process an edit, `WATCH_REPORT_DEPENDENCIES` in its environment and so in 
    would need a second, invented end of a program.
 2. `fork` stands where Node calls `spawn` with an `'ipc'` slot, which rifty refuses
    (`backlog/runtime-js/spawn-ipc-stdio-slot`). The child is the same. `--watch-path` has no channel, as in Node.
-3. The reports wrap the loader's seams (`resolve`, `published`, `resolvePath`) once, when the process starts with
+3. The reports wrap the loader's seams (`resolve`, `loadSync`, `published`) once, when the process starts with
    the variable. Without it a load pays one check of a field in CommonJS `require`, none in ES modules.
 4. Both halves are a first-use file (ADR-0640), 3 KB gzipped: the start set has the reader alone.
 5. The launcher hands the watcher its program as typed, behind `--` in `execArgv`: `argv[1]` is the resolved path
@@ -32,4 +32,5 @@ fresh process an edit, `WATCH_REPORT_DEPENDENCIES` in its environment and so in 
 - Files are watched by path (`fs.watch`, compat `fs.md`), Node on Linux by inode: an editor that saves by a rename
   restarts the program each time here, once in Node.
 - Node aborts at Ctrl+C after `--env-file-if-exists` of a missing file (closing its watcher); rifty exits.
+- `--watch_path=src` watches; Node 24.16 leaves it in the child's line, and each child starts one watcher more.
 - Rejected: `NODE_OPTIONS` with the option taken off for the child: behaviour Node does not have.
