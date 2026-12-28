@@ -14,6 +14,7 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import type { PortAnswer, PortRequest } from '../port-exchange.ts';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
 import {
@@ -55,8 +56,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
   readonly #openedAt = performance.now();
   #expired = false;
   readonly #reply: Reply;
-  /** Held: undici's Request owns the controller its signal follows. */
-  readonly #request: Request;
+  /** Held: undici's Request, if it is one, owns the controller its signal follows. */
+  readonly #request: PortRequest;
   readonly #answered: () => void;
   #req: IncomingMessage | undefined;
   /** The response is closed; the program may read its upload on. */
@@ -69,7 +70,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #unwatch: (() => void) | undefined;
 
   /** `answered`: the program gave the whole answer, neither its reader nor an upload holds the server. */
-  constructor(localPort: number, request: Request, answered: () => void, highWaterMark?: number) {
+  constructor(
+    localPort: number,
+    request: PortRequest,
+    answered: () => void,
+    highWaterMark?: number,
+  ) {
     const options = { allowHalfOpen: true, emitClose: false, decodeStrings: false, highWaterMark };
     super(options);
     this.localPort = localPort;
@@ -84,13 +90,14 @@ export class ServerSocket extends Duplex implements MessageSocket {
         if (!this._httpMessage?._headerSent) afterLeaving(() => ServerSocket.release(this));
       },
       gone: () => this.destroy(),
+      interim: request.interim,
     });
   }
 
   // What the server does with a connection is not on the object the program gets.
 
-  /** The request it brought; the client leaving ends both. */
-  static carry(socket: ServerSocket, req: IncomingMessage): Promise<Response> {
+  /** The request it brought, if its head was one; the client leaving ends both. */
+  static carry(socket: ServerSocket, req?: IncomingMessage): Promise<PortAnswer> {
     socket.#req = req;
     const { signal } = socket.#request;
     const left = (): void => {
@@ -99,7 +106,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
       if (reply.bodyWhole && socket._httpMessage?.finished === false)
         afterLeaving(() => socket.destroy());
       // A parked upload observes the reset at its next read or reply; past the reply, behind what came.
-      else if (socket[demand] && (!reply.started || socket.#released))
+      else if (req && socket[demand] && (!reply.started || socket.#released))
         req.once('close', () => socket.destroy());
       else socket.destroy();
     };
@@ -146,7 +153,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   // Refused before the stream takes it: after an interim head the response stays usable.
   override write(chunk: unknown, ...rest: unknown[]): boolean {
-    if (typeof chunk === 'string' && !this.#reply.started && !this.writableLength)
+    if (
+      typeof chunk === 'string' &&
+      !this.#request.interim &&
+      !this.#reply.started &&
+      !this.writableLength
+    )
       refuseHead(chunk);
     const cb = rest.at(-1);
     if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {

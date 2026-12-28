@@ -12,6 +12,7 @@ import {
   nodeInternals,
   resistingOnceOptions,
 } from '@riftydev/io';
+import type { PortHead } from '../port-exchange.ts';
 import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import {
@@ -20,7 +21,7 @@ import {
   responseTick,
   socketClosedBeforeConnectionError,
 } from './client-socket.ts';
-import type { IncomingMessageFromFetch } from './request.ts';
+import { IncomingMessageFromFetch } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
 export const kError = Symbol('kError');
@@ -142,7 +143,7 @@ export function socketOnEnd(this: ClientSocket): void {
 
 /**
  * `_http_client.js:704` (`parserOnIncomingClient`), from the response's head.
- * fetch surfaces no 1xx and no second response; an upgrade is the transport's.
+ * Fetch surfaces no 1xx (a server of the project: `onInformation`) and no second response; an upgrade is the transport's.
  */
 export function parserOnIncomingClient(
   socket: ClientSocket,
@@ -160,6 +161,32 @@ export function parserOnIncomingClient(
   socket.on('timeout', responseOnTimeout);
   // No 'response' listener: nobody can read the body, so it is dumped.
   if (req.aborted || !req.emit('response', res)) res._dump();
+}
+
+/** `parserOnIncomingClient` too, of a `1xx`: another head follows. */
+export function onInformation(
+  socket: ClientSocket,
+  { status, statusText, headers }: PortHead,
+): void {
+  if (socket.destroyed) return;
+  socket.activity();
+  const req = requestOf(socket);
+  const { headers: named, rawHeaders } = new IncomingMessageFromFetch({
+    status,
+    statusText,
+    headers,
+    body: null,
+  });
+  if (status === 100) req.emit('continue');
+  req.emit('information', {
+    statusCode: status,
+    statusMessage: statusText,
+    httpVersion: '1.1',
+    httpVersionMajor: 1,
+    httpVersionMinor: 1,
+    headers: named,
+    rawHeaders,
+  });
 }
 
 /**

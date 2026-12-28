@@ -5,15 +5,22 @@
  * most a window ahead of the reader's `pull`s: the backpressure of both bodies.
  */
 import {
-  type HttpExchangeRequest,
   hasPortTable,
   openHostBroadcastChannel,
   ownsPort,
   portBind,
   registerSocketEnd,
 } from '@riftydev/io';
-import { AbortController, Request, Response } from '@riftydev/io/internal/web-classes';
+import { AbortController } from '@riftydev/io/internal/web-classes';
 import type { Inflow, PipeFrame } from '../pipe.ts';
+import {
+  type PortAnswer,
+  type PortHead,
+  type PortRequest,
+  askHandler,
+  isInterim,
+  responseOf,
+} from '../port-exchange.ts';
 import {
   type ConnectionEnds,
   type PortHandler,
@@ -41,6 +48,8 @@ interface OpenFrame {
   readonly realm: string;
   readonly url: string;
   readonly method: string;
+  /** As `PortRequest`'s; with it the client takes a `head` of `1xx` too. */
+  readonly target?: string | undefined;
   readonly headers: HeaderPairs;
   /** The request has a body: it follows on the exchange's channel. */
   readonly body: boolean;
@@ -632,14 +641,11 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
       })
     : null;
   if (!frame.body) exchange.received();
-  const init: RequestInit & { duplex: 'half' } = {
-    method: frame.method,
-    headers: frame.headers as [string, string][],
-    body,
-    duplex: 'half',
-    signal: connection.signal,
-  };
-  let request: Request | undefined;
+  const head = ({ status, statusText, headers }: PortHead, body: boolean): void =>
+    exchange.post({ type: 'head', status, statusText, headers: [...headers], body });
+  const { url, method, headers, target } = frame;
+  const interim = target === undefined ? undefined : (early: PortHead) => head(early, false);
+  const request = { url, method, headers, body, signal: connection.signal, target, interim };
   try {
     // Awaits nothing before the handler: called in a promise job, `res.end(x, () => process.exit())`
     // loses the answer, the thread's end cuts that job.
@@ -647,23 +653,16 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
     exchange.post({ type: 'accept', realm: REALM });
     exchange.opened();
     onRealmDeath(frame.realm, exchange.over, () => exchange.reset());
-    request = new Request(frame.url, init);
     bridgeHold.set(request, out);
-    const response = await handler(request);
-    exchange.post({
-      type: 'head',
-      status: response.status,
-      statusText: response.statusText,
-      headers: [...response.headers],
-      body: response.body !== null,
-    });
-    await exchange.send(response.body);
+    const answer = await askHandler(handler, request);
+    head(answer, answer.body !== null);
+    await exchange.send(answer.body);
   } catch (err) {
     exchange.reset(err);
   } finally {
     out();
     // The client may leave until then.
-    const closed = request && connectionClosed.get(request);
+    const closed = connectionClosed.get(request);
     await closed;
     // A raw `net.Server`'s handler has none to wait for: it may read on.
     exchange.served(closed !== undefined);
@@ -678,14 +677,14 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
  * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
  * process once its server has the request.
  */
-export async function requestSiblingRealm(
+export async function askSiblingRealm(
   port: number,
-  { url, method, headers, body, signal }: HttpExchangeRequest,
+  { url, method, target, headers, body, signal, interim }: PortRequest,
   probeMs: number,
   refused: Error,
   table = hasPortTable(),
   refed?: () => boolean,
-): Promise<Response> {
+): Promise<PortAnswer> {
   // The connection on this process's event loop, from the start; its clock asks who is there.
   let ask = async (): Promise<void> => {};
   let failed = (_err: unknown): void => {};
@@ -738,7 +737,7 @@ export async function requestSiblingRealm(
     const knock = knockAtPort(
       port,
       requestId,
-      { requestId, realm: REALM, url, method, headers, body: body !== null },
+      { requestId, realm: REALM, url, method, target, headers: [...headers], body: body !== null },
       async () => (await portHolder(port, table)) === holder,
       () => gone(connectionReset(), () => owner === undefined),
       table,
@@ -763,17 +762,18 @@ export async function requestSiblingRealm(
         return !exchange.over.aborted;
       });
     exchange.onHead = (head) => {
+      if (isInterim(head.status)) return void interim?.(head);
       // A client that drops the response closes the connection.
       const answer = head.body ? exchange.receive(() => exchange.reset()) : null;
-      const response = new Response(answer, {
-        status: head.status,
-        statusText: head.statusText,
-        headers: head.headers as [string, string][],
-      });
       if (!head.body) exchange.received();
-      resolve(response);
+      resolve({ ...head, body: answer });
     };
     knock.send();
     if (body) void exchange.send(body);
   });
 }
+
+/** `askSiblingRealm` for a client that has fetch's classes. */
+export const requestSiblingRealm = async (
+  ...asked: Parameters<typeof askSiblingRealm>
+): Promise<Response> => responseOf(await askSiblingRealm(...asked));

@@ -26,6 +26,7 @@ import {
   kError,
   listenSignal,
   listenSocketTimeout,
+  onInformation,
   onSocket,
   parserOnIncomingClient,
   responseComplete,
@@ -60,10 +61,17 @@ import {
   type ClientTransport,
   type TransportResult,
   chunkBytes,
+  connectionUrl,
   keepsAlive,
-  requestUrl,
 } from './client-transport.ts';
-import { HeldWrites, type RequestOutput, type Told, hasBody, sendsChunks } from './held-writes.ts';
+import {
+  HeldWrites,
+  type RequestOutput,
+  type Told,
+  framing,
+  hasBody,
+  sendsChunks,
+} from './held-writes.ts';
 import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './node-messages.ts';
 import { carriesBytes, httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
@@ -108,7 +116,6 @@ export class ClientRequest extends EventEmitter {
   declare readonly [kAgentTimeout]: number;
 
   readonly #url: string;
-  readonly #builtPath: string;
   #wirePath = '';
   readonly #removed = new Set<string>();
   readonly #options: Readonly<Record<string, unknown>>;
@@ -119,6 +126,9 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  /** Node's `_contentLength`: the whole body, given to `end()` before the head was rendered. */
+  #length: number | undefined;
+  #framing: [string, string][] = [];
   /** The head for Node's own rendering, on a socket of the program's. */
   #head!: ReturnType<CarriedRequest['head']>;
   /** What it was called with before it had a socket. */
@@ -160,7 +170,6 @@ export class ClientRequest extends EventEmitter {
     }
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
-    this.#builtPath = init.urlPath;
     this.#options = init.agent.options;
     checkParserOptions(this.#options);
     // Its trailers' rule too, read by Node's own statements.
@@ -335,6 +344,7 @@ export class ClientRequest extends EventEmitter {
   #render(wire: [string, string][], given: unknown): void {
     this.#wirePath = String(this.path);
     this.#wire = this.#withConnection(wire);
+    this.#framing = framing(wire, this.method, this.#removed, this.#length);
     this.#held.chunked = sendsChunks(wire, this.method);
     this.#head = [
       `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
@@ -501,6 +511,7 @@ export class ClientRequest extends EventEmitter {
     }
     // Without the listener: it is on the request.
     this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
+    if (this.#wire === null) this.#length = bytes?.byteLength ?? 0;
     this.#renderHeaders();
     const left = this.#held.end(this.#pass, bytes);
     if (!left && bytes !== undefined && !this.destroyed) this.#enqueue(bytes);
@@ -735,22 +746,20 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
-    let url: string;
-    try {
-      url = requestUrl(this.#url, this.#tls, this.#wirePath, this.#builtPath);
-    } catch (error) {
-      socket.destroy(error as Error);
-      return;
-    }
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
         socket,
-        url,
+        url: connectionUrl(this.#url, this.#tls),
         method: this.method,
+        target: this.#wirePath,
         headers: this.#wire ?? [],
+        framing: this.#framing,
         body: this.#body,
         signal: socket.signal,
+        begun: () => this.#written > 0 || this.finished,
+        interim: (head) =>
+          runInFrame(this.#frame, deferTask, undefined, [() => onInformation(socket, head)]),
       });
     } catch (err) {
       // After the socket's destroy the abort is ours. The server's close is the
@@ -772,6 +781,7 @@ export class ClientRequest extends EventEmitter {
       req: this,
       socket,
       headers: result.headers,
+      joinDuplicateHeaders: this.#options.joinDuplicateHeaders as boolean,
       activity: () => socket.activity(),
       complete: () => responseComplete(socket),
       broken: () => deferTick(() => socket.peerEnded()),

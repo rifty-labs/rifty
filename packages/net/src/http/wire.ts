@@ -5,6 +5,7 @@
  * all that an `import()` reaches.
  */
 import type { Buffer, Duplex } from '@riftydev/io';
+import type { PortAnswer, PortHead } from '../port-exchange.ts';
 import type { ServedRequest } from '../port-registrations.ts';
 import type { SocketPeer } from './connect-options.ts';
 
@@ -16,6 +17,7 @@ export interface WireRequest {
   readonly headers: readonly Pair[];
   readonly body: ReadableStream<Uint8Array> | null;
   readonly signal: AbortSignal;
+  readonly interim: (head: PortHead) => void;
 }
 
 /** The socket's side of it. */
@@ -25,7 +27,7 @@ export interface Line {
   readonly kind: SocketPeer;
   /** Of the peer. */
   readonly authority: URL;
-  readonly send: (request: WireRequest) => Promise<Response>;
+  readonly send: (request: WireRequest) => Promise<PortAnswer>;
   /** The connection was lost: with its error, or as the server's FIN without one. */
   readonly lost: (error: unknown) => Error | undefined;
   readonly refusal: (feature: string) => Error;
@@ -49,7 +51,9 @@ export interface WireTools {
   readonly methods: readonly string[];
   readonly maxHeaderSize: number;
   readonly bodyless: (method: string, status: number) => boolean;
-  readonly shownHeaders: (method: string, response: Response) => Headers | undefined;
+  /** Of an answer from outside. */
+  readonly shownHeaders: (method: string, response: PortAnswer) => Headers | undefined;
+  readonly headerIn: (headers: PortHead['headers'], name: string) => string | null;
   readonly peerEOF: (socket: Duplex) => void;
   /** A turn of its own: what a listener throws there is the program's uncaught exception. */
   readonly turn: (run: () => void) => void;
@@ -201,6 +205,8 @@ class Decoder {
     if (line.startsWith('PRI ')) throw refusal('HTTP2');
     const [, method, path] = /^(\S+) ([!-~]+) HTTP\/1\.1$/.exec(line) ?? [];
     if (!method || !path || !this.#tools.methods.includes(method)) throw refusal('HTTP1.1');
+    // A server of the project reads it itself.
+    if (this.#line.kind === 'loopback') return { method, path };
     if (!path.startsWith('/') || /[#\\]/.test(path) || (this.#registry && path.startsWith('//')))
       throw refusal('target');
     // The browser's own form of it: a server would see another path.
@@ -225,7 +231,8 @@ class Decoder {
     });
     const all = (name: string) =>
       headers.filter(([key]) => key.toLowerCase() === name).map(([, value]) => value);
-    if (!all('host').length) throw refusal('host');
+    const own = kind === 'loopback';
+    if (!own && !all('host').length) throw refusal('host');
     if (this.#registry) {
       const host = all('host').join().toLowerCase();
       const port = authority.port || (authority.protocol === 'https:' ? '443' : '80');
@@ -234,7 +241,7 @@ class Decoder {
     }
     const connection = tokens(all('connection').join());
     if (all('upgrade').length || connection.includes('upgrade')) throw refusal('upgrade');
-    if (all('expect').length) throw refusal('expect');
+    if (!own && all('expect').length) throw refusal('expect');
     if (all('trailer').length) throw refusal('trailers');
     const [length = '0', ...more] = all('content-length');
     const [coding, ...codings] = all('transfer-encoding');
@@ -250,15 +257,12 @@ class Decoder {
     this.#left = Number(length);
     if (this.#registry && this.#left > REGISTRY_UPLOAD) throw refusal('uploadSize');
     const body = this.#chunked || this.#left > 0;
-    if (body && (method === 'GET' || method === 'HEAD')) throw refusal('body');
+    if (!own && body && (method === 'GET' || method === 'HEAD')) throw refusal('body');
     if (body) this.#state = this.#chunked ? 'size' : 'data';
     return {
       method,
       path,
-      headers:
-        kind === 'loopback'
-          ? headers
-          : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
+      headers: own ? headers : headers.filter(([name]) => !FRAMING.includes(name.toLowerCase())),
       close: connection.includes('close'),
       body,
     };
@@ -535,7 +539,12 @@ export class Wire {
     const { socket, send, lost } = this.#line;
     const body = exchange.body();
     try {
-      const response = await send({ method, path, headers, body, signal });
+      const interim = ({ status, statusText, headers }: PortHead): void => {
+        let text = `HTTP/1.1 ${status} ${statusText}\r\n`;
+        for (const [name, value] of headers) text += `${name}: ${value}\r\n`;
+        void this.#push(this.#tools.bytes(`${text}\r\n`));
+      };
+      const response = await send({ method, path, headers, body, signal, interim });
       exchange.answered();
       if (socket.destroyed) await response.body?.cancel();
       else await this.#answer(exchange, response);
@@ -547,7 +556,7 @@ export class Wire {
     }
   }
 
-  async #answer(exchange: Exchange, response: Response): Promise<void> {
+  async #answer(exchange: Exchange, response: PortAnswer): Promise<void> {
     const { socket } = this.#line;
     const { first, close, empty, length, keepMs } = this.#frame(exchange.head, response);
     if (empty || !response.body) {
@@ -588,33 +597,39 @@ export class Wire {
   }
 
   /** `length`: `null` in chunks, `undefined` up to the connection's end. */
-  #frame({ method, close }: Head, response: Response) {
-    const { bodyless, shownHeaders, bytes } = this.#tools;
+  #frame({ method, close }: Head, response: PortAnswer) {
+    const { bodyless, headerIn, shownHeaders, bytes } = this.#tools;
     const own = this.#line.kind === 'loopback';
     const { status, statusText } = response;
     const shown = (own ? undefined : shownHeaders(method, response)) ?? response.headers;
-    const connection = tokens(shown.get('connection') ?? '');
+    const connection = tokens(headerIn(shown, 'connection') ?? '');
+    // A server of the project framed its answer itself.
     const dropped = own
-      ? ['connection', 'content-length', 'transfer-encoding']
+      ? []
       : [...HOP, 'trailer', 'upgrade', 'set-cookie', 'proxy-authenticate', ...connection];
     let head = `HTTP/1.1 ${status} ${statusText}\r\n`;
-    for (const [name, value] of shown) if (!dropped.includes(name)) head += `${name}: ${value}\r\n`;
-    const given = connection.includes('content-length') ? null : shown.get('content-length');
-    const none = bodyless(method, status);
+    for (const [name, value] of shown)
+      if (!dropped.includes(name.toLowerCase())) head += `${name}: ${value}\r\n`;
+    const given = connection.includes('content-length') ? null : headerIn(shown, 'content-length');
+    const none = !own && bodyless(method, status);
     const told = given !== null && /^\d+$/.test(given) ? Number(given) : null;
     const empty = none || !response.body || told === 0;
     // A raw `net.Server` of the project ends its connection with its one answer.
-    const ends = own && !shown.has('connection');
-    const chunked = !empty && told === null && (!ends || shown.has('transfer-encoding'));
-    // A parser still waits for the end of a 205. HEAD and 304 may tell the length of what they stand for.
-    if (method !== 'HEAD' && status === 205) head += 'content-length: 0\r\n';
-    else if (told !== null) head += `content-length: ${given}\r\n`;
-    else if (chunked) head += 'transfer-encoding: chunked\r\n';
-    else if (empty && !none) head += 'content-length: 0\r\n';
-    const last = close || ends || connection.includes('close');
-    if (!ends) head += last ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
+    const ends = own && headerIn(shown, 'connection') === null;
+    const chunked =
+      !empty && told === null && (!own || headerIn(shown, 'transfer-encoding') !== null);
+    const last =
+      close || ends || connection.includes('close') || (own && !empty && told === null && !chunked);
+    if (!own) {
+      // A parser still waits for the end of a 205. HEAD and 304 may tell the length of what they stand for.
+      if (method !== 'HEAD' && status === 205) head += 'content-length: 0\r\n';
+      else if (told !== null) head += `content-length: ${given}\r\n`;
+      else if (chunked) head += 'transfer-encoding: chunked\r\n';
+      else if (empty && !none) head += 'content-length: 0\r\n';
+      head += last ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
+    }
     // Another process tells its `keepAliveTimeout` in whole seconds; its buffer is one.
-    const limit = own ? /timeout=(\d+)/.exec(shown.get('keep-alive') ?? '')?.[1] : undefined;
+    const limit = own ? /timeout=(\d+)/.exec(headerIn(shown, 'keep-alive') ?? '')?.[1] : undefined;
     const keepMs =
       this.#line.served()?.keepMs() ?? (limit ? (Number(limit) + 1) * 1000 : undefined);
     const length = told === null && !chunked ? undefined : told;

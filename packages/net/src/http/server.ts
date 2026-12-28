@@ -1,7 +1,7 @@
 /**
  * HTTP `Server` over the port registry (`net.Server` binds): each request is one connection
  * with an `IncomingMessage` and a streaming `ServerResponse` for the `'request'` listeners; the
- * answer is a fetch `Response` whose body is the `ReadableStream` they write. Also the server's
+ * answer's body is the `ReadableStream` they write. Also the server's
  * end of a WebSocket upgrade (the client's: `client-upgrade.ts`).
  *
  * Scope: registry realm-local per Worker; sibling loopback uses the per-port
@@ -12,6 +12,7 @@ import {
   Buffer,
   NotImplementedError,
   callProgram,
+  deferTask,
   deferTick,
   openHostBroadcastChannel,
   rootStreamTick,
@@ -29,6 +30,7 @@ import {
   portChanged,
   serveRequest,
 } from '../net.ts';
+import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
 import {
   type PortRegistration,
   connectionClosed,
@@ -37,9 +39,16 @@ import {
   servedRequests,
 } from '../port-registrations.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
-import { assertBoolean, assertCount, invalidArgType, outOfRange } from './client-headers.ts';
+import {
+  assertBoolean,
+  assertCount,
+  invalidArgType,
+  outOfRange,
+  parseError,
+} from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
-import { maxHeaderSize } from './methods.ts';
+import { hasBody } from './held-writes.ts';
+import { maxHeaderSize, requestLineError } from './methods.ts';
 import {
   IncomingMessage,
   type OutgoingMessage,
@@ -289,15 +298,22 @@ function defineHttpServer(): HttpServerConstructor {
       incoming?.destroy(responseAbortedError());
     });
     socket.on('drain', () => drained(socket._httpMessage));
-    const exchange = async (): Promise<Response> => {
-      let reply: Promise<Response> | undefined;
+    const { target } = request;
+    const malformed = target === undefined ? undefined : requestLineError(request.method, target);
+    const exchange = async (): Promise<PortAnswer> => {
+      let reply: Promise<PortAnswer> | undefined;
       try {
-        if (!socket.destroyed) {
+        if (malformed) {
+          reply = ServerSocket.carry(socket);
+          socketOnError.call(socket, malformed);
+        } else if (!socket.destroyed) {
           const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
           const req = new IncomingMessage(socket);
           incoming = req;
           req.joinDuplicateHeaders = this.joinDuplicateHeaders ?? false;
-          receive(req, request, {
+          const arriving =
+            target === undefined ? request : { ...request, body: bodyOf(request, socket) };
+          receive(req, arriving, {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
           });
@@ -308,7 +324,10 @@ function defineHttpServer(): HttpServerConstructor {
           res._keepAliveTimeout = this.keepAliveTimeout;
           res._maxRequestsPerSocket = this.maxRequestsPerSocket;
           res.maxRequestsOnConnectionReached = this.maxRequestsPerSocket === 1;
-          res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
+          res.shouldKeepAlive = !connectionHasToken(
+            headerIn(request.headers, 'connection'),
+            'close',
+          );
           (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
           if (requestStart.hasSubscribers)
             requestStart.publish({ request: req, response: res, socket, server: this });
@@ -335,7 +354,9 @@ function defineHttpServer(): HttpServerConstructor {
             });
           });
           reply = ServerSocket.carry(socket, req);
-          callProgram(() => this.emit('request', req, res));
+          callProgram(() =>
+            target === undefined ? this.emit('request', req, res) : emitRequest(this, req, res),
+          );
         }
       } catch (err) {
         // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
@@ -365,6 +386,42 @@ function drained(msg: OutgoingMessage | null): void {
   if (!msg || !flags || msg.finished || !flags[kNeedDrain] || msg.writableLength !== 0) return;
   flags[kNeedDrain] = false;
   msg.emit('drain');
+}
+
+/** `_http_server.js` `parserOnIncoming`, once there is a response. */
+function emitRequest(server: HttpServer, req: IncomingMessage, res: ServerResponse): void {
+  const { expect, host } = req.headers;
+  const refuse = (status: number, headers?: readonly string[]): void => {
+    res.writeHead(status, headers);
+    res.end();
+  };
+  if (server.requireHostHeader && host === undefined) refuse(400, ['Connection', 'close']);
+  else if (expect === undefined) server.emit('request', req, res);
+  else if (/(?:^|\W)100-continue(?:$|\W)/i.test(String(expect))) {
+    res._expect_continue = true;
+    if (server.emit('checkContinue', req, res)) return;
+    res.writeContinue();
+    server.emit('request', req, res);
+  } else if (!server.emit('checkExpectation', req, res)) refuse(417);
+}
+
+/** Of a program's request. Bytes its head tells nothing of are to Node's parser another one, and a broken one. */
+function bodyOf({ body, headers }: PortRequest, socket: ServerSocket): PortRequest['body'] {
+  if (!body || hasBody([...headers], 'GET')) return body;
+  const reader = body.getReader();
+  const broken = connectionHasToken(headerIn(headers, 'connection'), 'close')
+    ? parseError('Data after `Connection: close`', 'HPE_CLOSED_CONNECTION')
+    : parseError('Invalid method encountered', 'HPE_INVALID_METHOD');
+  return new ReadableStream({
+    async pull(controller) {
+      const { done } = await reader.read();
+      if (done) return controller.close();
+      deferTask(() => socketOnError.call(socket, broken));
+      // Neither a byte nor the end: the socket's close ends the request.
+      return new Promise(() => {});
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
 }
 
 /** `emitCloseNT` */
@@ -537,9 +594,9 @@ function normaliseProtocols(protocols: readonly string[] | undefined): readonly 
   return protocols.filter((protocol) => typeof protocol === 'string' && protocol.length > 0);
 }
 
-function isWebSocketUpgradeRequest(request: Request): boolean {
-  const upgrade = request.headers.get('upgrade');
+function isWebSocketUpgradeRequest({ headers }: PortRequest): boolean {
+  const upgrade = headerIn(headers, 'upgrade');
   if (upgrade?.toLowerCase() !== 'websocket') return false;
-  const connection = request.headers.get('connection');
+  const connection = headerIn(headers, 'connection');
   return connectionHasToken(connection, 'upgrade');
 }

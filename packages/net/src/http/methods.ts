@@ -1,3 +1,5 @@
+import { parseError } from './client-headers.ts';
+
 /**
  * `node:http.METHODS` + `http.maxHeaderSize` static surface.
  *
@@ -50,3 +52,19 @@ export const METHODS: string[] = [
 ];
 
 export const maxHeaderSize = 16384;
+
+/** What Node's parser finds wrong with a request line. */
+export function requestLineError(method: string, target: string): Error | undefined {
+  if (!METHODS.includes(method))
+    return parseError('Invalid method encountered', 'HPE_INVALID_METHOD');
+  const wrong = !/^[/*a-z]/i.test(target)
+    ? 'Unexpected start char in url'
+    : /^[a-z]/i.test(target) && !/^[a-z]+:\/\//i.test(target)
+      ? 'Unexpected char in url schema'
+      : /[^!-~]/.test(target)
+        ? 'Invalid char in url path'
+        : /^[a-z]+:\/\/[^/?]*[^\w.!$&'()*+,;=:@%[\]~/?-]/i.test(target)
+          ? 'Unexpected char in url server'
+          : undefined;
+  return wrong && parseError(wrong, 'HPE_INVALID_URL');
+}

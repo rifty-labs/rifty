@@ -11,6 +11,7 @@ import {
 import { hostWebSocket, runTurn } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
+import type { PortAnswer } from '../port-exchange.ts';
 import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
@@ -71,7 +72,7 @@ export function openWebSocketClientUpgrade(
     /** As the program gave them. */
     readonly sent: readonly (readonly [string, string])[];
     /** The server refused with a response; without one it serves the request as any other. */
-    readonly onResponse: (response?: Response) => void;
+    readonly onResponse: (response?: PortAnswer) => void;
   },
 ): {
   readonly socket: WebSocketClientSocket;

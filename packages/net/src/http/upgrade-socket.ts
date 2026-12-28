@@ -3,6 +3,7 @@ import { unpooledCopy } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { LoopHandle } from '../registry.ts';
 import type { WsMessage } from '../ws/in-process.ts';
+import { parseError } from './client-headers.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 import { sha1 } from './sha1.ts';
 
@@ -548,11 +549,7 @@ export function headerOverflow(first: string, raw: readonly string[], limit: num
 }
 
 export function headerOverflowError(): Error {
-  const reason = 'Header overflow';
-  return Object.assign(new Error(`Parse Error: ${reason}`), {
-    code: 'HPE_HEADER_OVERFLOW',
-    reason,
-  });
+  return parseError('Header overflow', 'HPE_HEADER_OVERFLOW');
 }
 
 function connectionHasUpgrade(value: string | undefined): boolean {

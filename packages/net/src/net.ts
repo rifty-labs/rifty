@@ -20,7 +20,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
-import { Headers, Response } from '@riftydev/io/internal/web-classes';
+import { Response } from '@riftydev/io/internal/web-classes';
 import { checkBlockList, defineAddressClasses } from './address-classes.ts';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
@@ -45,6 +45,7 @@ import { Socket, type SocketEnds } from './http/socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
+import { type PortAnswer, type PortRequest, isInterim, portHandler } from './port-exchange.ts';
 import { type AcceptConnection, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
@@ -163,7 +164,7 @@ export interface Server extends ServerEmitter {
   ref(): this;
   unref(): this;
   _emitCloseIfDrained(): void;
-  [serveRequest](request: Request): Promise<Response> | Response;
+  [serveRequest](request: PortRequest): Promise<PortAnswer> | PortAnswer;
   /** `ends`: of a connection at a port. */
   [acceptBytes]?(
     pipe: typeof Pipe,
@@ -255,7 +256,7 @@ function bind(server: Server, requested: number): void {
   const handle = { port, bound: false };
   server._handle = handle;
   // In the async context `listen()` was called in, as Node's connection handles.
-  const serve = bindFrame((request: Request) => server[serveRequest](request));
+  const serve = portHandler(bindFrame((request: PortRequest) => server[serveRequest](request)));
   if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
   const open = (): void => {
     handle.bound = true;
@@ -580,7 +581,7 @@ function defineServer(): ServerConstructor {
       bridgeHold.get(request)?.();
     };
     this[kFramed].add(unhold);
-    // Resolve from a 'response' event, else synthesise a Response from socket writes.
+    // Resolve from a 'response' event, else read the answer from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
       socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
@@ -596,7 +597,7 @@ function defineServer(): ServerConstructor {
       const headers: string[] = [];
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
       const u = new URL(request.url);
-      const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
+      const head = `${request.method} ${request.target ?? u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
       runTurn(() => socket.push(UTF8_ENCODER.encode(head)));
       const upload = request.body?.getReader();
       const over = new Promise<undefined>((resolve) => {
@@ -623,7 +624,7 @@ function defineServer(): ServerConstructor {
       const reply = await response;
       if (broke) throw broke;
       void fed.then(() => peerEOF(socket));
-      return Array.isArray(reply) ? framedReply(reply) : reply;
+      return Array.isArray(reply) ? framedReply(reply, request) : reply;
     } finally {
       this[kFramed].delete(unhold);
       connection.close();
@@ -635,8 +636,7 @@ function defineServer(): ServerConstructor {
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
-/** Building a fetch response can throw. Keep it on the exchange's promise. */
-function framedReply(chunks: Uint8Array[]): Response {
+function framedReply(chunks: Uint8Array[], { interim }: Pick<PortRequest, 'interim'>): PortAnswer {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
   // One character per byte: the body stays bytes.
@@ -646,14 +646,20 @@ function framedReply(chunks: Uint8Array[]): Response {
   const lines = text.slice(0, sep).split('\r\n');
   const [, code = 200, ...reason] = (lines[0] ?? '').split(' ');
   const status = Number(code);
-  const headers = new Headers();
+  const headers: [string, string][] = [];
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':');
     if (colon === -1) continue;
-    headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    headers.push([line.slice(0, colon).trim(), line.slice(colon + 1).trim()]);
   }
-  const body = status === 204 || status === 205 || status === 304 ? null : all.subarray(sep + 4);
-  return new Response(body as BodyInit | null, { status, statusText: reason.join(' '), headers });
+  const head = { status, statusText: reason.join(' '), headers };
+  const rest = all.subarray(sep + 4);
+  if (interim && isInterim(status)) {
+    interim(head);
+    return framedReply([rest], { interim });
+  }
+  const none = status === 204 || status === 304 || (!interim && status === 205);
+  return { ...head, body: none ? null : new Response(rest as unknown as BodyInit).body };
 }
 
 export function createServer(

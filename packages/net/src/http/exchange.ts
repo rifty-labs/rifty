@@ -2,20 +2,14 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import {
-  type HttpExchange,
-  type HttpExchangeRequest,
-  deferTask,
-  hasPortTable,
-  isLoopbackUrl,
-} from '@riftydev/io';
+import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
 import { wholeBody } from '@riftydev/io/internal/primitives';
-import { Request } from '@riftydev/io/internal/web-classes';
-import { requestSiblingRealm } from '../cross-realm/loopback.ts';
+import { askSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
+import { type PortAnswer, type PortRequest, askHandler, responseOf } from '../port-exchange.ts';
 import { localServer } from '../port-registrations.ts';
-import { dispatchToPort, isPortBound } from '../registry.ts';
+import { getHandler } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -29,17 +23,6 @@ export function loopbackAddress(hostname: string): string {
   return hostname.includes(':') ? '::1' : '127.0.0.1';
 }
 
-export function requestOf({ url, method, headers, body, signal }: HttpExchangeRequest): Request {
-  const init: RequestInit & { duplex: 'half' } = {
-    method,
-    headers: headers as [string, string][],
-    body,
-    signal,
-    duplex: 'half',
-  };
-  return new Request(url, init);
-}
-
 /** `claimWon`, and its server is bound: that takes a tick. */
 async function bindWon(port: number): Promise<boolean> {
   if (!(await claimWon(port))) return false;
@@ -48,16 +31,21 @@ async function bindWon(port: number): Promise<boolean> {
 }
 
 /** This realm's registry, then a sibling realm that owns the port: never the machine's own loopback. */
-export async function exchangeWithPort(
+export async function askPort(
   port: number,
   address: string,
-  request: HttpExchangeRequest,
+  request: PortRequest,
   refed?: () => boolean,
-): Promise<Response> {
-  if (isPortBound(port) || (await bindWon(port))) return dispatchToPort(port, requestOf(request));
+): Promise<PortAnswer> {
+  const handler = getHandler(port) ?? ((await bindWon(port)) ? getHandler(port) : null);
+  if (handler) return askHandler(handler, request);
   const refused = connRefusedError(address, port);
-  return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
+  return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
 }
+
+/** `askPort` for a client that has fetch's classes. */
+export const exchangeWithPort = async (...asked: Parameters<typeof askPort>): Promise<Response> =>
+  responseOf(await askPort(...asked));
 
 /**
  * Who has `port` in the project (`portHolder`; 0: nobody), for a socket that connects before it asks

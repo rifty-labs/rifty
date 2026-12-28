@@ -89,6 +89,11 @@ export function invalidHttpToken(label: string, name: unknown): TypeError {
   );
 }
 
+/** llhttp's, as Node tells it. */
+export function parseError(reason: string, code: string): Error {
+  return Object.assign(new Error(`Parse Error: ${reason}`), { code, reason });
+}
+
 export function isHttpToken(value: string): boolean {
   return TOKEN.test(value);
 }
