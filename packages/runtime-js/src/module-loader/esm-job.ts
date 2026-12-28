@@ -76,9 +76,9 @@ function preparationFailed(job: EsmJob, deps: EsmLoaderDeps, error: unknown): vo
   dropPreparation(job, deps, error);
 }
 
-/** {@link OnResolved} of one graph; undefined without hooks. */
+/** {@link OnResolved} of one graph; undefined where nobody sees the order. */
 function linkingInOrder(deps: EsmLoaderDeps, graph: AsyncGraph): OnResolved | undefined {
-  if (!deps.hooks?.active) return undefined;
+  if (!deps.hooks?.inOrder) return undefined;
   return (dependency) => {
     if (dependency.kind !== 'esm' || graph.jobs.has(moduleKey(dependency))) return undefined;
     const child = joinDependencyJob(dependency, deps, graph);
@@ -189,7 +189,7 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
     if (found.created) graph.owned.add(found.job);
     if (graph.owned.has(found.job)) prepareSyncGraph(found.job, deps, graph);
   };
-  const hooked = deps.hooks?.active;
+  const hooked = deps.hooks?.inOrder;
   try {
     const onResolved = hooked ? prepareDependency : undefined;
     const prepared = finishPreparation(job.resolved, deps, 'sync', onResolved);
@@ -294,6 +294,8 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     linkPreparedGraph(root, deps);
     instantiateAsyncGraph(root, deps);
   } catch (error) {
+    // A module of it that another graph keeps may stand without its getters.
+    deps.registry.linkedExports = new Map();
     rollbackAsyncGraph(graph, deps, error);
     endLink();
     // The import of `root` fails with its own graph's error, even when an observing graph keeps

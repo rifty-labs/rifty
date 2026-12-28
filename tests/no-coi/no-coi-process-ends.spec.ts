@@ -4,7 +4,6 @@
 // the Worker (compat process.md, "Handler dispatch and exit status in no-COI").
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { servePublishedAssets } from '../browser-unit/fixtures/published-assets.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
@@ -42,18 +41,17 @@ test('no-COI: what still reaches a process that has ended: nothing, as in Node',
         ),
     ),
   );
-  // From source each Worker requests hundreds of modules. Chromium refuses some when eight
-  // children fork at once (#1798). Serve the published Worker.
-  const workerUrl = (await servePublishedAssets(page, undefined, false)).workers.noCoiToolchain;
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
-    async ({ root, lines, source, workerUrl }) => {
+    async ({ root, lines, source }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         serviceWorkerUrl: '/sw.js',
         storage: { persistence: 'ephemeral' },
-        toolchain: { workerUrl },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
       });
       const project = sandbox.project({ root: '/app' });
       await project.fs.writeFile('ends.cjs', source);
@@ -65,7 +63,7 @@ test('no-COI: what still reaches a process that has ended: nothing, as in Node',
       sandbox.dispose();
       return runs;
     },
-    { root, lines, source: readFileSync(program, 'utf8'), workerUrl },
+    { root, lines, source: readFileSync(program, 'utf8') },
   );
   expect(rifty.map((run) => ({ ...run, out: sorted(run.out) }))).toEqual(node);
 });

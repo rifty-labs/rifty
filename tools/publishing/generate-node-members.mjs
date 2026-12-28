@@ -79,7 +79,15 @@ return exports;
 
 /** What the file takes from the bundle (`builtins/node-members/index.ts` `host`), by the module it is imported from. */
 const HOST = {
-  '@riftydev/io': ['NotImplementedError', 'loadBuiltin', 'netHandles', 'primordials'],
+  '@riftydev/io': [
+    'NO_OWN_TLS',
+    'NotImplementedError',
+    'checkSecureContext',
+    'deferTick',
+    'loadBuiltin',
+    'netHandles',
+    'primordials',
+  ],
   '@riftydev/io/internal': ['loopTime'],
   '../../internal/event-loop-keepalive.ts': ['loopHolds'],
   '../../internal/node-validators.ts': ['ERR_INVALID_ARG_TYPE', 'nodeError', 'validators'],

@@ -2,10 +2,10 @@
 import { type FetchPolicy, collectLockTarballs, prefetchLockTarballs } from './lock-tarballs.ts';
 import {
   LANE_LOCK_ROOTS,
-  TARBALL_CACHE_DIR,
   readAllowlist,
   registryMode,
   registryUpstream,
+  tarballCacheDir,
 } from './registry-mode.ts';
 import { type RegistryRoute, createRegistryRoute } from './registry-route.ts';
 
@@ -34,7 +34,7 @@ export async function prepareRoute(
     );
     return { route: createRegistryRoute({ mode, upstream, refusalLog }), mode };
   }
-  const cacheDir = overrides.cacheDir ?? TARBALL_CACHE_DIR;
+  const cacheDir = overrides.cacheDir ?? tarballCacheDir(env);
   const tarballs = collectLockTarballs(overrides.lockRoots ?? LANE_LOCK_ROOTS, upstream);
   const { prefetched, fetched, skipped } = await prefetchLockTarballs(
     tarballs,

@@ -1,0 +1,1 @@
+- `dns.resolve()` and every `dns.resolve*()`, `dns.promises` too, refuse by name in the callback or the promise, with Node's argument checks; three of them threw in the call and the rest were `undefined`. browser-sync, which asks so whether it is online, starts.
