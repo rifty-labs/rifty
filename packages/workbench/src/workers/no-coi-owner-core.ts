@@ -449,9 +449,12 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       fs.rmSync(file.path, { force: true });
       fs.writeFileSync(file.path, file.data);
     }
-    applyRecoveryLinksAndModes(fs, state);
-    // Not a claim's own: its path is not this fs's to touch.
-    const times = Object.entries(state.times ?? {}).filter(([path]) => !path.endsWith(suffix));
+    // Not a claim's own: it is written last.
+    const ordinary = <T>(by: Readonly<Record<string, T>> = {}) =>
+      Object.entries(by).filter(([path]) => !path.endsWith(suffix));
+    const modes = Object.fromEntries(ordinary(state.modes));
+    applyRecoveryLinksAndModes(fs, { links: state.links, modes });
+    const times = ordinary(state.times);
     applyRecoveryTimes(fs, times);
     await flushMirror();
     await installContext.fs.fence();
@@ -459,6 +462,8 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
       installContext.claims.write(file.path.slice(0, -suffix.length) || '/', file.data, {
         mkdirTree: true,
       });
+      const mode = state.modes?.[file.path];
+      if (mode !== undefined) fs.chmodSync(file.path, mode);
     }
     // Its claim, written into it, gave `node_modules` a new time.
     const claimed = new Set(claims.map((file) => dirname(file.path)));
