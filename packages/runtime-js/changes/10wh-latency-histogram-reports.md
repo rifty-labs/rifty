@@ -1,0 +1,1 @@
+- `node:perf_hooks` histogram reports skip unused buckets outside the recorded range, speeding up repeated latency measurements.
