@@ -291,8 +291,8 @@ test('no SW refuses children while ordinary SDK functions remain usable', async 
       await sandbox.fs.writeFile(
         '/without-sw/probe.cjs',
         `
-try { require('node:child_process').spawn('node', ['child.cjs']); }
-catch(error) { console.log(error.name, error.feature); }
+require('node:child_process').spawn('node', ['child.cjs'])
+  .on('error', error => console.log(error.name, error.feature));
 `,
       );
       const project = sandbox.project({ root: '/without-sw' });
