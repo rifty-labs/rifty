@@ -134,7 +134,7 @@ describe('HttpServer.listen — options-object overload (Q-2026-05-30-101)', () 
       listened = true;
     });
     // The port registers synchronously (intra-realm fast-path is unchanged); the
-    // callback/`'listening'` are gated on the cross-realm bind-claim (ADR-0186),
+    // callback/`'listening'` are gated on the cross-realm bind-claim (ADR-0731),
     // so await the callback rather than a fixed microtask count.
     await new Promise<void>((resolve) => s.listen({ port: 4097 }, () => resolve()));
     expect(listPorts()).toContain(4097);
@@ -379,7 +379,7 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
       socket.send('remap-ok');
     });
     httpServer.listen({ port });
-    // 'listening' is gated on the async cross-realm bind-claim (ADR-0186) —
+    // 'listening' is gated on the async cross-realm bind-claim (ADR-0731) —
     // the upgrade channel subscribes only after it; a microtask is not enough.
     await new Promise<void>((resolve) => httpServer.on('listening', () => resolve()));
 

@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { portsHoldLoop } from '../registry.ts';
+import { portChannelNameForPort } from '../ws/channel.ts';
 import http, { type IncomingMessage } from './index.ts';
 
 type Mode =
@@ -236,7 +237,10 @@ describe('a WebSocket client of a server in another process', () => {
 
   it('is refused by a port that began to listen only after it dialled', async () => {
     const { worker, port } = await serve('late');
+    const heard = new BroadcastChannel(portChannelNameForPort(port));
     const { outcome } = dial(port);
+    await once(heard, 'message');
+    heard.close();
     worker.postMessage('listen');
     const first = await Promise.race([once(worker, 'message'), outcome]);
     expect(first).toEqual(['listening']);
