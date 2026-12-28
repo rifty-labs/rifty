@@ -2584,7 +2584,7 @@
     "stack-node-errors-web": "node",
     "stack-realms": {
       "stdout": "",
-      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at [eval]:1:1845 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at [eval]:1:1908 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stack-vm-contexts": {
