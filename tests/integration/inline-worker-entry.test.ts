@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { build } from 'esbuild';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   ONE_FILE_WORKER_ENTRIES,
+  inlineWorkerEntry,
   inlinedEntry,
 } from '../../tools/publishing/inline-worker-entry.mjs';
 
@@ -29,6 +31,29 @@ describe('a Worker entry built as one file', () => {
     expect(
       [...code.matchAll(/import\(\s*["']([^"']+)["']\s*\)/gu)].map(([, path]) => path),
     ).toEqual(['./no-coi-child-entry.ts', './no-coi-toolchain-owner.ts']);
+  });
+
+  it("the outer build's source map names the entry's sources by their own paths", async () => {
+    const [entry] = ONE_FILE_WORKER_ENTRIES;
+    const outdir = join(dir, 'out');
+    const { outputFiles } = await build({
+      entryPoints: [resolve(entry!)],
+      outdir,
+      bundle: true,
+      splitting: true,
+      format: 'esm',
+      sourcemap: true,
+      write: false,
+      logLevel: 'silent',
+      external: ['./no-coi-child-entry.ts', './no-coi-toolchain-owner.ts'],
+      plugins: [inlineWorkerEntry()],
+    });
+    const map = outputFiles.find(({ path }) => path.endsWith('no-coi-toolchain-worker.js.map'));
+    const { sources } = JSON.parse(map!.text) as { sources: string[] };
+    expect(sources.map((source) => resolve(outdir, source)).sort()).toEqual([
+      resolve(dirname(entry!), 'no-coi-toolchain-worker.ts'),
+      resolve(dirname(entry!), 'no-coi-worker.ts'),
+    ]);
   });
 
   it('throws naming a static input that imports a module', async () => {

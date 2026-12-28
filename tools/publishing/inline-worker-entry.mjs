@@ -36,6 +36,7 @@ export async function inlinedEntry(path) {
   const { metafile, outputFiles } = await build({
     absWorkingDir: ROOT,
     entryPoints: [path],
+    outdir: dirname(path), // its map's sources relative to where the outer build reads it back
     bundle: true,
     format: 'esm', // what the outer build reads back
     sourcemap: 'inline', // the outer build's map reaches the sources through it
