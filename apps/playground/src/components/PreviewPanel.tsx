@@ -117,7 +117,8 @@ export function PreviewPanel(props: {
   // The port picked in the switcher stays until it closes; else the choice is the newest one's.
   let manualPort: number | null = null;
   createEffect(() => {
-    if (manualPort !== null && !entries().some((e) => e.port === manualPort)) manualPort = null;
+    const live = entries(); // Always read: the picked port may close while `newest` stays.
+    if (!live.some((e) => e.port === manualPort)) manualPort = null;
     const next = manualPort ?? newest()?.port;
     if (next !== undefined) setPort(next);
   });

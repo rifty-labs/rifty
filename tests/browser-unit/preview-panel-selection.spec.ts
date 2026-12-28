@@ -89,6 +89,21 @@ test.describe('PreviewPanel selection reconcile (component effect)', () => {
     await expect(switcher).toHaveValue('4173');
   });
 
+  test('forgets the picked port once it closes, though the panel would show another anyway', async ({
+    page,
+  }) => {
+    const switcher = page.locator('.rf-preview__switcher');
+    await publish(page, [NODE]);
+    await publish(page, [DEV, NODE]);
+    await switcher.selectOption('3000');
+    await publish(page, [DEV]);
+    await expect(switcher).toHaveValue('5174');
+    await publish(page, [DEV, NODE]);
+    await expect(switcher).toHaveValue('3000'); // The newest again, not the picked one.
+    await publish(page, [DEV, PREVIEW, NODE]);
+    await expect(switcher).toHaveValue('4173');
+  });
+
   test('goes to the newest port left when the shown one closes', async ({ page }) => {
     const switcher = page.locator('.rf-preview__switcher');
     const node = (port: number): HarnessEntry => ({

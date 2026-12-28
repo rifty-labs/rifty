@@ -513,6 +513,12 @@ describe('preview readiness', () => {
   describe('several ports of one run', () => {
     const api = advertisement({ port: 3001, url: '/preview/3001/', source: 'node', sid: 'api' });
     const page = advertisement();
+    const third = advertisement({
+      port: 6300,
+      url: '/preview/6300/',
+      source: 'node',
+      sid: 'third',
+    });
 
     function waiting() {
       const h = harness();
@@ -546,7 +552,7 @@ describe('preview readiness', () => {
       expect(await settledOr(ready, 'pending')).toBe('pending');
       h.httpProofs[1]?.resolve({ ok: true, status: 200 });
       await expect(ready).resolves.toEqual({ port: 5173, url: '/preview/5173/' });
-      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([1, 0]);
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([0, 0]);
     });
 
     it('goes on with the first port when a second one opens', async () => {
@@ -557,7 +563,63 @@ describe('preview readiness', () => {
       h.httpProofs[0]?.resolve({ ok: true, status: 404 });
       await expect(ready).resolves.toEqual({ port: 3001, url: '/preview/3001/' });
       expect(h.events.filter((event) => event === 'http:/preview/3001/')).toHaveLength(1);
-      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([0, 1]);
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([0, 0]);
+    });
+
+    it('keeps the route of the port that answered, whatever the others publish as they go', async () => {
+      const { h, ready } = waiting();
+      h.publish([api, page]);
+      await prove(h, 0);
+      await prove(h, 1);
+      h.teardowns[1]?.mockImplementation(() => h.publish([third]));
+      h.httpProofs[0]?.resolve({ ok: true, status: 200 });
+      await expect(ready).resolves.toEqual({ port: 3001, url: '/preview/3001/' });
+      expect(h.teardowns[0]).not.toHaveBeenCalled();
+      expect(h.events).not.toContain('mount:owner-a:6300');
+      const closing = h.readiness.close();
+      h.swProofs.at(-1)?.resolve();
+      await closing;
+      expect(h.teardowns.map((tearDown) => tearDown.mock.calls.length)).toEqual([1, 1]);
+    });
+
+    it('asks a port published while the last one that might answer is withdrawn', async () => {
+      const { h, ready } = waiting();
+      h.publish([api, page]);
+      await prove(h, 0);
+      await prove(h, 1);
+      h.httpProofs[0]?.resolve({ ok: false, status: 503 });
+      await vi.advanceTimersByTimeAsync(0);
+      h.teardowns[1]?.mockImplementation(() => h.publish([api, third]));
+      h.publish([api]);
+      await prove(h, 2);
+      h.httpProofs[2]?.resolve({ ok: true, status: 200 });
+      await expect(ready).resolves.toEqual({ port: 6300, url: '/preview/6300/' });
+    });
+
+    it('asks the next port when the proof of the first throws at once', async () => {
+      const proveServiceWorkerControl = vi
+        .fn(async () => {})
+        .mockImplementationOnce(() => {
+          throw new Error('no controller');
+        });
+      const readiness = createPreviewReadiness({
+        timeoutMs: 1_000,
+        subscribe(listener) {
+          listener([api, page]);
+          return () => {};
+        },
+        requestSnapshot() {},
+        mountRoute: () => () => {},
+        proveServiceWorkerControl,
+        probe: async () => ({ ok: true, status: 200 }),
+      });
+      const ready = readiness.waitFor({
+        ownerToken: 'owner-a',
+        ptySid: TARGET_PTY_SID,
+        ptyRid: TARGET_PTY_RID,
+        matches: () => true,
+      });
+      await expect(ready).resolves.toEqual({ port: 5173, url: '/preview/5173/' });
     });
 
     it('rejects once no port is left that may answer', async () => {

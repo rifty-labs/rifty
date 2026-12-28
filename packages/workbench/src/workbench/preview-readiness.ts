@@ -187,8 +187,9 @@ export function createPreviewReadiness(
     );
   };
 
-  /** The wait fails with its last port. */
+  /** The wait fails with its last port, once the list it has is read to the end. */
   const failIfNoneIsLeft = (): void => {
+    if (reconciling) return;
     const failures = [...attempts.values()].map(({ failure }) => failure);
     const last = failures.at(-1);
     if (last !== undefined && !failures.includes(undefined)) fail(last);
@@ -255,11 +256,12 @@ export function createPreviewReadiness(
           await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
           if (ended()) return;
         }
-        const others = [...attempts.values()].filter((other) => other !== current);
-        const [releaseError] = releaseAttempts(others, new Error('Another preview answered first'));
-        if (releaseError !== undefined) return fail(releaseError);
         pending.settled = true;
-        clearTimeout(current.timeout);
+        // Their routes go with this one's, at close.
+        for (const { timeout, abort } of attempts.values()) {
+          clearTimeout(timeout);
+          abort.abort(new Error('A preview has answered'));
+        }
         pending.resolve({ port: entry.port, url: entry.url });
       } catch (error) {
         if (!ended()) giveUp(current, asError(error));
@@ -289,7 +291,6 @@ export function createPreviewReadiness(
       if (ended()) return;
       if (!attempts.has(keyOf(candidate))) beginAttempt(candidate, pending);
     }
-    if (!ended()) failIfNoneIsLeft();
   };
 
   const reconcile = (entries: readonly PreviewAdvertisement[]): void => {
@@ -308,6 +309,7 @@ export function createPreviewReadiness(
       fail(asError(error));
     } finally {
       reconciling = false;
+      failIfNoneIsLeft();
       finishClose();
     }
   };
