@@ -378,16 +378,18 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   refused a shared helper for). The published set's Worker entry has to be built the way stock's is.
   Unbundled `dist` (a host serving files), whole closures: entry 1 file as base; owner 8 → 9, program
   6 → 7, child 5 as base, shell `child-commands` 2 → 3 and root 4 → 5, `sw.js` 2 → 6, service-worker
-  root 2 → 4: a module a new entry shares with an old one becomes a chunk of its own.
-  Stock, bench `--runs 0` (ebf5556af9 → 2a4739d82c, both routes, memory and OPFS): same files per stage
+  root 2 → 4: a module a new entry shares with an old one becomes a chunk of its own. Any new entry also
+  moves the order esbuild writes a chunk's sibling static imports in: a Vite host requests two pairs of
+  stock's sibling chunks (`project.run`, `applySnapshot`) in swapped order, the same files.
+  Stock, bench `--runs 0` (ebf5556af9 → a1435653c9, both routes, memory and OPFS): same files per stage
   (22 / 52, install 69 / child 21), names differ by renames only (`native-twins`, `npm-install`,
-  `npm-install-claims`), npm 0 / 167, start set +27 B min / −96 gzip, until built +26 / −109 (install
-  −99), child +74 / −16; `dist` equal to Node's. Per closure, packed `dist` through the bench consumer:
+  `npm-install-claims`), npm 0 / 167, start set +27 B min / −101 gzip, until built +26 / −114 (install
+  −104), child +74 / −21; `dist` equal to Node's. Per closure, packed `dist` through the bench consumer:
   entry 1 file (656 → 732 B, no import), owner 12 (−71: the owner module in a `dist` chunk shared with
   `internal/no-coi/owner`), program 16 and child 14 (−2 each), SW 1 (+18); `dist/assets`: same names,
-  only the entry (845 → 965 B) and `sw.js` (+83) differ; playground (no no-COI entry in its graph): only
+  only the entry (845 → 973 B) and `sw.js` (+83) differ; playground (no no-COI entry in its graph): only
   `sw.js` (+89). Set (stand report's method, its lists written over stock's stage modules, snapshot ·
   memory, same pair): same files per stage (20 / 34 / 11; without zlib 20 / 33 / 11), before ready +88 /
-  +27, until built +79 / +151 (without zlib +270), child +66 / +136 (without zlib +253; the gzip is one
+  +22, until built +79 / +146 (without zlib +266), child +66 / +131 (without zlib +249; the gzip is one
   chunk of equal min size, other minifier names), 68 emitted files as base; `dist` equal to Node's. The
   set's own entry, from sources: 1,160 → 1,574 B (`SharedArrayBuffer`, which it lacked, and the dispatch).
