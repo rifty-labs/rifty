@@ -14,6 +14,15 @@ const c: ParityCase = {
     files: {
       'node_modules/lodashy/package.json': JSON.stringify({ name: 'lodashy', main: 'index.js' }),
       'node_modules/lodashy/index.js': 'export default 1;\n',
+      'package.json': JSON.stringify({
+        type: 'module',
+        imports: {
+          '#gone': './dist/gone.js',
+          '#here': './other.mjs',
+          '#dep': 'built',
+          '#none': 'nope',
+        },
+      }),
       'other.mjs': 'export const x = 1;\n',
       'node_modules/built/package.json': JSON.stringify({
         name: 'built',
@@ -35,7 +44,7 @@ const c: ParityCase = {
     for (const specifier of [
       './nope.mjs', '../nope.mjs', './nope/', './node_modules', './node_modules/', './no pe.mjs',
       './nope.mjs?a=1#b', './other.mjs?a', '/none/x.js', 'file:///none/y.mjs?q', here + 'z.mjs',
-      'lodashy/nope.js', 'nope', 'nope/x.js', 'built', 'built/x', new URL('./nope.mjs', here), new URL('./other.mjs', here),
+      'lodashy/nope.js', 'nope', 'nope/x.js', 'built', 'built/x', '#gone', '#here', '#dep', '#none', new URL('./nope.mjs', here), new URL('./other.mjs', here),
     ])
       try {
         const url = import.meta.resolve(specifier);
@@ -43,7 +52,8 @@ const c: ParityCase = {
       } catch (error) {
         console.log(specifier, error.code, 'url' in error);
       }
-    await import('built').catch((error) => console.log(error.code, error.message.split(' imported')[0].replace(new URL(here).pathname, '<here>/')));
+    for (const specifier of ['built', '#gone', '#dep', '#none'])
+      await import(specifier).catch((error) => console.log(specifier, error.code, error.message.replace(/ imported from .*\\//, ' imported from ').replace(new URL(here).pathname, '<here>/')));
   `,
 };
 

@@ -226,7 +226,15 @@ export function createResolver(
 
     if (specifier.startsWith('#')) {
       const order = orderFor(opts.esm);
-      const filePath = resolveImportsSpecifier(tree, pkgCache, specifier, fromDir, opts.esm, order);
+      const filePath = resolveImportsSpecifier(
+        tree,
+        pkgCache,
+        specifier,
+        fromDir,
+        opts.fromFile,
+        opts.esm,
+        order,
+      );
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
@@ -378,7 +386,7 @@ export function createResolver(
 
 /** `import` that finds nothing: Node v24.16.0 `esm/resolve.js` `finalizeResolution`, `packageResolve`. */
 function importNotFound(
-  vfs: FsSync,
+  vfs: ModuleTree,
   pkgCache: PkgCache,
   specifier: string,
   fromFile: string,
@@ -747,9 +755,9 @@ function resolveExported(
   }
 
   const targetPath = joinPath(pkgDir, target);
-  const exactTarget = resolveExactPackageTarget(vfs, targetPath);
+  const importer = esm ? (importedFrom ?? pkgJsonPath) : null;
+  const exactTarget = resolveExactPackageTarget(vfs, targetPath, importer);
   if (exactTarget !== null) return exactTarget;
-  if (esm) throw new ERR_MODULE_NOT_FOUND(targetPath, importedFrom ?? pkgJsonPath, true);
   throw new ModuleLoadError(
     'MODULE_NOT_FOUND',
     specifier,
@@ -757,9 +765,18 @@ function resolveExported(
   );
 }
 
-/** Package-map targets are URLs, not legacy file-or-directory specifiers. */
-function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
-  return vfs.statSyncOrNull(targetPath)?.isFile === true ? targetPath : null;
+/**
+ * Package-map targets are URLs, not legacy file-or-directory specifiers. A missing one: `null`, for an
+ * `importer` Node's error.
+ */
+function resolveExactPackageTarget(
+  vfs: ModuleTree,
+  targetPath: string,
+  importer: string | null,
+): string | null {
+  if (vfs.statSyncOrNull(targetPath)?.isFile === true) return targetPath;
+  if (importer !== null) throw new ERR_MODULE_NOT_FOUND(targetPath, importer, true);
+  return null;
 }
 
 /**
@@ -773,6 +790,7 @@ function resolveImportsSpecifier(
   pkgCache: PkgCache,
   specifier: string,
   fromDir: string,
+  fromFile: string,
   esm: boolean,
   order: FileDirResolutionOrder,
 ): string | null {
@@ -787,20 +805,19 @@ function resolveImportsSpecifier(
   const resolved = imports === undefined ? null : resolveImports(imports, specifier, esm);
   if (resolved === null) return null;
   // `imports` targets may be absolute, file-relative, or bare ("lodash").
+  const importer = esm ? fromFile : null;
   if (resolved.startsWith('./') || resolved.startsWith('../')) {
-    return resolveExactPackageTarget(vfs, joinPath(dir, resolved));
+    return resolveExactPackageTarget(vfs, joinPath(dir, resolved), importer);
   }
-  if (isAbsolute(resolved)) return resolveExactPackageTarget(vfs, normalizePath(resolved));
+  if (isAbsolute(resolved)) {
+    return resolveExactPackageTarget(vfs, normalizePath(resolved), importer);
+  }
   // Bare specifier — recurse through the normal bare resolver.
-  return resolveBareSpecifier(
-    vfs,
-    pkgCache,
-    resolved,
-    dir,
-    joinPath(dir, 'package.json'),
-    esm,
-    order,
-  );
+  const found = resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
+  if (found === null && esm) {
+    throw importNotFound(vfs, pkgCache, resolved, joinPath(dir, 'package.json'), dir);
+  }
+  return found;
 }
 
 function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {

@@ -29,7 +29,7 @@ export const processMembers = {
   resourceUsage(): never {
     throw new NotImplementedError(
       'process.resourceUsage',
-      'no page reads peak memory, page faults or context switches',
+      'peak memory, page faults and context switches cannot be read here',
     );
   },
 };

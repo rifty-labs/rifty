@@ -18,6 +18,10 @@ const c: ParityCase = {
       'own/package.json': '{}',
       'own/sub/a.js': '1;',
       'own/node_modules/p/package.json': '{}',
+      'lib/package.json': '{"main":"./dist/index.js"}',
+      'lib/index.js': '1;',
+      'lib/dist/package.json': '{}',
+      'lib/dist/index.js': '1;',
     },
   },
   code: `
@@ -46,6 +50,9 @@ const c: ParityCase = {
       ask(specifier, base);
     for (const specifier of ['.', './', '..', '../', '../..', '../../', '../../w', '../../w/', '../../w/x/', 'p', 'none'])
       ask(specifier, at('./own/sub/a.js'));
+    for (const specifier of ['./lib', './lib/', './lib/index', './lib/index.js?q#h', at('./lib/')]) ask(specifier, base);
+    ask('./index.js', at('./lib/missing/'));
+    ask('./index.js', at('./lib/'));
     ask('p', at('./own/'));
     ask('none', at('./own/'));
     ask('p', at('./node_modules/p/sub/i.js'));

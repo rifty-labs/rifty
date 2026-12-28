@@ -23,7 +23,7 @@ never drain-reaped (kept alive by its own ports). Backing tests:
 | `process.constrainedMemory()` | ⚠️ | Always `2 ** 64`, Node's answer where nothing limits the process: a page cannot read a limit. |
 | `process.availableMemory()` | ⚠️ | `os.freemem()`, as Node where nothing limits the process; that is a fixed 512 MiB here: a page cannot read the machine's memory. |
 | `process.threadCpuUsage()` | ⚠️ | Node's arguments and errors; this thread's `process.cpuUsage()` with its limits (below). `NotImplementedError` where that throws. |
-| `process.resourceUsage()` | ❌ | Present, a call throws `NotImplementedError`: no page reads peak memory, page faults or context switches. |
+| `process.resourceUsage()` | ❌ | Present, a call throws `NotImplementedError`: neither a page nor the isolate host reads peak memory, page faults or context switches. So `if (process.resourceUsage) process.resourceUsage()` ends the program; no npm package was found that asks so, where Yarn 4 asks `process.report` so. |
 | `process.report` | ❌ | Absent: a page has no diagnostic report. A program that asks `process.report?.` goes on without one; a refusal by name would stop Yarn 4.0.2–4.9.2 (`process.report?.getReport() ?? {}`). |
 | `process.abort()` | ⚠️ | As Node: no `'exit'`, no listener, the parent gets `SIGABRT`, a shell 134; in a Worker thread `ERR_WORKER_UNSUPPORTED_OPERATION` (parity `process/abort-child`). Not written: Node's native and JavaScript stack traces on stderr. |
 | `process.ref()`, `process.unref()` | ✅ | Node's: `Symbol.for('nodejs.ref')`, else `.ref()` of the object (parity `process/rare-members`). |

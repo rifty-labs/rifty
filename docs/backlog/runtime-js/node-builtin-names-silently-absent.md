@@ -42,7 +42,7 @@ refuse at use. `worker_threads.workerData` is `null` in Node's main thread.
 | `path` | 1 | _makeLong |
 | `path/posix` | 3 | win32 posix _makeLong |
 | `perf_hooks` | 2 | eventLoopUtilization timerify |
-| `process` | 28 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules |
+| `process` | 29 | _rawDebug moduleLoadList binding _linkedBinding config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill constrainedMemory execve finalization openStdin _fatalException _tickCallback _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report |
 | `stream/consumers` | 1 | bytes |
 | `tls` | 14 | CLIENT_RENEG_LIMIT CLIENT_RENEG_WINDOW DEFAULT_CIPHERS DEFAULT_ECDH_CURVE DEFAULT_MIN_VERSION DEFAULT_MAX_VERSION getCiphers rootCertificates getCACertificates setDefaultCACertificates convertALPNProtocols checkServerIdentity createSecureContext SecureContext |
 | `url` | 1 | fileURLToPathBuffer |

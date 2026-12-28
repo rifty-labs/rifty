@@ -7,7 +7,7 @@ import { dirname } from '../builtins/path.ts';
 import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-validators.ts';
 import { fileURLFromResolvedPath, isNodeUrl } from '../internal/posix-file-url.ts';
 import type { HookedLoadingSeams } from './hooked-loading.ts';
-import { ERR_PACKAGE_NOT_FOUND } from './not-found-errors.ts';
+import { ERR_MODULE_NOT_FOUND, ERR_PACKAGE_NOT_FOUND } from './not-found-errors.ts';
 
 const ERR_MISSING_ARGS = nodeError(
   TypeError,
@@ -26,7 +26,7 @@ export function createFindPackageJSON(
   parseUrl: (text: string, base?: string) => URL | undefined,
   /** Throws `ERR_INVALID_URL`. */
   refuseUrl: (text: string) => never,
-  /** Node's `defaultResolve`: past the hooks. */
+  /** Node's `defaultResolve`, past the hooks: refuses a URL that is no file's. */
   defaultResolve: (specifier: string, parentURL: string) => string,
 ): (...args: unknown[]) => string | undefined {
   const pathOf = (url: string): string =>
@@ -75,13 +75,11 @@ export function createFindPackageJSON(
     }
     if (specifier && !/^[./]/.test(specifier) && parseUrl(specifier) === undefined)
       return ofPackage(specifier, parent);
-    let url: string;
-    try {
-      url = defaultResolve(specifier, parent.href);
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== 'ERR_UNSUPPORTED_DIR_IMPORT') throw error;
-      url = (error as { url: string }).url;
-    }
-    return nearest(pathOf(url));
+    const url = parseUrl(specifier, parent.href);
+    if (url?.protocol !== 'file:') return nearest(pathOf(defaultResolve(specifier, parent.href)));
+    const path = pathOf(url.href);
+    if (vfs.statSyncOrNull(path) === null)
+      throw new ERR_MODULE_NOT_FOUND(path, pathOf(parent.href), true);
+    return nearest(path);
   };
 }
