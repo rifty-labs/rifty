@@ -156,6 +156,8 @@ export class ClientSocket extends HttpSocketStream {
 
   /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
+  /** The program's own `lookup` has answered: the connection goes out. */
+  sought?: Promise<void>;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */

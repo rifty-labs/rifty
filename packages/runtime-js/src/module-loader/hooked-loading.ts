@@ -127,6 +127,8 @@ export interface HookedLoadingSeams {
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
   staticNames(resolved: ResolvedModule): void;
+  /** `_load` with a parent, before it resolves. */
+  requested(directory: string, request: unknown): void;
 }
 
 export interface HookedLoading extends LoadingMembers {
@@ -411,6 +413,7 @@ export function createHookedLoading(
   const load: LoadingMembers['_load'] = (request, parent, isMain = false, options = undefined) => {
     const owner = parent as CjsModule | undefined;
     if (parent) {
+      seams.requested(`${(parent as { path?: unknown }).path}`, request);
       const again = memo(parent, request);
       const before = required.get(again) ?? loadedBy.get(again);
       if (before !== undefined) {

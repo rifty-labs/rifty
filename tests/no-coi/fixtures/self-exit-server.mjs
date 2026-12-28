@@ -64,7 +64,8 @@ const server = http.createServer((req, res) => {
   } else if (pathname === '/flood') {
     const more = () => {
       while (res.write(Buffer.alloc(65_536, 'f')));
-      res.once('drain', more);
+      // A turn between: Node's 'drain' comes on nextTick, and a fast reader keeps the timer out for ever.
+      res.once('drain', () => setImmediate(more));
     };
     more();
     setTimeout(() => process.exit(3), 300);

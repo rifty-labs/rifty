@@ -18,10 +18,12 @@ import {
   tlsDefaults,
 } from '@riftydev/io';
 import { bindFrame, isIP } from '@riftydev/io/internal';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { constants as cryptoConstants } from './crypto-constants.ts';
-import { http2Constants, lateMembers } from './node-members/index.ts';
-import { nodeSockets } from './node-sockets/index.ts';
+import { http2Constants } from './http2-constants.ts';
+import { lateMembers } from './node-members/index.ts';
+import { type NodeSockets, nodeSockets } from './node-sockets/index.ts';
 import { forItsProcess } from './process-bootstrap-identity.ts';
 import { queueRequestTurn } from './timers.ts';
 import { deprecate } from './util.ts';
@@ -130,6 +132,15 @@ function asNode<R>(name: string, length: number, read: (...args: unknown[]) => R
   return Object.defineProperties(read, { name: { value: name }, length: { value: length } });
 }
 
+/** `resolve` and one for each record type, with the names Node's have; `length`: of `resolve`. */
+const resolvers = (length: number, from: () => Pick<NodeSockets, 'resolveRecords'>) =>
+  Object.fromEntries(
+    ' 4 6 Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' ').map((of) => {
+      const query = `query${of === '4' ? 'A' : of === '6' ? 'Aaaa' : of}`;
+      const ask = (...args: unknown[]) => from().resolveRecords(of, args);
+      return [`resolve${of}`, asNode(`bound ${of ? query : 'resolve'}`, of ? 2 : length, ask)];
+    }),
+  );
 /** A c-ares failure's constant is its error's `code`: `NODATA` → `'ENODATA'`. */
 const failures = Object.fromEntries(
   /NODATA.*CANCELLED/
@@ -137,8 +148,25 @@ const failures = Object.fromEntries(
     .split(' ')
     .map((name) => [name, name === 'EOF' ? name : `E${name}`]),
 );
-/** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. */
-const resultOrder = lateMembers('dns', 'getDefaultResultOrder setDefaultResultOrder');
+/** Read by no lookup: `localhost` has one address here, as where Linux's hosts file names it once, and no order changes that. Of one program: the realm may run another after it. */
+let order: { program: object; value: string } | undefined;
+const orderOf = () => {
+  const program = nodeStartupOptions();
+  if (order?.program !== program) order = { program, value: program.dnsResultOrder };
+  return order;
+};
+/** Not in a file of first use (ADR-0640): Vite 8 asks the order at each start. */
+const resultOrder = {
+  // biome-ignore lint/complexity/useArrowFunction: Node's has a `prototype`.
+  getDefaultResultOrder: function () {
+    return orderOf().value;
+  },
+  // biome-ignore lint/complexity/useArrowFunction: Node's has a `prototype`.
+  setDefaultResultOrder: function (value: unknown): void {
+    validators().validateOneOf(value, 'dnsOrder', ['verbatim', 'ipv4first', 'ipv6first']);
+    orderOf().value = value as string;
+  },
+};
 
 export const dns = {
   lookup(hostname: string, options: unknown, cb: DnsLookupCallback): void {
@@ -165,9 +193,7 @@ export const dns = {
     if (asksNobody(hostname)) deferTick(answer);
     else askPool(answer);
   },
-  resolve: notImpl('dns.resolve'),
-  resolve4: notImpl('dns.resolve4'),
-  resolve6: notImpl('dns.resolve6'),
+  ...resolvers(3, () => nodeSockets()),
   lookupService: asNode('lookupService', 3, (...args) => nodeSockets().lookupService(...args)),
   reverse: asNode('bound getHostByAddr', 2, (...args) => nodeSockets().reverse(...args)),
   ...resultOrder,
@@ -192,9 +218,7 @@ export const dns = {
         else askPool(answer);
       });
     },
-    resolve: notImpl('dns.promises.resolve'),
-    resolve4: notImpl('dns.promises.resolve4'),
-    resolve6: notImpl('dns.promises.resolve6'),
+    ...resolvers(2, () => nodeSockets().promises),
     lookupService: asNode('lookupService', 2, (...args) =>
       nodeSockets().promises.lookupService(...args),
     ),
@@ -212,7 +236,10 @@ Object.defineProperty(dns.lookupService, kCustomPromisifyArgs, { value: ['hostna
 tlsDefaults.ciphers = cryptoConstants.defaultCipherList;
 
 export const createTls = (): Record<string, unknown> => {
-  const late = lateMembers('tls', 'TLSSocket Server checkServerIdentity');
+  const late = lateMembers(
+    'tls',
+    'TLSSocket Server SecureContext createSecureContext checkServerIdentity',
+  );
   tlsDefaults.checkServerIdentity = late.checkServerIdentity;
   return {
     createServer: notImpl('tls.createServer'),
@@ -256,18 +283,17 @@ export class Http2ServerResponse {
   }
 }
 
+// Keys in Node's order.
 export const createHttp2 = () => ({
+  connect: notImpl('http2.connect'),
+  constants: http2Constants(),
   createServer: notImpl('http2.createServer'),
   createSecureServer: notImpl('http2.createSecureServer'),
-  connect: notImpl('http2.connect'),
   getDefaultSettings: notImpl('http2.getDefaultSettings'),
   getPackedSettings: notImpl('http2.getPackedSettings'),
   getUnpackedSettings: notImpl('http2.getUnpackedSettings'),
   performServerHandshake: notImpl('http2.performServerHandshake'),
   sensitiveHeaders: Symbol('nodejs.http2.sensitiveHeaders'),
-  // Real spec constants (pure data) — undici's client-h2.js reads
-  // `constants.HTTP2_HEADER_*` at module-eval.
-  constants: http2Constants(),
   Http2ServerRequest,
   Http2ServerResponse,
 });

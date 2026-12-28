@@ -88,12 +88,15 @@ export const SITES = [
   {
     file: 'packages/runtime-js/src/builtins/fs-watch.ts',
     site: "FSWatcher 'close'",
-    node: 'process.nextTick(emitCloseNT)',
-    gates: 1,
+    node: 'process.nextTick(emitCloseNT); recursive: inside close(), or a tick after a call with an aborted signal',
+    gates: 2,
     cells: {
       watchClose: `${FS}.watch('.').on('close', cb).close()`,
       watchCloseTwice: `{ const w = ${FS}.watch('.').on('close', cb); w.close(); w.close(); }`,
       watchMissing: `attempt(() => ${FS}.watch('/nope').close())`,
+      watchCloseRecursive: `${FS}.watch('.', { recursive: true }).on('close', cb).close()`,
+      watchAborted: `${FS}.watch('.', { signal: AbortSignal.abort() }).on('close', cb)`,
+      watchAbortedRecursive: `${FS}.watch('.', { recursive: true, signal: AbortSignal.abort() }).on('close', cb)`,
       watchOptionsGetter: `attempt(() => ${FS}.watch('.', { get persistent() { console.log('get'); return false } }).close())`,
     },
   },
@@ -142,6 +145,25 @@ export const SITES = [
       sendBadPort: `attempt(() => ${UDP}.send('x', 0, cb))`,
       connect: `${UDP}.connect(8125, cb)`,
     },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-sockets/name-service.ts',
+    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost (the gate of lookupService)',
+    node: 'c-ares, a request of the loop',
+    gates: 0,
+    cells: {
+      resolve4: `${DNS}.resolve4('localhost', cb)`,
+      resolve6Options: `${DNS}.resolve6('localhost', { ttl: true }, cb)`,
+      resolveBadCallback: `attempt(() => ${DNS}.resolve4('localhost', {}, 5))`,
+      promiseResolve4: `settled(${DNS}.promises.resolve4('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-members/tls-classes.ts',
+    site: "a server's TLSSocket: the refusal of its handshake",
+    node: 'the handshake, an event of the loop',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
   },
   {
     file: 'packages/runtime-js/src/builtins/readline.ts',

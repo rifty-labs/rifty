@@ -62,7 +62,12 @@ export function createCjsResolution(
     own = false,
   ): string | undefined {
     try {
-      const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
+      const target = resolver.resolvePath(request, {
+        fromFile,
+        esm: false,
+        lookup,
+        ownSearch: own,
+      });
       if (target.kind === 'builtin') return own ? target.id.slice(5) : undefined;
       if (own) return undefined;
       return target.canonical ? target.path : realPath(target.path);

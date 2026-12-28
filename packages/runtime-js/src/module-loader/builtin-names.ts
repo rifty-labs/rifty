@@ -16,9 +16,8 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     console: 'context createTask profile profileEnd timeStamp',
     crypto:
       'Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify X509Certificate argon2 argon2Sync checkPrime checkPrimeSync createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify decapsulate diffieHellman encapsulate generateKey generateKeyPair generateKeyPairSync generateKeySync generatePrime generatePrimeSync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomUUIDv7 scrypt scryptSync secureHeapUsed setEngine setFips sign verify',
-    dns: 'Resolver getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt setServers',
-    'dns/promises':
-      'Resolver getServers resolveAny resolveCaa resolveCname resolveMx resolveNaptr resolveNs resolvePtr resolveSoa resolveSrv resolveTlsa resolveTxt setServers',
+    dns: 'Resolver getServers setServers',
+    'dns/promises': 'Resolver getServers setServers',
     http: '_connectionListener setGlobalProxyFromEnv setMaxIdleHTTPParsers',
     module: '_debug _initPaths findPackageJSON',
     net: 'Stream _createServerHandle _normalizeArgs',
@@ -31,7 +30,7 @@ export const LACKED = new SafeMap<string, readonly string[]>(
     repl: 'REPLServer REPL_MODE_SLOPPY REPL_MODE_STRICT Recoverable isValidSyntax start writer',
     sqlite: 'Session StatementSync backup constants',
     sys: 'MIMEParams MIMEType TextDecoder TextEncoder _errnoException _exceptionWithHostPort _extend aborted callbackify convertProcessSignalToExitCode debug debuglog deprecate diff format formatWithOptions getCallSites getSystemErrorMap getSystemErrorMessage getSystemErrorName inherits inspect isArray isDeepStrictEqual parseArgs parseEnv promisify setTraceSigInt stripVTControlCharacters styleText toUSVString transferableAbortController transferableAbortSignal types',
-    tls: 'SecureContext convertALPNProtocols createSecureContext getCACertificates getCiphers rootCertificates setDefaultCACertificates',
+    tls: 'convertALPNProtocols getCACertificates getCiphers rootCertificates setDefaultCACertificates',
     url: 'URLPattern fileURLToPathBuffer',
     util: '_errnoException _exceptionWithHostPort convertProcessSignalToExitCode getCallSites setTraceSigInt transferableAbortController transferableAbortSignal',
     'util/types': 'isExternal isFloat16Array',
