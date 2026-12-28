@@ -1,4 +1,5 @@
 import { primordials, realmRecord } from '@riftydev/io';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 const SafeSet = primordials.SafeSet as SetConstructor;
@@ -55,4 +56,31 @@ function endOne(end: EndStep, drop?: true): void {
   try {
     end(drop);
   } catch {}
+}
+
+/** Held, not asked: a transferred stream's port, open until it closes. */
+const waits = new WeakSet<EndStep>();
+export function markIoWait(step: EndStep): void {
+  waits.add(step);
+}
+
+/**
+ * Settles at the end of the first turn of this realm's process (its microtasks and ticks done) with no
+ * fs request in its pool: a stop's death comes then (ADR-0697), behind the writes the program began.
+ */
+export function untilNoIoRequest(): Promise<void> {
+  const asked = (): boolean => {
+    let any = false;
+    primordials.SetPrototypeForEach(inFlightIo(), (end) => {
+      if (!waits.has(end)) any = true;
+    });
+    return any;
+  };
+  return new primordials.Promise<void>((resolve) => {
+    const check = (): void => {
+      if (asked()) hostSetTimeout(check, 0);
+      else resolve();
+    };
+    hostSetTimeout(check, 0);
+  });
 }

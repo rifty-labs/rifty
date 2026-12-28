@@ -50,6 +50,7 @@ export {
   noCoiSandboxId,
   stopNoCoiChildRequests,
 } from './ipc/no-coi-child-transport.ts';
+export { untilNoIoRequest } from './builtins/fs-io-submitted.ts';
 export { validateCommandInput, validateProjectOptions } from './host-project-inputs.ts';
 export {
   claimSandboxToolchainResidentTransition,
@@ -87,8 +88,9 @@ export type RuntimeProgramSource =
 export function bootRuntimeWorker(
   source: RuntimeProgramSource,
   opfs: OpfsStorage | undefined,
-  /** The page's `stop`: this realm's guest dies before its final flush (no-COI owner, ADR-0697). */
-  stopGuest?: () => void,
+  /** The page's `stop`: this realm's guest dies before its final flush (no-COI owner, ADR-0697);
+   * the stop answers at once, what follows it (the flush) waits for that death. */
+  stopGuest?: () => Promise<void>,
 ): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
@@ -117,6 +119,8 @@ export function bootRuntimeWorker(
   let program: RuntimeProgram | undefined;
   let loading: Promise<RuntimeProgram> | undefined;
   let evalsWaiting = 0;
+  /** The guest's death past the page's stop: every fs request after it waits for it. */
+  let dead: Promise<void> | undefined;
   const evalTurn = async (): Promise<void> => {
     // The same promise the evals wait on, so theirs come first.
     if (evalsWaiting > 0 && loading !== undefined) await loading.catch(() => {});
@@ -351,7 +355,20 @@ export function bootRuntimeWorker(
           break;
         }
         if (msg.request.op === 'stop') {
-          post({ type: 'fs-result', result: stopped(msg.request.id, stopGuest) });
+          const [result, died] = stopped(msg.request.id, stopGuest);
+          dead ??= died;
+          post({ type: 'fs-result', result });
+          break;
+        }
+        try {
+          await dead;
+        } catch (error) {
+          const failed = {
+            id: msg.request.id,
+            ok: false as const,
+            error: serializeRuntimeError(error),
+          };
+          post({ type: 'fs-result', result: failed });
           break;
         }
         const result = await handleWorkerFsRequest(msg.request, {
@@ -388,12 +405,15 @@ export function bootRuntimeWorker(
   };
 }
 
-function stopped(id: number, stopGuest: (() => void) | undefined): FsResult {
+function stopped(
+  id: number,
+  stopGuest: (() => Promise<void>) | undefined,
+): [FsResult, Promise<void> | undefined] {
   try {
     if (stopGuest === undefined) throw new Error('this runtime Worker has no guest to stop');
-    stopGuest();
-    return { id, ok: true };
+    // Its rejection is the flush's to tell: it then answers that error, unflushed.
+    return [{ id, ok: true }, stopGuest()];
   } catch (error) {
-    return { id, ok: false, error: serializeRuntimeError(error) };
+    return [{ id, ok: false, error: serializeRuntimeError(error) }, undefined];
   }
 }

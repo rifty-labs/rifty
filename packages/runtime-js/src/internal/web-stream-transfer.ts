@@ -1,6 +1,6 @@
 import { primordials as P } from '@riftydev/io';
 import { browserWebStreams } from '@riftydev/io/internal/web-streams';
-import { inFlightIo } from '../builtins/fs-io-submitted.ts';
+import { inFlightIo, markIoWait } from '../builtins/fs-io-submitted.ts';
 import {
   readActiveNodeProcess,
   sameRealmCallbacks,
@@ -50,6 +50,7 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
     release();
     nativeClose();
   }
+  markIoWait(close);
   Object.assign(port, {
     ref() {
       // The first pull can run in a microtask after process.exit cleaned up.

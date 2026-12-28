@@ -19,12 +19,15 @@ the Service Worker's relay fails it 30 s in, `child filesystem transport failed 
 unknown`), so only a child that does not write keeps serving; a forked one too, its IPC ended at the stop. Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): a child process is not ended at the stop …"
 (`during: { fetched: 'child', bound: 'EADDRINUSE' }`). Nor is it only serving: measured in the round-2
 review of PR 1827 (stopResident, ~6 s wait), a child's `fetch` every 100 ms reached another sandbox 56
-times and the outside 56 times past the stop, and its `listen` 3 s in bound a new port.
+times and the outside 56 times past the stop, and its `listen` 3 s in bound a new port. Nor does the
+owner's program wait for its children: it dies at its first turn with no fs request of its own in
+flight (ADR-0697 §2); a child's requests are in the child's pool and get no answer, so a chain a child
+began is cut at the stop.
 
 What would close it: the owner ends its children at the stop, before the barrier, with ADR-0548's
 retention of nested Workers measured by a `page.workers()` row. Kill condition: that row's `during` flips
 to `{ fetched: 'failed', bound: 'bound' }`, and a row of a child's requests and `listen` past the stop
-sees none leave and none bind.
+sees none leave and none bind; a chain a child began before the call lands whole.
 
 ## Challenge
 

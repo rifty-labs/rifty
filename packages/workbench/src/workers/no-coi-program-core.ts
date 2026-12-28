@@ -75,8 +75,9 @@ export function install(list: NoCoiOwnerProgramList) {
   // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
   installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
+  const stopServing = () => list.net?.stopServing();
   const stopGuest = () => killGuest(list.net);
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net, stopGuest };
+  return { runtime, vmEngine, runBin, runScriptChild, net: list.net, stopServing, stopGuest };
 }
 
 /** ADR-0697: as a child realm's at its death, its effects unwind (the store's flush stays). */

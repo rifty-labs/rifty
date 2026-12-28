@@ -499,6 +499,10 @@ const RESTING = {
   'stat poll on a timer': "setInterval(() => fs.stat('/res/node_modules/w/cli.js', () => {}), 10);",
   'logger on setInterval':
     "setInterval(() => fs.appendFile('/res/log.txt', 'line\\n', () => {}), 20);",
+  'a read of a transferred stream nobody writes': `const { port1, port2 } = new MessageChannel();
+port1.on('message', (stream) => stream.getReader().read());
+const idle = new ReadableStream();
+port2.postMessage(idle, [idle]);`,
 } as const;
 
 for (const [kind, rest] of Object.entries(RESTING))
@@ -543,9 +547,10 @@ let n = 0;
 require('node:http').createServer((q, s) => {
   if (q.url !== '/go') return s.end('ok');
   (function write() { fs.writeFile('/res/n.txt', String(++n), write); })();
+  setInterval(() => console.log('TICK'), 50);
   s.end('going');
 }).listen(${PORT});`;
-  const observed = await inPage<{ report: unknown; ms: number }>(
+  const observed = await inPage<{ report: unknown; ms: number; side: unknown; printed: number }>(
     page,
     'kit-stop-nonstop',
     cli,
@@ -554,13 +559,25 @@ require('node:http').createServer((q, s) => {
     ${client('kit-stop-nonstop-client')}
     if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
       throw new Error('not going');
+    while (!out.includes('TICK')) await new Promise((resolve) => setTimeout(resolve, 10));
     const called = performance.now();
-    const report = await sandbox.stopResident();
+    const waiting = sandbox.stopResident();
+    // Its inputs and outputs close at the stop, though it lives on until the bound: what it printed
+    // before the stop is in by the liveness bound.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const stopped = out.length;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const side = await client.ask(\`${probe(PORT)}\`);
+    const report = await waiting;
     void client.dispose();
-    return { report, ms: performance.now() - called };
+    return { report, ms: performance.now() - called, side, printed: out.slice(stopped).length };
     `,
   );
-  expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+  expect(observed).toMatchObject({
+    report: { unflushedWrites: true, resident: null },
+    side: { fetched: 'failed', bound: 'bound' },
+    printed: 0,
+  });
   expect(observed.ms).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
 });
 

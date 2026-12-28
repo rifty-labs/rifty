@@ -4,8 +4,9 @@ Status: Accepted
 Date: 2026-12-27
 
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
-> in one turn the owner's program dies as a dead child realm's does, its store takes no new write, its ports
-> end, nothing but fs answers reaches the page. Then the barrier, then the answer, then terminate.
+> in its turn nothing but fs answers reaches the page and the owner's program's ports end; the program dies,
+> as a dead child realm's does, at the end of its first turn with no fs request in flight (what it began
+> lands), and the store takes no new write. Then the barrier, then the answer, then terminate.
 
 ## Context
 
@@ -21,29 +22,39 @@ Within the wait the old resident answered other realms and held its port (backlo
 
 1. Protocol: an fs op `stop` (`FsRequest`), in the fs lane, FIFO after earlier fs requests. Busy during an op
    that owns the realm, as the stat probe was. Its answer is the liveness probe (1 s from the call), then
-   `flush` (30 s total). A runtime Worker with no stop of its own (the generic one) refuses it: unflushed.
-   The owner takes it before its program installs too: that program dies as it installs.
-2. The owner, in the turn that takes it (`no-coi-owner-stop.ts`):
+   `flush` (30 s total), which the owner answers only past the program's death: one total bound for the
+   wait and the flush, the page's; past it the page terminates, `unflushedWrites: true` ("either bound runs
+   out"). A runtime Worker with no stop of its own (the generic one) refuses it: unflushed. The owner takes
+   it before its program installs too: that program serves nothing, and dies with the wait.
+2. The owner (`no-coi-owner-stop.ts`), in the turn that takes it:
    - only `fs-result` reaches the page: a result the death settles would lie (a run reads the exit signal
      as 0); those calls reject `WorkerTerminated` at the end, as on main; output stops;
-   - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);
-     every mutation's first line asks it (`EPERM`). The drain, HEAD commit and `flush` do not
-     go through it: `commit()` asks only the writer guard, released after the settled barrier;
    - a child's fs request gets no answer: no ordinary error into a live realm (#1090); the child waits in
      it until the realm ends (nested Workers end with it, ADR-0548), or, a page busy past the 30 s total
      bound, gets the Service Worker relay's failure 30 s into it (`child filesystem transport failed
      (504); mutation outcome unknown`);
+   - the net ends every port, claim, path and connection of the realm and lets the realm's lock go
+     (`leaveRealm()`, called, not a hook): without a table of ports a peer tells the end of a connection by
+     that lock alone;
+   - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
+     `self.close()`): the page's flush may come late, the page terminates it after.
+
+   Then, at the end of the program's first turn (its microtasks and ticks done) with no fs request of its
+   own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
+   stream's port held until it closes is a wait, not a request): a chain it began (a stream, a pipeline, a
+   `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
+   (they get no answer). One that never pauses is ended by the page's bound. Then, in one turn:
+   - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);
+     every mutation's first line asks it (`EPERM`). The drain, HEAD commit and `flush` do not
+     go through it: `commit()` asks only the writer guard, released after the settled barrier;
    - the program dies, as a child realm's at its death (ADR-0651): the mirror unwinds every fs call with
-     the exit signal (the store's `flush` stays); the net ends every port, claim, path and connection of
-     the realm and lets the realm's lock go (`leaveRealm()`, called, not a hook): without a table of ports
-     a peer tells the end of a connection by that lock alone; `guestDied()` last: its timers, immediates
+     the exit signal (the store's `flush` stays); the net ends again what it bound in the wait;
+     `guestDied()` last: its timers, immediates
      and stdin stop, its egress and `listen` unwind; its children's input and IPC end (ADR-0651's dead
      parent, now also for the owner's child, whose handle is the kernel's same-realm kind: its Worker runs
      apart): the child hears one `disconnect`, as Node's child of a killed parent, and the handle is
      disconnected, so the dead program's `send`/`disconnect` deliver nothing. A program that installs
-     after the stop dies as it installs;
-   - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
-     `self.close()`): the page's flush may come late, the page terminates it after.
+     after the death dies as it installs.
 3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. ADR-0651's
    premise "one opened later takes a timer to be of use" is false without a table of ports: a loopback
    request sends its frame without one (measured, no-COI owner: a dead program's `fetch` reached another
@@ -59,6 +70,9 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 ## Consequences
 
 - Rows: `tests/no-coi/sdk-stop-guest.fault.spec.ts`, the "wait:" rows of `sdk-dispose-flush.fault.spec.ts`.
+- Within the wait the program is alive, as on main for the whole flush: its timers run, it may send or
+  `listen` (ended again at the death). The wait is its fs
+  chain's length; a resident at rest (stdin, `fs.watch`, a poll, a logger) is not waited for.
 - Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
   send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
   one too (its IPC ended, its server holds it). Their writes land nothing past it.
@@ -74,5 +88,9 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 ## Alternatives
 
 - Seal only, no death: timers and egress go on (a `fetch` reached another sandbox), a `listen` binds.
+- Die in the stop's own turn (this ADR's first form; the PR review's F1): a chain the program began is cut
+  where the stop finds it, `unflushedWrites: false` (fast storage: a `pipeline` 65 600 of 400 000 bytes).
+- Join only the submitted calls, as an exit does: a stream's next write is not submitted yet, its file stays
+  empty.
 - Report `true` whenever code may run: every resident restart dirty.
 - End child realms at the stop too: the next PR, with ADR-0548's retention measured.
