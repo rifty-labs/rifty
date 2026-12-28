@@ -37,7 +37,7 @@ import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
-import { holdsOwner, sameRealmChild } from './child_process-child.ts';
+import { sameRealmChild } from './child_process-child.ts';
 import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
@@ -346,7 +346,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const holdsLoop = (): boolean =>
       !retired() &&
       (timers.refs > 0 ||
-        [...ownedChildren].some(holdsOwner) ||
+        ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
         (childProcess.connected === true && ipcHeld));

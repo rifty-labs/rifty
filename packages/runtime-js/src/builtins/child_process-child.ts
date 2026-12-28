@@ -51,8 +51,6 @@ const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
  * caller's loop, so its `unref()` lets the caller end (Node's sh child).
  */
 export let releaseOwnerLoop: (child: ChildProcess) => void;
-/** Whether what a same-realm process started keeps it alive until its end: not past `unref()`, its pipes' and channel's. */
-export let holdsOwner: (started: object) => boolean;
 
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
 export let sameRealmChild: (
@@ -95,7 +93,6 @@ export class ChildProcess extends EventEmitter {
   readonly #frame = asyncContext.c;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
-  #unreferenced = false;
   readonly #ipcReference = new WorkerReference();
   /** A host program's (a sh's), which is not this process's own code: it goes on when that is dead. */
   #hosted = false;
@@ -469,10 +466,6 @@ export class ChildProcess extends EventEmitter {
         };
       };
     };
-    holdsOwner = (started) =>
-      !(#unreferenced in started) ||
-      !started.#unreferenced ||
-      [started.#ipcReference, ...started.#pipeReferences].some((held) => held.hasRef());
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
       if (!(#reference in child)) return;
@@ -487,12 +480,10 @@ export class ChildProcess extends EventEmitter {
   }
 
   ref(): void {
-    this.#unreferenced = false;
     this.#reference.ref();
   }
 
   unref(): void {
-    this.#unreferenced = true;
     this.#reference.unref();
   }
 
