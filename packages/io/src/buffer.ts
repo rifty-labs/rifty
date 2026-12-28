@@ -37,6 +37,7 @@ import { nameAsNode } from './buffer-names.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
 import { installRawCodecs } from './buffer-raw-codecs.ts';
 import { markAsUntransferable } from './untransferable.ts';
+import { hostBuiltinModule } from './util/host-builtin-module.ts';
 
 export type { Encoding };
 
@@ -63,6 +64,9 @@ const typedArrayByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype
 const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag)
   ?.get as (this: unknown) => string | undefined;
 const reflectApply = Reflect.apply;
+const stringIndexOf: (s: string, search: string) => number = Function.prototype.call.bind(
+  String.prototype.indexOf,
+);
 
 /** Node's `FastBuffer`: the class of every Buffer; its prototype is `Buffer.prototype`. */
 class FastBuffer extends Uint8Array {
@@ -301,7 +305,15 @@ function fromStringFast(value: string, enc: CanonicalEncoding): Buffer {
 /** Node's `createFromString`: `Buffer.allocUnsafeSlow(length)`, a view of it when fewer bytes came out. */
 function createFromString(value: string, enc: CanonicalEncoding, length: number): Buffer {
   const buf = Buffer.allocUnsafeSlow(length);
-  const bytes = encode(value, enc);
+  // Node's native atob wins on large inputs. The isolate's JS shim calls guest methods.
+  // Check padding first so an early '=' still stops the decode without scanning the suffix.
+  const plainBase64 =
+    enc === 'base64url' &&
+    hostBuiltinModule &&
+    stringIndexOf(value, '=') < 0 &&
+    stringIndexOf(value, '-') < 0 &&
+    stringIndexOf(value, '_') < 0;
+  const bytes = encode(value, plainBase64 ? 'base64' : enc);
   const actual = Math.min(bytes.length, length);
   reflectApply(typedArraySet, buf, [reflectApply(typedArraySubarray, bytes, [0, actual])]);
   return actual < length ? new FastBuffer(buf.buffer as ArrayBuffer, 0, actual) : buf;
