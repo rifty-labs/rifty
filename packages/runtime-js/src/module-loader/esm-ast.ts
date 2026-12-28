@@ -73,7 +73,6 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
     dynamicImport: names.unique('__import'),
     importStatic: names.unique('__importStatic'),
     slots: names.unique('__slots'),
-    rebuildExports: names.unique('__rebuildExports'),
     importMeta: names.unique('import_meta'),
     importMetaUrl: names.unique('__importMetaUrl'),
     metaDirname: names.unique('__metaDirname'),
@@ -125,6 +124,8 @@ export function renderEsmTransform(source: string, plan: EsmTransformPlan): Tran
   const applied = applyEdits(source, plan.producers);
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);
+  if (plan.asyncContext)
+    installMark(source, [{ start: 0, end: 0, open: plan.asyncContext[0], close: '' }]);
   return {
     body: applied.body,
     columnShifts: applied.columnShifts,

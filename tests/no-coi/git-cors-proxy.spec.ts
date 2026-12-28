@@ -174,14 +174,19 @@ for (const coi of [true, false]) {
         'cd prefix && git config user.name tester && git config user.email t@example.com && cd ..',
       );
       await ok('mkdir prefix/sub');
-      for (const via of ['first', 'second']) {
+      for (const via of ['first', 'second', 'third']) {
         for (const verb of [
           'fetch',
           'pull',
           `push origin main:refs/heads/${via}-${coi}`,
           'ls-remote origin',
         ]) {
-          await ok(`cd prefix && ${via === 'first' ? '' : second} git ${verb} && cd ..`);
+          const git = {
+            first: 'git',
+            second: `${second} git`,
+            third: `git -c http.corsProxy=${proxy}/third`,
+          }[via];
+          await ok(`cd prefix && ${git} ${verb} && cd ..`);
           expect(seen).toContain(`${via} GET`);
           if (verb.startsWith('push')) expect(seen).toContain(`${via} POST`);
           expect(new Set(seen.map((entry) => entry.split(' ')[0]))).toEqual(new Set([via]));

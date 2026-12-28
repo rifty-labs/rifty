@@ -1,7 +1,6 @@
 import type {
   ArrayPattern,
   AssignmentPattern,
-  ExportAllDeclaration,
   ExportDefaultDeclaration,
   ExportNamedDeclaration,
   Identifier,
@@ -22,7 +21,6 @@ export interface TransformHelperNames {
   readonly dynamicImport: string;
   readonly importStatic: string;
   readonly slots: string;
-  readonly rebuildExports: string;
   readonly importMeta: string;
   readonly importMetaUrl: string;
   readonly metaDirname: string;
@@ -89,6 +87,9 @@ export interface EsmDeclarationPlan {
 
 type AllocateGeneratedName = (base: string) => string;
 
+/** For an export that declares nothing: the linker or `instantiationBody` has defined it. */
+const LINKED = ';';
+
 /** Defines the export `name` as a read of `value`, both expressions: no frame of a stack ({@link EXPORT_READ}). */
 const defineExport = (helpers: TransformHelperNames, name: string, value: string): string =>
   `${helpers.runtimeObject}.defineProperty(${helpers.slots}, ${name}, { configurable: true, enumerable: true, get: { "${EXPORT_READ}": () => ${value} }["${EXPORT_READ}"] });`;
@@ -140,13 +141,9 @@ export function planEsmDeclarations(
     if (node.type === 'ExportNamedDeclaration') {
       const sourceLit = node.source ? literalString(node.source.value) : null;
       collectNamedExportLinks(node, sourceLit, explicitExportNames, localExports, namedReexports);
-      if (sourceLit !== null) {
-        const ns = allocateName(`__m${importCounter++}`);
-        handleReExportNamed(node, ns, edits, sourceLit, helpers);
-        staticImports.add(sourceLit);
-      } else {
-        handleExportNamed(node, edits, importedBindings, helpers);
-      }
+      if (sourceLit !== null) staticImports.add(sourceLit);
+      if (node.declaration) exportAround(node, node.declaration, edits, '', ';');
+      else edits.push({ start: node.start, end: node.end, text: LINKED });
       continue;
     }
 
@@ -169,9 +166,8 @@ export function planEsmDeclarations(
     }
 
     if (node.type === 'ExportAllDeclaration') {
-      const ns = allocateName(`__m${importCounter++}`);
       const sourceLit = literalString(node.source.value);
-      handleExportAll(node, ns, edits, sourceLit, helpers);
+      edits.push({ start: node.start, end: node.end, text: LINKED });
       staticImports.add(sourceLit);
       if (node.exported) {
         const exported = exportName(node.exported);
@@ -183,6 +179,7 @@ export function planEsmDeclarations(
     }
   }
 
+  const linkedImports = new Set(linkedImportBindings.map((imported) => imported.local));
   const instantiationBody = [
     ...instantiationImports,
     ...anonymousDefault.map(
@@ -190,11 +187,7 @@ export function planEsmDeclarations(
         `${helpers.runtimeObject}.defineProperty(${name}, "name", { __proto__: null, value: "default" });`,
     ),
     ...localExports
-      .filter(
-        (binding) =>
-          binding.local !== '*default*' &&
-          !linkedImportBindings.some((imported) => imported.local === binding.local),
-      )
+      .filter((binding) => binding.local !== '*default*' && !linkedImports.has(binding.local))
       .map((binding) => defineExport(helpers, stringLiteral(binding.exported), binding.local)),
   ].join(' ');
 
@@ -318,7 +311,10 @@ function programHasTopLevelAwait(program: Program): boolean {
       found = true;
       return;
     }
-    if (node.type === 'ForOfStatement' && node.await === true) {
+    if (
+      (node.type === 'ForOfStatement' && node.await === true) ||
+      (node.type === 'VariableDeclaration' && node.kind === 'await using')
+    ) {
       found = true;
       return;
     }
@@ -447,52 +443,6 @@ function handleImportDeclaration(
   edits.push({ start: node.start, end: node.end, text: ';' });
 }
 
-function handleReExportNamed(
-  node: ExportNamedDeclaration,
-  ns: string,
-  edits: EsmEdit[],
-  sourceLit: string,
-  helpers: TransformHelperNames,
-): void {
-  const lines: string[] = [`{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)});`];
-  for (const specifier of node.specifiers) {
-    const exported = exportName(specifier.exported);
-    const local = exportName(specifier.local);
-    lines.push(defineExport(helpers, stringLiteral(exported), `${ns}[${stringLiteral(local)}]`));
-  }
-  lines.push(`${helpers.rebuildExports}(); }`);
-  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
-}
-
-function handleExportNamed(
-  node: ExportNamedDeclaration,
-  edits: EsmEdit[],
-  imports: Map<string, EsmImportBinding>,
-  helpers: TransformHelperNames,
-): void {
-  if (node.declaration) {
-    const declaration = node.declaration;
-    const trailing: string[] = [];
-    for (const name of collectDeclarationNames(declaration)) {
-      trailing.push(defineExport(helpers, stringLiteral(name), name));
-    }
-    trailing.push(`${helpers.rebuildExports}();`);
-    exportAround(node, declaration, edits, '', `;${trailing.join(' ')}`);
-    return;
-  }
-
-  const lines: string[] = [];
-  for (const specifier of node.specifiers) {
-    const exported = exportName(specifier.exported);
-    const local = exportName(specifier.local);
-    const imported = imports.get(local);
-    const reference = imported ? renderImportBinding(imported) : local;
-    lines.push(defineExport(helpers, stringLiteral(exported), reference));
-  }
-  lines.push(`${helpers.rebuildExports}();`);
-  edits.push({ start: node.start, end: node.end, text: lines.join(' ') });
-}
-
 function handleExportDefault(
   node: ExportDefaultDeclaration,
   edits: EsmEdit[],
@@ -506,13 +456,8 @@ function handleExportDefault(
       ? (declaration.id?.name ?? anonymousName)
       : undefined;
   if (name !== undefined) {
-    exportAround(
-      node,
-      declaration,
-      edits,
-      '',
-      `;${helpers.slots}.default = ${name}; ${helpers.rebuildExports}();`,
-    );
+    // `instantiationBody` has defined the export as a read of `name`.
+    exportAround(node, declaration, edits, '', ';');
     if (name !== anonymousName || declaration.type !== 'FunctionDeclaration') return;
     // The name after `async`, `function`, `*`.
     let end = declaration.start;
@@ -531,7 +476,7 @@ function handleExportDefault(
     declaration,
     edits,
     `${helpers.slots}.default = (${named ? '{ default: (' : ''}`,
-    `${named ? ') }).default' : ')'}; ${helpers.rebuildExports}();`,
+    `${named ? ') }).default' : ')'};`,
   );
 }
 
@@ -549,23 +494,6 @@ function exportAround(
   edits.push({ start: node.start, end: declaration.start, text: '' });
   edits.push({ start: declaration.start, end: declaration.end, open, close });
   if (declaration.end < node.end) edits.push({ start: declaration.end, end: node.end, text: '' });
-}
-
-function handleExportAll(
-  node: ExportAllDeclaration,
-  ns: string,
-  edits: EsmEdit[],
-  sourceLit: string,
-  helpers: TransformHelperNames,
-): void {
-  if (node.exported) {
-    const exportedName = exportName(node.exported);
-    const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); ${defineExport(helpers, stringLiteral(exportedName), ns)} ${helpers.rebuildExports}(); }`;
-    edits.push({ start: node.start, end: node.end, text });
-    return;
-  }
-  const text = `{ const ${ns} = ${helpers.importStatic}(${stringLiteral(sourceLit)}); for (const __k of ${helpers.runtimeObject}.keys(${ns})) if (__k !== 'default' && !${helpers.runtimeObject}.prototype.hasOwnProperty.call(${helpers.slots}, __k)) ${defineExport(helpers, '__k', `${ns}[__k]`)} ${helpers.rebuildExports}(); }`;
-  edits.push({ start: node.start, end: node.end, text });
 }
 
 function collectDeclarationNames(declaration: Node): string[] {

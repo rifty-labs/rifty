@@ -10,9 +10,9 @@ import {
   AMBIGUOUS_EXPORT,
   type EsmJob,
   type EsmLoaderDeps,
-  type PreparedDependency,
   UNINITIALIZED_EXPORT,
 } from './esm-job-types.ts';
+import { type ExportBinding, LinkedExportGraph, type Request } from './linked-exports.ts';
 import { moduleUrl } from './module-url.ts';
 import { type ResolvedModule, isTypeScriptFile, moduleKey } from './resolved-module-read.ts';
 
@@ -30,32 +30,16 @@ export function predeclareLinkedExports(job: EsmJob): void {
   }
 }
 
-function linkedDependencyJob(
-  job: EsmJob,
-  specifier: string,
-  deps: EsmLoaderDeps,
-): EsmJob | undefined {
-  const dependency = job.prepared?.dependencies.find(
-    (candidate) => candidate.specifier === specifier,
-  );
-  if (!dependency || dependency.resolved.kind !== 'esm') return undefined;
-  const record = deps.registry.get(moduleKey(dependency.resolved));
-  return record ? currentJob(record, deps) : undefined;
-}
-
-function preparedDependency(job: EsmJob, specifier: string): PreparedDependency | undefined {
-  return job.prepared?.dependencies.find((candidate) => candidate.specifier === specifier);
-}
-
-/** The graph in source order; `onCjs` gets each CommonJS file as the walk meets it. */
+/** The graph in source order; `onCjs` gets each CommonJS file as the walk meets it, `past`: nothing to do from there on. */
 export function collectLinkedJobs(
   job: EsmJob,
   deps: EsmLoaderDeps,
   seen: Set<EsmJob>,
   out: EsmJob[],
   onCjs?: (file: ResolvedModule) => void,
+  past?: (job: EsmJob) => boolean,
 ): void {
-  if (seen.has(job)) return;
+  if (seen.has(job) || past?.(job)) return;
   seen.add(job);
   out.push(job);
   for (const dependency of job.prepared?.dependencies ?? []) {
@@ -63,117 +47,29 @@ export function collectLinkedJobs(
     if (dependency.resolved.kind !== 'esm') continue;
     const record = deps.registry.get(moduleKey(dependency.resolved));
     const child = record ? currentJob(record, deps) : undefined;
-    if (child) collectLinkedJobs(child, deps, seen, out, onCjs);
+    if (child) collectLinkedJobs(child, deps, seen, out, onCjs, past);
   }
-}
-
-type LinkedExportResolution = string | typeof AMBIGUOUS_EXPORT | null;
-
-function resolveNonEsmExport(
-  job: EsmJob,
-  specifier: string,
-  name: string,
-  deps: EsmLoaderDeps,
-): LinkedExportResolution {
-  const dependency = preparedDependency(job, specifier);
-  if (!dependency || dependency.resolved.kind === 'esm') return null;
-  const key = moduleKey(dependency.resolved);
-  if (name === WHOLE_NAMESPACE) return `namespace:${key}`;
-  if (name === 'default') return `non-esm:${key}:default`;
-  const names = deps.staticImportNames(dependency.resolved);
-  return names.has(name) ? `non-esm:${key}:${name}` : null;
-}
-
-function primeNonEsmNamespace(
-  job: EsmJob,
-  specifier: string,
-  deps: EsmLoaderDeps,
-): Record<string, unknown> | undefined {
-  const dependency = preparedDependency(job, specifier);
-  if (!dependency || dependency.resolved.kind === 'esm') return undefined;
-  return deps.primeSyncImport(dependency.resolved);
-}
-
-function resolveLinkedExport(
-  job: EsmJob,
-  name: string,
-  deps: EsmLoaderDeps,
-  resolving: Set<string>,
-): LinkedExportResolution {
-  const key = `${job.record.id}\0${name}`;
-  if (resolving.has(key)) return null;
-  const nextResolving = new Set(resolving).add(key);
-  const linked = job.prepared?.transformed.linkedExports;
-  if (!linked) return null;
-
-  const local = linked.localExports.find((candidate) => candidate.exported === name);
-  if (local) {
-    const imported = linked.importBindings.find((candidate) => candidate.local === local.local);
-    if (!imported) return `local:${job.record.id}:${local.local}`;
-    const child = linkedDependencyJob(job, imported.specifier, deps);
-    if (!child) return resolveNonEsmExport(job, imported.specifier, imported.imported, deps);
-    return imported.imported === WHOLE_NAMESPACE
-      ? `namespace:${child.record.id}`
-      : resolveLinkedExport(child, imported.imported, deps, nextResolving);
-  }
-
-  const named = linked.namedReexports.find((candidate) => candidate.exported === name);
-  if (named) {
-    const child = linkedDependencyJob(job, named.specifier, deps);
-    return child
-      ? resolveLinkedExport(child, named.imported, deps, nextResolving)
-      : resolveNonEsmExport(job, named.specifier, named.imported, deps);
-  }
-
-  const namespace = linked.namespaceReexports.find((candidate) => candidate.exported === name);
-  if (namespace) {
-    const child = linkedDependencyJob(job, namespace.specifier, deps);
-    return child
-      ? `namespace:${child.record.id}`
-      : resolveNonEsmExport(job, namespace.specifier, WHOLE_NAMESPACE, deps);
-  }
-
-  if (linked.explicitNames.has(name) || name === 'default') return null;
-  let starResolution: LinkedExportResolution = null;
-  for (const specifier of linked.starSpecifiers) {
-    const child = linkedDependencyJob(job, specifier, deps);
-    const resolution = child
-      ? resolveLinkedExport(child, name, deps, nextResolving)
-      : resolveNonEsmExport(job, specifier, name, deps);
-    if (resolution === AMBIGUOUS_EXPORT) return AMBIGUOUS_EXPORT;
-    if (resolution === null) continue;
-    if (starResolution === null) starResolution = resolution;
-    else if (starResolution !== resolution) return AMBIGUOUS_EXPORT;
-  }
-  return starResolution;
-}
-
-function resolveAsked(
-  job: EsmJob,
-  { specifier, imported }: Asked,
-  deps: EsmLoaderDeps,
-): LinkedExportResolution {
-  const child = linkedDependencyJob(job, specifier, deps);
-  return child
-    ? resolveLinkedExport(child, imported, deps, new Set())
-    : resolveNonEsmExport(job, specifier, imported, deps);
 }
 
 /** Every name a module asks of another, its dependencies' first: whose failure V8 tells. */
-function checkNames(job: EsmJob, root: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJob>): void {
-  if (seen.has(job)) return;
-  seen.add(job);
+function checkNames(
+  job: EsmJob,
+  root: EsmJob,
+  graph: LinkedExportGraph,
+  unchecked: Set<EsmJob>,
+): void {
+  if (!unchecked.delete(job)) return;
   const { prepared } = job;
   if (!prepared) return;
   for (const { specifier } of prepared.dependencies) {
-    const child = linkedDependencyJob(job, specifier, deps);
-    if (child) checkNames(child, root, deps, seen);
+    const child = graph.dependency(job, specifier)?.job;
+    if (child) checkNames(child, root, graph, unchecked);
   }
-  const missing = (each: Asked): boolean => {
-    const resolution = resolveAsked(job, each, deps);
+  const { importBindings, namedReexports } = prepared.transformed.linkedExports;
+  const missing = (request: Request): boolean => {
+    const resolution = graph.resolveRequest(job, request);
     return resolution === null || resolution === AMBIGUOUS_EXPORT;
   };
-  const { importBindings, namedReexports } = prepared.transformed.linkedExports;
   let first: Asked | undefined;
   // V8 keeps a module's imports by their local names.
   for (const each of importBindings) {
@@ -183,8 +79,8 @@ function checkNames(job: EsmJob, root: EsmJob, deps: EsmLoaderDeps, seen: Set<Es
   first ??= namedReexports.find(missing);
   if (!first) return;
   const { error, place, finish } = missingExportError(job, first, root, {
-    childOf: (from, specifier) => linkedDependencyJob(from, specifier, deps),
-    isAmbiguous: (from, asked) => resolveAsked(from, asked, deps) === AMBIGUOUS_EXPORT,
+    childOf: (from, specifier) => graph.dependency(from, specifier)?.job,
+    isAmbiguous: (from, asked) => graph.resolveRequest(from, asked) === AMBIGUOUS_EXPORT,
     moduleUrl,
     magicComment,
     getSourceMapsSupport,
@@ -211,135 +107,61 @@ export function finishLinkError(error: unknown): void {
   (apply(get, unfinished, [error]) as Finish | undefined)?.(finishLinkError);
 }
 
-function linkedExportCandidates(jobs: readonly EsmJob[], deps: EsmLoaderDeps) {
-  const candidates = new Map<EsmJob, Set<string>>();
-  for (const job of jobs) {
-    candidates.set(job, new Set(job.prepared?.transformed.linkedExports.explicitNames ?? []));
+/** How an export reads what its name stands for; none: nothing is loaded there. */
+function bindingReader(
+  { job, name, specifier }: ExportBinding,
+  graph: LinkedExportGraph,
+  deps: EsmLoaderDeps,
+): (() => unknown) | undefined {
+  let namespaceOf = () => job.record.exports;
+  if (specifier !== undefined) {
+    const resolved = graph.dependency(job, specifier)?.resolved;
+    if (!resolved) return undefined;
+    const primed = deps.primeSyncImport(resolved);
+    // A file that ran again while it loaded has another by the time its importer runs; one reset since, by now.
+    namespaceOf = job.importNamespaces
+      ? () => primed
+      : () => job.importNamespaces?.get(specifier) ?? primed;
   }
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const job of jobs) {
-      const own = candidates.get(job);
-      const linked = job.prepared?.transformed.linkedExports;
-      if (!own || !linked) continue;
-      for (const specifier of linked.starSpecifiers) {
-        const child = linkedDependencyJob(job, specifier, deps);
-        let childNames: ReadonlySet<string> | undefined = child ? candidates.get(child) : undefined;
-        if (!childNames) {
-          const dependency = preparedDependency(job, specifier);
-          if (!dependency || dependency.resolved.kind === 'esm') continue;
-          childNames = deps.staticImportNames(dependency.resolved);
-        }
-        for (const name of childNames) {
-          if (name === 'default' || own.has(name)) continue;
-          own.add(name);
-          changed = true;
-        }
-      }
-    }
-  }
-  return candidates;
+  return name === WHOLE_NAMESPACE ? namespaceOf : () => namespaceOf()[name];
 }
 
 /** Resolve and publish the complete export-name graph before any body executes. */
 export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
+  const graph = new LinkedExportGraph(deps);
   const jobs: EsmJob[] = [];
   // As Node's link: names in a cycle of re-exports depend on the file read first.
   const read = new Set<string>();
-  collectLinkedJobs(root, deps, new Set(), jobs, (file) => {
+  const onCjs = (file: ResolvedModule) => {
     const key = moduleKey(file);
     if (read.has(key)) return;
     read.add(key);
     deps.staticImportNames(file);
-  });
-  const candidates = linkedExportCandidates(jobs, deps);
+  };
+  collectLinkedJobs(root, deps, new Set(), jobs, onCjs, (job) => graph.isLinked(job));
 
   for (const job of jobs) predeclareLinkedExports(job);
-  checkNames(root, root, deps, new Set());
+  checkNames(root, root, graph, new Set(jobs));
 
   for (const job of jobs) {
     const linked = job.prepared?.transformed.linkedExports;
     if (!linked) continue;
-
-    for (const local of linked.localExports) {
-      const imported = linked.importBindings.find((candidate) => candidate.local === local.local);
-      if (!imported) continue;
-      const child = linkedDependencyJob(job, imported.specifier, deps);
-      const nonEsmNamespace = child
-        ? undefined
-        : primeNonEsmNamespace(job, imported.specifier, deps);
-      if (!child && !nonEsmNamespace) continue;
-      Object.defineProperty(job.record.slots, local.exported, {
-        configurable: true,
-        enumerable: true,
-        get: () =>
-          imported.imported === WHOLE_NAMESPACE
-            ? (child?.record.exports ?? nonEsmNamespace)
-            : (child?.record.exports ?? nonEsmNamespace)?.[imported.imported],
-      });
-    }
-
-    for (const reexport of linked.namedReexports) {
-      const child = linkedDependencyJob(job, reexport.specifier, deps);
-      const nonEsmNamespace = child
-        ? undefined
-        : primeNonEsmNamespace(job, reexport.specifier, deps);
-      if (!child && !nonEsmNamespace) continue;
-      Object.defineProperty(job.record.slots, reexport.exported, {
-        configurable: true,
-        enumerable: true,
-        get: () => (child?.record.exports ?? nonEsmNamespace)?.[reexport.imported],
-      });
-    }
-
-    for (const reexport of linked.namespaceReexports) {
-      const child = linkedDependencyJob(job, reexport.specifier, deps);
-      const nonEsmNamespace = child
-        ? undefined
-        : primeNonEsmNamespace(job, reexport.specifier, deps);
-      if (!child && !nonEsmNamespace) continue;
-      Object.defineProperty(job.record.slots, reexport.exported, {
-        configurable: true,
-        enumerable: true,
-        get: () => child?.record.exports ?? nonEsmNamespace,
-      });
-    }
-
-    for (const name of candidates.get(job) ?? []) {
-      if (linked.explicitNames.has(name)) continue;
-      const resolution = resolveLinkedExport(job, name, deps, new Set());
-      if (resolution === null) continue;
-      Reflect.deleteProperty(job.record.slots, name);
+    for (const [name, resolution] of graph.tableOf(job)) {
       if (resolution === AMBIGUOUS_EXPORT) {
+        Reflect.deleteProperty(job.record.slots, name);
         Object.defineProperty(job.record.slots, name, {
           value: AMBIGUOUS_EXPORT,
           configurable: true,
         });
         continue;
       }
-      const source = linked.starSpecifiers
-        .map((specifier) => linkedDependencyJob(job, specifier, deps))
-        .find((child) => child && resolveLinkedExport(child, name, deps, new Set()) === resolution);
-      if (source) {
-        Object.defineProperty(job.record.slots, name, {
-          configurable: true,
-          enumerable: true,
-          get: () => source.record.exports[name],
-        });
+      // The module's own: its body writes the slot.
+      if (resolution.job === job && resolution.specifier === undefined && resolution.name === name)
         continue;
-      }
-      const nonEsmSpecifier = linked.starSpecifiers.find(
-        (specifier) => resolveNonEsmExport(job, specifier, name, deps) === resolution,
-      );
-      if (!nonEsmSpecifier) continue;
-      const namespace = primeNonEsmNamespace(job, nonEsmSpecifier, deps);
-      if (!namespace) continue;
-      Object.defineProperty(job.record.slots, name, {
-        configurable: true,
-        enumerable: true,
-        get: () => namespace[name],
-      });
+      const get = bindingReader(resolution, graph, deps);
+      if (!get) continue;
+      Reflect.deleteProperty(job.record.slots, name);
+      Object.defineProperty(job.record.slots, name, { configurable: true, enumerable: true, get });
     }
     rebuildExports(job.record);
   }

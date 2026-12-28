@@ -4,7 +4,7 @@
  * A client that leaves while its realm lives says so in a frame.
  */
 import { deferTask } from '@riftydev/io';
-import { hasPortTable, portOwner } from '@riftydev/io/internal/primitives';
+import { hasPortTable, portBind } from '@riftydev/io/internal/primitives';
 
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
 const PORT_LOCK_PREFIX = 'rifty:port:';
@@ -70,9 +70,14 @@ export function holdChannel(name: string): () => void {
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void locks?.request(name, () => released);
-  return release;
+  const over = locks?.request(name, () => released).then(() => void (over && leaving.delete(over)));
+  return () => {
+    release();
+    if (over) leaving.add(over);
+  };
 }
+/** Of the channels given up, and not yet gone: a client of this realm would find them held. */
+const leaving = new Set<Promise<void>>();
 
 /** Whether a realm answers on the channel `name`. No `query()`: Node 24.16's tells of its own thread alone. */
 export async function channelHeld(name: string): Promise<boolean> {
@@ -115,7 +120,8 @@ export function holdPort(port: number): () => void {
  * the lock says that there is one.
  */
 export async function portHolder(port: number, table: boolean): Promise<number> {
-  if (table) return portOwner(port);
+  if (table) return portBind(port);
+  await Promise.all(leaving);
   return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
 }
 
