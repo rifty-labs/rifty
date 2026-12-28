@@ -417,6 +417,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       cpuUsage,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
+      title: NODE_PROCESS_IDENTITY.title,
       execPath: NODE_PROCESS_IDENTITY.execPath,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },

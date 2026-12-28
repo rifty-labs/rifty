@@ -51,8 +51,9 @@ const NODE_PROCESS_RELEASE_IDENTITY = Object.freeze({
 } as const);
 
 export const NODE_PROCESS_IDENTITY = Object.freeze({
-  argv0: 'rifty',
-  execPath: '/usr/local/bin/rifty',
+  // The program is Node's by name and place; `platform`, `arch` and `versions.rifty` say it is rifty.
+  argv0: 'node',
+  execPath: '/usr/local/bin/node',
   platform: 'rifty',
   arch: 'wasm32',
   version: `v${NODE_VERSION}`,
@@ -66,5 +67,5 @@ export const NODE_PROCESS_IDENTITY = Object.freeze({
     rifty: '0.0.0',
   }),
   release: NODE_PROCESS_RELEASE_IDENTITY,
-  title: 'rifty',
+  title: 'node',
 } as const);

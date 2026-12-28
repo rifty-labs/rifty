@@ -25,6 +25,33 @@ process.on('exit', () => console.log('held by the child:', Date.now() - started 
 `,
 };
 
+/** A file whose `#!` names `process.execPath`: an install script writes one for its own Node. */
+const execPathLine: ParityCase = {
+  code: `
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const source = fs.readFileSync(__filename, 'utf8');
+if (process.argv[2] === undefined) {
+  fs.writeFileSync('line-of-node.cjs', '#!' + process.execPath + '\\n' + source, { mode: 0o755 });
+  const run = (start) => new Promise((resolve) => {
+    let out = '';
+    const child = start().on('error', (e) => { out += e.code; });
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('close', (code) => { console.log(code, out); resolve(); });
+  });
+  (async () => {
+    await run(() => cp.spawn('./line-of-node.cjs', ['spawn']));
+    await run(() => cp.execFile('./line-of-node.cjs', ['execFile']));
+    await run(() => cp.exec('./line-of-node.cjs exec'));
+    await run(() => cp.spawn(process.execPath, ['line-of-node.cjs', 'path']));
+  })();
+} else {
+  const names = [process.argv0, process.title, process.execPath, process.argv[0]];
+  console.log(...names.map((name) => require('node:path').basename(name)), process.argv[2]);
+}
+`,
+};
+
 const CASES: Record<string, ParityCase> = {
   'send-forms.cjs': sendForms,
   'channel-ref.cjs': channelRef,
@@ -36,6 +63,7 @@ const CASES: Record<string, ParityCase> = {
   'fork-overloads.cjs': forkOverloads,
   'exec-file.cjs': execFile,
   'unref-lets-go.cjs': unrefLetsGo,
+  'exec-path-line.cjs': execPathLine,
   'builtin-module.cjs': builtinModule,
   'auto-select-family.cjs': autoSelectFamily,
   'tls-classes.cjs': tlsClasses,
