@@ -258,6 +258,8 @@ export interface DiffHunk {
 export interface DiffEntry {
   filepath: string;
   change: DiffChange;
+  /** The sole blob of an addition or deletion. */
+  file?: { oid: string; noFinalLF: boolean };
   /** Six digits; none on a side the file is not on. */
   oldMode?: string;
   newMode?: string;
@@ -270,13 +272,16 @@ export interface DiffEntry {
   sizes?: [before: number, after: number];
 }
 
+export type DiffPaths = string[] | ((path: string) => boolean);
+
 /** Which trees `diff()` compares. */
-export type DiffInput =
-  | { kind: 'unstaged'; pathspecs?: string[] }
-  | { kind: 'staged'; ref?: string; pathspecs?: string[] }
-  | { kind: 'head-workdir'; pathspecs?: string[] }
-  | { kind: 'ref-workdir'; ref: string; pathspecs?: string[] }
-  | { kind: 'refs'; oldRef: string; newRef: string; pathspecs?: string[] };
+export type DiffInput = (
+  | { kind: 'unstaged' }
+  | { kind: 'staged'; ref?: string }
+  | { kind: 'head-workdir' }
+  | { kind: 'ref-workdir'; ref: string }
+  | { kind: 'refs'; oldRef: string; newRef: string }
+) & { pathspecs?: DiffPaths };
 
 /** Reset modes with real git's index/worktree semantics. */
 export type ResetMode = 'soft' | 'mixed' | 'hard';

@@ -28,10 +28,14 @@ test('no-COI Git stages tracked edits under an ignored directory', async ({ page
       await sandbox.fs.writeFile('/repo/src/a', 'two');
       await sandbox.fs.writeFile('/repo/src/other', 'ignored');
       await run('git add .');
-      return { coi: crossOriginIsolated, status: await run('git status --porcelain') };
+      const status = await run('git status --porcelain');
+      const listed = await run(
+        "git ls-files -t --cached --others --exclude-standard -- ':(glob)**/a'",
+      );
+      return { coi: crossOriginIsolated, status, listed };
     } finally {
       sandbox.dispose();
     }
   }, root);
-  expect(result).toEqual({ coi: false, status: 'A  .gitignore\nA  src/a\n' });
+  expect(result).toEqual({ coi: false, listed: 'H src/a\n', status: 'A  .gitignore\nA  src/a\n' });
 });

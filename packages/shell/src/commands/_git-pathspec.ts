@@ -1,6 +1,7 @@
 /** Paths that git may read as patterns. */
-import type { BracketPath, makeGit } from '@riftydev/git';
+import { type BracketPath, type makeGit, pathspecMatch, readPathPattern } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import { normalizePath } from '@riftydev/vfs/internal';
 import type { PathspecMapper } from './_git-checkout.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { hasGlobMeta, patternSource } from './_glob.ts';
@@ -81,4 +82,63 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
   const { level, name } = bracketsOf(typed, mapPathspec, 'log');
   const source = patternSource(name, { path: true, git: true });
   return { path, level, pattern: new RegExp(`^${source}$`, 'u') };
+}
+
+/** Git applies exclusions to the union of the other paths. An exclusion alone
+ * starts with the command's default scope: cwd for ls-files, repo for diff and status. */
+export function readPaths(verb: string, typed: readonly string[], map: PathspecMapper) {
+  const include: ((file: string) => boolean)[] = [];
+  const exclude: typeof include = [];
+  const paths: string[] = [];
+  for (const operand of typed) {
+    let raw = operand;
+    let top = false;
+    let glob = false;
+    let negative = false;
+    if (raw.startsWith(':')) {
+      const long = /^:\(([^)]*)\)/.exec(raw);
+      if (long) {
+        for (const magic of (long[1] ?? '').split(',')) {
+          if (magic === 'glob') glob = true;
+          else if (magic === 'exclude') negative = true;
+          else if (magic === 'top') top = true;
+          else if (magic)
+            throw new NotImplementedError(`git.${verb}.pathspec.${magic.split(':')[0]}`);
+        }
+        raw = raw.slice(long[0].length);
+      } else {
+        const short = /^:([/!^]*):?/.exec(raw);
+        const flags = short?.[1] ?? '';
+        top = flags.includes('/');
+        negative = /[!^]/.test(flags);
+        if (raw.startsWith(':(')) throw new NotImplementedError(`git.${verb}.pathspec.magic`);
+        raw = raw.slice(short?.[0].length);
+      }
+      raw ||= '.';
+    }
+    const path = top ? raw : map(raw);
+    paths.push(path);
+    const suffix = normalizePath(raw)
+      .replace(/^(\.\.\/)+/, '')
+      .replace(/^\//, '');
+    const prefix =
+      top || raw.startsWith('/')
+        ? ''
+        : path.slice(0, Math.max(0, path.replace(/\/$/, '').length - suffix.length));
+    (negative ? exclude : include).push(readPathPattern(path, prefix, glob));
+  }
+  const scope = verb === 'ls-files' ? map('.') : '.';
+  const matches = (file: string) =>
+    (include.length ? include.some((t) => t(file)) : pathspecMatch(file, scope)) &&
+    !exclude.some((t) => t(file));
+  return { matches, paths };
+}
+
+/** `path` as seen from the directory `from`, both from the root of the repository. */
+export function relative(from: string, path: string): string {
+  if (from === '.') return path;
+  const [here, there] = [from.split('/'), path.split('/')];
+  let same = 0;
+  while (same < here.length && here[same] === there[same]) same++;
+  return '../'.repeat(here.length - same) + there.slice(same).join('/') || './';
 }

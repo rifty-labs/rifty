@@ -23,18 +23,21 @@ export async function changedFiles(
   { fs, dir, cache }: { fs: GitFs; dir: string; cache: object },
   from: string | undefined,
   to: string,
-  paths: readonly (string | BracketPath)[],
+  paths: readonly (string | BracketPath)[] | ((path: string) => boolean),
   counted: boolean,
 ): Promise<FileStat[]> {
   // Wrapped once: isomorphic-git would do it for every object.
   const repo = { fs: new FileSystem(fs) as unknown as GitFs, dir, cache };
-  const under = paths.map(pathOf);
-  const takes = (file: string): boolean =>
-    under.length === 0 ||
-    under.some(({ names, directory }) => {
-      const path = names.join('/');
-      return path === '' || (file === path && !directory) || file.startsWith(`${path}/`);
-    });
+  const under = typeof paths === 'function' ? [] : paths.map(pathOf);
+  const takes =
+    typeof paths === 'function'
+      ? paths
+      : (file: string): boolean =>
+          under.length === 0 ||
+          under.some(({ names, directory }) => {
+            const path = names.join('/');
+            return path === '' || (file === path && !directory) || file.startsWith(`${path}/`);
+          });
   const tree = async (at: string): Promise<string> =>
     (await git.readCommit({ ...repo, oid: at })).commit.tree;
   const list = async (at: Leaf | undefined): Promise<Map<string, TreeEntry>> => {

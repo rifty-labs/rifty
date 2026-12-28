@@ -51,7 +51,7 @@ export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
 export type { ShortId } from './short-ids.ts';
-export { pathspecMatch } from './pathspec.ts';
+export { pathspecMatch, readPathPattern } from './pathspec.ts';
 export {
   isGitStatusMatrixCode,
   isGitPorcelainXY,
@@ -79,6 +79,7 @@ export type {
   DiffEntry,
   DiffHunk,
   DiffInput,
+  DiffPaths,
   FetchArgs,
   GitAuthProvider,
   GitIdentity,
@@ -108,3 +109,4 @@ export type {
   UnsupportedStatusEntry,
 } from './types.ts';
 export { EMPTY_TREE } from './merge.ts';
+export type { ListInput, ListedFile } from './ls-files.ts';

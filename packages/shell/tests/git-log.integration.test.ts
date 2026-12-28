@@ -924,18 +924,17 @@ describe('git log beside git', () => {
     ]);
   });
 
-  it('a pattern is refused by name in git diff', async () => {
+  it('git diff takes patterns, including exclusions', async () => {
     const lines = [
       ['--', '*.ts'],
       ['HEAD', '--', 'd/*'],
       ['HEAD~1', '--', ':!d'],
     ];
-    const { rifty } = await session(
+    const { git, rifty } = await session(
       same,
       lines.map((words) => ['diff', '--name-only', ...words]),
     );
-    const err = expect.stringContaining('git.diff.glob-pathspec');
-    expect(rifty.said).toMatchObject(lines.map(() => ({ code: 128, err })));
+    expect(rifty).toEqual(git);
   });
 
   it('a pack index of version 1 is refused by name', async () => {

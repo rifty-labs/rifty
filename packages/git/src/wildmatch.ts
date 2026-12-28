@@ -33,16 +33,19 @@ function addRange(set: Uint8Array, first: number, last: number): void {
 }
 
 const oneOf =
-  (members: Uint8Array, negated: boolean): Piece =>
+  (members: Uint8Array, negated: boolean, pathname = true): Piece =>
   (text, ends) =>
     ends
       .filter(
         (at) =>
-          at < text.length && text[at] !== '/' && has(members, text.charCodeAt(at)) !== negated,
+          at < text.length &&
+          (!pathname || text[at] !== '/') &&
+          has(members, text.charCodeAt(at)) !== negated,
       )
       .map((at) => at + 1);
 
 const anyByte = oneOf(emptySet(), true);
+const includingSlash = oneOf(emptySet(), true, false);
 
 const withinName: Piece = (text, ends) => {
   const reached: number[] = [];
@@ -116,7 +119,7 @@ function readSet(
 const TOKEN = /(\*+)|(\?)|\[([!^]?)|\\(.)|([^*?[\\]+)/sy;
 
 /** Undefined: it can match nothing. */
-export function readPattern(pattern: string, fold: boolean): Piece[] | undefined {
+export function readPattern(pattern: string, fold: boolean, pathname = true): Piece[] | undefined {
   const pieces: Piece[] = [];
   let next = 0;
   while (next < pattern.length) {
@@ -128,10 +131,10 @@ export function readPattern(pattern: string, fold: boolean): Piece[] | undefined
     const [, stars, question, setSign, escaped, text] = token;
     if (text) pieces.push(literal(fold ? lowerAscii(text) : text));
     else if (escaped) pieces.push(literal(escaped));
-    else if (question) pieces.push(anyByte);
+    else if (question) pieces.push(pathname ? anyByte : includingSlash);
     else if (stars) {
-      const deep = stars.length > 1 && nameStarts;
-      let span = withinName;
+      const deep = pathname && stars.length > 1 && nameStarts;
+      let span = pathname ? withinName : anything;
       if (deep && pattern[next] === '/') {
         span = wholeDirectories;
         next++;
@@ -142,7 +145,7 @@ export function readPattern(pattern: string, fold: boolean): Piece[] | undefined
     } else {
       const set = readSet(pattern, next, fold);
       if (!set) return undefined;
-      pieces.push(oneOf(set.members, setSign !== ''));
+      pieces.push(oneOf(set.members, setSign !== '', pathname));
       next = set.next;
     }
   }

@@ -3,6 +3,7 @@ import { lineDiff } from './line-diff.ts';
 import type { DiffEntry, DiffHunk } from './types.ts';
 
 export interface DiffSide {
+  readonly oid: string;
   readonly bytes: Uint8Array;
   readonly mode: number;
 }
@@ -10,7 +11,11 @@ const modeText = ({ mode }: DiffSide): string => mode.toString(8).padStart(6, '0
 
 /** One file of a diff; undefined: the side has no such file. */
 export function diffEntry(filepath: string, before?: DiffSide, after?: DiffSide): DiffEntry {
+  const sole = before && after ? undefined : (before ?? after);
   const file = {
+    ...(sole && {
+      file: { oid: sole.oid, noFinalLF: sole.bytes.length > 0 && sole.bytes.at(-1) !== 10 },
+    }),
     filepath,
     change: !before ? 'add' : !after ? 'delete' : 'modify',
     ...(before && { oldMode: modeText(before) }),

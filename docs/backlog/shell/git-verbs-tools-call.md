@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: "git answers the verbs and flags simple-git and lint-staged call"
 created: 2026-12-23
-why: some answers are wrong with status 0, and a tool trusts them; `ls-files`, `rev-list` and others are missing
+why: some answers are wrong with status 0, and a tool trusts them; `rev-list` and others are missing
 sources: [docs/backlog/shell/reference/child-git-npm-evidence.md]
 code: [packages/shell/src/commands/git.ts]
 ---
@@ -21,4 +21,5 @@ refuse it by name with 128.
 git is no file on `PATH`, so a tool that looks for the file first misses it: `npm version patch`
 bumps the version, commits nothing and warns `the git command was not found` (Workbench, 2026-12-23).
 
-`jest --watch` and `jest -o` (jest-changed-files 30.5.2) stop at `git ls-files --other --modified --exclude-standard -- .`.
+`jest -o` (jest-changed-files 30.5.2) runs in Workbench. `git ls-files --other --modified --exclude-standard -- .`
+also serves `--watch`. Watch reruns after an edit are a separate check.

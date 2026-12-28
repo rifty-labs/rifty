@@ -1,0 +1,330 @@
+import { mkdirSync } from 'node:fs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { vi } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import { Repo, base, session } from './_host-git.ts';
+
+beforeAll(() => {
+  mkdirSync(base);
+  const r = new Repo(base).git('init', '-b', 'main');
+  for (const name of [
+    'root.js',
+    'package.json',
+    'pkg/src/a.js',
+    'pkg/src/b.js',
+    'pkg/other.js',
+    'app/[slug]/page.tsx',
+    'app/s/page.tsx',
+    'app/[slug]/foo.js',
+    'app/s/bar.js',
+    'file[.js',
+    'pkg/é.txt',
+    'pkg/a b',
+    'pkg/tab\tfile',
+    'pkg/line\nfile',
+    'pkg/sub/deep/x.js',
+    'gone',
+    'lost',
+    'tool',
+    'file',
+  ]) {
+    r.write(name, 'initial\n');
+  }
+  r.write('.gitignore', 'node_modules/\n*.skip\n')
+    .link('root.js', 'link')
+    .git('add', '-A')
+    .git('commit', '-m', 'base');
+});
+const work = (r: Repo) =>
+  r
+    .write('root.js', 'staged\n')
+    .write('pkg/src/b.js', 'staged\n')
+    .write('app/[slug]/page.tsx', 'staged\n')
+    .write('app/s/page.tsx', 'staged\n')
+    .write('gone', 'staged\n')
+    .git('add', '-A')
+    .write('root.js', 'dirty\n')
+    .write('pkg/src/a.js', 'dirty\n')
+    .write('pkg/other.js', 'dirty\n')
+    .write('pkg/src/new.js', 'new')
+    .write('pkg/src/data.skip', 'skipped')
+    .write('outer.js', 'new')
+    .write('pkg/doc/other.txt', 'text')
+    .write('pkg/doc/deeper/x.js', 'x')
+    .write('node_modules/deep/package.json', 'ignored')
+    .write('pkg/package.json', '{}')
+    .write('pkg/.lintstagedrc.json', '{}')
+    .write('pkg/.gitignore', 'hidden/\n')
+    .write('pkg/hidden/package.json', 'skipped')
+    .write('.git/info/exclude', 'blocked/\n')
+    .write('blocked/package.json', 'skipped')
+    .rm('gone')
+    .rm('lost')
+    .rm('link')
+    .link('tool', 'link');
+
+const paths = [
+  ['*.js'],
+  [':(glob)*.js'],
+  [':(glob)**/package.json'],
+  ['**/*.js'],
+  ['*.js', ':!pkg/sub'],
+  [':!*.js'],
+  [':(exclude)pkg', '*.js'],
+  ['file[.js'],
+  ['app/[slug]/page.tsx'],
+  ['app/[slug]'],
+  ['app/[slug]/'],
+  ['pkg'],
+  ['pkg/'],
+  ['pkg?src/*.js'],
+  ['pkg[/]src/*'],
+  ['pkg/**/?.js'],
+  [':(glob)pkg/**/?.js'],
+  ['pkg/??.txt'],
+  ['pkg/?.txt'],
+  ['pkg/src/[[:alpha:]].js'],
+  [':/root.js'],
+  [':(top,glob)**/*.js'],
+  ['missing*.js'],
+];
+const config = [
+  'package.json',
+  'package.yaml',
+  'package.yml',
+  '.lintstagedrc',
+  '.lintstagedrc.json',
+  '.lintstagedrc.yaml',
+  '.lintstagedrc.yml',
+  ...['.lintstagedrc', 'lint-staged.config'].flatMap((p) =>
+    ['mjs', 'mts', 'js', 'ts', 'cjs', 'cts'].map((ext) => `${p}.${ext}`),
+  ),
+];
+
+async function compare(lines: string[][], cwd = '') {
+  const { git, rifty } = await session(work, lines, cwd);
+  expect(rifty).toEqual(git);
+}
+it('a pre-commit file list never silently omits nested JS', async () =>
+  compare([['diff', '--cached', '--name-only', '--', '*.js']]));
+it('the 19 config pathspecs used by lint-staged', async () =>
+  compare([
+    [
+      'ls-files',
+      '-z',
+      '--full-name',
+      '-t',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--',
+      ...config.map((p) => `:(glob)**/${p}`),
+    ],
+  ]));
+for (const cwd of ['', 'pkg'])
+  it(`ls-files from ${cwd || 'root'}`, async () => {
+    const lines = [
+      [],
+      ['-t'],
+      ['--deleted'],
+      ['-tomcd', '--exclude-standard'],
+      ['--cached', '-z', '--full-name'],
+      ['-o'],
+      ['-m', '--full-name'],
+      ['-o', '-z', '--exclude-standard'],
+      ...['', cwd ? 'src' : 'pkg/src'].map((p) => [
+        '--other',
+        '--modified',
+        '--exclude-standard',
+        '--',
+        ...(p ? [p] : []),
+      ]),
+    ];
+    await compare(
+      lines.map((flags) => ['ls-files', ...flags]),
+      cwd,
+    );
+  });
+for (const command of [
+  ['ls-files'],
+  ['status', '--porcelain', '-uall'],
+  ['diff', '--cached', '--name-only'],
+])
+  it(`${command[0]}: matching and exclusions`, async () => {
+    await compare(paths.map((spec) => [...command, '--', ...spec]));
+  });
+it('the cwd is literal even when it has brackets', async () =>
+  compare(
+    [
+      ['ls-files', '--full-name', '--', '*.js'],
+      ['ls-files', '--', '../../pkg/*.js'],
+      ['ls-files', '--', ':/root.js'],
+      ['ls-files', '--', ':!*.js'],
+    ],
+    'app/[slug]',
+  ));
+
+it('only mode changed, with and without core.fileMode', async () => {
+  const lines = [
+    ['ls-files', '-tm'],
+    ['config', 'core.fileMode', 'false'],
+    ['ls-files', '-tm'],
+  ];
+  const { git, rifty } = await session((r) => r.chmod('tool', 0o755), lines);
+  expect(rifty).toEqual(git);
+});
+it('unsupported magic and ls-files modes are named, never an empty success', async () => {
+  const { rifty } = await session(work, [
+    ['ls-files', '--error-unmatch', 'absent'],
+    ['ls-files', '--', ':(attr:foo)file'],
+    ['ls-files', '--', ':(icase)FILE'],
+  ]);
+  expect(rifty.said).toMatchObject(
+    ['error-unmatch', 'pathspec.attr', 'pathspec.icase'].map((name) => ({
+      code: 128,
+      out: '',
+      err: expect.stringContaining(`git.ls-files.${name}`),
+    })),
+  );
+});
+it('pre-commit checks a nested staged JS even when the caller takes only stdout', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.write('pkg/src/a.js', 'change\n').git('add', 'pkg/src/a.js');
+      r.write(
+        '.git/hooks/pre-commit',
+        '#!/bin/sh\nfiles=$(git diff --cached --name-only -- "*.js")\nif test -n "$files"; then echo "$files"; exit 1; fi\n',
+      ).chmod('.git/hooks/pre-commit', 0o755);
+    },
+    [['commit', '-m', 'guard']],
+  );
+  expect(git.said).toMatchObject([{ code: 1, err: 'pkg/src/a.js\n' }]);
+  expect(rifty).toEqual(git);
+});
+
+it('others skips ignored directories before opening them and cached never reads the worktree', async () => {
+  const fs = new MemoryFsSync();
+  const write = (path: string, text: string) => fs.writeFileSync(`/r/${path}`, Buffer.from(text));
+  fs.mkdirSync('/r/node_modules/pkg', { recursive: true });
+  const shell = new Shell({ cwd: '/r', fileSystem: fs });
+  write('.gitignore', 'node_modules/\n');
+  write('node_modules/pkg/index.js', 'ignored');
+  write('file', 'changed');
+  expect((await shell.run('git init -q && git add .gitignore')).exitCode).toBe(0);
+  const calls = vi.spyOn(fs, 'readdirSync');
+  expect(await shell.run('git ls-files --cached')).toMatchObject({
+    exitCode: 0,
+    stdout: '.gitignore\n',
+  });
+  expect(calls).not.toHaveBeenCalledWith('/r');
+  expect(await shell.run('git ls-files --others --exclude-standard')).toMatchObject({
+    exitCode: 0,
+    stdout: 'file\n',
+  });
+  expect(calls.mock.calls.filter(([p]) => p.startsWith('/r/node_modules'))).toEqual([]);
+  expect(await shell.run('git ls-files --others')).toMatchObject({
+    exitCode: 0,
+    stdout: 'file\nnode_modules/pkg/index.js\n',
+  });
+});
+
+it('a repository within and an ordinary directory with a stray .git', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .git('init', '-q', 'child')
+        .write('child/inside.js', 'inner')
+        .write('dir/.git/file', 'stray')
+        .write('dir/inside.js', 'ordinary'),
+    [
+      ['ls-files', '-to'],
+      ['ls-files', '-to', '--', 'child/'],
+      ['ls-files', '--others', '--', '*.js'],
+    ],
+  );
+  expect(rifty).toEqual(git);
+});
+it('an unmerged path has one row per stage', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .git('switch', '-qc', 'side')
+        .write('root.js', 'side')
+        .git('commit', '-qam', 'side')
+        .git('switch', '-q', 'main')
+        .write('root.js', 'main')
+        .git('commit', '-qam', 'main')
+        .fails('merge', 'side'),
+    [['ls-files', '-tcmd', '--', 'root.js']],
+  );
+  expect(rifty).toEqual(git);
+});
+
+for (const cwd of ['', 'pkg'])
+  it(`show names of the tip from ${cwd || 'root'}, without walking back to a matching commit`, async () => {
+    const lines = [[], [cwd ? 'src' : 'pkg/src'], [cwd ? 'other.js' : 'pkg/other.js']].map(
+      (paths) => ['show', '--name-only', '--pretty=format:', 'HEAD', '--', ...paths],
+    );
+    const { git, rifty } = await session(
+      (r) =>
+        r.write('root.js', 'change').write('pkg/src/b.js', 'change').git('commit', '-am', 'tip'),
+      lines,
+      cwd,
+    );
+    expect(rifty).toEqual(git);
+  });
+
+it('diff implicit patterns and no matches', async () =>
+  compare([
+    ['diff', '--cached', '--name-only', '*.js'],
+    ['diff', '--cached', '--name-only', 'missing*.ts'],
+    ['diff', '--name-only', ':!*.js'],
+  ]));
+
+for (const [name, content, mode] of [
+  ['one', 'a\n', 0o644],
+  ['several', 'a\nb\nc\n', 0o644],
+  ['empty', '', 0o644],
+  ['exec', '#!/bin/sh\nexit 0\n', 0o755],
+  ['no-final-lf', 'a\nlast', 0o644],
+] as const)
+  it(`a filtered patch adds and deletes ${name}`, async () => {
+    const { git, rifty } = await session(
+      (r) =>
+        r
+          .write('old.js', content)
+          .chmod('old.js', mode)
+          .git('add', 'old.js')
+          .git('commit', '-qm', 'old')
+          .git('rm', 'old.js')
+          .write('untouched.txt', 'ignore\n')
+          .write('new.js', content ? `b${content}` : content)
+          .chmod('new.js', mode)
+          .git('add', '-A'),
+      [
+        ['diff', '--cached', '--', 'old*.js'],
+        ['diff', '--cached', '--', 'new*.js'],
+      ],
+    );
+    expect(rifty).toEqual(git);
+  });
+
+it('git and rifty both apply the filtered patch produced by rifty', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .git('rm', 'pkg/src/b.js')
+        .write('skip.md', 'no\n')
+        .write('pkg/new.js', 'added\nsecond\n')
+        .git('add', '-A'),
+    [['diff', '--cached', '--', '*.js']],
+  );
+  expect(rifty).toEqual(git);
+  const patch = (rifty.said[0] as { out: string }).out;
+  const applied = await session((r) => r.write('input.patch', patch), [['apply', 'input.patch']]);
+  expect(applied.git.said).toMatchObject([{ code: 0, err: '', out: '' }]);
+  expect(applied.git.status).toContain(' D pkg/src/b.js');
+  expect(applied.git.files).toContain('pkg/new.js added\nsecond\n');
+  expect(applied.rifty).toEqual(applied.git);
+});

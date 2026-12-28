@@ -60,8 +60,11 @@ export async function listedFiles(
     return g.changedFiles(from, to, pathspecs, names === undefined);
   }
   if (kind === 'staged' || kind === 'unstaged') {
-    const asked = (path: string): boolean =>
-      pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
+    const asked =
+      typeof pathspecs === 'function'
+        ? pathspecs
+        : (path: string): boolean =>
+            pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
     const unmerged = (await g.unmergedPaths()).find(asked);
     if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
   }
@@ -250,4 +253,42 @@ export function changesText(
     plan.stat ? statText(files, plan.stat, page) : '',
     plan.shortstat ? changedLine(files) : '',
   ].join('');
+}
+
+export async function renderDiffEntries(
+  g: Git,
+  entries: Awaited<ReturnType<Git['diff']>>,
+  ctx: CommandContext,
+): Promise<void> {
+  const shorten = entries.some((e) => e.file) ? await g.shortIds() : undefined;
+  const range = (start: number, n: number) =>
+    n === 0 ? '0,0' : n === 1 ? String(start) : `${start},${n}`;
+  for (const e of entries) {
+    ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
+    const added = e.change === 'add';
+    if (e.file && shorten) {
+      const id = shorten(e.file.oid);
+      const empty = shorten('0'.repeat(40));
+      ctx.stdout.write(`${added ? 'new' : 'deleted'} file mode ${e.newMode ?? e.oldMode}\n`);
+      ctx.stdout.write(`index ${added ? empty : id}..${added ? id : empty}\n`);
+      if (!e.binary && !e.hunks.length) continue;
+    }
+    const from = added ? '/dev/null' : `a/${e.filepath}`;
+    const to = e.change === 'delete' ? '/dev/null' : `b/${e.filepath}`;
+    if (e.binary) {
+      // git renders binary changes as a single marker line, never a text hunk.
+      ctx.stdout.write(`Binary files ${from} and ${to} differ\n`);
+      continue;
+    }
+    ctx.stdout.write(`--- ${from}\n+++ ${to}\n`);
+    for (const h of e.hunks) {
+      if (e.file)
+        ctx.stdout.write(
+          `@@ -${range(h.oldStart, h.oldLines)} +${range(h.newStart, h.newLines)} @@\n`,
+        );
+      else ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
+      for (const line of h.lines) ctx.stdout.write(`${line}\n`);
+    }
+    if (e.file?.noFinalLF) ctx.stdout.write('\\ No newline at end of file\n');
+  }
 }

@@ -45,6 +45,10 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - A submodule in the index, its directory gone or a file: `git add .` leaves the entry, git stages the change.
 - A refused `git commit -a` (nothing to commit) leaves what it staged in the index. Git restores it.
 - `core.fileMode = false`, `a` edited and `chmod 755 a`: `git add a` stages `100755`, git and `git commit -a` keep `100644`.
+- Git 2.53, tracked `tool` with only `chmod +x tool`: `git status --porcelain` and
+  `git status --porcelain -uall -- ':!*.js'` give ` M tool`, rifty gives nothing.
+  `git add -u` leaves 100644 instead of 100755. `git commit -am mode` in the same
+  starting state records 100755 in both (50a95a98b6).
 - `chmod +x a && git add -A`. Git stages the mode, the builtin does not: status has no mode change.
 - A repository inside: git stages it as one entry, or exits 128 if it has no commit. The builtin stages its files.
 - `git add -A` or `git commit -a` after 1000 files are deleted writes the index 1000 times: isomorphic-git takes them out one by one.

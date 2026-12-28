@@ -51,7 +51,8 @@ import { GitfileError, findRepoRoot } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { authorFrom, bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
-import { doLog, doStashList, parseLog, prettyFor, writeEntries } from './_git-log.ts';
+import { doLog, doStashList, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
+import { doLsFiles } from './_git-ls-files.ts';
 import {
   type MergeFlags,
   renderMergeError,
@@ -59,7 +60,7 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
-import { assertNoPattern, assertOnlyNamed, isPattern } from './_git-pathspec.ts';
+import { assertNoPattern, assertOnlyNamed, isPattern, readPaths } from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
@@ -72,6 +73,7 @@ import {
   listedFiles,
   pageOf,
   readChangesOption,
+  renderDiffEntries,
 } from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -195,6 +197,7 @@ async function validateImplicitPathspecs(
 ): Promise<number | null> {
   const entries = await strictStatus(g);
   for (let i = 0; i < mappedPathspecs.length; i++) {
+    if (/^:|[*?[\\]/.test(rawPathspecs[i] ?? '')) continue;
     const spec = mappedPathspecs[i] as string;
     if (entries.some((entry) => pathspecMatch(entry.filepath, spec))) continue;
     return renderAmbiguousArgument(rawPathspecs[i] ?? spec, ctx);
@@ -446,9 +449,7 @@ async function doDiff(
       }
     }
     const rawPathspecs = pathspecs;
-    for (const path of rawPathspecs) assertNoPattern(path, 'diff');
-    const revisions = staged && refs.length === 0 ? ['HEAD'] : refs;
-    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, { revisions });
+
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -456,47 +457,30 @@ async function doDiff(
       }
     }
     if (implicitPathspecs && rawPathspecs.includes('')) return renderAmbiguousArgument('', ctx);
-    pathspecs = pathspecs.map(mapPathspec);
+    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec);
     if (implicitPathspecs && pathspecs.length > 0) {
-      const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, pathspecs, ctx);
+      const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, paths, ctx);
       if (ambiguity !== null) return ambiguity;
     }
     if (refs.length > (staged ? 1 : 2))
       throw new NotImplementedError(staged ? 'git.diff.cached-refs' : 'git.diff.args');
     const [ref, newRef] = refs;
     const input: DiffInput = staged
-      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs }
+      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs: matches }
       : ref === undefined
-        ? { kind: 'unstaged', pathspecs }
+        ? { kind: 'unstaged', pathspecs: matches }
         : newRef !== undefined
-          ? { kind: 'refs', oldRef: ref, newRef, pathspecs }
+          ? { kind: 'refs', oldRef: ref, newRef, pathspecs: matches }
           : ref === 'HEAD'
-            ? { kind: 'head-workdir', pathspecs }
-            : { kind: 'ref-workdir', ref, pathspecs };
+            ? { kind: 'head-workdir', pathspecs: matches }
+            : { kind: 'ref-workdir', ref, pathspecs: matches };
     if (listed) {
       const files = await listedFiles(g, input, changes);
       ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
-    } else renderDiffEntries(await g.diff(input), ctx);
+    } else await renderDiffEntries(g, await g.diff(input), ctx);
     return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
-  }
-}
-
-function renderDiffEntries(entries: Awaited<ReturnType<Git['diff']>>, ctx: CommandContext): void {
-  for (const e of entries) {
-    ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
-    if (e.binary) {
-      // git renders binary changes as a single marker line, never a text hunk.
-      ctx.stdout.write(`Binary files a/${e.filepath} and b/${e.filepath} differ\n`);
-      continue;
-    }
-    ctx.stdout.write(`${e.change === 'add' ? '--- /dev/null' : `--- a/${e.filepath}`}\n`);
-    ctx.stdout.write(`${e.change === 'delete' ? '+++ /dev/null' : `+++ b/${e.filepath}`}\n`);
-    for (const h of e.hunks) {
-      ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
-      for (const line of h.lines) ctx.stdout.write(`${line}\n`);
-    }
   }
 }
 
@@ -619,7 +603,14 @@ async function doReset(
   }
 }
 
-async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+async function doShow(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  map: PathspecMapper,
+): Promise<number> {
+  if (args.slice(1, args.includes('--') ? args.indexOf('--') : undefined).includes('--name-only'))
+    return showNames(g, args.slice(1), ctx, map);
   const rev = args[1] ?? 'HEAD';
   if (rev.startsWith('-'))
     return renderCheckoutError(new NotImplementedError(`git.show.${rev.replace(/^-+/, '')}`), ctx);
@@ -631,7 +622,7 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
     } else if (object.type === 'commit') {
       await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
-      if (object.commit.parents.length <= 1) renderDiffEntries(object.diff, ctx);
+      if (object.commit.parents.length <= 1) await renderDiffEntries(g, object.diff, ctx);
     } else if (object.type === 'tree') {
       for (const e of object.entries) ctx.stdout.write(`${e.mode} ${e.type} ${e.oid}\t${e.path}\n`);
     } else {
@@ -1656,6 +1647,7 @@ const UNIMPLEMENTED_SUBCOMMANDS = new Set([
 
 /** Verbs that operate on an EXISTING repo (everything but `init`/`clone`). */
 const REPO_VERBS = new Set([
+  'ls-files',
   'status',
   'add',
   'commit',
@@ -2025,6 +2017,8 @@ async function runGit(
         ? ctx
         : { ...ctx, assertPortablePaths: shellGit.assertPortablePaths };
     switch (sub) {
+      case 'ls-files':
+        return doLsFiles(g, args, ctx, mapPathspec);
       case 'status':
         return doStatus(g, args, ctx, mapPathspec);
       case 'add':
@@ -2066,7 +2060,7 @@ async function runGit(
       case 'reset':
         return doReset(g, args, ctx, root, mapPathspec);
       case 'show':
-        return doShow(g, args, ctx);
+        return doShow(g, args, ctx, mapPathspec);
       case 'tag':
         return doTag(g, args, ctx, async () => committerFrom(g, ctx.env));
       case 'remote':
