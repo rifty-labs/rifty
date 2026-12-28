@@ -28,3 +28,13 @@ test('jest 30 and ts-jest report as in Node', async ({ page, baseURL }) => {
   expect(expected[0]?.err.at(-1)).toContain('Tests:       15 failed, 9 passed, 24 total');
   expect(await runsInWorkbench(page, 'jest-30', files, LINES)).toEqual(expected);
 });
+
+test('ES module tests report as in Node', async ({ page, baseURL }) => {
+  test.setTimeout(300_000);
+  const files = await projectFiles('jest-30-esm', 'bu-jest-30');
+  const esm = 'NODE_OPTIONS="--experimental-vm-modules --no-warnings" npx jest -c esm.config.json';
+  const lines = [esm, `${esm} --coverage`, 'npx jest -c esm.config.json'];
+  const expected = await runsInNode(files, lines, baseURL);
+  expect(expected[0]?.err.at(-1)).toContain('Tests:       2 failed, 4 passed, 6 total');
+  expect(await runsInWorkbench(page, 'jest-30-esm', files, lines)).toEqual(expected);
+});

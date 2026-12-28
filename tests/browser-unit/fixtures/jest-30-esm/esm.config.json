@@ -1,0 +1,6 @@
+{
+  "testEnvironment": "node",
+  "testMatch": ["**/*.test.mjs"],
+  "transform": {},
+  "collectCoverageFrom": ["*.mjs", "!*.test.mjs"]
+}
