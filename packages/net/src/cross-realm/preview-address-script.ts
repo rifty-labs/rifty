@@ -51,7 +51,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 export function previewAddressClientScript(port: number, previewPrefix?: string): string {
   const own = buildPreviewPath(port, previewPrefix).slice(0, -1);
   return `(() => {
-const nav = window.navigation, sw = navigator.serviceWorker;
+const nav = window.navigation, sw = navigator.serviceWorker, { now } = Date, { setTimeout } = globalThis;
 if (!nav || !sw) return;
 const own = ${JSON.stringify(own)}, path = location.pathname;
 if ((path + '/').startsWith(own + '/') && performance.getEntriesByType('navigation')[0]?.serverTiming.some((t) => t.name === '${PREVIEW_ADDRESS_TIMING}')) {
@@ -65,8 +65,8 @@ const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key })) });
 const attempt = (read) => { try { return read(); } catch {} };
 const resolve = (url, node) => attempt(() => bare(new URL(url, node.baseURI)));
-const fresh = (it) => Date.now() - it.at < 1e4 && !it.event?.defaultPrevented;
-const add = (url, node, event, form) => { seen = seen.filter(fresh).concat({ url: resolve(url, node), event, form, at: Date.now() }); };
+const fresh = (it) => now() - it.at < 1e4 && !it.event?.defaultPrevented;
+const add = (url, node, event, form) => { seen = seen.filter(fresh).concat({ url: resolve(url, node), event, form, at: now() }); };
 const addForm = (form, event) => add(event?.submitter?.getAttribute('formaction') || form.getAttribute('action') || form.ownerDocument.URL, form, event, 1);
 const isLink = (node) => node.matches?.('a[href],area[href]');
 const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
@@ -76,14 +76,14 @@ const leaves = (win) => win.addEventListener('beforeunload', () => { if (isBlank
 const save = ({ url, name }) => {
 let host = window;
 while (host !== host.parent && attempt(() => host.parent.document)) host = host.parent;
-const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (Date.now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
+const old = () => { for (const frame of host.document.querySelectorAll('iframe[data-rifty-download]')) if (now() - frame.dataset.riftyDownload >= ${DOWNLOAD_HEAD_MS}) frame.remove(); };
 const frame = host.document.createElement('iframe'), mark = '${PREVIEW_DOWNLOAD_MARK}';
 const prefix = own.replace(/\\d+$/, '');
 let path = url.slice(location.origin.length);
 if (!path.startsWith(prefix) || !/^\\d+([/?]|$)/.test(path.slice(prefix.length))) path = own + path;
 frame.style.display = 'none';
 frame.referrerPolicy = 'no-referrer';
-frame.dataset.riftyDownload = Date.now();
+frame.dataset.riftyDownload = now();
 frame.src = location.origin + (name ? own + '/' + encodeURIComponent(name.replace(/\\p{Surrogate}/gu, '\\ufffd')) + mark + path : path + mark);
 old();
 host.document.documentElement.append(frame);

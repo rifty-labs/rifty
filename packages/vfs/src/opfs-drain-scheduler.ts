@@ -252,16 +252,6 @@ export class DrainDirHandleCache {
   }
 }
 
-/**
- * A timer cleared by the `clearTimeout` that was current when it was armed: a runtime may install
- * Node's timers between the two (the no-COI owner, after opening), whose `clearTimeout` ignores it.
- */
-function armTimer(run: () => void, ms: number): { clear(): void } {
-  const clear = globalThis.clearTimeout;
-  const id = globalThis.setTimeout(run, ms);
-  return { clear: () => clear(id) };
-}
-
 export class OpfsDrainScheduler {
   private sequence = 0;
   private activeCount = 0;
@@ -659,7 +649,7 @@ export class OpfsDrainScheduler {
     // Active now: later flushes get a fresh active-I/O barrier; earlier
     // flushes keep their bounded dirty result.
     if (op.reportingSettled) resetReporting(op);
-    const timer = armTimer(() => {
+    const timer = this.armRealmTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
       this.reportTimedOut(op.operation);

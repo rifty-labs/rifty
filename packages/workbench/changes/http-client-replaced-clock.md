@@ -1,0 +1,1 @@
+- Without COI: a stopped program is ended 2 s later, and an error of a server's end is reported, while the program has a fake clock in place of its timers.

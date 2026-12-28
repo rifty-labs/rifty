@@ -31,6 +31,9 @@ import {
 import { type OwnerBridgeKey, ownerBridgeChannelUrl } from './owner-bridge-key.ts';
 import type { OwnerVfsRevisionFrame, PathVersion } from './owner-vfs-protocol.ts';
 
+// Without COI a program shares this thread and may replace it later.
+const hostQueueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+
 export {
   SNAPSHOT_EXCLUDE_DIRS,
   SNAPSHOT_MAX_CONTENT_BYTES,
@@ -212,7 +215,7 @@ export function publishVfsSnapshot(key: OwnerBridgeKey, frame: VfsSnapshotFrame)
   const channel = openHostBroadcastChannel(channelNameFor(snapshotChannelUrl(key)));
   channel.postMessage(frame);
   // Microtask close: BroadcastChannel delivery is async, a sync close cancels the send.
-  queueMicrotask(() => channel.close());
+  hostQueueMicrotask(() => channel.close());
 }
 
 /**
@@ -247,7 +250,7 @@ export function subscribeVfsSnapshot(
 export function requestVfsSnapshot(key: OwnerBridgeKey): void {
   const channel = openHostBroadcastChannel(channelNameFor(snapshotChannelUrl(key)));
   channel.postMessage({ type: 'snapshot-req' } satisfies VfsSnapshotRequestFrame);
-  queueMicrotask(() => channel.close());
+  hostQueueMicrotask(() => channel.close());
 }
 
 /**

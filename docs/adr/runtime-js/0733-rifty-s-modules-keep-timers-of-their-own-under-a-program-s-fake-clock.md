@@ -17,7 +17,7 @@ Rifty's timers are not the host's either: they hold the process while they run a
 2. `queueMicrotask` there is the engine's, captured on load; the job runs in the async context of the call, as the global's.
 3. What Node takes from the program stays the program's: `fetch` (undici) reads the global timers, `console.time` the program's `process.hrtime`.
 4. The record has the machine's `Date.now` and `performance.now` too (`dateNow`, `now`): for WASI's clocks, the shell's turns, a request's limit. A module that is there before every program captures its own: the ring between two realms, the stores. These stamp files so, as the operating system does under Node.
-5. biome's `noRestrictedGlobals` refuses the bare names in `net`, `io`, the builtins, `kernel`, `shell` and `vfs`. It sees names only: a bare `Date.now()` or `performance.now()` there passes it, and a row under a clock that throws finds it (`timers/replaced-timers-shell`). `globalThis.setTimeout` says that the global is meant; a comment beside it says why.
+5. biome's `noRestrictedGlobals` refuses the bare names in `net`, `io`, the builtins, `kernel`, `shell` and `vfs`. It sees names only: a bare `Date.now()` or `performance.now()` there passes it (a GritQL rule could refuse them; biome takes such plugins from version 2, we have 1.9.4). `globalThis.setTimeout` says that the global is meant; a comment beside it says why.
 6. A page's start reads `@riftydev/io/internal` and has no program. Its lazy half takes the timers from an entry of their own, `internal/timers`; `port-registrations.ts` is in the start and gets the timer from its caller.
 
 Rejected:
@@ -27,6 +27,8 @@ Rejected:
 
 ## Consequences
 
+- Every read of a clock is one of three: the machine's (`realm-timers.ts`, or a capture before any program), the program's because Node asks it too, or in a realm that runs no program.
+- A dependency's own read counts: SQLite's `now` came from Emscripten's `Date.now()`, so `useMachineClock` gives SQLite another. isomorphic-git and sql.js's scratch files read one and drop it: a clock that throws is heard there.
 - A test that fakes the clock of rifty's own code after `installTimerGlobals` takes the kept timers back (`keepTimers(undefined)`).
 - Node's modules take `node:timers` as it is at their first `require`: a program that replaces its members before that has the fake ones in `child_process` and `http`. rifty's keep theirs then too.
 - A same-realm child sees its parent's fake clock: `backlog/runtime-js/child-lifecycle-gaps.md`.

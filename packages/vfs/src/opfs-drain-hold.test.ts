@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 
 function saves() {
@@ -163,4 +163,22 @@ it("a write is saved while a program's fake clock has the global queueMicrotask"
   }
   await turn();
   expect(batches).toEqual([['/a']]);
+});
+
+it("a program's fake clock neither rings the watchdog of a write nor holds it", async () => {
+  const late = vi.fn();
+  const never = new Promise<void>(() => {});
+  const scheduler = new OpfsDrainScheduler({ onTimeout: late }, 40);
+  const timers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  const wait = (ms: number) => new Promise<void>((resolve) => timers.setTimeout(resolve, ms));
+  const armed = vi.fn(() => 0);
+  Object.assign(globalThis, { setTimeout: armed, clearTimeout: () => {} });
+  try {
+    scheduler.enqueue('write', ['/a'], () => never);
+    await wait(120);
+  } finally {
+    Object.assign(globalThis, timers);
+  }
+  expect(armed).not.toHaveBeenCalled();
+  expect(late).toHaveBeenCalledOnce();
 });

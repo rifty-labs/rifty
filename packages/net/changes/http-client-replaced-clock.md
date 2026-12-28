@@ -1,1 +1,3 @@
 - `node:http`, `node:https` and `node:net` work while a program has a fake clock (sinon, jest) in place of its timers, as in Node: a request gave a socket and then nothing, to a server of the same process too. Their time-outs, and a server's `requestTimeout`, run by the real clock.
+- `node:sqlite`: `CURRENT_TIMESTAMP` and `'now'` are the machine's time while the program has a fake `Date.now`.
+- In a preview page the bridged `WebSocket` and a download go by the browser's clock while the page's program has a fake one.

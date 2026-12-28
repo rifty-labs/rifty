@@ -1,2 +1,3 @@
 - A child process reports its end while the program has a fake `queueMicrotask` in place.
 - A synchronous call to another process asks no clock of the program's.
+- A Worker is ended while the program has a fake `performance.now` that throws.

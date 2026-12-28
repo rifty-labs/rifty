@@ -267,6 +267,25 @@ describe('webSocketBridgeClientScript', () => {
     }
   });
 
+  it("connects by the browser's timers when the page's program has a fake clock", async () => {
+    const { win, restore } = installWindow();
+    const { setTimeout, clearTimeout } = globalThis;
+    try {
+      new Function(webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] }))();
+      Object.assign(globalThis, { setTimeout: () => 0, clearTimeout: () => {} });
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9022/missing');
+      const code = await new Promise((resolve) => {
+        ws.addEventListener('close', (e) => resolve((e as CloseEvent).code), { once: true });
+        setTimeout(resolve, 5_000, 'no answer');
+      });
+      expect(code).toBe(1006);
+    } finally {
+      Object.assign(globalThis, { setTimeout, clearTimeout });
+      restore();
+    }
+  });
+
   it('throws InvalidStateError when send() is called before OPEN', () => {
     const { win, restore } = installWindow();
 

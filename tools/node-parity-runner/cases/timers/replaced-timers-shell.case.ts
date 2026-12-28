@@ -27,7 +27,8 @@ export default {
           fs.utimesSync('old', 1, 1);
           globalThis.setTimeout = performance.now;
           const line = 'touch old new && find . -name "[on]*" -mmin -5 | sort | xargs echo;' +
-            ' git init -q . && git add new && git commit -q -m one && test $(git log -1 --format=%ct) -gt 1700000000 && echo the commit is of today';
+            ' git init -q . && git add new && git commit -q -m one && test $(git log -1 --format=%ct) -gt 1700000000 && echo the commit is of today;' +
+            ' git log -1 --format=%cr | sed "s/.* seconds* ago/seconds ago/"';
           exec(line, (error, out) => {
             console.log(error?.message, out);
             globalThis.setTimeout = setTimeout;
