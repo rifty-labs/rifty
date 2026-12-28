@@ -52,7 +52,7 @@ import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS, askPort, loopbackAddress, portAnswers } from './exchange.ts';
-import { METHODS, maxHeaderSize } from './methods.ts';
+import { KNOWN_METHODS, maxHeaderSize } from './methods.ts';
 import { fetchHttp } from './registry-route.ts';
 import { type Peer, type Program, connectOptions, lost, peerOf, refusal } from './socket-peer.ts';
 import type { Wire, WireRequest } from './wire.ts';
@@ -693,7 +693,7 @@ export class Socket extends ClientSocket {
           concat: unpooledConcat,
           copy: unpooledCopy,
           isToken: isHttpToken,
-          methods: METHODS,
+          methods: KNOWN_METHODS,
           maxHeaderSize,
           systemError,
           bodyless,
@@ -713,7 +713,11 @@ export class Socket extends ClientSocket {
   async #send({ kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
     const { method, path, signal } = request;
     if (kind === 'loopback') {
-      const asked = { ...request, url: url.href, target: path };
+      const asked = {
+        ...request,
+        url: path.startsWith('/') ? url.origin + path : url.href,
+        target: path,
+      };
       if (this.#server) {
         this.#asked = asked;
         return askHandler(this.#server.handler, asked);

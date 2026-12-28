@@ -8,30 +8,40 @@ import net from 'node:net';
 const mode = process.argv[2] ?? 'own';
 let host = 'localhost';
 let port;
+let rawPort;
 let stop = () => {};
 if (mode === 'other') {
   const child = fork('server.mjs', ['serve'], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-  [port] = await once(child, 'message');
+  [[port, rawPort]] = await once(child, 'message');
   stop = () => child.kill();
 } else if (mode === 'own') {
-  const { server } = await import('./server.mjs');
+  const { raw, server } = await import('./server.mjs');
   await once(server.listen(0), 'listening');
+  await once(raw.listen(0), 'listening');
   port = server.address().port;
+  rawPort = raw.address().port;
   stop = () => {
     server.closeAllConnections();
     server.close();
+    raw.close();
   };
 } else ({ hostname: host, port } = new URL(mode));
 const outside = !['own', 'other'].includes(mode);
 
 const say = (name, told) =>
   console.log(
-    `${name} => ${told}`.replaceAll(`:${port}`, ':PORT').replaceAll(/Date: [^\\]*(\\r\\n)/g, ''),
+    `${name} => ${told}`
+      .replaceAll(`:${port}`, ':PORT')
+      .replaceAll(`:${rawPort}`, ':PORT')
+      .replaceAll(/Date: [^\\]*(\\r\\n)/g, ''),
   );
 const errorOf = ({ name, code, message }) =>
   [name, code, message.split('\n')[0].replace(/ \(.*/, '')].filter(Boolean).join(' ');
 
-async function ask(name, { act, limit = 2_000, onContinue, body, write, ...options } = {}) {
+async function ask(
+  name,
+  { act, limit = 2_000, onContinue, body, write, flushed, ...options } = {},
+) {
   if (outside && !/^(path|method|body|status|expect)/.test(name)) return;
   const told = await new Promise((done) => {
     const notes = [];
@@ -67,7 +77,13 @@ async function ask(name, { act, limit = 2_000, onContinue, body, write, ...optio
           over([...parts, JSON.stringify(text), trailers].filter(Boolean).join(' '));
         });
       });
-      req.on('information', ({ statusCode }) => notes.push(`information ${statusCode}`));
+      req.on('information', ({ statusCode, headers: { location = '' } }) =>
+        notes.push(`information ${statusCode} ${location}`.trim()),
+      );
+      req.on('upgrade', (res, socket) => {
+        socket.destroy();
+        over(`upgrade ${res.statusCode}`);
+      });
       req.on('continue', () => {
         notes.push('continue');
         if (onContinue) req.end(body);
@@ -77,6 +93,10 @@ async function ask(name, { act, limit = 2_000, onContinue, body, write, ...optio
         over(`connect ${res.statusCode} ${head}`);
       });
       req.on('error', (error) => over(errorOf(error)));
+      if (flushed) {
+        req.flushHeaders();
+        Object.assign(req, flushed);
+      }
       if (write) req.write(body);
       if (!onContinue) req.end(write ? undefined : body);
     } catch (error) {
@@ -92,6 +112,11 @@ for (const path of PATHS.split(' ')) await ask(`path ${path}`, { path });
 await ask('path OPTIONS *', { method: 'OPTIONS', path: '*' });
 const METHODS = 'TRACE get patch PROPFIND M-SEARCH QUERY TRACK FOO HEAD OPTIONS DELETE';
 for (const method of METHODS.split(' ')) await ask(`method ${method}`, { method });
+await ask('method flushed', { method: 'POST', flushed: { method: 'PATCH', path: '/new' } });
+http.METHODS.push('FOO');
+http.METHODS.splice(http.METHODS.indexOf('PUT'), 1);
+await ask('method FOO made known', { method: 'FOO' });
+await ask('method PUT forgotten', { method: 'PUT' });
 await ask('method CONNECT', { method: 'CONNECT', path: 'far:443' });
 for (const method of ['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'POST']) {
   const length = { 'Content-Length': 4 };
@@ -101,6 +126,18 @@ for (const method of ['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'POST']) {
   await ask(`body write ${method}`, { method, body: 'body', write: true });
   await ask(`body chunked ${method}`, { method, headers: chunked, body: 'body', write: true });
 }
+const FRAMES = {
+  'length twice': ['Content-Length', '4', 'Content-Length', '4'],
+  'length abc': ['Content-Length', 'abc'],
+  'length short': ['Content-Length', '2'],
+  'length long': ['Content-Length', '9'],
+  'length and chunked': ['Content-Length', '4', 'Transfer-Encoding', 'chunked'],
+  gzip: ['Transfer-Encoding', 'gzip'],
+};
+for (const [name, headers] of Object.entries(FRAMES))
+  await ask(`frame ${name}`, { method: 'POST', headers: ['Host', 'h', ...headers], body: 'body' });
+const bare = { setDefaultHeaders: false, headers: { Host: 'h' } };
+await ask('frame no defaults', { method: 'POST', ...bare, body: 'body' });
 // Outside, what the browser never tells is refused after 10 s.
 const expect = { method: 'POST', body: 'body', limit: outside ? 15_000 : 2_000 };
 await ask('expect', { ...expect, headers: { Expect: '100-continue' }, onContinue: true });
@@ -135,6 +172,9 @@ const HEADERS = {
 };
 for (const [name, value] of Object.entries(HEADERS))
   await ask(`header ${name}`, { headers: { [name]: value } });
+await ask('header Cookie list', { headers: { Cookie: ['a=1', 'b=2'] } });
+const unique = { uniqueHeaders: ['X-Tag'], headers: { 'X-Tag': ['a', 'b'] } };
+await ask('header unique list', unique);
 await ask('header array', { headers: ['x-A', '1', 'X-a', '2', 'Host', 'h'] });
 await ask('header array without Host', { headers: ['x-A', '1'] });
 const STATUSES = [
@@ -158,9 +198,36 @@ await ask('answer headers', { act: { status: 200, headers: answered } });
 await ask('answer trailers', { act: { status: 200, trailers: { 'X-T': 't' } } });
 await ask('answer information', { act: { status: 200, info: true } });
 await ask('answer length 304', { act: { status: 304, headers: { 'Content-Length': 9 } } });
+const upgraded = { Connection: 'Upgrade', Upgrade: 'chat' };
+await ask('answer upgrade', { act: { status: 101, headers: upgraded } });
+await ask('answer information joined', {
+  joinDuplicateHeaders: true,
+  act: {
+    raw: 'HTTP/1.1 103 Early Hints\r\nLocation: a\r\nLocation: b\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok',
+  },
+});
 await ask('answer raw', {
   act: { raw: 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok' },
 });
+
+const handshake = {
+  Connection: 'Upgrade',
+  Upgrade: 'websocket',
+  'Sec-WebSocket-Version': 13,
+  'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+};
+for (const path of ['/a#b', '/a\\b', '/a/../b'])
+  await ask(`handshake ${path}`, { path, headers: handshake });
+
+// A `net.Server` that answers by bytes.
+const RAW = ['early', 'chunks', 'cut', 'status 99', 'status 1000', 'status abc', 'header name'];
+const rawly = { port: rawPort };
+for (const name of [...RAW, 'smtp', 'text'])
+  await ask(`raw ${name}`, { ...rawly, path: `/${encodeURIComponent(name)}` });
+await ask('raw written', { ...rawly, method: 'POST', body: 'body', write: true });
+const waits = { Expect: '100-continue', 'Content-Length': 4 };
+const patient = { ...rawly, path: '/expect', method: 'POST', body: 'body' };
+await ask('raw expect', { ...patient, headers: waits, onContinue: true });
 
 // The same by bytes of the program's own socket.
 const close = 'Connection: close\r\n';
@@ -211,9 +278,14 @@ const FETCHES = {
   ],
   205: ['/', { headers: { 'x-do': '{"status":205}' } }],
   600: ['/', { headers: { 'x-do': '{"status":600}' } }],
+  'raw early': [`http://${host}:${rawPort}/early`],
+  'raw names': [
+    `http://${host}:${rawPort}/`,
+    { method: 'POST', body: '0\r\n\r\n', headers: { 'X-CaSe': 'V' } },
+  ],
 };
 for (const [name, [path, init]] of Object.entries(outside ? {} : FETCHES)) {
-  const told = await fetch(`http://${host}:${port}${path}`, init).then(
+  const told = await fetch(new URL(path, `http://${host}:${port}`), init).then(
     async (res) => {
       const text = await res.text();
       const type = [...res.headers.keys()].filter((key) => key !== 'date').join('|');

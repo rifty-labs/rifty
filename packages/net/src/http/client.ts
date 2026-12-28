@@ -19,7 +19,7 @@ import {
 import { isNodeUrl, urlHttpOptions } from '@riftydev/io/internal';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { channelHeld } from '../cross-realm/realm-life.ts';
-import { type PortAnswer, urlOf } from '../port-exchange.ts';
+import { type PortAnswer, checkTarget } from '../port-exchange.ts';
 import { getHandler } from '../registry.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
@@ -160,8 +160,11 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
         : connRefusedError(route.address, route.port);
     }
     out.signal.throwIfAborted();
-    const url = urlOf(out.url, out.target);
-    if (route.kind === 'fetch') nodeNetwork()?.upgradeHeaders?.(url, headers);
+    const { url, target } = out;
+    if (route.kind === 'fetch') {
+      checkTarget(target);
+      nodeNetwork()?.upgradeHeaders?.(url, headers);
+    }
     const opts = {
       url,
       headers,
@@ -182,6 +185,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
             ...route,
             probeTimeoutMs: CROSS_REALM_PROBE_MS,
             method: out.method,
+            target,
             sent: out.headers,
             onResponse,
           });
@@ -200,7 +204,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const sent = { ...out, headers: [...out.headers, ...out.framing] };
     return { response: await askPort(route.port, address, sent) };
   }
-  const url = urlOf(out.url, out.target);
+  checkTarget(out.target);
   if (out.method === 'TRACE' || out.method === 'TRACK')
     throw refusedOutside('method', `a browser sends no ${out.method}`);
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD'))
@@ -222,7 +226,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
           out.socket.destroy(refusedOutside('expect', NO_CONTINUE));
       }, CONTINUE_MS)
     : undefined;
-  const response = await fetchHttp(url, init).finally(() => clearTimeout(waits));
+  const response = await fetchHttp(out.url, init).finally(() => clearTimeout(waits));
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -271,7 +275,7 @@ function createRequest(
   // `:255`
   const host =
     validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost';
-  // `:315`; a target no browser sends is refused where it would be sent (`urlOf`).
+  // `:315`; a target no browser sends is refused where it would be sent (`checkTarget`).
   const path = opts.path || '/';
   const url = buildRequestUrl({ hostname: host, port: Number(port), protocol });
   const hostHeader = (opts.setHost === undefined ? opts.setDefaultHeaders !== false : opts.setHost)

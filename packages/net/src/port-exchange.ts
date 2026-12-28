@@ -11,6 +11,7 @@ export type HeaderPairs = Headers | readonly (readonly [string, string])[];
 
 /** A fetch `Request` is one, without a `target`. */
 export interface PortRequest {
+  /** With the path, as far as a URL can say it. */
   readonly url: string;
   readonly method: string;
   readonly headers: HeaderPairs;
@@ -45,12 +46,18 @@ export function portHandler(serve: Serve): PortHandler {
   return Object.assign(handler, { [kServe]: serve });
 }
 
+/** What a handler gets: a request no program wrote stays fetch's. */
+export const arriving = (request: PortRequest): PortRequest =>
+  request.target === undefined ? requestOf(request) : request;
+
 export function askHandler(handler: PortHandler, request: PortRequest): ReturnType<Serve> {
   const serve = (handler as { [kServe]?: Serve })[kServe];
-  return serve ? serve(request) : handler(requestOf(request));
+  if (serve) return serve(request);
+  if (request.target !== undefined) checkTarget(request.target);
+  return handler(request instanceof Request ? request : requestOf(request));
 }
 
-function requestOf({ url, target, method, headers, body, signal }: PortRequest): Request {
+function requestOf({ url, method, headers, body, signal }: PortRequest): Request {
   const init: RequestInit & { duplex: 'half' } = {
     method,
     headers: [...headers] as [string, string][],
@@ -58,11 +65,11 @@ function requestOf({ url, target, method, headers, body, signal }: PortRequest):
     signal,
     duplex: 'half',
   };
-  return new Request(target === undefined ? url : urlOf(url, target), init);
+  return new Request(url, init);
 }
 
-/** The URL fetch sends `target` by. Dots it resolves, and characters it percent-encodes, are its own. */
-export function urlOf(url: string, target: string): string {
+/** Refuses a target a browser would ask for as another one. Dots it resolves, and characters it percent-encodes, are its own. */
+export function checkTarget(target: string): void {
   if (!target.startsWith('/'))
     throw new NotImplementedError(
       'http.request.path',
@@ -71,8 +78,6 @@ export function urlOf(url: string, target: string): string {
   // Cut off, and in the path turned into `/`: another address.
   if (/^[^?]*\\|#/.test(target))
     throw new NotImplementedError('http.request.path', `a browser would not ask for ${target}`);
-  // One that is no URL fails in the transport.
-  return URL.canParse(url) ? new URL(url).origin + target : url;
 }
 
 export function responseOf({ status, statusText, headers, body }: PortAnswer): Response {
@@ -87,4 +92,5 @@ export function headerIn(headers: HeaderPairs, name: string): string | null {
 }
 
 /** `_http_client.js` `statusIsInformational`: another head follows. */
-export const isInterim = (status: number): boolean => status < 200 && status !== 101;
+export const isInterim = (status: number): boolean =>
+  status >= 100 && status < 200 && status !== 101;

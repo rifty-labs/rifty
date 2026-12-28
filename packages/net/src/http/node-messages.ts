@@ -274,8 +274,7 @@ export const validateHeaderValue = /* @__PURE__ */ node<(name: string, value: un
 );
 /** `res[kUniqueHeaders]`: the names the server's `uniqueHeaders` option joins with `; `. */
 export const kUniqueHeaders = /* @__PURE__ */ node<symbol>('_http_outgoing', 'kUniqueHeaders');
-export const parseUniqueHeadersOption = /* @__PURE__ */ node<(names: unknown) => object | null>(
-  '_http_outgoing',
-  'parseUniqueHeadersOption',
-);
+export const parseUniqueHeadersOption = /* @__PURE__ */ node<
+  (names: unknown) => { has(name: string): boolean } | null
+>('_http_outgoing', 'parseUniqueHeadersOption');
 export const kNeedDrain = /* @__PURE__ */ node<symbol>('internal/http', 'kNeedDrain');

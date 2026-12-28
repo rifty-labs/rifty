@@ -106,6 +106,7 @@ class PortRegistrySocket extends HttpSocketStream implements MessageSocket {
 export interface IncomingMessageInit {
   readonly method: string;
   readonly url: string;
+  readonly target?: string;
   readonly headers?: HeadersInit;
   /** They came as the client gave them. */
   readonly rawHeaders?: readonly string[];
@@ -123,6 +124,8 @@ interface BodyHooks {
   readonly complete: () => void;
   /** The body is whole after so many bytes (`Content-Length`), whenever its sender ends it. */
   readonly length?: number | undefined;
+  /** Its head was a program's: more bytes than that are Node's parser's next request, a broken one. */
+  readonly excess?: (() => void) | undefined;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
   readonly request?: { readonly signal: AbortSignal } | undefined;
   /** Whose demand unparks a full message (the message's own by default). */
@@ -148,6 +151,9 @@ async function pipeBodyStream(
 ): Promise<void> {
   const onComplete = hooks.complete;
   let left = hooks.length ?? Number.POSITIVE_INFINITY;
+  // A head that tells of no body: whether bytes follow it, a read tells.
+  let peek = hooks.excess !== undefined && hooks.length === undefined;
+  if (peek) left = 0;
   const parked = hooks.reader ?? (target as Parked);
   if (body === null) {
     let pushedEnd = false;
@@ -230,7 +236,8 @@ async function pipeBodyStream(
     },
   );
   try {
-    while (left > 0 && !terminal && (!target.destroyed || detached())) {
+    while ((left > 0 || peek) && !terminal && (!target.destroyed || detached())) {
+      peek = false;
       // After reset a read can still deliver queued bytes or EOF. Never
       // await new network input from a peer that has already left.
       const read = reader.read();
@@ -249,6 +256,12 @@ async function pipeBodyStream(
       if (result.done) break;
       const { value } = result;
       left -= value?.byteLength ?? 0;
+      if (left < 0 && hooks.excess) {
+        terminal = 'cancelled';
+        void reader.cancel().catch(() => {});
+        hooks.excess();
+        return;
+      }
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -262,6 +275,8 @@ async function pipeBodyStream(
       }
     }
     if (terminal === 'cancelled') return;
+    // The parser waits for the rest, until the connection ends.
+    if (hooks.excess && left > 0 && left !== Number.POSITIVE_INFINITY) return;
     if (target.destroyed && !detached()) {
       onClose();
       return;
@@ -290,6 +305,7 @@ export interface UploadConnection {
   readonly arrived: () => boolean;
   /** The end came. */
   readonly complete: () => void;
+  readonly excess?: () => void;
 }
 
 /** Fill a message with the request that arrived: Node's parser does it after construction. */
@@ -300,8 +316,8 @@ export function receive(
 ): void {
   const u = new URL(request.url, 'http://localhost/');
   msg.method = request.method;
-  const written = 'target' in request && request.target !== undefined ? request : undefined;
-  msg.url = written?.target ?? u.pathname + u.search;
+  const written = 'signal' in request && request.target !== undefined ? request : undefined;
+  msg.url = request.target ?? u.pathname + u.search;
   msg.httpVersion = '1.1';
   msg.httpVersionMajor = msg.httpVersionMinor = 1;
   msg.upgrade = 'upgrade' in request && request.upgrade === true;
@@ -322,8 +338,12 @@ export function receive(
   const connection = msg.socket as MessageSocket & Parked;
   msg._addHeaderLines(raw, raw.length);
   const length = headerIn(headers, 'content-length');
+  const framed = written && headerIn(headers, 'transfer-encoding') === null;
+  // Bytes a head promised and nobody sends.
+  if (framed && !request.body && Number(length)) return;
   void pipeBodyStream(request.body ?? null, msg, {
     length: length === null ? undefined : Number(length),
+    excess: framed ? upload?.excess : undefined,
     request: 'signal' in request ? request : undefined,
     // Node's `_read` resumes the connection.
     reader: connection,
@@ -338,6 +358,18 @@ export function receive(
       return null;
     },
   });
+}
+
+/** `headers` of a head read by the program's client. */
+export function joinHeaders(
+  pairs: Iterable<readonly [string, string]>,
+  joinDuplicateHeaders?: boolean,
+): IncomingHeaders {
+  const joined: IncomingHeaders = {};
+  const { _addHeaderLine } = IncomingMessage.prototype;
+  for (const [name, value] of pairs)
+    _addHeaderLine.call({ joinDuplicateHeaders }, name, value, joined);
+  return joined;
 }
 
 /** What a client response shares with its `ClientRequest` (`client-request.ts`). */
@@ -433,12 +465,9 @@ export class IncomingMessageFromFetch extends Readable {
     if ('get' in headers)
       defineLazyHeaders(this, materializeRawHeaders(headers), () => materializeHeaders(headers));
     else
-      defineLazyHeaders(this, headers.flat(), () => {
-        const joined: IncomingHeaders = {};
-        const { _addHeaderLine } = IncomingMessage.prototype;
-        for (const [name, value] of headers) _addHeaderLine.call(link ?? {}, name, value, joined);
-        return joined;
-      });
+      defineLazyHeaders(this, headers.flat(), () =>
+        joinHeaders(headers, link?.joinDuplicateHeaders),
+      );
     void pipeBodyStream(response.body, this, {
       complete: () => {
         this.complete = true;

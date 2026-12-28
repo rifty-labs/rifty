@@ -24,7 +24,9 @@ export async function notNodes(out: string, mode: string): Promise<Record<string
   const rifty = byName(out);
   const names = new Set([...node.keys(), ...rifty.keys()]);
   return Object.fromEntries(
-    [...names].filter((name) => rifty.get(name) !== node.get(name)).map((n) => [n, rifty.get(n)]),
+    [...names]
+      .filter((name) => rifty.get(name) !== node.get(name))
+      .map((name) => [name, rifty.get(name) ?? 'no line']),
   );
 }
 
@@ -55,11 +57,24 @@ const ANSWERED = '200 "OK" connection|keep-alive|transfer-encoding';
 export const PROJECT: Record<string, string> = {
   'method CONNECT': refused('http.request.method'),
   'answer trailers': 'Error ECONNRESET socket hang up',
+  // By name at its server: an upgrade needs a connection of bytes.
+  'answer upgrade': 'Error ECONNRESET socket hang up',
   'bytes two': refused('net.Socket.write.pipelining'),
   // The program's `fetch` has a fetch `Request` and `Response`: names in lower case, sorted.
   'fetch 600': 'SocketError UND_ERR_SOCKET other side closed',
   'fetch GET dots': `${ANSWERED} "GET ~ /b?q=%27x%27 ~ ${FETCHED}|sec-fetch-mode=cors|user-agent=node|x-case=V ~ "`,
   'fetch POST': `${ANSWERED} "POST ~ / ~ ${FETCHED}|content-length=4|content-type=text/plain;charset=UTF-8|sec-fetch-mode=cors|user-agent=node|x-two=1, 2 ~ body"`,
+  'fetch raw early': 'RangeError init["status"] must be in the range of 200 to 599, inclusive.',
+  'fetch raw names': `200 "OK" content-length "[\\"x-case\\",\\"0\\\\r\\\\n\\\\r\\\\n\\"]"`,
+};
+
+/** Without COI a handshake reaches no other process. */
+export const NO_COI_OTHER: Record<string, string> = {
+  ...PROJECT,
+  ...each(
+    ['handshake /a#b', 'handshake /a\\b', 'handshake /a/../b'],
+    refused('http.ClientRequest.upgrade'),
+  ),
 };
 
 /** And to one outside: a browser sends it. */
@@ -101,7 +116,11 @@ export const OUTSIDE: Record<string, string> = {
   'expect goes on': '200 "OK" "POST ~ / ~  ~ body"',
   // Its preflight fails on a method the server's parser does not know.
   ...each(
-    ['method FOO', ...[100, 101, 102, 103, 199].map((status) => `status ${status}`)],
+    [
+      'method FOO',
+      'method FOO made known',
+      ...[100, 101, 102, 103, 199].map((status) => `status ${status}`),
+    ],
     'TypeError http://outside.localhost:PORT: Failed to fetch',
   ),
   'status 205': '205 "Reset Content" ""',

@@ -13,7 +13,6 @@ import type { ClientSocket } from './client-socket.ts';
 
 export interface OutgoingRequest {
   readonly socket: ClientSocket;
-  /** The connection's; its path is not the request's. */
   readonly url: string;
   readonly method: string;
   readonly target: string;
@@ -72,16 +71,17 @@ export function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
   throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
 
-/** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
-export function connectionUrl(url: string, tls: boolean): string {
+/** Where `target` is asked for: the scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
+export function connectionUrl(url: string, tls: boolean, target: string): string {
   const scheme = tls ? 'https:' : 'http:';
   if (!URL.canParse(url)) return url;
   const parsed = new URL(url);
-  if (parsed.protocol === scheme) return url;
-  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
-  parsed.protocol = scheme;
-  parsed.port = port;
-  return parsed.href;
+  if (parsed.protocol !== scheme) {
+    const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    parsed.protocol = scheme;
+    parsed.port = port;
+  }
+  return target.startsWith('/') ? parsed.origin + target : parsed.href;
 }
 
 /** The server's and the request's `Connection` header (Node's parser `shouldKeepAlive`). */

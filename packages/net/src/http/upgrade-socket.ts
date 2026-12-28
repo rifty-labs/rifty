@@ -21,6 +21,8 @@ export interface WebSocketBridgeFrame {
   reason?: string;
   from?: 'client' | 'server';
   url?: string;
+  /** The path as the client wrote it; a page's client has only its URL. */
+  target?: string;
   /** On `open`; none: `GET`, a browser's. */
   method?: string;
   /** On `open`, as `rawHeaders`: all a program sends; of a page, what the rest does not say. */

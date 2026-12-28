@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: A raw HTTP reply reaches its client only when its socket ends, chunk framing included
+title: A raw HTTP reply reaches its client only when its socket ends; the preview and `fetch` get its framing
 created: 2026-11-17
-why: a guest `net.createServer` that writes a whole reply and leaves its socket open is never heard, and a chunked reply arrives with its framing in the body; Node's client reads both by the reply's head
+why: a guest `net.createServer` that writes a whole reply and leaves its socket open is never heard; Node's client reads it by the reply's head. The socket has no `setTimeout`
 sources: [docs/adr/net/0017-net-scope-and-streaming-rewrite.md, "PR #1027 review, 2026-12-23"]
 code: [packages/net/src/net.ts]
 ---
@@ -13,7 +13,8 @@ code: [packages/net/src/net.ts]
 `framedReply` takes what the program wrote until its socket ended, splits it at the first blank line and
 hands the rest over as the body. `server.close()` waits for no such connection: nothing says whether one
 left open still owes bytes. Bytes, latin1 headers and repeated headers arrive as in Node since PR #1027.
-Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637).
+Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637), and since ADR-0736 those to a program's
+`http.request`: `1xx` heads as they come, the rest when the socket ends.
 
 `pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`, Node v24.16.0, 2026-12-23:
 
@@ -22,8 +23,9 @@ Raw replies on an `http.Server` connection are parsed (`reply.ts`, ADR-0637).
 | writes the reply and ends | the body | the body |
 | writes it by its `Content-Length`, leaves the socket open | the body | no answer; as on main before |
 | writes it, destroys the socket | the body | `ECONNRESET` |
-| `Transfer-Encoding: chunked`, `3\r\nbad\r\n0\r\n\r\n` | `bad` | the framing too |
-| status outside 200-599, or `100`/`103` before the reply | passes | `ECONNRESET` |
+| `Transfer-Encoding: chunked`, `3\r\nbad\r\n0\r\n\r\n` | `bad` | `fetch` and the preview: the framing too |
+| `100`/`103` before the reply | passes | `fetch`: `RangeError`, the preview: 502 |
+| calls `socket.setTimeout(100, …)` on the socket of an `http.get` | the timeout | `TypeError: … is not a function` |
 
 ## Next
 

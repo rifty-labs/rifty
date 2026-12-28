@@ -153,13 +153,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   // Refused before the stream takes it: after an interim head the response stays usable.
   override write(chunk: unknown, ...rest: unknown[]): boolean {
-    if (
-      typeof chunk === 'string' &&
-      !this.#request.interim &&
-      !this.#reply.started &&
-      !this.writableLength
-    )
-      refuseHead(chunk);
+    if (typeof chunk === 'string' && !this.#reply.started && !this.writableLength)
+      refuseHead(chunk, !!this.#request.interim);
     const cb = rest.at(-1);
     if (typeof cb === 'function' && asyncContext.active && this.#reply.blocked) {
       const held = { run: cb as Done };

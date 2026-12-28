@@ -7,7 +7,13 @@ import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
 import { portHolder } from '../cross-realm/realm-life.ts';
-import { type PortAnswer, type PortRequest, askHandler, responseOf } from '../port-exchange.ts';
+import {
+  type PortAnswer,
+  type PortRequest,
+  arriving,
+  askHandler,
+  responseOf,
+} from '../port-exchange.ts';
 import { localServer } from '../port-registrations.ts';
 import { getHandler } from '../registry.ts';
 import { connRefusedError } from './client-upgrade.ts';
@@ -38,7 +44,7 @@ export async function askPort(
   refed?: () => boolean,
 ): Promise<PortAnswer> {
   const handler = getHandler(port) ?? ((await bindWon(port)) ? getHandler(port) : null);
-  if (handler) return askHandler(handler, request);
+  if (handler) return askHandler(handler, arriving(request));
   const refused = connRefusedError(address, port);
   return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
 }

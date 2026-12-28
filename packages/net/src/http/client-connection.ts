@@ -21,7 +21,7 @@ import {
   responseTick,
   socketClosedBeforeConnectionError,
 } from './client-socket.ts';
-import { IncomingMessageFromFetch } from './request.ts';
+import { type IncomingMessageFromFetch, joinHeaders } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
 export const kError = Symbol('kError');
@@ -167,16 +167,11 @@ export function parserOnIncomingClient(
 export function onInformation(
   socket: ClientSocket,
   { status, statusText, headers }: PortHead,
+  joinDuplicateHeaders: boolean,
 ): void {
   if (socket.destroyed) return;
   socket.activity();
   const req = requestOf(socket);
-  const { headers: named, rawHeaders } = new IncomingMessageFromFetch({
-    status,
-    statusText,
-    headers,
-    body: null,
-  });
   if (status === 100) req.emit('continue');
   req.emit('information', {
     statusCode: status,
@@ -184,8 +179,8 @@ export function onInformation(
     httpVersion: '1.1',
     httpVersionMajor: 1,
     httpVersionMinor: 1,
-    headers: named,
-    rawHeaders,
+    headers: joinHeaders(headers, joinDuplicateHeaders),
+    rawHeaders: [...headers].flat(),
   });
 }
 

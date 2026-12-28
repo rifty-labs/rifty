@@ -17,6 +17,7 @@ import {
   type PortAnswer,
   type PortHead,
   type PortRequest,
+  arriving,
   askHandler,
   isInterim,
   responseOf,
@@ -645,7 +646,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
     exchange.post({ type: 'head', status, statusText, headers: [...headers], body });
   const { url, method, headers, target } = frame;
   const interim = target === undefined ? undefined : (early: PortHead) => head(early, false);
-  const request = { url, method, headers, body, signal: connection.signal, target, interim };
+  const { signal } = connection;
+  let request: PortRequest | undefined;
   try {
     // Awaits nothing before the handler: called in a promise job, `res.end(x, () => process.exit())`
     // loses the answer, the thread's end cuts that job.
@@ -653,6 +655,7 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
     exchange.post({ type: 'accept', realm: REALM });
     exchange.opened();
     onRealmDeath(frame.realm, exchange.over, () => exchange.reset());
+    request = arriving({ url, method, headers, body, signal, target, interim });
     bridgeHold.set(request, out);
     const answer = await askHandler(handler, request);
     head(answer, answer.body !== null);
@@ -662,7 +665,7 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
   } finally {
     out();
     // The client may leave until then.
-    const closed = connectionClosed.get(request);
+    const closed = request && connectionClosed.get(request);
     await closed;
     // A raw `net.Server`'s handler has none to wait for: it may read on.
     exchange.served(closed !== undefined);
@@ -762,7 +765,7 @@ export async function askSiblingRealm(
         return !exchange.over.aborted;
       });
     exchange.onHead = (head) => {
-      if (isInterim(head.status)) return void interim?.(head);
+      if (interim && isInterim(head.status)) return void interim(head);
       // A client that drops the response closes the connection.
       const answer = head.body ? exchange.receive(() => exchange.reset()) : null;
       if (!head.body) exchange.received();

@@ -69,6 +69,7 @@ export function openWebSocketClientUpgrade(
     readonly port: number;
     readonly probeTimeoutMs: number;
     readonly method: string;
+    readonly target: string;
     /** As the program gave them. */
     readonly sent: readonly (readonly [string, string])[];
     /** The server refused with a response; without one it serves the request as any other. */
@@ -233,6 +234,7 @@ export function openWebSocketClientUpgrade(
       cid,
       url: wsUrl,
       method: opts.method,
+      target: opts.target,
       // The bridge has no compression: its server gets no offer of it (`net/ws-permessage-deflate`).
       headers: opts.sent
         .filter(([name]) => !/^sec-websocket-extensions$/i.test(name))

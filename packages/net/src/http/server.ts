@@ -47,8 +47,7 @@ import {
   parseError,
 } from './client-headers.ts';
 import { connectionHasToken, isValidWebSocketKey } from './client-upgrade.ts';
-import { hasBody } from './held-writes.ts';
-import { maxHeaderSize, requestLineError } from './methods.ts';
+import { headError, maxHeaderSize } from './methods.ts';
 import {
   IncomingMessage,
   type OutgoingMessage,
@@ -299,7 +298,8 @@ function defineHttpServer(): HttpServerConstructor {
     });
     socket.on('drain', () => drained(socket._httpMessage));
     const { target } = request;
-    const malformed = target === undefined ? undefined : requestLineError(request.method, target);
+    const malformed =
+      target === undefined ? undefined : headError(request.method, target, request.headers);
     const exchange = async (): Promise<PortAnswer> => {
       let reply: Promise<PortAnswer> | undefined;
       try {
@@ -311,11 +311,10 @@ function defineHttpServer(): HttpServerConstructor {
           const req = new IncomingMessage(socket);
           incoming = req;
           req.joinDuplicateHeaders = this.joinDuplicateHeaders ?? false;
-          const arriving =
-            target === undefined ? request : { ...request, body: bodyOf(request, socket) };
-          receive(req, arriving, {
+          receive(req, request, {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
+            excess: () => deferTask(() => socketOnError.call(socket, excessError(request))),
           });
           const res = new ServerResponse(req, {
             highWaterMark: socket.writableHighWaterMark,
@@ -405,23 +404,10 @@ function emitRequest(server: HttpServer, req: IncomingMessage, res: ServerRespon
   } else if (!server.emit('checkExpectation', req, res)) refuse(417);
 }
 
-/** Of a program's request. Bytes its head tells nothing of are to Node's parser another one, and a broken one. */
-function bodyOf({ body, headers }: PortRequest, socket: ServerSocket): PortRequest['body'] {
-  if (!body || hasBody([...headers], 'GET')) return body;
-  const reader = body.getReader();
-  const broken = connectionHasToken(headerIn(headers, 'connection'), 'close')
+function excessError({ headers }: PortRequest): Error {
+  return connectionHasToken(headerIn(headers, 'connection'), 'close')
     ? parseError('Data after `Connection: close`', 'HPE_CLOSED_CONNECTION')
     : parseError('Invalid method encountered', 'HPE_INVALID_METHOD');
-  return new ReadableStream({
-    async pull(controller) {
-      const { done } = await reader.read();
-      if (done) return controller.close();
-      deferTask(() => socketOnError.call(socket, broken));
-      // Neither a byte nor the end: the socket's close ends the request.
-      return new Promise(() => {});
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
 }
 
 /** `emitCloseNT` */
@@ -515,7 +501,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     }
     const key = isValidWebSocketKey(sent) ? sent : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
-    const target = url.pathname + url.search;
+    const target = frame.target ?? url.pathname + url.search;
     const rawHeaders =
       key === sent ? own : createWebSocketUpgradeHeaders({ host: url.host, own, key, protocols });
     let connection: ReturnType<typeof openConnection>;
@@ -564,7 +550,8 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       req.joinDuplicateHeaders = server.joinDuplicateHeaders ?? false;
       receive(req, {
         method: frame.method ?? 'GET',
-        url: `http://${url.host}${target}`,
+        url: `http://${url.host}/`,
+        target,
         rawHeaders,
         body: null,
         upgrade: true,

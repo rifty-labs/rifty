@@ -20,7 +20,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { asyncContext, bindFrame, runInFrame, runTurn } from '@riftydev/io/internal';
-import { Response } from '@riftydev/io/internal/web-classes';
+import { Headers, Response } from '@riftydev/io/internal/web-classes';
 import { checkBlockList, defineAddressClasses } from './address-classes.ts';
 import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
@@ -40,12 +40,13 @@ import {
   peerEOF,
   responseTick,
 } from './http/client-socket.ts';
+import { Reply } from './http/reply.ts';
 import { connectOptions } from './http/socket-peer.ts';
 import { Socket, type SocketEnds } from './http/socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
-import { type PortAnswer, type PortRequest, isInterim, portHandler } from './port-exchange.ts';
+import { type PortAnswer, type PortRequest, headerIn, portHandler } from './port-exchange.ts';
 import { type AcceptConnection, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
@@ -581,10 +582,21 @@ function defineServer(): ServerConstructor {
       bridgeHold.get(request)?.();
     };
     this[kFramed].add(unhold);
+    // A program's client reads the answer as Node's parser does.
+    const framed =
+      request.target === undefined
+        ? undefined
+        : new Reply(request.method, 64 * 1024, {
+            whole: () => {},
+            gone: () => socket.destroy(),
+            interim: request.interim,
+          });
     // Resolve from a 'response' event, else read the answer from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
-      socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
+      socket.on('write', (chunk) =>
+        framed ? framed.write(chunk as Uint8Array) : writes.push(chunk as Uint8Array),
+      );
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
       const settle = () => resolve(socket.writableEnded ? writes : []);
@@ -600,6 +612,14 @@ function defineServer(): ServerConstructor {
       const head = `${request.method} ${request.target ?? u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
       runTurn(() => socket.push(UTF8_ENCODER.encode(head)));
       const upload = request.body?.getReader();
+      const chunked =
+        framed && /\bchunked$/i.test(headerIn(request.headers, 'transfer-encoding') ?? '');
+      const feed = (bytes: Uint8Array): void =>
+        runTurn(() => {
+          if (chunked) socket.push(UTF8_ENCODER.encode(`${bytes.byteLength.toString(16)}\r\n`));
+          socket.push(bytes);
+          if (chunked) socket.push(UTF8_ENCODER.encode('\r\n'));
+        });
       const over = new Promise<undefined>((resolve) => {
         for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
       });
@@ -610,8 +630,9 @@ function defineServer(): ServerConstructor {
           while (upload) {
             const next = await Promise.race([upload.read(), over]);
             if (!next || next.done) break;
-            if (next.value.byteLength > 0) runTurn(() => socket.push(next.value));
+            if (next.value.byteLength > 0) feed(next.value);
           }
+          if (chunked) runTurn(() => socket.push(UTF8_ENCODER.encode('0\r\n\r\n')));
           const left = (): void => peerEOF(socket);
           if (request.signal.aborted) left();
           else request.signal.addEventListener('abort', left, { once: true });
@@ -624,7 +645,10 @@ function defineServer(): ServerConstructor {
       const reply = await response;
       if (broke) throw broke;
       void fed.then(() => peerEOF(socket));
-      return Array.isArray(reply) ? framedReply(reply, request) : reply;
+      if (!framed || !Array.isArray(reply))
+        return Array.isArray(reply) ? framedReply(reply) : reply;
+      framed.end();
+      return framed.response;
     } finally {
       this[kFramed].delete(unhold);
       connection.close();
@@ -636,7 +660,8 @@ function defineServer(): ServerConstructor {
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
-function framedReply(chunks: Uint8Array[], { interim }: Pick<PortRequest, 'interim'>): PortAnswer {
+/** Building a fetch response can throw. Keep it on the exchange's promise. */
+function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
   // One character per byte: the body stays bytes.
@@ -646,20 +671,14 @@ function framedReply(chunks: Uint8Array[], { interim }: Pick<PortRequest, 'inter
   const lines = text.slice(0, sep).split('\r\n');
   const [, code = 200, ...reason] = (lines[0] ?? '').split(' ');
   const status = Number(code);
-  const headers: [string, string][] = [];
+  const headers = new Headers();
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':');
     if (colon === -1) continue;
-    headers.push([line.slice(0, colon).trim(), line.slice(colon + 1).trim()]);
+    headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
   }
-  const head = { status, statusText: reason.join(' '), headers };
-  const rest = all.subarray(sep + 4);
-  if (interim && isInterim(status)) {
-    interim(head);
-    return framedReply([rest], { interim });
-  }
-  const none = status === 204 || status === 304 || (!interim && status === 205);
-  return { ...head, body: none ? null : new Response(rest as unknown as BodyInit).body };
+  const body = status === 204 || status === 205 || status === 304 ? null : all.subarray(sep + 4);
+  return new Response(body as BodyInit | null, { status, statusText: reason.join(' '), headers });
 }
 
 export function createServer(

@@ -116,8 +116,10 @@ export class ClientRequest extends EventEmitter {
   declare readonly [kAgentTimeout]: number;
 
   readonly #url: string;
-  #wirePath = '';
+  /** Method and path as rendered: both can change after. */
+  #line: readonly [method: string, path: string] = ['', ''];
   readonly #removed = new Set<string>();
+  readonly #unique: ReturnType<typeof parseUniqueHeadersOption>;
   readonly #options: Readonly<Record<string, unknown>>;
   readonly #transport: ClientTransport;
   /** The transport exchange minted for this request (an agent's `createSocket`). */
@@ -173,10 +175,11 @@ export class ClientRequest extends EventEmitter {
     this.#options = init.agent.options;
     checkParserOptions(this.#options);
     // Its trailers' rule too, read by Node's own statements.
-    (this as Record<symbol, unknown>)[kUniqueHeaders] = parseUniqueHeadersOption(
-      this.#options.uniqueHeaders,
-    );
-    if (this.#options.setDefaultHeaders === false) this.#removed.add('connection');
+    this.#unique = parseUniqueHeadersOption(this.#options.uniqueHeaders);
+    (this as Record<symbol, unknown>)[kUniqueHeaders] = this.#unique;
+    if (this.#options.setDefaultHeaders === false)
+      for (const name of ['connection', 'content-length', 'transfer-encoding'])
+        this.#removed.add(name);
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
@@ -192,7 +195,7 @@ export class ClientRequest extends EventEmitter {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
       rewriteForProxiedHttp(this, init.agent.options);
       this.#calls?.push(['_implicitHeader']);
-      this.#render(rawHeaderPairs(init.headers), init.headers);
+      this.#render(rawHeaderPairs(init.headers, this.#unique), init.headers);
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
       if (headers) for (const key of Object.keys(headers)) this.#headers.set(key, headers[key]);
@@ -337,17 +340,17 @@ export class ClientRequest extends EventEmitter {
         'http.ClientRequest._implicitHeader',
         'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
       );
-    this.#render(this.#headers.wire(), this.#headers.given());
+    this.#render(this.#headers.wire(this.#unique), this.#headers.given());
     this.#own?._implicitHeader();
   }
 
   #render(wire: [string, string][], given: unknown): void {
-    this.#wirePath = String(this.path);
+    this.#line = [this.method, String(this.path)];
     this.#wire = this.#withConnection(wire);
     this.#framing = framing(wire, this.method, this.#removed, this.#length);
     this.#held.chunked = sendsChunks(wire, this.method);
     this.#head = [
-      `${this.method} ${this.#wirePath} HTTP/1.1\r\n`,
+      `${this.#line[0]} ${this.#line[1]} HTTP/1.1\r\n`,
       snapshot(given),
       this.shouldKeepAlive,
     ];
@@ -746,20 +749,23 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
+    const [method, target] = this.#line;
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
         socket,
-        url: connectionUrl(this.#url, this.#tls),
-        method: this.method,
-        target: this.#wirePath,
+        url: connectionUrl(this.#url, this.#tls, target),
+        method,
+        target,
         headers: this.#wire ?? [],
         framing: this.#framing,
         body: this.#body,
         signal: socket.signal,
         begun: () => this.#written > 0 || this.finished,
         interim: (head) =>
-          runInFrame(this.#frame, deferTask, undefined, [() => onInformation(socket, head)]),
+          runInFrame(this.#frame, deferTask, undefined, [
+            () => onInformation(socket, head, this.#options.joinDuplicateHeaders as boolean),
+          ]),
       });
     } catch (err) {
       // After the socket's destroy the abort is ours. The server's close is the

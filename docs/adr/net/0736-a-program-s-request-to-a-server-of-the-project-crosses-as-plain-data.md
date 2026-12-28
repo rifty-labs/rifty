@@ -28,5 +28,5 @@ more than the exchange, and it did not run without COI.
 ## Consequences
 
 - CONNECT, trailers and pipelining still refuse by name: they need bytes.
-- An unframed body, no `Host`, an unknown method: `400`, as Node's parser answers. rifty used to serve them.
+- An unframed body, a wrong `Content-Length`, no `Host`, an unknown method: `400`, as Node's parser answers. rifty used to serve them.
 - Outside, resolved dots and added percent-encoding are silent (compat `http.md`).

@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import {
+  NO_COI_OTHER,
   OUTSIDE,
   PROJECT,
   notNodes,
@@ -48,7 +49,7 @@ test("no-COI: a request of node:http is Node's to a server of the project, and r
     );
     const [here = '', other = '', outside = ''] = outs;
     expect.soft(await notNodes(here, 'own'), 'own').toEqual(PROJECT);
-    expect.soft(await notNodes(other, 'other'), 'other').toEqual(PROJECT);
+    expect.soft(await notNodes(other, 'other'), 'other').toEqual(NO_COI_OTHER);
     expect.soft(await notNodes(outside, own), 'outside').toEqual(OUTSIDE);
   } finally {
     far.closeAllConnections();

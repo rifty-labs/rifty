@@ -55,15 +55,17 @@ test("a request of node:http is Node's to a server of the project, and refuses o
         const headers = { 'x-CaSe': 'V' };
         const init = { method: 'POST', body: 'body', headers };
         const answer = await fetch(`/preview/${port}/a/../b?q='x'#c`, init);
-        return [answer.status, ...(await answer.text()).split(' ~ ')];
+        const raw = await fetch(`/preview/${port + 1}/early`);
+        return [raw.status, answer.status, ...(await answer.text()).split(' ~ ')];
       },
       [sealedWorkbenchFixtureUrl, PORT] as const,
     );
-    const [status, method, target, headers = '', body] = seen.map(String);
+    const [raw, status, method, target, headers = '', body] = seen.map(String);
     const given = headers.split('|').filter((line) => /^(content|x)-/i.test(line));
     expect
-      .soft([status, method, target, ...given, body])
+      .soft([raw, status, method, target, ...given, body])
       .toEqual([
+        '502',
         '200',
         'POST',
         '/b?q=%27x%27',

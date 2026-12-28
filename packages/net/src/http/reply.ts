@@ -16,10 +16,18 @@ export function connectionReset(): Error {
   return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
 }
 
-/** For a client with fetch's `Response`: an interim head has nowhere to go, and it takes 200–599. */
-export function refuseHead(head: string): void {
+/**
+ * For a client with fetch's `Response`: an interim head has nowhere to go, and it takes 200–599. A
+ * program takes any but an upgrade, which needs a connection of bytes.
+ */
+export function refuseHead(head: string, program: boolean): void {
   const status = /^HTTP\/1\.1 (\d{3})/.exec(head)?.[1];
   if (!status || (Number(status) >= 200 && Number(status) < 600)) return;
+  if (
+    program &&
+    !(status === '101' && /^upgrade:/im.test(head) && /^connection:.*upgrade/im.test(head))
+  )
+    return;
   throw new NotImplementedError(
     `http.ServerResponse.${{ 100: 'writeContinue', 102: 'writeProcessing', 103: 'writeEarlyHints' }[status] ?? `status.${status}`}`,
     'a fetch/SW Response carries one status, 200 to 599',
@@ -27,6 +35,13 @@ export function refuseHead(head: string): void {
 }
 
 const latin1 = (bytes: Uint8Array): string => bytesToString(bytes, 'latin1');
+
+function badStatusLine(line: string): Error {
+  if (!line.startsWith('HTTP/'))
+    return parseError('Expected HTTP/, RTSP/ or ICE/', 'HPE_INVALID_CONSTANT');
+  const reason = / \d{4}/.test(line) ? 'Invalid response status' : 'Invalid status code';
+  return parseError(reason, 'HPE_INVALID_STATUS');
+}
 
 /** After its size's worth of bytes a body is complete; `Infinity` ends with the connection. */
 type Framing = 'head' | 'chunked' | 'sized' | 'done';
@@ -150,6 +165,7 @@ export class Reply {
   end(): void {
     if (this.#framing === 'done') return;
     if (this.#left === Number.POSITIVE_INFINITY) this.#done();
+    else if (this.#head && !latin1(this.#head).startsWith('HTTP/')) this.#refuse(badStatusLine(''));
     else this.#fail(connectionReset());
   }
 
@@ -178,11 +194,11 @@ export class Reply {
   /** `true`: another head follows. */
   #open(head: string): boolean {
     const { interim } = this.#hooks;
-    if (!interim) refuseHead(head);
+    refuseHead(head, !!interim);
     const [statusLine = '', ...lines] = head.split('\r\n');
-    const [, code, statusText = ''] = /^HTTP\/1\.\d (\d{3}) ?(.*)$/.exec(statusLine) ?? [];
+    const [, code, statusText = ''] = /^HTTP\/1\.\d (\d{3})(?: (.*))?$/.exec(statusLine) ?? [];
     if (!code) {
-      this.#refuse(parseError('Expected HTTP/, RTSP/ or ICE/', 'HPE_INVALID_CONSTANT'));
+      this.#refuse(badStatusLine(statusLine));
       return false;
     }
     const status = Number(code);

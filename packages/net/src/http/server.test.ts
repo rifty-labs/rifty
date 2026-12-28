@@ -1093,7 +1093,9 @@ it('a raw server hears an upload as it arrives', async () => {
   });
   server.listen(0);
   const { port } = server.address() as { port: number };
-  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const headers = { 'Content-Length': 9 };
+  const options = { port, host: '127.0.0.1', method: 'POST', agent: false as const, headers };
+  const req = httpDefault.request(options);
   const answered = new Promise((resolve) => req.on('response', resolve));
   req.write('first');
   await vi.waitFor(() => expect(read).toMatch(/first$/));

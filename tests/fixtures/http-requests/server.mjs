@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import net from 'node:net';
 
 /** Tells what came; answers as `x-do` says. */
 export const answer = (req, res) => {
@@ -42,8 +43,50 @@ server.on('connect', (req, socket) => {
   socket.on('error', () => {});
   socket.end(`HTTP/1.1 200 OK\r\n\r\nCONNECT ${req.url}`);
 });
-if (process.argv[2] === 'serve')
-  server.listen(Number(process.argv[3] ?? 0), () => {
-    process.send?.(server.address().port);
-    console.log('up');
+server.on('upgrade', (req, socket) => {
+  const url = `UPGRADE ${req.url}`;
+  socket.end(`HTTP/1.1 401 No\r\nContent-Length: ${url.length}\r\n\r\n${url}`);
+});
+
+const OK = 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok';
+const REPLIES = {
+  early: `HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n${OK}`,
+  chunks: 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nbad\r\n0\r\n\r\n',
+  cut: 'HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nok',
+  'status 99': 'HTTP/1.1 099 Low\r\n\r\nok',
+  'status 1000': 'HTTP/1.1 1000 High\r\n\r\nok',
+  'status abc': 'HTTP/1.1 abc OK\r\n\r\nok',
+  'header name': 'HTTP/1.1 200 OK\r\nX Y: 1\r\n\r\nok',
+  smtp: '220 mail.example ESMTP ready\r\n\r\n',
+  text: 'hello',
+};
+/** A `net.Server` that answers HTTP by its own bytes. */
+export const raw = net.createServer((socket) => {
+  let got = '';
+  let told = false;
+  socket.on('error', () => {});
+  socket.setEncoding('latin1').on('data', (part) => {
+    got += part;
+    const [head, ...rest] = got.split('\r\n\r\n');
+    const body = rest.join('\r\n\r\n');
+    const name = decodeURIComponent(/^\S+ \/(\S*)/.exec(head)[1]);
+    if (REPLIES[name]) socket.end(REPLIES[name]);
+    else if (name === 'expect') {
+      if (!told) socket.write('HTTP/1.1 100 Continue\r\n\r\n');
+      told = true;
+      if (body === 'body') socket.end(OK);
+    } else if (/(^|\r\n)0\r\n\r\n$/.test(body)) {
+      const text = JSON.stringify([/x-case/i.exec(head)?.[0], body]);
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\n\r\n${text}`);
+    }
   });
+});
+if (process.argv[2] === 'serve') {
+  const port = Number(process.argv[3] ?? 0);
+  server.listen(port, () =>
+    raw.listen(port && port + 1, () => {
+      process.send?.([server.address().port, raw.address().port]);
+      console.log('up');
+    }),
+  );
+}

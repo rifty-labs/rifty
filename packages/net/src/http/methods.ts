@@ -53,9 +53,16 @@ export const METHODS: string[] = [
 
 export const maxHeaderSize = 16384;
 
-/** What Node's parser finds wrong with a request line. */
-export function requestLineError(method: string, target: string): Error | undefined {
-  if (!METHODS.includes(method))
+/** The parser's own: a program may change `http.METHODS`. */
+export const KNOWN_METHODS: readonly string[] = [...METHODS];
+
+/** What Node's parser finds wrong with the head of a request. */
+export function headError(
+  method: string,
+  target: string,
+  headers: Iterable<readonly [string, string]>,
+): Error | undefined {
+  if (!KNOWN_METHODS.includes(method))
     return parseError('Invalid method encountered', 'HPE_INVALID_METHOD');
   const wrong = !/^[/*a-z]/i.test(target)
     ? 'Unexpected start char in url'
@@ -66,5 +73,31 @@ export function requestLineError(method: string, target: string): Error | undefi
         : /^[a-z]+:\/\/[^/?]*[^\w.!$&'()*+,;=:@%[\]~/?-]/i.test(target)
           ? 'Unexpected char in url server'
           : undefined;
-  return wrong && parseError(wrong, 'HPE_INVALID_URL');
+  return wrong ? parseError(wrong, 'HPE_INVALID_URL') : framingError(headers);
+}
+
+function framingError(headers: Iterable<readonly [string, string]>): Error | undefined {
+  let length: string | undefined;
+  let coding: string | undefined;
+  const bad = (reason: string, header = 'CONTENT_LENGTH'): Error =>
+    parseError(reason, `HPE_INVALID_${header}`);
+  for (const [name, value] of headers) {
+    if (/^content-length$/i.test(name)) {
+      if (length !== undefined)
+        return parseError('Duplicate Content-Length', 'HPE_UNEXPECTED_CONTENT_LENGTH');
+      if (coding !== undefined)
+        return bad("Content-Length can't be present with Transfer-Encoding");
+      length = value.trim();
+      if (!length) return bad('Empty Content-Length');
+      if (!/^\d+$/.test(length)) return bad('Invalid character in Content-Length');
+      if (Number(length) > Number.MAX_SAFE_INTEGER) return bad('Content-Length overflow');
+    } else if (/^transfer-encoding$/i.test(name)) {
+      if (length !== undefined)
+        return bad("Transfer-Encoding can't be present with Content-Length", 'TRANSFER_ENCODING');
+      coding = value;
+    }
+  }
+  return coding === undefined || /(?:^|,)\s*chunked\s*$/i.test(coding)
+    ? undefined
+    : bad('Request has invalid `Transfer-Encoding`', 'TRANSFER_ENCODING');
 }
