@@ -355,6 +355,16 @@ describe('in-realm case', () => {
   );
 
   it(
+    'does not count what the program computes before its loop starts',
+    async () => {
+      const code = `const t = performance.now(); while (performance.now() - t < 300);
+        setTimeout(() => console.log('done'), 1);`;
+      await expect(runInRifty({ code }, { caseTimeoutMs: 100 })).resolves.toBe('done\n');
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
     'after the drain cap nothing of the case runs in the next one',
     async () => {
       const g = globalThis as { __riftyCaseBoundsTurns?: number };

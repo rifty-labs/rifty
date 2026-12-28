@@ -1572,7 +1572,6 @@ export async function runInRiftyInCurrentRealm(
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
     cleanups.defer(installCaseTimerGlobals());
-    cleanups.defer(captureCaseWork());
     cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
@@ -1620,10 +1619,11 @@ export async function runInRiftyInCurrentRealm(
     const now = physicalWorkerMode?.parentClock;
     // Awaits that follow each other without end never meet the cap. A Worker's deadline is its parent's.
     const caseMs = options.caseTimeoutMs ?? Number.POSITIVE_INFINITY;
-    const launched = performance.now();
+    let loopStart: number | undefined; // Its first turn: what the program computes before it ends by itself.
     let expired = false;
     const released = (): boolean => {
-      expired = performance.now() - launched > caseMs;
+      loopStart ??= performance.now();
+      expired = performance.now() - loopStart > caseMs;
       return expired;
     };
     await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now, released }), stdinFeed]);
@@ -1792,5 +1792,10 @@ export async function runInRifty(
     );
   }
   const inRealmMs = (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS) + IN_REALM_CASE_MS;
-  return runInRiftyInCurrentRealm(testCase, { caseTimeoutMs: inRealmMs, ...options });
+  const endWork = captureCaseWork();
+  try {
+    return await runInRiftyInCurrentRealm(testCase, { caseTimeoutMs: inRealmMs, ...options });
+  } finally {
+    endWork();
+  }
 }
