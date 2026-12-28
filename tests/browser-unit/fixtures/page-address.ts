@@ -595,6 +595,9 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
      document.body.append(form); ${submit}`;
   const sent = 't=a%0D%0Ab&%C3%BC=%26%3D%2B';
   const post = "form.method = 'post'";
+  const hiding = 'append remove method action submit enctype name getAttribute setAttribute'.split(
+    ' ',
+  );
   const steps: [act: string, seen: string, at: string][] = [
     [link(`${own}/x?q=1#h`), '5173 GET /x?q=1', '/x?q=1#h'],
     [link(`${own}/a?q=1#there`), '5173 GET /a?q=1', '/a?q=1#there'],
@@ -613,6 +616,25 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
     [
       form(`${other}/x`, `${post}; form.enctype = 'text/plain'`),
       '3000 POST /x t=a b ü=&=+ by=me',
+      '/x',
+    ],
+    // Fields that hide the form's own properties and methods.
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.enctype = 'text/plain'`,
+        `form.innerHTML = '${hiding.map((name) => `<input name="${name}" value="1">`).join('')}'; form.requestSubmit()`,
+      ),
+      `3000 POST /x ${hiding.map((name) => `${name}=1`).join(' ')}`,
+      '/x',
+    ],
+    [
+      form(
+        `${other}/x`,
+        `${post}; form.acceptCharset = 'windows-1252'`,
+        `form.insertAdjacentHTML('beforeend', '<input type="hidden" name="_charset_">'); form.submit()`,
+      ),
+      '3000 POST /x t=a%0D%0Ab&%FC=%26%3D%2B&_charset_=windows-1252',
       '/x',
     ],
     [form(`${own}/303`, post), '5173 GET /done', '/done'],

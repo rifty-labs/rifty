@@ -583,6 +583,17 @@ describe('back from another site to a page that left', () => {
     expect(await answer).toBe('5173 /route');
   });
 
+  it('is of its port after an update from a SW that kept the pages alone', async () => {
+    const profile = memoryCaches();
+    const { shell, clients } = await left(profile);
+    const store = await profile.open('rifty-preview-frames');
+    const record = await (await store.match('/rifty-preview-frames.json'))?.json();
+    await store.put('/rifty-preview-frames.json', Response.json(record.pages));
+    const after = install(clients, undefined, undefined, profile);
+    after.ready(shell, [5173]);
+    expect(await at(after)).toBe('5173 /route');
+  });
+
   it('is the host’s at another address, in a tab, or half an hour later', async () => {
     const { sw } = await left();
     expect(await (await sw.fetchEvent('/embed', opened()))?.text()).toBe('network');

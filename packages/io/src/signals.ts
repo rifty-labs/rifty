@@ -38,9 +38,13 @@ export const SIGNALS = {
 export type SignalName = keyof typeof SIGNALS;
 
 const hasOwn = Object.hasOwn;
-const NAMES: (SignalName | undefined)[] = [];
-// The first name of a number is the one Node reports (`SIGABRT`, not `SIGIOT`).
-for (const name of Object.keys(SIGNALS) as SignalName[]) NAMES[SIGNALS[name]] ??= name;
+// The first name of a number is the one Node reports (`SIGABRT`, not `SIGIOT`). Pure: a bundle that
+// asks for no name, the Service Worker's, carries no table.
+const NAMES = /* @__PURE__ */ (() => {
+  const names: (SignalName | undefined)[] = [];
+  for (const name of Object.keys(SIGNALS) as SignalName[]) names[SIGNALS[name]] ??= name;
+  return names;
+})();
 
 export function isSignalName(value: unknown): value is SignalName {
   return typeof value === 'string' && hasOwn(SIGNALS, value);

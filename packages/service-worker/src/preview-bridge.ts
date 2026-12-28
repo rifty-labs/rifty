@@ -350,8 +350,7 @@ export function createPreviewInterceptor(
     if (knownFrame || referrerPort !== undefined) {
       const frame = knownFrame ?? { port: referrerPort as number, copiedTopLevel: false };
       if (!knownFrame) frames.set(clientId, frame);
-      const after = frames.after(event, frame);
-      event.respondWith(after instanceof Promise ? after.then(serve) : serve(after));
+      event.respondWith(frames.after(event, frame).then(serve));
       return;
     }
     // One without a referrer may be a `noreferrer` link of the program.

@@ -51,10 +51,9 @@ const PREVIEW_AUTHOR_TIMEOUT_MS = 500;
 /** "Back" to a page that left finds its port for this long. */
 const LEFT_FOR_MS = 30 * 60_000;
 
-/** One record: the pages by client id. The SW is stopped after 30 s without an event. */
+/** One record: the pages by client id, the ports. The SW is stopped after 30 s without an event. */
 const STORE = 'rifty-preview-frames';
 const RECORD = '/rifty-preview-frames.json';
-const PORTS_RECORD = '/rifty-preview-ports.json';
 /** Of the entries of pages' histories, the last ones. */
 const KEEP_PORTS = 1_000;
 
@@ -133,8 +132,7 @@ export class PreviewFrames {
     try {
       const store = await this.#scope.caches.open(STORE);
       const pages = [...this.#known].filter(([, { kind }]) => kind !== 'host');
-      await store.put(RECORD, Response.json(pages));
-      await store.put(PORTS_RECORD, Response.json([...this.#ports]));
+      await store.put(RECORD, Response.json({ pages, ports: [...this.#ports] }));
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages are not kept over a restart', error);
     }
@@ -143,11 +141,13 @@ export class PreviewFrames {
   async #restore(): Promise<void> {
     let pages = new Map<string, KnownClient>();
     try {
-      const store = await this.#scope.caches.open(STORE);
-      const record = await store.match(RECORD);
-      if (record) pages = new Map(await record.json());
-      const ports = await store.match(PORTS_RECORD);
-      if (ports) this.#ports = new Map([...(await ports.json()), ...this.#ports]);
+      const record = await (await this.#scope.caches.open(STORE)).match(RECORD);
+      if (record) {
+        const kept = await record.json();
+        // An SW before this one kept the pages alone.
+        pages = new Map(kept.pages ?? kept);
+        this.#ports = new Map(kept.ports);
+      }
     } catch (error) {
       console.warn('[rifty/service-worker] preview pages of the last run are not known', error);
     }
@@ -282,17 +282,10 @@ export class PreviewFrames {
     return { ...frame, port: this.#ports.get(key as string) ?? frame.port };
   }
 
-  /** The frame `clientId` shows after this navigation: "back" may lead to the page of another port. */
-  after(
-    { clientId, request }: FetchEvent,
-    frame: PreviewFrame,
-  ): PreviewFrame | Promise<PreviewFrame> {
+  /** The frame its client shows after this navigation: "back" may lead to the page of another port. */
+  async after({ clientId, request }: FetchEvent, frame: PreviewFrame): Promise<PreviewFrame> {
     const returns = Reflect.get(request, 'isHistoryNavigation') === true;
     if (!returns || [...this.#ports.values()].every((port) => port === frame.port)) return frame;
-    return this.#returns(clientId, frame);
-  }
-
-  async #returns(clientId: string, frame: PreviewFrame): Promise<PreviewFrame> {
     const client = this.#known.get(clientId)?.listens && (await this.#scope.clients.get(clientId));
     if (!client) return frame;
     const { port1, port2 } = new MessageChannel();

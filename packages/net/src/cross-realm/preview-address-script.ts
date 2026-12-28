@@ -38,7 +38,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * window has no `this`, and must not get ours. Only a child at the asker's address is asked to claim itself. A blank
  * one must not be for another's sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps
  * its blank window for the page that comes, which has none either if `navigator.serviceWorker` was read before.
- * Evidence is taken by `attempt`: what we cannot read (a form with a field named `getAttribute`) is no evidence, and
+ * Evidence is taken by `attempt`: what we cannot read (a form with a field named `ownerDocument`) is no evidence, and
  * no error in the program. The clock is taken before the program may put a fake one in its place. `object` and
  * `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
  *
@@ -51,7 +51,8 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  *
  * `go`, the same way: a navigation to `http://localhost:<port>` is one to the preview of that port. Its own
  * port is this page's origin; of another one the SW tells (`preview-redirect.ts`). A form's data comes with
- * `navigate`, with what `formdata` changed; its encoding does not. A window opened there, `target="_top"`
+ * `navigate`, with what `formdata` changed; its encoding does not. A form's fields hide its methods: ours gets them all
+ * in one call. A window opened there, `target="_top"`
  * and the first address of a frame are no navigations of this page. The program hears one `navigate` of the
  * two: to its own port the second, of its own origin, which its router may take over; to another the first.
  *
@@ -74,7 +75,7 @@ history.replaceState(history.state, '', location.origin + (path.slice(own.length
 if (state !== undefined) nav.updateCurrentEntry({ state });
 }
 const now = Date.now, later = setTimeout;
-let went, returns, stopped, encoding, seen = [], left = [];
+let went, returns, stopped, coding = [], seen = [], left = [];
 const watched = new WeakSet();
 const bare = (url) => String(url).split('#')[0];
 const tell = (type) => sw.controller?.postMessage({ type, entries: nav.entries().map((e) => ({ url: bare(e.url), key: e.key, own: e.sameDocument })) });
@@ -89,9 +90,10 @@ later(() => { it.then = read(); });
 seen = seen.filter(fresh).concat(it);
 };
 const addLink = (link, event) => add(() => resolve(link.getAttribute('href'), link), link.ownerDocument, event);
+const attribute = (node, name) => Element.prototype.getAttribute.call(node, name);
 const addForm = (form, event) => {
-encoding = attempt(() => event?.submitter?.getAttribute('formenctype') ?? form.getAttribute('enctype'));
-add(() => resolve(event?.submitter?.getAttribute('formaction') || form.getAttribute('action') || form.ownerDocument.URL, form), form.ownerDocument, event, 1);
+coding = [['enctype', event?.submitter?.getAttribute('formenctype') ?? attribute(form, 'enctype')], ['accept-charset', attribute(form, 'accept-charset')]];
+add(() => resolve(event?.submitter?.getAttribute('formaction') || attribute(form, 'action') || form.ownerDocument.URL, form), form.ownerDocument, event, 1);
 };
 const isLink = (node) => node.matches?.('a[href],area[href]');
 const isAbout = (win) => attempt(() => win.location.protocol === 'about:');
@@ -117,21 +119,21 @@ const marked = location.origin + own + '/${PREVIEW_LOCALHOST_MARK}';
 const submitForm = HTMLFormElement.prototype.submit;
 const go = (win, url, { navigationType, formData }) => {
 if (!formData) return win.location[navigationType === 'replace' ? 'replace' : 'assign'](url);
-const doc = win.document, form = doc.createElement('form');
+const doc = win.document, root = doc.documentElement, form = doc.createElement('form');
 form.method = 'post';
 form.action = url;
-form.enctype = encoding ?? '';
-for (const [name, value] of formData) {
+for (const [name, value] of coding) if (value !== null) form.setAttribute(name, value);
+form.append(...Array.from(formData, ([name, value]) => {
 const input = doc.createElement('input'), file = typeof value !== 'string';
 input.type = file ? 'file' : 'hidden';
 input.name = name;
 if (!file) input.value = value;
 else if (value.name || value.size) { const files = new DataTransfer(); files.items.add(value); input.files = files.files; }
-form.append(input);
-}
-doc.documentElement.append(form);
+return input;
+}));
+root.append(form);
 submitForm.call(form);
-form.remove();
+root.removeChild(form);
 };
 const watch = (win) => {
 const doc = win.document;
