@@ -561,14 +561,20 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     const bindChildProcessBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
       const bound = { ...builtin };
-      for (const name of ['spawn', 'exec', 'fork', 'execSync'] as const) {
+      const forms = ['spawn', 'exec', 'execFile', 'fork', 'execSync', 'execFileSync', 'spawnSync'];
+      for (const name of forms) {
         const value = builtin[name];
         if (typeof value !== 'function') continue;
-        bound[name] = (...args: unknown[]) => {
+        // biome-ignore lint/complexity/useArrowFunction: Node's have a `prototype` and `new`.
+        const form = function (...args: unknown[]) {
           const result = withChildProcess(() => Reflect.apply(value, undefined, args));
-          return name === 'execSync' ? result : trackOwnedChild(result, 'close');
+          return name.endsWith('Sync') ? result : trackOwnedChild(result, 'close');
         };
-        if (name === 'exec') definePromisified(name, bound.exec);
+        bound[name] = Object.defineProperties(form, {
+          name: { value: name },
+          length: { value: value.length },
+        });
+        if (name === 'exec' || name === 'execFile') definePromisified(name, bound[name]);
       }
       return bound;
     };

@@ -10,6 +10,7 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import { NotImplementedError } from './errors.ts';
 import type { HttpParserFile, HttpParserHost } from './http-parser-file.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
@@ -23,6 +24,8 @@ export interface BuiltinGroup {
   readonly install?: () => void;
   /** Stands for an uncomposed capability (`absentBuiltins`): never replaces a module a realm has. */
   readonly absent?: true;
+  /** The no-COI capability it is the part or the absence of (ADR-0622); base: none. */
+  readonly capability?: string;
 }
 
 // Its lookups run on the paths Node's generated `events` reaches (`events/bindings.ts`), after a
@@ -137,9 +140,21 @@ type HttpBuiltinFactory = (
   readEnv: () => Record<string, string | undefined>,
 ) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
 
+/** STARTTLS and its like, between two programs of the project. */
+export const NO_OWN_TLS =
+  "the browser gives a program no TLS over its own connection; connect without it (nodemailer: `ignoreTLS: true`, smtp-server: `disabledCommands: ['STARTTLS']`)";
+
 export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
-export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): void {
+/** Throws what Node's `tls.createSecureContext` does of its options. */
+export let checkSecureContext = (_options: Record<string, unknown>): void => {
+  throw new NotImplementedError('tls.createSecureContext');
+};
+export function registerHttpTls(
+  connect: NonNullable<typeof connectHttpTls>,
+  check: typeof checkSecureContext,
+): void {
   connectHttpTls = connect;
+  checkSecureContext = check;
 }
 
 /** `node:tls`'s defaults as it made them: a program can put its own in their place. */

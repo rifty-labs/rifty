@@ -1,1 +1,0 @@
-- The turns of a program can be timed for `process.cpuUsage()`, from its first call on (ADR-0681).

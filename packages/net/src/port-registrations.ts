@@ -1,3 +1,4 @@
+import { loopTurns } from '@riftydev/io';
 import type { Inflow } from './pipe.ts';
 import type { PortRequest } from './port-exchange.ts';
 
@@ -144,10 +145,12 @@ let turns = new Set<unknown>();
 export function loopTurn(run: () => void): void {
   const mine = turns;
   mine.add(run);
-  setTimeout(() => {
+  const turn = (): void => {
     mine.delete(run);
     run();
-  }, 0);
+  };
+  loopTurns.add(turn); // Not the timer: a clock the program put in may give one of its own.
+  setTimeout(turn, 0);
 }
 
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */

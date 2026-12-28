@@ -1,5 +1,12 @@
-import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import {
+  NO_OWN_TLS,
+  NotImplementedError,
+  checkSecureContext,
+  deferTick,
+  loadBuiltin,
+} from '@riftydev/io';
 import type { Duplex as DuplexClass } from '@riftydev/io';
+import { ERR_INVALID_ARG_TYPE } from '../../internal/node-validators.ts';
 
 /** Node's internal class of a stream under TLS; http2-wrapper (got) takes it off a socket's handle as it loads. */
 class JSStreamSocket {
@@ -43,6 +50,20 @@ const REFUSED = [
   'enableTrace',
 ];
 
+/** The handle, for programs that add to what the platform trusts: the page's own trust stays. */
+const nativeContext = () =>
+  Object.fromEntries(
+    ['addCACert', 'addRootCerts', 'addCRL', 'setCert', 'setKey', 'loadPKCS12'].map((name) => [
+      name,
+      () => {
+        throw new NotImplementedError(
+          `tls.SecureContext.context.${name}`,
+          'the browser verifies TLS by its own trust',
+        );
+      },
+    ]),
+  );
+
 /**
  * `tls.TLSSocket` constructs over a stream, as code reading its handle at load needs. A browser
  * realm has no TLS of its own: reading, writing or waiting for the handshake refuses by name.
@@ -55,9 +76,18 @@ export function createTlsClasses(): Record<string, unknown> {
     readonly connecting = false;
     _handle: TLSWrap | null;
 
-    constructor(socket?: unknown) {
+    constructor(socket?: unknown, options?: { isServer?: unknown } | null) {
       super({ allowHalfOpen: false });
       this._handle = new TLSWrap(socket);
+      // The server of a STARTTLS: it waits for a handshake, and hears that there is none.
+      if (options?.isServer) {
+        const refused = new NotImplementedError('tls.TLSSocket.isServer', NO_OWN_TLS);
+        deferTick(() => {
+          this.destroy(refused);
+          (socket as { destroy?: () => void } | undefined)?.destroy?.();
+        });
+        return;
+      }
       this.on('newListener', (event: unknown) => {
         if (HANDSHAKE.includes(String(event))) throw ceiling(String(event));
       });
@@ -87,12 +117,33 @@ export function createTlsClasses(): Record<string, unknown> {
 
   for (const name of REFUSED) {
     Object.defineProperty(TLSSocket.prototype, name, {
-      value() {
+      value(this: TLSSocket) {
+        // Node's proxies of a closed handle; `smtp-server` asks one for its error's text.
+        if (this._handle === null && /^(get(?!.*X509)|is|enable)/.test(name)) return null;
         throw ceiling(name);
       },
       writable: true,
       configurable: true,
     });
+  }
+
+  /** Holds nothing of its options: a connection it is given to refuses by name. */
+  function SecureContext(
+    this: unknown,
+    secureProtocol?: unknown,
+    secureOptions?: unknown,
+    minVersion?: unknown,
+    maxVersion?: unknown,
+  ): unknown {
+    checkSecureContext({ secureProtocol, secureOptions, minVersion, maxVersion });
+    const self = this instanceof SecureContext ? this : Object.create(SecureContext.prototype);
+    return Object.assign(self, { context: nativeContext() });
+  }
+  function createSecureContext(options?: unknown): unknown {
+    if (options && (typeof options !== 'object' || Array.isArray(options)))
+      throw new ERR_INVALID_ARG_TYPE('options', 'object', options);
+    checkSecureContext((options || {}) as Record<string, unknown>);
+    return Object.assign(Object.create(SecureContext.prototype), { context: nativeContext() });
   }
 
   class Server {
@@ -105,8 +156,10 @@ export function createTlsClasses(): Record<string, unknown> {
     [Server, 'Server'],
     [TLSWrap, 'TLSWrap'],
     [JSStreamSocket, 'JSStreamSocket'],
+    [SecureContext, 'SecureContext'],
+    [createSecureContext, 'createSecureContext'],
   ] as const) {
     Object.defineProperty(constructor, 'name', { value: name, configurable: true });
   }
-  return { TLSSocket, Server };
+  return { TLSSocket, Server, SecureContext, createSecureContext };
 }

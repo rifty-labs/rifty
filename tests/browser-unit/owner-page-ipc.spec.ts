@@ -7,7 +7,8 @@ test('only the owner can claim the native page send, once, on the ordered IPC po
   await gotoHarness(page);
   const result = await page.evaluate(
     async (root) => {
-      const assets = '/src/browser-unit/workbench-vite-host-assets.ts';
+      // The entry is a source module: it needs the source kernel's module instances.
+      const assets = '/src/browser-unit/workbench-vite-host-assets.ts?source';
       const { workbenchViteHostAssets } = await import(/* @vite-ignore */ assets);
       const { ProcessManager, setKernelWorkerUrl } = await import(
         /* @vite-ignore */ `${root}/packages/kernel/src/index.ts`

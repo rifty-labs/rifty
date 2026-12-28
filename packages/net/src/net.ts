@@ -49,9 +49,11 @@ import {
   responseTick,
 } from './http/client-socket.ts';
 import { connectOptions } from './http/socket-peer.ts';
-import { Socket, type SocketEnds, theirSocket } from './http/socket.ts';
+import type { SocketEnds } from './http/socket-peer.ts';
+import { Socket } from './http/socket.ts';
 import { strict } from './http/strict-tools.ts';
 import type { RawExchange } from './http/strict.ts';
+import { theirSocket } from './http/their-socket.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
 import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';

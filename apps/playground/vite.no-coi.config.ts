@@ -97,7 +97,8 @@ export default defineConfig({
     // Pre-bundle at the shipped ES2022 floor (ADR-0469), not Vite's es2020 default: esbuild's
     // class-field lowering moves `super()` into Node's `NodeError` `get ["constructor"]()`
     // (generated node:events, ADR-0580) — a SyntaxError in every pre-bundled graph reaching io.
-    esbuildOptions: { target: 'es2022' },
+    // No source maps: 45 of the 69 MB this cache takes per port in every worktree.
+    esbuildOptions: { target: 'es2022', sourcemap: false },
     // A measured host must never reload because Vite discovers a late Worker
     // dependency. Explicit includes below are the only prebundled graph.
     noDiscovery: true,

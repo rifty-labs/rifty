@@ -45,7 +45,6 @@ export type EsmFactory = (
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,
-  rebuild: () => void,
   importMetaUrl: string,
   metaDirname: string,
   metaFilename: string,

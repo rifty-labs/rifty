@@ -26,7 +26,6 @@ const HELPER_KEYS: readonly (keyof TransformHelperNames)[] = [
   'dynamicImport',
   'importStatic',
   'slots',
-  'rebuildExports',
   'importMeta',
   'importMetaUrl',
   'metaDirname',
@@ -64,7 +63,6 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
       [...linked.explicitNames],
       linked.localExports.map((e) => [e.local, e.exported]),
       linked.importBindings.map((e) => [e.specifier, e.imported, e.local]),
-      linked.importRequirements.map((e) => [e.specifier, e.imported]),
       linked.namedReexports.map((e) => [e.specifier, e.imported, e.exported]),
       linked.namespaceReexports.map((e) => [e.specifier, e.exported]),
       linked.starSpecifiers,
@@ -158,21 +156,19 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
     !isString(instantiation) ||
     !isString(fn) ||
     !isArray(rawLinked) ||
-    rawLinked.length !== 7
+    rawLinked.length !== 6
   )
     return null;
   const explicit = strings(rawLinked[0]);
   const local = rows(rawLinked[1], 2);
   const bindings = rows(rawLinked[2], 3);
-  const requirements = rows(rawLinked[3], 2);
-  const named = rows(rawLinked[4], 3);
-  const namespaces = rows(rawLinked[5], 2);
-  const stars = strings(rawLinked[6]);
+  const named = rows(rawLinked[3], 3);
+  const namespaces = rows(rawLinked[4], 2);
+  const stars = strings(rawLinked[5]);
   if (
     explicit === null ||
     local === null ||
     bindings === null ||
-    requirements === null ||
     named === null ||
     namespaces === null ||
     stars === null
@@ -195,10 +191,6 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
           specifier: specifier!,
           imported: imported!,
           local: l!,
-        })),
-        importRequirements: requirements.map(([specifier, imported]) => ({
-          specifier: specifier!,
-          imported: imported!,
         })),
         namedReexports: named.map(([specifier, imported, exported]) => ({
           specifier: specifier!,

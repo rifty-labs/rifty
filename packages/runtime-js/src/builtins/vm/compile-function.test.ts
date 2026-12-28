@@ -5,16 +5,18 @@ import { describe, expect, it } from 'vitest';
 import { unpublishRuntimeGlobal } from '../../internal/worker-globals.ts';
 import vm from './index.ts';
 
+it('vm.Script: names the gap of createCachedData', () => {
+  expect(() => new vm.Script('1').createCachedData()).toThrow(
+    new NotImplementedError('vm.Script.createCachedData'),
+  );
+});
+
 // What Node does with `vm.compileFunction` is in parity `vm/compile-function*`; here is what rifty
 // refuses, and what no parity case can see.
 describe('vm.compileFunction', () => {
-  it.each([
-    ['cachedData', { cachedData: new Uint8Array() }],
-    ['produceCachedData', { produceCachedData: true }],
-    ['contextExtensions', { contextExtensions: [{}] }],
-  ])('names the gap of %s', (name, options) => {
-    expect(() => vm.compileFunction('return 1', [], options)).toThrow(
-      new NotImplementedError(`vm.compileFunction.${name}`),
+  it('names the gap of contextExtensions', () => {
+    expect(() => vm.compileFunction('return 1', [], { contextExtensions: [{}] })).toThrow(
+      new NotImplementedError('vm.compileFunction.contextExtensions'),
     );
   });
 

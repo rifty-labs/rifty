@@ -76,7 +76,8 @@ import { OutgoingMessage, kUniqueHeaders, parseUniqueHeadersOption } from './nod
 import { httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { IncomingMessageFromFetch } from './request.ts';
-import { Socket, carriesBytes } from './socket.ts';
+import { Socket } from './socket.ts';
+import { carriesBytes } from './their-socket.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
 const HIGH_WATER_MARK = 64 * 1024;
@@ -746,6 +747,7 @@ export class ClientRequest extends EventEmitter {
 
   async #dispatch(socket: ClientSocket): Promise<void> {
     // The exchange goes out once the socket has connected (`#connect`).
+    if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     const [method, target] = this.#line;

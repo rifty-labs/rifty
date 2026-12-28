@@ -1,1 +1,0 @@
-- `git -c` passes settings to hooks and their children. `simple-git` 4 can commit with a full object ID. Staged name lists support `--diff-filter` and `-z`. `lint-staged` still stops at `submodule.recurse`. `-c http.corsProxy=…` names the proxy of one command: after `RIFTY_GIT_CORS_PROXY`, before the repository's.

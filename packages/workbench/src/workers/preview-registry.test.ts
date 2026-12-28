@@ -269,23 +269,65 @@ describe('preview-registry derived dev-server lifecycle', () => {
     expect(devFrames(sent).at(-1)?.status).toBe('stopped');
   });
 
-  it('does not let an older descendant replace or resurrect its same-sid successor', () => {
+  it('does not let an older process touch the ports of its same-sid successor', () => {
     const { send, sent } = frames();
     const reg = createPreviewRegistry({ send });
     const origin = ptyOrigin('term-1', 'run-1');
+    const listed = () =>
+      sent.flatMap((frame) => (frame.type === 'pty:preview' ? [frame.ports] : [])).at(-1);
 
     reg.addNode('nodemon', [3000], 'scope-1', { pid: 41, origin });
-    reg.addNode('nodemon', [4000], 'scope-2', { pid: 42, origin });
-    reg.addNode('nodemon', [3001], 'stale-scope', { pid: 41, origin });
-    expect(devFrames(sent).at(-1)).toMatchObject({
-      status: 'running',
-      port: 4000,
-      previewScope: 'scope-2',
-    });
+    reg.addNode('nodemon', [], 'scope-1', { pid: 41, origin });
+    reg.addNode('nodemon', [3000], 'scope-2', { pid: 42, origin });
+    const before = sent.length;
+    // The kernel reports an end once more, or of a process that never listened.
+    reg.addNode('nodemon', [], 'scope-1', { pid: 41, origin });
+    reg.addNode('nodemon', [], 'scope-1', { pid: 40, origin });
+    expect(sent).toHaveLength(before);
+    expect(listed()).toMatchObject([{ port: 3000, previewScope: 'scope-2' }]);
+  });
 
-    reg.addNode('nodemon', [], 'scope-2', { pid: 42, origin });
-    reg.addNode('nodemon', [3002], 'stale-scope', { pid: 41, origin });
-    expect(devFrames(sent).at(-1)).toMatchObject({ status: 'stopped' });
+  it('lists the ports of every process of one command, whichever listened last', () => {
+    const { send, sent } = frames();
+    const reg = createPreviewRegistry({ send });
+    const origin = ptyOrigin('term-1', 'run-1');
+    const listed = () =>
+      sent.flatMap((frame) => (frame.type === 'pty:preview' ? [frame.ports] : [])).at(-1);
+
+    reg.addNode('dev', [3001], 'api', { pid: 41, origin });
+    reg.addNode('dev', [5173], 'page', { pid: 42, origin });
+    expect(listed()).toMatchObject([
+      { port: 3001, previewScope: 'api' },
+      { port: 5173, previewScope: 'page' },
+    ]);
+
+    // The older process changes its own ports alone, and so does the death of the newer one.
+    reg.addNode('dev', [3001, 3002], 'api', { pid: 41, origin });
+    expect(listed()?.map(({ port }) => port)).toEqual([3001, 3002, 5173]);
+    reg.addNode('dev', [], 'page', { pid: 42, origin });
+    expect(listed()?.map(({ port }) => port)).toEqual([3001, 3002]);
+    reg.removeBySid('dev');
+    expect(listed()).toEqual([]);
+  });
+
+  it('keeps a port that a successor listens on when its first process ends late', () => {
+    const { send, sent } = frames();
+    const reg = createPreviewRegistry({ send });
+    const origin = ptyOrigin('term-1', 'run-1');
+    const listed = () =>
+      sent.flatMap((frame) => (frame.type === 'pty:preview' ? [frame.ports] : [])).at(-1);
+    // Either pid may be the lower: the successor may be the parent itself.
+    for (const [first, second] of [
+      [41, 42],
+      [52, 51],
+    ] as const) {
+      reg.addNode('dev', [5173], 'first', { pid: first, origin });
+      reg.addNode('dev', [5173], 'second', { pid: second, origin });
+      reg.addNode('dev', [], 'first', { pid: first, origin });
+      expect(listed()).toMatchObject([{ port: 5173, previewScope: 'second' }]);
+      reg.addNode('dev', [], 'second', { pid: second, origin });
+      expect(listed()).toEqual([]);
+    }
   });
 
   it('no duplicate running frames while the primary is unchanged', () => {

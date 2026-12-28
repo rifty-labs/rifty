@@ -144,6 +144,25 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
+    site: 'dns.resolve4/6, dns.promises.resolve4/6 of localhost',
+    node: 'c-ares, a request of the loop',
+    gates: 1,
+    cells: {
+      resolve4: `${DNS}.resolve4('localhost', cb)`,
+      resolve6Options: `${DNS}.resolve6('localhost', { ttl: true }, cb)`,
+      resolveBadCallback: `attempt(() => ${DNS}.resolve4('localhost', {}, 5))`,
+      promiseResolve4: `settled(${DNS}.promises.resolve4('localhost'))`,
+    },
+  },
+  {
+    file: 'packages/runtime-js/src/builtins/node-members/tls-classes.ts',
+    site: "a server's TLSSocket: the refusal of its handshake",
+    node: 'the handshake, an event of the loop',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
+  },
+  {
     file: 'packages/runtime-js/src/builtins/readline.ts',
     site: 'readline cursor callbacks (Node’s lib: the stream write, or `process.nextTick`)',
     node: 'the write callback’s tick; the callback is validated in the call',

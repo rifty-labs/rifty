@@ -1,1 +1,0 @@
-- `CommandContext.outputs` and `RunOptions.outputs`: what stdout and stderr are open on: a stream's mode, `/dev/null`, a file by path and `ino`. Replaces `stdoutIsFile`.
