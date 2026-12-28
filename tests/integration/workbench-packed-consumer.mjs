@@ -1259,6 +1259,12 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
 async function proveEmbeddedApp(consumerRoot) {
   await run('npm', ['run', 'typecheck'], { cwd: consumerRoot });
   await run('npm', ['run', 'build'], { cwd: consumerRoot });
+  await cp(resolve(repoRoot, 'tests/integration/fixtures/embed-editor'), consumerRoot, {
+    recursive: true,
+  });
+  await run('npm', ['exec', '--', 'vite', 'build', '--config', 'editor.config.ts'], {
+    cwd: consumerRoot,
+  });
   for (const name of ['invalid-gate.html', 'preview-style.html', 'terminal-io.html']) {
     await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
   }

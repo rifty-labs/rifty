@@ -3,8 +3,7 @@
 [Example app](../../apps/embed-example/src/main.tsx) · [Vite config](../../apps/embed-example/vite.config.ts) · [Trust model](trust-model.md)
 
 Verified on Vite with React 18 in Chromium. Other bundlers untested. This slice
-shows the guest install, Vite output and live page. Editor and file tree
-components are outside this slice.
+shows install output, live editing and preview. The file tree is outside this slice.
 
 ## Serve the runtime
 
@@ -50,7 +49,7 @@ or memoize them. A new options or project object replaces the session.
 Your layout inside the provider stays mounted while the project opens or changes.
 
 ```tsx
-import { CapabilitiesGate, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
+import { CapabilitiesGate, RiftyEditor, RiftyPreview, RiftyProvider, RiftyTerminal } from '@riftydev/react';
 import { projects, type WorkbenchOptions } from '@riftydev/workbench';
 
 const options: WorkbenchOptions = {
@@ -71,8 +70,14 @@ const project = projects.vite({
   id: 'embed-vite',
   viteVersion: '7.3.6',
   files: {
-    '/index.html': '<h1>Hello from rifty</h1>',
     '/vite.config.js': 'export default { clearScreen: false };',
+    '/index.html': '<div id="app"></div><script type="module" src="/src/main.ts"></script>',
+    '/src/main.ts': `import { message } from './message.ts'
+const render = value => { document.querySelector('#app').textContent = value }
+render(message)
+if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(module.message))
+`,
+    '/src/message.ts': 'export const message = "Hello from rifty";\n',
   },
 });
 
@@ -80,8 +85,9 @@ export function Workspace() {
   return (
     <CapabilitiesGate probeBaseUrl="/rifty/" persistence={options.storage.persistence}
       fallback={<p>This browser or deployment cannot run the project.</p>}>
-      <RiftyProvider options={options} project={project}>
+      <RiftyProvider options={options} project={project} initialPath="/src/message.ts">
         <RiftyTerminal className="console" style={{ height: 180 }} />
+        <RiftyEditor className="source" />
         <RiftyPreview title="Live preview" className="preview" />
       </RiftyProvider>
     </CapabilitiesGate>
@@ -148,6 +154,43 @@ The iframe appears after Workbench verifies the service-worker route.
 Style it via `className` or `style`. Inherited `--rifty-preview-border` and
 `--rifty-preview-background` override class rules. Inline `style` takes
 precedence. The package adds no global CSS.
+
+## Edit a project file
+
+Set `initialPath` to an absolute project path when opening the provider.
+Place one `RiftyEditor` anywhere beneath it. Style its section with
+`className`, `style`, `--rifty-editor-height` and `--rifty-editor-border`.
+Monaco loads on demand in a shadow root with its own styles and theme.
+Monaco measures characters using temporary spans under `document.body`.
+Scope rules like `span { display: block }` to your components. Page-wide
+rules can distort the editor gutter and push text out of view.
+Set `theme="dark"` or `theme="light"` (default). Switching themes keeps the draft.
+Tab indents and Shift+Tab outdents. Press Escape then Tab or Shift+Tab to
+leave the editor. Shift+Tab from Discard changes reaches Save.
+Serve Vite’s emitted JS chunks alongside the app. Plain text editing needs
+no separate Monaco worker, CDN, global configuration or language service.
+
+Save commits the version opened by the editor. The [example](../../apps/embed-example/src/main.tsx)
+accepts Vite HMR for `/src/message.ts`. Edits made while saving remain dirty.
+Guest writes do not refresh the open document. “Saved” means no local edits
+are pending. To refresh a clean editor in this example, choose Restart project
+to reopen the persisted files. Hiding and showing the editor keeps its version.
+A conflict leaves your text in place. Copy it before choosing Discard changes,
+which reloads the current project file. Invalid UTF-8 and line endings Monaco
+would normalize on open report an error. If a file has no line breaks,
+Enter inserts LF on every platform.
+
+Hiding the editor retains its draft in the provider. Pass
+`onEditorBusyChange={setBusy}` to the provider and disable close, restart and switch
+controls while busy. Save or discard to unlock them. For forced teardown
+or run failure, supply `onUnsavedDocument` to receive `{ path, text }` after
+any active save settles. Without this callback, forced teardown logs a warning
+and loses the draft. The editor requests an unload warning while dirty.
+
+After handoff the host owns each draft. Keep recovery UI outside the provider.
+The example holds drafts in memory and requests an unload warning until the
+last dismissal. Leaving the page still loses them. Store drafts in the host
+if they must survive a reload.
 
 ## Run the repository example
 

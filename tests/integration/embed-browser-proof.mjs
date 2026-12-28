@@ -4,10 +4,11 @@ import { chromium, expect } from '@playwright/test';
 import {
   checkInstallScrollback,
   checkTerminalViews,
-  expectMissingEditor,
+  expectMissingFileTree,
   hasWorkbenchClaim,
   trackProjectWorkers,
 } from './embed-dev-loop.mjs';
+import { proveEditorFaults } from './embed-editor-faults.mjs';
 
 const frame = 'iframe[title="Live preview"]';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -58,7 +59,7 @@ async function failedInstall(browser, url) {
   await button(page, 'Close terminal').click();
   await expect(page.locator('.xterm')).toHaveCount(0);
   release.resolve();
-  const alert = page.getByRole('alert');
+  const alert = page.locator('main > [role=alert]');
   await expect(alert).toContainText(/exited/i, { timeout: 60_000 });
   await expect(alert.locator('pre')).toContainText(/vite.*404/iu);
   await expect(alert.locator('p')).not.toContainText('npm:');
@@ -67,6 +68,17 @@ async function failedInstall(browser, url) {
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expectWorkersClosed();
   await page.close();
+}
+
+async function cancelReload(page) {
+  const [type] = await Promise.all([
+    page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss();
+      return dialog.type();
+    }),
+    page.evaluate(() => location.reload()),
+  ]);
+  assert.equal(type, 'beforeunload');
 }
 
 async function interruptFromSibling(browser, url) {
@@ -90,15 +102,60 @@ async function interruptFromSibling(browser, url) {
   assert.ok(loading, 'lazy terminal module still in flight');
   await loading.continue();
   await checkInstallScrollback(page, sibling);
+  const lines = page.locator('.monaco-editor .view-lines');
+  await lines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await lines.hover();
+  const top = await page.evaluate(() => scrollY);
+  assert.ok(top > 0);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(top);
+  await lines.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('interrupted');
+  await expect(button(page, 'Close project')).toBeDisabled();
   assert.equal(await hasWorkbenchClaim(page), true);
   await sibling.locator('.xterm-rows').click();
   await page.keyboard.press('Control+c');
-  await expect(page.getByRole('alert')).toContainText('Preview process exited', {
+  await expect(page.locator('main > [role=alert]')).toContainText('Preview process exited', {
     timeout: 30_000,
   });
   await expect(page.locator('.xterm,iframe')).toHaveCount(0);
+  await expect(page.getByLabel('Unsaved changes to /src/message.ts')).toHaveValue('interrupted');
+  await expect(button(page, 'Close project')).toBeEnabled();
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   await expect.poll(() => page.workers().length, { timeout: 30_000 }).toBe(0);
+
+  await button(page, 'Close project').click();
+  await button(page, 'Open project').click();
+  await expect(page.frameLocator(frame).locator('#app')).toHaveText('Hello from rifty', {
+    timeout: 120_000,
+  });
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('second draft');
+  await page.locator('.xterm-rows').click();
+  await page.keyboard.press('Control+c');
+  const drafts = page.getByLabel('Unsaved changes to /src/message.ts');
+  await expect(drafts).toHaveCount(2, { timeout: 30_000 });
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
+  await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
+  await cancelReload(page);
+  await expect(drafts.first()).toHaveValue('interrupted');
+  await expect(drafts.last()).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').first().click();
+  await expect(drafts).toHaveValue('second draft');
+  await cancelReload(page);
+  await expect(drafts).toHaveValue('second draft');
+  await button(page, 'Dismiss draft').click();
+  await expect(drafts).toHaveCount(0);
+  const dialogs = [];
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  assert.deepEqual(dialogs, []);
   await page.close();
 }
 
@@ -368,10 +425,12 @@ async function strictMode(browser, url) {
   await expect.poll(() => Boolean(registration), { timeout: 30_000 }).toBe(true);
   await expect(button(page, 'Wide preview')).toBeVisible();
   await expect(button(page, 'Close terminal')).toBeVisible();
+  await expect(page.locator('.monaco-editor')).toHaveCount(0);
   await expect(page.locator('.xterm')).toHaveCount(0);
   await button(page, 'Close project').click();
   await button(page, 'Open project').click();
   await expect(page.locator('iframe')).toHaveCount(0);
+  const bodyClass = await page.locator('body').evaluate((node) => node.className);
   await registration.continue();
 
   const app = page.frameLocator(frame).locator('#app');
@@ -406,8 +465,13 @@ async function strictMode(browser, url) {
 
   const layout = await button(page, 'Wide preview').elementHandle();
   const terminal = await page.locator('.xterm').elementHandle();
+  const editor = await page.locator('.monaco-editor').elementHandle();
   await button(page, 'Restart project').click();
   await expect.poll(() => terminal.evaluate((node) => node.isConnected)).toBe(false);
+  await expect.poll(() => editor.evaluate((node) => node.isConnected)).toBe(false);
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText('Hello from rifty', {
+    timeout: 120_000,
+  });
   await expect(app).toHaveText('Hello from rifty', { timeout: 120_000 });
   await expect(page.locator('.xterm-rows')).toContainText(/ready in/iu);
   await expect(page.locator('.xterm-rows')).not.toContainText('npm:');
@@ -419,6 +483,7 @@ async function strictMode(browser, url) {
   assert.equal(await hasWorkbenchClaim(page), true);
   await button(page, 'Close project').click();
   await expectWorkersClosed();
+  await expect(page.locator('body')).toHaveJSProperty('className', bodyClass);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
   await context.close();
@@ -436,6 +501,7 @@ export async function proveEmbed(url, dev, hmr) {
     await unsupported(browser, url, false);
     await unsupported(browser, url, true);
     await failedInstall(browser, url);
+    await proveEditorFaults(browser, url);
     await interruptFromSibling(browser, url);
     const page = await browser.newPage();
     const tarballs = [];
@@ -443,7 +509,7 @@ export async function proveEmbed(url, dev, hmr) {
       if (response.status() === 200 && response.url().endsWith('.tgz'))
         tarballs.push(response.url());
     });
-    await expectMissingEditor(page, url, hmr);
+    await expectMissingFileTree(page, url, hmr);
     const proxy = new URL('/npm-registry/', url).href;
     assert.ok(
       tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),

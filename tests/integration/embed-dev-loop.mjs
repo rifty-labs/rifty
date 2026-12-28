@@ -240,12 +240,25 @@ async function save(page, source) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(source);
   await expect(save).toBeEnabled();
-  await save.click();
+  const close = button(page, 'Close project');
+  const restart = button(page, 'Restart project');
+  await expect(restart).toBeDisabled();
+  await restart.evaluate((element) => element.click());
+  await expect(close).toBeDisabled();
+  await close.evaluate((element) => element.click());
+  await expect(page.locator(editor)).toContainText(source.trim());
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button(page, 'Discard changes')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(close).toBeEnabled();
+  await expect(restart).toBeEnabled();
   await expect(save).toBeDisabled();
 }
 
 async function editAndObserveHmr(page, app, message, { waitForHmrBridge, assertHmrProof }) {
-  await button(page, 'message.ts').click();
   await expect(page.locator(editor)).toContainText(initial);
   await waitForHmrBridge(app, 30_000);
   const expectedSentinel = await app.evaluate(() => {
@@ -271,11 +284,11 @@ async function nameFile(page, action, name) {
   await expect(button(page, name)).toBeVisible();
 }
 
-class MissingEditor extends Error {}
+class MissingFileTree extends Error {}
 
-// FIT expected failure. Remove this wrapper when the editor lands.
-export async function expectMissingEditor(page, url, hmr) {
-  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingEditor);
+// FIT expected failure. Remove this wrapper when the file tree lands.
+export async function expectMissingFileTree(page, url, hmr) {
+  await assert.rejects(expectEmbedDevLoop(page, url, hmr), MissingFileTree);
 }
 
 /** Fresh Chromium page on the packed app. The harness checks the registry's Vite tarball response. */
@@ -288,21 +301,24 @@ export async function expectEmbedDevLoop(page, url, hmr) {
   });
   const first = await livePreview(page, () => page.goto(url), initial);
   await checkTerminalViews(page, first.app);
-  if (
-    (await page.locator('.monaco-editor').count()) === 0 &&
-    (await button(page, 'Save').count()) === 0
-  ) {
+  const message = `saved-${Date.now()}`;
+  const missingTree =
+    (await button(page, 'message.ts').count()) === 0 &&
+    (await button(page, 'New file').count()) === 0 &&
+    (await page.getByRole('tree').count()) === 0;
+  if (!missingTree) await button(page, 'message.ts').click();
+  await editAndObserveHmr(page, first.app, message, hmr);
+  if (missingTree) {
     await button(page, 'Close terminal').click();
     await expect(page.locator('.xterm')).toHaveCount(0);
-    await expect(first.app).toHaveText(initial);
+    await expect(first.app).toHaveText(message);
     await closeProject(page, first.url);
-    const reopened = await reopenProject(page, initial);
+    const reopened = await reopenProject(page, message);
+    await expect(page.locator(editor)).toContainText(message);
     await closeProject(page, reopened.url);
     assert.deepEqual(errors, []);
-    throw new MissingEditor('Live preview and scrolling terminal, but no Monaco or Save');
+    throw new MissingFileTree('Saved Monaco edit survived HMR and reopen, but no file tree');
   }
-  const message = `saved-${Date.now()}`;
-  await editAndObserveHmr(page, first.app, message, hmr);
 
   await nameFile(page, 'New file', 'note.txt');
   await button(page, 'note.txt').click();
