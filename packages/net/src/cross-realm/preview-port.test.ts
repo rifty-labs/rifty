@@ -673,6 +673,11 @@ describe('dispatchStruct (ADR-0086)', () => {
     it.each([
       // Shorter, the browser itself waits (issue #1923).
       ['navigate', 'text in a frame'.repeat(100)],
+      // Chromium knows these by their first bytes.
+      ['navigate', '<?xml version="1.0"?><feed><item>one</item>'],
+      ['navigate', '%PDF-1.4'],
+      ['navigate', 'GIF89a'],
+      ['navigate', 'PK\x03\x04'],
       ['cors', '<h1>of a fetch</h1>'],
     ])('comes as it is written: %s, %s', async (mode, sent) => {
       const { response, reader } = await open(5303, mode, sent);
@@ -689,9 +694,10 @@ describe('dispatchStruct (ADR-0086)', () => {
       ['1023 bytes', ['R'.repeat(1023)], ''],
       ['1023 bytes in parts', ['R'.repeat(600), 'R'.repeat(423)], ''],
       ['1024 bytes', ['R'.repeat(1024)], 'R'.repeat(1024)],
+      ['XML', ['<?xml version="1.0"?>', '<a>'], '<?xml version="1.0"?><a>'],
       ['more, in parts', ['R'.repeat(600), 'R'.repeat(423), 'RR', 'S'], `${'R'.repeat(1025)}S`],
     ])(
-      '[fault: cut] %s of a server that broke ends broken, nothing given before its type is told',
+      '[fault: cut] %s of a server that broke ends broken; before its type is told, with no byte',
       async (_, sent, given) => {
         const { reader, cut } = await open(5305, 'navigate', ...sent);
         let got = '';

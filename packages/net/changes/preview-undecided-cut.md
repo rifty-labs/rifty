@@ -1,1 +1,1 @@
-- The preview shows nothing of an answer without a `Content-Type` that breaks before 1024 bytes and does not start as HTML, as from localhost: it could show those bytes as text.
+- The preview shows nothing of a text without a `Content-Type` that breaks before 1024 bytes, as from localhost: it could show those bytes.
