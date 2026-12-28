@@ -413,6 +413,9 @@ and `payload/node_modules/`. `rifty/manifest.json` and `rifty/replay-cache/` are
 control data, never project files. SnapshotId hashes decoded tar; gzip delivery
 with or without HTTP Content-Encoding works. Legacy v3 JSON/gzip remains readable.
 
+Install scripts, the packages' and the project's, do not run, as with
+`npm ci --ignore-scripts`: what a script would generate is not in the snapshot.
+
 Set `profile: 'frozen'` for prepared environments that build installed dependencies
 as is, without reinstalling. Frozen v5 omits replay archives; the prepared payload stays
 intact. Default (or `profile: 'replay'`) retains v4 exact replay closure/SRI.
