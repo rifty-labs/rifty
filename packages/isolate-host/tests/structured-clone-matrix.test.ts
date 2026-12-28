@@ -45,8 +45,9 @@ const DECLARED: Readonly<Record<string, RegExp>> = {
   'WebAssembly.Module / shared Memory':
     /^(value\/(wasm-module|wasm-memory-shared)\/|scenario\/wasm-memory-shared-no-detach$)/,
   // The API is a guest gap; the pin is the gap, so a row whose API appears turns red: their gaps.
-  'API absent in the guest':
-    /^value\/(keyobject|blocklist|socketaddress|histogram|eventloop-histogram)\//,
+  'API absent in the guest': /^value\/(keyobject|histogram|eventloop-histogram)\//,
+  // Node clones a handle over the same rules; refused with a DataCloneError: ADR-0598, compat.
+  'BlockList / SocketAddress': /^value\/(blocklist|socketaddress)\//,
   // rifty's `process` own keys: `runtime-js/process-own-keys-node-order`.
   'process own-key order': /^value\/process\//,
   // rifty's plain `process.env` does not coerce object values on assignment: `runtime-js/process-env-node-prototype`.

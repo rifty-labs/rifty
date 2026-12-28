@@ -9,6 +9,9 @@ Relates to: ADR-0151, ADR-0189
 > project allow-list. Decision 3 forbids header rewriting and unbounded
 > allow-lists, not that exact singleton policy.
 
+> Correction (2026-12-27, ADR-0702): §1 replaced. A preview page's Origin is
+> `http://localhost:<its port>`, not the site's; §2 stands.
+
 > TL;DR: browser WebSocket opens carry the actual document Origin separately from target Host
 
 ## Context

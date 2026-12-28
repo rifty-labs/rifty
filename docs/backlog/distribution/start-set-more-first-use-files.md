@@ -38,7 +38,7 @@ Removable, KB gzip (1000 B), each alone, after ADR-0661, on `e6705c30e`:
 | `vm` | 6.6 | webpack |
 | `url.parse` | 6.6 | |
 | `lib/zlib.js` | 6.0 | |
-| deep equality | 5.1 | |
+| deep equality | gone 2026-12-27 | |
 | `wasi` | 4.8 | |
 | WebSocket preview script | 4.3 (minified 2026-12-26) | |
 | `http2` | 2.8 (2.2 since 2026-12-27) | |
@@ -65,25 +65,22 @@ Taken: a JS CommonJS lexer instead of the wasm one (−4.5 KB) and the WebSocket
 (ADR-0687); 2026-12-27 `fs.cp`, zlib's and Brotli's JS inside their wasm, HTTP/2 names by rule (ADR-0640). Built and taken out: the `v8`
 serializer (−4.6): its classes stay behind, and a wrapper's frame costs the program's own in a stack (ADR-0640).
 
-Largest left: Node's `fetch` classes (`builtins/fetch/generated/classes.js`, 108 292 B, 31 768 gzip; −33.6 KB with what only they
-use), then Node's web streams (`node-webstreams.js`, 77 136 / 20 028; −20.3), which only leave after them. Built without
-each part, not shipped. Calls neither (Node v24.16.0, whole run): Express, Koa, socket.io, commander, eslint, tsc,
-prettier, Vite 7 and 8 `build` and `dev`. Hono and axios call `fetch`'s classes.
+2026-12-27, who loads what, 23 programs on Node 24.16.0 (Express, Koa, Fastify, Hono, Nest, socket.io, axios, commander,
+inquirer, Vite 7 `dev` and `build`, Vitest 3, Jest 30, Mocha, ESLint, Prettier, tsc, tsx, webpack, rollup, Sass, Astro
+`--version`, a Next `build` that failed). KB gzip, upper bound, on `a15f96105` + PR #1802:
 
-Why not yet: rifty's own HTTP carries messages in the program realm's `Request`/`Response`/`Headers`
-(`net/src/registry.ts`, `net/src/net.ts`, `net/src/http/{decoded-headers,exchange,request,server,registry-request,reply,registry-route}.ts`,
-`net/src/cross-realm/{preview-port,preview-transport-error,loopback}.ts`), so every server would load the file. The
-browser's own classes cannot stand in: `Response` drops `Set-Cookie`, `Request` drops the forbidden headers. npm's
-install in the no-COI owner goes through them too (`createNodeNetworkFetch`, `responseFromHost`).
-
-Order:
-1. a carrier of `net`'s own (method, URL, header pairs, body stream) instead of the three classes; a move of Node's HTTP
-   client to a virtual connection, now probed, may bring it;
-2. the classes as a first-use file;
-3. web streams as a first-use file.
-
-Open in 2: Node's `Headers`/`Response`/`Request`/`FormData` are data properties of `globalThis`; a first-use one is an
-accessor, seen by `Object.getOwnPropertyDescriptor`.
+| part | KB | who |
+|---|---|---|
+| Node's `fetch` classes and web streams | 52.4 | `start-set-fetch-classes.md` |
+| the shell of `child_process` | 14.6 | any `exec` |
+| `readline` | 13.6 | Vite, Vitest, Prettier, inquirer, Sass, Next |
+| `perf_hooks` | 8.9 | all: the global `performance` |
+| `wasi` | 7.2 | none here; Vite 8 in rifty, in each rolldown thread: not taken (ADR-0640) |
+| `url.parse`/`format`/`resolve` | 6.6 | `url.format`: axios; the class `Url` needs wrappers, a frame each |
+| `lib/zlib.js` | 6.1 | Express and most tools at `require` |
+| deep equality | 5.6 | taken 2026-12-27 |
+| `v8` serializer | 5.5 | wrappers, a frame each (ADR-0640) |
+| `worker_threads` 4.1, `vm` 3.5, `http2`+`tls`+`dgram` 3.1 | | |
 
 ## Question
 

@@ -11,6 +11,12 @@ export class GitfileError extends Error {
   }
 }
 
+/** For a command that needs no repository: `.git` is a file, so there is none to read. */
+export const withoutRepository = (error: unknown): null => {
+  if (error instanceof GitfileError) return null;
+  throw error;
+};
+
 /** What the file `.git` of `dir` names, as written there; undefined where it is no file. */
 async function gitfileTarget(vfs: Vfs, dir: string): Promise<string | undefined> {
   const path = joinPath(dir, '.git');

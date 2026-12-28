@@ -339,7 +339,8 @@ test('real Chromium global Worker error preserves output and settles failure onc
 
   expect(result.coi).toBe(true);
   expect(result.stdout).toBe('before-real-global-error');
-  expect(result.stderr).toContain('real-global-error');
+  // The process's own report, behind what it printed (ADR-0445 2026-12-26).
+  expect(result.stderr).toMatch(/Error: real-global-error\n[\s\S]*\nNode\.js v24\.16\.0\n$/);
   expect(result.creatorErrors).toEqual([]);
   expect(result.exitCode).toBe(1);
   expect(result.signalCode).toBeNull();
@@ -350,6 +351,12 @@ test('real Chromium global Worker error preserves output and settles failure onc
       kind: 'control:stdio-order',
       stream: 'stdout',
       order: 0,
+      attestation: result.attestation,
+    },
+    {
+      kind: 'control:stdio-order',
+      stream: 'stderr',
+      order: 1,
       attestation: result.attestation,
     },
   ]);

@@ -3,7 +3,7 @@ import { nodeInternals, primordials } from '@riftydev/io';
 import { Parser } from 'acorn';
 import { errorPlace, scriptText } from '../../internal/error-stack-hook.ts';
 import { findSourceMap, getSourceLine, getSourceMapsSupport } from '../../source-maps/index.ts';
-import { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual } from '../deep-equal/bindings.ts';
+import { comparisons } from '../deep-equal/bindings.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { getColorDepth } from '../tty-colors.ts';
 import { types } from '../util-types.ts';
@@ -25,7 +25,7 @@ export function nodeAssert(): AssertModule {
     nodeInternals,
     inspect,
     types,
-    comparisons: { isDeepEqual, isDeepStrictEqual, isPartialStrictEqual },
+    comparisons,
     Parser,
     getColorDepth: () => getColorDepth(),
     errorPlace,

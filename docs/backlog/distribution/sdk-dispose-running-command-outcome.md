@@ -37,4 +37,4 @@ ends `failed` with unknown effects. If such a path exists, which one is it?
 ## Out of scope
 
 The handover recipe itself (PR #980). It does not depend on this answer: it never
-disposes during a project command, because `flush()` refuses `busy` then.
+disposes during a project command: the host keeps its commands by `isBusy` (ADR-0418, 2026-12-27).

@@ -1,11 +1,12 @@
 /**
  * Continuous listening-port lifecycle for a served child realm (backlog:
  * playground/generic-dev-server-lifecycle): the FULL current set goes to the owner at start and
- * with every change of the net registry (`[]` included — that is how `server.close()` reads as
+ * when a turn of the program changed it (`[]` included — that is how `server.close()` reads as
  * stopped without a process exit). Event-sourced — no polling.
  */
 import { atGuestDeath } from '@riftydev/kernel/internal';
 import { listPorts, releasePort } from '@riftydev/net';
+import { hostSetTimeout } from '@riftydev/runtime-js/internal';
 
 /**
  * A program dead of a signal gives its ports up, as Linux closes its sockets, though its realm stays
@@ -26,33 +27,30 @@ export interface PortWatchDeps {
   readonly post: (ports: number[]) => void;
 }
 
-export function watchPorts({ listPorts, subscribe, post }: PortWatchDeps): () => void {
-  const report = (): void => post(listPorts());
-  const unsubscribe = subscribe(report);
-  // Ports opened before the watch began.
-  report();
-  return unsubscribe;
-}
-
-// Node's globals replace the realm's timers, and those stop with the process.
-const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
-
 /**
- * As {@link watchPorts}, once per turn and only a set that changed: a port the program closes as it
- * listens (the search for a free one) is not told.
+ * Looks as the turn ends: a port closed in the turn it opened (the search for a free one) is not
+ * told. Nothing waits longer for it: until then the program's thread answers no request.
  */
-export function watchOpenPorts({ listPorts, subscribe, post }: PortWatchDeps): () => void {
-  let told = '';
-  let waiting = false;
-  return subscribe(() => {
-    if (waiting) return;
-    waiting = true;
+export function watchPorts({ listPorts, subscribe, post }: PortWatchDeps): () => void {
+  let told: string | undefined;
+  let looking = false;
+  let stopped = false;
+  const changed = (): void => {
+    if (looking) return;
+    looking = true;
     hostSetTimeout(() => {
-      waiting = false;
+      looking = false;
       const ports = listPorts();
-      if (ports.join() === told) return;
+      if (stopped || ports.join() === told) return;
       told = ports.join();
       post(ports);
     }, 0);
-  });
+  };
+  const unsubscribe = subscribe(changed);
+  // Ports opened before the watch began.
+  changed();
+  return () => {
+    stopped = true;
+    unsubscribe();
+  };
 }

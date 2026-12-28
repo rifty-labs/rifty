@@ -20,8 +20,7 @@ PR #408 review probe ran `sandbox.toolchain.runBin` and printed `typeof require`
 / `typeof globalThis.require` → `function function`, Node `undefined undefined`
 (recorded in `reference/pr-408-final-green.json`; not a committed carrier).
 Declared in compat process.md "Shared realm across no-COI `node` invocations".
-`startBin` (resident) is unmeasured. Same in-place-host drift as
-`distribution/no-coi-sibling-hosts-sync-fatal` (sync fatal terminal). The console
+`startBin` (resident) is unmeasured. The console
 mirror `__riftyImport` goes with `require`: hidden from project commands, seen by
 `runBin` (ADR-0675). Fault: `sibling-drift` between in-place hosts.
 
@@ -36,5 +35,5 @@ that.
 
 Owner distribution (workbench toolchain). Probe `startBin`; extend
 `tests/no-coi/no-coi-shared-realm.spec.ts` with `runBin`/`startBin` rows vs live
-Node; choose with `no-coi-sibling-hosts-sync-fatal` whether the in-place hosts
+Node; choose whether the in-place hosts
 share one invocation wrapper (§Class-kill) before changing either.

@@ -43,7 +43,8 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 3. **ws-termination** — **done** (I3): WS/HMR sockets error or close under faults, the server's
    death told by its realm's lock (ADR-0189 §5–6), and Vite's own reconnect works
    (`tests/browser-unit/preview-sockets.spec.ts`, `tests/e2e/vite-starter-stock.spec.ts`).
-   Left: `net/preview-ws-in-a-worker-by-address`.
+   Left: `net/preview-ws-in-a-worker-by-address`. A page lives on localhost for its
+   sockets (ADR-0702), for HTTP not yet: `service-worker/preview-request-origin`.
 
 ## Open questions
 
