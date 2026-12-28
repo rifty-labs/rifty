@@ -183,6 +183,35 @@
           }
         }
       }
+    },
+    {
+      "include": [
+        "packages/net/src/**",
+        "packages/io/src/**",
+        "packages/runtime-js/src/builtins/**",
+        "packages/runtime-js/src/internal/**"
+      ],
+      "ignore": ["**/*.test.ts", "**/*.test-helper.ts", "**/*.fixture.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": [
+                  "setTimeout",
+                  "clearTimeout",
+                  "setInterval",
+                  "clearInterval",
+                  "setImmediate",
+                  "clearImmediate",
+                  "queueMicrotask"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

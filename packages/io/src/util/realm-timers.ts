@@ -2,7 +2,8 @@ import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
 /**
  * The program's timers as `installTimerGlobals` put them: they hold its process and end with it.
  * Node's own modules keep theirs when a program (a test's fake clock) replaces those of the global or
- * of `node:timers`. Without a program's timers in the realm: the global's, whatever they are now.
+ * of `node:timers`. In `net`, `io` and the builtins a timer's bare name is this file's (biome,
+ * `noRestrictedGlobals`); `globalThis.` before it says that the global is meant, and why. Without a program's timers in the realm: the global's, whatever they are now.
  */
 import { asyncContext, bindFrame, enqueueMicrotask } from './async-context.ts';
 

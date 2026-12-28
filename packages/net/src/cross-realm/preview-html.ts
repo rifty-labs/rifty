@@ -123,7 +123,8 @@ export function withPageScript(response: Response, type: string, ...script: Page
         return;
       }
       if (broken) {
-        await new Promise((resolve) => setTimeout(resolve, SHOWN_MS));
+        // In the page: no program runs there.
+        await new Promise((resolve) => globalThis.setTimeout(resolve, SHOWN_MS));
         throw broken.err;
       }
       try {

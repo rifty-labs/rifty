@@ -97,7 +97,8 @@ async function serve(tab: TabMemoryBuffer, performance: PagePerformance): Promis
       readingAt(tab, next).set([measured.bytes, heap, heap]);
       Atomics.store(cells, CURRENT, next);
     }
-    await new Promise((resolve) => setTimeout(resolve, FRESH_MS));
+    // In the tab's page: no program runs there.
+    await new Promise((resolve) => globalThis.setTimeout(resolve, FRESH_MS));
     Atomics.store(cells, ASKED, 0);
   }
 }

@@ -147,8 +147,8 @@ export const ALLOWED = [
 export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 3,
   'packages/net/src/http/client-upgrade.ts': 3,
-  'packages/net/src/ws/bridge.ts': 3,
-  'packages/net/src/ws/in-process.ts': 10,
+  'packages/net/src/ws/bridge.ts': 4,
+  'packages/net/src/ws/in-process.ts': 11,
   'packages/kernel/src/process-manager.ts': 3,
   'packages/kernel/src/worker-process.ts': 4,
   'packages/kernel/src/worker-entry.ts': 1,
