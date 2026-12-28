@@ -22,8 +22,7 @@ import { dnsFamily } from './connect-options.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
 
-// How often a client asks who holds its port. Without a table of ports, and no realm holding this one:
-// one that has just begun to listen may still accept within it, then ECONNREFUSED (ADR-0180).
+// How often a client asks whether its port's holder still has it.
 export const CROSS_REALM_PROBE_MS = 500;
 
 /** The address of a loopback host, as a refusal names it: a literal as it is written, a name by `family`. */
@@ -63,12 +62,7 @@ export const exchangeWithPort = async (...asked: Parameters<typeof askPort>): Pr
  */
 export async function portAnswers(port: number): Promise<number> {
   if (await bindWon(port)) return localServer(port) ? 1 : 0;
-  const until = Date.now() + CROSS_REALM_PROBE_MS;
-  for (;;) {
-    const holder = await portHolder(port, hasPortTable());
-    if (holder || hasPortTable() || Date.now() > until) return holder;
-    await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
-  }
+  return portHolder(port, hasPortTable());
 }
 
 export const exchangeHttp: HttpExchange = async (request) => {

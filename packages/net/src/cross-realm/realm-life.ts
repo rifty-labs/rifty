@@ -145,12 +145,15 @@ export function holdPort(port: number): () => void {
 
 /**
  * Who answers for `port`; 0: nobody. The table knows from the `listen` on, and which one. Without it
- * the lock says that there is one.
+ * the lock says that there is one: a client told of the port in the turn of its `listen` may overtake the
+ * request for it once, on another pipe, so a free one is asked for again. A server's request goes out
+ * in that turn only behind its realm's first grant (`realmHeld`, ADR-0180).
  */
 export async function portHolder(port: number, table: boolean): Promise<number> {
   if (table) return portBind(port);
   await Promise.all(leaving);
-  return (await channelHeld(PORT_LOCK_PREFIX + port)) ? 1 : 0;
+  const name = PORT_LOCK_PREFIX + port;
+  return (await channelHeld(name)) || (await channelHeld(name)) ? 1 : 0;
 }
 
 /**

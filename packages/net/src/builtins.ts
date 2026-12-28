@@ -37,7 +37,8 @@ import {
 /**
  * Peers can tell that this realm lives. A host waits for it before every program, not `listen` for
  * itself: Chromium sends a worker's first request for a lock once its thread is free, and a client
- * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead.
+ * that finds the entry of a busy server meanwhile gets the lock and takes the server for dead. So does
+ * one told of a port (`portHolder`): the port's lock must not be its realm's first (ADR-0180).
  */
 export const realmHeld = (): Promise<void> => holdRealm().catch(() => {}); // No locks here: no path sockets.
 

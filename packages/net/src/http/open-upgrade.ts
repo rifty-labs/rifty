@@ -1,8 +1,7 @@
 import { nodeNetwork } from '@riftydev/io';
-import { channelHeld } from '../cross-realm/realm-life.ts';
+import { portHolder } from '../cross-realm/realm-life.ts';
 import { type PortAnswer, checkTarget } from '../port-exchange.ts';
 import { isPortBound } from '../registry.ts';
-import { portChannelNameForPort } from '../ws/channel.ts';
 import { socketRefusal } from './client-socket.ts';
 import {
   type UpgradeOptions,
@@ -38,10 +37,8 @@ export async function openUpgrade(
   if (port !== undefined && !isPortBound(port) && Reflect.get(globalThis, NO_COI_REALM) === true) {
     // Commands share a realm there, and their drains count no connection: a timer holds the process.
     const waiting = setTimeout(() => {}, 60_000);
-    const server = await channelHeld(portChannelNameForPort(port)).finally(() =>
-      clearTimeout(waiting),
-    );
-    throw server
+    const holder = await portHolder(port, false).finally(() => clearTimeout(waiting));
+    throw holder
       ? socketRefusal('upgrade', 'no-COI reaches no WebSocket server of another process')
       : connRefusedError(address, port);
   }

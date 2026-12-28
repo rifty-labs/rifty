@@ -62,7 +62,7 @@ flattened to an object, a server process's death unseen.
   client asks for the holder every 500 ms until it is accepted, and the holder by a `probe` frame. One
   that let go is `read ECONNRESET`; the run that has the port but never heard the request (it opened
   its channel after) gets it again, as in ADR-0671; without the table that is a reset too. Nobody
-  there: `ECONNREFUSED`, at once with the table, after 500 ms without. Rejected: one waiting request for the lock instead of the
+  there: `ECONNREFUSED`, at once (ADR-0180 D2). Rejected: one waiting request for the lock instead of the
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
   from another realm inside that 100 ms window is refused, where Node has bound already.

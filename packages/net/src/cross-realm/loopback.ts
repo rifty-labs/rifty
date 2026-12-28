@@ -673,9 +673,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
 }
 
 /**
- * The client. Where no realm held the port as it asked: `refused`; without a table of ports
- * (ADR-0671) one that has just begun to listen may still accept within `probeMs`. A realm that holds
- * it is waited for without a clock, as a connection in the kernel's backlog is; one that lets go or
+ * The client. Where no realm holds the port: `refused`. A realm that holds it is waited for without a
+ * clock, as a connection in the kernel's backlog is, and asked for every `probeMs`; one that lets go or
  * dies before it accepts resets it. A lost connection rejects, or errors the response's body.
  * `table`: whether the server's realm has the table of ports too. `refed`: whether the socket holds the
  * process once its server has the request.
@@ -696,10 +695,8 @@ export async function askSiblingRealm(
   try {
     [holder] = await Promise.all([portHolder(port, table), holdRealm()]);
     signal.throwIfAborted();
-    if (table) {
-      if (holder === 0) throw refused;
-      if (portBind(port) !== holder) throw connectionReset();
-    }
+    if (holder === 0) throw refused;
+    if (table && portBind(port) !== holder) throw connectionReset();
   } catch (err) {
     clearInterval(socket);
     throw err;
@@ -750,8 +747,7 @@ export async function askSiblingRealm(
     ask = async () => {
       if (owner !== undefined) {
         if (!(await realmAlive(owner))) gone(hangUp(), () => true);
-      } else if (holder === 0) exchange.reset(refused);
-      else await knock.ask();
+      } else await knock.ask();
     };
     exchange.onAccept = (realm) => {
       owner = realm;
