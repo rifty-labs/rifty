@@ -504,6 +504,28 @@ function createOwner(): StackHookOwner {
     return value;
   }
 
+  /** While its hook runs V8 answers `error.stack` with the default text, over CallSites of its own. */
+  function withDefaultStack(error: object, sites: readonly unknown[], run: () => unknown): unknown {
+    const own = getOwnPropertyDescriptor(error, 'stack');
+    if (own?.get === undefined) return run();
+    let text: string | undefined;
+    const get = (): string => {
+      text ??= `${apply(ErrorPrototypeToString, error, [])}${traceText(sites, shifted, modules)}`;
+      return text;
+    };
+    const set = function (this: unknown, value: unknown): void {
+      defineProperty(error, 'stack', own);
+      apply(own.set as (value: unknown) => void, this, [value]);
+    };
+    if (!defineProperty(error, 'stack', { ...own, get, set })) return run();
+    try {
+      return run();
+    } finally {
+      if (getOwnPropertyDescriptor(error, 'stack')?.get === get)
+        defineProperty(error, 'stack', own);
+    }
+  }
+
   function wrapperFor(hook: StackHook): StackHook {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
@@ -512,7 +534,8 @@ function createOwner(): StackHookOwner {
           return defaultPrepareStackTrace(error as object, trace as readonly unknown[]);
         restoreMessage(error);
         // The modules' files, the source's positions.
-        return apply(hook, this, [error, projectTrace(trace, shifted, modules)]);
+        const sites = projectTrace(trace, shifted, modules) as readonly unknown[];
+        return withDefaultStack(error as object, sites, () => apply(hook, this, [error, sites]));
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
