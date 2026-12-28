@@ -24,7 +24,7 @@ export default {
       'project/pre.cjs':
         "console.log('pre', process.connected); process.on('message', m => console.log('pre message', m, process.connected)); process.stdin.once('end', () => console.log('end', process.connected));",
       // The ticks of a message's listener come before the end the parent sent behind it.
-      'project/nested.cjs':
+      'project/pre-nested.cjs':
         "process.once('message', () => process.nextTick(() => process.once('message', m => console.log('second', m))));",
       // The program runs in the turn that ends fd 0.
       'project/exit.cjs': "process.stdin.once('end', () => setImmediate(() => process.exit(7)));",
@@ -44,7 +44,7 @@ const source = require('node:fs').readFileSync('start-ipc.cjs', 'utf8');
     await new Promise(resolve => child.stdout.once('end', resolve));
     console.log(args.length, args[0], JSON.stringify(out));
   }
-  const nested = spawn(process.execPath, ['-r', './nested.cjs', '-'], { stdio: ['pipe','pipe','pipe','ipc'] });
+  const nested = spawn(process.execPath, ['-r', './pre-nested.cjs', '-'], { stdio: ['pipe','pipe','pipe','ipc'] });
   let lines = '';
   nested.stdout.on('data', d => { lines += d; });
   nested.stdin.end("console.log('main', process.connected)");
