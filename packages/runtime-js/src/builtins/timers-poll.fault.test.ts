@@ -117,28 +117,78 @@ it("another process's event runs nothing of one that ended", async () => {
 // Node: the timers due when the phase began, then the immediates, then a timer that came due meanwhile.
 it("a timer's own event: the rest of its phase runs first, once, whenever the host brings it", async () => {
   const out: string[] = [];
+  const { setTimeout, setImmediate, clearTimeout } = realm.timers;
   const { nextTick } = realm.process.riftyProcess;
   const first = new Promise<void>((done) => {
-    realm.timers.setTimeout(() => {
+    setTimeout(() => {
       out.push('T1');
-      realm.timers.setTimeout(() => out.push('T3'), 9);
-      ahead += 20; // T3 is due while the phase runs.
-      realm.timers.setImmediate(() => out.push('immediate of T1'));
+      setTimeout(() => out.push('of T1'), 9);
+      ahead += 20; // That one is due while the phase runs.
+      setImmediate(() => out.push('immediate of T1'));
       realm.io.pollEnded();
       Promise.resolve().then(() => nextTick(() => out.push("tick of T1's job")));
       done();
     }, 1);
   });
-  realm.timers.setTimeout(() => {
-    out.push('T2');
-    realm.timers.setImmediate(() => out.push('immediate of T2'));
-  }, 8);
-  ahead += 12; // Both are due when T1 runs; the host has T2 for later.
+  // 3 ms apart: two of one ms run in the order they were armed.
+  setTimeout(() => out.push('T3'), 12);
+  setTimeout(() => out.push('T4'), 12);
+  const moved = setTimeout(() => out.push('moved'), 9);
+  const cleared = setTimeout(() => out.push('cleared'), 9);
+  setTimeout(() => {
+    setImmediate(() => out.push('immediate of T2'));
+    const before = tasks.length;
+    realm.io.pollEnded();
+    out.push(`T2, ${tasks.length - before} tasks more`);
+    clearTimeout(cleared);
+    moved.refresh();
+  }, 6);
+  ahead += 16; // All are due when T1 runs; the host has the rest for later.
   await first.then(() => {}); // Behind the job.
   while (tasks.length > 0) tasks.shift()?.(); // Still T1's turn of the host: no message came.
-  const phase = ['T1', "tick of T1's job", 'T2', 'immediate of T1', 'immediate of T2'];
+  const phase = [
+    'T1',
+    "tick of T1's job",
+    'T2, 0 tasks more',
+    'T3',
+    'T4',
+    'immediate of T1',
+    'immediate of T2',
+  ];
   expect(out).toEqual(phase);
-  await vi.waitUntil(() => out.includes('T3'));
+  await vi.waitUntil(() => out.includes('of T1') && out.includes('moved'));
   await settle();
-  expect(out).toEqual([...phase, 'T3']);
+  expect(out.slice(phase.length).sort()).toEqual(['moved', 'of T1']);
+});
+
+// Chromium brings a long timer some ms late, behind events of the next poll phase.
+it('a timer that comes late out of its phase brings no later one into it', async () => {
+  const out: string[] = [];
+  const { setTimeout, setImmediate } = realm.timers;
+  setTimeout(() => {
+    setTimeout(() => out.push('T3'), 9);
+    ahead += 20; // T3 is due when the late one runs.
+  }, 1);
+  const late = new Promise<void>((done) => {
+    setTimeout(() => {
+      setImmediate(() => out.push('immediate'));
+      realm.io.pollEnded();
+      done();
+    }, 5);
+  });
+  ahead += 8; // Both are due when the first runs.
+  await late;
+  while (tasks.length > 0) tasks.shift()?.();
+  expect(out).toEqual(['immediate']);
+  await vi.waitUntil(() => out.includes('T3'));
+});
+
+it('a timer of the phase that the host brings first runs once', async () => {
+  const out: string[] = [];
+  realm.timers.setTimeout(() => realm.io.pollEnded(), 1);
+  realm.timers.setTimeout(() => out.push('T2'), 5);
+  ahead += 8; // Both are due when the first runs.
+  await vi.waitUntil(() => out.length > 0);
+  await settle();
+  expect(out).toEqual(['T2']);
 });

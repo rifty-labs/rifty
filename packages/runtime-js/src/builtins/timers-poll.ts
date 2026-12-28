@@ -84,6 +84,8 @@ export function immediatesFirst<T extends ArmedTimer>(
   let last = 0;
   /** When the timers phase began: the timers due then are its own, one due while it runs is not. */
   let phase = 0;
+  /** Whose phase is being ended: once for all its events. */
+  let ending: ReadonlySet<T> | undefined;
   const due = (timer: T) => timer._idleStart! + timer._idleTimeout;
   const immediates = (): void => {
     for (const id of waiting.keys()) {
@@ -95,23 +97,27 @@ export function immediatesFirst<T extends ArmedTimer>(
   setPollEnd(() => {
     if (!postTask) return;
     const { armed, dispatch } = timers();
-    const nextOfPhase = (): T | undefined => {
-      let next: T | undefined;
-      for (const timer of armed)
-        if (due(timer) <= phase && (!next || due(timer) < due(next))) next = timer;
-      return next;
-    };
+    if (ending === armed) return; // Its immediates come behind the phase too.
+    const left: T[] = [];
+    for (const timer of armed) if (due(timer) <= phase) left.push(timer);
+    left.sort((a, b) => due(a) - due(b));
+    let at = 0;
     const endPhase = (): void => {
       if (turnMustWait(endPhase)) return;
-      const timer = nextOfPhase();
-      if (!timer) immediates();
-      else {
+      let timer = left[at++];
+      // Cleared or refreshed meanwhile: not the phase's.
+      while (timer && !(armed.has(timer) && due(timer) <= phase)) timer = left[at++];
+      if (timer) {
         runAhead(endPhase);
         dispatch(timer);
+      } else {
+        ending = undefined;
+        immediates();
       }
     };
-    if (nextOfPhase()) runAhead(endPhase);
-    else immediates();
+    if (left.length === 0) return immediates();
+    ending = armed;
+    runAhead(endPhase);
   });
   return (timer) => {
     if (due(timer) > phase) phase = now();
