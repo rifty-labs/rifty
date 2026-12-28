@@ -52,7 +52,7 @@ as a mutant: all names matched Node on Chromium.
   `DatabaseSync` and `TimersList` in inspect output, and in MaxListeners warnings.
 
 **Not covered by any lane:** the parity runner bundles with `keepNames` + `minifyWhitespace`
-(`kernel-worker-bundle.ts:151`), browser-unit runs the published graph
+(`kernel-worker-bundle.ts:151`), browser-unit and no-COI run the published graph
 (`minifyWhitespace` only), and e2e-prod's names row
 (`node-events-names.spec.ts`) covers `events` only.
 - Named explicitly in source: `Buffer`, `stream.*`, `events`, `process` (`process.ts:842`),

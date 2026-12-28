@@ -19,6 +19,14 @@ export interface SuiteOutcome {
   readonly stderr: string;
 }
 
+/** What the browser lanes' published Workers print otherwise than Node: [row, Node's, rifty's]. */
+export const PUBLISHED = [
+  // `minifyWhitespace` of the published build.
+  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
+  // `runtime-js/minified-builds-rename-guest-visible-names`
+  ['emitter-constructor-names', 'net.Socket class Socket ', 'net.Socket class _Socket '],
+] as const;
+
 /** Files of `parallel/` not run, each with its reason (Node needs a flag rifty has no counterpart for). */
 export const NOT_RUN: Readonly<Record<string, string>> = {
   'test-events-on-async-iterator.js':
