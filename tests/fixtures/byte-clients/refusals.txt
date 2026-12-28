@@ -1,7 +1,5 @@
 ioredis NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 pg NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
-silent NotImplementedError Not implemented: net.Socket.read (nothing was asked for 5 s: the program waits for a server that speaks first, and a browser socket carries HTTP/1.1 only)
-silent NotImplementedError Not implemented: net.Socket.read (nothing was asked for 5 s: the program waits for a server that speaks first, and a browser socket carries HTTP/1.1 only)
 smtp NotImplementedError Not implemented: net.Socket.write (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 two at once NotImplementedError Not implemented: net.Socket.write.pipelining (a browser socket carries HTTP/1.1 only, as the page fetch can send it)
 no host NotImplementedError Not implemented: net.Socket.write.host (a browser socket carries HTTP/1.1 only, as the page fetch can send it)

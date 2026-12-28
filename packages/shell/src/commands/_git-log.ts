@@ -214,7 +214,8 @@ export async function prettyFor(g: Git, plan: LogPlan, ctx: CommandContext): Pro
   const style = await styleOf(config, plan.style);
   // Of `--pretty=raw` an option decides alone; `format.pretty` and `log -1` look like any style.
   const raw = plan.styled === true && styleNamed(style) === 'raw';
-  const wanted = plan.decorate ?? (raw ? 'no' : ((await config('log.decorate')) ?? 'auto'));
+  const wanted =
+    plan.decorate ?? (raw ? 'no' : ((await g.getConfig('log.decorate', 'true')) ?? 'auto'));
   const [on, off] = [/^(true|yes|on|1|short)$/, /^(false|no|off|0|auto)$/];
   const decorate =
     wanted === 'full'

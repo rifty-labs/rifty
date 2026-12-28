@@ -14,7 +14,8 @@
 #
 # Set: release.yml's publish filter (non-private packages/* minus isolate-*,
 # shadow-registry, eddy); the isolate packages go through --only once their
-# exclusion ends (docs/public/publishing.md §Isolate packages). A name must already
+# exclusion ends (docs/public/publishing.md §Isolate packages), @riftydev/react
+# right after its bootstrap (§React is held). A name must already
 # exist on the registry (Phase 1, first-publish.sh) — attaching trust to a missing
 # name 404s; bootstrap it first, then re-run (or --only <name>).
 #
@@ -83,7 +84,7 @@ if [ -n "$ONLY" ]; then
 else
   # Captured first: a failing pnpm/node aborts here (set -e) instead of
   # yielding a partial list through a pipe or process substitution.
-  LISTED="$(pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json)"
+  LISTED="$(pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@riftydev/react' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json)"
   NAMES="$(LISTED="$LISTED" node -e 'for (const p of JSON.parse(process.env.LISTED)) if (!p.private) console.log(p.name)')"
   PKGS=()
   while IFS= read -r name; do

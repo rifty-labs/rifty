@@ -7,11 +7,21 @@ import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
   kind: 'http',
+  drainCapMs: 30_000,
   code: `
     const http = require('node:http');
     const { Duplex } = require('node:stream');
+    /** The log is whole: nothing came for 20 turns of the loop. A turn runs its timers and its immediates: rifty's own steps are both. */
+    const turn = () => new Promise((resolve) => setTimeout(() => setImmediate(resolve), 0));
+    const quiet = async (log) => {
+      for (let left = 20, seen = log.length; left; left--) {
+        await turn();
+        if (log.length !== seen) { seen = log.length; left = 21; }
+      }
+    };
     async function run(name, later, options, go) {
       const log = [];
+      let last;
       const wire = new Duplex({
         highWaterMark: 8,
         read() {},
@@ -22,9 +32,12 @@ const c: ParityCase = {
         const req = http.request({ host: 'example.test', method: 'POST', ...options, createConnection: later ? (_, done) => void setTimeout(done, 5, null, wire) : () => wire });
         for (const event of ['socket', 'drain', 'prefinish', 'finish', 'close']) req.on(event, () => log.push('<' + event + (event === 'prefinish' ? ' ' + req.finished + ' ' + req.writableEnded : '') + '>'));
         req.on('error', (error) => log.push('<error ' + error.code + '>'));
+        last = '<socket>';
         await go(req, (...values) => log.push('[' + values.join() + ']'), wire);
+        last = '<finish>';
       } catch (error) { log.push('threw ' + error.name + ' ' + error.code + ' ' + error.message); }
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      while (last && !log.includes(last)) await turn();
+      await quiet(log);
       wire.destroy();
       return name + (later ? ' later ' : ' now ') + JSON.stringify(log);
     }
@@ -51,7 +64,7 @@ const c: ParityCase = {
         .map((options) => [JSON.stringify(options), options, (req) => req.end()]),
     ];
     /** The order of an abort in the middle of the answer. */
-    const abort = (name, later, go) => new Promise((resolve) => {
+    const abort = async (name, later, go) => {
       const log = [];
       const wire = new Duplex({ read() {}, write(chunk, encoding, done) { done(); if (!wire.told) { wire.told = true; setImmediate(() => wire.push('HTTP/1.1 200 OK\\r\\nContent-Length: 9\\r\\n\\r\\nab')); } } });
       const req = http.get({ host: 'example.test', createConnection: later ? (_, done) => void setTimeout(done, 5, null, wire) : () => wire });
@@ -60,8 +73,10 @@ const c: ParityCase = {
         for (const event of ['aborted', 'error', 'close']) res.on(event, () => log.push('res ' + event));
         if (go) res.on('data', () => go(() => req.abort())); else req.abort();
       });
-      setTimeout(() => resolve('abort ' + name + ' ' + log.join()), 60);
-    });
+      while (!log.includes('res close')) await turn();
+      await quiet(log);
+      return 'abort ' + name + ' ' + log.join();
+    };
     const all = [];
     for (const later of [false, true]) for (const [name, options, go] of programs) all.push(run(name, later, options, go.bind(options)));
     // Only at once: rifty learns that the request is written by Node when its socket comes.

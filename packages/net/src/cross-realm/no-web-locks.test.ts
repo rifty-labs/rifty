@@ -5,6 +5,7 @@ import { afterAll, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubGlobal('navigator', {}));
 
 import http from '../http/index.ts';
+import net from '../net.ts';
 
 afterAll(() => vi.unstubAllGlobals());
 
@@ -19,4 +20,15 @@ it('a server is served, answers and closes', async () => {
 it('a port nobody listens on refuses', async () => {
   const [error] = await once(http.get('http://localhost:6202/'), 'error');
   expect(error).toMatchObject({ code: 'ECONNREFUSED' });
+});
+
+it('bytes go both ways, and a port nobody listens on refuses them', async () => {
+  const server = net.createServer((socket) => socket.end('220 hello')).listen(6203);
+  await once(server, 'listening');
+  const client = net.connect(6203);
+  expect(String((await once(client, 'data'))[0])).toBe('220 hello');
+  await once(client, 'close');
+  await once(server.close(), 'close');
+  const [error] = await once(net.connect(6203), 'error');
+  expect(error).toMatchObject({ code: 'ECONNREFUSED', syscall: 'connect' });
 });

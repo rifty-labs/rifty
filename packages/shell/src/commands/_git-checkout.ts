@@ -23,6 +23,7 @@ import {
   StartPointError,
   UnmergedIndexError,
   UnmergedPathsError,
+  configBoolean,
   type makeGit,
   pathspecMatch,
   requireSupportedStatusEntries,
@@ -683,8 +684,10 @@ export async function doCheckout(
         force: plan.force,
         cwd: ctx.cwd,
       });
+      const advice = configBoolean((await g.getConfig('advice.detachedHead', 'true')) ?? 'true');
       // `--detach` asked for it: no advice.
-      if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, plan.detach && 'switch');
+      const silent = plan.detach || (advice === false && plan.ref !== 'HEAD');
+      if (res.op === 'switch') renderSwitch(res, plan.ref, ctx, silent ? 'switch' : 'checkout');
       return 0;
     }
 

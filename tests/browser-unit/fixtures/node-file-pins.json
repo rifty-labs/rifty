@@ -18,6 +18,9 @@
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
@@ -1077,6 +1080,9 @@
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": "node",
     "events-once-signal": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "util-aborted": "node",
     "util-inspect-date": "node",
     "util-aborted-stop-propagation": "node",
@@ -2258,6 +2264,9 @@
     "abort-signal-timeout-context": "node",
     "abort-signal-timeout-listener-throws": "node",
     "first-line-html-close": "node",
+    "stack-vm-script-assigns-hook": "node",
+    "stack-vm-script-frame-owners": "node",
+    "stack-vm-script-frames": "node",
     "timeout-state-module-global": "node",
     "timeout-state-id-lazy": "node",
     "timeout-state-id-inside": "node",
@@ -2572,12 +2581,12 @@
     },
     "module-not-found-dependency": {
       "stdout": "",
-      "stderr": "Error: Cannot find module './nope'\nRequire stack:\n- <root>/main.js\n    at Object.<anonymous> (<root>/main.js:2:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n\nNode.js v24.16.0\n",
+      "stderr": "Error: Cannot find module './nope'\nRequire stack:\n- <root>/main.js\n- <root>/[eval]\n    at Object.<anonymous> (<root>/main.js:2:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js', '<root>/[eval]' ]\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "module-not-found-package": {
       "stdout": "",
-      "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n\nNode.js v24.16.0\n",
+      "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n- <root>/[eval]\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js', '<root>/[eval]' ]\n}\n\nNode.js v24.16.0\n",
       "exitCode": 1
     },
     "stack-default-hook": {
