@@ -20,17 +20,27 @@ export function firstUnmatched(specs: string[], files: string[]): string {
 }
 
 /** Git also tries the literal spelling, including when a bracket expression is valid.
- * Only `:(glob)` confines * and ? to one component. `prefix` comes from the cwd. */
+ * Only `:(glob)` confines * and ? to one component. `prefix` comes from the cwd. `trees`: between two
+ * trees `app/[slug]/*.js` takes the files of the directory of that very name too. */
 export function readPathPattern(
   path: string,
   prefix: string,
   glob: boolean,
+  trees: boolean,
 ): (file: string) => boolean {
   const suffix = path.slice(prefix.length);
   const pieces = /[*?[\\]/.test(suffix) ? readPattern(byteText(suffix), false, glob) : undefined;
+  const inNamed = (file: string): boolean => {
+    const at = file.lastIndexOf('/') + 1;
+    if (at <= prefix.length || !path.startsWith(file.slice(0, at))) return false;
+    const rest = readPattern(byteText(path.slice(at)), false, glob);
+    return !!rest && take(rest, byteText(file.slice(at)), 0);
+  };
   return (file) =>
     pathspecMatch(file, path) ||
-    (!!pieces && file.startsWith(prefix) && take(pieces, byteText(file.slice(prefix.length)), 0));
+    (!!pieces &&
+      ((file.startsWith(prefix) && take(pieces, byteText(file.slice(prefix.length)), 0)) ||
+        (trees && inNamed(file))));
 }
 
 export const specMatches = (path: string, specs: string[]): boolean =>

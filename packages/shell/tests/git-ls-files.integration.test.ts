@@ -328,3 +328,77 @@ it('git and rifty both apply the filtered patch produced by rifty', async () => 
   expect(applied.git.files).toContain('pkg/new.js added\nsecond\n');
   expect(applied.rifty).toEqual(applied.git);
 });
+
+it('show --name-only of anything but a commit is refused by name, never names alone', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r.git('tag', '-a', 'v1', '-m', 'words').git('tag', 'light').git('tag', 'src', 'HEAD:pkg'),
+    [
+      ['light'],
+      ['v1'],
+      ['HEAD:pkg'],
+      ['HEAD:root.js'],
+      ['src'],
+      ['light..v1'],
+      ...['-p', '-s', '-1', '--stat'].map((flag) => [flag, 'HEAD']),
+    ].map((words) => ['show', '--name-only', '--pretty=format:', ...words]),
+  );
+  expect(rifty.said[0]).toEqual(git.said[0]);
+  const names = ['tag', 'object', 'object', 'object', 'range', 'p', 's', '1', 'stat'];
+  expect(rifty.said.slice(1)).toMatchObject(
+    names.map((name) => ({
+      code: 128,
+      out: '',
+      err: expect.stringContaining(`git.show.${name}\n`),
+    })),
+  );
+});
+
+it('modified sees an edit of the same size right after the index was written', async () => {
+  const fs = new MemoryFsSync();
+  const write = (text: string) => fs.writeFileSync('/r/file', Buffer.from(text));
+  fs.mkdirSync('/r', { recursive: true });
+  const shell = new Shell({ cwd: '/r', fileSystem: fs });
+  write('one');
+  expect((await shell.run('git init -q && git add file')).exitCode).toBe(0);
+  const reads = vi.spyOn(fs, 'readFileBytesSync');
+  expect(await shell.run('git ls-files -m')).toMatchObject({ exitCode: 0, stdout: '' });
+  // As in status, an unchanged stat needs no content.
+  expect(reads.mock.calls.filter(([path]) => path === '/r/file')).toEqual([]);
+  write('two');
+  expect(await shell.run('git ls-files -m')).toMatchObject({ exitCode: 0, stdout: 'file\n' });
+});
+
+it('a patch of names with a space applies in both', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('rm', '-q', 'pkg/a b').write('new dir/c d.js', 'added\n').git('add', '-A'),
+    [['diff', '--cached']],
+  );
+  const patch = (rifty.said[0] as { out: string }).out;
+  const applied = await session((r) => r.write('p.patch', patch), [['apply', 'p.patch']]);
+  expect(applied.git.said).toMatchObject([{ code: 0, err: '' }]);
+  expect(applied.git.files).toContain('new dir/c d.js added\n');
+  expect(applied.rifty).toEqual(applied.git);
+  expect(rifty).toEqual(git);
+});
+
+it('commands that write refuse every pattern before they write', async () => {
+  const writers = [
+    ['add'],
+    ['rm', '-f'],
+    ['restore'],
+    ['restore', '--staged'],
+    ['checkout', '--'],
+    ['commit', '-m', 'c', '--'],
+    ['reset', '--'],
+  ];
+  const patterns = ['*.js', 'pkg/?.js', ':!root.js', ':(glob)**/*.js', ':/root.js', 'pkg\\/*'];
+  const { rifty } = await session(
+    work,
+    writers.flatMap((line) => patterns.map((pattern) => [...line, pattern])),
+  );
+  for (const { code, err, line } of rifty.said as { code: number; err: string; line: string[] }[])
+    expect([line, code !== 0, err]).toEqual([line, true, expect.stringContaining('pathspec')]);
+  const before = (await session(work, [])).git;
+  expect({ ...rifty, said: [] }).toEqual({ ...before, said: [] });
+});

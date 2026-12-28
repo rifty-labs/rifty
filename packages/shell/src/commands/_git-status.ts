@@ -1,6 +1,7 @@
 import {
   type BranchUpstream,
   configBoolean,
+  directoriesOf,
   type makeGit,
   porcelainStatusLines,
   requireSupportedStatusEntries,
@@ -95,21 +96,16 @@ async function statusRows(
   specs: StatusPlan['specs'],
   everyFile: boolean,
 ): Promise<StatusRows> {
-  const inIndex = new Set<string>();
   // `listFiles` has the submodules too.
-  const files = new Set(everyFile ? [] : await g.listFiles());
-  for (const file of files) {
-    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1))
-      inIndex.add(file.slice(0, at));
-  }
+  const files = new Set(await g.listFiles());
+  const inIndex = directoriesOf(files);
   const row = (path: string): string | undefined => {
-    if (everyFile) return path;
     for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
       const dir = path.slice(0, at);
-      const asked = specs.matches(`${dir}/`);
-      const inside = specs.paths.some((spec) => spec.startsWith(`${dir}/`) && spec !== `${dir}/`);
+      if (inIndex.has(dir)) continue;
+      if (specs.excludes(`${dir}/`)) return undefined;
       // A path asked for inside it: git goes in.
-      if (inIndex.has(dir) || !asked || inside) continue;
+      if (everyFile || !specs.matches(`${dir}/`) || specs.enters(`${dir}/`)) continue;
       // git says nothing of a directory whose name the index has as a file.
       return files.has(dir) ? undefined : `${dir}/`;
     }

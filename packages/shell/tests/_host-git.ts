@@ -195,6 +195,8 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   return pair;
 }
 
+/** In a line of `session`: the repository's own absolute path. */
+export const ROOT = '<root>';
 const quote = (arg: string): string => `'${arg.replaceAll("'", "'\\''")}'`;
 /**
  * Each line on the same repository, by the host's git and by rifty. `cols`: rifty's terminal; git
@@ -219,7 +221,8 @@ export async function session(
   });
   const said: Record<'git' | 'rifty', unknown[]> = { git: [], rifty: [] };
   for (const line of lines) {
-    const run = native(join(host, cwd), line, cols ? { ...env, COLUMNS: `${cols}` } : env);
+    const there = line.map((word) => word.replaceAll(ROOT, host));
+    const run = native(join(host, cwd), there, cols ? { ...env, COLUMNS: `${cols}` } : env);
     // The usage under an error went to stdout before git 2.56.
     const late = run.code === 129 && run.err !== '' && run.out.startsWith('usage: ');
     const { code } = run;
@@ -233,7 +236,7 @@ export async function session(
       err: err.replace(table, none).replaceAll(host, '/r'),
     });
     const mine = await shell.run(
-      `git ${line.map(quote).join(' ')}`,
+      `git ${line.map((word) => quote(word.replaceAll(ROOT, '/r'))).join(' ')}`,
       cols ? { isTTY: true, cols } : {},
     );
     said.rifty.push({ line, code: mine.exitCode, out: mine.stdout, err: mine.stderr });

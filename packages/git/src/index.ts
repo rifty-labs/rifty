@@ -109,4 +109,4 @@ export type {
   UnsupportedStatusEntry,
 } from './types.ts';
 export { EMPTY_TREE } from './merge.ts';
-export type { ListInput, ListedFile } from './ls-files.ts';
+export { type ListInput, type ListedFile, directoriesOf } from './ls-files.ts';

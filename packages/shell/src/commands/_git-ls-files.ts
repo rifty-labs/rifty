@@ -71,7 +71,7 @@ export async function doLsFiles(
     const modified = flags.has('modified');
     const deleted = flags.has('deleted');
     const cached = flags.has('cached') || !(others || modified || deleted);
-    const { matches } = readPaths('ls-files', operands, map);
+    const { matches, excludes } = readPaths('ls-files', operands, map);
     const rows = await g.lsFiles({
       cached,
       others,
@@ -79,6 +79,7 @@ export async function doLsFiles(
       deleted,
       standard: flags.has('exclude-standard'),
       matches,
+      excludes,
     });
     const from = flags.has('full-name') ? '.' : map('.').replace(/\/$/, '');
     const nul = flags.has('z');

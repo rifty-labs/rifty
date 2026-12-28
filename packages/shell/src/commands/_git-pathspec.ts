@@ -86,9 +86,16 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
 
 /** Git applies exclusions to the union of the other paths. An exclusion alone
  * starts with the command's default scope: cwd for ls-files, repo for diff and status. */
-export function readPaths(verb: string, typed: readonly string[], map: PathspecMapper) {
+export function readPaths(
+  verb: string,
+  typed: readonly string[],
+  map: PathspecMapper,
+  trees = false,
+) {
   const include: ((file: string) => boolean)[] = [];
   const exclude: typeof include = [];
+  const whole: typeof include = [];
+  const leading: typeof include = [];
   const paths: string[] = [];
   for (const operand of typed) {
     let raw = operand;
@@ -125,13 +132,25 @@ export function readPaths(verb: string, typed: readonly string[], map: PathspecM
       top || raw.startsWith('/')
         ? ''
         : path.slice(0, Math.max(0, path.replace(/\/$/, '').length - suffix.length));
-    (negative ? exclude : include).push(readPathPattern(path, prefix, glob));
+    const takes = readPathPattern(path, prefix, glob, trees);
+    (negative ? exclude : include).push(takes);
+    if (negative) continue;
+    const wild = path.search(/[*?[\\]/);
+    const start = wild < 0 ? path : path.slice(0, wild);
+    // Matched as a pattern or by its own name, the directory is asked for whole.
+    const typedWild = /[*?[\\]/.test(path.slice(prefix.length));
+    whole.push((dir) => dir === path || (typedWild && takes(dir)));
+    leading.push(
+      (dir) => !takes(dir) && (start.startsWith(dir) || (wild >= 0 && dir.startsWith(start))),
+    );
   }
   const scope = verb === 'ls-files' ? map('.') : '.';
+  const excludes = (file: string) => exclude.some((t) => t(file));
   const matches = (file: string) =>
-    (include.length ? include.some((t) => t(file)) : pathspecMatch(file, scope)) &&
-    !exclude.some((t) => t(file));
-  return { matches, paths };
+    (include.length ? include.some((t) => t(file)) : pathspecMatch(file, scope)) && !excludes(file);
+  /** Untracked `dir/` is listed file by file: some path may name only a part of it. */
+  const enters = (dir: string) => !whole.some((t) => t(dir)) && leading.some((t) => t(dir));
+  return { matches, excludes, enters, paths };
 }
 
 /** `path` as seen from the directory `from`, both from the root of the repository. */

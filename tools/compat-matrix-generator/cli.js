@@ -478,7 +478,7 @@ const matrices = [
       [
         '`show <rev>` / `show <rev>:<path>`',
         '⚠️',
-        '`show --name-only --pretty=format: <commit> -- <paths>` lists names from that commit, with merges and patterns refused. Renames are a deletion and an addition. Commit/tree/tag/blob reads over the object database; commit show prints the summary plus structured patch vs first parent (root commit vs empty tree), while merge commits print `Merge:` and omit the patch like real git. Patch text is structured, not byte-exact full git diff headers. Blob path form prints bytes from the selected tree and reports the selected blob oid',
+        '`show --name-only --pretty=format: <commit> -- <paths>` lists names from that commit. Merges, patterns, ranges, annotated tags, trees and files are refused with it. Renames are a deletion and an addition. Commit/tree/tag/blob reads over the object database; commit show prints the summary plus structured patch vs first parent (root commit vs empty tree), while merge commits print `Merge:` and omit the patch like real git. Patch text is structured, not byte-exact full git diff headers. Blob path form prints bytes from the selected tree and reports the selected blob oid',
       ],
       [
         '`tag` list / lightweight / annotated / delete',

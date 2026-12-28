@@ -195,12 +195,15 @@ async function validateImplicitPathspecs(
   mappedPathspecs: string[],
   ctx: CommandContext,
 ): Promise<number | null> {
-  const entries = await strictStatus(g);
+  // git looks on the disk: a deleted file needs `--`.
+  const entries = (await strictStatus(g)).filter(({ status }) => status[1] !== '0');
   for (let i = 0; i < mappedPathspecs.length; i++) {
-    if (/^:|[*?[\\]/.test(rawPathspecs[i] ?? '')) continue;
     const spec = mappedPathspecs[i] as string;
-    if (entries.some((entry) => pathspecMatch(entry.filepath, spec))) continue;
-    return renderAmbiguousArgument(rawPathspecs[i] ?? spec, ctx);
+    const raw = rawPathspecs[i] ?? spec;
+    // An escaped `\\*` is no wildcard here, and `:` alone names nothing.
+    if (raw.startsWith(':(') || /[*?[]/.test(raw.replace(/\\./g, ''))) continue;
+    if (raw !== ':' && entries.some((entry) => pathspecMatch(entry.filepath, spec))) continue;
+    return renderAmbiguousArgument(raw, ctx);
   }
   return null;
 }
@@ -457,7 +460,7 @@ async function doDiff(
       }
     }
     if (implicitPathspecs && rawPathspecs.includes('')) return renderAmbiguousArgument('', ctx);
-    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec);
+    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec, refs.length > 1);
     if (implicitPathspecs && pathspecs.length > 0) {
       const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, paths, ctx);
       if (ambiguity !== null) return ambiguity;

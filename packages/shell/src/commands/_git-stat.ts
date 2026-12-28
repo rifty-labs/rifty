@@ -280,7 +280,9 @@ export async function renderDiffEntries(
       ctx.stdout.write(`Binary files ${from} and ${to} differ\n`);
       continue;
     }
-    ctx.stdout.write(`--- ${from}\n+++ ${to}\n`);
+    // git ends a name that has a space with a tab.
+    const end = e.file && e.filepath.includes(' ') ? '\t' : '';
+    ctx.stdout.write(`--- ${from}${added ? '' : end}\n+++ ${to}${added ? end : ''}\n`);
     for (const h of e.hunks) {
       if (e.file)
         ctx.stdout.write(

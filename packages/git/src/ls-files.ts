@@ -5,7 +5,7 @@ import { FileSystem } from 'isomorphic-git/models';
 import { byBytes } from './branch.ts';
 import { configBoolean } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
-import type { GitFs } from './fs-adapter.ts';
+import type { GitFs, GitStat } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
 import { getSwitch, gitdirOf } from './repo-config.ts';
 import { GITLINK, entryAt } from './worktree-entry.ts';
@@ -17,6 +17,8 @@ export interface ListInput {
   readonly deleted: boolean;
   readonly standard: boolean;
   readonly matches: (path: string) => boolean;
+  /** Whether an exclusion takes `dir/`. Nothing untracked is shown of it, unless it has tracked files. */
+  readonly excludes: (dir: string) => boolean;
 }
 
 export interface ListedFile {
@@ -24,11 +26,40 @@ export interface ListedFile {
   readonly tag: '?' | 'H' | 'M' | 'R' | 'C';
 }
 
+/** Every directory above these files. */
+export function directoriesOf(files: Iterable<string>): Set<string> {
+  const found = new Set<string>();
+  for (const file of files)
+    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1))
+      found.add(file.slice(0, at));
+  return found;
+}
+
 interface Entry {
   path: string;
   mode: number;
   oid: string;
   flags: { stage: number; assumeValid: boolean };
+  ctimeSeconds: number;
+  ctimeNanoseconds: number;
+  mtimeSeconds: number;
+  mtimeNanoseconds: number;
+  ino: number;
+  size: number;
+}
+
+/** The file is as the index last saw it: status trusts the same, `ino` has the exact mtime (fs-adapter). */
+function unchanged(entry: Entry, stat: GitStat): boolean {
+  const at = (ms: number, seconds: number, nanoseconds: number): boolean => {
+    const whole = Math.floor(ms / 1000);
+    return whole === seconds && Math.floor((ms - whole * 1000) * 1e6) === nanoseconds;
+  };
+  return (
+    at(stat.mtimeMs, entry.mtimeSeconds, entry.mtimeNanoseconds) &&
+    at(stat.ctimeMs, entry.ctimeSeconds, entry.ctimeNanoseconds) &&
+    stat.ino % 2 ** 32 === entry.ino &&
+    stat.size % 2 ** 32 === entry.size
+  );
 }
 
 /** No HEAD. Others first, then the requested rows per index entry, including repeated names. */
@@ -47,6 +78,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
   const rows: ListedFile[] = [];
   if (ask.others) {
     const tracked = new Map(entries.map((e) => [e.path, e.mode]));
+    const inIndex = directoriesOf(tracked.keys());
     const rules = ask.standard ? new IgnoreRules({ fs, dir, gitdir }) : undefined;
     const walk = async (parent: string) => {
       for (const name of await io.readdir(abs(parent))) {
@@ -59,6 +91,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
         if (!directory && tracked.has(path)) continue;
         if (await rules?.cover(path, directory)) continue;
         if (directory) {
+          if (!inIndex.has(path) && ask.excludes(`${path}/`)) continue;
           // A nested repository is one untracked entry, never its contents.
           const metadata = abs(`${path}/.git`);
           const at = await io.lstat(metadata).catch(absentOnProbe);
@@ -79,7 +112,8 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
   const modes =
     ask.modified && configBoolean((await getSwitch(fs, dir, 'core.filemode')) ?? 'true') !== false;
   const autocrlf = ask.modified ? await getSwitch(fs, dir, 'core.autocrlf') : undefined;
-  for (const { path, mode, flags, oid } of entries) {
+  for (const entry of entries) {
+    const { path, mode, flags, oid } = entry;
     if (!ask.matches(path)) continue;
     if (ask.cached) rows.push({ tag: flags.stage ? 'M' : 'H', path });
     if (!ask.deleted && !ask.modified) continue;
@@ -96,6 +130,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
       const changedMode =
         modes && !stat.isSymbolicLink() && !!(mode & 0o100) !== !!(stat.mode & 0o100);
       if (!changedMode) {
+        if (unchanged(entry, stat)) continue;
         const object = stat.isSymbolicLink()
           ? new TextEncoder().encode(await io.readlink(abs(path)))
           : ((await reader.read(abs(path), { autocrlf })) as Uint8Array | null);

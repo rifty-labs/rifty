@@ -7,3 +7,4 @@
 ### Fixed
 
 - Text patches for additions and deletions include Git mode and index headers, hunk ranges and the missing final newline marker.
+- `git diff <path>` without `--` refuses a path that is not on the disk, as git does.

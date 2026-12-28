@@ -440,12 +440,18 @@ export async function showNames(
     const before = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined);
     for (const flag of before)
       if (flag.startsWith('-') && !/^(?:--name-only|-z|--(?:pretty|format)=.*)$/.test(flag))
-        throw new NotImplementedError(`git.show.${flag.slice(2).split('=')[0]}`);
+        throw new NotImplementedError(`git.show.${flag.replace(/^--?/, '').split('=')[0]}`);
     const plan = parseLog(args, (await g.getConfig('format.pretty')) ?? 'medium');
     if (plan.words.length > 1) throw new NotImplementedError('git.show.args');
     for (const file of plan.files) assertNoPattern(file, 'show');
-    const [commit] = await g.log({ ref: plan.words[0] ?? 'HEAD', depth: 1 });
-    if (!commit) throw new GitUsageError('bad revision', 128);
+    const [word = 'HEAD'] = plan.words;
+    if (word.includes('..')) throw new NotImplementedError('git.show.range');
+    // Of a tree or a file git shows the contents, of an annotated tag its text first.
+    if (word.includes(':')) throw new NotImplementedError('git.show.object');
+    const object = await g.resolveObjectRevision(word);
+    const [commit] = await g.log({ ref: word, depth: 1 });
+    if (!commit) throw new NotImplementedError('git.show.object');
+    if (commit.oid !== object) throw new NotImplementedError('git.show.tag');
     if (commit.parents.length > 1) throw new NotImplementedError('git.show.combined');
     await assertOnlyNamed(g, 'show', plan.files, map, {
       revisions: [commit.oid, ...commit.parents],
