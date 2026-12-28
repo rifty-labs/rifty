@@ -28,6 +28,7 @@ import {
   bindPortRegistrationOwner,
   openHandles,
   portsHoldLoop,
+  refusePorts,
   unregisterPort,
 } from './registry.ts';
 
@@ -181,13 +182,14 @@ export function createNetBuiltinOverrides(
  * The servers and connections one program opens in a realm that runs several, one after another.
  * What the realm had open or was binding before it is not the program's.
  */
-export function openProgramNet(): { holdLoop(): boolean; end(): boolean } {
+export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
   startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
     end: () => endNet(before) || openHandles().some((handle) => !before.has(handle)),
+    die: refusePorts,
   };
 }
 

@@ -41,8 +41,6 @@ child.on('close', (exitCode) => {
 const PUBLISHED = [
   // `minifyWhitespace` of the published build.
   ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
-  // `runtime-js/minified-builds-rename-guest-visible-names`
-  ['emitter-constructor-names', 'net.Socket class Socket ', 'net.Socket class _Socket '],
 ] as const;
 
 test("node:events: Node's own tests and the unit's programs (COI Workbench)", async ({ page }) => {

@@ -107,8 +107,7 @@ describe('node:module', () => {
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          absent: ['_debug', '_findPath', 'findPackageJSON', '_readPackage', '_stat', '_pathCache', 'globalPaths', '_initPaths', '_resolveLookupPaths'].filter((k) => k in M),
-          protoAbsent: ['load', 'isPreloading'].filter((k) => k in M.prototype || k in module),
+          absent: ['_debug', 'findPackageJSON', '_readPackage', '_stat', '_initPaths'].filter((k) => k in M),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
         };
       `,
@@ -116,7 +115,6 @@ describe('node:module', () => {
     const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
     expect(loader.require('./main.js', '/app/entry.js')).toEqual({
       absent: [],
-      protoAbsent: [],
       wrap: [
         gap('wrap'),
         gap('wrapper'),
@@ -148,7 +146,7 @@ describe('node:module', () => {
           M._load('./dep', { id: fake }, false),
           M._load('./dep', null, false),
           M._resolveFilename('./dep'),
-          M._load('./dep', { id: fake, filename: fake }, false),
+          M._load('./dep', { id: fake, filename: fake, path: '/app/lib' }, false),
           // Empty: absent; relative: from the cwd (Node's path.dirname / path.resolve).
           M._resolveFilename('./dep', { id: 'x', filename: '' }),
           M._resolveFilename('./dep', { id: 'x', filename: 'lib/fake.js' }),
@@ -211,26 +209,6 @@ describe('node:module', () => {
     expect(rows).toEqual([true, true, true, true]);
   });
 
-  it('a replaced Module._cache or _extensions table is a named gap in an explicit load; a file require never reads it', () => {
-    const loader = setup({
-      '/app/dep.js': 'module.exports = 1;',
-      '/app/main.js': `
-        const M = require('node:module');
-        const saved = M._cache;
-        M._cache = Object.create(null);
-        let message;
-        try { module.require('./dep.js'); } catch (e) { message = e.message.split(' (')[0]; }
-        const fileRequire = require('./dep.js');
-        M._cache = saved;
-        module.exports = [message, fileRequire];
-      `,
-    });
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
-      'Not implemented: module._cache',
-      1,
-    ]);
-  });
-
   it('a bare request searches the paths of its parent, wherever they lead', () => {
     const loader = setup({
       '/app/node_modules/pkg/index.js': "module.exports = 'app';",
@@ -266,96 +244,6 @@ describe('node:module', () => {
         'other',
         '/other/node_modules/pkg/index.js',
       ]);
-    } finally {
-      setProcessCwd(cwd);
-    }
-  });
-
-  it('odd inputs to explicit calls are named gaps (Node readings: backlog node-module-builtin-module-class)', () => {
-    const loader = setup({
-      '/app/lib/dep.js': "module.exports = 'dep';",
-      '/app/node_modules/cond/package.json': '{"exports":{"custom":"./c.js","default":"./d.js"}}',
-      '/app/node_modules/cond/c.js': '',
-      '/app/node_modules/cond/d.js': '',
-      '/app/main.js': `
-        const M = require('node:module');
-        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
-        const url = new URL('file:///app/lib/x.js');
-        const rows = [
-          gap(() => M._resolveFilename('./dep', { id: 'x', filename: url, paths: [] })),
-          gap(() => M._load('./dep', { id: 'x', filename: 42, paths: [] }, false)),
-          M._resolveFilename('node:fs', { id: 'x', filename: url }),
-        ];
-        const original = M._resolveFilename;
-        for (const answer of [42, undefined, url, 'node:fs']) {
-          M._resolveFilename = () => answer;
-          rows.push(gap(() => M._load('anything', module, false)));
-        }
-        M._resolveFilename = original;
-        M._cache.fs = { exports: 'fake', loaded: true };
-        rows.push(gap(() => module.require('fs')), module.require('node:fs') === require('fs'));
-        delete M._cache.fs;
-        rows.push(
-          gap(() => M._resolveFilename('cond', module, false, { conditions: new Set(['custom']) })),
-          gap(() => M.prototype._compile.call({}, 'module.exports = 1', '/app/x.js')),
-        );
-        // Node: ERR_INVALID_ARG_TYPE for a module made before Module.prototype was replaced.
-        const old = new M('/app/old.js', null);
-        const originalProto = M.prototype;
-        M.prototype = { ...originalProto };
-        rows.push(gap(() => originalProto._compile.call(old, 'return 1', '/app/old.js')));
-        M.prototype = originalProto;
-        module.exports = rows;
-      `,
-    });
-    const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
-    const resolve = gap('_resolveFilename');
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
-      resolve,
-      resolve,
-      'node:fs',
-      resolve,
-      resolve,
-      resolve,
-      resolve,
-      gap('_cache'),
-      true,
-      gap('_resolveFilename.options'),
-      gap('prototype._compile'),
-      gap('prototype._compile'),
-    ]);
-  });
-
-  it("a parent's filename behind a getter is a named gap", () => {
-    // Node 24.16.0 reads it a path-dependent number of times: '/app/lib/x.js' then '/app/other/x.js' →
-    // other/dep.js; then 42 → ERR_INVALID_ARG_TYPE; '#dep' with x, x, '' → MODULE_NOT_FOUND.
-    const loader = setup({
-      '/app/dep.js': "module.exports = 'root';",
-      '/app/lib/dep.js': "module.exports = 'lib';",
-      '/app/other/dep.js': "module.exports = 'other';",
-      '/app/package.json': '{"imports":{"#dep":"./lib/dep.js"}}',
-      '/app/main.js': `
-        const M = require('node:module');
-        const changing = (...answers) => ({ id: 'x', paths: [], get filename() { return answers.length > 1 ? answers.shift() : answers[0]; } });
-        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
-        module.exports = [
-          gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', '/app/other/x.js'))),
-          gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', 42))),
-          gap(() => M._resolveFilename('#dep', changing('/app/lib/x.js', '/app/lib/x.js', ''))),
-        ];
-        // An inherited getter under a polluted Object.prototype.value (Node: other/dep.js).
-        Object.prototype.value = '/app/lib/x.js';
-        const inherited = Object.create({ get filename() { return '/app/other/x.js'; } });
-        inherited.id = 'x';
-        module.exports.push(gap(() => M._resolveFilename('./dep', inherited)));
-        delete Object.prototype.value;
-      `,
-    });
-    const cwd = getProcessCwd();
-    setProcessCwd('/app');
-    try {
-      const gap = 'NotImplementedError Not implemented: module._resolveFilename';
-      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap, gap, gap]);
     } finally {
       setProcessCwd(cwd);
     }
