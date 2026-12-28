@@ -1,0 +1,1 @@
+- Speed up `Buffer.toString('hex')` and `hexSlice` on large views and preserve Node's output when guest code replaces number or string formatters.
