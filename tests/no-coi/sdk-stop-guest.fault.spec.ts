@@ -222,7 +222,7 @@ for (const caller of callers)
     // `/arm` writes (the flush then waits for it, held) and starts three continuations: a host timer
     // and a digest, never a guest timer, resume each after the stop (an idle Worker takes it at once;
     // a loop of digests would hold the stop's message behind it, measured). No fs call is in flight
-    // at the stop: the program dies in that turn (ADR-0697 §2), and the continuations come past it.
+    // at the stop: the program dies at the first check (ADR-0697 §2), and the continuations come past it.
     const cli = `const fs = require('node:fs');
 const http = require('node:http');
 fs.mkdirSync('/res/out', { recursive: true });
@@ -556,10 +556,16 @@ test('stopResident(): a program that writes without a pause holds the flush to t
   // `sandbox-restart.fault.test.ts` "storage gets the total bound …").
   const cli = `const fs = require('node:fs');
 let n = 0;
+let done = 0;
 require('node:http').createServer((q, s) => {
   if (q.url !== '/go') return s.end('ok');
-  (function write() { fs.writeFile('/res/n.txt', String(++n), write); })();
-  setInterval(() => console.log('N ' + n), 50);
+  (function write() {
+    const m = ++n;
+    fs.writeFile('/res/n.txt', String(m), () => { done = m; write(); });
+  })();
+  setInterval(() => console.log('N ' + done), 50);
+  // The last write that called back, told another realm: its sends go on in the wait, as on main's flush.
+  setInterval(() => fetch('http://127.0.0.1:${EGRESS}/' + done).catch(() => {}), 50);
   s.end('going');
 }).listen(${PORT});`;
   const observed = await inPage<{
@@ -569,6 +575,7 @@ require('node:http').createServer((q, s) => {
     printed: number;
     inWait: string[];
     lastSeen: number;
+    told: number;
     disk: string;
   }>(
     page,
@@ -577,6 +584,7 @@ require('node:http').createServer((q, s) => {
     `
     await start();
     ${client('kit-stop-nonstop-client')}
+    await client.ask("globalThis.told = 0; await new Promise((r) => require('node:http').createServer((q, s) => { told = Math.max(told, Number(q.url.slice(1)) || 0); s.end(); }).listen(${EGRESS}, r)); console.log(1)");
     if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
       throw new Error('not going');
     while (!out.some((line) => line.startsWith('N '))) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -584,6 +592,7 @@ require('node:http').createServer((q, s) => {
     sandbox.runtime.on((event) => { if (event.type !== 'stdout') events.push(event.type === 'ports' ? 'ports ' + event.ports.length : event.type); });
     const called = performance.now();
     const waiting = sandbox.stopResident();
+    const settled = waiting.then(() => performance.now());
     // What the caller hears in the wait, till a second before its bound.
     const heard = new Promise((resolve) => setTimeout(() => resolve(events.slice()), ${RESTART_FLUSH_TIMEOUT_MS - 1000}));
     // Its inputs and outputs close at the stop, though it lives on until the bound: what it printed
@@ -593,15 +602,16 @@ require('node:http').createServer((q, s) => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const side = await client.ask(\`${probe(PORT)}\`);
     const report = await waiting;
-    const ms = performance.now() - called;
+    const ms = (await settled) - called;
     const inWait = await heard;
+    const told = await client.ask('console.log(told)');
     void client.dispose();
     const lastSeen = Number(out.filter((line) => line.startsWith('N ')).at(-1).slice(2));
     await sandbox.dispose();
     const again = await open();
     const disk = await again.fs.readFile('/res/n.txt', 'utf8');
     await again.dispose();
-    return { report, ms, side, printed: out.slice(stopped).length, inWait, lastSeen, disk };
+    return { report, ms, side, printed: out.slice(stopped).length, inWait, lastSeen, told, disk };
     `,
   );
   console.log(`without a pause: ${JSON.stringify(observed)}`);
@@ -853,7 +863,7 @@ test('stopResident(): past the death every way out of the dead program goes nowh
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
   // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop, past the death: no fs call is
-  // in flight at the stop, so the program dies in that turn. What each did is kept where
+  // in flight at the stop, so the program dies at the first check. What each did is kept where
   // only this test reads it (the realm's globals, by the browser's own debugger).
   const cli = `const fs = require('node:fs');
 const http = require('node:http');
@@ -1096,8 +1106,9 @@ http.createServer((q, s) => {
 
 /**
  * Alive in the wait, as on main for the whole flush: it runs, sends (loopback, outside: the request
- * leaves) and binds (ended again at its death). Unheard: its output never reaches the page, a spawn
- * never starts (main: both do). Its death runs no listener; an exit or a throw in the wait runs
+ * leaves; to its child: answered), binds (told the page, ended again at its death) and spawns (the
+ * child starts). Unheard: its output never reaches the page, and a child that asks the fs waits
+ * unanswered (main: both go on). Its death runs no listener; an exit or a throw in the wait runs
  * 'exit' as Node's, never 'beforeExit'.
  */
 const inWait = (exit: 'ran' | 'not run') => ({
@@ -1114,7 +1125,9 @@ const inWait = (exit: 'ran' | 'not run') => ({
     'fetch loopback': 'done',
     'fetch outside': 'TypeError: Failed to fetch',
     'listen new port': 'done',
-    spawn: 'pending',
+    'spawn starts': 'done',
+    'spawn --version ends': 'done',
+    'spawn of a script ends': 'pending',
     'send to child': 'done',
   },
   later: { exit, beforeExit: 'not run' },
@@ -1128,6 +1141,8 @@ const inWait = (exit: 'ran' | 'not run') => ({
     '/res/beforeExit.txt': 'ENOENT',
   },
   printed: '',
+  // Its ports go at the stop; one it binds in the wait is told, and goes at its death.
+  ports: [[], [SIDE], []],
 });
 const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
   ways: inWait('not run'),
@@ -1192,8 +1207,15 @@ http.createServer((q, s) => {
       'fetch loopback': () => fetch('http://127.0.0.1:${EGRESS}/fetch'),
       'fetch outside': () => fetch('https://leak.test/window'),
       'listen new port': () => new Promise((r, j) => http.createServer().once('error', j).listen(${SIDE}, r)),
-      spawn: () => ran(spawn(process.execPath, ['/res/leaf.js'])),
-      'send to child': () => new Promise((r, j) => kid.send('window', (e) => (e ? j(e) : r()))),
+      // A child Worker starts; one that asks the fs waits unanswered (children's fs, ADR-0697).
+      'spawn starts': () => new Promise((r, j) => spawn(process.execPath, ['--version']).once('error', j).once('spawn', r)),
+      'spawn --version ends': () => ran(spawn(process.execPath, ['--version'])),
+      'spawn of a script ends': () => ran(spawn(process.execPath, ['/res/leaf.js'])),
+      // Delivered: the child answers it.
+      'send to child': () => new Promise((r, j) => {
+        kid.once('message', (m) => (m === 'ack window' ? r() : j(new Error(String(m)))));
+        kid.send('window', (e) => e && j(e));
+      }),
     }).map(tried));
     globalThis.over = true;
     await new Promise((r) => ${HOST_CLOCK}.postTask(r, { delay: 300 }));
@@ -1227,7 +1249,7 @@ http.createServer((q, s) => {
         });
         await sandbox.fs.writeFile(
           '/res/kid.js',
-          "process.on('message', () => {}); process.send('up');",
+          "process.on('message', (m) => process.send('ack ' + m)); process.send('up');",
         );
         await sandbox.fs.writeFile('/res/node_modules/w/cli.js', cli);
         await sandbox.fs.writeFile(
@@ -1246,14 +1268,18 @@ http.createServer((q, s) => {
         if (!(await sandbox.runtime.eval(hold)).ok) throw new Error('native boundary patch failed');
         if (!(await client.runtime.eval(`await fetch('http://127.0.0.1:${port}/arm')`)).ok)
           throw new Error('not armed');
+        // The ports the page is told from the call on.
+        const ports: number[][] = [];
         const stopped = new Promise<void>((resolve) =>
-          sandbox.runtime.on((event: { type: string; ports?: unknown[] }) => {
-            if (event.type === 'ports' && event.ports?.length === 0) resolve();
+          sandbox.runtime.on((event: { type: string; ports?: { port: number }[] }) => {
+            if (event.type !== 'ports' || event.ports === undefined) return;
+            ports.push(event.ports.map(({ port }) => port));
+            if (event.ports.length === 0) resolve();
           }),
         );
         const waiting = sandbox.stopResident();
         const called = performance.now();
-        const kept = { sandbox, client, printed, waiting, settled: false, ms: 0 };
+        const kept = { sandbox, client, printed, waiting, settled: false, ms: 0, ports };
         void waiting.finally(() => {
           kept.settled = true;
           kept.ms = performance.now() - called;
@@ -1322,6 +1348,7 @@ http.createServer((q, s) => {
             waiting: Promise<{ unflushedWrites: boolean }>;
             settled: boolean;
             ms: number;
+            ports: number[][];
           };
         };
         const told: string[] = [];
@@ -1347,6 +1374,7 @@ http.createServer((q, s) => {
           egress: JSON.parse(told.join('')),
           disk,
           printed: kept.printed.join(''),
+          ports: kept.ports,
           ms: Math.round(kept.ms),
         };
       },
