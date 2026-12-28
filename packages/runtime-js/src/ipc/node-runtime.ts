@@ -22,6 +22,7 @@ import {
   globalProcessManager,
   readKernelProcessSpec,
 } from '@riftydev/kernel';
+import { installAbortSignalTimeout } from '../builtins/abort-signal-timeout.ts';
 import { Buffer } from '../builtins/buffer.ts';
 import type { NodeFetch } from '../builtins/fetch-globals.ts';
 import { installGuestHardwareConcurrency } from '../builtins/guest-cpus.ts';
@@ -113,6 +114,7 @@ export function installNodeRuntime(
     // A Node entry's realm is the guest's; the owner's is not (ADR-0629).
     if (isNodeEntry || hostRuntime === 'node') installGuestHardwareConcurrency();
     installAbortSignalPatch();
+    installAbortSignalTimeout();
     // Node-CJS realm-compat globals (`global`, shared-memory
     // `TextDecoder`) that Rolldown's emnapi pthread worker needs — see
     // `worker-realm-compat.ts`. Node workers only (a WASI guest runs raw WASI,

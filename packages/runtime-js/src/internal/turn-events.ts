@@ -40,7 +40,6 @@ const { apply } = Reflect;
 const {
   AbortController: NativeController,
   AbortSignal: NativeSignal,
-  DOMException: NativeException,
   EventTarget: NativeTarget,
 } = globalThis;
 const turns = new WeakMap<object, Handler>();
@@ -102,14 +101,10 @@ function through(native: NativeMethod, target: unknown, args: unknown[]): unknow
 }
 
 /**
- * `dispatchEvent` and `AbortController#abort` run their listeners inside the caller's turn; an
- * `AbortSignal.timeout()`, alone or in an `AbortSignal.any()`, ends in a task: its reason tells.
+ * `dispatchEvent` and `AbortController#abort`, which ends an `AbortSignal.timeout()` too, run their
+ * listeners inside the caller's turn.
  */
-function isDelivered(event: Event): boolean {
-  if (!event.isTrusted || event.type !== 'abort') return event.isTrusted;
-  const reason: unknown = (event.target as AbortSignal | null)?.reason;
-  return reason instanceof NativeException && reason.name === 'TimeoutError';
-}
+const isDelivered = (event: Event): boolean => event.isTrusted && event.type !== 'abort';
 
 function asTurn(listener: object): Handler {
   const known = turns.get(listener);
@@ -219,14 +214,20 @@ function withSignal(args: unknown[]): unknown[] {
   return [args[0], args[1], view];
 }
 
+/** Hears each signal an `AbortSignal.any()` follows (`abort-signal-timeout.ts`). */
+export const followedSignals: { hear?: (signal: unknown) => void } = {};
+
 /** The program's list for the browser, which takes it member by member: each as its own object. */
 const signalsOf = (list: object): object => ({
   get [Symbol.iterator]() {
     const iterate = (list as Partial<Iterable<unknown>>)[Symbol.iterator];
     if (typeof iterate !== 'function') return iterate;
     return function* () {
-      for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) })
-        yield signalOf(signal);
+      for (const signal of { [Symbol.iterator]: () => apply(iterate, list, []) }) {
+        const own = signalOf(signal);
+        followedSignals.hear?.(own);
+        yield own;
+      }
     };
   },
 });

@@ -1,0 +1,1 @@
+- `AbortSignal.timeout()` in browser hosts is Node's: on the program's own timer, so it ends with the program (no-COI: it no longer prints or writes into the next one), with Node's message, argument errors and overflow warning; its callbacks see the `AsyncLocalStorage` store of the call.

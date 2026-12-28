@@ -30,7 +30,7 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   threw): the run ends with the promise, and the suspended module resumes inside a later run.
   Repro (review round 3, Opus): `main.mjs` `import('./a.mjs').then(() => {}, (e) =>
   console.log('caught ' + e.message))`, `a.mjs` `import './b.mjs'; import './c.mjs';`, `b.mjs`
-  awaits `AbortSignal.timeout(200)` then writes `late.out` and prints, `c.mjs` throws `c`. Node
+  awaits an `Atomics.waitAsync` of 200 ms then writes `late.out` and prints, `c.mjs` throws `c`. Node
   v24.16.0: `caught c`, exit 0, nothing after (20 plain + 20 beside a busy loop). `main` and
   no-COI: run 1 `caught c`, 0; `b.mjs` prints and writes inside run 2 (pinned:
   `no-coi-shared-realm.spec.ts` «resumes in the next run, as on main»).
@@ -40,12 +40,15 @@ evaluation is awaited before the drain, and no top-level await site is marked. T
   `late-entry.mjs` / `late-import.mjs`, the same-line row.
 - a project command that ended by an error, an `exit(n)` or a signal while suspended: a browser callback
   already due, or due in the few milliseconds before the border, still resumes it, so it prints and
-  writes (review round 1: `await` of an `AbortSignal.timeout(10)` that ran out in a busy loop before
+  writes (review round 1: `await` of an `Atomics.waitAsync` of 10 ms that ran out in a busy loop before
   the tick with `exit(7)`: Node 7, no file; no-COI `late`, 7 and the file).
 - the next `node` of the line (`node a.mjs && node b.mjs`, `npm run` with a `pre` script), after an end
   while suspended: refused by name (`no-coi.nodeAfterLiveExit`), status 1; Node runs it. Until
   2026-12-28 it ran if the await settled by itself, behind `a`'s code that had run on after its
-  `exit()`. Kept refused (2026-12-28): the realm still holds `a`'s code. D runs it.
+  `exit()`. Kept refused (2026-12-28): the realm still holds `a`'s code. D runs it. An `exit()` whose
+  way out meets a `finally` that awaits is one too (`try { process.exit(0) } finally { await rm(…) }`, a
+  `for await` over a generator with such a `finally`): the await never settles, its timers and `fs`
+  requests ended with the program. Before 2026-12-28 that line hung. Way round: `exit()` behind the `finally`.
 - `runBin` that ended by an error or an `exit(n)` while suspended: the realm goes after the flush, so a
   continuation due during the flush still writes, and after a flush that fails (the realm stays, for
   the files) it can write into the next run.
