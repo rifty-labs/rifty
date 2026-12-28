@@ -46,6 +46,7 @@ import {
   CaseDeadline,
   PhysicalWorkerClock,
   type PhysicalWorkerProgress,
+  captureCaseWork,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
 import { installCaseFetch, installCaseNetworkTransport } from './case-network-transport.ts';
@@ -369,6 +370,9 @@ function childLocalVfsAudit(value: unknown): NodeCliEvalVfsAudit {
 
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
 const DEFAULT_CASE_TIMEOUT_MS = 30_000;
+const DEFAULT_DRAIN_CAP_MS = 1_000;
+/** An in-realm case: its drain cap and this. Vitest's own 30 s would leave the program running. */
+const IN_REALM_CASE_MS = 20_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);
@@ -1568,6 +1572,7 @@ export async function runInRiftyInCurrentRealm(
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
     cleanups.defer(installCaseTimerGlobals());
+    cleanups.defer(captureCaseWork());
     cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];
@@ -1609,9 +1614,20 @@ export async function runInRiftyInCurrentRealm(
     // As the real Worker: bootstrap timers hold the keepalive refcount until they fire; the drain
     // runs from launch, the entry's evaluation holds no handle (ADR-0594). A physical child's
     // run is the case's work: the cap reads parent-only time.
-    const capMs = isPhysicalWorkerCase(testCase) ? 10_000 : (testCase.drainCapMs ?? 1_000);
+    const capMs = isPhysicalWorkerCase(testCase)
+      ? 10_000
+      : (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS);
     const now = physicalWorkerMode?.parentClock;
-    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now }), stdinFeed]);
+    // Awaits that follow each other without end never meet the cap. A Worker's deadline is its parent's.
+    const caseMs = options.caseTimeoutMs ?? Number.POSITIVE_INFINITY;
+    const launched = performance.now();
+    let expired = false;
+    const released = (): boolean => {
+      expired = performance.now() - launched > caseMs;
+      return expired;
+    };
+    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now, released }), stdinFeed]);
+    if (expired) throw new Error(`rifty parity case timed out after ${caseMs}ms`);
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a
@@ -1775,5 +1791,6 @@ export async function runInRifty(
       options.guestMounts,
     );
   }
-  return runInRiftyInCurrentRealm(testCase, options);
+  const inRealmMs = (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS) + IN_REALM_CASE_MS;
+  return runInRiftyInCurrentRealm(testCase, { caseTimeoutMs: inRealmMs, ...options });
 }

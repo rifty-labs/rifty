@@ -45,7 +45,10 @@ export interface RunInRiftyOptions {
   readonly createMessageChannel?: () => MessageChannel;
   /** Receiver-side deadline for processing the stdin EOF transport frame. */
   readonly stdinTimeoutMs?: number;
-  /** Parent-owned execution deadline; settlement still awaits Worker termination. */
+  /**
+   * The case's whole run. A Worker's is its parent's deadline (30 s), and settlement still awaits
+   * termination; an in-realm case's (its drain cap and 20 s) is read between its tasks.
+   */
   readonly caseTimeoutMs?: number;
   /** Physical eval-only source-carrier audit; serializable across the disposable Worker. */
   readonly nodeCliEvalVfsProbe?: NodeCliEvalVfsProbe;

@@ -367,11 +367,15 @@ class Timeout {
         if (turnMustWait(() => timer.#raw === raw && scope.dispatch(timer))) return;
         dueReads.enter();
         phases?.fires(timer);
+        // An interval holds on through its callback: one hold, not a new one each time (`awaitDrain`'s cap).
+        const holdsOn = timer._repeat !== null && timer.#held && !scope.child;
+        if (holdsOn) keepaliveRef();
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
         if (!callback || dying(timer)) {
           if (timer.#raw === undefined) destroy(timer);
+          if (holdsOn) keepaliveUnref();
           dueReads.ran();
           return;
         }
@@ -395,6 +399,7 @@ class Timeout {
               timer.#arm(trunc(repeat), start);
             } else if (timer.#raw === undefined) destroy(timer);
           } finally {
+            if (holdsOn) keepaliveUnref();
             // Whatever a program made of `_repeat`: the realm runs on.
             closeTurn(turn, returned);
             dueReads.ran();
@@ -657,6 +662,11 @@ export function clearImmediate(handle: ImmediateHandle | undefined): void {
   immediates.delete(item.handle[asyncId]);
   item.handle._onImmediate = null;
   holdLoop(item, false);
+}
+
+/** Test-only: a parity case ends, and with it a loop of immediates. */
+export function clearImmediates(): void {
+  for (const { handle } of immediates.values()) clearImmediate(handle);
 }
 
 export const timers = {

@@ -1,3 +1,10 @@
+import {
+  captureTimerBoundary,
+  clearImmediates,
+  clearTimersSince,
+} from '@riftydev/runtime-js/builtins/timers';
+import { captureSubmittedIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
+
 /**
  * How the runner bounds a physical-worker case (`worker-env`, `child-worker`,
  * `node-cli-eval`). A child's run is the case's work, not its parent's drain: the
@@ -104,4 +111,19 @@ export class CaseDeadline {
   clear(): void {
     this.clearTimer(this.#timer);
   }
+}
+
+/**
+ * Opened before the guest. The returned step ends its program with the case, its requests, timers
+ * and immediates: left there, they went on in the next case's store. A promise of the host it awaits
+ * (`crypto.subtle`) still settles.
+ */
+export function captureCaseWork(): () => void {
+  const timers = captureTimerBoundary();
+  const dropIo = captureSubmittedIo();
+  return () => {
+    dropIo();
+    clearTimersSince(timers);
+    clearImmediates();
+  };
 }
