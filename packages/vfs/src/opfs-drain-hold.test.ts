@@ -166,19 +166,22 @@ it("a write is saved while a program's fake clock has the global queueMicrotask"
 });
 
 it("a program's fake clock neither rings the watchdog of a write nor holds it", async () => {
-  const late = vi.fn();
-  const never = new Promise<void>(() => {});
-  const scheduler = new OpfsDrainScheduler({ onTimeout: late }, 40);
+  let onTimeout!: () => void;
+  const late = new Promise<void>((resolve) => {
+    onTimeout = resolve;
+  });
+  const started = vi.fn(() => new Promise<void>(() => {}));
+  const scheduler = new OpfsDrainScheduler({ onTimeout }, 40);
   const timers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
-  const wait = (ms: number) => new Promise<void>((resolve) => timers.setTimeout(resolve, ms));
   const armed = vi.fn(() => 0);
   Object.assign(globalThis, { setTimeout: armed, clearTimeout: () => {} });
   try {
-    scheduler.enqueue('write', ['/a'], () => never);
-    await wait(120);
+    scheduler.enqueue('write', ['/a'], started);
+    await new Promise<void>((resolve) => timers.setTimeout(resolve));
   } finally {
     Object.assign(globalThis, timers);
   }
+  expect(started).toHaveBeenCalledOnce();
   expect(armed).not.toHaveBeenCalled();
-  expect(late).toHaveBeenCalledOnce();
+  await late;
 });
