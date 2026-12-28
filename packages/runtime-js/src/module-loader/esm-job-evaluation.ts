@@ -3,7 +3,7 @@ import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { createDynamicImport } from './dynamic-import.ts';
 import { ModuleLoadError } from './errors.ts';
-import { collectLinkedJobs } from './esm-job-linker.ts';
+import { collectLinkedJobs, preparedDependency } from './esm-job-linker.ts';
 import {
   currentJob,
   failEvaluation,
@@ -272,7 +272,7 @@ function resolveOpaqueStarExports(
   const linked = prepared.transformed.linkedExports;
   const origins = new Map<string, Record<string, unknown> | null>();
   for (const specifier of linked.starSpecifiers) {
-    const dependency = prepared.dependencies.find((candidate) => candidate.specifier === specifier);
+    const dependency = preparedDependency(job, specifier);
     if (!dependency || dependency.resolved.kind === 'esm') continue;
     const namespace = importNamespaces.get(specifier);
     if (!namespace) continue;
