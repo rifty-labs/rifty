@@ -680,6 +680,28 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   ]);
   expect(await seen(frame)).toEqual(at);
 
+  // It hears of each once: of another port as of another origin, of its own as of its origin, so its router
+  // takes that one over.
+  const { origin } = new URL(page.url());
+  for (const [to, heard, seen] of [
+    [`${other}/x`, [`${other}/x`, false], '3000 GET /x'],
+    [`${own}/x`, [`${origin}/x`, true], '5173 GET /x'],
+  ] as const) {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(
+      frameOf(page, 'program'),
+      `const heard = top.heard = []; navigation.addEventListener('navigate', (e) => { heard.push([e.destination.url, e.canIntercept]); }); ${link(to)}`,
+    );
+    await lands(to, { seen, at: '/x' });
+    expect(await page.evaluate(() => Reflect.get(window, 'heard')), to).toEqual([heard]);
+  }
+  await openFrame(page, `${url}a?q=1`, 'program');
+  await act(
+    frameOf(page, 'program'),
+    `navigation.addEventListener('navigate', (e) => { if (e.canIntercept) e.intercept(); }); ${link(`${own}/x`)}`,
+  );
+  await lands('a router', { seen: at.seen, at: '/x' });
+
   // Nobody in the project listens there: the browser's, as before.
   for (const target of ['http://localhost:3999/x', 'https://localhost:5173/x']) {
     await openFrame(page, `${url}a?q=1`, 'program');
