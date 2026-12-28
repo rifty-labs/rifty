@@ -1,5 +1,7 @@
 /** `listen`'s claim of a port (ADR-0731). Between processes: `tests/no-coi/no-coi-port-owner.spec.ts`. */
+import { once } from 'node:events';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import net from '../net.ts';
 import { exchangeName, portName, requestSiblingRealm, serveSiblingRealms } from './loopback.ts';
 import {
   SILENT_OWNER_MS,
@@ -212,6 +214,70 @@ it.each([
   tell(id, { type: 'accept', realm: 'last' });
   tell(id, { type: 'head', status: 200, statusText: '', headers: [], body: false });
   expect(await answer).toBe(aborts ? 'timeout' : 200);
+});
+
+/** The connections asked for at the port, as its owner hears them. */
+const knocks = () => {
+  const channel = new BroadcastChannel(portName(PORT));
+  onTestFinished(() => channel.close());
+  const heard: string[] = [];
+  const first = new Promise<string>((resolve) => {
+    channel.onmessage = ({ data: { connection } }) => {
+      if (connection === undefined) return;
+      heard.push(connection);
+      resolve(connection);
+    };
+  });
+  return { heard, first };
+};
+
+it('a socket its last owner did not let in is let in by the next one, once, with what it wrote', async () => {
+  const letGo = holdPort(PORT);
+  const { heard, first } = knocks();
+  const said: string[] = [];
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8').on('data', (text: string) => said.push(text));
+    socket.end('the new owner');
+  });
+  onTestFinished(() => void server.close());
+  server.listen(PORT);
+  vi.resetModules();
+  const other = (await import('../net.ts')).default;
+  const socket = other.connect(PORT, '127.0.0.1');
+  socket.write('all of it');
+  const answer = once(socket.setEncoding('utf8') as never, 'data');
+  await first;
+  letGo();
+  expect(await answer).toEqual(['the new owner']);
+  await once(socket.end() as never, 'close');
+  expect(said).toEqual(['all of it']);
+  expect(heard).toHaveLength(2);
+});
+
+it('a socket its last owner let in knocks no more', async () => {
+  const client = await realmWith('setTimeout', 'clearTimeout');
+  expect(client).toBeDefined();
+  onTestFinished(holdPort(PORT));
+  const { heard, first } = knocks();
+  const other = (await import('../net.ts')).default;
+  const socket = other.connect(PORT, '127.0.0.1');
+  onTestFinished(() => void socket.destroy());
+  const connected = once(socket as never, 'connect');
+  while (heard.length === 0) {
+    vi.advanceTimersByTime(1);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const id = await first;
+  tell(id, { type: 'again' }, { accept: 'last' });
+  let over = false;
+  void connected.then(() => {
+    over = true;
+  });
+  while (!over) await new Promise((resolve) => setImmediate(resolve));
+  vi.advanceTimersByTime(LAST_FRAMES_MS * 2);
+  tell(id, { type: 'unseen', sent: 1 });
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  expect(heard).toHaveLength(1);
 });
 
 it('a claim of an ended program lets the port go, granted or not', async () => {
