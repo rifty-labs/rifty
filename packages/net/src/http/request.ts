@@ -11,7 +11,8 @@
 
 import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
 import { asyncContext, runInFrame, runTurn } from '@riftydev/io/internal';
-import { Headers, Request } from '@riftydev/io/internal/web-classes';
+import { Headers } from '@riftydev/io/internal/web-classes';
+import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 import { IncomingMessage, type MessageSocket } from './node-messages.ts';
 
@@ -27,12 +28,11 @@ import { IncomingMessage, type MessageSocket } from './node-messages.ts';
  */
 type IncomingHeaders = Record<string, string | string[]>;
 
-function materializeHeaders(src: Headers, syntheticHost?: string): IncomingHeaders {
+function materializeHeaders(src: Headers): IncomingHeaders {
   const value: IncomingHeaders = Object.fromEntries(src);
   // Node: `set-cookie` is always an array; fetch iterates each value separately.
   const cookies = src.getSetCookie();
   if (cookies.length > 0) value['set-cookie'] = cookies;
-  if (syntheticHost && value.host === undefined) value.host = syntheticHost;
   return value;
 }
 
@@ -49,8 +49,8 @@ function materializeRawHeaders(src: Headers, syntheticHost?: string): string[] {
 
 function defineLazyHeaders(
   target: { headers: IncomingHeaders; rawHeaders?: string[] },
-  src: Headers,
-  syntheticHost?: string,
+  rawHeaders: string[],
+  read: () => IncomingHeaders,
 ): void {
   const materialise = (value: IncomingHeaders): void => {
     Object.defineProperty(target, 'headers', {
@@ -64,7 +64,7 @@ function defineLazyHeaders(
     configurable: true,
     enumerable: true,
     get(): IncomingHeaders {
-      const value = materializeHeaders(src, syntheticHost);
+      const value = read();
       materialise(value);
       return value;
     },
@@ -73,7 +73,7 @@ function defineLazyHeaders(
     },
   });
   Object.defineProperty(target, 'rawHeaders', {
-    value: materializeRawHeaders(src, syntheticHost),
+    value: rawHeaders,
     writable: true,
     enumerable: true,
     configurable: true,
@@ -106,6 +106,7 @@ class PortRegistrySocket extends HttpSocketStream implements MessageSocket {
 export interface IncomingMessageInit {
   readonly method: string;
   readonly url: string;
+  readonly target?: string;
   readonly headers?: HeadersInit;
   /** They came as the client gave them. */
   readonly rawHeaders?: readonly string[];
@@ -123,8 +124,10 @@ interface BodyHooks {
   readonly complete: () => void;
   /** The body is whole after so many bytes (`Content-Length`), whenever its sender ends it. */
   readonly length?: number | undefined;
+  /** Its head was a program's: more bytes than that are Node's parser's next request, a broken one. */
+  readonly excess?: (() => void) | undefined;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
-  readonly request?: Request | undefined;
+  readonly request?: { readonly signal: AbortSignal } | undefined;
   /** Whose demand unparks a full message (the message's own by default). */
   readonly reader?: Parked;
   /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
@@ -147,7 +150,8 @@ async function pipeBodyStream(
   hooks: BodyHooks,
 ): Promise<void> {
   const onComplete = hooks.complete;
-  let left = hooks.length ?? Number.POSITIVE_INFINITY;
+  const { excess, length } = hooks;
+  let left = length ?? (excess ? 0 : Number.POSITIVE_INFINITY);
   const parked = hooks.reader ?? (target as Parked);
   if (body === null) {
     let pushedEnd = false;
@@ -229,6 +233,22 @@ async function pipeBodyStream(
       if (!hooks.request?.signal.aborted) parked[demand]?.();
     },
   );
+  const refuse = (): void => {
+    terminal = 'cancelled';
+    void reader.cancel().catch(() => {});
+    excess?.();
+  };
+  /** Bytes came after the last one its head told of. */
+  const passed = async (): Promise<boolean> => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || value.byteLength) return !done;
+      }
+    } catch {
+      return false;
+    }
+  };
   try {
     while (left > 0 && !terminal && (!target.destroyed || detached())) {
       // After reset a read can still deliver queued bytes or EOF. Never
@@ -249,6 +269,7 @@ async function pipeBodyStream(
       if (result.done) break;
       const { value } = result;
       left -= value?.byteLength ?? 0;
+      if (left < 0 && excess) return refuse();
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -262,12 +283,19 @@ async function pipeBodyStream(
       }
     }
     if (terminal === 'cancelled') return;
+    // The parser waits for the rest, until the connection ends.
+    if (excess && left > 0) return;
     if (target.destroyed && !detached()) {
       onClose();
       return;
     }
+    const more = excess ? passed() : undefined;
+    if (more) terminal = 'eof';
+    // A head that tells of no body: whether one comes is known first.
+    if (more && length === undefined && (await more)) return refuse();
     runInFrame(frame, onComplete, undefined, []);
     if (!target.destroyed) push(null);
+    if (more && (await more)) refuse();
   } catch (err) {
     if (!target.destroyed) {
       const fail = (): void => {
@@ -290,36 +318,46 @@ export interface UploadConnection {
   readonly arrived: () => boolean;
   /** The end came. */
   readonly complete: () => void;
+  readonly excess?: () => void;
 }
 
 /** Fill a message with the request that arrived: Node's parser does it after construction. */
 export function receive(
   msg: IncomingMessage,
-  request: Request | IncomingMessageInit,
+  request: PortRequest | IncomingMessageInit,
   upload?: UploadConnection,
 ): void {
   const u = new URL(request.url, 'http://localhost/');
   msg.method = request.method;
-  msg.url = u.pathname + u.search;
+  const written = 'signal' in request && request.target !== undefined ? request : undefined;
+  msg.url = request.target ?? u.pathname + u.search;
   msg.httpVersion = '1.1';
   msg.httpVersionMajor = msg.httpVersionMinor = 1;
   msg.upgrade = 'upgrade' in request && request.upgrade === true;
-  // Node never delivers a bodied request with NEITHER content-length NOR
-  // transfer-encoding, but fetch Requests rebuilt across the preview bridge
-  // lose content-length (forbidden request header in browsers). Present the
-  // honest equivalent — chunked (length unknown, body present) — so
-  // typeis-style hasBody() checks (express.json) read the body.
-  const headers = new Headers(request.headers);
-  if (request.body && !headers.has('content-length') && !headers.has('transfer-encoding'))
-    headers.set('transfer-encoding', 'chunked');
-  const given = 'rawHeaders' in request && request.rawHeaders;
-  const raw = given ? [...given] : materializeRawHeaders(headers, u.host);
+  const headers = written?.headers ?? new Headers(request.headers as HeadersInit);
+  let raw: string[];
+  if ('get' in headers) {
+    // Node never delivers a bodied request with NEITHER content-length NOR
+    // transfer-encoding, but fetch Requests rebuilt across the preview bridge
+    // lose content-length (forbidden request header in browsers). Present the
+    // honest equivalent — chunked (length unknown, body present) — so
+    // typeis-style hasBody() checks (express.json) read the body.
+    if (request.body && !headers.has('content-length') && !headers.has('transfer-encoding'))
+      headers.set('transfer-encoding', 'chunked');
+    const given = 'rawHeaders' in request && request.rawHeaders;
+    raw = given ? [...given] : materializeRawHeaders(headers, u.host);
+    // The parser's: a value is what stands between its spaces.
+  } else raw = headers.flatMap(([name, value]) => [name, value.replace(/^[\t ]+|[\t ]+$/g, '')]);
   const connection = msg.socket as MessageSocket & Parked;
   msg._addHeaderLines(raw, raw.length);
-  const length = headers.get('content-length');
+  const length = headerIn(headers, 'content-length');
+  const framed = written && !headerIn(headers, 'transfer-encoding');
+  // Bytes a head promised and nobody sends.
+  if (framed && !request.body && Number(length)) return;
   void pipeBodyStream(request.body ?? null, msg, {
     length: length === null ? undefined : Number(length),
-    request: request instanceof Request ? request : undefined,
+    excess: framed ? upload?.excess : undefined,
+    request: 'signal' in request ? request : undefined,
     // Node's `_read` resumes the connection.
     reader: connection,
     complete: () => {
@@ -335,12 +373,25 @@ export function receive(
   });
 }
 
+/** `headers` of a head read by the program's client. */
+export function joinHeaders(
+  pairs: Iterable<readonly [string, string]>,
+  joinDuplicateHeaders?: boolean,
+): IncomingHeaders {
+  const joined: IncomingHeaders = {};
+  const { _addHeaderLine } = IncomingMessage.prototype;
+  for (const [name, value] of pairs)
+    _addHeaderLine.call({ joinDuplicateHeaders }, name, value, joined);
+  return joined;
+}
+
 /** What a client response shares with its `ClientRequest` (`client-request.ts`). */
 export interface ClientResponseLink {
   readonly req: object;
   readonly socket: ClientSocket;
   /** Headers shown to the guest when they differ from the transport's (a decoded body). */
   readonly headers?: Headers;
+  readonly joinDuplicateHeaders?: boolean;
   /** A body chunk arrived (idle-timeout activity). */
   activity(): void;
   /** The body is complete, before its end is pushed. */
@@ -415,7 +466,7 @@ export class IncomingMessageFromFetch extends Readable {
   override _read(): void {
     this[demand]?.();
   }
-  constructor(response: Response, link?: ClientResponseLink) {
+  constructor(response: PortAnswer, link?: ClientResponseLink) {
     super({ objectMode: false });
     this.statusCode = response.status;
     this.statusMessage = response.statusText;
@@ -423,7 +474,13 @@ export class IncomingMessageFromFetch extends Readable {
     this.socket = link?.socket ?? new PortRegistrySocket();
     if (link) Object.assign(link.socket._readableState, { dataEmitted: true }); // Response head read.
     this.req = link?.req ?? null;
-    defineLazyHeaders(this, link?.headers ?? response.headers);
+    const headers = link?.headers ?? response.headers;
+    if ('get' in headers)
+      defineLazyHeaders(this, materializeRawHeaders(headers), () => materializeHeaders(headers));
+    else
+      defineLazyHeaders(this, headers.flat(), () =>
+        joinHeaders(headers, link?.joinDuplicateHeaders),
+      );
     void pipeBodyStream(response.body, this, {
       complete: () => {
         this.complete = true;

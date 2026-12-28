@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import type { HttpExchangeRequest } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { request } from '../http/client.ts';
 import { exchangeWithPort } from '../http/exchange.ts';
 import { portName, serveSiblingRealms } from './loopback.ts';
 import { holdPort } from './realm-life.ts';
@@ -35,6 +36,20 @@ function send(port: number, request: Partial<HttpExchangeRequest> = {}): Promise
 }
 
 describe('an exchange with a sibling realm', () => {
+  it("asks by a URL with the program's path: a tab of an older build reads nothing else", async () => {
+    let seen: unknown;
+    serve(6041, async ({ url }) => {
+      seen = url;
+      return new Response('ok');
+    });
+    const [response] = await once(
+      request({ port: 6041, method: 'POST', path: '/api/items?id=7' }).end('x'),
+      'response',
+    );
+    response.resume();
+    expect(seen).toBe('http://localhost:6041/api/items?id=7');
+  });
+
   it('carries the request and the answer as they are: every header, HTML, no body', async () => {
     let seen: unknown;
     serve(6001, async (request) => {

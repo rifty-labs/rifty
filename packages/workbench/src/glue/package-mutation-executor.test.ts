@@ -779,6 +779,26 @@ describe('package mutation routing', () => {
     });
   });
 
+  it.each(['g+w', '000'])('chmod -R %s of an installed project keeps its claim', async (mode) => {
+    const { owner, stamps, mutations } = await harness();
+    const shell = new Shell({
+      cwd: ROOT,
+      fileSystem: owner,
+      mutationGuard: (intents, apply) => mutations.guardedMutation(intents, async () => apply()),
+    });
+    const paths = ['', '/package.json', '/node_modules', '/node_modules/pkg/index.js'];
+    const stamp = installStampPath(ROOT);
+    const modes = () =>
+      [...paths.map((path) => ROOT + path), stamp].map((p) => owner.statSync(p).mode);
+    const before = modes();
+    expect(await shell.run(`chmod -R ${mode} .`)).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(modes()).toEqual(before.map((bits) => (mode === '000' ? 0 : bits! | 0o020)));
+    await expect(
+      stamps.check({ root: ROOT, slug: PROJECT.slug, expectedPackageJsonText: PACKAGE_JSON }),
+    ).resolves.toMatchObject({ status: 'trusted' });
+    expect(() => owner.writeFileSync(stamp, enc.encode('forged'))).toThrow(/reserved/);
+  });
+
   it('classifies exact manifest separately from guarded-tree and ancestor mutations', () => {
     expect(
       classifyHostCommitPackageImpact(

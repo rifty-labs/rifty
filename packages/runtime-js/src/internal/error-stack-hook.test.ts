@@ -4,11 +4,15 @@ import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import url from '../builtins/url.ts';
 import {
+  endlessScriptURL,
   formatStackTrace,
   installRealmStackHook,
   installStackProjection,
   readPrepareStackTrace,
+  scriptText,
+  setEndlessText,
   setModuleFrames,
+  setScriptFrames,
 } from './error-stack-hook.ts';
 
 // ADR-0581. A realm that has the slot (Node's, the in-process host; here
@@ -132,5 +136,47 @@ describe('the published owner, as a guest reaches it', () => {
     } finally {
       if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
     }
+  });
+});
+
+// V8 compiles a text again when the name after it is new: a program that runs one script many times pays.
+describe('endlessScriptURL', () => {
+  const run = (url: string, text: string): string => {
+    const own = endlessScriptURL(url, text);
+    setEndlessText(own, text);
+    return own;
+  };
+
+  it('gives a text run again under a taken name the name it had', () => {
+    expect(run('/names/a.js', 'first')).toBe('/names/a.js');
+    const second = run('/names/a.js', 'second');
+    const third = run('/names/a.js', 'third');
+    expect(new Set(['/names/a.js', second, third]).size).toBe(3);
+    expect([scriptText(second), scriptText(third)]).toEqual(['second', 'third']);
+    expect(run('/names/a.js', 'second')).toBe(second);
+    expect(run('/names/a.js', 'first')).toBe('/names/a.js');
+  });
+
+  it('does not take the name the text has for another file', () => {
+    run('/names/b.js', 'first');
+    run('/names/c.js', 'first');
+    const ofB = run('/names/b.js', 'both');
+    const ofC = run('/names/c.js', 'both');
+    expect(ofB).toContain('b.js');
+    expect(ofC).toContain('c.js');
+  });
+
+  it('forgets the name and the columns with the text', () => {
+    run('/names/d.js', 'first');
+    const own = run('/names/d.js', 'forgotten');
+    const { shifted } = Reflect.get(realmRecord, STACK_HOOK_OWNER) as {
+      shifted: Map<string, unknown>;
+    };
+    setScriptFrames(own, 'forgotten', [1, 5, 2]);
+    expect(shifted.has(own)).toBe(true);
+    run('/names/large.js', 'x'.repeat(1 << 24));
+    expect(scriptText(own)).toBeUndefined();
+    expect(shifted.has(own)).toBe(false);
+    expect(run('/names/d.js', 'forgotten')).not.toBe(own);
   });
 });

@@ -1,5 +1,5 @@
 import { deferTick, delegatesDns, isLoopbackHost } from '@riftydev/io';
-import { isIP } from '../ip-address.ts';
+import { isIP } from '@riftydev/io/internal';
 import { localServer } from '../port-registrations.ts';
 import type { AgentInstance, AgentRequest } from './agent.ts';
 import { transportExchange } from './client-connection.ts';

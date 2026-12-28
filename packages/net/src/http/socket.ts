@@ -18,15 +18,15 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { checkBlockList } from '../address-classes.ts';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
-import { isIPv4 } from '../ip-address.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
 import type { Inflow, Pipe, PipeKnock, PipeLine } from '../pipe.ts';
+import { type PortAnswer, type PortRequest, askHandler, headerIn } from '../port-exchange.ts';
 import {
   type ConnectionEnds,
   type PortRegistration,
@@ -50,8 +50,8 @@ import {
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
-import { CROSS_REALM_PROBE_MS, exchangeWithPort, portAnswers, requestOf } from './exchange.ts';
-import { METHODS, maxHeaderSize } from './methods.ts';
+import { CROSS_REALM_PROBE_MS, askPort, portAnswers } from './exchange.ts';
+import { KNOWN_METHODS, maxHeaderSize } from './methods.ts';
 import { fetchHttp } from './registry-route.ts';
 import { type Peer, type Program, connectOptions, lost, peerOf, refusal } from './socket-peer.ts';
 import type { Wire, WireRequest } from './wire.ts';
@@ -110,7 +110,7 @@ export class Socket extends ClientSocket {
   /** Who has the port where another process does. */
   #holder = 0;
   /** Its last request to that one. */
-  #asked: Request | undefined;
+  #asked: PortRequest | undefined;
   #sent = false;
   /** The stream asked for bytes. */
   #reads = false;
@@ -689,11 +689,12 @@ export class Socket extends ClientSocket {
           concat: unpooledConcat,
           copy: unpooledCopy,
           isToken: isHttpToken,
-          methods: METHODS,
+          methods: KNOWN_METHODS,
           maxHeaderSize,
           systemError,
           bodyless,
-          shownHeaders: transportDecodedHeaders,
+          shownHeaders: (method, response) => transportDecodedHeaders(method, response as Response),
+          headerIn,
           peerEOF,
           turn: deferTask,
           later: loopTask,
@@ -705,23 +706,26 @@ export class Socket extends ClientSocket {
     return this.#loading;
   }
 
-  async #send({ address, kind, url, port }: Peer, request: WireRequest): Promise<Response> {
+  async #send({ address, kind, url, port }: Peer, request: WireRequest): Promise<PortAnswer> {
     const { method, path, signal } = request;
-    const target = url.origin + path;
-    const headers = request.headers as [string, string][];
     if (kind === 'loopback') {
-      const asked = { ...request, url: target, headers };
+      const asked = {
+        ...request,
+        url: path.startsWith('/') ? url.origin + path : url.href,
+        target: path,
+      };
       if (this.#server) {
-        this.#asked = requestOf(asked);
-        return this.#server.handler(this.#asked);
+        this.#asked = asked;
+        return askHandler(this.#server.handler, asked);
       }
       // Another process has the port by now: this connection went with the one before.
       if ((await portHolder(port, hasPortTable())) !== this.#holder)
         throw connResetException('socket hang up');
-      return exchangeWithPort(port, address, asked, () => this.#refed);
+      return askPort(port, address, asked, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
-    return fetchHttp(target, { method, headers, body, signal }, 'socket');
+    const headers = request.headers as [string, string][];
+    return fetchHttp(url.origin + path, { method, headers, body, signal }, 'socket');
   }
 }
 

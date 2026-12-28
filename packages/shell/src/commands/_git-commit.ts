@@ -4,6 +4,7 @@ import {
   type GitIdentity,
   type SupportedStatusEntry,
   UnmergedIndexError,
+  abbrevOf,
   cleanIdent,
   commitRefusal,
   isGitStatusMatrixCode,
@@ -212,7 +213,7 @@ async function summary(g: Git, oid: string, amend: boolean, high: boolean): Prom
   const root = parents.length === 0 && !amend ? ' (root-commit)' : '';
   const subject = message.split('\n\n', 1)[0]?.trimEnd().replaceAll('\n', ' ');
   return [
-    `[${branch}${root} ${oid.slice(0, 7)}] ${subject}\n`,
+    `[${branch}${root} ${(await g.shortIds())(oid)}] ${subject}\n`,
     ...(who(author) === who(committer) ? [] : [` Author: ${who(author)}\n`]),
     ...(amend ? [` Date: ${formatDate(author)}\n`] : []),
     ...(parents.length > 1
@@ -270,6 +271,8 @@ async function* commit(
   // Without an editor `scissors` does as much as the default.
   if (cleanup !== undefined && !['default', 'whitespace', 'scissors'].includes(cleanup))
     throw lacking(COMMIT, 'cleanup');
+  // Before anything is written: the summary shortens the new name by it.
+  abbrevOf(await g.getConfig('core.abbrev'));
   const encoding = await g.getConfig('i18n.commitEncoding');
   if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
   // git gives the hooks of these an index of their own. TODO(backlog: shell/git-hooks-do-not-run)

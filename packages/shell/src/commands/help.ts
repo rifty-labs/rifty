@@ -17,6 +17,7 @@ const SYNOPSIS: Record<string, string> = {
   ls: 'list directory contents',
   cat: 'concatenate files (or stdin) to stdout',
   mkdir: 'create directories',
+  chmod: 'change file permissions',
   rm: 'remove files and directories',
   env: 'print environment variables',
   find: 'walk the file tree',

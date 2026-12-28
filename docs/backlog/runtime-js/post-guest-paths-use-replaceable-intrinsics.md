@@ -136,6 +136,8 @@ its console dropping the line with `bind` replaced, while rifty's prints `1`); `
 → printed `undefined`, Node `arg`. PR #830: timer dispatch uses captured `Reflect.apply` and prints `arg`.
 The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node;
 so do `crashTimer`, `crashTimerZero` and `rejection` in `[file]` since PR #1718 (a file's export names are read before it runs).
+Since #1820 (a CommonJS main starts without that reading) `[file]` is Node's for `Function.prototype.call` in `crash`, `crashZero`
+and for `Object.defineProperty` and the `Set` iterator in `crashTimer`, `crashTimerZero`, `rejection`.
 `poison:crashInTimer/arrayIterator` and `poison:rejection/arrayIterator` in `-e` exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
 shared with the browser realms. Parts of

@@ -14,8 +14,8 @@ import {
   tlsDefaults,
   unknownEncodingError,
 } from '@riftydev/io';
+import { isIP } from '@riftydev/io/internal';
 import { checkBlockList } from '../address-classes.ts';
-import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
 // A synchronous transport refusal after dequeue belongs to the waiter. Guest throws propagate.
@@ -500,6 +500,7 @@ export function classifiedConnectKeys(): ReadonlySet<string> {
  * request's own host/port; `agentOptions` names whose option it is
  * (`http.Agent.x` / `http.request.x`). `socket`: the connect is no request's, but a
  * socket's of the program (`net.connect.x` / `tls.connect.x`), which applies some itself.
+ * `unread`: the key this call does not read.
  */
 export function connectRefusal(
   options: Options,
@@ -507,10 +508,11 @@ export function connectRefusal(
   tls: boolean,
   agentOptions?: Options,
   socket?: SocketPeer,
+  unread?: string,
 ): NotImplementedError | undefined {
   const rows = CONNECT_OPTIONS.filter((r) =>
-    r.on === 'both'
-      ? true
+    r.on === 'both' || r.key === unread
+      ? r.key !== unread
       : r.on === 'net'
         ? !tls
         : tls && (r.on === 'tls' || !options.secureContext),

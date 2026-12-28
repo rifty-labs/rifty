@@ -31,8 +31,8 @@ import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
-import { netAddressClasses } from '../node-sockets/index.ts';
-import { dgram, dns, createHttp2, createTls } from '../null-net-stubs.ts';
+import { nodeSockets } from '../node-sockets/index.ts';
+import { dns, createHttp2, createTls } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import { parcelWatcher } from '../parcel-watcher/index.ts';
 import pathModule from '../path.ts';
@@ -114,7 +114,7 @@ export const baseBuiltins: BuiltinGroup = {
     dns: () => dns,
     'dns/promises': () => dns.promises,
     tls: createTls,
-    dgram: () => dgram,
+    dgram: () => nodeSockets().dgram(),
     http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,
@@ -146,7 +146,7 @@ export const baseBuiltins: BuiltinGroup = {
     setInspectFileHref((path) => fileURLFromResolvedPath(path).href);
     installUrlInspect();
     registerHttpParser(loadHttpParser);
-    registerNetAddresses(netAddressClasses);
+    registerNetAddresses(nodeSockets);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

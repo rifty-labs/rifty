@@ -12,15 +12,17 @@ import {
   nodeInternals,
   resistingOnceOptions,
 } from '@riftydev/io';
+import type { PortHead } from '../port-exchange.ts';
 import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import {
   type ClientSocket,
+  connected,
   loopTask,
   responseTick,
   socketClosedBeforeConnectionError,
 } from './client-socket.ts';
-import type { IncomingMessageFromFetch } from './request.ts';
+import { type IncomingMessageFromFetch, joinHeaders } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
 export const kError = Symbol('kError');
@@ -142,7 +144,7 @@ export function socketOnEnd(this: ClientSocket): void {
 
 /**
  * `_http_client.js:704` (`parserOnIncomingClient`), from the response's head.
- * fetch surfaces no 1xx and no second response; an upgrade is the transport's.
+ * Fetch surfaces no 1xx (a server of the project: `onInformation`) and no second response; an upgrade is the transport's.
  */
 export function parserOnIncomingClient(
   socket: ClientSocket,
@@ -160,6 +162,27 @@ export function parserOnIncomingClient(
   socket.on('timeout', responseOnTimeout);
   // No 'response' listener: nobody can read the body, so it is dumped.
   if (req.aborted || !req.emit('response', res)) res._dump();
+}
+
+/** `parserOnIncomingClient` too, of a `1xx`: another head follows. */
+export function onInformation(
+  socket: ClientSocket,
+  { status, statusText, headers }: PortHead,
+  joinDuplicateHeaders: boolean,
+): void {
+  if (socket.destroyed) return;
+  socket.activity();
+  const req = requestOf(socket);
+  if (status === 100) req.emit('continue');
+  req.emit('information', {
+    statusCode: status,
+    statusMessage: statusText,
+    httpVersion: '1.1',
+    httpVersionMajor: 1,
+    httpVersionMinor: 1,
+    headers: joinHeaders(headers, joinDuplicateHeaders),
+    rawHeaders: [...headers].flat(),
+  });
 }
 
 /**
@@ -327,12 +350,15 @@ type WriteCallback = (err?: Error) => void;
 /** The write completions of a request's socket: held while it connects. */
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
+  #socket: ClientSocket | null = null;
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
   add(callback: WriteCallback): void {
+    // With nothing waiting, what a `'connect'` listener writes is its caller's own.
+    if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
     if (this.#held) this.#held.push(callback);
     else deferTask(callback);
   }
@@ -343,6 +369,8 @@ export class SocketWrites {
    * before it, after the request's own `'close'` handling.
    */
   connect(socket: ClientSocket): void {
+    if (this.#socket) return;
+    this.#socket = socket;
     const take = (): WriteCallback[] => {
       const writes = this.#held ?? [];
       this.#held = null;
@@ -353,6 +381,7 @@ export class SocketWrites {
     };
     socket.once('close', onClose);
     loopTask(() => {
+      connected.delete(socket);
       if (socket.destroyed) return;
       socket.off('close', onClose);
       for (const callback of take()) callback();
