@@ -15,8 +15,9 @@ type Manifest = { name: string; version: string; dist?: Record<string, unknown> 
  * downloads answer as the real registry does, metadata only: esbuild 0.28.0, which rifty picks again
  * for the lock's 0.28.2, and its platform packages; the twin's `@napi-rs/lzma-linux-x64-gnu`;
  * `fsevents` (`rollup-companions/provenance.json`). Anything else answers 404, as an absent package.
+ * `produce`: the producer, from sources unless a caller hands the published one (the packed spec).
  */
-export async function bake(out: string) {
+export async function bake(out: string, produce = produceDependencySnapshot) {
   const tarballs = new Map<string, Buffer>();
   const packuments = new Map<string, { versions: Record<string, unknown> }>();
   const serve = (manifest: Manifest, body: Buffer, url: string, integrity: string) => {
@@ -79,7 +80,7 @@ export async function bake(out: string) {
     return new Response('{"error":"Not found"}', { status: 404 });
   };
   try {
-    const produced = await produceDependencySnapshot({
+    const produced = await produce({
       templateId: 'frontend-build',
       packageJsonText: manifestText,
       packageLockText: lockText,
@@ -93,5 +94,10 @@ export async function bake(out: string) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  console.log(JSON.stringify(await bake(process.argv[2] ?? 'snapshot.tar.gz')));
+// `<out> [producer module URL]`: a module exporting `produceDependencySnapshot`.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const producer = process.argv[3];
+  const produce =
+    producer === undefined ? undefined : (await import(producer)).produceDependencySnapshot;
+  console.log(JSON.stringify(await bake(process.argv[2] ?? 'snapshot.tar.gz', produce)));
+}
