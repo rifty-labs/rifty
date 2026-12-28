@@ -88,7 +88,7 @@ it('cleared between the event and its task it never runs', async () => {
   expect(out).toEqual(['kept']);
 });
 
-// Without COI a child runs in its parent's realm: one queue, and one's event hurries the other's.
+// Without COI an installed bin runs in its parent's realm: one queue, and one's event hurries the other's.
 it("another process's event runs nothing of one that ended", async () => {
   const out: string[] = [];
   let retired = false;
@@ -105,4 +105,23 @@ it("another process's event runs nothing of one that ended", async () => {
   child.setImmediate(() => out.push('after its end'));
   await settle();
   expect(out).toEqual(['running']);
+});
+
+// Node ends its timers phase first, then runs the immediates; the event was one of a timer's own.
+it('while timers of the phase are left the tasks wait for them, and no longer', async () => {
+  const out: string[] = [];
+  const count = () => out.push(`${tasks.length} tasks`);
+  realm.timers.setTimeout(() => {
+    out.push('T1');
+    realm.timers.setImmediate(() => out.push('immediate'));
+    realm.io.pollEnded();
+    Promise.resolve().then(count);
+  }, 1);
+  realm.timers.setTimeout(() => {
+    out.push('T2');
+    Promise.resolve().then(count); // T2's turn is over.
+  }, 2);
+  for (const until = performance.now() + 8; performance.now() < until; );
+  await settle();
+  expect(out).toEqual(['T1', '0 tasks', 'T2', '1 tasks', 'immediate']);
 });

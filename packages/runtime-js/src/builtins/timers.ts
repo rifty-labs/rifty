@@ -569,8 +569,8 @@ if (channel) {
   turnEvents.opensOwnTurn.add(channel.port1);
   channel.port1.onmessage = (event: MessageEvent<number>) => runImmediateTurn(event.data);
   unrefImmediateHost?.();
-  const timersPhase = () => dueReads.left((sameRealmCallbacks()?.timers ?? root).armed);
-  setPollEnd(immediatesFirst(immediates, runImmediateTurn, timersPhase));
+  const hurry = immediatesFirst(immediates, runImmediateTurn);
+  setPollEnd(() => dueReads.afterPhase((sameRealmCallbacks()?.timers ?? root).armed, hurry));
 }
 
 function queueImmediate(

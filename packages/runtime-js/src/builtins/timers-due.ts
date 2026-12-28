@@ -13,8 +13,20 @@ export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number
   let running = 0;
   /** When the last callback started: the timers due then are its phase's. */
   let phase = 0;
+  let next: { readonly timers: ReadonlySet<ArmedTimer>; readonly run: () => void } | null = null;
+  /** Node's timers phase is on: `timers`, a process's, still has one that was due in it. */
+  const left = (timers: ReadonlySet<ArmedTimer>): boolean => {
+    for (const timer of timers) if (timer._idleStart! + timer._idleTimeout <= phase) return true;
+    return false;
+  };
   const settle = (): void => {
-    if (waiting === null || running > 0) return;
+    if (running > 0) return;
+    if (next !== null && !left(next.timers)) {
+      const { run } = next;
+      next = null;
+      run();
+    }
+    if (waiting === null) return;
     const { time, reads } = waiting;
     for (const timer of armed) if (timer._idleStart! + timer._idleTimeout <= time) return;
     waiting = null;
@@ -35,10 +47,10 @@ export function createDueReads(armed: ReadonlySet<ArmedTimer>, now: () => number
       running++;
       phase = now();
     },
-    /** Node's timers phase is on: `timers`, a process's, still has one that was due in it. */
-    left(timers: ReadonlySet<ArmedTimer>): boolean {
-      for (const timer of timers) if (timer._idleStart! + timer._idleTimeout <= phase) return true;
-      return false;
+    /** `run`, always the same, once Node's timers phase is over: now, but for a timer of `timers` left in it. */
+    afterPhase(timers: ReadonlySet<ArmedTimer>, run: () => void): void {
+      if (left(timers)) next ??= { timers, run };
+      else run();
     },
     ran(): void {
       running--;
