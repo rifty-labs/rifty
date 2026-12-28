@@ -237,7 +237,7 @@ function spawnHostProgram(
   if (ipc !== null) {
     throw new NotImplementedError(
       'child_process.spawn.ipc-command',
-      `an IPC channel to '${command}' is not wired; rifty carries IPC to node children only`,
+      `an IPC channel to '${command}' is not wired; rifty carries IPC to node programs only`,
     );
   }
   const parent = activeChildProcessContext();
