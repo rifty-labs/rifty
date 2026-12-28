@@ -3,7 +3,7 @@
  * at the preview. So a redirect to a port the project listens on goes to that port's address here.
  * Only on the way to the browser: a client inside the project reads the header as it was sent.
  */
-import { isLoopbackUrl } from '@riftydev/io';
+import { PREVIEW_LOCALHOST_MARK, isLoopbackUrl } from '@riftydev/io';
 
 export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -46,4 +46,19 @@ export async function redirectIntoPreview(
   if (address !== null)
     response.headers.set('location', address + target.href.slice(target.href.indexOf('/', 7)));
   return response;
+}
+
+/**
+ * What a page's own navigation to a localhost address asks for (`PREVIEW_LOCALHOST_MARK`): it goes as a
+ * redirect there of its server. Anybody can write such a URL, so it leads nowhere else.
+ */
+export function askedRedirect({ search }: URL, path: string): Response | null {
+  if (path !== '/' || !search.startsWith(PREVIEW_LOCALHOST_MARK)) return null;
+  try {
+    const target = new URL(decodeURIComponent(search.slice(PREVIEW_LOCALHOST_MARK.length)));
+    if (!isLoopbackUrl(target)) return null;
+    return new Response(null, { status: 307, headers: { location: target.href } });
+  } catch {
+    return null;
+  }
 }

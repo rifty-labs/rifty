@@ -40,6 +40,7 @@ export const SOURCE_LANES = new Set([
   'check:es-floor',
   'check:worker-runtime-dedup',
   'check:third-party-notices',
+  'check:no-coi-worker-entry',
   'check:arch',
   'zlib-wasm:rebuild',
   'node-crypto:rebuild',
@@ -318,6 +319,7 @@ export const STAGES = {
     'check:module-hooks-drift',
     'check:parcel-watcher-drift',
     'check:fs-cp-drift',
+    'check:watch-mode-drift',
     'check:cjs-lexer-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
@@ -363,6 +365,7 @@ export const STAGES = {
     'check:worker-runtime-dedup', // one runtime module copy per guest realm across shipped artifacts
     'check:third-party-notices', // packed files of build:libs
     'check:esbuild-legacy-retirement', // packages/*/dist workers
+    'check:no-coi-worker-entry', // the packed stock no-COI Worker entry imports nothing statically
     'check:arch', // D-002; these three also read sw.js
     'check:sync-sha256-cores',
     'backlog:check',
@@ -411,6 +414,7 @@ export const PROCESS_BLIND = new Set([
   'check:module-hooks-drift',
   'check:parcel-watcher-drift',
   'check:fs-cp-drift',
+  'check:watch-mode-drift',
   'check:cjs-lexer-drift',
   'check:node-encoding-drift',
   'check:node-blob-drift',
@@ -451,6 +455,7 @@ export const PROCESS_BLIND = new Set([
   'check:worker-runtime-dedup',
   'check:third-party-notices',
   'check:esbuild-legacy-retirement',
+  'check:no-coi-worker-entry',
   'check:arch',
   'check:sync-sha256-cores',
   'zlib-wasm:rebuild',

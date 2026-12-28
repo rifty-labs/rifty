@@ -1,0 +1,1 @@
+- `SerializedRequest.browser` says the request's `credentials`: the page that answers keeps the project's cookies by it (ADR-0732).

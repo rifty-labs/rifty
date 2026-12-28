@@ -49,5 +49,6 @@ code: [packages/shell/src/commands/_git-log.ts, packages/shell/src/commands/_git
   `git log --first-parent --no-diff-merges --name-only` lists the files of a merge here, none in git.
 - `git diff` with a conflict in the index: the lists and counts are refused by name (`git.diff.unmerged`), and the patch is
   one against a single side, git's is of both. rifty's own merge leaves no conflict in the index.
+- `chmod +x` of a binary file, `git diff --stat`: git `f | Bin 3 -> 3 bytes`, rifty `f | Bin`, as git itself with `--cached`.
 - `git diff`: `--diff-filter` and `-z` outside the staged name lists, `--exit-code`, `--quiet`, `--color=never`, patterns and `a...b` with several merge
   bases are refused by name; lint-staged calls the first two. So is `git show --stat` and its like.

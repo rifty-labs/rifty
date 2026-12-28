@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
@@ -355,6 +356,14 @@ export function registeredExtension(filename: string, { extensions }: CjsLoaderD
     if (extensions[suffix]) return suffix;
   return '.js';
 }
+
+/** The default `.node` handler. */
+export const refuseNativeAddon: CjsExtensionHook = (_module, filename) => {
+  throw new NotImplementedError(
+    'module-loader.native-addon',
+    `cannot load native addon ${filename} in the browser runtime`,
+  );
+};
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {

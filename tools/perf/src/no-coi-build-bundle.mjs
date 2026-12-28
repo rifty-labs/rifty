@@ -134,6 +134,7 @@ const SCRIPTS = [
   'parcel-watcher.js',
   'node-source-map.js',
   'fs-cp.js',
+  'watch-mode.js',
 ];
 
 /**

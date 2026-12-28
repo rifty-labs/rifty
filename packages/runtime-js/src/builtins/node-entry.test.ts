@@ -12,6 +12,7 @@ import type { KernelProcessSpec } from '@riftydev/kernel';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { beginNodeEvalUnhandled, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { handleRealmUncaughtError } from '../internal/realm-error-traps.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { installConsole } from '../repl/console.ts';
@@ -101,6 +102,23 @@ describe('runNodeEntry', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(g.__viaDirLink).toBe(1);
+  });
+
+  // The isolate guest's realm: no `child_process` group registers itself there.
+  it('refuses --watch by name where no process can start, the program not run', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/proj/a.js': 'globalThis.__watched = true;' });
+    g.__watched = false;
+    const { childProcess } = groupHooks;
+    onTestFinished(() => {
+      groupHooks.childProcess = childProcess;
+    });
+    groupHooks.childProcess = undefined;
+    startWith(['--watch', '--', '/proj/a.js']);
+    await expect(runNodeEntry({ vfs, entryPath: '/proj/a.js', cwd: '/proj' })).rejects.toThrow(
+      'Not implemented: node.option.--watch',
+    );
+    expect(g.__watched).toBe(false);
   });
 
   it('refuses by name a .bin link to a non-node program (Linux would exec /bin/sh)', async () => {

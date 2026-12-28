@@ -19,7 +19,7 @@ import {
 import { configEntries } from './config-text.ts';
 import { getGitCorsProxyUrl, proxyFor } from './cors-proxy.ts';
 import { createTag } from './create-tag.ts';
-import { type DiffSide, diffEntry } from './diff-entry.ts';
+import { diffEntry } from './diff-entry.ts';
 import {
   AuthenticationFailedError,
   LostHistoryError,
@@ -60,6 +60,7 @@ import {
   listRemotes,
   removeRemote,
   replaceSetting,
+  tracksFileMode,
 } from './repo-config.ts';
 import { type Written, assertMerged, resetIndex, unmergedPaths } from './reset-index.ts';
 import { revisionsOf, toLogEntry } from './revision.ts';
@@ -109,9 +110,11 @@ import {
   GITLINK,
   above,
   assertInPlace,
+  executableChanged,
   parentsOf,
   placeEntry,
   removeEntries,
+  worktreeMode,
 } from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
@@ -371,15 +374,15 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     diffPairs(blobPairs(from, to, paths), readBlob);
 
   const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
-    // As in status, abandoned siblings can issue reads after the next command starts.
-    const walkFs = statusFs();
-    const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
-      const content = await entry.content();
-      if (content !== undefined) return content;
-      const { blob } = await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() });
-      return blob;
+    const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
+    const track = await tracksFileMode(carrier.fs, dir);
+    const side = async (entry: WalkerEntry | null | undefined, mode?: number | null) => {
+      if (!entry || !mode) return;
+      const bytes =
+        (await entry.content()) ??
+        (await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() })).blob;
+      return { mode, bytes };
     };
-
     const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
     if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
@@ -401,20 +404,17 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         return Promise.all(paths);
       },
       map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
-        if (filepath === '.') return undefined;
-        const oldEntry = ref === undefined ? stage : tree;
-        const newEntry = stage && (await stage.type()) === 'blob' ? (workdir ?? null) : null;
-        const oldBlob = oldEntry && (await oldEntry.type()) === 'blob';
-        const newBlob = newEntry && (await newEntry.type()) === 'blob';
-        if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) return undefined;
-
-        const before = oldBlob ? oldEntry : undefined;
-        const after = newBlob ? newEntry : undefined;
-        if (!before && !after) return undefined;
-        if (before && after && (await before.oid()) === (await after.oid())) return undefined;
-        const side = async (entry?: WalkerEntry): Promise<DiffSide | undefined> =>
-          entry && { mode: await entry.mode(), bytes: await entryBytes(entry) };
-        return diffEntry(filepath, await side(before), await side(after));
+        if (filepath === '.' || (pathspecs.length && !specMatches(filepath, pathspecs))) return;
+        const old = ref === undefined ? stage : tree;
+        const before = (await old?.type()) === 'blob' ? old : undefined;
+        const tracked = (await stage?.type()) === 'blob';
+        const after = tracked && (await workdir?.type()) === 'blob' ? workdir : undefined;
+        if (!before && !after) return;
+        const oldMode = await before?.mode();
+        const mode = after && worktreeMode(await after.mode(), await stage?.mode(), track);
+        const same = !executableChanged(oldMode, mode);
+        if (before && after && same && (await before.oid()) === (await after.oid())) return;
+        return diffEntry(filepath, await side(before, oldMode), await side(after, mode));
       },
     });
     // The walk goes by directories: `d/e` before `d.txt`.
