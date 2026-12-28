@@ -77,6 +77,7 @@ import {
   isRiftyProcessExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
+import { startWatchMode } from './watch-mode/start.ts';
 
 const utf8 = new TextDecoder();
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -274,7 +275,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
-  startNodeProcess(opts.vfs, opts.cwd);
+  const watched = startNodeProcess(opts.vfs, opts.cwd);
   resetCpuTime();
   const options = nodeStartupOptions();
   // After `--import` a program runs inside the promise that loads the preloads; an eval Worker loads none (Node).
@@ -432,6 +433,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     refuseInputType();
   };
   startNodeProcessIpc(process);
+  if (watched !== undefined) {
+    try {
+      return startWatchMode(loader, watched);
+    } catch (error) {
+      return entryFailed(error, 'uncaughtException');
+    }
+  }
   let main: NodeMain | undefined;
   let checked: { readonly path: string; readonly source: string } | undefined;
   try {

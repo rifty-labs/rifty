@@ -3,7 +3,7 @@ import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { npmCommands } from '../glue/npm-entry.ts';
+import { npmCommands } from '../glue/npm-commands.ts';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { processTable } from '../glue/shell-processes.ts';
 import { type GuestRoots, createGuestLayout } from './guest-layout.ts';

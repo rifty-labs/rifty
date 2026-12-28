@@ -173,7 +173,8 @@ test('npm’s files skip the three passes in the owner realm; guest files take t
             persistence: 'ephemeral',
           },
           toolchain: {
-            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            // From sources: the calls are counted in files under `module-loader/`.
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts?source`,
             npmImageUrl: '/npm.bin',
             registryUrl: '/npm-registry',
             registryOrigin: origin,

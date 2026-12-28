@@ -29,6 +29,8 @@ export interface EsmLoaderDeps {
   /** `module.registerHooks()`: absent where no hooks can be registered. */
   readonly hooks?: {
     readonly active: boolean;
+    /** A dependency is prepared before the next one is resolved, as Node links: someone sees the order. */
+    readonly inOrder: boolean;
     staticAttributes(source: string): ReadonlyMap<string, ImportAttributes>;
     /** The module's own `resolve`. */
     resolveUrl(specifier: string, importer: ResolvedModule, parent: unknown): string;
