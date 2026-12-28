@@ -286,3 +286,58 @@ it.each([
   expect(git.index).toMatch(/120000 .*\tl/);
   expect(rifty).toEqual(git);
 });
+
+// The commit takes HEAD's mode, 100644 of a new file. The staged one stays staged.
+const stagedModes: Record<string, [path: string, setup: (r: Repo) => unknown]> = {
+  '+x': [path, (r) => r.git('update-index', '--chmod=+x', path)],
+  '+x, the disk too': [path, (r) => chmod(r).git('update-index', '--chmod=+x', path)],
+  '+x, then an edit': [
+    path,
+    (r) => r.git('update-index', '--chmod=+x', path).write(path, 'edit\n'),
+  ],
+  '+x and an edit': [
+    path,
+    (r) => r.write(path, 'edit\n').git('add', path).git('update-index', '--chmod=+x', path),
+  ],
+  '-x': ['run', (r) => r.git('update-index', '--chmod=-x', 'run')],
+  '-x, then an edit': [
+    'run',
+    (r) => r.git('update-index', '--chmod=-x', 'run').write('run', 'edit\n'),
+  ],
+  'new +x': [
+    'd/new',
+    (r) => r.write('d/new', 'new\n').git('add', 'd').git('update-index', '--chmod=+x', 'd/new'),
+  ],
+  'new +x, then an edit': [
+    'd/new',
+    (r) =>
+      r
+        .write('d/new', 'new\n')
+        .git('add', 'd')
+        .git('update-index', '--chmod=+x', 'd/new')
+        .write('d/new', 'edit\n'),
+  ],
+};
+for (const form of [['--'], ['-o', '--'], ['--amend', '--'], ['-i', '--']])
+  it.each(Object.entries(stagedModes))(
+    `core.fileMode=false, commit ${form.join(' ')} <path> beside a staged %s`,
+    async (_, [file, setup]) => {
+      const { git, rifty } = await session(
+        (r) => {
+          r.git('config', 'core.fileMode', 'false');
+          setup(r);
+        },
+        [
+          ['commit', '-qm', 'part', ...form, file],
+          ['status', '-s'],
+          ['commit', '-qm', 'rest'],
+        ],
+      );
+      const { said, ...left } = rifty;
+      const { said: asked, ...kept } = git;
+      expect(left).toEqual(kept);
+      expect(said[1]).toEqual(asked[1]);
+      const codes = (all: unknown[]) => all.map((one) => (one as { code: number }).code);
+      expect(codes(said)).toEqual(codes(asked));
+    },
+  );
