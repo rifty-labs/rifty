@@ -65,6 +65,12 @@ const BUSY = {
   error: { name: 'SandboxToolchainBusyError', message: 'runtime fs cannot enter' },
 } as const;
 
+const NOT_RUNNING = {
+  name: 'WorkerTerminated',
+  code: 'RUNTIME_NOT_RUNNING',
+  message: 'Runtime is not running',
+};
+
 beforeEach(() => {
   BoundaryWorker.instances = [];
   BoundaryWorker.backend = 'opfs';
@@ -937,6 +943,36 @@ describe('dispose() storage wait (OPFS)', () => {
   });
 });
 
+describe.each(replacements)(
+  '%s ended the old Worker, the new one is not made (OPFS)',
+  (_name, replace) => {
+    it('calls are refused at once, and the next restart opens the sandbox again', async () => {
+      const sandbox = await open();
+      const replacing = replace(sandbox);
+      await idle();
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      vi.stubGlobal(
+        'Worker',
+        class {
+          constructor() {
+            throw new DOMException('refused by the policy', 'SecurityError');
+          }
+        },
+      );
+      worker(0).answer('flush', FLUSHED);
+      await expect(replacing).rejects.toMatchObject({ name: 'SecurityError' });
+      expect(worker(0).terminated).toBe(true);
+      expect(sandbox.runtime.isReady()).toBe(false);
+      await expect(sandbox.fs.stat('/')).rejects.toMatchObject(NOT_RUNNING);
+      vi.stubGlobal('Worker', BoundaryWorker);
+      await replaced(1, sandbox.restart({ preview: { src: '' } }));
+      await serves(sandbox, 1);
+      sandbox.dispose();
+    });
+  },
+);
+
 describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
   it('dispose() during its wait: no replacement; dispose waits for the flush already asked', async () => {
     const sandbox = await open();
@@ -1067,12 +1103,6 @@ describe('dispose() without a storage wait', () => {
     expect(worker(0).fsOps()).toEqual([]);
   });
 });
-
-const NOT_RUNNING = {
-  name: 'WorkerTerminated',
-  code: 'RUNTIME_NOT_RUNNING',
-  message: 'Runtime is not running',
-};
 
 describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)', () => {
   it('calls made in the same tick, still awaiting readiness: refused as on main, never sent', async () => {
