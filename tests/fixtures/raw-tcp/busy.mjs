@@ -13,10 +13,9 @@ const spin = (ms) => {
 };
 
 if (leave) {
-  if (leave === 'stay') {
-    process.send('ready');
-    await once(process, 'message');
-  }
+  // How long a start takes is no part of what is asked here.
+  process.send('ready');
+  await once(process, 'message');
   // It asked whether the port is open, and is done.
   const s = net.connect(Number(port), HOST, () => {
     if (leave === 'stay') s.write('mail', () => process.send('written'));
@@ -166,6 +165,8 @@ if (leave) {
   const left = await Promise.all(
     ['destroy', 'end'].map(async (how) => {
       const child = fork(fileURLToPath(import.meta.url), ['', a.port, how]);
+      await once(child, 'message');
+      child.send('go');
       return Promise.race([once(child, 'exit'), soon(5000)]);
     }),
   );
