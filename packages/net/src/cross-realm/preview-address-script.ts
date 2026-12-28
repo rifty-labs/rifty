@@ -34,13 +34,14 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * children and blank windows too, they have no script of their own; a frame's `load` never reaches the window, so
  * that one is on the document; it wraps the three calls no event tells of (`open`, a click on a detached link,
  * `form.submit`), and those that take every listener off the document (`document.write`). The first page of a blank
- * window gets the same `Window`: what `watch` put there ends with its document. Strict: a bare `open()` of that
- * window has no `this`, and must not get ours. Only a child at the asker's address is asked to claim itself. A blank
- * one must not be for another's sake: Chromium gives `about:blank` no `controller` (so none asks), and a frame keeps
- * its blank window for the page that comes, which has none either if `navigator.serviceWorker` was read before.
- * Evidence is taken by `attempt`: what we cannot read (a form with a field named `ownerDocument`) is no evidence, and
- * no error in the program. The clock is taken before the program may put a fake one in its place. `object` and
- * `embed` are not looked at: their requests go past the Service Worker (Fetch standard).
+ * window gets the same `Window`: what `watch` put there ends with its document: a page our script does not run in has
+ * the functions that were there before. Strict: a bare `open()` of that window has no `this`, and must not get ours.
+ * Only a child at the asker's address is asked to claim itself. A blank one must not be for another's sake: Chromium
+ * gives `about:blank` no `controller` (so none asks), and a frame keeps its blank window for the page that comes,
+ * which has none either if `navigator.serviceWorker` was read before. Evidence is taken by `attempt`: what we cannot
+ * read (a form with a field named `ownerDocument`) is no evidence, and no error in the program. The clock is taken
+ * before the program may put a fake one in its place. `object` and `embed` are not looked at: their requests go past
+ * the Service Worker (Fetch standard).
  *
  * `download`: the browser shows the SW no request of a link with `download`, but `navigate` tells of
  * it. A hidden frame asks instead (`preview-download.ts` of the SW), in the host's page: the program
@@ -56,8 +57,10 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
  * the first. `from`, the link or form that started it, maybe in another window (`sourceOf`): it goes from there, or
  * the server reads another page in `Referer`. `how`, its attributes, taken at `formdata`: a handler of `submit` sets
  * them, a caller of `submit()` may put them back. Chromium has two `formdata` for one form, the first is of what it
- * sends: `navigate` names UTF-8 in `_charset_`. Ours goes without fields, they would hide its methods, and gets its data at its own `formdata`, which the
- * program does not hear. `onnavigate` that returns false has no other trace on an event already cancelled.
+ * sends: `navigate` names UTF-8 in `_charset_`. Ours goes without fields, they would hide its methods, and gets its
+ * data at its own `formdata`, which the program does not hear. `onnavigate` that returns false has no other trace on
+ * an event already cancelled. The address the page is at replaces its entry: `navigate` says `push` of it, as the
+ * program named another origin.
  *
  * Two ports of a project share the frame's history, and no address says which entry is whose: a page names
  * its own ones as it starts and leaves, and where it goes when it goes back (`returns`).
@@ -216,13 +219,18 @@ it.act();
 }, win.navigation);
 listenAll();
 const wrap = (owner, name, before, after) => {
-const native = owner[name];
-attempt(() => { owner[name] = { [name](...args) {
+const was = Object.getOwnPropertyDescriptor(owner, name), native = owner[name];
+const ours = { [name](...args) {
 here(() => before?.(this, args[0]));
 const made = native.apply(this, args);
 here(() => after?.(made));
 return made;
-} }[name]; });
+} }[name];
+const shape = { configurable: true, enumerable: true };
+attempt(() => {
+if (win === window) owner[name] = ours;
+else Object.defineProperty(owner, name, { ...shape, get: () => doc.defaultView ? ours : was.get ? was.get() : was.value, set(value) { Object.defineProperty(this, name, { ...shape, writable: true, value }); } });
+});
 };
 wrap(win, 'open', (_, url) => { if (url) { const to = resolve(url, doc); add(() => to, doc); } }, (made) => { if (isBlank(made)) watch(made); });
 wrap(win.HTMLElement.prototype, 'click', (node) => { if (!node.isConnected && isLink(node)) addLink(node); });
