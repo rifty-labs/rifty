@@ -86,6 +86,7 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { connectionCloseBesideAnExit } from './connection-close-programs.ts';
 import {
   abortSignalByPrototypeProgram,
   abortSignalThroughProxyProgram,
@@ -492,6 +493,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     },
     argv: ['--dns-result-order=ipv4first', 'main.js'],
   },
+  connectionCloseBesideAnExit,
   {
     name: 'http-connection-close-beside-timers',
     files: { 'main.js': connectionCloseBesideTimersCase.code },
