@@ -25,7 +25,8 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
    - a right click on a link, the menu closed, then within ten seconds the host opens that address;
    - a cancelled `click()` of a detached link, then the same;
    - an `iframe loading="lazy"` far below the screen, not loaded yet: as long as it waits;
-   - the address a link or a form had before its own handler changed it: ten seconds;
+   - a link just clicked, or its menu opened, or a form just sent: the address it had before its own handler
+     changed it, and the one the program gives it later: ten seconds;
    - a router that `intercept()`s a navigation (Navigation API): its address, once.
 3. "Back" from another site (review of PR 1731; run in Chromium 148 and Firefox 150 but for JSON and the same address):
    - to a page whose CSP blocks inline scripts, or a JSON page, that was not its frame's first
