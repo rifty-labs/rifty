@@ -96,7 +96,9 @@ const read = async (at) => {
   for await (const step of generator(at)) say('for await');
   await new Promise((resolve) => setTimeout(() => { say('timer'); resolve(); }));
 };
-process.on('unhandledRejection', (e) => console.log(e.message, als.getStore()));
+let told;
+process.on('unhandledRejection', (e) => { told = e.message + ' ' + als.getStore(); });
+process.on('exit', () => console.log(told));
 als.run('C', async () => { throw new Error('rejected'); });
 read('before').then(() => als.run('B', read, 'in')).then(() => read('after'));
 `;

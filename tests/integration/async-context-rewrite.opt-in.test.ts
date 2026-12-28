@@ -40,18 +40,30 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
       },
       600_000,
     );
-    // One error in several stores: Node's store or none, never another's. A new one each time: Node's.
+    // One error in several stores: Node's store or none, never another's. A new one each time: Node's, or
+    // none where a function returns a promise as it is.
     it.each(
-      ['one', 'new'].flatMap((errors) =>
+      ['one', 'new', 'new, returns'].flatMap((errors) =>
         ['every', 'pool', '1', '2'].map((kind) => [errors, kind] as const),
       ),
     )(
       'rejections, %s error, %s',
-      async (errors, kind) => {
-        const exact = errors === 'new' && kind !== 'pool';
+      async (named, kind) => {
+        const [errors, returns] = named.split(', ') as [string, string?];
+        const exact = errors === 'new' && kind !== 'pool' && !returns;
         const script = join(import.meta.dirname, 'async-context-rewrite/rejections.ts');
         const told = async (mode: 'node' | 'rifty', part: number) => {
-          const args = ['--import', 'tsx', script, mode, errors, kind, String(part), '2'];
+          const args = [
+            '--import',
+            'tsx',
+            script,
+            mode,
+            errors,
+            kind,
+            String(part),
+            '2',
+            returns ?? '',
+          ];
           const { stdout } = await promisify(execFile)(process.execPath, args, {
             cwd: root,
             maxBuffer: 1 << 28,

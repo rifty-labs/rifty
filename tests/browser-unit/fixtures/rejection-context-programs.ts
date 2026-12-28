@@ -621,15 +621,16 @@ N('disposeAsync', T('disposeAsync', () => { const stack = new AsyncDisposableSta
     'beside-a-function-left-alone',
     `const fails = async () => { throw new Error('new'); };
 N('before', T('before', fails));
-setTimeout(() => {
+// Once \`before\` is told.
+process.once('unhandledRejection', () => {
   N('two names', T('two names', async () => {
     function one() {} function one() {}
     await T('inner', fails);
   }));
   N('its reject', T('its reject', () => Promise.reject(new Error('new'))));
+  N('head', T('head', async () => { for (await using a = null; ;) break; throw new Error('new'); }));
+  N('later', T('later', fails));
 });
-setTimeout(() => N('head', T('head', async () => { for (await using a = null; ;) break; throw new Error('new'); })), 5);
-setTimeout(() => N('later', T('later', fails)), 10);
 `,
     NAMED,
   ),

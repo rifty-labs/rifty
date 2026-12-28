@@ -69,7 +69,13 @@ describe('the async context rewrite', () => {
   });
 
   it('leaves alone text without a suspension, or that does not parse', () => {
-    for (const source of ['function f() { return 1 }', '// await', 'async function f( {'])
+    for (const source of [
+      'function f() { return 1 }',
+      '// await',
+      'async function f( {',
+      // Only an async one that is left alone ends the notes by reason (`ª.u`).
+      'function f() { function g() {} function g() {} } /* await */',
+    ])
       expect(rewriteScript(source)).toEqual({ source, shifts: [] });
   });
 

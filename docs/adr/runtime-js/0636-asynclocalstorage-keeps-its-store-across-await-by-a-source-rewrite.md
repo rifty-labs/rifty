@@ -103,7 +103,8 @@ makes of two, becomes a declaration each.
 - Wait for native `AsyncContext`: no date, and a silent wrong answer until then.
 - For an unhandled rejection, never another's store (2026-12-27). Declared instead: where several stores
   fail with one error object, the handler may read another of them (random programs that share one: 0.1–0.4 %
-  of the told rejections where the program calls `reject` itself, else 7 in 600 000 programs); with a new
+  of the told rejections where the program calls `reject` itself, else 7 in 600 000 programs,
+  0.04 % where a function returns a promise after a suspension); with a new
   error for each failure, none, but where the engine waits for another store's promise by itself.
   rifty sees that a rejection was taken, not whose promise it was; and two stores
   of one reason are also what a new error passed out of a nested `als.run` looks like. So both rules lose

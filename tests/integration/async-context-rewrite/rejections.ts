@@ -1,8 +1,9 @@
 /**
- * `rejections.ts <node|rifty> <one|new> <kind> <part> <parts>`: programs whose async functions throw in
+ * `rejections.ts <node|rifty> <one|new> <kind> <part> <parts> [returns]`: programs whose async functions throw in
  * several stores, one error or a new one each time, and the store each `unhandledRejection` listener
  * reads, as JSON lines. `every`: `try` × `catch` × `finally` of `TRY`, `CATCH`, `FINALLY`; `pool`: three
- * that wait for a query, each in every way of `WAITS`; else a seed of random ones.
+ * that wait for a query, each in every way of `WAITS`; else a seed of random ones. Without `returns` each
+ * `return X` is `return await X`: a promise returned as it is has no store (compat `modules.md`).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { runInThisContext } from 'node:vm';
@@ -157,7 +158,7 @@ function* random(seed: number): Generator<string> {
   }
 }
 
-const [mode, errors, kind, part, parts] = process.argv.slice(2);
+const [mode, errors, kind, part, parts, returns] = process.argv.slice(2);
 const own =
   mode === 'rifty' ? new (asyncLocalStorage())<string>() : new AsyncLocalStorage<string>();
 const read = () => String(own.getStore());
@@ -172,8 +173,9 @@ const T = (name: string, body: () => unknown) => own.run(name, body);
 let at = 0;
 const lines: string[] = [];
 const programs = kind === 'every' ? every() : kind === 'pool' ? pool() : random(Number(kind));
-for (const program of programs) {
+for (const written of programs) {
   if (at++ % Number(parts) !== Number(part)) continue;
+  const program = returns ? written : written.replaceAll('return ', 'return await ');
   told = [];
   const text =
     errors === 'new'

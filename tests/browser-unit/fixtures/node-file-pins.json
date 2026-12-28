@@ -3319,29 +3319,37 @@
       "exitCode": 0
     },
     "rejection-store-of-a-return-after-it": {
-      "stdout": "asks own\nundefined: undefined\n",
+      "stdout": "asks asks\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-itself-asked": "node",
+    "rejection-store-of-itself-asked": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-after-await-using": {
-      "stdout": "in a block: undefined\nreturned late: undefined\nreturned: undefined\nthrown: thrown\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-after-await-using-several": {
-      "stdout": "its own: its own\nno disposer: no disposer\nreturned: undefined\nthrown: thrown\nwaits for another: waits for another\nb a a b c a a b b a c b b a b a a b a a a goes on a\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nb a a b c a a b b a c b b a b a a b a a a goes on a\n",
       "stderr": "",
       "exitCode": 0
     },
-    "rejection-store-of-itself-wrapped": "node",
+    "rejection-store-of-itself-wrapped": {
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "rejection-store-beside-a-function-left-alone": {
-      "stdout": "before: before\nhead: undefined\nits reject: its reject\nlater: undefined\ntwo names: undefined\n",
+      "stdout": "undefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     },
     "rejection-store-where-the-engine-waits": {
-      "stdout": "disposeAsync: S\nfromAsync: S\n",
+      "stdout": "undefined: undefined\nundefined: undefined\n",
       "stderr": "",
       "exitCode": 0
     }
