@@ -343,7 +343,7 @@ class Run {
     while (procs > 0 && this.running.size >= procs) await Promise.race(this.running);
     this.waiting = false;
     if (dateNow() - this.turn > TURN) {
-      await new Promise((resume) => setTimeout(resume));
+      await new Promise<void>((resume) => setTimeout(resume));
       this.turn = dateNow();
     }
     if (this.stop > 0 || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);

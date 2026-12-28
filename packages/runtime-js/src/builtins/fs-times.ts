@@ -1,9 +1,9 @@
-import { isDate } from '@riftydev/io/internal';
 /**
  * `utimes` time arguments as Node 24.16.0 turns them into the file's times:
  * `toUnixTimestamp` in JS, then libuv's `uv__fs_to_timespec` (ADR-0029). The
  * VFS stores ms and never a non-finite time.
  */
+import { isDate } from '@riftydev/io/internal';
 import type { OpenFile } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 

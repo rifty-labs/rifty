@@ -456,7 +456,7 @@ export class Runner {
   private async breathe(): Promise<void> {
     this.host.checkpoint?.();
     if (now() - this.clock.turned <= 50) return;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     this.clock.turned = now();
     this.host.checkpoint?.();
   }

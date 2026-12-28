@@ -1,10 +1,10 @@
-import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
 /**
  * The program's timers as `installTimerGlobals` put them: they hold its process and end with it.
  * Node's own modules keep theirs when a program (a test's fake clock) replaces those of the global or
  * of `node:timers`. In `net`, `io` and the builtins a timer's bare name is this file's (biome,
  * `noRestrictedGlobals`); `globalThis.` before it says that the global is meant, and why. Without a program's timers in the realm: the global's, whatever they are now.
  */
+import { existingRealmRecord, openRealmRecord } from '../realm-record.ts';
 import { asyncContext, bindFrame, enqueueMicrotask } from './async-context.ts';
 
 const KEY = Symbol.for('rifty.io.timers.v1');
@@ -28,12 +28,16 @@ export function keepTimers(timers: Timers | undefined): void {
 const kept = (): Timers | undefined => existingRealmRecord()?.[KEY] as Timers | undefined;
 const timers = (): Timers => kept() ?? globalThis;
 
-// No spread: it reads the array iterator, which a program may replace.
-export const setTimeout = ((run: () => void, ms?: number) =>
-  timers().setTimeout(run, ms)) as typeof globalThis.setTimeout;
+// No arguments for `run`: a spread reads the array iterator, which a program may replace.
+export const setTimeout = (
+  run: () => void,
+  ms?: number,
+): ReturnType<typeof globalThis.setTimeout> => timers().setTimeout(run, ms);
 export const clearTimeout: typeof globalThis.clearTimeout = (timer) => timers().clearTimeout(timer);
-export const setInterval = ((run: () => void, ms?: number) =>
-  timers().setInterval(run, ms)) as typeof globalThis.setInterval;
+export const setInterval = (
+  run: () => void,
+  ms?: number,
+): ReturnType<typeof globalThis.setInterval> => timers().setInterval(run, ms);
 export const clearInterval: typeof globalThis.clearInterval = (timer) =>
   timers().clearInterval(timer);
 /** None in a realm of the browser's own, which has no `setImmediate`. */

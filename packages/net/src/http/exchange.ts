@@ -70,7 +70,7 @@ export async function portAnswers(port: number): Promise<number> {
   for (;;) {
     const holder = await portHolder(port, hasPortTable());
     if (holder || hasPortTable() || now() > until) return holder;
-    await new Promise((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
+    await new Promise<void>((resolve) => setTimeout(resolve, CROSS_REALM_PROBE_MS / 10));
   }
 }
 

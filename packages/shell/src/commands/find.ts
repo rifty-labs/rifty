@@ -152,7 +152,7 @@ class Search {
   private async visit(file: Found, depth: number): Promise<void> {
     const { depthFirst, minDepth, maxDepth, expression } = this.plan;
     if (dateNow() - this.turn > TURN) {
-      await new Promise((resume) => setTimeout(resume));
+      await new Promise<void>((resume) => setTimeout(resume));
       this.turn = dateNow();
       if (this.ended) return;
     }

@@ -57,7 +57,7 @@ export function compare(a: Uint8Array, b: Uint8Array): number {
 export function turns(signal: AbortSignal | undefined): () => Promise<void> | undefined {
   let turned = dateNow();
   const turn = async () => {
-    await new Promise((resume) => setTimeout(resume));
+    await new Promise<void>((resume) => setTimeout(resume));
     turned = dateNow();
     signal?.throwIfAborted();
   };
