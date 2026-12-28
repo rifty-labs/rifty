@@ -10,7 +10,8 @@
  *     overrides main/module/types/exports to point at the built `dist/` (pnpm
  *     applies publishConfig only to the PUBLISHED manifest, so the in-repo
  *     `exports` keep pointing at raw `./src/*.ts` for the fast dev/HMR loop).
- *   - tsup.config.ts: one ESM + bundled-.d.ts entry per public export.
+ *   - tsup.config.ts: one ESM + bundled-.d.ts entry per public export; with `partsGraph`, the
+ *     entries under that prefix in tsup.parts.config.ts instead, a graph of their own.
  *
  * The dev `exports`/`main`/`module`/`types` are intentionally left on `./src`.
  */
@@ -41,6 +42,9 @@ const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 // (a workspace host bundles sources; `tests/integration/effect-entries.test.ts`).
 // addExports: subpath exports to add to the dev exports map before deriving.
 // dropExports: dev-only subpaths to exclude from the published exports.
+// partsGraph: a dist prefix whose entries tsup builds as a second graph (`tsup.parts.config.ts`, into
+// `dist/<prefix>`, after the first; `build` runs both): with them in one graph esbuild splits the other
+// entries' chunks otherwise (ADR-0622 2026-12-28).
 const SPEC = {
   '@riftydev/react': {
     dir: 'packages/react',
@@ -292,7 +296,17 @@ const SPEC = {
     addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },
     keywords: ['npm', 'semver', 'install'],
   },
-  '@riftydev/shell': { dir: 'packages/shell', sideEffects: false, keywords: ['shell', 'bash'] },
+  '@riftydev/shell': {
+    dir: 'packages/shell',
+    sideEffects: false,
+    // A no-COI composition's exec without sh (the shell's absence): its own entry, so a host taking
+    // only it gets no shell (ADR-0622 2026-12-28).
+    addExports: { './internal/exec-commands': './src/exec-commands.ts' },
+    // In the graph of the root and `./child-commands` it split their chunks otherwise.
+    partsGraph: 'internal',
+    build: 'tsup && tsup --config tsup.parts.config.ts',
+    keywords: ['shell', 'bash'],
+  },
   // ADR-0558: the isolate guest for custom embedders; `./guest.js` is the bundle (an asset, no .d.ts).
   '@riftydev/isolate-guest': {
     dir: 'packages/isolate-guest',
@@ -349,11 +363,21 @@ const SPEC = {
   '@riftydev/service-worker': {
     dir: 'packages/service-worker',
     sideEffects: ['./src/sw.ts', './dist/sw.js'],
+    // A Service Worker composition's parts, one entry each (`./sw` composes all three; ADR-0622 2026-12-28).
+    addExports: {
+      './internal/sw-lifecycle': './src/sw-lifecycle.ts',
+      './internal/sw-sync-fs': './src/sync-fs-bridge.ts',
+      './internal/sw-preview': './src/sw-preview.ts',
+    },
+    // In the graph of the root and `./sw` they split `sw.js` into chunks.
+    partsGraph: 'internal',
+    build: 'tsup && tsup --config tsup.parts.config.ts',
     keywords: ['service-worker', 'preview'],
   },
   '@riftydev/workbench': {
     dir: 'packages/workbench',
-    build: 'tsup && node ../../tools/publishing/build-workbench-assets.mjs',
+    build:
+      'tsup && tsup --config tsup.parts.config.ts && node ../../tools/publishing/build-workbench-assets.mjs',
     sideEffects: [
       './src/workers/workbench-owner-bootstrap.ts',
       './src/workers/kernel-worker-entry.ts',
@@ -370,7 +394,20 @@ const SPEC = {
     ],
     addExports: {
       './no-coi-toolchain-worker': './src/workers/no-coi-toolchain-worker.ts',
+      // A no-COI composition's parts, one entry each: nothing a composition can leave out shares
+      // an entry with anything else (ADR-0622 2026-12-28). Stock's stage files compose them all.
+      './internal/no-coi/worker': './src/workers/no-coi-worker.ts',
+      './internal/no-coi/owner': './src/workers/no-coi-owner-part.ts',
+      './internal/no-coi/program': './src/workers/no-coi-program-core.ts',
+      './internal/no-coi/shell': './src/workers/no-coi-project-shell.ts',
+      './internal/no-coi/project-command': './src/workers/no-coi-project-command.ts',
+      './internal/no-coi/npm-install': './src/workers/no-coi-toolchain-install.ts',
+      './internal/no-coi/npm-install-claims': './src/workers/no-coi-install-claims.ts',
+      './internal/no-coi/native-twins': './src/workers/no-coi-twin-preparation.ts',
+      './internal/no-coi/native-twins-absent': './src/workers/no-coi-twins-absent.ts',
     },
+    // In stock's graph they moved its chunks' code and static-import order (ADR-0622 2026-12-28).
+    partsGraph: 'internal/no-coi',
     keywords: ['workbench', 'development-environment', 'browser-runtime'],
   },
   '@riftydev/shadow-registry': {
@@ -494,7 +531,7 @@ function rebuildPkg(orig, name, spec) {
   return out;
 }
 
-function tsupConfig(entries, spec) {
+function tsupConfig(entries, spec, outDir) {
   // Emit Biome's style: single quotes, object keys unquoted when valid idents.
   const isIdent = (k) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k);
   const entryBody = (selectedEntries, indent = '    ') =>
@@ -516,7 +553,7 @@ ${entryBody(entries)}
   clean: true,
   treeshake: true,
   target: 'es2022',
-  external: [/^@riftydev\\//],${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
+  external: [/^@riftydev\\//],${outDir ? `\n  outDir: '${outDir}',` : ''}${spec.minifyPageScript ? '\n  esbuildPlugins: [minifyPageScript],' : ''}${spec.noticesLink ? `\n  footer: {\n    js: '${LINK}',\n  },` : ''}
 });
 `;
 }
@@ -529,15 +566,30 @@ for (const [name, spec] of Object.entries(SPEC)) {
   const orig = JSON.parse(packageSource);
   const { entries } = buildExportsAndEntries(orig, spec);
   const next = rebuildPkg(orig, name, spec);
-  const tsupPath = join(ROOT, spec.dir, 'tsup.config.ts');
-  const nextTsup = tsupConfig({ ...entries, ...spec.privateEntries }, spec);
+  const graphs = [['tsup.config.ts', { ...entries, ...spec.privateEntries }]];
+  if (spec.partsGraph) {
+    const prefix = `${spec.partsGraph}/`;
+    const parts = Object.entries(graphs[0][1]).filter(([key]) => key.startsWith(prefix));
+    if (parts.length === 0 || !next.scripts.build.includes('tsup --config tsup.parts.config.ts'))
+      throw new Error(`${name}: partsGraph '${spec.partsGraph}' needs its entries and its build`);
+    for (const [key] of parts) delete graphs[0][1][key];
+    graphs.push([
+      'tsup.parts.config.ts',
+      Object.fromEntries(parts.map(([key, val]) => [key.slice(prefix.length), val])),
+      `dist/${spec.partsGraph}`,
+    ]);
+  }
+  for (const [file, graphEntries, outDir] of graphs) {
+    const tsupPath = join(ROOT, spec.dir, file);
+    const nextTsup = tsupConfig(graphEntries, spec, outDir);
+    if (checkOnly) {
+      if (!existsSync(tsupPath) || (await readFile(tsupPath, 'utf8')) !== nextTsup)
+        drift.push(tsupPath);
+    } else await writeFile(tsupPath, nextTsup);
+  }
   if (checkOnly) {
     if (JSON.stringify(orig) !== JSON.stringify(next)) drift.push(pkgPath);
-    if ((await readFile(tsupPath, 'utf8')) !== nextTsup) drift.push(tsupPath);
-  } else {
-    await writeFile(pkgPath, `${JSON.stringify(next, null, 2)}\n`);
-    await writeFile(tsupPath, nextTsup);
-  }
+  } else await writeFile(pkgPath, `${JSON.stringify(next, null, 2)}\n`);
   console.log(
     `${checkOnly ? 'checked' : 'synced'} ${name} (${Object.keys(entries).length} entr${Object.keys(entries).length === 1 ? 'y' : 'ies'})`,
   );

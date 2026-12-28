@@ -11,12 +11,12 @@ and build time; the package itself never publishes the generated JS.
 
 ### Composition — the SW's parts
 
-`sw.ts` (`./sw`) composes three parts: the lifecycle and ping (`sw-lifecycle.ts`:
-install/activate/claim, `SW_CLAIM`, `SW_PING`), preview routing
-(`createPreviewInterceptor`, net's part) and the sync-fs bridge child processes need
-(`installSyncFsInterceptor`, ADR-0539). A composition without preview routing calls the
-lifecycle and the sync-fs bridge alone (the frontend-build set's
-`tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`; no package entry yet); its PONG carries
+`sw.ts` (`./sw`) composes three parts, each an internal entry (no public promise): the
+lifecycle and ping (`./internal/sw-lifecycle`: install/activate/claim, `SW_CLAIM`, `SW_PING`),
+preview routing (`./internal/sw-preview`, `installPreviewRouting`, net's part) and the sync-fs
+bridge child processes need (`./internal/sw-sync-fs`, `installSyncFsInterceptor`, ADR-0539). A
+composition without preview routing calls the lifecycle and the sync-fs bridge alone (the
+frontend-build set's `tests/no-coi/fixtures/no-coi-frontend-build-sw.ts`); its PONG carries
 no prefix and no transport-error token. Each composition states its parts in the sync-fs
 handshake answer (`parts`); `connectSyncFsBridge` reads `routesPreview`, true for an answer
 without `parts` (an SW from before them); the no-COI page refuses `startBin` when it is false.
@@ -30,8 +30,8 @@ owns no preview port (ADR-0123).
 
 - URL convention + upstream `localhost:<port>` Host synthesis:
   `@riftydev/io/preview-protocol`, ADR-0036 (+ ADR-0189 D3).
-- SW-side wiring: `createPreviewInterceptor(self, …)` in `sw.ts` /
-  `preview-bridge.ts`.
+- SW-side wiring: `installPreviewRouting(self)` in `sw.ts` (`sw-preview.ts` /
+  `preview-bridge.ts`).
 - After a restart or an update (`registration.active` is set as the script starts) the SW waits up to
   2 s for the page to name its ports again, one frame a bridge. So a port nobody serves gets its 503
   up to 2 s later than after the first install, where it comes at once, or after 3 s from a page
@@ -58,7 +58,7 @@ client was created with, and for a navigation without a client (a new
 frame or window) by asking the pages, 3 s at most. The host passes the SW by; only while a
 program's page is open does the first request of a client it has neither served nor found as it
 started (an `about:` frame, a page loaded past it) go through `respondWith(fetch(request))`, so a `fetch` listener of your own in the same Service Worker goes
-before `createPreviewInterceptor`.
+before `installPreviewRouting`.
 
 ### Configured preview prefix
 

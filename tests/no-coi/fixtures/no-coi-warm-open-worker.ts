@@ -39,4 +39,4 @@ self.addEventListener('message', (event: MessageEvent<{ type?: string; fault?: s
   if (event.data.fault !== undefined) fault = event.data.fault;
   post({ type: 'warm-open-counts', counts: { writable, mkdir, remove, failures } });
 });
-await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');
+await import('@riftydev/workbench/no-coi-toolchain-worker');
