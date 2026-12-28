@@ -1,5 +1,3 @@
-import { setTimeout } from '@riftydev/io/internal';
-
 // The registry subpath exposes handlers. HTTP also needs the identity of each bind.
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;
@@ -122,10 +120,11 @@ export function startProgram(before: ReadonlySet<unknown>): void {
 
 /** Timers that stand for a turn of Node's loop, which `process.getActiveResourcesInfo()` does not name. */
 let turns = new Set<unknown>();
-export function loopTurn(run: () => void): void {
+/** `later`: rifty's own `setTimeout`. The caller has it: this file is in a page's bundle too. */
+export function loopTurn(run: () => void, later: (run: () => void, ms: number) => unknown): void {
   const mine = turns;
   mine.add(run);
-  setTimeout(() => {
+  later(() => {
     mine.delete(run);
     run();
   }, 0);

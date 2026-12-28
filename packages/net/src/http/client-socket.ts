@@ -104,7 +104,7 @@ export function peerEOF(socket: Duplex): void {
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
-  loopTurn(() => deferTask(run));
+  loopTurn(() => deferTask(run), setTimeout);
 }
 
 /** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
