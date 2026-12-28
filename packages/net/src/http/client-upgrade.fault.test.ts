@@ -4,15 +4,20 @@ import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REALM, REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 import { portsHoldLoop } from '../registry.ts';
-import http from './index.ts';
+import http, { type IncomingMessage } from './index.ts';
 
 type Mode =
+  | '401cut'
+  | '401destroy'
+  | '401exit'
+  | '401kept'
   | 'accept'
   | 'busy'
   | 'bye'
   | 'compute'
   | 'exit'
   | 'late'
+  | 'late401'
   | 'plain'
   | 'raw'
   | 'reply'
@@ -73,6 +78,24 @@ const open = async (port: number): Promise<Upgraded> => {
   if (socket instanceof Error) throw socket;
   return socket;
 };
+/** What a program reads of an answer that is no upgrade. */
+const answer = (request: ReturnType<typeof dial>['request']) =>
+  new Promise<unknown[]>((resolve, reject) => {
+    request.on('error', reject);
+    request.on('response', (response: unknown) => {
+      const res = response as IncomingMessage;
+      let body = '';
+      let failure: string | undefined;
+      res.on('data', (chunk: unknown) => {
+        body += String(chunk);
+      });
+      res.on('error', (error: unknown) => {
+        const { code, message } = error as Error & { code?: string };
+        failure = `${code} ${message}`;
+      });
+      res.on('close', () => resolve([res.statusCode, body, failure]));
+    });
+  });
 const ended = (socket: Upgraded) => new Promise<void>((resolve) => socket.on('end', resolve));
 const released = () => vi.waitFor(() => expect(portsHoldLoop()).toBe(false), { timeout: 5_000 });
 
@@ -147,10 +170,57 @@ describe('a WebSocket client of a server in another process', () => {
     await released();
   });
 
-  it('is told of a server without an upgrade listener', async () => {
+  it('is served as any request by a server without an upgrade listener', async () => {
     const { port } = await serve('plain');
-    expect(await dial(port).outcome).toMatchObject({ code: 'ECONNRESET' });
-    expect(portsHoldLoop()).toBe(false);
+    expect(await answer(dial(port).request)).toEqual([200, 'page', undefined]);
+    await released();
+  });
+
+  it('reads the refusal of a server that destroys the socket at once', async () => {
+    const { port } = await serve('401destroy');
+    expect(await answer(dial(port).request)).toEqual([401, 'no', undefined]);
+    await released();
+  });
+
+  it('hears a server that dies in the middle of its refusal', async () => {
+    const { worker, port } = await serve('401exit');
+    const over = once(worker, 'exit');
+    const reply = answer(dial(port).request);
+    await over;
+    await navigator.locks.request('next', () => {});
+    expect(await reply).toEqual([401, 'no', 'ECONNRESET aborted']);
+    await released();
+  });
+
+  it('is let go, and its server too, by a refusal whose socket the server keeps', async () => {
+    const { worker, port } = await serve('401kept');
+    const heard = once(worker, 'message');
+    expect(await answer(dial(port).request)).toEqual([401, 'no', undefined]);
+    await released();
+    expect(await heard).toEqual([false]);
+  });
+
+  it('leaves in the middle of a refusal: its server hears the end', async () => {
+    const { worker, port } = await serve('401cut');
+    const heard = once(worker, 'message');
+    const { request } = dial(port);
+    request.on('response', (response: unknown) =>
+      (response as IncomingMessage).once('data', () => request.destroy()),
+    );
+    expect(await answer(request)).toEqual([401, 'no', 'ECONNRESET aborted']);
+    expect(await heard).toEqual([false]);
+    await released();
+  });
+
+  it('leaves before the answer: its server hears the end and is not held', async () => {
+    const { worker, port } = await serve('late401');
+    const { request, outcome } = dial(port);
+    await once(worker, 'message');
+    const freed = once(worker, 'message');
+    request.destroy();
+    expect(await outcome).toMatchObject({ code: 'ECONNRESET' });
+    expect(await freed).toEqual([[true, false]]);
+    await released();
   });
 
   it('is refused where a server speaks no HTTP', async () => {

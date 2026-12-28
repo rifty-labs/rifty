@@ -21,7 +21,7 @@ const DOWNLOAD_HEAD_MS = 6 * 60_000;
 /**
  * Self-contained, before any script of the page. The SW marks the documents that take the prefix off:
  * not a tab opened at the prefixed address, its user reloads and copies it. Terse: it goes
- * into every HTML answer.
+ * into every page.
  *
  * `mine` is evidence, not the referrer alone: host and program can both be at `/`. `seen`, what the
  * page did in the last ten seconds that may open a window: a click, its link's menu or a submit
@@ -152,7 +152,7 @@ addEventListener('beforeunload', () => { leaving = 1; });
 addEventListener('pagehide', () => { if (leaving) tell('${PREVIEW_PAGE_LEFT}'); });
 }
 sw.addEventListener('message', (event) => {
-const { type, token, nameless, navigation } = event.data ?? {};
+const { type, token, nameless, navigation, at } = event.data ?? {};
 if (type !== '${PREVIEW_OPENER_ASK}') return;
 event.stopImmediatePropagation();
 Promise.all(children(window).filter((child) => attempt(() => bare(child.location.href) === bare(nameless))).map((child) => new Promise((claimed) => {
@@ -160,7 +160,7 @@ const { port1, port2 } = new MessageChannel(), worker = child.navigator.serviceW
 if (!worker) return claimed();
 port1.onmessage = claimed;
 worker.postMessage({ type: '${PREVIEW_CHILD_CLAIM}', token }, [port2]);
-}))).then(() => event.ports[0].postMessage(!!attempt(() => navigation && mine(navigation))));
+}))).then(() => event.ports[0].postMessage(!!attempt(() => at ? at === bare(location.href) : navigation ? mine(navigation) : bare(nameless) in window.__riftyBlobWorkers)));
 });
 sw.startMessages();
 tell('${PREVIEW_PAGE_LISTENS}');

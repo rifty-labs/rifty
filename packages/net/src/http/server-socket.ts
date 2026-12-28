@@ -293,13 +293,21 @@ export class ServerSocket extends Duplex implements MessageSocket {
 }
 
 /** `_http_server.js` `socketOnError`: the program's to answer, or answered and closed here. */
-export function socketOnError(this: ServerSocket, err: unknown): void {
+export function socketOnError(
+  this: Duplex & Pick<ServerSocket, 'server'> & Partial<Pick<ServerSocket, '_httpMessage'>>,
+  err: unknown,
+): void {
   this.removeListener('error', socketOnError);
   if (this.listenerCount('error') === 0) this.on('error', () => {});
   if (this.server.emit('clientError', err, this)) return;
   if (this.writable && !this._httpMessage?._headerSent) {
-    const timedOut = (err as { code?: string }).code === 'ERR_HTTP_REQUEST_TIMEOUT';
-    const status = timedOut ? '408 Request Timeout' : '400 Bad Request';
+    const { code } = err as { code?: string };
+    const status =
+      code === 'ERR_HTTP_REQUEST_TIMEOUT'
+        ? '408 Request Timeout'
+        : code === 'HPE_HEADER_OVERFLOW'
+          ? '431 Request Header Fields Too Large'
+          : '400 Bad Request';
     this.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
   }
   this.destroy(err as Error);
