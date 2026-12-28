@@ -1,0 +1,449 @@
+{
+  "dirs": { "d": "6755", "tree": "755", "tree/sub": "755" },
+  "files": {
+    "f": "644",
+    "x": "751",
+    "w": "666",
+    "-dash": "600",
+    "tree/sub/a": "644",
+    "tree/b": "755"
+  },
+  "links": { "file": "f", "dir": "d", "d/link": "../f", "broken": "missing", "loop": "loop" },
+  "rows": [
+    [["+x", "f"], 0, "", "", { "f": "755" }],
+    [["u+x,go-w", "w"], 0, "", "", { "w": "744" }],
+    [["a=r", "x"], 0, "", "", { "x": "444" }],
+    [["=rw", "w"], 0, "", "", { "w": "644" }],
+    [["+w", "f"], 0, "", "", {}],
+    [["a+w", "f"], 0, "", "", { "f": "666" }],
+    [["go=u", "x"], 0, "", "", { "x": "777" }],
+    [["u=rw,g=u,o=g", "x"], 0, "", "", { "x": "666" }],
+    [["g=u-w,o=g+x", "x"], 0, "", "", { "x": "755" }],
+    [["a-x+X", "x"], 0, "", "", { "x": "640" }],
+    [["a+X", "f", "x", "d"], 0, "", "", {}],
+    [["a-x,u+X", "x", "d"], 0, "", "", { "d": "6744", "x": "640" }],
+    [["ug+s,o+t", "f"], 0, "", "", { "f": "7644" }],
+    [["o+s,u+t", "f"], 0, "", "", {}],
+    [["u-s,g-s", "d"], 0, "", "", { "d": "755" }],
+    [["o=g,g=u", "x", "x"], 0, "", "", { "x": "777" }],
+    [["u=s,g=s,o=t", "d", "x"], 0, "", "", { "d": "7000", "x": "7000" }],
+    [["u=rwX,g=u,o=", "d", "f", "x"], 0, "", "", { "d": "6770", "f": "660", "x": "770" }],
+    [["u=,g=,o=", "x"], 0, "", "", { "x": "0" }],
+    [["a+r-w+x", "w"], 0, "", "", { "w": "555" }],
+    [["a-s,-t", "d"], 0, "", "", { "d": "755" }],
+    [
+      ["-v", "+s,+t", "f"],
+      0,
+      "mode of 'f' changed from 0644 (rw-r--r--) to 7644 (rwSr-Sr-T)\n",
+      "",
+      { "f": "7644" }
+    ],
+    [["a=rwX", "tree/b", "tree/sub/a"], 0, "", "", { "tree/sub/a": "666", "tree/b": "777" }],
+    [
+      ["-v", "--reference=-dash", "x"],
+      0,
+      "mode of 'x' changed from 0751 (rwxr-x--x) to 0600 (rw-------)\n",
+      "",
+      { "x": "600" }
+    ],
+    [["u+x,=555", "f"], 0, "", "", { "f": "555" }],
+    [
+      ["-w", "--reference=f", "x"],
+      1,
+      "",
+      "chmod: cannot combine mode and --reference options\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["-vR", "--dereference", "755", "d"],
+      0,
+      "mode of 'd' retained as 6755 (rwsr-sr-x)\nmode of 'd/link' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\n",
+      "",
+      { "f": "755" }
+    ],
+    [
+      ["-RH", "-h", "-v", "755", "dir"],
+      0,
+      "neither symbolic link 'dir' nor referent has been changed\nneither symbolic link 'dir/link' nor referent has been changed\n",
+      "",
+      {}
+    ],
+    [
+      ["-RP", "--dereference", "755", "d"],
+      1,
+      "",
+      "chmod: -R --dereference requires either -H or -L\n",
+      {}
+    ],
+    [
+      ["-Rv", "700", "dir/"],
+      0,
+      "mode of 'dir/' changed from 6755 (rwsr-sr-x) to 6700 (rws--S---)\nneither symbolic link 'dir/link' nor referent has been changed\n",
+      "",
+      { "d": "6700" }
+    ],
+    [
+      ["-vR", "755", "tree/sub"],
+      0,
+      "mode of 'tree/sub' retained as 0755 (rwxr-xr-x)\nmode of 'tree/sub/a' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\n",
+      "",
+      { "tree/sub/a": "755" }
+    ],
+    [["--quiet", "-v", "755", "missing"], 1, "'missing' could not be accessed\n", "", {}],
+    [
+      ["-vR", "755", "broken"],
+      1,
+      "'broken' could not be accessed\n",
+      "chmod: cannot operate on dangling symlink 'broken'\n",
+      {}
+    ],
+    [
+      ["-v", "755", "file/.."],
+      1,
+      "'file/..' could not be accessed\n",
+      "chmod: cannot access 'file/..': Not a directory\n",
+      {}
+    ],
+    [
+      ["-v", "u+x,g+X", "file"],
+      0,
+      "mode of 'file' changed from 0644 (rw-r--r--) to 0754 (rwxr-xr--)\n",
+      "",
+      { "f": "754" }
+    ],
+    [
+      ["-v", "--reference=dir", "x"],
+      0,
+      "mode of 'x' changed from 0751 (rwxr-x--x) to 6755 (rwsr-sr-x)\n",
+      "",
+      { "x": "6755" }
+    ],
+    [
+      ["-v", "0", "x"],
+      0,
+      "mode of 'x' changed from 0751 (rwxr-x--x) to 0000 (---------)\n",
+      "",
+      { "x": "0" }
+    ],
+    [
+      ["-v", "-x,+w", "x"],
+      0,
+      "mode of 'x' changed from 0751 (rwxr-x--x) to 0640 (rw-r-----)\n",
+      "",
+      { "x": "640" }
+    ],
+    [
+      ["-wx", "w"],
+      1,
+      "",
+      "chmod: w: new permissions are r--rw-rw-, not r--r--r--\n",
+      { "w": "466" }
+    ],
+    [
+      ["-xq", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '-xq'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [["-,u+x", "f"], 0, "", "", { "f": "744" }],
+    [["-+x", "f"], 0, "", "", { "f": "755" }],
+    [["-=r", "f"], 0, "", "", { "f": "444" }],
+    [
+      ["-,", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '-,'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [["-w+g", "w"], 1, "", "chmod: w: new permissions are rw-rw-rw-, not r--r--r--\n", {}],
+    [
+      ["--reference=loop", "f"],
+      1,
+      "",
+      "chmod: failed to get attributes of 'loop': Too many levels of symbolic links\n",
+      {}
+    ],
+    [
+      ["--reference=f/", "x"],
+      1,
+      "",
+      "chmod: failed to get attributes of 'f/': Not a directory\n",
+      {}
+    ],
+    [
+      ["--reference=", "x"],
+      1,
+      "",
+      "chmod: failed to get attributes of '': No such file or directory\n",
+      {}
+    ],
+    [
+      ["-a", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '-a'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["-v", "700", "--", "--"],
+      1,
+      "'--' could not be accessed\n",
+      "chmod: cannot access '--': No such file or directory\n",
+      {}
+    ],
+    [
+      ["u+z", "f"],
+      1,
+      "",
+      "chmod: invalid mode: 'u+z'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [["a=", "d", "x"], 0, "", "", { "d": "6000", "x": "0" }],
+    [["000", "d"], 0, "", "", { "d": "6000" }],
+    [["0644", "d"], 0, "", "", { "d": "6644" }],
+    [["00755", "d"], 0, "", "", { "d": "755" }],
+    [["=755", "d"], 0, "", "", { "d": "755" }],
+    [["0755", "f"], 0, "", "", { "f": "755" }],
+    [["4751", "x"], 0, "", "", { "x": "4751" }],
+    [["0000000755", "f"], 0, "", "", { "f": "755" }],
+    [["7000", "f"], 0, "", "", { "f": "7000" }],
+    [["+111", "f"], 0, "", "", { "f": "755" }],
+    [["-111", "x"], 0, "", "", { "x": "640" }],
+    [["u+", "x"], 0, "", "", {}],
+    [["-x", "x"], 0, "", "", { "x": "640" }],
+    [
+      ["-rwx", "w"],
+      1,
+      "",
+      "chmod: w: new permissions are ----w--w-, not ---------\n",
+      { "w": "22" }
+    ],
+    [["--", "-w", "w"], 0, "", "", { "w": "466" }],
+    [
+      ["-w", "-x", "w"],
+      1,
+      "",
+      "chmod: w: new permissions are r--rw-rw-, not r--r--r--\n",
+      { "w": "466" }
+    ],
+    [
+      ["-v", "-w", "w"],
+      1,
+      "mode of 'w' changed from 0666 (rw-rw-rw-) to 0466 (r--rw-rw-)\n",
+      "chmod: w: new permissions are r--rw-rw-, not r--r--r--\n",
+      { "w": "466" }
+    ],
+    [
+      ["-v", "--reference=file", "d", "x"],
+      0,
+      "mode of 'd' changed from 6755 (rwsr-sr-x) to 0644 (rw-r--r--)\nmode of 'x' changed from 0751 (rwxr-x--x) to 0644 (rw-r--r--)\n",
+      "",
+      { "d": "644", "x": "644" }
+    ],
+    [["--reference", "x", "f"], 0, "", "", { "f": "751" }],
+    [
+      ["--reference=missing", "x"],
+      1,
+      "",
+      "chmod: failed to get attributes of 'missing': No such file or directory\n",
+      {}
+    ],
+    [
+      ["-f", "--reference=broken", "f"],
+      1,
+      "",
+      "chmod: failed to get attributes of 'broken': No such file or directory\n",
+      {}
+    ],
+    [
+      ["-v", "+x", "f", "x", "f", "missing", "file", "broken"],
+      1,
+      "mode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\nmode of 'x' retained as 0751 (rwxr-x--x)\nmode of 'f' retained as 0755 (rwxr-xr-x)\n'missing' could not be accessed\nmode of 'file' retained as 0755 (rwxr-xr-x)\n'broken' could not be accessed\n",
+      "chmod: cannot access 'missing': No such file or directory\nchmod: cannot operate on dangling symlink 'broken'\n",
+      { "f": "755" }
+    ],
+    [
+      ["-cv", "u+x", "file", "file"],
+      0,
+      "mode of 'file' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)\nmode of 'file' retained as 0744 (rwxr--r--)\n",
+      "",
+      { "f": "744" }
+    ],
+    [
+      ["-vc", "u+x", "file", "file"],
+      0,
+      "mode of 'file' changed from 0644 (rw-r--r--) to 0744 (rwxr--r--)\n",
+      "",
+      { "f": "744" }
+    ],
+    [
+      ["--changes", "g-w", "f", "w"],
+      0,
+      "mode of 'w' changed from 0666 (rw-rw-rw-) to 0646 (rw-r--rw-)\n",
+      "",
+      { "w": "646" }
+    ],
+    [["-f", "+x", "missing", "f"], 1, "", "", { "f": "755" }],
+    [["--silent", "-v", "+x", "broken"], 1, "'broken' could not be accessed\n", "", {}],
+    [
+      ["-v", "755", "f/", "f/a", "loop"],
+      1,
+      "'f/' could not be accessed\n'f/a' could not be accessed\n'loop' could not be accessed\n",
+      "chmod: cannot access 'f/': Not a directory\nchmod: cannot access 'f/a': Not a directory\nchmod: cannot access 'loop': Too many levels of symbolic links\n",
+      {}
+    ],
+    [["-v", "755", "dir/"], 0, "mode of 'dir/' retained as 6755 (rwsr-sr-x)\n", "", {}],
+    [["-R", "a+X", "tree"], 0, "", "", {}],
+    [
+      ["--recursive", "o-r", "tree"],
+      0,
+      "",
+      "",
+      { "tree": "751", "tree/sub": "751", "tree/sub/a": "640", "tree/b": "751" }
+    ],
+    [
+      ["-Rv", "755", "dir"],
+      0,
+      "mode of 'dir' retained as 6755 (rwsr-sr-x)\nneither symbolic link 'dir/link' nor referent has been changed\n",
+      "",
+      {}
+    ],
+    [
+      ["-Rv", "+x", "file", "broken", "d"],
+      1,
+      "mode of 'file' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\n'broken' could not be accessed\nmode of 'd' retained as 6755 (rwsr-sr-x)\nneither symbolic link 'd/link' nor referent has been changed\n",
+      "chmod: cannot operate on dangling symlink 'broken'\n",
+      { "f": "755" }
+    ],
+    [
+      ["-vR", "-P", "700", "dir", "file"],
+      0,
+      "neither symbolic link 'dir' nor referent has been changed\nneither symbolic link 'file' nor referent has been changed\n",
+      "",
+      {}
+    ],
+    [
+      ["-v", "-h", "755", "file", "f", "broken"],
+      0,
+      "neither symbolic link 'file' nor referent has been changed\nmode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\nneither symbolic link 'broken' nor referent has been changed\n",
+      "",
+      { "f": "755" }
+    ],
+    [
+      ["-v", "755", "--", "-dash"],
+      0,
+      "mode of '-dash' changed from 0600 (rw-------) to 0755 (rwxr-xr-x)\n",
+      "",
+      { "-dash": "755" }
+    ],
+    [
+      ["-v", "755", "dir/link"],
+      0,
+      "mode of 'dir/link' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\n",
+      "",
+      { "f": "755" }
+    ],
+    [
+      ["-v", "755", "f", "f"],
+      0,
+      "mode of 'f' changed from 0644 (rw-r--r--) to 0755 (rwxr-xr-x)\nmode of 'f' retained as 0755 (rwxr-xr-x)\n",
+      "",
+      { "f": "755" }
+    ],
+    [[], 1, "", "chmod: missing operand\nTry 'chmod --help' for more information.\n", {}],
+    [
+      ["755"],
+      1,
+      "",
+      "chmod: missing operand after '755'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [["-w"], 1, "", "chmod: missing operand\nTry 'chmod --help' for more information.\n", {}],
+    [
+      ["--reference"],
+      1,
+      "",
+      "chmod: option '--reference' requires an argument\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["--reference=f"],
+      1,
+      "",
+      "chmod: missing operand\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["999", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '999'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["a=rrq", "f"],
+      1,
+      "",
+      "chmod: invalid mode: 'a=rrq'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["u+7", "f"],
+      1,
+      "",
+      "chmod: invalid mode: 'u+7'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["777,go-w", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '777,go-w'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["10000", "f"],
+      1,
+      "",
+      "chmod: invalid mode: '10000'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["u+,", "f"],
+      1,
+      "",
+      "chmod: invalid mode: 'u+,'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["xyz", "f"],
+      1,
+      "",
+      "chmod: invalid mode: 'xyz'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["--unknown", "f"],
+      1,
+      "",
+      "chmod: unrecognized option '--unknown'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["-z", "f"],
+      1,
+      "",
+      "chmod: invalid option -- 'z'\nTry 'chmod --help' for more information.\n",
+      {}
+    ],
+    [
+      ["-v", "+x", "", "not here", "can't"],
+      1,
+      "'' could not be accessed\n'not here' could not be accessed\n\"can't\" could not be accessed\n",
+      "chmod: cannot access '': No such file or directory\nchmod: cannot access 'not here': No such file or directory\nchmod: cannot access \"can't\": No such file or directory\n",
+      {}
+    ],
+    [["", "f"], 1, "", "chmod: invalid mode: ''\nTry 'chmod --help' for more information.\n", {}]
+  ]
+}

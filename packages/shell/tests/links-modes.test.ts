@@ -13,8 +13,8 @@
 
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { permString } from '../src/commands/_shared.ts';
 import { walk } from '../src/commands/_walk.ts';
-import { permString } from '../src/commands/ls.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
 
 const enc = new TextEncoder();

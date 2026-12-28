@@ -22,4 +22,5 @@ against live dash). Left:
 - `exec node -e` / `-v` in the process itself (now a child of it).
 - `sed` past `s`, `awk`, `tr`, `cut`: commands, refused by name or `not found`.
 - Execute bit: a file without it starts or is found on `PATH` (Linux: 126 / skipped).
+  With `chmod +x` available, scripts can now opt in and the shell can enforce exit 126.
 - The process name after `exec` (`ps`).
