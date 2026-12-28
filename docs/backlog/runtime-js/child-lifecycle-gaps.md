@@ -71,7 +71,9 @@ the child's `'exit'`. Worker `_signalEof()` calls `end()` before IPC delivers ex
 All three stdin observations see null/null, then exit sees 0/null (20/20).
 `spawn('node', ['ok.cjs'])` sees null/null only at `end()` (20/20).
 Node v24.16.0 calls no `end()` and shows 0/null at destruction, exit and stdin close
-for both (20/20 each). Recheck execaNode when [spawn accepts IPC on fd 3](spawn-ipc-stdio-slot.md).
+for both (20/20 each). With IPC enabled for spawn, execaNode 9.6.1 and 10.2.1 report
+exit 0 for an idle child and 7 after two messages, as Node does (Chromium Workbench
+and no-COI SDK, `execa.spec.ts`). Early stdin cleanup did not change those results.
 Separate case on both hosts (20/20): child closes fd 0, writes a ready byte and
 waits for IPC. Parent writes one byte on ready and signals the child in the write
 callback. EPIPE and stdin close see null/null before the child exits.

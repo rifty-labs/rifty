@@ -431,7 +431,7 @@ export class NodeProcess extends EventEmitter {
         this.connected = true;
         // A raw port never holds its Worker.
         if (this.#ipcSerialization === null) WorkerReference.dispose(this.#ipcReference);
-        this.#wireIpc(spec.stdio.ipc);
+        this.#wireIpc(spec.stdio.ipc, launch?.kind === 'eval' && launch.fromStdin === true);
         this.channel = childIpcChannel(this, this.#ipcReference);
       }
       if (spec.hostControl) this.#wireControl(spec.hostControl, true);
@@ -487,13 +487,14 @@ export class NodeProcess extends EventEmitter {
     this.#stdinPush(data);
   }
 
-  #wireIpc(port: MessagePort): void {
+  #wireIpc(port: MessagePort, fromStdin: boolean): void {
     this.#ipcPort = port;
     const tick = (run: () => void) => enqueueTick(run, [], this);
     const inbox = new NodeIpcInbox(this, tick, (message) =>
       this.emit('message', message, undefined),
     );
-    inbox.holdForProgram();
+    // Reading the program from fd 0 already runs the loop, including IPC reads.
+    if (!fromStdin) inbox.holdForProgram();
     this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
@@ -509,7 +510,8 @@ export class NodeProcess extends EventEmitter {
             : decodeNodeIpcMessage(frame.payload, serialization);
         inbox.message(payload);
       } else if (frame.kind === 'ipc:disconnect') {
-        inbox.peerDisconnected(() => this.#disconnectIpc());
+        if (fromStdin) this.#disconnectIpc();
+        else inbox.peerDisconnected(() => this.#disconnectIpc());
       } else {
         this.#receiveProcessControl(frame);
       }
