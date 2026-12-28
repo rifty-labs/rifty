@@ -1,1 +1,0 @@
-- `AsyncResource#asyncId()` and `EventEmitterAsyncResource#asyncId` are real: one growing number for each resource.

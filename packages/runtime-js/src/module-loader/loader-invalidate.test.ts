@@ -103,6 +103,63 @@ describe('ModuleLoader.invalidate(id?)', () => {
     expect([await read(''), await read('?a'), await read('?b#c')]).toEqual([2, 2, 2]);
   });
 
+  it.each([
+    ['mjs', 'export const a = 1;', 'export const a = 2, b = 3;'],
+    ['cjs', 'exports.a = 1;', 'exports.a = 2; exports.b = 3;'],
+  ])(
+    'a loaded `export *` hands on what a .%s file it leads to has after a reset',
+    async (ext, one, two) => {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        [`/child.${ext}`]: one,
+        '/mid.mjs': `export * from './child.${ext}';`,
+        '/parent.mjs': "export * from './mid.mjs';",
+        '/first.mjs': "export { a } from './parent.mjs';",
+        '/old.mjs': "export { a } from './parent.mjs';",
+        '/next.mjs': "import { a, b } from './parent.mjs'; export default [a, b];",
+      });
+      const loader = createModuleLoader(vfs);
+      expect((await loader.import('./first.mjs', '/entry.mjs')).a).toBe(1);
+
+      vfs.loadFixture({ [`/child.${ext}`]: two });
+      loader.invalidate(`/child.${ext}`);
+      await loader.import(`./child.${ext}`, '/entry.mjs');
+      expect((await loader.import('./old.mjs', '/entry.mjs')).a).toBe(2);
+      expect((await loader.import('./next.mjs', '/entry.mjs')).default).toEqual([2, 3]);
+    },
+  );
+
+  it('a loaded `export *` linked while the file it leads to is gone finds the names once it is back', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/child.mjs': 'export const a = 1;',
+      '/parent.mjs': "export * from './child.mjs';",
+      '/alone.mjs': "import './parent.mjs';",
+      '/next.mjs': "import * as all from './parent.mjs'; export default { ...all };",
+    });
+    const loader = createModuleLoader(vfs);
+    await loader.import('./parent.mjs', '/entry.mjs');
+    vfs.loadFixture({ '/child.mjs': 'export const a = 2, b = 3;' });
+    loader.invalidate('/child.mjs');
+    loader.require('./alone.mjs', '/entry.mjs');
+    await loader.import('./child.mjs', '/entry.mjs');
+    expect((await loader.import('./next.mjs', '/entry.mjs')).default).toEqual({ a: 2, b: 3 });
+  });
+
+  it('a loaded `export *` does not lead to what a refused require() had linked', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/child.mjs': 'export const a = await 1;',
+      '/parent.mjs': "export * from './child.mjs';",
+      '/next.mjs': "import './child.mjs'; export { a } from './parent.mjs';",
+    });
+    const loader = createModuleLoader(vfs);
+    await loader.import('./parent.mjs', '/entry.mjs');
+    loader.invalidate('/child.mjs');
+    expect(() => loader.require('./next.mjs', '/entry.mjs')).toThrow(/await/);
+    expect((await loader.import('./next.mjs', '/entry.mjs')).a).toBe(1);
+  });
+
   it('invalidate during a CommonJS load: that import keeps its run, the next one runs the file', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

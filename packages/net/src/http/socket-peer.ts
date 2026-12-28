@@ -88,6 +88,7 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
     tls,
     options,
     kRequest in options ? undefined : kind,
+    unread,
   );
   if (refusal) throw refusal;
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);

@@ -1,2 +1,0 @@
-- A page in the preview sees the address it has on localhost, not `/preview/<port>/…`: React Router, Vue Router, TanStack Router and `usePathname()` of Next find their routes, and Vite reloads a nested HTML page after its edit (ADR-0690).
-- **Breaking:** `webSocketBridgeClientScript()` takes `previewPort`, the program's port, in place of `previewPortFromPath`: the page's address no longer names it.

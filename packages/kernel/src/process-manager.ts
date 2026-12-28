@@ -180,7 +180,6 @@ export class ProcessManager {
       ...(options.remoteControl === undefined
         ? {}
         : { physicalRoute: options.remoteControl.context }),
-      remoteListening: false,
       command,
       hostOwned: options.hostOwned === true,
       cwd: initialCwd,
@@ -414,6 +413,13 @@ export class ProcessManager {
     record.catchSignal = undefined; // It holds the program; a parent's handle holds the record.
     this.signals.retired(record);
     const errors: unknown[] = [];
+    const { unlisten } = record;
+    record.unlisten = undefined; // Its listener may end this process again.
+    try {
+      unlisten?.();
+    } catch (error) {
+      errors.push(error);
+    }
     if (record.physicalRoute !== undefined) {
       try {
         this.retirePhysicalRoutes(record);
@@ -655,7 +661,6 @@ export class ProcessManager {
       remoteOwnerPid: ownerPid,
       ...(ownerRoute === undefined ? {} : { remoteOwnerRoute: ownerRoute }),
       hosted,
-      remoteListening: false,
       command,
       hostOwned: false,
       caughtSignals: 0,
@@ -762,7 +767,11 @@ export class ProcessManager {
       throw new Error(`process.listening: owner PID ${ownerPid} has no live worker route`);
     }
     route.emit('control:listening', { ...control, pid });
-    if (record !== undefined) record.remoteListening = control.ports.length > 0;
+    if (record !== undefined)
+      record.unlisten = control.ports.length
+        ? () =>
+            route.emit('control:listening', { pid, ports: [] } satisfies ProcessListeningControl)
+        : undefined;
   }
 
   [ROUTE_REMOTE_PEER_DEATH](
@@ -779,22 +788,7 @@ export class ProcessManager {
     if (owner?.controlKill === undefined) {
       throw new Error(`process.peer-death: owner PID ${ownerPid} has no live worker route`);
     }
-    const errors: unknown[] = [];
-    if (record?.remoteListening) {
-      try {
-        owner.emit('control:listening', { pid, ports: [] } satisfies ProcessListeningControl);
-      } catch (failure) {
-        errors.push(failure);
-      } finally {
-        record.remoteListening = false;
-      }
-    }
-    try {
-      record?.peerFail(error);
-    } catch (failure) {
-      errors.push(failure);
-    }
-    throwCollectedErrors(`Remote process PID ${String(pid)} peer-death failed`, errors);
+    record?.peerFail(error);
   }
 
   settleRemoteProcess(
@@ -807,19 +801,6 @@ export class ProcessManager {
     const record = this.table.get(pid);
     if (!record || !this.sameRoute(record, ownerPid, ownerRoute, true)) return;
     const errors: unknown[] = [];
-    if (record.remoteListening) {
-      const owner = this.physicalOwnerHandle(ownerPid, ownerRoute);
-      if (owner?.controlKill === undefined) {
-        errors.push(new Error(`process.settle: owner PID ${ownerPid} has no live worker route`));
-      } else {
-        try {
-          owner.emit('control:listening', { pid, ports: [] } satisfies ProcessListeningControl);
-        } catch (error) {
-          errors.push(error);
-        }
-      }
-      record.remoteListening = false;
-    }
     record.exitCode = code;
     record.signalCode = signal;
     record.terminationRequested = true;

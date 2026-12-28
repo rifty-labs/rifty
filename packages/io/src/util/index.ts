@@ -48,3 +48,4 @@ export {
 export * from './async-context.ts';
 export * from './async-context-domains.ts';
 export * from './async-context-end.ts';
+export { isIP, isIPv4, isIPv6 } from './ip-address.ts';
