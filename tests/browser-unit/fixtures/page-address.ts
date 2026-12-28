@@ -388,6 +388,8 @@ export async function proveLateAddresses(page: Page, url: string): Promise<void>
       "const link = Object.assign(document.createElement('a'), { href: '/wrong', target: '_blank' }); link.onclick = () => { link.href = '/late'; }; link.click()",
       'GET /late',
     ],
+    // The page's own address, as React writes it on the button of a server action.
+    ["form('<button formaction>b</button>').querySelector('button').click()", 'POST /a'],
     [
       "const sent = form('<button>b</button>'); sent.onsubmit = () => { sent.action = '/late'; }; sent.requestSubmit()",
       'POST /late',
@@ -550,6 +552,22 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
         ]),
       );
     await blank.close();
+  }
+
+  // A dialog's form goes nowhere. The program and the host live at one path here, as at `/`.
+  for (const [way, source] of [
+    ['a dialog closed by its form', '<form method="dialog"><button>b</button></form>'],
+    ['by a button', '<form method="post"><button formmethod="dialog">b</button></form>'],
+  ] as const) {
+    const program = await openFrame(page, `${url}${host.slice(1)}?${way}`, 'program');
+    await act(
+      program,
+      `document.body.insertAdjacentHTML('beforeend', '<dialog>${source}</dialog>'); const dialog = document.querySelector('dialog'); dialog.showModal(); dialog.querySelector('button').click()`,
+    );
+    await expect
+      .poll(() => program.evaluate(() => document.querySelector('dialog')?.open))
+      .toBe(false);
+    soft(await isHost(await openFrame(page, `${host}?${way}`, 'own')), way).toBe(true);
   }
 
   // One form of a blank window, while its answer is awaited.

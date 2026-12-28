@@ -1,7 +1,0 @@
-- no-COI: `sandbox.runtime` tells `{ type: 'ports', ports: [{ port, previewUrl }] }`, every port its programs have open, on each change; so `project.run('npm run dev')` has a preview. A second `startBin` no longer takes the first one's preview away (ADR-0706).
-- no-COI: `sandbox.fs`, `runtime.writeFile` and `project.fs` work while a project command runs (were: busy), so the page can edit what `npm run dev` serves. A host that relied on `flush()` being busy then, as the README's namespace recipe did, marks its commands in `isBusy` (ADR-0418).
-- no-COI, memory storage: a page's write is where it was made after a forced Stop or a restart, also when a program had changed a link or put a directory in a file's place since. It came back over another file, or the sandbox was lost (ADR-0418).
-- no-COI: `project.fs` follows links (was: `ELINK`); a readonly path stays readonly through one.
-- `sandbox.runtime.on`: a listener that causes the next event (`stopResident()`) no longer has the others hear them in the wrong order.
-- `sandbox.runtime.writeFile` that fails (a directory at the path) is told on `stderr`; it ended the program that ran as an error nobody handled.
-- no-COI: `startBin` and `restart()` resolve once the Service Worker knows the port: a `fetch` of `previewUrl` right after was at times 503 beside another preview (ADR-0706).

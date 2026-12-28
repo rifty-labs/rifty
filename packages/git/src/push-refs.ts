@@ -182,17 +182,39 @@ export async function pushRefs(
       ...(old === undefined ? {} : { old }),
     });
   }
-  const refs: PushedRef[] = [];
-  for (const ref of judged) {
-    try {
-      refs.push(
-        dryRun || ref.status === 'rejected' ? ref : await send(repo, input, ref, transport),
-      );
-    } catch (error) {
-      throw refs.length === 0 ? error : new PushStopped(refs, error);
+  const transmit = async () => {
+    // HTTP resolves moving names again after pre-push, but the report and tracking
+    // refs use the original ids. Check all names before the first send.
+    const changed = new Map<string, string>();
+    if (input.withPrePush) {
+      for (const ref of judged) {
+        if (!ref.src || ref.status === 'rejected' || ref.status === 'up-to-date') continue;
+        const prior = updates.get(ref.dst)!;
+        const now = await updateOf(repo, `${ref.src}:${ref.dst}`, there, {
+          force: prior.force,
+          transport,
+        });
+        if (now.oid === ref.oid) continue;
+        const again = await verdict(repo, now, ref.old);
+        if (again.status === 'rejected' || again.status === 'up-to-date') Object.assign(ref, again);
+        else changed.set(ref.dst, now.oid!);
+      }
     }
-  }
-  return refs;
+    const refs: PushedRef[] = [];
+    for (const ref of judged) {
+      try {
+        refs.push(
+          dryRun || ref.status === 'rejected'
+            ? ref
+            : await send(repo, input, ref, transport, changed.get(ref.dst)),
+        );
+      } catch (error) {
+        throw refs.length === 0 ? error : new PushStopped(refs, error);
+      }
+    }
+    return refs;
+  };
+  return input.withPrePush ? input.withPrePush(judged, transmit) : transmit();
 }
 
 /** isomorphic-git writes `refs/remotes/<remote>/…` whatever was pushed and wherever to. */
@@ -201,6 +223,7 @@ async function send(
   { url, remote, onMessage }: PushArgs,
   ref: PushedRef,
   transport: Transport,
+  changed?: string,
 ): Promise<PushedRef> {
   const { dst, src, oid, old, status } = ref;
   const branch = dst.startsWith('refs/heads/') ? dst.slice('refs/heads/'.length) : undefined;
@@ -223,7 +246,7 @@ async function send(
       url,
       remote: remote ?? 'origin',
       // What was judged: the branch may have moved since.
-      ref: oid ?? 'HEAD',
+      ref: changed ?? oid ?? 'HEAD',
       remoteRef: dst,
       force: true,
       // It reads the refs again: what came in between is not to be written over.
@@ -238,7 +261,8 @@ async function send(
     if (reason === undefined) throw error;
     return { ...ref, status: 'remote rejected', reason: withoutLogins(reason, [url]) };
   }
-  if (before !== undefined)
+  if (changed && tracks) await git.writeRef({ ...repo, ref: written, value: oid!, force: true });
+  else if (before !== undefined)
     await git.writeRef({ ...repo, ref: written, value: before, force: true });
   // Of a deleted branch it leaves the packed one.
   else if (!tracks || src === undefined) await git.deleteRef({ ...repo, ref: written });

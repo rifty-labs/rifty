@@ -13,6 +13,9 @@ nobody: error connect ECONNREFUSED, close true |
 client, flood: end, close false true null
 client, leave: end, close false 1 0
 client, crash: end, close false 1 1
+client, end, exit: end, close false 5 0
+client, end, tick, exit: end, close false 5 0
+client, end, crash: end, close false 0 1
 client, note: end, close false 100001 0
 client, last: end, close false 8000000 0
 client, reset: error read ECONNRESET, close true 0 0

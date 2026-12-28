@@ -1,9 +1,9 @@
 /**
  * Node's `node:module`: the `Module` function. One per loader generation, over that
  * loader's records (`module-loader/loader.ts` supplies the {@link ModuleBinding}); CJS
- * `module` objects inherit its `prototype`. `prototype.require` → `_load` →
- * `_resolveFilename` are callable defaults; the loader's own `require` never reads them,
- * so a patch changes only explicit calls (`backlog/runtime-js/node-module-builtin-module-class`).
+ * `module` objects inherit its `prototype`. `prototype.require` → `_load` → `_resolveFilename`
+ * → … are Node's, in the file `module-hooks.js` (ADR-0708). A file's `require` goes by them once
+ * one is replaced ({@link NodeModule.asked}); until then the loader's own short way gives the same.
  *
  * The registered builtin is the ambient one: `createRequire` delegates to the last
  * published loader (`__setCreateRequireImpl`), every other loader-bound member throws.
@@ -54,12 +54,10 @@ export interface ModuleBinding {
   /** `Module._extensions` (`require.extensions`); absent outside a loader. */
   readonly extensions?: object;
   createRequire(from: string): RequireFn;
+  /** Node's loading members, from their file (`hooked-loading.ts`): a call reads it. */
+  loading(): LoadingMembers;
   /** Holds Node's `requireDepth`. */
   readonly stats?: { depth: number };
-  /** `_resolveFilename` past the builtin check. */
-  resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
-  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
-  load(filename: string, parent: ModuleInstance | undefined, isMain?: boolean): unknown;
   /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
   importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
@@ -67,21 +65,51 @@ export interface ModuleBinding {
   syncBuiltinESMExports(): void;
   /** `module.registerHooks()`'s chains. */
   registerHooks(hooks: unknown): object;
-  /** `_load` while hooks are registered: `locate` names a request's file. */
-  readonly hooked?: {
-    readonly active: boolean;
-    load(
-      request: string,
-      parent: ModuleInstance | undefined,
-      isMain: boolean,
-      locate: (request: string) => string,
-    ): unknown;
-  };
+}
+
+/** `Module._load`, `_resolveFilename`, `_findPath`, `_resolveLookupPaths`, `prototype.load`. */
+export interface LoadingMembers {
+  _load(
+    request: string,
+    parent?: ModuleInstance | null,
+    isMain?: boolean,
+    options?: unknown,
+  ): unknown;
+  _resolveFilename(
+    request: string,
+    parent?: ModuleInstance | null,
+    isMain?: boolean,
+    options?: unknown,
+  ): string;
+  _findPath(
+    request: string,
+    paths: readonly string[] | null,
+    isMain?: boolean,
+    conditions?: Iterable<string>,
+  ): string | false;
+  _resolveLookupPaths(request: string, parent?: ModuleInstance | null): string[] | null;
+  load(this: ModuleInstance, filename: string): void;
+}
+
+/** What {@link LoadingMembers} and the loader read of `Module`: a program may have replaced any. */
+export interface ModuleTables extends Omit<LoadingMembers, 'load'> {
+  _cache: Record<string, ModuleInstance>;
+  _pathCache: Record<string, string>;
+  _extensions: Record<string, (module: ModuleInstance, filename: string) => void>;
+  _nodeModulePaths(from: string): string[];
+  runMain(main?: string): void;
+  _preloadModules(requests: unknown): void;
 }
 
 export interface NodeModule {
   // biome-ignore lint/complexity/noBannedTypes: Node's Module is a constructor with statics.
-  readonly Module: Function & { prototype: object } & Record<string, unknown>;
+  readonly Module: Function & { prototype: object } & Record<string, unknown> & ModuleTables;
+  /** Whether loading for `parent` (none: the process's main) meets a replaced member. */
+  asked(parent?: ModuleInstance): boolean;
+  /** Node's `patched`: something was written to `Module.wrapper` or `Module.wrap`. */
+  readonly patched: boolean;
+  /** Starts the main program by the `Module.runMain` a preload put in place; false: none did. */
+  runMain(main: string): boolean;
 }
 
 /**
@@ -157,19 +185,11 @@ const builtinModulesView = (): string[] =>
     },
   });
 
-const WRAPPER = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
-const wrapper = new Proxy(WRAPPER, {
-  set: () => notHonoured('module.wrapper'),
-  defineProperty: () => notHonoured('module.wrapper'),
-  deleteProperty: () => notHonoured('module.wrapper'),
-});
-function wrap(script: string): string {
-  return WRAPPER[0] + script + WRAPPER[1];
-}
-
-function notHonoured(name: string): never {
-  throw new NotImplementedError(name, 'rifty compiles CommonJS with its own fixed wrapper');
-}
+/** Node's own halves. */
+export const WRAPPER = [
+  '(function (exports, require, module, __filename, __dirname) { ',
+  '\n});',
+] as const;
 
 const reflectApply = Reflect.apply;
 const arrayPush = Array.prototype.push;
@@ -225,75 +245,50 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     const { stats } = binding;
     if (stats) stats.depth++;
     try {
-      return (M._load as typeof loadDefault)(id, this, false);
+      return M._load(id, this, false, undefined);
     } finally {
       if (stats) stats.depth--;
     }
   };
-  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
-  const loadDefault = function (
-    request: string,
-    parent: ModuleInstance | undefined,
-    isMain: boolean,
-  ): unknown {
-    const builtin = typeof request === 'string' && request.startsWith('node:');
-    if (!builtin && (M._cache !== binding.cache || M._extensions !== binding.extensions)) {
-      throw new NotImplementedError(
-        M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
-        'a replaced Module table is not read by the rifty loader',
-      );
-    }
-    if (binding.hooked?.active) {
-      return binding.hooked.load(request, parent, isMain, (name) =>
-        (M._resolveFilename as typeof resolveDefault)(name, parent, isMain, undefined),
-      );
-    }
-    // Node loads a `node:` request without `_resolveFilename`.
-    if (builtin) return binding.load(request, parent);
-    // Node passes `options` too (`undefined`).
-    const filename = (M._resolveFilename as typeof resolveDefault)(
-      request,
-      parent,
-      isMain,
-      undefined,
-    );
-    // Only a patched peer answers these here; Node reads them as a path.
-    if (typeof filename !== 'string' || filename.startsWith('node:')) {
-      throw new NotImplementedError(
-        'module._resolveFilename',
-        'a patched _resolveFilename answered a non-string or node: filename',
-      );
-    }
-    return binding.load(filename, parent, isMain);
-  };
-  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
-  const resolveDefault = function (
-    request: string,
-    parent?: ModuleInstance,
-    _isMain?: boolean,
-    options?: unknown,
-  ): string {
-    validators.validateString(request, 'request');
-    if (isLoaderBuiltin(request)) return request;
-    return binding.resolveFilename(request, parent, options);
-  };
+  /** Node's own, `length` included. */
+  const late = <K extends keyof LoadingMembers>(name: K, length: number): LoadingMembers[K] =>
+    Object.defineProperty(
+      function (this: unknown, ...args: unknown[]) {
+        return reflectApply(binding.loading()[name], this, args);
+      },
+      'length',
+      { __proto__: null, value: length } as PropertyDescriptor,
+    ) as LoadingMembers[K];
+  const _load = late('_load', 3);
+  const _resolveFilename = late('_resolveFilename', 4);
+  const _findPath = late('_findPath', 3);
+  const _resolveLookupPaths = late('_resolveLookupPaths', 2);
+  const load = late('load', 1);
 
   // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const preloadModules = function (requests: unknown): void {
     if (!Array.isArray(requests)) return;
     const Module = M as unknown as new (id: string, parent: null) => ModuleInstance;
+    isPreloading = true;
     const parent = new Module('internal/preload', null);
-    parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)('.');
+    parent.paths = M._nodeModulePaths('.');
     for (const request of requests) parent.require(request);
+    isPreloading = false;
+    mainRunner = M.runMain;
   };
+  let isPreloading = false;
 
+  proto.load = load;
   proto.require = requireDefault;
   proto._compile = binding.compile;
   // Node's are anonymous (`Module._load = function (…)`).
   for (const fn of [
+    load,
     requireDefault,
-    loadDefault,
-    resolveDefault,
+    _load,
+    _resolveFilename,
+    _findPath,
+    _resolveLookupPaths,
     preloadModules,
     binding.compile,
     nodeModulePaths,
@@ -301,6 +296,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     Object.defineProperty(fn, 'name', { __proto__: null, value: '' } as PropertyDescriptor);
   // Null-prototype descriptors: a `value` left on Object.prototype is not read (no-coi-process-state).
   Object.defineProperties(proto, {
+    isPreloading: { __proto__: null, get: () => isPreloading } as PropertyDescriptor,
     constructor: { __proto__: null, get: () => M, configurable: false } as PropertyDescriptor,
     parent: {
       __proto__: null,
@@ -316,13 +312,29 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     } as PropertyDescriptor,
   });
 
+  const runMain = function executeUserEntryPoint(
+    main: string = globalThis.process.argv[1] as string,
+  ) {
+    if (binding.importMain?.(pathModule.resolve(main))) return;
+    M._load(main, null, true, undefined);
+  };
+  // Node takes it behind the `-r` preloads, ahead of the `--import` modules.
+  let mainRunner: ModuleTables['runMain'] = runMain;
   // Node 24.16.0's own-key order, less the members rifty does not implement.
   Object.assign(M, {
-    ...(binding.cache && { _cache: binding.cache, _extensions: binding.extensions }),
+    ...(binding.cache && {
+      _cache: binding.cache,
+      _pathCache: Object.create(null),
+      _extensions: binding.extensions,
+    }),
+    // rifty searches none (backlog cjs-node-path).
+    globalPaths: [],
     isBuiltin,
+    _findPath,
     _nodeModulePaths: nodeModulePaths,
-    _load: loadDefault,
-    _resolveFilename: resolveDefault,
+    _resolveLookupPaths,
+    _load,
+    _resolveFilename,
     // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
     createRequire: function (from: string | URL): RequireFn {
       return binding.createRequire(createRequirePath(from));
@@ -338,10 +350,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       return binding.registerHooks(hooks);
     },
     builtinModules: builtinModulesView(),
-    runMain: function executeUserEntryPoint(main: string = globalThis.process.argv[1] as string) {
-      if (binding.importMain?.(pathModule.resolve(main))) return;
-      (M._load as typeof loadDefault)(main, undefined, true);
-    },
+    runMain,
     register,
     constants,
     enableCompileCache,
@@ -353,19 +362,56 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     getSourceMapsSupport,
     setSourceMapsSupport,
   });
+  // Node: any write to either, once, and every later module is compiled from `Module.wrap(text)`.
+  let patched = false;
+  const written =
+    <A extends unknown[], R>(write: (...args: A) => R) =>
+    (...args: A): R => {
+      patched = true;
+      return write(...args);
+    };
+  let wrapper: unknown = new Proxy([...WRAPPER], {
+    set: written(Reflect.set),
+    defineProperty: written(Reflect.defineProperty),
+  });
+  const own = M as unknown as { wrap(script: string): unknown; readonly wrapper: string[] };
+  let wrap: unknown = (script: string) => own.wrapper[0] + script + own.wrapper[1];
   Object.defineProperties(M, {
     wrap: {
       __proto__: null,
       get: () => wrap,
-      set: () => notHonoured('module.wrap'),
+      set: written((value) => {
+        wrap = value;
+      }),
     } as PropertyDescriptor,
     wrapper: {
       __proto__: null,
       get: () => wrapper,
-      set: () => notHonoured('module.wrapper'),
+      set: written((value) => {
+        wrapper = value;
+      }),
     } as PropertyDescriptor,
   });
-  return { Module: M };
+  return {
+    Module: M,
+    get patched() {
+      return patched;
+    },
+    asked: (parent) =>
+      M._load !== _load ||
+      M._resolveFilename !== _resolveFilename ||
+      M._nodeModulePaths !== nodeModulePaths ||
+      M._findPath !== _findPath ||
+      M._resolveLookupPaths !== _resolveLookupPaths ||
+      (parent !== undefined && parent.require !== requireDefault) ||
+      (M.prototype as typeof proto).load !== load ||
+      (M.prototype as typeof proto)._compile !== binding.compile,
+    runMain(main) {
+      if (mainRunner === runMain) return false;
+      reflectApply(mainRunner, M, [main]);
+      return true;
+    },
+  };
 }
 
 function noLoader(): never {
@@ -379,8 +425,7 @@ const ambient = createNodeModule({
     if (!impl) throw new NotImplementedError('module.createRequire', NO_LOADER);
     return impl(from) as RequireFn;
   },
-  resolveFilename: noLoader,
-  load: noLoader,
+  loading: noLoader,
   compile: function (this: ModuleInstance, _content: string, _filename: string, _format?: unknown) {
     return noLoader();
   },

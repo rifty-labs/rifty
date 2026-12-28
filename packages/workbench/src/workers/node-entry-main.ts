@@ -64,14 +64,8 @@ import {
   createShellChildCommands,
 } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
-import {
-  NPM_ANALYSIS,
-  NPM_INSTALL,
-  NPM_MOUNT,
-  NPM_ROOT,
-  isNpmEntry,
-  npmCommands,
-} from '../glue/npm-entry.ts';
+import { npmCommands } from '../glue/npm-commands.ts';
+import { NPM_ANALYSIS, NPM_INSTALL, NPM_MOUNT, NPM_ROOT, isNpmEntry } from '../glue/npm-entry.ts';
 import { processTable } from '../glue/shell-processes.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { sqliteCall } from '../glue/sqlite-owner.ts';

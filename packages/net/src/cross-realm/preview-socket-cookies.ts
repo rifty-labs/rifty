@@ -16,8 +16,9 @@ export function passSockets(port: number, cookies: PreviewCookies): () => void {
     // A program's says so itself; the global `WebSocket` of a program has no headers.
     const ofPage = !frame.passed;
     const socket = handshakes.get(cid);
-    // One it has not heard the `open` of is about to come again.
-    if (type === 'probe' && ofPage && socket) channel.postMessage({ ...frame, passed: true });
+    // Of one it does not know, it asks for the `open` again: a debugger's pause loses messages.
+    if (type === 'probe' && ofPage)
+      channel.postMessage(socket ? { ...frame, passed: true } : { type: 'host', cid });
     else if (type === 'open' && ofPage && !socket && headers && url) {
       const { hostname, pathname } = new URL(url);
       // 127.0.0.1 is another host: it has none of these.

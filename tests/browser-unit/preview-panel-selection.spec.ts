@@ -83,5 +83,44 @@ test.describe('PreviewPanel selection reconcile (component effect)', () => {
     // A third server (:4173) appears — new-port auto-select must NOT displace it.
     await publish(page, [DEV, PREVIEW, NODE]);
     await expect(switcher).toHaveValue('3000');
+
+    // The picked one closes: the newest of those left.
+    await publish(page, [DEV, PREVIEW]);
+    await expect(switcher).toHaveValue('4173');
+  });
+
+  test('forgets the picked port once it closes, though the panel would show another anyway', async ({
+    page,
+  }) => {
+    const switcher = page.locator('.rf-preview__switcher');
+    await publish(page, [NODE]);
+    await publish(page, [DEV, NODE]);
+    await switcher.selectOption('3000');
+    await publish(page, [DEV]);
+    await expect(switcher).toHaveValue('5174');
+    await publish(page, [DEV, NODE]);
+    await expect(switcher).toHaveValue('3000'); // The newest again, not the picked one.
+    await publish(page, [DEV, PREVIEW, NODE]);
+    await expect(switcher).toHaveValue('4173');
+  });
+
+  test('goes to the newest port left when the shown one closes', async ({ page }) => {
+    const switcher = page.locator('.rf-preview__switcher');
+    const node = (port: number): HarnessEntry => ({
+      port,
+      url: `/preview/${port}/`,
+      label: `node :${port}`,
+      source: 'node',
+    });
+    // Opened in the order 6300, 4300, 5300; the registry lists a process's ports by number.
+    for (const [ports, shown] of [
+      [[6300], '6300'],
+      [[4300, 6300], '4300'],
+      [[4300, 5300, 6300], '5300'],
+      [[4300, 6300], '4300'],
+    ] as const) {
+      await publish(page, ports.map(node));
+      await expect(switcher).toHaveValue(shown);
+    }
   });
 });

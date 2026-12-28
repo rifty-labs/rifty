@@ -1,1 +1,0 @@
-- The WebSocket bridge's page script ships without comments and long local names: 9 KB instead of 17.6 in each preview page.

@@ -26,6 +26,7 @@ const c: ParityCase = {
         busy();
       },
       'end() three turns away': (q, s) => { s.writeHead(200, sized); s.write('ok'); turns(3, () => s.end()); },
+      'end() four turns away': (q, s) => { s.writeHead(200, sized); s.write('ok'); turns(4, () => s.end()); },
       'end() ten turns away': (q, s) => { s.writeHead(200, sized); s.write('ok'); turns(10, () => s.end()); },
       'a file': (q, s) => { s.writeHead(200, sized); createReadStream('two').pipe(s); },
       'a file, the thread busy': (q, s) => {

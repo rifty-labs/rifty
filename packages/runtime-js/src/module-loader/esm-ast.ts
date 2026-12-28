@@ -30,7 +30,6 @@ import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 export type {
   LinkedExports,
   LinkedImportBinding,
-  LinkedImportRequirement,
   LinkedLocalExport,
   LinkedNamedReexport,
   LinkedNamespaceReexport,
@@ -74,7 +73,6 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
     dynamicImport: names.unique('__import'),
     importStatic: names.unique('__importStatic'),
     slots: names.unique('__slots'),
-    rebuildExports: names.unique('__rebuildExports'),
     importMeta: names.unique('import_meta'),
     importMetaUrl: names.unique('__importMetaUrl'),
     metaDirname: names.unique('__metaDirname'),

@@ -11,5 +11,6 @@ left: 0 null 0 null
 killed: error read ECONNRESET, close true | 
 the next process had 0 0
 its own client: end, close | b
+reset before it was let in: error write ECONNRESET close
 a request: 200 hi
 it had 1
