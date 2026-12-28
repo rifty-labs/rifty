@@ -92,13 +92,11 @@ export function reverse(name: string, callback: Answer): void {
   askPool(forItsProcess(() => callback(unanswered(name))));
 }
 
-/** Each record type `dns.resolve` takes, by the end of its own function's name. */
-const RECORDS: Record<string, string> = Object.assign(Object.create(null), { A: '4', AAAA: '6' });
-for (const type of 'Any Caa Cname Mx Naptr Ns Ptr Soa Srv Tlsa Txt'.split(' '))
-  RECORDS[type.toUpperCase()] = type;
+/** What `dns.resolve` takes as `rrtype`. */
+const RECORDS = /^(?:A|AAAA|ANY|CAA|CNAME|MX|NAPTR|NS|PTR|SOA|SRV|TLSA|TXT)$/;
 function checkRecord(type: unknown): void {
   validateString(type, 'rrtype');
-  if (!RECORDS[type as string]) throw new codes.ERR_INVALID_ARG_VALUE('rrtype', type);
+  if (!RECORDS.test(type as string)) throw new codes.ERR_INVALID_ARG_VALUE('rrtype', type);
 }
 const unresolved = (of: string, name: unknown): Error =>
   new NotImplementedError(`dns.resolve${of}('${name}')`, 'no DNS server can be asked');
