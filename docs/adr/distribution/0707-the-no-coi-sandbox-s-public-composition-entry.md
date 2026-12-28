@@ -29,13 +29,18 @@ Constraints found:
 
 ## Decision
 
+Nothing below is on main at this ADR's date but the proof (Consequences): §1's ids, list and checks
+are PR #1877's (ADR-0622, 2026-12-28 row), without the ready message's list; names, page, set and
+reports are later PRs' (map item 7).
+
 1. **Shape (A).** One subpath per part; nothing a composition can leave out shares a module with
    anything else; owner-stage parts never in a Node-stage part's module. The host writes the
    stages: worker entry (children load it too, so it imports no stage), owner, program, child. One
    declared list (`capabilities`) on the owner; every part carries its id. Checked before ready
-   (requires: `net→fetch`, `fetch→web-streams`, `git→shell`; owner parts against the list) and at
-   landing (program and child: each id composed or listed absent, else every program fails naming
-   it). The ready message carries the list to the page. No bundler plugin, no runtime flag.
+   (requires: `net→fetch`, `fetch→web-streams`, `git→shell`, and `shell→git` until the shell
+   composes without git; owner parts against the list) and at landing (program and child: each id
+   that has a part in that realm composed or listed absent, else every program fails naming it).
+   The ready message carries the list to the page. No bundler plugin, no runtime flag.
 2. **Names** (user, 2026-12-28): the entry is `@riftydev/sdk/no-coi/*`; capability ids stay
    `child-process`, `worker-threads`, `readline`, `web-streams`, `vm`, `wasi`, `zlib`, `net`,
    `fetch`, `shell`, `git`, `npm-install`, `native-twins`, `opfs`; the set is `frontend-build`.
@@ -59,10 +64,13 @@ Constraints found:
    (`startNoCoiWorker`), `no-coi/owner` (`startNoCoiOwner`), `no-coi/program` (`noCoiProgram`),
    `no-coi/child` (`noCoiChild`), `no-coi/absent` (every absence: io's, shell's exec without sh,
    native twins' child hook), one per Node-stage capability (`no-coi/child-process`, …,
-   `no-coi/git`), owner parts `no-coi/opfs`, `no-coi/npm-install`, `no-coi/project-command`,
-   `no-coi/native-twins`, `no-coi/native-twins-absent`, page part `no-coi/preview`, SW
+   `no-coi/git`), native twins' child hook `no-coi/native-twins-child`, owner parts
+   `no-coi/opfs`, `no-coi/npm-install`, `no-coi/project-command`, `no-coi/native-twins`, `no-coi/native-twins-absent`, page part `no-coi/preview`, SW
    `no-coi/sw` (lifecycle) with parts `no-coi/sw-sync-fs`, `no-coi/sw-preview`. sdk files only
    re-export; each part is its own tsup entry in workbench / shell / runtime-js / service-worker.
+   The entries a host imports bare (`frontend-build-worker`, `frontend-build-sw`) are listed in
+   `sideEffects`, in the sdk (`false` today) and in the package behind them: else Vite and esbuild
+   drop the import and emit an empty worker or service worker.
 5. **Page** (user, 2026-12-28): `createNoCoiSandbox` takes the page's part (`preview`, net's); root
    `createSandbox` does not change.
 6. **Reports** (user, 2026-12-28): the existing Node-feature rows turn `throwing` where their
@@ -87,20 +95,22 @@ Constraints found:
 ## Consequences
 
 - Stock rewritten over A (a separate re-export layer, as stock would import public parts): same
-  files at every stage, start −30 B, runner ±0, child −17 B. Ids and checks predicted +0.3–0.5 KB
-  start, +0.1 KB program and child, no file (by ADR-0622's +0.65 KB refusal table). No new
-  request, `import()` or await.
+  files at every stage, start −30 B, runner ±0, child −17 B. Ids and checks: predicted +0.3–0.5 KB
+  start, +0.1 KB program and child, no file; read on #1877's branch (its ADR-0622 row): start
+  +1085 B, until built +2039 B, child +196 B, no file. No new request, `import()` or await.
 - Proof first: `tests/integration/packed/no-coi-frontend-build.spec.ts`, run by the `packed` step
   over `tests/integration/fixtures/no-coi-frontend-build-consumer` (Vite, packed tarballs, no
   COOP/COEP): compose, apply the published producer's snapshot of the scenario's project (the
   bench's, its lock's registry vendored), write its files, `runBin vite build`, `dist/` byte-equal
   to Node's, `install` refused naming 'npm-install'. Committed red, `test.fail()` set only when the
-  host build cannot resolve `@riftydev/sdk/no-coi/*`; the PR publishing the ready set removes it.
+  host build cannot resolve one of §3's three names, or when every step passed (then the lane reds);
+  the PR publishing the ready set removes both marks.
 - sdk gains a `@riftydev/workbench` dependency (rifty is workbench's upper tier); a stock no-COI
   host already installs it.
 - shell's own `./exec-commands` entry: a host loading shell's `dist` unbundled gets 2 more files at
-  `child-commands`' stage (constraint 2; zlib's precedent, the manager's to accept); bundled, same.
-- Weak spots, as told the user: about 20 new sdk subpaths (§3–4 name 28); "twins" is jargon to an embedder; any
+  `child-commands`' stage (constraint 2; zlib's precedent, the manager's to accept); bundled, same
+  (predicted).
+- Weak spots, as told the user: about 20 new sdk subpaths (§3–4 name 29); "twins" is jargon to an embedder; any
   other composition means writing four files; a host with `reportCompressedSize: false` pays zlib
   for nothing; a reload re-applies the snapshot; two page functions for one boot; "is net composed"
   means knowing which rows net backs. A drift between stage files is caught at Worker start or the

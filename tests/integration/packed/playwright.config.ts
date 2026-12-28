@@ -9,7 +9,6 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 600_000,
   reporter: 'list',
   use: { ...devices['Desktop Chrome'], headless: true },
 });

@@ -51,9 +51,13 @@ bundler, OPFS, the install route. The scenario's project, composition, packages 
 this note: `tests/integration/packed/no-coi-frontend-build.spec.ts` builds the bench's project
 (`tools/perf/no-coi-build/project`: React, TypeScript, `@gravity-ui/uikit`, Vite 7.3.6; its lock vendored in
 `registry/no-coi-build`, Node's `dist` recorded against the same registry, `frontend-build-bench-node-dist.mts`),
-`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707). Its three import
-lines pointed at the set's fixtures from sources (throwaway, PR #1874): passes, `dist/` byte-equal. Stock on the
-bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (a commit of #1706, in main; its later code emits the same bytes), both routes, memory
+`test.fail`, red because the host's Vite build cannot resolve `@riftydev/sdk/no-coi/*` (ADR-0707); the snapshot, made
+by the packed producer from that registry, is made before that build, so it holds in CI. Throwaway (PR #1874, run
+twice, by its author and its reviewer): the worker and the service worker imported from the set's fixtures, sources,
+and the page on the packed root `createSandbox` with `requireCrossOriginIsolation: false`: every step passes, `dist/`
+byte-equal. Not shown by it: `createNoCoiSandbox`, a published worker entry and service worker, their code from
+`dist`. Stock on the bench's project: `pnpm bench:no-coi-build run --runs 0` on dc553468d0 (a commit of #1706, in main;
+its later code emits the same bytes), both routes, memory
 and OPFS, built, `dist/` byte-equal to Node's, npm requests 0 / 167 (ADR-0622 2026-12-26); 1d68cb235's producer
 refusal no longer stops it.
 I2 — false. Owner rows of the set spec (I1's row, its steps): the owner requests no file of net, shell, OPFS storage,
@@ -101,8 +105,8 @@ False: no no-COI toolchain sandbox composes without child processes or threads; 
 without them, on a page without COOP/COEP, runs and throws by name on use of the module (`builtin-lists-proof.mjs`
 › `provePackedBuiltinLists`, PR #887, absences PR #936; unit rows `packages/runtime-js/src/builtins/groups/absent.test.ts`);
 the child-process way in on a composition without them has no row; no composition has a shell without git, and no source
-under `packages/*/src` names a 'git' capability. "No read yields a value Node would not give": rows for the members
-those specs read; the whole read surface unchecked.
+under `packages/*/src` names a 'git' capability (PR #1877 adds the id). "No read yields a value Node would not
+give": rows for the members those specs read; the whole read surface unchecked.
 I6 — false. `tools/checks/client-bundle-budget.mjs` caps stock artifacts (main, sw, generic, the toolchain start
 set and start set + runner), packed, in CI; no set row, no bytes fetched until built. No row on main prints the set's
 bytes (the set spec and `no-coi-set-artifacts.test.ts` list source paths; the bench measures stock). Last absolute
@@ -202,7 +206,8 @@ evidence)
 6. agent — the rejected cheaper route (load on first use, Challenge 1) had no `rejected route` line. Added
    (Decisions).
 7. agent — I1 called dc553468d0 #1706's head (it is e5977173ca). Fixed above.
-8. agent — "about 20 new subpaths" told the user; ADR-0707 §3–4 names 28. Noted beside the weak spot and in ADR-0707.
+8. agent — "about 20 new subpaths" told the user; ADR-0707 §3–4 named 28 (29 since PR #1874's review). Noted beside
+   the weak spot and in ADR-0707.
 
 ## Decisions
 
@@ -251,7 +256,7 @@ evidence)
 - The public composition entry lives at `@riftydev/sdk/no-coi/*`; capability ids stay as they are
   (`child-process`, `worker-threads`, `readline`, `web-streams`, `vm`, `wasi`, `zlib`, `net`, `fetch`, `shell`,
   `git`, `npm-install`, `native-twins`, `opfs`); the set is `frontend-build` (ADR-0707). Weak spots: about 20 new
-  subpaths in the SDK (ADR-0707 names 28); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
+  subpaths in the SDK (ADR-0707 names 29); "twins" is jargon to an embedder (user, 2026-12-28: «ок по всему»).
 - The ready set: one published worker entry the host imports in one line, as for stock, plus the building blocks
   for any other composition; zlib in by default; storage memory by default. Weak spots: any other composition means
   writing four files; a host with `reportCompressedSize: false` pays zlib for nothing; a reload re-applies the

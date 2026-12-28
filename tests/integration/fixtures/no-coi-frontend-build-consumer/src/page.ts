@@ -27,9 +27,11 @@ async function readTree(
     if (entry.isDirectory)
       await readTree(sandbox, `${dir}/${entry.name}`, `${prefix}${entry.name}/`, out);
     else
-      out[`${prefix}${entry.name}`] = (
-        await sandbox.fs.readFile(`${dir}/${entry.name}`)
-      ).toBase64();
+      out[`${prefix}${entry.name}`] = btoa(
+        Array.from(await sandbox.fs.readFile(`${dir}/${entry.name}`), (byte) =>
+          String.fromCharCode(byte),
+        ).join(''),
+      );
   }
 }
 
@@ -48,7 +50,10 @@ Object.assign(globalThis, {
     for (const [path, base64] of Object.entries(input.files)) {
       const at = `${cwd}/${path}`;
       await sandbox.fs.mkdir(at.slice(0, at.lastIndexOf('/')), { recursive: true });
-      await sandbox.fs.writeFile(at, Uint8Array.fromBase64(base64));
+      await sandbox.fs.writeFile(
+        at,
+        Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)),
+      );
     }
     const { exitCode } = await sandbox.toolchain.runBin({
       cwd,

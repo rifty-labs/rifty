@@ -112,5 +112,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (project === undefined) throw new Error(`unknown project ${name}`);
   const produce =
     producer === undefined ? undefined : (await import(producer)).produceDependencySnapshot;
+  if (producer !== undefined && typeof produce !== 'function')
+    throw new Error(`${producer} exports no produceDependencySnapshot`);
   console.log(JSON.stringify(await bake(out, project, produce)));
 }

@@ -7,7 +7,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   build: {
     target: 'esnext',
-    // Vite's preload helper reads `document`; the Worker's `import()`s must stay plain.
+    // No preload dependencies: with them Vite's helper reads `document`, absent in the Worker.
     modulePreload: false,
     rollupOptions: {
       input: { page: 'index.html', worker: 'src/worker.ts', sw: 'src/sw.ts' },

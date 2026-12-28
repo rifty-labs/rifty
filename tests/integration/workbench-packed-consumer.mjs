@@ -1338,12 +1338,13 @@ async function proveJourney(consumerRoot, firstPartyCount, externalCount) {
 }
 
 // The goal's scenario on the public composition, a Playwright spec over this consumer (ADR-0707):
-// its own verdict, printed whole (an expected failure passes, so its log is the evidence).
+// its own verdict, printed whole (an expected failure passes, so its log is the evidence). Past the
+// spec's own 300 s: a hang prints its log inside the CI step's 28 min.
 async function proveFrontendBuild(consumerRoot) {
   const { stdout } = await run(
     'pnpm',
     ['exec', 'playwright', 'test', '-c', 'tests/integration/packed/playwright.config.ts'],
-    { timeoutMs: 900_000, env: { RIFTY_FRONTEND_BUILD_CONSUMER: consumerRoot } },
+    { timeoutMs: 360_000, env: { RIFTY_FRONTEND_BUILD_CONSUMER: consumerRoot } },
   );
   console.log(stdout);
   console.log('Packed frontend-build consumer spec ran');

@@ -20,11 +20,13 @@ import { benchFiles, benchInputs } from '../../no-coi/fixtures/frontend-build-pr
  * (`frontend-build-bench-node-dist.mts`, the same registry).
  *
  * Expected to fail (`test.fail`) until the set is published: today the host's build cannot resolve
- * `@riftydev/sdk/no-coi/*`. Playwright passes the inversion on any failure, so the mark is set only on
- * that one (`UNPUBLISHED`): any other failure, or a pass, reds the lane. The PR that publishes the
- * ready set (map item 7, design row 6) removes the mark. Each step logs what it saw.
+ * its three `@riftydev/sdk/no-coi/*` names. Playwright passes the inversion on any failure, so the
+ * mark is set only on that one (`UNPUBLISHED`), after the snapshot is made: any other failure reds the
+ * lane, and so does a pass (the mark at the end). The PR that publishes the ready set (map item 7,
+ * design row 6) removes both marks and `UNPUBLISHED`. Each step logs what it saw.
  */
-const UNPUBLISHED = /Missing "\.\/no-coi\/[^"]+" specifier in "@riftydev\/sdk" package/u;
+const UNPUBLISHED =
+  /Missing "\.\/no-coi\/(?:page|frontend-build-worker|frontend-build-sw)" specifier in "@riftydev\/sdk" package/u;
 const consumer = process.env.RIFTY_FRONTEND_BUILD_CONSUMER;
 if (consumer === undefined) {
   throw new Error(
@@ -92,20 +94,14 @@ test.afterEach(() => {
 test('the frontend-build set from published packages, bundled by the page, builds the scenario React project from its snapshot as Node does', async ({
   page,
 }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(300_000);
   expect(node.inputs, 'inputs changed: re-run frontend-build-bench-node-dist.mts').toEqual(
     benchInputs(),
   );
   const vite = resolve(consumer, 'node_modules/.bin/vite');
 
-  await step('host build (vite build)', () =>
-    run(vite, ['build'], consumer).catch((error: Error) => {
-      if (UNPUBLISHED.test(error.message)) test.fail();
-      throw error;
-    }),
-  );
-
-  const snapshotId = await step('snapshot by the published producer', async () => {
+  // First: the producer and the vendored registry are proven while the host's build is still red.
+  const snapshot = await step('snapshot by the published producer', async () => {
     const workbench = resolve(consumer, 'node_modules/@riftydev/workbench');
     const manifest = JSON.parse(await readFile(resolve(workbench, 'package.json'), 'utf8'));
     const producer = pathToFileURL(resolve(workbench, manifest.exports['.'].import)).href;
@@ -125,16 +121,24 @@ test('the frontend-build set from published packages, bundled by the page, build
           .filter((line) => line.startsWith('npm: '))
           .join('\n'),
       );
-      // Served beside the host's build, as an embedder serves its snapshot.
-      await writeFile(
-        resolve(consumer, 'dist/frontend-build-snapshot.tar.gz'),
-        await readFile(out),
-      );
-      return JSON.parse(printed.trim().split('\n').at(-1) ?? '').snapshotId as string;
+      const { snapshotId } = JSON.parse(printed.trim().split('\n').at(-1) ?? '');
+      return { snapshotId: snapshotId as string, archive: await readFile(out) };
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  await step('host build (vite build)', () =>
+    run(vite, ['build'], consumer).catch((error: Error) => {
+      if (UNPUBLISHED.test(error.message)) {
+        test.fail();
+        console.log('Expected failure: the frontend-build set is not published');
+      }
+      throw error;
+    }),
+  );
+  // Served beside the host's build, as an embedder serves its snapshot.
+  await writeFile(resolve(consumer, 'dist/frontend-build-snapshot.tar.gz'), snapshot.archive);
 
   const origin = await step('preview without COOP/COEP', async () => {
     const port = await freePort();
@@ -181,7 +185,7 @@ test('the frontend-build set from published packages, bundled by the page, build
             }>;
           }
         ).frontendBuild(input),
-      { snapshotId, files: benchFiles },
+      { snapshotId: snapshot.snapshotId, files: benchFiles },
     ),
   );
   console.log(`[scenario] rifty's stderr:\n${result.stderr}`);
@@ -193,4 +197,5 @@ test('the frontend-build set from published packages, bundled by the page, build
     expect(result.dist).toEqual(node.dist);
     expect(result.install).toBe(refusal('sandbox.toolchain.install', 'npm install', 'npm-install'));
   });
+  test.fail(); // Passed: the set is published, so this reds until both marks are gone.
 });
