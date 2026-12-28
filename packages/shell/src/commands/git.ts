@@ -422,7 +422,7 @@ async function doDiff(
   let pathspecs = afterDash;
   let implicitPathspecs = false;
   try {
-    const range = await rangeOf(g, positionals[0]);
+    const range = await rangeOf(g, dashDash !== -1, positionals[0]);
     if (range) {
       refs = [...range, ...(dashDash === -1 ? [] : positionals.slice(1))];
       if (dashDash === -1) pathspecs = positionals.slice(1);

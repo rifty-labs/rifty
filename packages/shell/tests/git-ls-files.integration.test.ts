@@ -516,6 +516,18 @@ it('magic git has no name for is refused, not read as the name of a file', async
   expect(code(rifty.said)).toEqual(code(git.said));
 });
 
+it('diff names an unknown range before `--` as git does: jest --changedSince shows it', async () => {
+  const { git, rifty } = await session(
+    (r) => r,
+    ['nope...HEAD', 'HEAD..nope', 'HEAD...HEAD'].flatMap((range) => [
+      ['diff', '--name-only', range, '--', '.'],
+      ['diff', '--name-only', range, '--'],
+      ['diff', '--name-only', range],
+    ]),
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
 it('show of a commit that touches none of the paths prints nothing', async () => {
   const { git, rifty } = await session(
     (r) => r.write('root.js', 'tip').git('commit', '-qam', 'tip'),
