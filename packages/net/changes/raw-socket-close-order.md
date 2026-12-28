@@ -1,0 +1,1 @@
+- `node:net`: a connection at a port or a path tells `'finish'` in the turn of its `end()`, and `'close'` ahead of a due timer, as in Node. In a busy program the timer and the immediates of that turn ran first, so a time limit set in `'end'` could fire on a connection that had ended.

@@ -26,6 +26,9 @@ Node 24.16.0 and rifty, the same programs, 2026-12-25:
 | `setTimeout` replaced (fake timers), then `socket.setTimeout(ms)` | `'timeout'` by the real clock | by the fake one; one without `refresh()` (Jest's legacy) is not restarted by a write |
 | `resume()` while `timers.setImmediate` is replaced (fake timers) | the bytes that waited, the end | they wait for the real one, as every `'close'` of `net` does |
 | `connect({ path, signal })`, the signal aborted before | `connect`, `ready`, then `error` `ABORT_ERR`, `close`; the server gets a connection | `error`, `close` |
+| `end()` or `destroy()`, both ends in one process that is busy; an immediate, a due timer | the other end's `'end'` and `'finish'`, the immediate, its `'close'`, the timer | in Chromium the immediate and the timer, then all of the other end's: its frame is a message |
+| both ends `destroy()`ed in one turn | the last one's `'close'` is first | the first one's |
+| `destroy()`, then `setImmediate(f)` in that turn | `f`, `'close'` | `'close'`, `f` |
 | `connect(at); server.close()` in one turn | `ECONNRESET` | `ECONNREFUSED` |
 | `write` between the peer's end and this side's `'finish'` | its callback gets `EPIPE` | and `'error'` `EPIPE` |
 | `fs.cpSync(dir, to, { recursive: true })` with a socket in `dir` | skips it | `ENXIO`, the rest is not copied |

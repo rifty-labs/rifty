@@ -88,6 +88,8 @@ export interface PipeTools {
   readonly bindFrame: <F extends (...args: never[]) => unknown>(run: F) => F;
   /** A turn of its own: what a listener throws there is the program's uncaught exception. */
   readonly turn: (run: () => void) => void;
+  /** Behind the ticks and jobs of the event that runs, ahead of immediates and timers. */
+  readonly pending: (run: () => void) => void;
   /** A handle's completion: a later turn. */
   readonly completion: (run: () => void) => void;
   readonly systemError: (syscall: string, code: string, errno: number) => Error;
@@ -401,10 +403,10 @@ export class Pipe {
 
   /** The program's FIN. */
   final(cb: Done): void {
-    this.#post({ end: true });
     this.#ending = true;
-    this.#tools.completion(() => {
+    this.#tools.pending(() => {
       this.#ending = false;
+      if (!this.#closed) this.#post({ end: true });
       cb();
       this.#run(() => this.#later());
     });
