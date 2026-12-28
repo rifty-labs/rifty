@@ -746,7 +746,7 @@ ends included) holds the Worker only for the fs calls it has made: once its Work
 once if idle; after fs calls sent before it; within the 1 s liveness bound) what it had open then
 closes: it stops serving other realms of the origin on those ports and frees them, ends its open
 connections (a request it accepted, its own upload); it prints nothing more; before the flush it ends in place, as a process killed by a
-signal, once a check (each host turn) finds no fs call of its own unanswered (a write in progress lands, and so
+signal, once a check (a host timer) finds no fs call of its own unanswered (a write in progress lands, and so
 does a chain of them it began: a stream, a pipeline, writes in a row; meanwhile it runs on, as on
 main for the whole flush: its timers fire, its requests go out, a port it opens itself lives till
 its death and is served and told in `ports` (backlog `flush-wait-serves-sibling-realms`), a child it

@@ -1,16 +1,16 @@
 ---
 area: distribution
 status: draft
-title: During the OPFS flush wait of restart(), stopResident() and dispose() a child process's server still answers the origin's other realms
+title: During the OPFS flush wait of restart(), stopResident() and dispose() a child process's server, and a port the owner's program opens in the wait, still answer the origin's other realms
 created: 2026-12-27
-why: Since ADR-0697 the owner's program dies before the final flush, but its child processes (no-COI child Workers, ADR-0673) are ended only with the owner's termination; until then a child's server answers other sandboxes and tabs of the origin and holds its port (usually ms, up to 30 s)
+why: Since ADR-0697 the owner's program dies before the final flush, but its child processes (no-COI child Workers, ADR-0673) are ended only with the owner's termination; until then a child's server answers other sandboxes and tabs of the origin and holds its port (usually ms, up to 30 s); so does a port the owner's program itself opens in the wait, till its death
 sources: [docs/adr/distribution/0697-before-its-final-flush-the-no-coi-worker-s-program-dies-in-place.md, docs/adr/kernel/0548-ending-realms-leave-nested-workers-to-the-context-destruction-cascade.md, tests/no-coi/sdk-stop-guest.fault.spec.ts]
-code: [packages/workbench/src/workers/no-coi-owner-stop.ts, packages/workbench/src/workers/no-coi-child-entry.ts, packages/kernel/src/process-manager.ts]
+code: [packages/workbench/src/workers/no-coi-owner-stop.ts, packages/workbench/src/workers/no-coi-net.ts, packages/workbench/src/workers/no-coi-program-core.ts, packages/workbench/src/workers/no-coi-child-entry.ts, packages/kernel/src/process-manager.ts]
 ---
 
 ## Context
 
-Found in the cross-review of PR #1754; the owner realm's part is closed by ADR-0697 (its rows in
+Found in the cross-review of PR #1754; the owner realm's part as open at the stop is closed by ADR-0697 (its rows in
 `tests/no-coi/sdk-dispose-flush.fault.spec.ts` "… wait:" flipped). Left, declared by the manager
 (2026-12-27, PR 1 of quiesce-before-flush): a child process realm serves its own ports to siblings
 (`no-coi-child-entry.ts` net builtins), holding each port's Web Lock (ADR-0731), and nothing ends it at the stop. Its fs requests past the stop get

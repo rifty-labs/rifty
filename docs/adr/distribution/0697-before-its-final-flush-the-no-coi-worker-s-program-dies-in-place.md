@@ -4,8 +4,8 @@ Status: Accepted
 Date: 2026-12-27
 
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
-> in its turn nothing but fs answers reaches the page and the owner's program's ports end; the program dies,
-> as a dead child realm's does, at the first check (each host turn) that finds no fs request in flight (what it began
+> in its turn nothing but fs answers and `ports` reaches the page and the owner's program's ports end; the program dies,
+> as a dead child realm's does, at the first check (a host timer) that finds no fs request in flight (what it began
 > lands), and the store takes no new write. Then the barrier, then the answer, then terminate.
 
 ## Context
@@ -47,7 +47,7 @@ Within the wait the old resident answered other realms and held its port (backlo
    - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
      `self.close()`): the page's flush may come late, the page terminates it after.
 
-   Then, at the first check (a host timer turn, its microtasks and ticks done; one per turn) that finds no fs request of its
+   Then, at the first check (a host timer task, its microtasks and ticks done) that finds no fs request of its
    own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
    stream's port held until it closes is a wait, not a request): a chain it began (a stream, a pipeline, a
    `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
