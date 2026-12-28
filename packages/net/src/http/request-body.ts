@@ -14,6 +14,8 @@ export class RequestBody {
   /** The server ended its connection before it had the body. */
   cut = false;
   written = 0;
+  /** The head's `Content-Length`. */
+  length = Number.NaN;
   needDrain = false;
   /** The exchange has begun. */
   started = false;
@@ -21,6 +23,11 @@ export class RequestBody {
 
   constructor(request: ClientRequest) {
     this.#request = request;
+  }
+
+  /** It has all its `Content-Length` says; without one only `end()` ends it. */
+  get whole(): boolean {
+    return this.written >= this.length;
   }
 
   /** Bytes the connection has not taken. */
@@ -49,10 +56,11 @@ export class RequestBody {
             this.#request.emit('drain');
           });
         },
-        // The server ended its connection before it had the body.
+        // The server's connection ended; with the whole body there, it was not cut.
         cancel: () => {
-          this.#closed = this.cut = true;
-          if (this.#request.res?.complete) this.#request.socket?.peerEnded();
+          this.#closed = true;
+          this.cut = !this.whole;
+          if (this.cut && this.#request.res?.complete) this.#request.socket?.peerEnded();
         },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: HIGH_WATER_MARK }),

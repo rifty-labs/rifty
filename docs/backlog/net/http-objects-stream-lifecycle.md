@@ -143,6 +143,9 @@ A client request publishes nothing on `diagnostics_channel`: Node's `http.client
 outgoing `http.request`. Over a socket of the program's own (ADR-0705) `.error` and
 `http.client.response.finish` come, the other two do not. The server's three are Node's (parity `http/server-diagnostics-channels`).
 
+An answer of 1 MB (`agent: false`) whose client reads it 400 ms late, the connection long closed: Node tells the response's `'end'`, then
+the request's `'close'`; in one process rifty the other way round, the bytes came as one read there (2026-12-28; between two processes as Node).
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

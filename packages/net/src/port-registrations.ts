@@ -53,11 +53,8 @@ export function localServer(port: number): PortRegistration | undefined {
   return entry && !(kPreviewBridge in entry.handler) ? entry : undefined;
 }
 
-/**
- * Settles once the connection of a request closed: later than its answer, a head can go out alone. `true`: before
- * it had the whole upload.
- */
-export const connectionClosed = new WeakMap<PortRequest, Promise<boolean>>();
+/** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
+export const connectionClosed = new WeakMap<PortRequest, Promise<void>>();
 
 /** An `http.Server`'s side of the connection that brought a request. */
 export interface ServedRequest {

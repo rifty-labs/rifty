@@ -259,9 +259,8 @@ function defineHttpServer(): HttpServerConstructor {
     }
     const port = this._handle?.port ?? 0;
     const connection = openConnection(this, port);
-    let whole = false;
-    let ended = (_cut: boolean): void => {};
-    const gone = new Promise<boolean>((resolve) => {
+    let ended = (): void => {};
+    const gone = new Promise<void>((resolve) => {
       ended = resolve;
     });
     connectionClosed.set(request, gone);
@@ -287,7 +286,7 @@ function defineHttpServer(): HttpServerConstructor {
     socket.on('close', () => {
       this[kConnections].delete(socket);
       connection.close();
-      ended(!whole);
+      ended();
       incoming?.destroy(responseAbortedError());
     });
     socket.on('drain', () => drained(socket._httpMessage));
@@ -306,10 +305,7 @@ function defineHttpServer(): HttpServerConstructor {
           receive(req, request, {
             gone,
             arrived: () => ServerSocket.activity(socket),
-            complete: () => {
-              whole = true;
-              ServerSocket.arrived(socket);
-            },
+            complete: () => ServerSocket.arrived(socket),
             excess: () =>
               judged(
                 ({ excessError }) => excessError(request.headers),

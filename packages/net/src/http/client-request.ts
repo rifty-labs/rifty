@@ -231,7 +231,7 @@ export class ClientRequest extends EventEmitter {
       );
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
-    socket.onWritableEnd(() => (this.#whole() ? this.#body.close() : this.#body.fail()));
+    socket.onWritableEnd(() => this.#endBody());
     const gone = () => {
       this.#body.fail();
       if (this.socket) this.#held.fail(this[kError] ?? streamDestroyedError('write'));
@@ -335,6 +335,7 @@ export class ClientRequest extends EventEmitter {
     this.#wire = this.#withConnection(wire);
     this.#framing = framing(wire, this.method, this.#removed, this.#length);
     this.#held.chunked = sendsChunks(wire, this.method);
+    this.#body.length = Number(wire.find(([name]) => /^content-length$/i.test(name))?.[1]);
     this.#head = [
       `${this.#line[0]} ${this.#line[1]} HTTP/1.1\r\n`,
       snapshot(given),
@@ -499,6 +500,8 @@ export class ClientRequest extends EventEmitter {
     }
     // Without the listener: it is on the request.
     this.#calls?.push(['end', chunk, typeof encodingOrCb === 'function' ? null : encodingOrCb]);
+    const idle =
+      this.socket?.destroyed && this.#sent && !this.#held.chunked && !bytes && !this.#held.length;
     if (this.#wire === null) this.#length = bytes?.byteLength ?? 0;
     this.#renderHeaders();
     const left = this.#held.end(this.#pass, bytes);
@@ -506,9 +509,12 @@ export class ClientRequest extends EventEmitter {
     if (finishCb) this.once('finish', finishCb as () => void);
     this.#body.close();
     // `onFinish`: 'finish' with the socket's write completion, unless the socket errored.
-    this.#send(() => {
+    const finish = (): void => {
       if (!this.socket?._hadError) this.emit('finish');
-    });
+    };
+    // `_http_outgoing.js:1117`: nothing is left to write, so the socket's end does not matter.
+    if (idle) deferTick(finish);
+    else this.#send(finish);
     this.finished = true;
     this.#startDispatch();
     return this;
@@ -648,12 +654,10 @@ export class ClientRequest extends EventEmitter {
     return wire;
   }
 
-  /** The body has all its `Content-Length` says; without one only `end()` ends it. */
-  #whole(): boolean {
+  #endBody(): void {
     this.#held.close(this.#pass);
-    return (
-      this.#body.written >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1])
-    );
+    if (this.#body.whole) this.#body.close();
+    else this.#body.fail();
   }
 
   /** The exchange starts once the socket is assigned and the program sends: a rendered head waits. */
