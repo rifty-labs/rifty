@@ -24,15 +24,15 @@ beforeEach(async () => {
   vi.resetModules(); // a program's realm: nothing read yet
   directory = mkdtempSync(join(root, 'at-'));
   (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
-  const { netAddressClasses } = await import('../../src/builtins/node-sockets/index.ts');
-  classes = netAddressClasses as unknown as typeof classes;
+  const { nodeSockets } = await import('../../src/builtins/node-sockets/index.ts');
+  classes = nodeSockets as unknown as typeof classes;
 });
 afterEach(() => {
   delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
 });
 
 const failure = (reason: string) =>
-  `rifty: net.BlockList / net.SocketAddress could not load node-sockets.js (${directory}/node-sockets.js): ${reason}`;
+  `rifty: node:dgram / net.BlockList / net.SocketAddress / dns.lookupService / dns.reverse could not load node-sockets.js (${directory}/node-sockets.js): ${reason}`;
 
 describe('node-sockets.js', () => {
   it('is read once', () => {

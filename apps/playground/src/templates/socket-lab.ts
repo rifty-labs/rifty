@@ -96,7 +96,7 @@ const CAPABILITIES = [
     expected: 'ceiling',
     probe: 'auto',
     label: 'UDP dgram sockets',
-    evidence: 'No browser API exposes recvfrom/sendto on a UDP port.',
+    evidence: 'No browser API exposes recvfrom/sendto on a UDP port: a datagram to localhost leaves as in Node when nobody listens, bind must fail loudly.',
   },
   {
     id: 'tls-https-surface',
@@ -343,14 +343,13 @@ async function probeRawTcpCeiling(id) {
 }
 
 async function probeDgramCeiling(id) {
-  try {
-    const dgram = await import('node:dgram');
-    const socket = dgram.createSocket('udp4');
-    socket.close();
-    return result(id, 'fail', 'dgram.createSocket returned a socket; expected browser ceiling');
-  } catch (err) {
-    return result(id, isNotImplemented(err, 'dgram') ? 'expected-error' : 'fail', errorSummary(err));
-  }
+  const dgram = await import('node:dgram');
+  const socket = dgram.createSocket('udp4');
+  const heard = new Promise((resolve) => socket.once('error', resolve).once('listening', resolve));
+  socket.bind(41234);
+  const err = await heard;
+  socket.close();
+  return result(id, isNotImplemented(err, 'dgram.Socket.bind') ? 'expected-error' : 'fail', errorSummary(err));
 }
 
 async function probeHttpsSurface(id) {
