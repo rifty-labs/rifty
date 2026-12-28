@@ -41,8 +41,8 @@ and stay behind when its process is killed: `listen` is then `EADDRINUSE`, `conn
 | upgrade bridge (`ws/bridge.ts`, `upgrade-socket.ts`) | carries WebSocket messages, no flow control (`backlog/net/ws-bridge-flow-control`) |
 | preview port (`preview-port.ts`, `answer-until-drained.ts`) | one request and one reply, the Service Worker on the other end |
 
-A framed duplex with byte room is the only one of its kind here. The next user (ws bridge, raw loopback TCP) takes
-this one, not a copy.
+A framed duplex with byte room is the only one of its kind here. A connection at a port takes it too (ADR-0707,
+`pipe.ts`); the next user (ws bridge) takes this one, not a copy.
 
 ## Rejected
 

@@ -54,7 +54,9 @@ export default {
     Error.prepareStackTrace = (e, trace) => trace;
     for (const options of files)
       for (const shape of shapes) {
-        const [site] = vm.runInThisContext(shape, options).stack;
+        // Text \`eval\` has met may keep the origin it had there, as long as V8's cache holds it: each run has its own.
+        const text = shape.replace('")', ' // ' + id++ + '")');
+        const [site] = vm.runInThisContext(text, options).stack;
         console.log(JSON.stringify(options), JSON.stringify(shape));
         console.log('  ', names.map((name) => String(site[name]()).replace(name === 'getEvalOrigin' ? /:\\d+:\\d+\\)$/ : /:\\d+:\\d+\\)(?=, <)/, ')')).join(' | '));
       }
