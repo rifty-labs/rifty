@@ -9,7 +9,7 @@
  *   2. Point the iframe at the route and check the nav actually *committed*
  *      (frame left `about:blank`). A sub-frame nav can abort on commit even
  *      when the subresource fetch succeeds, so report `live` only on a real
- *      document load, `unavailable` otherwise.
+ *      document load; until one comes, however late, say it has not.
  *
  * ADR-0074: under cross-origin isolation (COEP credentialless) the SW routes
  * every request from inside the preview iframe — nav and subresources — to the
@@ -23,6 +23,7 @@
  * Manual Reload reuses the warm-up/remount path. File edits are refreshed by the
  * iframe's own HMR client (ADR-0126), not by parent snapshot updates.
  */
+import { PREVIEW_TRANSPORT_ERROR_TIMING } from '@riftydev/io';
 import {
   type Accessor,
   For,
@@ -53,7 +54,7 @@ export interface PreviewPanelTarget {
 }
 
 // `unreachable` = the route never got an upstream response (dev server down);
-// `error` = the route responded but the in-page frame didn't commit. Distinct so
+// `error` = the route responded but the in-page frame has not committed yet. Distinct so
 // the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
@@ -160,10 +161,18 @@ export function PreviewPanel(props: {
 
   // Did the iframe commit a document? An aborted nav stays on `about:blank`; the page's own address
   // has no `/preview/<port>/` (ADR-0690). A thrown SecurityError means it went cross-origin (committed).
+  // The bridge's own 502/503 page is not the server's document.
   function committed(): boolean {
-    if (previewUrl() === undefined) return false;
+    const page = frame?.contentWindow;
+    if (previewUrl() === undefined || !page) return false;
     try {
-      return (frame?.contentWindow?.location.href ?? 'about:blank') !== 'about:blank';
+      const [navigation] = page.performance.getEntriesByType('navigation');
+      return (
+        page.location.href !== 'about:blank' &&
+        !(navigation as PerformanceNavigationTiming | undefined)?.serverTiming?.some(
+          (timing) => timing.name === PREVIEW_TRANSPORT_ERROR_TIMING,
+        )
+      );
     } catch {
       return true;
     }
@@ -196,6 +205,7 @@ export function PreviewPanel(props: {
       currentFrame: () => frame,
       remountFrame,
       committed,
+      late: () => setPhase('error'),
       armWake: () =>
         new Promise<void>((resolve) => {
           wakeWarmup = resolve;
@@ -306,10 +316,10 @@ export function PreviewPanel(props: {
         )}
         {selectedEntry() !== undefined && phase() === 'error' && (
           <div class="rf-preview__overlay">
-            <p class="rf-preview__overlay-title">Preview couldn't load in-frame</p>
+            <p class="rf-preview__overlay-title">The page has not opened yet</p>
             <p class="rf-preview__overlay-body">
-              The dev server is running (the route responds), but the in-page preview frame didn't
-              commit. Try{' '}
+              The dev server is running (the route responds), but this page has not come. It shows
+              here when it does; or try{' '}
               <button type="button" class="rf-linkbtn" onClick={reload}>
                 Reload
               </button>{' '}
@@ -346,7 +356,7 @@ function PhasePill(props: { phase: Accessor<Phase> }) {
     props.phase() === 'live'
       ? 'Preview is live'
       : props.phase() === 'error'
-        ? 'Preview unavailable — the frame did not commit'
+        ? 'The page has not opened yet'
         : props.phase() === 'unreachable'
           ? 'Preview unavailable — the dev server never answered OK'
           : 'Waiting for the dev server…';

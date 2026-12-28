@@ -1,4 +1,8 @@
-import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
+import {
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  PREVIEW_TRANSPORT_ERROR_TIMING,
+  isPreviewUpstreamResponse,
+} from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPreviewInterceptor } from '../src/preview-bridge.ts';
 import { SW_FRAME_VERSION, SW_PREVIEW_READY, SW_ROUTING_VERSION } from '../src/protocol.ts';
@@ -113,6 +117,7 @@ describe('preview error responses carry CORP + COEP', () => {
     expect(response.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
     expect(response.headers.get('Cross-Origin-Resource-Policy')).toBe('cross-origin');
     expect(response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe(token);
+    expect(response.headers.get('server-timing')).toBe(PREVIEW_TRANSPORT_ERROR_TIMING);
     expect(isPreviewUpstreamResponse(response, token)).toBe(false);
     interceptor.teardown();
   });
@@ -186,6 +191,7 @@ describe('preview error responses carry CORP + COEP', () => {
     const spoofed = await scope.fetch('http://x/preview/5174/', { clientId: 'client-403' });
     expect(spoofed.status).toBe(503);
     expect(spoofed.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe('bridge');
+    expect(spoofed.headers.get('server-timing')).toBeNull();
     expect(isPreviewUpstreamResponse(spoofed, token)).toBe(true);
     expect(await spoofed.text()).toBe('guest maintenance');
 
@@ -193,6 +199,7 @@ describe('preview error responses carry CORP + COEP', () => {
     const bridgeErr = await scope.fetch('http://x/preview/5174/', { clientId: 'client-403' });
     expect(bridgeErr.status).toBe(502);
     expect(bridgeErr.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe(token);
+    expect(bridgeErr.headers.get('server-timing')).toBe(PREVIEW_TRANSPORT_ERROR_TIMING);
     expect(isPreviewUpstreamResponse(bridgeErr, token)).toBe(false);
     interceptor.teardown();
   });

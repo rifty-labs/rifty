@@ -137,6 +137,11 @@ export function parsePreviewPath(
  * synchronously. Absent (an older SW, a scope narrower than the origin): the page keeps its prefix.
  */
 export const PREVIEW_ADDRESS_TIMING = 'rifty-preview-address-v1';
+/**
+ * SW → host, a `Server-Timing` name on an answer that is the bridge's own error, not the server's: the
+ * host of a frame reads it there, {@link PREVIEW_TRANSPORT_ERROR_HEADER} only a `fetch` can.
+ */
+export const PREVIEW_TRANSPORT_ERROR_TIMING = 'rifty-preview-transport-error-v1';
 /** SW → page, with a token and a {@link PreviewOpenerQuestion}; answered `boolean` on the transferred port. */
 export const PREVIEW_OPENER_ASK = 'rifty:preview:opener/v1';
 /** An `about:` child of the asked page → SW: I belong to `token`'s page. */

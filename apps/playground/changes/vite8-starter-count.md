@@ -1,0 +1,1 @@
+- The preview shows a page that comes later than four seconds. The panel kept "Preview couldn't load in-frame" over the running page, clicks included, until Reload; now it says the page has not opened yet and gives way when it does.

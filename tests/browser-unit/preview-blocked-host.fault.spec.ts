@@ -433,6 +433,9 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                   }),
                 fireWake: () => wake?.(),
                 isAlive: () => true,
+                late: () => {
+                  throw new Error('the frame did not commit in time');
+                },
                 serviceWorker: navigator.serviceWorker,
               },
               {
@@ -717,6 +720,9 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                     }),
                   fireWake: () => wake?.(),
                   isAlive: () => true,
+                  late: () => {
+                    throw new Error('the frame did not commit in time');
+                  },
                   serviceWorker: navigator.serviceWorker,
                 },
                 {
@@ -882,6 +888,9 @@ test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token unde
                 }),
               fireWake: () => wake?.(),
               isAlive: () => true,
+              late: () => {
+                throw new Error('the frame did not commit in time');
+              },
               serviceWorker: navigator.serviceWorker,
             },
             {

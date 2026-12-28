@@ -15,7 +15,11 @@
  * misroutes are visible in production.
  */
 
-import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
+import {
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  PREVIEW_TRANSPORT_ERROR_TIMING,
+  synthesizePreviewUrl,
+} from '@riftydev/io';
 import { downloadUrl } from './preview-download.ts';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
 import { type PreviewAddressOf, redirectIntoPreview } from './preview-redirect.ts';
@@ -29,6 +33,11 @@ import {
   type SwProtocolVersionMismatchError,
 } from './protocol.ts';
 
+function markTransportError(headers: Headers, token: string): void {
+  headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, token);
+  headers.append('server-timing', PREVIEW_TRANSPORT_ERROR_TIMING);
+}
+
 // Error responses need the same CORP+COEP as the success path
 // (route-preview.ts ~118-127) or the iframe blocks them under page COEP
 // credentialless (D-001). 503/502 honesty: a foreign tab sees the page, not
@@ -37,7 +46,7 @@ function previewErrorResponse(body: string, status: number, transportErrorToken:
   const headers = new Headers();
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
-  headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken);
+  markTransportError(headers, transportErrorToken);
   return new Response(body, { status, headers });
 }
 
@@ -188,7 +197,7 @@ export async function routePreview(
       // when rifty's internal bridge/registry/SW synthesized a 502/503 frame.
       // Real upstream guest headers are left untouched.
       if (data.transportError !== undefined) {
-        headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken);
+        markTransportError(headers, transportErrorToken);
       }
       // Page is cross-origin-isolated (COOP same-origin + COEP credentialless —
       // D-001); iframe-loaded preview responses need their own CORP + COEP or

@@ -44,7 +44,7 @@ export function openPreviewTab(
 }
 
 export interface PreviewFrameLike {
-  addEventListener(type: 'load', listener: () => void, options: { once: boolean }): void;
+  addEventListener(type: 'load', listener: () => void): void;
   src: string;
 }
 
@@ -58,6 +58,8 @@ export interface PreviewFrameHost {
   readonly remountFrame: () => void;
   /** Did the iframe commit a document at the preview URL? */
   readonly committed: () => boolean;
+  /** It has not in `commitTimeoutMs`; it still may. */
+  readonly late: () => void;
   /** Arm a one-shot readiness wake (dev-server announce / frame load). */
   readonly armWake: () => Promise<void>;
   readonly fireWake: () => void;
@@ -128,17 +130,19 @@ export function runPreviewFrameWarmup(
       },
       // Route reachable — remount so the SW controls the document, then load.
       // The fresh frame's load event wakes the commit check (cross-browser:
-      // fast where the nav commits, falls through to `error` where it aborts).
+      // fast where the nav commits, `late` where it aborts or the server is slow).
+      // Every load: the first may be a bridge error page.
       navigate: async () => {
         if (!host.currentFrame()) return;
         host.remountFrame();
         await new Promise((r) => setTimeout(r, 0));
         const nextFrame = host.currentFrame();
         if (!host.isAlive() || !nextFrame) return;
-        nextFrame.addEventListener('load', () => host.fireWake(), { once: true });
+        nextFrame.addEventListener('load', () => host.fireWake());
         nextFrame.src = url;
       },
       committed: host.committed,
+      late: host.late,
       wake: host.armWake,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       now: Date.now,

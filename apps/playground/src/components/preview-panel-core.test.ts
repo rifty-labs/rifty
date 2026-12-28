@@ -20,7 +20,7 @@ class FakeFrame implements PreviewFrameLike {
   onLoad: (() => void) | null = null;
   readonly srcWrites: string[] = [];
   constructor(private readonly log: string[]) {}
-  addEventListener(_type: 'load', listener: () => void, _options: { once: boolean }): void {
+  addEventListener(_type: 'load', listener: () => void): void {
     this.onLoad = listener;
   }
   get src(): string {
@@ -46,6 +46,7 @@ function makeHost(overrides: Partial<PreviewFrameHost> = {}) {
       frames.push(new FakeFrame(log));
     },
     committed: vi.fn(() => true),
+    late: vi.fn(),
     armWake: () =>
       new Promise<void>((resolve) => {
         wake = resolve;

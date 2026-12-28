@@ -17,6 +17,7 @@ function makeWorld(overrides: Record<string, unknown> = {}) {
     probe: vi.fn(async () => true),
     navigate: vi.fn(async () => {}),
     committed: vi.fn(() => true),
+    late: vi.fn(),
     wake: vi.fn(
       () =>
         new Promise<void>((resolve) => {
@@ -98,12 +99,42 @@ describe('runPreviewWarmup', () => {
     expect(hooks.committed).not.toHaveBeenCalled();
   });
 
-  it('an upstream probe whose navigation never commits ends in error (not unreachable)', async () => {
-    const { hooks } = makeWorld({
-      committed: vi.fn(() => false),
-    });
-    await expect(runPreviewWarmup(hooks, CFG, () => true)).resolves.toBe('error');
+  /** The commit wait has run out; only the frame's `load` is left to tell of the document. */
+  async function lateWorld() {
+    const page = { committed: false, alive: true };
+    const world = makeWorld({ committed: vi.fn(() => page.committed) });
+    const result = runPreviewWarmup(world.hooks, CFG, () => page.alive);
+    await vi.waitFor(() => expect(world.hooks.late).toHaveBeenCalledTimes(1));
+    return { ...world, page, result };
+  }
+
+  it('a navigation that has not committed in time is late, not over: its document makes it live', async () => {
+    const { hooks, fireWake, page, result } = await lateWorld();
+    const slept = hooks.sleep.mock.calls.length;
+    page.committed = true;
+    fireWake();
+    await expect(result).resolves.toBe('live');
     expect(hooks.navigate).toHaveBeenCalledTimes(1);
+    expect(hooks.sleep).toHaveBeenCalledTimes(slept); // the load told, not a poll
+  });
+
+  it('a late load that is not the document leaves it late, and is told once', async () => {
+    const { hooks, fireWake, page, result } = await lateWorld();
+    const checks = hooks.committed.mock.calls.length;
+    fireWake();
+    await vi.waitFor(() => expect(hooks.committed).toHaveBeenCalledTimes(checks + 1));
+    expect(hooks.late).toHaveBeenCalledTimes(1);
+    page.committed = true;
+    fireWake();
+    await expect(result).resolves.toBe('live');
+  });
+
+  it('a late document of a run that is over (port changed, Reload, closed) counts for nothing', async () => {
+    const { fireWake, page, result } = await lateWorld();
+    page.alive = false;
+    page.committed = true;
+    fireWake();
+    await expect(result).resolves.toBe('cancelled');
   });
 
   it('returns cancelled and never navigates once alive flips during probing', async () => {
