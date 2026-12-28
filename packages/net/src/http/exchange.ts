@@ -5,6 +5,7 @@
 import {
   type HttpExchange,
   type HttpExchangeRequest,
+  deferTask,
   hasPortTable,
   isLoopbackUrl,
 } from '@riftydev/io';
@@ -39,15 +40,23 @@ export function requestOf({ url, method, headers, body, signal }: HttpExchangeRe
   return new Request(url, init);
 }
 
+/** `claimWon`, and its server is bound: that takes a tick. */
+async function bindWon(port: number): Promise<boolean> {
+  if (!(await claimWon(port))) return false;
+  await new Promise<void>(deferTask);
+  return true;
+}
+
 /** This realm's registry, then a sibling realm that owns the port: never the machine's own loopback. */
 export async function exchangeWithPort(
   port: number,
   address: string,
   request: HttpExchangeRequest,
+  refed?: () => boolean,
 ): Promise<Response> {
-  if (isPortBound(port) || (await claimWon(port))) return dispatchToPort(port, requestOf(request));
+  if (isPortBound(port) || (await bindWon(port))) return dispatchToPort(port, requestOf(request));
   const refused = connRefusedError(address, port);
-  return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
+  return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
 }
 
 /**
@@ -55,7 +64,7 @@ export async function exchangeWithPort(
  * anything.
  */
 export async function portAnswers(port: number): Promise<number> {
-  if (await claimWon(port)) return localServer(port) ? 1 : 0;
+  if (await bindWon(port)) return localServer(port) ? 1 : 0;
   const until = Date.now() + CROSS_REALM_PROBE_MS;
   for (;;) {
     const holder = await portHolder(port, hasPortTable());

@@ -10,7 +10,7 @@ Live site: [`rifty.dev`](https://rifty.dev). Public sandbox: [`play.rifty.dev`](
 
 ## Packages
 
-**`npm i @riftydev/sdk`** is the umbrella front door ([`packages/rifty`](./packages/rifty)): framework-free `createSandbox()` plus twelve runtime layers on subpaths (`@riftydev/sdk/vfs`, `@riftydev/sdk/runtime`, `@riftydev/sdk/net`, …). Each layer is also its own package; `agent`, `workbench`, `shadow-registry`, `react` and `eddy` ship standalone. Eighteen names, all ESM, ship `.d.ts`, released in lockstep under the `@riftydev` scope ([publishing](./docs/public/publishing.md)).
+**`npm i @riftydev/sdk`** is the umbrella front door ([`packages/rifty`](./packages/rifty)): framework-free `createSandbox()` plus twelve runtime layers on subpaths (`@riftydev/sdk/vfs`, `@riftydev/sdk/runtime`, `@riftydev/sdk/net`, …). Each layer is also its own package; `agent`, `workbench`, `shadow-registry`, `react` and `eddy` ship standalone. Eighteen names (`react` is not on npm yet), all ESM, ship `.d.ts`, released in lockstep under the `@riftydev` scope ([publishing](./docs/public/publishing.md)).
 
 | Package | What it is | Runs in |
 |---|---|---|

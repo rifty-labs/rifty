@@ -244,3 +244,14 @@ export function strerror(e: VfsError): string {
 export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+/** `rwxr-xr-x` of `mode`, set-id/sticky as s/S and t/T (`ls -l`, `stat -c %A`). */
+export function permString(mode: number): string {
+  const triplet = (shift: number, special: number, set: string): string => {
+    const bits = (mode >> shift) & 7;
+    const x = (bits & 1) !== 0;
+    const exec = mode & special ? (x ? set : set.toUpperCase()) : x ? 'x' : '-';
+    return `${bits & 4 ? 'r' : '-'}${bits & 2 ? 'w' : '-'}${exec}`;
+  };
+  return triplet(6, 0o4000, 's') + triplet(3, 0o2000, 's') + triplet(0, 0o1000, 't');
+}

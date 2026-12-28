@@ -34,6 +34,12 @@ To end the exclusion (each step before the next):
 
 Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow every copy to `--filter '!@riftydev/isolate-guest'` and `EXCLUDED` to `['@riftydev/isolate-guest']` (18 names per tag).
 
+### React is held until its name is bootstrapped
+
+`@riftydev/react` is not on npm (404, 2026-12-28). OIDC cannot create the name, and `pnpm -r publish` stops at the first failure, so a tag with it would stop partway. The filter copies carry `--filter '!@riftydev/react'` and `EXCLUDED` in `tools/checks/release-set.test.ts` names it: a tag ships 17 names, the counts of 18 below include React. Its changelog entries stay out of a tag's notes while it is held.
+
+To end it: §React name bootstrap (user: token and 2FA), then remove that filter from every copy, React from `EXCLUDED` and this section, and tag within the trust entry's 48 hours (§Phase 2).
+
 Release notes: the `rifty-release` skill writes a tag's notes from the CHANGELOGs; the isolate packages' entries are not part of a tag's release, so they stay out of its notes while excluded.
 
 ## Single source of truth
@@ -192,7 +198,7 @@ pnpm build:libs
 for d in packages/*/ tools/shadow-registry/ services/eddy/; do cp LICENSE "$d/LICENSE"; done
 # auth via `npm login` or ~/.npmrc //registry.npmjs.org/:_authToken=..., then
 # (--access public is mandatory for @riftydev/*):
-pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" \
+pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@riftydev/react' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" \
   publish --access public --no-git-checks
 ```
 

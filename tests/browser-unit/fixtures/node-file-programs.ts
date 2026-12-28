@@ -109,6 +109,7 @@ import {
   eventLoopUtilizationProgram,
 } from './rare-member-programs.ts';
 import { receiveMessagePrograms } from './receive-message-programs.ts';
+import { rejectionContextPrograms } from './rejection-context-programs.ts';
 import { sourceMapPrograms } from './source-map-programs.ts';
 import { uncaughtContextPrograms } from './uncaught-context-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
@@ -961,6 +962,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
 export const fatalPrograms: readonly NodeFileProgram[] = [
   ...fatalReportPrograms,
   ...uncaughtContextPrograms,
+  ...rejectionContextPrograms,
   ...sourceMapPrograms,
   ...timeoutPrograms.map(({ name, code }) => ({
     name,
