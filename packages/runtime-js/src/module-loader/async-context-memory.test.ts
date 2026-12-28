@@ -32,6 +32,19 @@ const heap = async (): Promise<number> => {
   }
   return process.memoryUsage().heapUsed;
 };
+/**
+ * How many are never collected. Not at the first collection: the engine's optimizer holds the function it is
+ * compiling, and with it the store of its last call, until it is done.
+ */
+const kept = async (refs: readonly WeakRef<object>[]): Promise<number> => {
+  const left = () => refs.filter((ref) => ref.deref()).length;
+  for (let i = 0; i < 200 && left() > 0; i++) {
+    // `deref` keeps its object until the job ends.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    gc();
+  }
+  return left();
+};
 class Own extends Promise<unknown> {}
 const shared = new Error('one for all');
 const handled: Record<string, () => Promise<unknown>> = {
@@ -80,8 +93,7 @@ it('a handled error that is kept holds no store', async () => {
         return Promise.all([program.own(error), twice, twice].map((each) => each.catch(() => {})));
       });
     })();
-  await heap();
-  expect(stores.map((ref) => ref.deref())).toEqual([undefined, undefined, undefined]);
+  expect(await kept(stores)).toBe(0);
   expect(errors).toHaveLength(3);
 });
 
@@ -93,6 +105,5 @@ it('neither the error nor its store is held', async () => {
     refs.push(new WeakRef(store), new WeakRef(error));
     await als.run(store, () => program.passed(() => program.own(error)).catch(() => {}));
   })();
-  await heap();
-  expect(refs.map((ref) => ref.deref())).toEqual([undefined, undefined]);
+  expect(await kept(refs)).toBe(0);
 });
