@@ -17,6 +17,10 @@ hard containment.
   isolation.
 - Service Worker preview routing and BroadcastChannel/MessagePort bridges are origin-scoped
   browser coordination mechanisms. They are not network sandboxes.
+- Guest code runs on the page's origin, and its `WebSocket` takes the cookies of the page's user to the
+  page's site. A site with a login opens rifty on a separate site, another registrable domain:
+  [SDK README](../../packages/rifty/README.md#requirements-read-this-first), measured in
+  [compat http](compat/http.md), "External WebSocket client egress".
 
 ## Current operator controls
 

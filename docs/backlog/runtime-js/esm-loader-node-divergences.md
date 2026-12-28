@@ -73,6 +73,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
   require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
   (2026-12-27, live Node v24.16.0; `main` too).
+- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
+  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+  `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
+- `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
+- a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
+- under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -146,17 +152,13 @@ Loud (throws where Node loads, or Node's error under another text):
 - `require(__filename)` and `createRequire(f)(f)` in a `.cjs` beside a broken `package.json`: load; Node
   `ERR_INVALID_PACKAGE_CONFIG`. `require('#x')` whose target is a package with a broken one: no ` while importing …` end.
 - an ES module main `.ts` of no stated type beside broken `exports`: runs; Node: their `SyntaxError`.
-- a `package.json` broken while the program runs, after a `.cjs`, `.mjs` or `.json` of its package was loaded: the first
-  reading stands; Node has not read it yet and refuses (PR review, 2026-12-27).
-- a `package.json` the program itself writes or removes after a load looked there: seen at once, unless a module that has
-  called `require` had none (parity `modules/package-json-kept`). Node keeps each it asked for, and that there was none: of a `node_modules/<name>` that
-  could not be found (installed after that, `<name>` stays not found if it needs `main` or `exports`), of a directory given to
-  `require`, of a loaded `.js` or `.ts`. All ~90 ways to ask, measured: branch `package-json-memory-full`, commit
-  `87c505f16afb62928f6a9c2957505e185e1bbd11`, parity `package-json-asked`. Left out: 15 % more lookups saved, a dozen programs broken on the way.
+- a `package.json` the program itself writes, changes or removes after a load looked there: `package-json-kept-as-node`.
 - a module that has called `require` keeps that it had no `package.json` where Node does not (reviews, 2026-12-27): it asked for a
   builtin rifty has not (`trace_events`); a patched `Module.prototype.require`, `Module._load` or `_resolveFilename` answered; or
   Node had read a `package.json` there before it was removed and written again. The one written later is not seen. A getter on
   `module.filename` runs for `require` of a builtin too.
+- `Module.prototype.require` replaced by one that calls `Module._load`, then put back: a module it loaded ends Node's cache of found
+  files (`statCache`) for the rest of the main's body; here it stays on (PR review, 2026-12-27).
 - `node -r ./x.js main.js` where `x.js` registers hooks: the main's own `require('./x.js')` does not ask them; Node asks (2026-12-27).
 - a `#name` with no `imports` entry, or blocked by `null`: `MODULE_NOT_FOUND`; Node
   `ERR_PACKAGE_IMPORT_NOT_DEFINED` (`require` in a package without `imports`: `MODULE_NOT_FOUND` too).

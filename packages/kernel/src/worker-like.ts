@@ -13,6 +13,9 @@
  */
 import { browserGlobals } from '@riftydev/io';
 
+/** Before a program's own globals replace it, and before its ports count as the program's (ADR-0447). */
+export const HostChannel = globalThis.MessageChannel;
+
 export interface WorkerLike {
   postMessage(message: unknown, transfer?: ReadonlyArray<Transferable>): void;
   terminate(): void;

@@ -86,3 +86,5 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
 ## Corrections
 
 - 2026-12-24 — §Decision 1, 2: `internal/assert` is the realm's one copy (ADR-0661).
+- 2026-12-27 — the generated file is a script the first comparison reads (ADR-0640). `assert` and `util` call Node's
+  functions themselves: a wrapper of ours was one frame (`util`: two) too many in the stack of what a program's getter throws.

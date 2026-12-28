@@ -1,4 +1,4 @@
-/** Clipboard write with a legacy textarea fallback (denied permission / no API). */
+/** Clipboard write with the legacy command as the fallback (denied permission / no API). */
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -6,20 +6,22 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     /* fall through to execCommand */
   }
+  const doc = globalThis.document;
+  if (!doc) return false;
+  // Through the event, not a selected textarea: taking the focus ends whatever is being typed.
+  let ok = false;
+  const onCopy = (e: ClipboardEvent): void => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    e.clipboardData?.setData('text/plain', text);
+    ok = e.clipboardData !== null;
+  };
+  doc.addEventListener('copy', onCopy, true);
   try {
-    const doc = globalThis.document;
-    if (!doc) return false;
-    const area = doc.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    doc.body.appendChild(area);
-    area.select();
-    const ok = doc.execCommand('copy');
-    area.remove();
-    return ok;
+    return doc.execCommand('copy') && ok;
   } catch {
     return false;
+  } finally {
+    doc.removeEventListener('copy', onCopy, true);
   }
 }

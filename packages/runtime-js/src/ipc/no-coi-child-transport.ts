@@ -12,8 +12,10 @@ import {
   isFileCall,
 } from '@riftydev/kernel/internal/rpc';
 import { syncMirror, writeCount } from '@riftydev/vfs/internal';
+import type { SerializedRuntimeError } from '../protocol.ts';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
+import { markOwnerUnanswered } from './owner-unanswered.ts';
 
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 /** The npm image answers only what rifty's own npm does not have (`npmImageMode: 'fallback'`). */
@@ -239,13 +241,6 @@ export function installNoCoiChildFsOwner(
   }) as EventListener);
 }
 
-/** Off the guest's error: only this realm's runtime asks. */
-const unanswered = new WeakSet<object>();
-/** The marking SW's own 504: its owner or page alive and blocked (`sync-fs-bridge.ts`). */
-export function noCoiOwnerUnanswered(error: unknown): boolean {
-  return unanswered.has(error as object);
-}
-
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = browserGlobals().XMLHttpRequest;
@@ -268,13 +263,19 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
       const error = new Error(
         `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
       );
-      if (marked && xhr.status === 504) unanswered.add(error);
+      if (marked && xhr.status === 504) markOwnerUnanswered(error);
       throw error;
     }
     const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
     if (reply.ok) return reply.value;
-    const error = reply.error ?? { name: 'Error', message: 'invalid child filesystem error reply' };
-    throw Object.assign(new Error(error.message), error);
+    // Its stack is of the owner's realm.
+    const { stack: _, ...fields } = (reply.error ?? {
+      name: 'Error',
+      message: 'invalid child filesystem error reply',
+    }) as SerializedRuntimeError;
+    const error = Object.assign(new Error(fields.message), fields);
+    if (fields.feature !== undefined) Object.setPrototypeOf(error, NotImplementedError.prototype);
+    throw error;
   };
   return {
     call: (method, payload) => exchange(method, encodeRequest({ method, payload })),

@@ -1,6 +1,7 @@
 /** Node's reader over the runtime's own parts (ADR-0670). */
 import { Buffer, loadBuiltin, primordials } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
+import { getStringWidth } from '@riftydev/io/internal';
 import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { validators } from '../internal/node-validators.ts';
 import {
@@ -34,6 +35,7 @@ export const openSourceMaps = (exposed: SourceMapClass): SourceMaps =>
     },
     kIsNodeError,
     readText: (path) => utf8.decode(syncMirror().readFileBytesSync(path)),
+    getStringWidth,
     validators,
     URLConstructor,
     pathToFileURL,

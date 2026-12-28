@@ -10,10 +10,10 @@ import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import {
   NO_COI_CHILD_NAME,
   noCoiChildTransport,
-  noCoiOwnerUnanswered,
   noCoiRouteCaller,
 } from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';
+import { noCoiOwnerUnanswered } from './owner-unanswered.ts';
 
 /** `events`: the owner's lane to the parent (a Worker error); `transfer`: the child's own ports. */
 export interface NoCoiChildRequest {
@@ -30,6 +30,9 @@ export interface NoCoiChildHost {
 }
 
 const END_RPC = 'no-coi-child.end';
+
+/** The realm's own, taken before a guest's `MessagePort`, whose listener holds the guest's loop. */
+const HostChannel = globalThis.MessageChannel;
 
 /** By token: how to end it; `null`: its end overtook its start, which then starts nothing. */
 const hosted = new Map<string, (() => void) | null>();
@@ -95,7 +98,7 @@ export function hostNoCoiChild(
   }
   const root = parent?.root ?? token;
   const children = new Set<string>();
-  const host = new MessageChannel();
+  const host = new HostChannel();
   let live = true;
   // Once: its token leaves `hosted` first.
   const end = (): void => {

@@ -27,6 +27,7 @@ import {
 import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
+  FsChange,
   FsOperation,
   FsRequest,
   FsResult,
@@ -38,7 +39,6 @@ import type {
   ToolchainInstallRequest,
   ToolchainOpenRequest,
   ToolchainProjectOptions,
-  ToolchainRecoveryTimes,
   ToolchainRequest,
   ToolchainResult,
   ToolchainRunBinRequest,
@@ -67,6 +67,7 @@ export type ToolchainRuntimeOptions = RuntimeOptions &
     readonly httpRegistry?: string;
     readonly npmImageUrl?: string;
     readonly npmFallback?: NoCoiNpmFallback;
+    readonly onPorts?: (ports: readonly number[]) => void;
   };
 
 /** ADR-0019: seed Worker cwd before eval; omission preserves its current
@@ -207,9 +208,9 @@ function createRuntimeController(
   let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  const recordFsOperation = (operation: FsOperation, times?: ToolchainRecoveryTimes): void => {
+  const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, times);
+    activationState = applyRecoveryFsOperation(known, operation, changed);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -329,7 +330,7 @@ function createRuntimeController(
 
   const fs: RuntimeFs = createRuntimeFs(async (operation) => {
     const result = await requestFs({ ...operation, id: nextId++ });
-    if (result.ok) recordFsOperation(operation, result.times);
+    if (result.ok) recordFsOperation(operation, result.changed);
     return result;
   });
 
@@ -438,6 +439,9 @@ function createRuntimeController(
           }
           break;
         }
+        case 'toolchain-ports':
+          if (!closed) opts.onPorts?.(msg.ports);
+          break;
         case 'toolchain-command-started': {
           const entry = pendingRequests.get(msg.id);
           if (entry?.kind === 'toolchain') entry.observer?.started();
@@ -689,7 +693,7 @@ function createRuntimeController(
         if (!result.ok) throw deserializeRuntimeError(result.error);
         if (result.value === undefined || !('fsResult' in result.value))
           throw new Error('Invalid project fs response');
-        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.times);
+        if (result.value.fsResult.ok) recordFsOperation(scoped, result.value.fsResult.changed);
         return result.value.fsResult;
       });
     },

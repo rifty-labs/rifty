@@ -49,6 +49,7 @@ import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from '../../../packages/runtime-js/src/internal/realm-error-traps.ts';
+import { ownErrors } from '../../../packages/runtime-js/src/internal/throw-place.ts';
 import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runShProcess } from '../../../packages/workbench/src/workers/node-entry-sh.ts';
@@ -166,6 +167,7 @@ installTimerGlobals();
 installNodeHostRejectionEvents(hostProcess, (reason, promise) => {
   handleRealmUnhandledRejection(reason, promise);
 });
+ownErrors(() => false);
 const onUncaughtException = (error: unknown): void => {
   if (handleRealmUncaughtError(error)) return;
   hostProcess.removeListener('uncaughtException', onUncaughtException);

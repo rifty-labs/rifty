@@ -80,6 +80,56 @@ export async function stopServiceWorker(page: Page): Promise<void> {
   await session.detach();
 }
 
+/**
+ * Before any page of a program was open: the SW starts again and a frame asks for a port that the
+ * host, naming its ports one by one, has not named yet (#1831).
+ */
+export async function proveRestartedWorkerWaits(
+  page: Page,
+  url: string,
+  otherUrl: string,
+): Promise<void> {
+  // Held from before the stop: whichever frame starts the SW again, it is not the other port's.
+  const holding = await page.evaluateHandle(
+    ([port, otherPort]) => {
+      const send = ServiceWorker.prototype.postMessage;
+      const held: (() => void)[] = [];
+      let onName = (): void => {};
+      ServiceWorker.prototype.postMessage = function (this: ServiceWorker, ...frame: unknown[]) {
+        const { type, ports } = frame[0] as { type?: string; ports?: number[] };
+        const names = type === 'rifty:preview:ready' ? ports?.[0] : undefined;
+        const go = (): void => Reflect.apply(send, this, frame);
+        if (names === otherPort) {
+          held.push(go);
+          return;
+        }
+        go();
+        if (names === port) onName();
+      } as typeof send;
+      return {
+        named: () =>
+          new Promise<void>((resolve) => {
+            onName = resolve;
+          }),
+        letGo() {
+          ServiceWorker.prototype.postMessage = send;
+          for (const go of held) go();
+        },
+      };
+    },
+    [url, otherUrl].map((at) => Number(/(\d+)\/$/.exec(at)?.[1])),
+  );
+  await stopServiceWorker(page);
+  await holding.evaluate((holding) => holding.named());
+  const opened = openFrame(page, otherUrl, 'other');
+  // After the frame is in: time for it to ask. The answer that nobody serves the port takes 1 ms.
+  await holding.evaluate((holding) => void setTimeout(() => holding.letGo(), 250));
+  expect(await seen(await opened)).toEqual({
+    seen: '3000 GET /',
+    at: '/',
+  });
+}
+
 export async function proveNavigations(page: Page, url: string): Promise<void> {
   const steps: readonly [act: string, seen: string, at: string][] = [
     ['location.reload()', '5173 GET /a/b?q=1', '/a/b?q=1#h'],
@@ -195,6 +245,57 @@ export async function proveFramesAndWorkers(
     });
     await expect.poll(() => shown(page, 'late')).toEqual({ seen: '5173 GET /late', at: '/late' });
   }
+}
+
+/** A blank window that leaves tells no address: it is evidence for one navigation, and none for a frame its `src` names. */
+export async function proveFramesAtOnce(page: Page, url: string): Promise<void> {
+  const add = `const add = (name, src) => {
+    const made = Object.assign(document.createElement('iframe'), { name });
+    if (src !== undefined) made.src = src;
+    return document.body.appendChild(made);
+  };`;
+  const cases: readonly [act: string, at: Record<string, string>][] = [
+    // One leaves a blank window and has a `src`, one has a `src` alone, one such a window alone.
+    [
+      "const given = add('given'), sent = add('sent'); given.src = '/given'; add('added', '/added'); sent.contentWindow.location.replace('/sent')",
+      { given: '/given', added: '/added', sent: '/sent' },
+    ],
+    // An empty `src`, or one of spaces, reads as the page's own address.
+    ...['', ' \\n'].map((src): [string, Record<string, string>] => [
+      `const sent = add('sent', '${src}'); add('added', location.pathname); sent.contentWindow.location.replace('/sent')`,
+      { added: '/a', sent: '/sent' },
+    ]),
+    [
+      "const turned = add('turned'); turned.src = '/first'; turned.contentWindow.location.replace('/second')",
+      { turned: '/second' },
+    ],
+    [
+      "document.body.append(Object.assign(document.createElement('form'), { name: 'querySelectorAll' })); add('sent').contentWindow.location.replace('/sent')",
+      { sent: '/sent' },
+    ],
+  ];
+  for (const [source, frames] of cases) {
+    await act(await openFrame(page, `${url}a`, 'program'), `${add} ${source}`);
+    const names = Object.keys(frames);
+    await expect
+      .configure({ soft: true })
+      .poll(() => Promise.all(names.map((name) => shown(page, name))), { message: source })
+      .toEqual(Object.values(frames).map((at) => ({ seen: `5173 GET ${at}`, at })));
+  }
+}
+
+/** A blank frame for each click on "save", which stays blank: no evidence for the next frame of the host. */
+export async function proveSavedFileClaimsNothing(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, url, 'program');
+  for (let click = 0; click < 2; click++) {
+    const saved = page.waitForEvent('download');
+    await frame.evaluate(() => {
+      document.body.appendChild(document.createElement('iframe')).src = '/file';
+    });
+    await (await saved).cancel();
+  }
+  const own = await openFrame(page, `${new URL(page.url()).pathname}?own`, 'own');
+  expect(await own.evaluate(() => document.querySelector('main') !== null)).toBe(true);
 }
 
 export async function provePopups(page: Page, url: string): Promise<void> {
@@ -346,6 +447,86 @@ export async function proveNoReferrer(page: Page, url: string): Promise<void> {
     .poll(() => seen(popup).catch(() => null))
     .toEqual({ seen: '5173 GET /later', at: '/later' });
   await popup.close();
+}
+
+/**
+ * A page asked whose an `about:` document is must leave its blank frames alone: Chromium keeps the blank
+ * window for the page that comes, and one whose `navigator.serviceWorker` was read before has no
+ * `controller` ever. Such a page tells the Service Worker nothing, so a window it opens is the host's.
+ */
+export async function proveLoadingFrames(page: Page, url: string): Promise<void> {
+  const frame = await openFrame(page, `${url}a/b`, 'program');
+  /** A frame that nobody knows yet asks the program's server: whose is it? */
+  const ask = () =>
+    frame.evaluate(
+      () =>
+        new Promise((resolve) => {
+          addEventListener('message', ({ data }) => resolve(data), { once: true });
+          const asker = document.createElement('iframe');
+          asker.srcdoc =
+            "<script>location.hash = 'x'; fetch('/api/asker').then((r) => r.text()).then((t) => parent.postMessage(t, '*'))</script>";
+          document.body.append(asker);
+        }),
+    );
+  const release = () => frame.evaluate(() => fetch('/release').then((response) => response.text()));
+  const controlled = () =>
+    frameOf(page, 'held').evaluate(() => navigator.serviceWorker.controller !== null);
+  /** What the frame is before its page is asked for, and how that is done. */
+  const ways: readonly [name: string, before: Record<string, string>, go: string][] = [
+    ['src', { src: '/held' }, ''],
+    ['location', {}, "held.contentWindow.location.href = '/held'"],
+    ['link', {}, 'link.click()'],
+    ['about:blank#init, then a link', { src: 'about:blank#init' }, 'link.click()'],
+    ['srcdoc, then a link', { srcdoc: '<p>text' }, 'link.click()'],
+  ];
+  for (const [way, before, go] of ways)
+    for (const blankAsked of go === '' ? [false] : [false, true]) {
+      const message = blankAsked ? `${way}, asked before too` : way;
+      await frame.evaluate(async (before) => {
+        document.querySelector('[name=held]')?.remove();
+        const held = Object.assign(document.createElement('iframe'), { name: 'held', ...before });
+        const loaded = new Promise((resolve) => held.addEventListener('load', resolve));
+        document.body.append(held);
+        if (before.srcdoc) await loaded;
+      }, before);
+      if (blankAsked) expect(await ask(), message).toBe('5173 GET /api/asker');
+      await frame.evaluate((go) => {
+        const held = document.querySelector('[name=held]');
+        const link = Object.assign(document.createElement('a'), { href: '/held', target: 'held' });
+        document.body.append(link);
+        new Function('held', 'link', go)(held, link);
+      }, go);
+      expect(await ask(), message).toBe('5173 GET /api/asker');
+      await release();
+      await expect
+        .poll(() => shown(page, 'held'), { message })
+        .toEqual({ seen: '5173 GET /held', at: '/held' });
+      const opened = page.context().waitForEvent('page');
+      await act(frameOf(page, 'held'), "document.querySelector('#blank').click()");
+      const popup = await opened;
+      await expect
+        .poll(() => seen(popup).catch(() => null), { message: `${message}, then a new window` })
+        .toEqual({ seen: '5173 GET /blank', at: '/blank' });
+      await popup.close();
+      expect(await controlled(), message).toBe(true);
+    }
+  // `srcdoc` has a `controller` from its first line: asked while its script is on the way, it keeps it.
+  await frame.evaluate(() => {
+    document.querySelector('[name=held]')?.remove();
+    const held = Object.assign(document.createElement('iframe'), { name: 'held' });
+    held.srcdoc = '<script src="/held.js"></script><p>text';
+    document.body.append(held);
+  });
+  await expect.poll(() => frameOf(page, 'held').url()).toBe('about:srcdoc');
+  expect(await ask(), 'srcdoc').toBe('5173 GET /api/asker');
+  await release();
+  await expect
+    .poll(() => frameOf(page, 'held').evaluate(() => document.readyState))
+    .toBe('complete');
+  expect(await controlled(), 'srcdoc').toBe(true);
+  expect(await frameOf(page, 'held').evaluate(() => fetch('/api/held').then((r) => r.text()))).toBe(
+    '5173 GET /api/held',
+  );
 }
 
 /** "Open link in new tab" of the browser's menu: the page gets neither `click` nor `auxclick`. */

@@ -88,6 +88,11 @@ export type ShiftedScripts = Map<string, SourceColumn>;
 export type ModuleFiles = Map<string, string>;
 const MapPrototypeGet = Map.prototype.get;
 
+/** Where rifty's own scripts are: an address of its host's, which no program sees. */
+const OWN_SCRIPT = /^(?:https?:|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/;
+/** What a stack names them, as Node's own source: its frame filters know it. */
+export const OWN_FILE = 'node:internal/rifty';
+
 export function sourceColumn(shifts: ColumnShifts, line: number, column: number): number {
   let low = 0;
   let high = shifts.length / 3;
@@ -152,12 +157,19 @@ interface ScriptFile {
   readonly name: string;
 }
 
-/** Of a module, or of a `vm` script without offsets; none: another's code, or a script to project by identity. */
+const OWN: ScriptFile = { file: OWN_FILE, name: OWN_FILE };
+
+/**
+ * Of a module, of a `vm` script without offsets, or of rifty's own; none: another's code, or a script to
+ * project by identity.
+ */
 function fileOf(modules: ModuleFiles, url: string): ScriptFile | undefined {
   const file = apply(MapPrototypeGet, modules, [url]) as string | undefined;
   if (file !== undefined) return { file, name: file };
   const identity = parseIdentity(url);
-  if (identity === undefined || identity.context) return undefined;
+  if (identity === undefined)
+    return apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null ? undefined : OWN;
+  if (identity.context) return undefined;
   if (identity.enclosingLineOffset !== 0 || identity.enclosingColumnOffset !== 0) return undefined;
   return { file: identity.filename, name: identity.name };
 }
