@@ -38,6 +38,7 @@ import {
   shellCommandExitCode,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import { npxContext } from '../glue/npm-commands.ts';
 import type { NpmContext } from '../glue/npm-config.ts';
 import { NPM_CLI, NPM_ROOT, NPX_CLI } from '../glue/npm-entry.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
@@ -370,6 +371,7 @@ export async function runNoCoiProjectCommand(
       allowBackground: false,
       processes: shellProcesses,
       oneProcess: true,
+      npxContext,
       externalNpx: hooks.externalNpm,
       ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),
       assertCommand(name) {

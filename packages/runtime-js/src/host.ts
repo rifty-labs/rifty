@@ -31,6 +31,7 @@ import type {
   FsOperation,
   FsRequest,
   FsResult,
+  NoCoiCapability,
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
   ToolchainCommandInput,
@@ -127,6 +128,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
   readonly toolchainVfs: { readonly backend: 'opfs' | 'memory'; readonly reason?: string };
+  /** The owner's composition, from its ready message. */
+  readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
@@ -194,6 +197,7 @@ function createRuntimeController(
   const pendingRequests = new Map<number, PendingRequest>();
   let toolchainBackend: 'opfs' | 'memory' | null = null;
   let toolchainReason: string | undefined;
+  let toolchainCapabilities: readonly NoCoiCapability[] | undefined;
   let waitingCause: { readonly name: string; readonly message: string } | undefined;
   let toolchainReadySettled = false;
   let resolveToolchainReady: ((backend: 'opfs' | 'memory') => void) | undefined;
@@ -399,6 +403,7 @@ function createRuntimeController(
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
+          toolchainCapabilities = msg.capabilities;
           settleToolchainReady();
           break;
         }
@@ -727,6 +732,10 @@ function createRuntimeController(
         ...(toolchainReason === undefined ? {} : { reason: toolchainReason }),
       };
     },
+    get toolchainCapabilities() {
+      if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
+      return toolchainCapabilities;
+    },
     snapshotToolchainState() {
       return activationState === null
         ? null
@@ -773,18 +782,13 @@ function decodeToolchainReady(value: unknown): 'opfs' | 'memory' | null {
     return null;
   }
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  const keys = Object.keys(descriptors).sort();
-  if (
-    (keys.length !== 3 && keys.length !== 4) ||
-    keys[0] !== 'protocol' ||
-    keys[1] !== 'type' ||
-    keys[2] !== 'vfsBackend' ||
-    (keys.length === 4 && keys[3] !== 'vfsReason')
-  ) {
-    return null;
-  }
+  const keys = Object.keys(descriptors).sort().join();
+  if (!/^capabilities,protocol,type,vfsBackend(,vfsReason)?$/.test(keys)) return null;
   if (Object.values(descriptors).some((descriptor) => !('value' in descriptor))) return null;
   const frame = value as Record<string, unknown>;
+  const { capabilities } = frame;
+  if (!Array.isArray(capabilities) || capabilities.some((id) => typeof id !== 'string'))
+    return null;
   if (
     'vfsReason' in frame &&
     (frame.vfsBackend !== 'memory' || typeof frame.vfsReason !== 'string')

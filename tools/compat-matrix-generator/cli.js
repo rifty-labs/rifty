@@ -621,12 +621,17 @@ const matrices = [
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',
         '⚠️',
-        'The process ends for its parent; the verb finishes its writes, and a push is still sent. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+        'The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C during `pre-push` stops the send. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+      ],
+      [
+        '`git push` with `pre-push`',
+        '⚠️',
+        'Runs once at the working tree root after discovery, including `--dry-run` and an empty update list. `--no-verify` skips it. The hook gets the remote name and configured push URL (including any login), and updates on stdin. A refusal stops the send. As in Git over HTTP, a branch or tag moved by the hook can send its new tip while the report and tracking ref show the original tip. Husky 9 with `npm test` in Workbench. Skipped in silence: a hook that `core.hooksPath` in `~/.gitconfig` or an `[include]`d file names, and `reference-transaction`.',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',
         '⚠️',
-        "`git commit` runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). On a plain commit a hook's `git add` stays staged even on refusal. Concurrent plain commits share `COMMIT_EDITMSG`. With `-a`, `-i`, `-o`, paths or `--amend --only`, hooks before publication see a temporary index. Changes there reach the repository only on success. Edits to working files stay. A path commit leaves unrelated changes staged. `GIT_INDEX_FILE` names `.git/next-index-<uuid>.lock` even for `-a` and `-i` (git uses `.git/index.lock` for those). A Web Lock excludes competing index writers until the commit is made, refused or killed; all of them get git's `index.lock` refusal, also a `merge` or `pull` that would find another reason or nothing to do. A killed Worker can leave an inactive file, ignored by later commits. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`; `-a`, `-i`, `-o` and paths with no message hook commit and leave it alone (git writes through it). Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend, `pre-push` on push. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
+        "`git commit` runs executable `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit` from the root, with [shell file execution](shell.md) limits. Husky 9 tested in Workbench (installation needs COI). On a plain commit a hook's `git add` stays staged even on refusal. Concurrent plain commits share `COMMIT_EDITMSG`. With `-a`, `-i`, `-o`, paths or `--amend --only`, hooks before publication see a temporary index. Changes there reach the repository only on success. Edits to working files stay. A path commit leaves unrelated changes staged. As in git, a `pre-commit` that makes a commit itself stops the outer one: exit 1 when nothing is left for it, else 128 `cannot lock ref 'HEAD'`; the inner commit stays, and with `-a`, `-i` or paths the index is as before both. `GIT_INDEX_FILE` names `.git/next-index-<uuid>.lock` even for `-a` and `-i` (git uses `.git/index.lock` for those). A Web Lock excludes competing index writers until the commit is made, refused or killed; all of them get git's `index.lock` refusal, also a `merge` or `pull` that would find another reason or nothing to do. A killed Worker can leave an inactive file, ignored by later commits. A `core.hooksPath` or `advice.ignoredHook` in `~/.gitconfig` or an `[include]`d file is not read. A commit from the Source Control panel runs no hooks and says nothing. A symlink at `COMMIT_EDITMSG` → `git.commit.message-symlink`; `-a`, `-i`, `-o` and paths with no message hook commit and leave it alone (git writes through it). Named when skipped: `post-index-change`, `reference-transaction`, `post-rewrite` on amend. `pre-push` has a row of its own. Hooks of other verbs (`merge`, `checkout`, `pull`) do not run, and nothing says so ([backlog](../../backlog/shell/git-hooks-do-not-run.md)).",
       ],
     ],
     tests: [
@@ -642,6 +647,10 @@ const matrices = [
       '`packages/git/tests/network.integration.test.ts`',
       '`packages/shell/tests/git-cli.test.ts`',
       '`packages/shell/tests/git-fixtures.test.ts`',
+      '`packages/shell/tests/git-push.integration.test.ts`',
+      '`packages/shell/tests/git-pre-push.fault.test.ts`',
+      '`tests/browser-unit/git-push.spec.ts`',
+      '`tests/no-coi/no-coi-git-pre-push.spec.ts`',
     ],
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',

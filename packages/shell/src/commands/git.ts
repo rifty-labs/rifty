@@ -2009,7 +2009,7 @@ async function runGit(
       case 'pull':
         return doNetwork(g, sub, args, ctx);
       case 'push':
-        return doPush(g, args, ctx, root);
+        return doPush(g, args, ctx, root, vfs, programs);
     }
   }
 
@@ -2068,8 +2068,9 @@ export async function git(
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
-    // A commit takes a fresh turn on either side of a hook.
-    if (args[0] === 'commit') return await runGit(args, ctx, undefined, programs);
+    // Hooks run outside the owner's queue and the repository turn.
+    if (args[0] === 'commit' || args[0] === 'push')
+      return await runGit(args, ctx, undefined, programs);
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
     if (root === null) return await runGit(args, ctx);
