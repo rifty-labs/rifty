@@ -1,3 +1,0 @@
-- A no-COI project command or `runBin` whose program throws in a callback (a timer, a stream, `zlib.gzip`) ends with Node's report on stderr and status 1; the project's files and the next command are unharmed. Was `failed` with `WORKER_CRASHED`, no stderr and no status. `node -e` and a program on stdin likewise. An error of the entry itself still rejects `runBin`; its report is now on stderr too.
-- A callback's error while the program waits at a top-level `await` ends a no-COI run too.
-- A program's `error` and `unhandledrejection` listeners on `globalThis` (and `onerror`, `onunhandledrejection`) end with it on a page without COI: the next command's report was lost.

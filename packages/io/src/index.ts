@@ -100,11 +100,15 @@ export {
   admitTask,
   admitTick,
   callProgram,
+  deferPending,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
+  loopTurns,
+  pollEnded,
   setCallbackRunner,
+  setPollEnd,
   setProcessEndingProbe,
 } from './deferral.ts';
 export {
@@ -122,6 +126,8 @@ export {
   netAddresses,
   fileGetters,
   type NetAddresses,
+  checkSecureContext,
+  NO_OWN_TLS,
   registerReadLines,
   readLinesInterface,
   registerHttpParser,
@@ -139,6 +145,7 @@ export {
   type BuiltinGroup,
 } from './builtin-registry.ts';
 export type {
+  AskLookup,
   CarriedCall,
   CarriedRequest,
   HttpParserFile,

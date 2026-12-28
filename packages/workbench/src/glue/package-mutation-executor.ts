@@ -1,6 +1,7 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
+import { InstallClaimGuard } from '../workers/install-claim-guard.ts';
 import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
@@ -8,7 +9,12 @@ import type {
   PackageAcquisitionProject,
   PackageMutationTransition,
 } from '../workers/package-acquisition-authority.ts';
-import { installStampPath, installTreeDir, readInstallStampSync } from './install-stamp.ts';
+import {
+  installStampPath,
+  installTreeDir,
+  isInstallStampPath,
+  readInstallStampSync,
+} from './install-stamp.ts';
 import type { HostCommitAck, HostCommitRequest } from './owner-vfs-protocol.ts';
 import { lstatOrNull, replacedParent } from './vfs-entries.ts';
 
@@ -77,17 +83,27 @@ export function createPackageMutationExecutor(
   const transitions = (
     intents: readonly VfsMutationIntent[],
     entries?: ReadonlySet<string>,
+    /** Given, the batch's own removals of claims revoke them: no ingress (ADR-0261 correction). */
+    removed?: readonly string[],
   ): PackageMutationTransition[] => {
-    assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
+    const ingress = removed ? intents.filter((i) => !removesClaim(i)) : intents;
+    assertPortableVfsMutationIntents(options.assertPortablePaths, ingress);
     // A replaced parent already covers the claim. Never scan into its old link target.
     const reachable = entries
       ? intents.filter((i) => i.kind !== 'replace' || !replacedParent(options.fs, i.path, entries))
       : intents;
-    return discoverPackageMutationTransitions(
+    const found = discoverPackageMutationTransitions(
       options.fs,
       options.packages.knownProjects?.() ?? [],
       reachable,
     );
+    // A claim removed itself is revoked, whatever else the batch does there.
+    const revoked = new Set((removed ?? []).map((claim) => dirname(dirname(claim))));
+    return sortTransitions([
+      ...found.filter((transition) => !revoked.has(transitionRoot(transition))),
+      // In place: the program's own removal takes it, as a call that looks first expects.
+      ...[...revoked].map((root) => ({ mode: 'revoke' as const, root, inPlace: true as const })),
+    ]);
   };
   const preflightNow = <T>(run: PackageEditPreflight<T>, settle: (value: T) => void) =>
     chain(run, (result) => {
@@ -122,6 +138,7 @@ export function createPackageMutationExecutor(
   ): MaybeSync<T> =>
     settledNow<T>((settle) => {
       let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
+      let removed: readonly string[] = [];
       return options.packages.dispatchNow({
         type: 'guarded-mutation',
         ...(check ? { preflightNow: () => preflightNow(check, settle) } : {}),
@@ -133,12 +150,18 @@ export function createPackageMutationExecutor(
           const scopes = batch.filter((i) => i.kind === 'replace-contents');
           if (scopes.length > 1) throw new Error('multiple contents scopes in one mutation');
           scope = scopes[0];
-          if (!scope) return transitions(batch);
+          if (!scope) {
+            removed = removedClaims(options.fs, batch);
+            return transitions(batch, undefined, removed);
+          }
           // Pathspecs are journal candidates. Only the resolved batch can change claims.
           assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
           return [];
         },
-        mutateNow: (admit) => (scope ? scoped(scope, admit) : chain(mutate, settle)),
+        mutateNow: (admit) =>
+          scope
+            ? scoped(scope, admit)
+            : chain(() => options.fs.withRevokedClaimsNow(removed, () => mutate()), settle),
       });
       async function scoped(
         scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }>,
@@ -364,11 +387,25 @@ export function vfsMutationIntentPaths(intent: VfsMutationIntent): readonly stri
   return [intent.sourcePath, intent.targetPath];
 }
 
+/** A claim's own removal; a move to another mount is a rename of it, not one. */
+const removesClaim = (intent: VfsMutationIntent): intent is VfsMutationIntent & { path: string } =>
+  intent.kind === 'rm' && !('crossMount' in intent) && isInstallStampPath(intent.path);
+
 export function assertPortableVfsMutationIntents(
   assertPaths: (paths: readonly string[]) => void,
   intents: readonly VfsMutationIntent[],
 ): void {
   assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(vfsMutationIntentPaths));
+}
+
+/** The claims `intents` remove themselves, where they are (links walked): the FIFO head revokes them. */
+function removedClaims(fs: FsSync, intents: readonly VfsMutationIntent[]): string[] {
+  const guard = new InstallClaimGuard(fs);
+  return intents.flatMap((intent) => {
+    const actual = intent.kind === 'rm' ? physicalIntent(fs, intent) : null;
+    if (!actual || !removesClaim(actual)) return [];
+    return guard.revokedBy(actual.path, false).length > 0 ? [actual.path] : [];
+  });
 }
 
 function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {

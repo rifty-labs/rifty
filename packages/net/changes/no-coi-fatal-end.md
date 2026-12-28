@@ -1,0 +1,1 @@
+- no-COI: a program that ended with its top-level `await` open no longer opens a port behind its end.

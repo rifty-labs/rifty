@@ -46,6 +46,12 @@ export interface OwnSocketExchange {
   /** Calls the socket's `method` once it has connected. */
   defer(method: string, args: readonly unknown[]): void;
 }
+/** A program's own `lookup`, asked: `found` hears the address to connect to, on the tick after `failed` what is wrong. */
+export type AskLookup = (
+  socket: { readonly connecting: boolean; emit(event: 'lookup', ...args: unknown[]): boolean },
+  found: (address: string) => void,
+  failed: (error: Error) => void,
+) => void;
 /** Node's HTTP parser and the socket half of its client. */
 export interface HttpParserFile {
   /** `require('_http_common')` */
@@ -54,7 +60,8 @@ export interface HttpParserFile {
   carry(carried: CarriedRequest, socket: object, calls: readonly CarriedCall[]): OwnSocketExchange;
   /**
    * `net.Socket.connect` while the program's own stands in its place: `dial` runs when nobody took the
-   * handle's. `peerOf` throws Node's errors for the options, and what the platform cannot do for them.
+   * handle's. `peerOf` throws Node's errors for the options, and what the platform cannot do for them;
+   * `askLookup` is for a host that `options.lookup` finds.
    */
   connect<Peer>(
     socket: object,
@@ -62,6 +69,7 @@ export interface HttpParserFile {
     /** The options of `tls.connect`. */
     tls: object | undefined,
     peerOf: (options: Record<string, unknown>, tls: boolean) => Peer,
+    askLookup: (host: string, options: Record<string, unknown>, any: boolean) => AskLookup,
     dial: (peer: Peer) => void,
   ): void;
   /** `fetch` over the sockets the program takes: `theirs` asks it. */

@@ -48,6 +48,10 @@ parity `http/client-request-cork`):
 A request that has sent nothing yet (`http.request()` alone, or `cork()` and a write) to a port nobody listens on: Node
 emits `ECONNREFUSED` and `'close'`, rifty stays silent until the request sends (2026-12-28).
 
+`net.connect()` to an `http.Server` of the same process, `write(request, callback)`: Node calls back, then the server has
+the request; rifty the reverse (2026-12-28). A `ClientRequest` that goes as bytes, so behind a program's own `connect`
+with a `lookup`, has it too.
+
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
 on the client's socket throw `NotImplementedError` (fetch owns the wire). See `net/ws-bridge-close` for upgrade teardown.

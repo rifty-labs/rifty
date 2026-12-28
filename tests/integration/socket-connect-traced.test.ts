@@ -107,3 +107,26 @@ it('a traced request ends as one without the tracer', async () => {
   expect(traced.seen).toBe(73);
   expect(after).toEqual({ answers: plain.answers, seen: 0 });
 });
+
+const OVER_ONE = `
+  const { Socket } = require('node:net');
+  const { connect } = Socket.prototype;
+  let asked = 0;
+  Socket.prototype.connect = function (...args) { asked++; return connect.apply(this, args); };
+  try {
+    require('node:tls').connect({ socket: new Socket(), servername: 'a' });
+  } catch (error) {
+    exports.refused = [error.name, error.feature, asked].join(' ');
+  } finally {
+    Socket.prototype.connect = connect;
+  }
+`;
+
+it('does not ask it for TLS over a socket the program has', () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}', '/work/main.js': OVER_ONE });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  expect(loader.require('./main.js', '/work/x.js')).toEqual({
+    refused: 'NotImplementedError tls.connect.socket 0',
+  });
+});

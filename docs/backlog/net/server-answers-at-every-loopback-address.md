@@ -22,6 +22,9 @@ no address, and a cell of the table has no bit left for one (`TAKES`, `BYTES`). 
 `127.0.0.1` for any host (ADR-0315). Declared for the agent in `cases/http/agent-matrix.declared.ts`
 (`agent-option/family=6`).
 
+`localhost` is `127.0.0.1` alone. On a machine whose hosts file has `::1` for it too, Node's socket tells of both, a `'lookup'` and a
+`'connectionAttempt'` each, and goes on to the second where the first refuses; rifty tells of one (seen in CI, 2026-12-28).
+
 ## Question
 
 Is the bind address worth a wider cell, with `address()`, `EADDRINUSE` at one address of two, the

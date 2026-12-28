@@ -1,2 +1,0 @@
-- `@riftydev/io/internal` has `isNodeUrl`, Node's test of a URL, for `net` and `runtime-js`.
-- `@riftydev/io/internal` has `hostWebSocket`, the realm's own `WebSocket` whatever the program puts on the global object, and `captureHostWebSocket`.

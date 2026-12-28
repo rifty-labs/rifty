@@ -1,4 +1,0 @@
-- Vitest 3 runs its tests in its default pool (`forks`). `node:worker_threads` has `MessagePort` and `BroadcastChannel`, `node:url` has `URLPattern`: the global classes, as Node.
-- `MessagePort`: `'close'` listeners and `close(callback)` are called as Node's when both ends of the pair are in one thread. An end in another thread still refuses `on('close')` by name, and now so does moving the other end of a port that has such a listener. `start()` with no listener loses what arrives, as Node. They run in the async context of the channel. A referenced port whose pair closed with messages unread now holds the process, as Node.
-- A `'message'` listener holds the process while both ends of the pair are in one thread, as Node. Before, a program that only waited for a message ended with code 0.
-- An ES module that started a child process and awaits what never settles exits 13, as Node; before, it hung. An unref'd child of a no-COI process does not hold it.

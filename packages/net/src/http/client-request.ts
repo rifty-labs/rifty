@@ -76,7 +76,8 @@ import { httpParser } from './own-socket.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { RequestBody } from './request-body.ts';
 import { IncomingMessageFromFetch } from './request.ts';
-import { Socket, carriesBytes } from './socket.ts';
+import { Socket } from './socket.ts';
+import { carriesBytes } from './their-socket.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -672,6 +673,7 @@ export class ClientRequest extends EventEmitter {
 
   async #dispatch(socket: ClientSocket): Promise<void> {
     // The exchange goes out once the socket has connected (`#connect`).
+    if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     const [method, target] = this.#line;

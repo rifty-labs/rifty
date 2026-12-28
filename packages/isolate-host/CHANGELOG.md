@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `net.BlockList` and `net.SocketAddress` work in the guest; they threw. `process.config` is there.
+- An uncaught error's report is Node's in more cases: own fields, `cause` and `throw {…}` print as `util.inspect` prints them, the frames are as many as Node's, a status set while the report is made counts. The source line stays absent for CommonJS files: isolated-vm does not tell it (compat isolate-host.md).
+- `node:assert` is Node 24.16.0's own: Node's messages and diffs instead of the values as JSON, and its memory: a failed comparison prints the whole value before it cuts the text.
+- Brotli in `node:zlib` works as in Node 24.16: `brotliCompress`, `brotliDecompress`, their `Sync` forms, `createBrotliCompress`, `createBrotliDecompress`, parameters, dictionaries, flushes and errors, with Node's bytes. It threw `NotImplementedError`. The package reads its `dist/brotli.wasm` at a run's first Brotli call.
+- The runtime takes less of the heap limit: `guest.js` is 3.9 MB (was 9.3); `memoryLimitMb` about 8, the least, now holds `runCode`'s runtime and about 9 a sandbox `exec`'s (needed 12 and 14).
+- Guest code can turn source maps on (`process.setSourceMapsEnabled(true)`, `module.setSourceMapsSupport`): error stacks and the fatal report name the source's file, line and column, as Node 24.
+- `dist/THIRD_PARTY_NOTICES.md` lists the V8 and Blink notices of the source map reader the guest bundle carries.
+- `dist/THIRD_PARTY_NOTICES.md` lists the notices of Node's `glob` (minimatch and its dependencies), which the guest bundle already carried without them.
+- `node:domain`, `process.setUncaughtExceptionCaptureCallback` and assignable `fs.Stats` dates work in the guest.
+- Guest files: error stacks of ES modules name Node's line, column and `file:` URL; the first line of a CommonJS file has Node's columns.
+- `Object.prototype.toString.call(globalThis)` is `[object global]`, as in Node; a guest sees one symbol of rifty's instead of `__rifty` and several (ADR-0675).
 - A failed `import` is Node's `ERR_MODULE_NOT_FOUND` or `ERR_UNSUPPORTED_DIR_IMPORT`, with its text and `url`. Running a `.ts` file throws `NotImplementedError('module-loader.typescript')` by name.
 - A descriptor, and a stream over it, keeps the file it opened when the file is unlinked, renamed or replaced, as in Node. Before: `ENOENT` from the next call.
 - `node:vm` contexts work in the isolate with no setting, on the `host` engine: V8 with a scope over the context object, as elsewhere in rifty.

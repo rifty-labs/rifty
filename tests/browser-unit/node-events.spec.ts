@@ -37,6 +37,12 @@ child.on('close', (exitCode) => {
 });
 `;
 
+/** What the published Workers print otherwise than Node: [row, Node's, rifty's]. */
+const PUBLISHED = [
+  // `minifyWhitespace` of the published build.
+  ['surface', 'function EventEmitter(opts) {\n', 'function EventEmitter(opts){Ev'],
+] as const;
+
 test("node:events: Node's own tests and the unit's programs (COI Workbench)", async ({ page }) => {
   test.setTimeout(900_000);
   await gotoHarness(page);
@@ -100,8 +106,14 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
   for (const name of ROW_PROGRAMS) {
     const guest = observed[`row:${name}`] as SuiteOutcome;
     const node = inNodeProgram(name, await rowProgram(name));
+    let { stdout } = node;
+    for (const [row, nodes, published] of PUBLISHED) {
+      if (row !== name) continue;
+      expect.soft(stdout, `${name}: Node`).toContain(nodes);
+      stdout = stdout.replace(nodes, published);
+    }
     expect.soft({ stdout: guest.stdout, exitCode: guest.exitCode }, name).toEqual({
-      stdout: node.stdout,
+      stdout,
       exitCode: node.exitCode,
     });
   }

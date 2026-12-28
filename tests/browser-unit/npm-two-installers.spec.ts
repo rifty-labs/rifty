@@ -13,6 +13,7 @@ import { setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
 import {
   type Outcomes,
+  RECORD,
   STEPS,
   type Scenario,
   argsOf,
@@ -66,11 +67,11 @@ async function bothSides(
  * rifty's install writes its record. npm's reify starts with `mkdir -p` of the project
  * (arborist reify.js), an ancestor of node_modules: the guest's write classified as the tree's
  * (package-mutation-executor.ts) revokes the record; one that also edits package.json leaves it
- * demoted (no packages, no lockfile digest). Reads keep it.
+ * demoted (no packages, no lockfile digest). Reads keep it. `npm ci` removes it (ADR-0261).
  */
 const recordInCoi = (_name: Scenario, line: string, before: boolean): boolean =>
   line.startsWith('rifty ') ||
-  (/^npm (install|rm)\b/.test(line) ? /^npm (install|rm) \S/.test(line) : before);
+  (/^npm (install|rm|ci)\b/.test(line) ? /^npm (install|rm) \S/.test(line) : before);
 
 test('one node_modules, two installers: each goes on as npm over its own tree', async ({
   page,
@@ -78,10 +79,17 @@ test('one node_modules, two installers: each goes on as npm over its own tree', 
   test.setTimeout(300_000);
   const { native, rifty } = await bothSides(
     page,
-    ['npm over rifty', 'npm install over rifty changes nothing', 'rifty over npm'],
+    [
+      'npm over rifty',
+      'npm install over rifty changes nothing',
+      'npm ci over rifty',
+      'rifty over npm',
+    ],
     false,
   );
   expectAsOnNode(expect, rifty, native, recordInCoi);
+  // The record itself, apart: trust is read from it (a Run after this: npm-tree-removal-reopen.spec.ts).
+  expect(rifty['npm ci over rifty']![1]!.tree[RECORD], 'npm ci').toBeUndefined();
 });
 
 test('the npm of the image writes node_modules as npm', async ({ page }) => {

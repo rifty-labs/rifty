@@ -2,6 +2,7 @@ import {
   EMPTY_COMMIT_MESSAGE_ERROR,
   type FileStat,
   type GitIdentity,
+  IndexPublicationError,
   type SupportedStatusEntry,
   UnmergedIndexError,
   abbrevOf,
@@ -17,6 +18,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { VfsError, isAbsolute, joinPath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { type PathspecMapper, renderCheckoutError } from './_git-checkout.ts';
+import { type CommitIndex, commitIndex } from './_git-commit-index.ts';
 import { type CommitSteps, commitTurns, watchHead } from './_git-commit-turn.ts';
 import { storageFailureOr } from './_git-errors.ts';
 import { commitHooks, warnSkippedHooks } from './_git-hooks.ts';
@@ -238,8 +240,10 @@ async function* commit(
   ctx: CommandContext,
   root: string,
   mapPathspec: PathspecMapper,
+  index: CommitIndex,
   programs?: EnvPrograms,
 ): CommitSteps {
+  await index.admit();
   const { on, operands } = plan;
   const amend = on.amend ?? false;
   const prior = amend ? (await g.log({ depth: 1 }).catch(storageFailureOr([])))[0] : undefined;
@@ -275,12 +279,12 @@ async function* commit(
   abbrevOf(await g.getConfig('core.abbrev'));
   const encoding = await g.getConfig('i18n.commitEncoding');
   if (encoding !== undefined && !/^utf-?8$/i.test(encoding)) throw lacking(COMMIT, 'encoding');
-  // git gives the hooks of these an index of their own. TODO(backlog: shell/git-hooks-do-not-run)
-  const hook = chosen ? () => undefined : await commitHooks(g, root, ctx, author, programs);
+  const { hook, has } = await commitHooks(g, root, ctx, author, programs);
   const headStands = await watchHead(g);
   const verify = on.verify !== false;
   const pre = verify && hook('pre-commit');
   let next = await g.nextCommit({
+    forHook: !!chosen && (!!pre || has('prepare-commit-msg') || (verify && has('commit-msg'))),
     take: (chosen?.taken ?? []).map(({ by, filepath, status: [, worktree, stage] }) => ({
       filepath,
       by,
@@ -290,10 +294,12 @@ async function* commit(
     only: chosen?.only ?? false,
     amend,
   });
+  await index.start(next);
   let empty = next.empty;
   let priorStatus = chosen ?? (pre && empty ? await read() : undefined);
   if (pre) {
-    if (!(yield pre)) return 1;
+    if (!(yield () => pre(index.file))) return 1;
+    index.check();
     if (!(await headStands(on['allow-empty'] || amend ? undefined : next.tree))) {
       empty = true;
       priorStatus = undefined; // of the HEAD before the hook's commit
@@ -317,28 +323,30 @@ async function* commit(
   }
   // The emptiness check saw the original index. Only pre-commit can change the tree.
   if (pre) {
-    const staged = await g.nextCommit({ take: [], only: false, amend });
+    const staged = await index.staged(g, amend);
     next = { ...next, tree: staged.tree };
   }
   const fs = commandFileSystem(ctx);
   const msg = '.git/COMMIT_EDITMSG';
   const path = joinPath(root, msg);
-  if (!chosen) {
-    if (lstatOrNull(fs, path)?.isSymbolicLink) throw lacking(COMMIT, 'message-symlink');
-    fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
-  }
   const prepare = hook(
     'prepare-commit-msg',
     msg,
     ...(given !== undefined ? ['message'] : amend ? ['commit', 'HEAD'] : []),
   );
+  if (!lstatOrNull(fs, path)?.isSymbolicLink)
+    fs.writeFileSync(path, new TextEncoder().encode(message ? `${message}\n` : ''));
+  else if (!chosen || prepare || (verify && has('commit-msg')))
+    throw lacking(COMMIT, 'message-symlink');
   if (prepare) {
-    if (!(yield prepare)) return 1;
+    if (!(yield () => prepare(index.file))) return 1;
+    index.check();
     await headStands();
   }
   const check = verify && hook('commit-msg', msg);
   if (check) {
-    if (!(yield check)) return 1;
+    if (!(yield () => check(index.file))) return 1;
+    index.check();
     await headStands();
   }
   if (prepare || check) message = tidy(utf8(fs.readFileBytesSync(path)));
@@ -351,11 +359,15 @@ async function* commit(
     throw new GitUsageError('failed to write commit object', 128);
   }
   ctx.signal?.throwIfAborted();
-  const oid = await g.makeCommit(next, { message, author, committer });
+  const oid = await g.makeCommit(index.result(next, chosen?.only ?? false), {
+    message,
+    author,
+    committer,
+  });
   return async () => {
     try {
       await hook('post-commit')?.();
-      await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx, { ran: !chosen, verify });
+      await warnSkippedHooks(amend ? 'amend' : 'commit', g, root, ctx);
       if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend, high));
       return 0;
     } catch (error) {
@@ -373,13 +385,18 @@ export async function doCommit(
   vfs: Vfs,
   programs?: EnvPrograms,
 ): Promise<number> {
+  const index = commitIndex(ctx, root);
   try {
-    const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, programs);
-    return await commitTurns(steps, ctx, root, vfs);
+    const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, index, programs);
+    return await commitTurns(steps, ctx, root, vfs, index);
   } catch (error) {
+    if (error instanceof IndexPublicationError)
+      return renderCheckoutError(new GitUsageError(error.message, 128), ctx);
     if (!(error instanceof UnmergedIndexError)) return renderCheckoutError(error, ctx);
     ctx.stdout.write(error.files.map((path) => `U\t${path}\n`).join(''));
     ctx.stderr.write(UNMERGED);
     return 128;
+  } finally {
+    await index.close(false);
   }
 }

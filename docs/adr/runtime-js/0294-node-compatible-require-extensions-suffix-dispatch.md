@@ -68,3 +68,8 @@ dispatch before the cache; suffix or path special cases outside Node's table.
 - (=) `require.extensions` remains a partial compatibility surface because
   resolver/ESM classification is unchanged; the compatibility matrix stays
   warning-level rather than claiming full support.
+
+## Corrections
+
+- 2026-12-27 (ADR-0708): `_compile(source, filename)` names the source by `filename`; a relative `require` in it resolves
+  beside the module (`module.filename`), as in Node: `module._compile(text, '/elsewhere/x.js')` finds `./dep` beside `module`.
