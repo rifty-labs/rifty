@@ -83,3 +83,9 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
 
 - 2026-12-27 — §Context: `node:timers` has no `queueMicrotask` any more, as Node's; an extra that still links is
   `isWeakRef` of `node:util/types`. Parity `timers/module-names`.
+- 2026-12-28 — §Decision 2: a builtin with a Node row links that row alone: an extra of the object (`isWeakRef` of
+  `node:util/types`, `TracingChannel` of `node:diagnostics_channel`, `UV_UDP_REUSEADDR` of `node:constants`,
+  `HttpFramedSocket` of `node:net`) is Node's `SyntaxError`. `node:process` keeps its object's names: they follow how it was started. `defaultCipherList` of
+  `node:constants` links always: Node's has it when `node:crypto`, `tls`, `http`, `https`, `http2`, or a `fetch` or `WebSocket`
+  came before its first import, and following that order would only refuse what works. None of 1052 packages read
+  (72,600 files) imports one. Parity `modules/missing-export-name`.

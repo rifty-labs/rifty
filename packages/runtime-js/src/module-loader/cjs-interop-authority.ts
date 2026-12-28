@@ -151,21 +151,21 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'esm') return names;
     names.add('default');
     if (resolved.kind === 'builtin') {
-      for (const name of Object.keys(loadBuiltin(resolved.id))) names.add(name);
-      // ADR-0623: every name Node exports links; one the object lacks reads what its property
-      // reads (`undefined`), so presence checks on the object see what they saw before.
+      // ADR-0623: every name Node exports links, and no other; one the object lacks reads what its
+      // property reads (`undefined`), so presence checks on the object see what they saw before.
       const node24 = NODE_NAMES[resolved.id];
-      for (let i = 0; node24 && i < node24.length; i++) names.add(node24[i] as string);
+      const linked = new Set<string>();
+      for (let i = 0; node24 && i < node24.length; i++) linked.add(node24[i] as string);
+      // `process`'s names follow how it was started (IPC); a module of the host's own has no row.
+      const all = !node24 || resolved.id === 'node:process';
+      for (const name of Object.keys(loadBuiltin(resolved.id)))
+        if (all || linked.has(name)) names.add(name);
+      for (const name of linked) names.add(name);
+      // Node's has it once `node:crypto` was loaded before; ours at all times.
+      if (resolved.id === 'node:constants') names.add('defaultCipherList');
       return names;
     }
-    if (resolved.kind === 'json') {
-      const outer = parseJsonModule(resolved.source, resolved.id);
-      if (outer !== null && typeof outer === 'object') {
-        for (const name of Object.keys(outer)) names.add(name);
-      }
-      return names;
-    }
-    if (resolved.kind === 'text') return names;
+    if (resolved.kind === 'json' || resolved.kind === 'text') return names;
     names.add('module.exports');
     for (const name of namesInFile(resolved)) names.add(name);
     return names;
@@ -235,7 +235,7 @@ export function createCjsInteropAuthority(options: {
     const file = fileNamespace(moduleKey(resolved));
     if (file.loaded) return file.loaded;
     // Before the run, as Node: the body may register a handler or enter a cycle itself.
-    const names = resolved.kind === 'json' ? undefined : staticImportNames(resolved);
+    const names = staticImportNames(resolved);
     const earlier = cjsRecord(resolved.id);
     const exports = execute() as Record<string, unknown>;
     let record = cjsRecord(resolved.id);
@@ -252,7 +252,7 @@ export function createCjsInteropAuthority(options: {
     if (record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
-    file.loaded = namespaceOf(record, file, resolved, names ?? staticImportNames(resolved));
+    file.loaded = namespaceOf(record, file, resolved, names);
     return file.loaded;
   }
 
@@ -274,6 +274,8 @@ export function createCjsInteropAuthority(options: {
       let names: ReadonlySet<string>;
       try {
         names = staticImportNames(resolved);
+        // As Node's translator, which finds no loaded module.
+        if (resolved.kind === 'json') parseJsonModule(resolved.source, resolved.id);
       } catch (error) {
         rejectJob(error);
         return promise;

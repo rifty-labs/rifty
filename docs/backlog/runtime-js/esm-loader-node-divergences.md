@@ -24,8 +24,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   returns a plain object with getters, not the namespace (it prints as Node's since ADR-0663).
 - `Object.keys(namespace of a CommonJS module)`: `default,module.exports,b,a,__esModule`; Node sorts
   (`__esModule,a,b,default,module.exports`). Same constructor as `builtin-esm-namespace-key-order`.
-- `import * as j from './x.json' with { type: 'json' }`: keys `default` and each top-level key, so
-  `import { k } from` a JSON file loads; Node: `default` only (a named import is a SyntaxError).
 - `import` of a `.json` under a guest's `require.extensions['.json']` gives what the hook set; Node reads
   the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
@@ -168,9 +166,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `Module._preloadModules` and a parent whose `filename` is a directory say `<dir>/[module]` (Node `<cwd>/`,
   that `filename`): `module-binding.ts` `resolveModuleFilename`; `import.meta.resolve(x, parentUrl)` says the
   parent's directory (Node: its file); `createRequire('/a/../b.js')` is not normalized.
-- texts: missing named export
-  (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
-  missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
+- texts: `ERR_REQUIRE_ASYNC_MODULE` (path instead of
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`, `'node:fs?x'`) is `MODULE_NOT_FOUND`,
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` (`import('nope:x')`, `'https://…'`; without hooks) is `ERR_MODULE_NOT_FOUND: Cannot find package …`,
   `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
