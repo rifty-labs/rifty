@@ -84,7 +84,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `SyntaxError: Detected cycle while resolving name 'x' in './bar.mjs'` (random module graphs against live Node v24.16.0, review of
   `linked-exports.ts`, 2026-12-28; `main` too). In a circle of `export *` a disputed name may be in a namespace that has it not in
   Node, or the reverse: V8 fills a table only where a namespace is asked for, here each module's is filled. Of 4 900 random
-  graphs with circles 85 differ from Node in names, values or which module is refused; of 4 900 without, none.
+  graphs with circles 16 differ from Node in names, values or whether the load is refused, 70 more in the name or file the error
+  tells; of 4 900 without, none.
 - `await using r = …; export { r }`: disposed when the module ends; V8 leaves an exported one undisposed (same day).
 - under hooks, a loaded file that a directory has replaced asks from inside that directory; Node beside it (without hooks as Node).
 
