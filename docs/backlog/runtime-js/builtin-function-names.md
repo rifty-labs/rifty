@@ -42,9 +42,10 @@ included: `runtime-js/minified-builds-rename-guest-visible-names`.
 
 Classes of objects a program is given (2026-12-28, COI Workbench, source Workers): a client's response is
 `IncomingMessageFromFetch` (Node `IncomingMessage`), its socket `ClientSocket` over `HttpSocketStream`
-(Node `Socket`), `process.stdout` `WriteStream` and `process.stdin` `Duplex` (Node `Socket` on a pipe).
-Read off the source, not run: a `net.Server`'s connection `HttpFramedSocket` or `PathSocket`, an
-upgraded one `WebSocketUpgradeSocket` (Node `Socket`).
+(Node `Socket`), `process.stdout` `WriteStream` and `process.stdin` `Duplex` (Node `Socket` on a pipe),
+a `net.Server`'s connection `HttpFramedSocket` (Node `Socket`). Read off the source, not run: one at a
+path `PathSocket`, an upgraded one `WebSocketUpgradeSocket` (Node `Socket`). `zlib.ZstdCompress.name` and
+`ZstdDecompress.name` are `''`.
 
 Owner: runtime-js with isolate-guest (bundle). Trigger: a package or agent
 reading a builtin's `name` (feature detection, logging), or the

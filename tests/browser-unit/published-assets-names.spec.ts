@@ -22,12 +22,7 @@ const renamed = [];
 let classes = 0;
 for (const id of require('node:module').builtinModules) {
   if (id.startsWith('_')) continue;
-  let exported;
-  try {
-    exported = require(id);
-  } catch {
-    continue; // Node has it, rifty says it does not.
-  }
+  const exported = require(id);
   for (const key of Object.keys(exported)) {
     if (!/^[A-Z]/.test(key) || typeof exported[key] !== 'function') continue;
     classes++;
@@ -37,7 +32,11 @@ for (const id of require('node:module').builtinModules) {
 }
 console.log('renamed classes', renamed, classes > 50);
 const http = require('node:http');
-console.log('classes', require('node:net').Socket.name, http.ClientRequest.name);
+const { Socket } = require('node:net');
+console.log('classes', Socket.name, http.ClientRequest.name);
+new Socket().on('x', function () {
+  console.log('socket frame', frame(new Error()));
+}).emit('x');
 setImmediate(function () {
   console.log('immediate', frame(new Error()));
   setTimeout(function () {

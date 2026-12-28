@@ -259,7 +259,8 @@ export class Socket extends ClientSocket {
   static open(options: Options, tls: boolean, listener: unknown): Socket {
     const peer = peerOf(options, tls);
     const { allowHalfOpen, highWaterMark, signal } = options as SocketOptions;
-    const socket = new Socket({ allowHalfOpen, highWaterMark });
+    // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
+    const socket = new this({ allowHalfOpen, highWaterMark });
     if (options.timeout) socket.setTimeout(options.timeout);
     socket.#dial(peer, listener);
     if (signal) socket.#listen(signal);
