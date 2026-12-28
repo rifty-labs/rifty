@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import {
   type ModuleInstance,
   type ModuleTables,
@@ -9,6 +10,8 @@ import { validators } from '../internal/node-validators.ts';
 import type { LoaderHooks } from './hooked-loading-file.ts';
 import type { CjsModule } from './registry.ts';
 import type { Resolver } from './resolver.ts';
+
+const { SafeMap } = primordials;
 
 /** `require.resolve`, as Node's `makeRequireFunction` builds it. */
 export interface RequireResolve {
@@ -30,7 +33,7 @@ export interface RequireResolveSeams {
  * program's, a request such a member answered before.
  */
 export function createAsked(nodeModule: NodeModule, hooks: LoaderHooks) {
-  const searched = new Map<string, readonly string[]>();
+  const searched = new SafeMap<string, readonly string[]>();
   function hasOwnPaths({ path, paths }: CjsModule, request: string): boolean {
     // Node's rule of `_resolveLookupPaths`: `.prisma/client` is a package.
     const second = request[0] === '.' ? (request[1] ?? '/') : request[0];
