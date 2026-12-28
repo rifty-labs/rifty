@@ -20,7 +20,7 @@ The page is restored from the back/forward cache (`pageshow` with `persisted: tr
 Error: child filesystem transport failed (503); mutation outcome unknown
 ```
 
-A child that asked for nothing in between went on (same route, measured on a branch). `sync-fs-bridge.ts` asks
+`sync-fs-bridge.ts` asks
 `clients.get(<owner id>)` for every call; its one 503 is `child filesystem owner is unavailable`, given when no window
 comes back, and the child takes only the bridge's own answers. In the run the page's own WebSocket (Vite's client)
 was stubbed, as an open one can keep a page out of the cache.
@@ -32,4 +32,5 @@ No item, trap or declined concept names the back/forward cache (`bfcache`, `page
 
 What should a file call get while its page is in the cache? The owner is frozen, not gone, and the Service Worker
 cannot tell the two apart by `clients.get`. A repeat of the call is not allowed when its outcome is unknown
-(ADR-0539); here the request was never given to the owner.
+(ADR-0539); behind this 503 the request was never given to the owner. By the code, a call given to the page just before it
+freezes is another case, not tried: it may wait out the bridge's 30 s and end with 504, its outcome unknown.
