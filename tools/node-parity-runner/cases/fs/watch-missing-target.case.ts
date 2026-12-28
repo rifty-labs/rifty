@@ -1,0 +1,35 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/** `throwIfNoEntry`: a watcher of a file that is not there never reports, not even once it is. Its `close()` aborts Node 24.16. */
+export default {
+  cwd: '/project',
+  drainCapMs: 10_000,
+  code: `
+    const fs = require('fs');
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    for (const throwIfNoEntry of [undefined, true, 'x', false, null, 0]) {
+      try {
+        const watcher = fs.watch('none', { throwIfNoEntry });
+        console.log(throwIfNoEntry, watcher.constructor.name, watcher.unref() === watcher);
+      } catch (error) {
+        console.log(throwIfNoEntry, error.code, error.message);
+      }
+    }
+    fs.writeFileSync('file', '');
+    try {
+      fs.watch('file/none', { throwIfNoEntry: false });
+    } catch (error) {
+      console.log(error.code);
+    }
+    (async () => {
+      const seen = [];
+      const watcher = fs.watch('late', { throwIfNoEntry: false }, (event) => seen.push(event));
+      watcher.on('error', () => seen.push('error'));
+      fs.writeFileSync('late', '1');
+      await sleep(600);
+      fs.writeFileSync('late', '22');
+      await sleep(600);
+      console.log(seen.length);
+    })();
+  `,
+} satisfies ParityCase;

@@ -87,7 +87,7 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types*
     track-heap-objects. enable-source-maps* test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
-    disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
+    disable-wasm-trap-handler^. watch* entry-url openssl-shared-config^. trace-sigint^ cpu-prof
     zero-fill-buffers^. experimental-webstorage openssl-legacy-provider^. force-fips^
     experimental-shadow-realm preserve-symlinks trace-env-js-stack trace-sync-io
     debug-arraybuffer-allocations^. report-compact^. tls-min-v1.3 enable-fips^
@@ -95,7 +95,7 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-print-required-tla use-bundled-ca^. tls-min-v1.1 use-system-ca^.
     verify-base-objects. experimental-eventsource trace-warnings* inspect use-openssl-ca^.
     heap-prof trace-exit node-snapshot^. frozen-intrinsics report-exclude-env.
-    force-node-api-uncaught-exceptions-policy. watch-preserve-output insecure-http-parser
+    force-node-api-uncaught-exceptions-policy. watch-preserve-output* insecure-http-parser
     tls-max-v1.2 tls-min-v1.2 pending-deprecation report-uncaught-exception
     test-udp-no-try-send! expose-internals! experimental-inspector-network-resource! debug!
     build-snapshot! print!* interactive! test-force-exit! inspect-brk-node! help!^*
@@ -117,11 +117,11 @@ const NAMES: Record<NodeOptionType, string> = {
     report-signal heap-prof-dir. snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
     localstorage-file. trace-event-file-pattern^. trace-event-categories^ report-dir^.
     test-global-setup openssl-config^ report-filename^. tls-cipher-list^ trace-require-module
-    test-shard use-largepages^. watch-kill-signal redirect-warnings icu-data-dir^ heap-prof-name.
+    test-shard use-largepages^. watch-kill-signal* redirect-warnings icu-data-dir^ heap-prof-name.
     title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
   list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read allow-fs-write
-    conditions* test-coverage-include import* test-reporter-destination watch-path
+    conditions* test-coverage-include import* test-reporter-destination watch-path*
     test-name-pattern test-reporter require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
   v8: `perf-prof-unwinding-info^. expose-gc^ enable-etw-stack-walking^. perf-basic-prof^

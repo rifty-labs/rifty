@@ -52,6 +52,9 @@ const DELIVERED: Readonly<Record<string, readonly string[]>> = {
 };
 const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
 
+/** A child has its parent's NODE_OPTIONS: from there `--watch` would start watchers without end (Node 24 does). */
+const WATCHES = new Set(['--watch', '--watch-path']);
+
 function read(
   args: readonly string[],
   source: Source,
@@ -135,7 +138,8 @@ function read(
       const told = type === 'bool+' ? `--no-${name.slice(2)}` : name;
       if (asked) into.undelivered.set(told, option.missing);
       else into.undelivered.delete(told);
-    } else if (option.support === 'gap' && asked) into.gap ??= token;
+    } else if ((option.support === 'gap' || (source.environment && WATCHES.has(name))) && asked)
+      into.gap ??= token;
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
@@ -183,6 +187,12 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
   if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
   if (values.get('--check') === true && values.has('--eval'))
     return 'either --check or --eval can be used, not both';
+  if (values.get('--watch') === true) {
+    const beside = ['--check', '--eval', '--interactive', '--test-force-exit'].find(
+      (name) => values.get(name) !== undefined && values.get(name) !== false,
+    );
+    if (beside !== undefined) return `either --watch or ${beside} can be used, not both`;
+  }
   return null;
 }
 

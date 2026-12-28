@@ -138,6 +138,8 @@
     "check:module-hooks-drift": "node tools/publishing/generate-module-hooks.mjs --check",
     "fs-cp:generate": "node tools/publishing/generate-fs-cp.mjs --write",
     "check:fs-cp-drift": "node tools/publishing/generate-fs-cp.mjs --check",
+    "watch-mode:generate": "node tools/publishing/generate-watch-mode.mjs --write",
+    "check:watch-mode-drift": "node tools/publishing/generate-watch-mode.mjs --check",
     "zlib-wasm:generate": "node tools/publishing/generate-zlib-wasm.mjs --write",
     "zlib-wasm:js": "node tools/publishing/generate-zlib-wasm.mjs --write-js",
     "zlib-wasm:rebuild": "node tools/publishing/generate-zlib-wasm.mjs --rebuild",

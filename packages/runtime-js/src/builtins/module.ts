@@ -58,6 +58,8 @@ export interface ModuleBinding {
   readonly stats?: { depth: number };
   /** `_resolveFilename` past the builtin check. */
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
+  /** `_load` with a parent, before it resolves. */
+  requested?(parent: ModuleInstance, request: unknown): void;
   /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
   load(filename: string, parent: ModuleInstance | undefined, isMain?: boolean): unknown;
   /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
@@ -243,6 +245,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
         'a replaced Module table is not read by the rifty loader',
       );
     }
+    if (parent) binding.requested?.(parent, request);
     if (binding.hooked?.active) {
       return binding.hooked.load(request, parent, isMain, (name) =>
         (M._resolveFilename as typeof resolveDefault)(name, parent, isMain, undefined),

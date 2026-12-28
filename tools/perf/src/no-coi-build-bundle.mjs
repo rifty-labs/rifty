@@ -132,6 +132,7 @@ const SCRIPTS = [
   'module-hooks.js',
   'node-source-map.js',
   'fs-cp.js',
+  'watch-mode.js',
 ];
 
 /**

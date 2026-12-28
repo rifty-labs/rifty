@@ -37,6 +37,7 @@ export interface WorkbenchWorkerGraphResult {
       | 'vm-engine.js'
       | 'module-hooks.js'
       | 'fs-cp.js'
+      | 'watch-mode.js'
       | 'node-source-map.js',
       string
     >

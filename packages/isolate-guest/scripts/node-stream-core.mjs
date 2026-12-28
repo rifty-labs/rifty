@@ -4,8 +4,8 @@
  * One realm, one core. Eight modules, and the readers of `node-crypto.wasm` (ADR-0630),
  * `node-glob.js`, `node-assert.js` and `node-comparisons.js` (ADR-0640), `node-domain.js`
  * (ADR-0672), `node-sockets.js`, `vm-engine.js` (ADR-0654), `module-hooks.js` (ADR-0652), `node-source-map.js`
- * (ADR-0670) and `fs-cp.js` (ADR-0640), by exact path; a path the build did not reach or an anchor
- * it did not find exactly once fails the build.
+ * (ADR-0670), `fs-cp.js` (ADR-0640) and `watch-mode.js` (refused: no processes), by exact path; a path the
+ * build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,7 @@ const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loadin
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
 const FS_CP = `${ROOT}packages/runtime-js/src/builtins/fs-cp/from-file.ts`;
 const FS_CP_TEXT = `${ROOT}packages/runtime-js/src/builtins/fs-cp/generated/fs-cp.js`;
+const WATCH_MODE = `${ROOT}packages/runtime-js/src/builtins/watch-mode/from-file.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
@@ -97,6 +98,14 @@ const LOADS = {
       export const typeScriptAvailable = false;
       export const amaro = () => {
         throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
+      };\n`,
+    loader: 'ts',
+  }),
+  // Nor a process to watch, or to tell of its modules: `--watch` is refused before this.
+  [WATCH_MODE]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const watchModeFromFile = () => {
+        throw new NotImplementedError('node.option.--watch', 'this host starts no process');
       };\n`,
     loader: 'ts',
   }),

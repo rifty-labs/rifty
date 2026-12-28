@@ -39,6 +39,8 @@ export interface WatchOptions {
   encoding?: string;
   /** abort signal */
   signal?: AbortSignal;
+  /** Falsy: a missing target is a watcher that never reports, not ENOENT. */
+  throwIfNoEntry?: boolean;
 }
 
 type WatchEvent = 'rename' | 'change';
@@ -449,6 +451,8 @@ export function watch(
     // quotes it, a string's does not).
     const empty = pathToString(path) === '';
     const error = toNodeFsError(err, 'watch', empty && typeof path === 'string' ? undefined : path);
+    const quiet = opts.throwIfNoEntry !== undefined && !opts.throwIfNoEntry;
+    if (quiet && (error as { code?: unknown }).code === 'ENOENT') return watcher;
     if (empty) Reflect.deleteProperty(error as object, 'path');
     throw error;
   }

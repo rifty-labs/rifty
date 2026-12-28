@@ -60,6 +60,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './vm-engine.js',
   './module-hooks.js',
   './fs-cp.js',
+  './watch-mode.js',
   './node-source-map.js',
   './env/capabilities',
   './builtins',

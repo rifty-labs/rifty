@@ -1,0 +1,2 @@
+- `node --watch`, `--watch-path`, `--watch-preserve-output` and `--watch-kill-signal` work as in Node 24.16: `"dev": "node --watch --env-file=.env src/index.js"` serves and starts again after an edit of a file the program loaded or of its env file, a program that failed to start included. The watcher reads one file more, `watch-mode.js` (3 KB gzipped); programs without the option read nothing (ADR-0734).
+- `fs.watch(path, { throwIfNoEntry: false })` of a missing file gives a watcher that never reports, as in Node 24.

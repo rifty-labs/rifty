@@ -364,11 +364,28 @@ describe('classifyNodeInvocation', () => {
 
   it('an option Node does not know is its usage error; one rifty cannot deliver is named', () => {
     expect(classifyNodeInvocation(['--frobnicate', 'main.js'])).toEqual(badOption('--frobnicate'));
-    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--watch', '--test']) {
+    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--test']) {
       expect(() => classifyNodeInvocation([option, 'main.js'])).toThrow(
         `node.option.${option === '-i' ? '-i' : option.split('=')[0]}`,
       );
     }
+  });
+
+  it('gives a watcher its program as typed; refuses what is not watched, and Node’s conflicts', () => {
+    expect(classifyNodeInvocation(['--watch', './a.js', 'x'])).toEqual({
+      kind: 'entry',
+      arg: './a.js',
+      scriptArgs: ['x'],
+      execArgv: ['--watch', '--', './a.js'],
+    });
+    expect(() => classifyNodeInvocation(['--watch'])).toThrow(
+      'node --watch without a program file',
+    );
+    for (const beside of ['--check', '--interactive'])
+      expect(classifyNodeInvocation(['--watch', beside, 'a.js'])).toEqual({
+        kind: 'usageError',
+        message: `node: either --watch or ${beside} can be used, not both\n`,
+      });
   });
 
   it.each([

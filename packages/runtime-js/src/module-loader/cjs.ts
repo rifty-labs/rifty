@@ -246,7 +246,7 @@ export const compileCjsSource = (...source: Parameters<typeof compiledCjs>): unk
   callNoting(...compiledCjs(...source));
 
 // Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
-function moduleLookupPaths(filename: string): string[] {
+export function moduleLookupPaths(filename: string): string[] {
   const paths: string[] = [];
   let current = dirname(filename);
   for (;;) {

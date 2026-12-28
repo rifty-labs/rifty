@@ -39,6 +39,8 @@ export interface LoaderModuleSeams {
   loadBuiltin(id: string): Record<string, unknown>;
   /** The loader's deps, read at call time (they are built after the Module function). */
   deps(): CjsLoaderDeps & EsmLoaderDeps;
+  /** `_load(request, parent)`, before it resolves. */
+  requested(directory: string, request: unknown): void;
   /** Node `_load(file, null, true)`: `file` becomes the process's main module. */
   loadMain(file: string): unknown;
   importMain(file: string): boolean;
@@ -63,6 +65,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     stats,
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
+    requested: (parent, request) => seams.requested(dirname(fileOf(parent)), request),
     load(filename, parent, isMain) {
       if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
         // Node's `_load` reads `_cache` before a scheme-less builtin.

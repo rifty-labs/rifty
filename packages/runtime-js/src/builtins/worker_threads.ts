@@ -29,6 +29,7 @@ import {
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -99,6 +100,15 @@ interface WorkerThreadContext {
 const kEnd = Symbol('kEnd');
 const DEP0132 =
   'Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.';
+
+/** Node `lib/internal/worker.js`: what a thread tells of its modules goes on to the process's parent. */
+function relayModuleReport(msg: unknown): void {
+  const { send } = publicNodeProcess() as { send?: (message: object) => void };
+  for (const kind of ['watch:require', 'watch:import']) {
+    const files: unknown = (msg as Record<string, unknown> | null)?.[kind];
+    if (Array.isArray(files)) send?.({ [kind]: files });
+  }
+}
 
 export class Worker extends EventEmitter {
   static isMainThread = true;
@@ -364,6 +374,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown): void {
+    if (nodeStartupOptions().reportsModules === 'process') relayModuleReport(msg);
     admitTask(() => this.emitToOwner('message', msg), this.ownerProcess);
   }
 

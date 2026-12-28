@@ -1,7 +1,7 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
 import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
-import { joinPath, linkView } from '@riftydev/vfs/internal';
+import { dirname, joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
@@ -86,6 +86,7 @@ import {
   requiredTypeScript,
 } from './typescript-routes.ts';
 import { TypeScriptSources } from './typescript-source.ts';
+import { moduleReports } from './watch-reports.ts';
 
 export type { ModuleLoader, ModuleLoaderOptions, NodeEvalScriptRunner } from './loader-types.ts';
 export type { PathAliases } from './resolver.ts';
@@ -236,6 +237,7 @@ function createModuleLoaderCore(
     detachedRequire: (from) => detachedRequire(from),
     loadBuiltin: loadBuiltinForLoader,
     deps: () => deps,
+    requested: (from, request) => reports?.requested(from, request),
     loadMain: (file) => loadMain(file, publishMainModule),
     importMain: (file) => {
       const main = esmMainOf(file, resolver);
@@ -401,7 +403,8 @@ function createModuleLoaderCore(
   const importedCjsDeps = (resolved: ResolvedModule) => {
     // The ES module another URL made of the file keeps its record.
     const target = hasEsmJob(registry, resolved.id) ? customJsRegistry : registry;
-    const own = { ...deps, registry: target };
+    const { published } = pendingMain?.id === resolved.id ? deps : cjsInterop;
+    const own = { ...deps, registry: target, published };
     if (resolved.hooked === undefined)
       return importedTypeScriptDeps(resolved, own, requiredMain(pendingMain, resolved.id));
     // Node keeps JSON that is no file out of `require.cache`.
@@ -447,6 +450,9 @@ function createModuleLoaderCore(
       return resolveModule(specifier, fromFile, esm, importer, attributes);
     },
     hooks: {
+      get inOrder() {
+        return hooks.active || reports !== undefined;
+      },
       get active() {
         return hooks.active;
       },
@@ -520,6 +526,12 @@ function createModuleLoaderCore(
     },
   };
 
+  const reports = moduleReports(
+    { deps, resolver, extensions: () => Object.keys(cjsExtensions) },
+    vfs,
+    loadBuiltinForLoader,
+  );
+
   const requireResolveHooks: RequireResolveHooks = {
     get active() {
       return hooks.active;
@@ -538,6 +550,7 @@ function createModuleLoaderCore(
     const req = ((specifier: string): unknown => {
       stats.depth++;
       try {
+        reports?.requested(dirname(from), specifier);
         if (hooks.active) return hooks.loading.require(specifier, parent, from);
         // Node refuses another request before it looks for a package.
         const asks = typeof specifier === 'string' && specifier !== '';
@@ -571,6 +584,7 @@ function createModuleLoaderCore(
     require(specifier, from = cwd) {
       stats.depth++;
       try {
+        reports?.requested(from, specifier);
         if (hooks.active) return hooks.loading.require(specifier, undefined, from);
         const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
         if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
@@ -586,7 +600,7 @@ function createModuleLoaderCore(
     async import(specifier, from = cwd) {
       importStarted();
       try {
-        const resolved = resolveModule(specifier, from, true);
+        const resolved = deps.resolve(specifier, from, true);
         return (await deps.loadAsyncResolved(resolved)).namespace;
       } finally {
         importSettled();
@@ -642,10 +656,12 @@ function createModuleLoaderCore(
       // Told before the text is stripped or refused, as Node asks its name first.
       const named = isEsmMain(found);
       if (named) onEsm?.();
+      reports?.main(found, named);
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
+      if (!named && resolved.kind === 'esm') reports?.mainImported(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
