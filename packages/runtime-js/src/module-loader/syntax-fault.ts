@@ -1,0 +1,203 @@
+/** Where a text's syntax fault is, as acorn places it, and V8's words for it. */
+import {
+  type Node as AcornNode,
+  type Options,
+  Parser,
+  getLineInfo,
+  tokTypes,
+  tokenizer,
+} from 'acorn';
+
+/** V8's words for ES module syntax in a script: Node takes them as "an ES module", no fault. */
+export const MODULE_SYNTAX = [
+  'Cannot use import statement outside a module',
+  "Unexpected token 'export'",
+  "Cannot use 'import.meta' outside a module",
+];
+
+export interface Place {
+  /** The `<name>:<line>`, source line and caret Node prints before the error, an empty line last. */
+  readonly head: string;
+  readonly message: string;
+  readonly pos: number;
+}
+
+/** The token at `pos`: '' at the end, null for what acorn cannot read as one. */
+function tokenAt(source: string, pos: number): string | null {
+  try {
+    const { start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
+    return source.slice(pos + start, pos + end);
+  } catch {
+    return null;
+  }
+}
+
+interface PlacingParser {
+  readonly lastTokStart: number;
+  readonly lastTokEnd: number;
+  parse(): unknown;
+  parseVarId(declaration: AcornNode, kind: string): void;
+}
+
+/** acorn's place of the fault V8 words as `words`; where V8 looks back from it, V8's underline. */
+export function placeOf(
+  name: string,
+  source: string,
+  sourceType: 'module' | 'commonjs' | 'script',
+  words = '',
+): Place | null {
+  const Base = Parser as unknown as new (options: Options, input: string) => PlacingParser;
+  let declared = { start: 0, end: 0 };
+  class Placing extends Base {
+    override parseVarId(declaration: AcornNode, kind: string): void {
+      super.parseVarId(declaration, kind);
+      declared = { start: declaration.start, end: this.lastTokEnd };
+    }
+  }
+  const parser = new Placing(
+    {
+      ecmaVersion: 'latest',
+      sourceType,
+      allowHashBang: true,
+    },
+    source,
+  );
+  try {
+    parser.parse();
+    return null;
+  } catch (fault) {
+    const { message, loc, pos, raisedAt } = fault as {
+      readonly message: string;
+      readonly loc?: { readonly line: number; readonly column: number };
+      readonly pos: number;
+      readonly raisedAt: number;
+    };
+    if (loc === undefined) throw fault;
+    const before = { start: parser.lastTokStart, end: parser.lastTokEnd };
+    let marked = {
+      start: pos,
+      end: pos + (tokenAt(source, pos)?.length ?? Math.max(1, raisedAt - pos)),
+    };
+    if (message.includes('has already been declared')) marked.end = pos + 1;
+    else if (words.startsWith('Missing initializer') && declared.end === before.end)
+      marked = declared;
+    else if (
+      message.startsWith("'new.target' can") ||
+      words.startsWith('missing ) after') ||
+      (words.startsWith('await is only') && source.slice(before.start, before.end) === 'await')
+    )
+      marked = before;
+    const { line: number, column } = getLineInfo(source, marked.start);
+    const line = source.split(/\r?\n/u)[number - 1] ?? '';
+    const indent = line.slice(0, column).replace(/[^\t]/g, ' ');
+    // Node draws none under what ends on a later line.
+    const underline = source.slice(marked.start, marked.end).includes('\n')
+      ? ''
+      : `${indent}${'^'.repeat(marked.end - marked.start)}\n`;
+    return {
+      head: `${name}:${number}\n${line}\n${underline}\n`,
+      message: message.replace(/ \(\d+:\d+\)$/u, ''),
+      pos,
+    };
+  }
+}
+
+const AsyncFunction = (async () => {}).constructor as new (body: string) => unknown;
+/** acorn's words for what only a module, not a function body, refuses, and V8's. */
+const MODULE_ONLY: readonly (readonly [RegExp, string])[] = [
+  [/^'return' outside of function$/u, 'Illegal return statement'],
+  [/^Duplicate export '(.*)'$/u, "Duplicate export of '$1'"],
+  [/^(Export '.*' is not defined)$/u, '$1 in module'],
+];
+
+/** V8's words for a token it did not expect. */
+function unexpected(source: string, pos: number): string {
+  const { type, start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
+  if (type === tokTypes.eof) return 'Unexpected end of input';
+  if (type === tokTypes.string) return 'Unexpected string';
+  if (type === tokTypes.num) return 'Unexpected number';
+  const kind = type === tokTypes.name ? 'identifier' : 'token';
+  return `Unexpected ${kind} '${source.slice(pos + start, pos + end)}'`;
+}
+
+/** V8's words where the fault is a stray `}` or the source's end: neither closes the body V8 compiles. */
+export function closing(source: string, { message, pos }: Place, words: string): string | null {
+  const closes = source[pos] === '}' || !source.slice(pos).trim();
+  return closes && message === 'Unexpected token' && words.startsWith('Unexpected')
+    ? unexpected(source, pos)
+    : null;
+}
+
+interface ModuleParser {
+  readonly input: string;
+  parse(): unknown;
+  parseImport(node: AcornNode): AcornNode;
+  parseExport(node: AcornNode, exports: unknown): AcornNode & { declaration?: unknown };
+}
+
+/**
+ * V8's words for the fault of a module acorn refuses. No host compiles module source without
+ * running it, so V8 reads it as a strict async body, `import` and `export` blanked up to the fault.
+ */
+function moduleFault(source: string, place: Place): string {
+  const { message, pos } = place;
+  for (const [acorn, v8] of MODULE_ONLY) if (acorn.test(message)) return message.replace(acorn, v8);
+  if (source.startsWith('<!--', pos)) return 'HTML comments are not allowed in modules';
+  if (message.startsWith("'import' and 'export' may only"))
+    return unexpected(source, source.startsWith('import', pos) ? pos + 6 : pos);
+  const cuts: { readonly start: number; end: number; text: string }[] = [];
+  const Base = Parser as unknown as new (options: Options, input: string) => ModuleParser;
+  class Recorder extends Base {
+    override parseImport(node: AcornNode): AcornNode {
+      const cut = { start: node.start, end: node.start, text: '' };
+      cuts.push(cut);
+      const done = super.parseImport(node);
+      cut.end = done.end;
+      cut.text = ';';
+      return done;
+    }
+    override parseExport(node: AcornNode, exports: unknown) {
+      const [word, value] = /^export(\s+default\b)?/u.exec(this.input.slice(node.start)) ?? [''];
+      const cut = { start: node.start, end: node.start + word.length, text: value ? ';0,' : ';' };
+      cuts.push(cut);
+      const done = super.parseExport(node, exports);
+      if (!done.declaration) cut.end = done.end;
+      return done;
+    }
+  }
+  try {
+    new Recorder({ ecmaVersion: 'latest', sourceType: 'module' }, source).parse();
+  } catch {
+    // The caller's own parse has the fault; this one is read for `cuts`.
+  }
+  const last = cuts.at(-1);
+  if (message === 'Unexpected token' && last !== undefined) {
+    if (last.text === '') return unexpected(source, pos);
+    if (/^export\s*$/u.test(source.slice(last.start, pos))) return "Unexpected token 'export'";
+  }
+  let body = '';
+  let from = 0;
+  for (const { start, end, text } of cuts) {
+    body += source.slice(from, start) + text;
+    from = end;
+  }
+  try {
+    new AsyncFunction(`"use strict";${body}${source.slice(from)}`);
+  } catch (fault) {
+    const words = (fault as Error).message;
+    const closed = closing(source, place, words);
+    if (closed !== null) return closed;
+    if (words.startsWith('await is only valid')) return 'Unexpected reserved word';
+    if (!MODULE_SYNTAX.includes(words)) return words;
+  }
+  return message;
+}
+
+/** V8's error for the text of a module; none: it compiles. */
+export function moduleSyntaxError(source: string): SyntaxError | undefined {
+  const place = placeOf('', source, 'module');
+  // A hashbang line is a comment to V8 at the start of input only.
+  return place === null
+    ? undefined
+    : new SyntaxError(moduleFault(source.replace(/^#!/u, '//'), place));
+}
