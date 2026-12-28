@@ -423,7 +423,7 @@ const matrices = [
       [
         '`log --diff-filter=<classes>` / `log --follow <path>`',
         '⚠️',
-        "Matches changes before `--max-count`. Name lists show renames, and `--follow` also finds copies. Uses the staged diff's similarity rules; `--follow` takes the source git 2.56 takes, on each side of a merge. `npx changeset version` credits the original commit, including after `clone --depth 1`. ❌ With these options, `--reverse`, `diff.renames=copies`, statistics for renames or copies, and bracket patterns with `--follow` → `git.log.reverse-filter`, `git.log.copies`, `git.log.rename-stat`, `git.log.follow-glob`. Both options refused on `stash list`.",
+        "Matches changes before `--max-count`. Name lists show renames, and `--follow` also finds copies. Uses the staged diff's similarity rules; `--follow` takes the source git 2.56 takes, on each side of a merge. ⚠️ Not as git: `--follow --skip=<n>` over sides that merge each other crosswise can go on from the name on the other side; `--follow -- sub/` of a submodule prints `sub/`, and `--diff-filter=D --numstat -- sub/` of one that became a file counts the lines of the file too. `npx changeset version` credits the original commit, including after `clone --depth 1`. ❌ With these options, `--reverse`, `diff.renames=copies`, statistics for renames or copies, and bracket patterns with `--follow` → `git.log.reverse-filter`, `git.log.copies`, `git.log.rename-stat`, `git.log.follow-glob`. Both options refused on `stash list`.",
       ],
       [
         '`diff` / `--staged` / `--cached [<rev>]` / `diff <rev> [<path>]` / `diff <a> <b> [<path>]`',
