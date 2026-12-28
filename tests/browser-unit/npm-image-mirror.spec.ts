@@ -8,6 +8,7 @@ import {
   execLine,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
+  sourceWorkerAssets,
   writeOwnerFile,
 } from './fixtures.ts';
 
@@ -164,6 +165,8 @@ test('npm, its script children and worker_threads read the npm image from the mi
     template: 'hidden-empty',
     registryOrigin,
     npmImageUrl,
+    // Counts inside the running owner, reached through its module's URL.
+    workerAssets: await sourceWorkerAssets(page),
   });
   try {
     const probe = `const fs = require('node:fs');

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
-import { servePublishedAssets } from './fixtures/published-assets.ts';
 
 // Names a program reads off rifty's builtins, and one value rifty derives from a name
 // (`err.syscall` = `fn.name`): an identifier minifier renames all of them (`Stats` → `In`,
@@ -69,13 +68,11 @@ test('the published worker graph keeps the names a program reads, as Node prints
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const workerAssets = await servePublishedAssets(page);
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'published-names',
     template: 'hidden-empty',
     persistence: 'ephemeral',
-    workerAssets,
   });
   try {
     await writeOwnerFile(page, '/scratch/names.cjs', program);

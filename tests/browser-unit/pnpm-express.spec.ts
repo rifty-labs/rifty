@@ -9,7 +9,6 @@ import { unpack } from 'msgpackr/unpack';
 import { manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve, setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
-import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
 const fixture = (name: string) =>
@@ -204,7 +203,6 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
   test.setTimeout(600_000);
   expect(process.version).toBe('v24.16.0');
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-express-'));
-  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const shmDir = mkdtempSync(join(tmpdir(), 'pnpm-express-shm-'));
   const home = `/dev/shm/rifty-pnpm-express-${randomUUID()}`;
   const mask = process.umask(0o022);
@@ -234,7 +232,6 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
           unpack: `${input.unpack}fs.writeFileSync('app/pnpm-workspace.yaml',${JSON.stringify(workspace)});
 for(const [n,t] of Object.entries(${JSON.stringify(counter)}))fs.writeFileSync(n,t);\n`,
           registryUrl: registry.registryUrl,
-          workerAssets: await assets(outdir),
         },
         (node) =>
           sequence(
@@ -284,7 +281,6 @@ for(const [n,t] of Object.entries(${JSON.stringify(counter)}))fs.writeFileSync(n
   } finally {
     process.umask(mask);
     registry.close();
-    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
     rmSync(shmDir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

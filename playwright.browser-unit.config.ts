@@ -66,6 +66,8 @@ export default defineConfig({
     env: {
       ...(process.env as Record<string, string>),
       RIFTY_PLAYGROUND_PORT: String(port),
+      // Published Workers, not thousands of modules each (#1904).
+      RIFTY_PUBLISHED_WORKERS: '1',
     },
   },
 });
